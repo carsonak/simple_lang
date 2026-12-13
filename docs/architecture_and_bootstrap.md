@@ -49,7 +49,7 @@ Every library component is pure, stateless-global-free, and accepts explicit `Lo
   ```bash
   cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
   cmake --build --preset release -j
-  ./release/tests/slang_benchmarks
+  ./release/tests/slang_benchmarks "[!benchmark]"
   ```
 - Inspect phase timing and token traces on any input file with `slangc`:
   ```bash

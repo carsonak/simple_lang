@@ -35,7 +35,7 @@ ctest --preset debug --output-on-failure
 CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
 cmake --build --preset release -j
 ctest --preset release --output-on-failure
-./release/tests/slang_benchmarks
+./release/tests/slang_benchmarks "[!benchmark]"
 ```
 
 ## `slangc` CLI Options
