@@ -33,7 +33,7 @@ target_include_directories(test_bigint PRIVATE ${CMAKE_CURRENT_LIST_DIR}/bigint)
 add_executable(test_source_reader source/test_source_reader.cpp)
 target_link_libraries(
     test_source_reader PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                               legacy_c_bridge
+                               slang_source
 )
 
 add_executable(test_lexer lexer/test_lexer.cpp)
