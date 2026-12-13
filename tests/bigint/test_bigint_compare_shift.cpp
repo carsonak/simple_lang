@@ -1,53 +1,46 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include "legacy_bi_test_helpers.hpp"
+#include "slang/bigint/bigint.hpp"
 
-using slang_test::bi_str;
-using slang_test::LegacyBiPtr;
-using slang_test::make_bi;
+using slang::BigInt;
 
-TEST_CASE("BigInt legacy comparisons", "[bigint][compare]")
+TEST_CASE("BigInt comparisons and three-way ordering", "[bigint][compare]")
 {
-    auto zero = make_bi("0");
-    auto pos1 = make_bi("1000000000000000000");
-    auto pos2 = make_bi("999999999999999999");
-    auto neg1 = make_bi("-1000000000000000000");
-    auto neg2 = make_bi("-999999999999999999");
+    const BigInt zero{};
+    const auto pos1 = BigInt::parse("1000000000000000000").value();
+    const auto pos2 = BigInt::parse("999999999999999999").value();
+    const auto neg1 = BigInt::parse("-1000000000000000000").value();
+    const auto neg2 = BigInt::parse("-999999999999999999").value();
 
-    CHECK(legacy_bi_compare(zero.get(), zero.get()) == 0);
-    CHECK(legacy_bi_compare(pos1.get(), pos2.get()) > 0);
-    CHECK(legacy_bi_compare(pos2.get(), pos1.get()) < 0);
-    CHECK(legacy_bi_compare(neg1.get(), neg2.get()) < 0);
-    CHECK(legacy_bi_compare(neg2.get(), neg1.get()) > 0);
-    CHECK(legacy_bi_compare(neg1.get(), pos2.get()) < 0);
-    CHECK(legacy_bi_compare(pos2.get(), neg1.get()) > 0);
+    CHECK(zero == BigInt(0));
+    CHECK(pos1 > pos2);
+    CHECK(pos2 < pos1);
+    CHECK(neg1 < neg2);
+    CHECK(neg2 > neg1);
+    CHECK(neg1 < pos2);
+    CHECK(pos2 > neg1);
 
-    CHECK(legacy_bi_compare_int(pos1.get(), 42) > 0);
-    CHECK(legacy_bi_compare_int(neg1.get(), -42) < 0);
-    auto exact = make_bi("-123456789");
-    CHECK(legacy_bi_compare_int(exact.get(), -123456789) == 0);
+    CHECK(pos1 > 42);
+    CHECK(neg1 < -42);
+    CHECK(BigInt::parse("-123456789").value() == -123456789);
 }
 
-TEST_CASE("BigInt legacy limb shifts", "[bigint][shift]")
+TEST_CASE("BigInt limb shifts preserve sign on non-zero values",
+          "[bigint][shift]")
 {
-    auto a = make_bi("123456789");
-    LegacyBiPtr l1(legacy_bi_shift_l(a.get(), 1));
-    CHECK(bi_str(l1) == "123456789000000000");
+    const auto a = BigInt::parse("123456789").value();
+    CHECK(a.shift_left_limbs(1).to_string() == "123456789000000000");
 
-    LegacyBiPtr l2(legacy_bi_shift_l(a.get(), 2));
-    CHECK(bi_str(l2) == "123456789000000000000000000");
+    const BigInt l2 = a.shift_left_limbs(2);
+    CHECK(l2.to_string() == "123456789000000000000000000");
+    CHECK(l2.shift_right_limbs(1).to_string() == "123456789000000000");
+    CHECK(a.shift_right_limbs(5).is_zero());
 
-    LegacyBiPtr r1(legacy_bi_shift_r(l2.get(), 1));
-    CHECK(bi_str(r1) == "123456789000000000");
+    const BigInt neg(-42);
+    const BigInt neg_l1 = neg.shift_left_limbs(1);
+    CHECK(neg_l1.to_string() == "-42000000000");
 
-    LegacyBiPtr r_over(legacy_bi_shift_r(a.get(), 5));
-    CHECK(bi_str(r_over) == "0");
-
-    auto neg = make_bi("-42");
-    LegacyBiPtr neg_l1(legacy_bi_shift_l(neg.get(), 1));
-    CHECK(bi_str(neg_l1) == "-42000000000");
-
-    LegacyBiPtr neg_r_over(legacy_bi_shift_r(neg_l1.get(), 2));
-    CHECK(bi_str(neg_r_over) == "0");
-    CHECK_FALSE(legacy_bi_is_negative(neg_r_over.get()));
+    const BigInt neg_zero = neg_l1.shift_right_limbs(2);
+    CHECK(neg_zero.is_zero());
+    CHECK_FALSE(neg_zero.is_negative());
 }

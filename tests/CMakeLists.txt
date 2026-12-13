@@ -26,7 +26,7 @@ add_executable(
 )
 target_link_libraries(
     test_bigint PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                        legacy_c_bridge Bigint
+                        slang_bigint
 )
 target_include_directories(test_bigint PRIVATE ${CMAKE_CURRENT_LIST_DIR}/bigint)
 

@@ -2,89 +2,108 @@
 
 #include <cstdint>
 #include <limits>
+#include <string_view>
 
-#include "legacy_bi_test_helpers.hpp"
+#include "slang/bigint/bigint.hpp"
 
-using slang_test::bi_str;
-using slang_test::LegacyBiPtr;
-using slang_test::make_bi;
+using slang::BigInt;
+using slang::BigIntError;
 
-TEST_CASE("BigInt legacy parsing base 10", "[bigint][parse]")
+TEST_CASE("BigInt parses decimal integers and rejects malformed inputs",
+          "[bigint][parse]")
 {
-    ptrdiff_t processed = 0;
+    CHECK(BigInt{}.is_zero());
+    CHECK(BigInt{}.to_string() == "0");
 
-    auto a = make_bi("0", 10, &processed);
-    CHECK(bi_str(a) == "0");
-    CHECK(legacy_bi_iszero(a.get()));
-    CHECK(processed == 1);
+    auto a = BigInt::parse("0");
+    REQUIRE(a.has_value());
+    CHECK(a->is_zero());
 
-    auto b = make_bi("-0", 10, &processed);
-    CHECK(bi_str(b) == "0");
-    CHECK_FALSE(legacy_bi_is_negative(b.get()));
+    auto neg_zero = BigInt::parse("-0");
+    REQUIRE(neg_zero.has_value());
+    CHECK(neg_zero->is_zero());
+    CHECK_FALSE(neg_zero->is_negative());
+    CHECK(neg_zero->to_string() == "0");
 
-    auto c = make_bi("0000000000000000001234567890123456789", 10, &processed);
-    CHECK(bi_str(c) == "1234567890123456789");
+    auto padded = BigInt::parse("0000000000000000001234567890123456789");
+    REQUIRE(padded.has_value());
+    CHECK(padded->to_string() == "1234567890123456789");
 
-    auto d = make_bi("--+42", 10, &processed);
-    CHECK(bi_str(d) == "42");
+    auto sep = BigInt::parse("-1_000_000_001");
+    REQUIRE(sep.has_value());
+    CHECK(sep->to_string() == "-1000000001");
 
-    auto e = make_bi("---1_000_000_001", 10, &processed);
-    CHECK(bi_str(e) == "-1000000001");
+    auto min_i64 = BigInt(std::numeric_limits<std::int64_t>::min());
+    CHECK(min_i64.to_string() == "-9223372036854775808");
+
+    for (std::string_view bad :
+         {"", "+", "-", "_123", "123_", "1__2", "--1", "12a"}) {
+        auto res = BigInt::parse(bad);
+        REQUIRE_FALSE(res.has_value());
+        CHECK(res.error() == BigIntError::InvalidFormat);
+    }
 }
 
-TEST_CASE("BigInt legacy non-base-10 parsing preserves sign", "[bigint][parse]")
+TEST_CASE("BigInt parses 0b, 0o, 0x, and base-62 0z prefixed literals",
+          "[bigint][parse]")
 {
-    auto h_pos = make_bi("FF", 16);
-    CHECK(bi_str(h_pos) == "255");
+    CHECK(BigInt::parse("0b1010_0101")->to_string() == "165");
+    CHECK(BigInt::parse("-0B1010")->to_string() == "-10");
+    CHECK(BigInt::parse("-0b0")->to_string() == "0");
 
-    // Regression: negative non-base-10 parsing must preserve is_negative
-    auto h_neg = make_bi("-FF", 16);
-    CHECK(bi_str(h_neg) == "-255");
-    CHECK(legacy_bi_is_negative(h_neg.get()));
+    CHECK(BigInt::parse("0o755")->to_string() == "493");
+    CHECK(BigInt::parse("-0O77")->to_string() == "-63");
 
-    auto b_neg = make_bi("-1010", 2);
-    CHECK(bi_str(b_neg) == "-10");
+    CHECK(BigInt::parse("0xFF")->to_string() == "255");
+    CHECK(BigInt::parse("0xff_00")->to_string() == "65280");
+    CHECK(BigInt::parse("-0XFF")->to_string() == "-255");
 
-    auto z_neg = make_bi("-0", 16);
-    CHECK(bi_str(z_neg) == "0");
-    CHECK_FALSE(legacy_bi_is_negative(z_neg.get()));
+    // 0z is base 62 with [0-9A-Za-z]: A=10, Z=35, a=36, z=61
+    CHECK(BigInt::parse("0zA")->to_string() == "10");
+    CHECK(BigInt::parse("0zZ")->to_string() == "35");
+    CHECK(BigInt::parse("0za")->to_string() == "36");
+    CHECK(BigInt::parse("0zz")->to_string() == "61");
+    CHECK(BigInt::parse("0z10")->to_string() == "62");
+    CHECK(BigInt::parse("-0Z10")->to_string() == "-62");
+    CHECK(BigInt::parse("0z1_0z")->to_string() == "3905"); // 1*62^2 + 0*62 + 61
+    CHECK(BigInt::parse("-0z0")->to_string() == "0");
 
-    auto base36 = make_bi("10Z", 36);
-    CHECK(bi_str(base36) == "1331"); // 1*36^2 + 0*36 + 35
+    for (std::string_view bad : {"0b", "0b2", "0o8", "0x", "0x_1", "0z", "0z1_"}) {
+        auto res = BigInt::parse(bad);
+        REQUIRE_FALSE(res.has_value());
+        CHECK(res.error() == BigIntError::InvalidFormat);
+    }
 }
 
-TEST_CASE("BigInt legacy int_to_bi and bi_dup", "[bigint][parse]")
+TEST_CASE("BigInt parse_radix and to_string enforce bases 2..62 alphabets",
+          "[bigint][parse]")
 {
-    auto n = make_bi(-9876543210LL);
-    CHECK(bi_str(n) == "-9876543210");
+    CHECK(BigInt::parse_radix("-FF", 16)->to_string() == "-255");
+    CHECK(BigInt::parse_radix("-1010", 2)->to_string() == "-10");
+    CHECK(BigInt::parse_radix("-0", 16)->to_string() == "0");
 
-    // Regression: int_to_bi reusing negative Bigint with non-negative int
-    legacy_bi_set_int(n.get(), 42);
-    CHECK(bi_str(n) == "42");
-    CHECK_FALSE(legacy_bi_is_negative(n.get()));
+    // Bases 11..36 strictly use [0-9A-Z] (lowercase rejected)
+    CHECK(BigInt::parse_radix("10Z", 36)->to_string() == "1331");
+    CHECK_FALSE(BigInt::parse_radix("ff", 16).has_value());
+    CHECK_FALSE(BigInt::parse_radix("10z", 36).has_value());
 
-    legacy_bi_set_int(n.get(), 0);
-    CHECK(bi_str(n) == "0");
-    CHECK_FALSE(legacy_bi_is_negative(n.get()));
+    // Bases 37..62 add [a-z] for 36..61
+    auto b37 = BigInt::parse_radix("a", 37);
+    REQUIRE(b37.has_value());
+    CHECK(b37->to_string() == "36");
 
-    auto min_i64 = make_bi(std::numeric_limits<int64_t>::min());
-    CHECK(bi_str(min_i64) == "-9223372036854775808");
+    auto b62 = BigInt::parse_radix("-Simple9Z", 62);
+    REQUIRE(b62.has_value());
+    auto rt62 = b62->to_string(62);
+    REQUIRE(rt62.has_value());
+    CHECK(*rt62 == "-Simple9Z");
 
-    LegacyBiPtr dup(legacy_bi_dup(min_i64.get()));
-    CHECK(bi_str(dup) == "-9223372036854775808");
-}
+    CHECK(BigInt(255).to_string(16).value() == "FF");
+    CHECK(BigInt(1331).to_string(36).value() == "10Z");
+    CHECK(BigInt(61).to_string(62).value() == "z");
 
-TEST_CASE("BigInt legacy invalid inputs return null", "[bigint][parse]")
-{
-    CHECK(make_bi("", 10) == nullptr);
-    CHECK(make_bi("_123", 10) == nullptr);
-    CHECK(make_bi("123_", 10) == nullptr);
-    CHECK(make_bi("12", 1) == nullptr);
-    CHECK(make_bi("12", 37) == nullptr);
-    CHECK(make_bi("2", 2) == nullptr);
-
-    ptrdiff_t processed = 0;
-    auto partial = make_bi("102", 2, &processed);
-    CHECK(bi_str(partial) == "2");
-    CHECK(processed == 2);
+    CHECK(BigInt::parse_radix("10", 1).error() == BigIntError::InvalidRadix);
+    CHECK(BigInt::parse_radix("10", 63).error() == BigIntError::InvalidRadix);
+    CHECK(BigInt(10).to_string(1).error() == BigIntError::InvalidRadix);
+    CHECK(BigInt(10).to_string(63).error() == BigIntError::InvalidRadix);
 }

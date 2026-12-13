@@ -1,105 +1,96 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include "legacy_bi_test_helpers.hpp"
+#include "slang/bigint/bigint.hpp"
 
-using slang_test::bi_str;
-using slang_test::LegacyBiPtr;
-using slang_test::make_bi;
+using slang::BigInt;
+using slang::BigIntError;
 
-TEST_CASE("BigInt legacy power edge cases", "[bigint][pow]")
+TEST_CASE("BigInt exponentiation edge cases and errors", "[bigint][pow]")
 {
-    auto zero = make_bi("0");
-    auto two = make_bi("2");
-    auto neg_three = make_bi("-3");
+    CHECK(BigInt(0).checked_pow(0).value() == 1);
+    CHECK(BigInt(0).checked_pow(1).value() == 0);
+    CHECK(BigInt(0).checked_pow(5).value() == 0);
 
-    // 0^0 == 1
-    LegacyBiPtr z0(legacy_bi_pow(zero.get(), 0));
-    CHECK(bi_str(z0) == "1");
+    CHECK(BigInt(2).checked_pow(100).value().to_string() ==
+          "1267650600228229401496703205376");
+    CHECK(BigInt(-3).checked_pow(4).value() == 81);
+    CHECK(BigInt(-3).checked_pow(5).value() == -243);
 
-    // Regression: 0^n == 0 for n > 0
-    LegacyBiPtr z1(legacy_bi_pow(zero.get(), 1));
-    CHECK(bi_str(z1) == "0");
-    LegacyBiPtr z5(legacy_bi_pow(zero.get(), 5));
-    CHECK(bi_str(z5) == "0");
-
-    LegacyBiPtr p100(legacy_bi_pow(two.get(), 100));
-    CHECK(bi_str(p100) == "1267650600228229401496703205376");
-
-    LegacyBiPtr neg_even(legacy_bi_pow(neg_three.get(), 4));
-    CHECK(bi_str(neg_even) == "81");
-    LegacyBiPtr neg_odd(legacy_bi_pow(neg_three.get(), 5));
-    CHECK(bi_str(neg_odd) == "-243");
+    auto neg_exp = BigInt(2).checked_pow(-1);
+    REQUIRE_FALSE(neg_exp.has_value());
+    CHECK(neg_exp.error() == BigIntError::NegativeExponent);
 }
 
-TEST_CASE("BigInt legacy floored division and exact negative multiples",
-          "[bigint][div]")
+TEST_CASE("BigInt truncated vs floored division and remainder", "[bigint][div]")
 {
-    auto seven = make_bi("7");
-    auto four = make_bi("4");
-    auto neg_seven = make_bi("-7");
-    auto neg_four = make_bi("-4");
-    auto neg_eight = make_bi("-8");
+    const BigInt seven(7);
+    const BigInt four(4);
+    const BigInt neg_seven(-7);
+    const BigInt neg_four(-4);
+    const BigInt neg_eight(-8);
 
+    // Truncated division (matches Go / C++ / LLVM sdiv/srem)
     {
-        auto dm = legacy_bi_divmod(neg_seven.get(), four.get());
-        LegacyBiPtr q(dm.quotient);
-        LegacyBiPtr r(dm.remainder);
-        CHECK(bi_str(q) == "-2");
-        CHECK(bi_str(r) == "1");
+        auto dm = neg_seven.checked_divmod(four).value();
+        CHECK(dm.quotient == -1);
+        CHECK(dm.remainder == -3);
+        CHECK(dm.quotient * four + dm.remainder == neg_seven);
     }
     {
-        auto dm = legacy_bi_divmod(seven.get(), neg_four.get());
-        LegacyBiPtr q(dm.quotient);
-        LegacyBiPtr r(dm.remainder);
-        CHECK(bi_str(q) == "-2");
-        CHECK(bi_str(r) == "-1");
+        auto dm = seven.checked_divmod(neg_four).value();
+        CHECK(dm.quotient == -1);
+        CHECK(dm.remainder == 3);
+        CHECK(dm.quotient * neg_four + dm.remainder == seven);
     }
     {
-        // Regression: exact negative multiple -8 / 4 == -2, rem == 0
-        auto dm = legacy_bi_divmod(neg_eight.get(), four.get());
-        LegacyBiPtr q(dm.quotient);
-        LegacyBiPtr r(dm.remainder);
-        CHECK(bi_str(q) == "-2");
-        CHECK(bi_str(r) == "0");
-        CHECK_FALSE(legacy_bi_is_negative(r.get()));
+        auto dm = neg_eight.checked_divmod(four).value();
+        CHECK(dm.quotient == -2);
+        CHECK(dm.remainder.is_zero());
+        CHECK_FALSE(dm.remainder.is_negative());
+    }
+
+    // Floored division (remainder matches sign of divisor)
+    {
+        auto dm = neg_seven.checked_divmod_floor(four).value();
+        CHECK(dm.quotient == -2);
+        CHECK(dm.remainder == 1);
     }
     {
-        // Regression: 0 / -4 == 0, rem == 0
-        auto zero = make_bi("0");
-        auto dm = legacy_bi_divmod(zero.get(), neg_four.get());
-        LegacyBiPtr q(dm.quotient);
-        LegacyBiPtr r(dm.remainder);
-        CHECK(bi_str(q) == "0");
-        CHECK(bi_str(r) == "0");
+        auto dm = seven.checked_divmod_floor(neg_four).value();
+        CHECK(dm.quotient == -2);
+        CHECK(dm.remainder == -1);
     }
+    {
+        auto dm = neg_eight.checked_divmod_floor(four).value();
+        CHECK(dm.quotient == -2);
+        CHECK(dm.remainder.is_zero());
+        CHECK_FALSE(dm.remainder.is_negative());
+    }
+
+    CHECK(seven.checked_divmod(BigInt(0)).error() == BigIntError::DivisionByZero);
+    CHECK(BigInt(0).checked_div(neg_four).value().is_zero());
+    CHECK(BigInt(0).checked_mod(neg_four).value().is_zero());
 }
 
-TEST_CASE("BigInt legacy multi-limb division quotient estimation",
+TEST_CASE("BigInt Knuth multi-limb division identity on large numbers",
           "[bigint][div]")
 {
-    // Case where intermediate remainder has more limbs than divisor and
-    // top limb of remainder < top limb of divisor:
-    // divisor = 5000000001 (limbs: [1, 5]), dividend = 10000000000000000000 (limbs: [0, 0, 10])
-    auto dividend = make_bi("10000000000000000000");
-    auto divisor = make_bi("5000000001");
-    auto dm = legacy_bi_divmod(dividend.get(), divisor.get());
-    LegacyBiPtr q(dm.quotient);
-    LegacyBiPtr r(dm.remainder);
-    CHECK(bi_str(q) == "1999999999");
-    CHECK(bi_str(r) == "3000000001");
+    const auto dividend = BigInt::parse("10000000000000000000").value();
+    const auto divisor = BigInt::parse("5000000001").value();
+    const auto dm = dividend.checked_divmod(divisor).value();
+    CHECK(dm.quotient.to_string() == "1999999999");
+    CHECK(dm.remainder.to_string() == "3000000001");
 
-    // Large 100-digit / 40-digit division identity check
-    auto big_a = make_bi(
-        "69875000000000000000000000005734985700000000000000002857623163728400"
-        "00000000000094832000092487298347289104938000000000000000000000000000"
-        "00283471111111111111120003333384999999999999999722222222225500000000"
-        "00000000000000000000000000000000062643383279502884197");
-    auto big_b = make_bi("1230998777777777777774376573322300000000");
-    auto big_dm = legacy_bi_divmod(big_a.get(), big_b.get());
-    LegacyBiPtr bq(big_dm.quotient);
-    LegacyBiPtr br(big_dm.remainder);
-    LegacyBiPtr qb(legacy_bi_mul(bq.get(), big_b.get()));
-    LegacyBiPtr recon(legacy_bi_add(qb.get(), br.get()));
-    CHECK(bi_str(recon) == bi_str(big_a));
-    CHECK(legacy_bi_compare(br.get(), big_b.get()) < 0);
+    const auto big_a =
+        BigInt::parse(
+            "6987500000000000000000000000573498570000000000000000285762316372"
+            "8400000000000000948320000924872983472891049380000000000000000000"
+            "0000000000002834711111111111111200033333849999999999999997222222"
+            "222255000000000000000000000000000000000000000062643383279502884197")
+            .value();
+    const auto big_b =
+        BigInt::parse("1230998777777777777774376573322300000000").value();
+    const auto big_dm = big_a.checked_divmod(big_b).value();
+    CHECK(big_dm.quotient * big_b + big_dm.remainder == big_a);
+    CHECK(big_dm.remainder < big_b);
 }
