@@ -1,0 +1,37 @@
+# Tooling and task definitions for simple_lang.
+#
+# Manages portable CLI tools that do not have a dedicated C++ dependency manager.
+# - C++ libraries (Catch2) are managed by CMake (cmake/dependencies.cmake).
+# - Native C++ toolchains and system SDKs (clang-21, g++-15, llvm-21-dev, doxygen)
+#   should be installed via your OS package manager for ABI compatibility.
+
+[tools]
+cmake = "4.2"
+ninja = "1.12"
+python = "3"
+
+[tasks.configure]
+description = "Configure Debug build with Clang 21 (ASan + UBSan)"
+run = "CXX=clang++-21 cmake --preset debug"
+
+[tasks.build]
+description = "Build Debug preset targets"
+depends = ["configure"]
+run = "cmake --build --preset debug -j"
+
+[tasks.test]
+description = "Run Catch2 unit tests (Debug preset)"
+depends = ["build"]
+run = "ctest --preset debug --output-on-failure"
+
+[tasks.bench]
+description = "Build and run Release LTO Catch2 micro-benchmarks"
+run = """
+CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
+cmake --build --preset release -j
+./release/tests/slang_benchmarks "[!benchmark]"
+"""
+
+[tasks.docs]
+description = "Generate API documentation with Doxygen (fails on warnings)"
+run = "doxygen Doxyfile"

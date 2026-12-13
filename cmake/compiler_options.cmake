@@ -27,6 +27,7 @@ target_compile_options(
         "$<$<CXX_COMPILER_ID:GNU>:-Wduplicated-branches>"
         "$<$<CXX_COMPILER_ID:GNU>:-Wduplicated-cond>"
         "$<$<CXX_COMPILER_ID:Clang>:-Wno-gcc-compat>"
+        "$<$<CXX_COMPILER_ID:Clang>:-Wdocumentation>"
         "$<$<CONFIG:Debug,RelWithDebInfo>:-fsanitize=address,undefined>"
         "$<$<CONFIG:Debug>:-Og>"
 )
