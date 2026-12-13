@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::codegen::LlvmBackendContext.
+
 #include "slang/codegen/llvm_context.hpp"
 
 #include <llvm/IR/LLVMContext.h>
@@ -13,8 +16,11 @@ namespace slang::codegen {
 
 namespace {
 
+/// @brief Initializes LLVM's native target, asm printer, and asm parser exactly once.
 void initialize_native_llvm_target_once()
 {
+    // LLVM target registration mutates global registries; guard with call_once
+    // so multiple contexts or tests can initialize safely.
     static std::once_flag init_flag;
     std::call_once(init_flag, []() {
         llvm::InitializeNativeTarget();

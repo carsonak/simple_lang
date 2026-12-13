@@ -37,7 +37,7 @@
   - Single `_` separators are valid between digits (`1_000_000`, `0xFF_00`); leading, trailing, or consecutive `__` separators are rejected.
   - Arbitrary-precision suffix `n` constructs `bigint` literals in the full grammar.
 - **Strings**:
-  - Double-quoted strings `"..."` support escapes `\"`, `\\`, `\n`, `\t`, `\r`, and `\0`.
+  - Double-quoted strings `"..."` support escape sequences for double-quote, backslash (`\\`), newline (`\n`), tab (`\t`), carriage return (`\r`), and NUL (`\0`).
   - `f"..."` is lexically reserved for future format strings without breaking ordinary `f` identifiers.
 
 ---
@@ -60,16 +60,17 @@
 
 ### Structs & Interfaces (No Class Hierarchy)
 - Structs store data fields and explicit-`self` methods; **there is no inheritance, `virtual` class tree, `|>`, or UFCS**:
-  ```text
-  struct Vec2 {
-      x: f64;
-      y: f64;
 
-      fun norm_sq(self: *Self) -> f64 {
-          return self.x * self.x + self.y * self.y;
-      }
-  }
-  ```
+```text
+struct Vec2 {
+    x: f64;
+    y: f64;
+
+    fun norm_sq(self: *Self) -> f64 {
+        return self.x * self.x + self.y * self.y;
+    }
+}
+```
 - Struct construction uses `Type.{ field: val }` or context-inferred `.{ field: val }`.
 - `packed struct` specifies bit-packed layout with no padding.
 - Go-style structural `interface`s constrain generic parameters (`fun sum![T: Numeric](xs: []T)`) and support explicit dynamic dispatch fat pointers where requested.
@@ -104,9 +105,10 @@
 - Headers require **no parentheses**: `if cond { ... } elif other { ... } else { ... }`.
 - `match` arms are exhaustive over enums and patterns.
 - Any `if`/`else`, `match`, `region`, or freestanding `{ ... }` block can produce a value via `yield`:
-  ```text
-  let label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
-  ```
+
+```text
+let label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
+```
 
 ### Unified `for` Loops (`then` / `finally`)
 All looping forms consolidate cleanly under `for` (no `while` keyword):

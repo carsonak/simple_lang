@@ -32,7 +32,7 @@ All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic
 |---|---|---|---|
 | **Support** | `support/logger.hpp` | `support/logger.cpp` | Dependency-injected `Logger` (`Trace..Off`), category bitmask filtering (`Driver`, `Source`, `Lexer`, `BigInt`, `Codegen`), CLI flag parsers, and `ScopedPhaseTimer` microsecond timing (`Off` by default with single-branch cost). |
 | **Diagnostics** | `diag/diagnostic.hpp` | `diag/diagnostic.cpp` | Structured `DiagnosticEngine` and `render_diagnostic(...)` rendering `--> file:line:col`, surrounding line context, tab-aligned `^~~~` carets, and actionable hints. |
-| **Source** | `source/source_buffer.hpp`, `source/source_reader.hpp` | `source/source_buffer.cpp`, `source/source_reader.cpp` | Pre-indexed $O(1)$ line slicing + $O(\log N)$ byte-offset lookup (`SourceBuffer`), plus byte-safe `0xFF` zero-copy/stream `SourceReader`. |
+| **Source** | `source/source_buffer.hpp`, `source/source_reader.hpp` | `source/source_buffer.cpp`, `source/source_reader.cpp` | Pre-indexed `O(1)` line slicing and `O(log N)` byte-offset lookup (`SourceBuffer`), plus byte-safe `0xFF` zero-copy/stream `SourceReader`. |
 | **BigInt** | `bigint/bigint.hpp` | `bigint/bigint_{core,parse,add_sub,mul,div_pow}.cpp` | Base-$10^9$ arbitrary-precision integer value type with radices `2..62`, auto-prefixes `0b`/`0o`/`0x`/`0z`, Karatsuba multiplication, normalized Knuth Algorithm D division (`checked_divmod` & `checked_divmod_floor`), and `checked_pow`. |
 | **Lexer** | `lexer/token.hpp`, `lexer/lexer.hpp` | `lexer/token.cpp`, `lexer/lexer.cpp` | Tokenizes `//` line comments, nested `/* ... */` block comments (`emit_comments` toggle), `0b`/`0o`/`0x`/`0z` integers, escaped strings, keywords (`fun`, `for`, `and`, `or`, `not`), `!=`, accurate `SourceSpan`s, and caret errors. |
 | **Driver & CLI** | `driver/driver.hpp` | `driver/driver.cpp`, `tools/slangc/main.cpp` | Parses `--log-level`, `--log-filter`, `--emit-comments`, `--no-tokens`, runs file/stdin/multiline-interactive sessions. |
@@ -58,7 +58,18 @@ Every library component is pure, stateless-global-free, and accepts explicit `Lo
 
 ---
 
-## 4. Partial Compilation (`.slmod`), Self-Hosting & REPL Roadmap
+## 4. Code Documentation (`Doxygen` & `-Wdocumentation`)
+
+- All public headers (`include/slang/`), internal headers (`lib/*/*_internal.hpp`), and internal `.cpp` helper functions carry `///` Doxygen comments (`@file`, `@brief`, `@param`, `@return`, `@note`, `@invariant`) matching `Doxyfile` (`JAVADOC_AUTOBRIEF = NO`).
+- Do not duplicate header API doc blocks on `.cpp` method definitions; use concise inline comments in `.cpp` files to explain non-obvious algorithmic invariants.
+- Verify zero documentation warnings with both Clang `-Wdocumentation` (enabled under `-Werror`) and Doxygen:
+  ```bash
+  doxygen Doxyfile
+  ```
+
+---
+
+## 5. Partial Compilation (`.slmod`), Self-Hosting & REPL Roadmap
 
 1. **Front-to-Back Pipeline Stages (Planned Next)**:
    - **Pass 1 (Module Indexer)**: Parse directories defined in `slang.toml`, index all top-level `fun`, `struct`, `enum`, `interface`, and `type` declarations in order-independent symbol tables, and resolve imports along an acyclic DAG.

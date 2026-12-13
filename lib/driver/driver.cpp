@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::driver::Driver and CLI argument parsing.
+
 #include "slang/driver/driver.hpp"
 
 #include <format>
@@ -12,6 +15,13 @@ namespace slang::driver {
 
 namespace {
 
+/// @brief Extracts the value for a CLI option supporting both `--flag=val` and `--flag val`.
+/// @param argc Total argument count.
+/// @param argv Argument vector.
+/// @param idx Current argument index (incremented if consuming the next argv slot).
+/// @param arg Current argument view.
+/// @param prefix Canonical option prefix (e.g., `"--log-level"`).
+/// @return Option value string on success, or an error message if missing.
 std::expected<std::string, std::string>
 consume_flag_value(int argc, const char* const* argv, int& idx,
                    std::string_view arg, std::string_view prefix)
@@ -23,6 +33,9 @@ consume_flag_value(int argc, const char* const* argv, int& idx,
     return std::unexpected(std::format("missing value for '{}'", prefix));
 }
 
+/// @brief Reads an entire file into memory in binary mode without throwing exceptions.
+/// @param path Filesystem path to open.
+/// @return File contents on success, or a descriptive error message.
 std::expected<std::string, std::string> read_file_contents(const std::string& path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -145,6 +158,8 @@ int Driver::run_interactive(std::istream& in, std::ostream& out,
                              .emit_comments = options_.emit_comments});
         const auto tokens = lex.tokenize_all();
 
+        // If the only error is an unclosed block comment, keep accumulating lines
+        // under the `... ` continuation prompt until closed or EOF.
         if (lex.has_unclosed_block_comment() && diags.error_count() == 1)
             continue;
 

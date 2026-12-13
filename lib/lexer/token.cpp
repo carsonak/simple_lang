@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of TokenKind naming and Token formatting.
+
 #include "slang/lexer/token.hpp"
 
 #include <format>

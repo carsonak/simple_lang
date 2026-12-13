@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::lexer::Lexer.
+
 #include "slang/lexer/lexer.hpp"
 
 #include <algorithm>
@@ -10,21 +13,34 @@ namespace slang::lexer {
 
 namespace {
 
+/// @brief Tests whether @p ch is an ASCII decimal digit (`0..9`).
+/// @param ch Character to classify.
+/// @return `true` if `'0' <= ch <= '9'`.
 constexpr bool is_ascii_digit(char ch) noexcept
 {
     return ch >= '0' && ch <= '9';
 }
 
+/// @brief Tests whether @p ch can begin an identifier (`[A-Za-z_]`).
+/// @param ch Character to classify.
+/// @return `true` if @p ch is an ASCII letter or underscore.
 constexpr bool is_id_start(char ch) noexcept
 {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
 }
 
+/// @brief Tests whether @p ch can continue an identifier (`[A-Za-z0-9_]`).
+/// @param ch Character to classify.
+/// @return `true` if @p ch is ASCII alphanumeric or underscore.
 constexpr bool is_id_continue(char ch) noexcept
 {
     return is_id_start(ch) || is_ascii_digit(ch);
 }
 
+/// @brief Validates whether @p ch is a legal digit for a supported literal base.
+/// @param ch Candidate digit character.
+/// @param radix Literal radix (`2`, `8`, `10`, `16`, or `62`).
+/// @return `true` if @p ch belongs to the digit set of @p radix.
 constexpr bool is_valid_digit_for_base(char ch, int radix) noexcept
 {
     if (radix == 2) return ch == '0' || ch == '1';
@@ -41,6 +57,9 @@ constexpr bool is_valid_digit_for_base(char ch, int radix) noexcept
     return false;
 }
 
+/// @brief Maps a scanned identifier spelling to its keyword TokenKind if reserved.
+/// @param text Identifier text.
+/// @return Matching keyword TokenKind, or TokenKind::Identifier.
 TokenKind classify_keyword(std::string_view text) noexcept
 {
     struct Entry {
@@ -125,6 +144,8 @@ Token Lexer::lex_comment_line(source::SourceLocation start)
 Token Lexer::lex_comment_block(source::SourceLocation start)
 {
     std::string body;
+    // Track nesting depth so inner `/* ... */` comments never prematurely close
+    // outer block comments (preserving future doc-comment / directive nesting).
     int depth = 1;
 
     while (depth > 0) {
@@ -219,6 +240,8 @@ Token Lexer::lex_number(source::SourceLocation start, char first)
             continue;
         }
         if (is_id_continue(*ch)) {
+            // Consume any invalid trailing alphanumeric tail so diagnostics
+            // highlight the entire malformed literal in a single error.
             invalid = true;
             prev_underscore = false;
             lexeme.push_back(*reader_.advance());

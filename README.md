@@ -4,9 +4,9 @@
 
 ## Prerequisites
 
-- CMake 3.27+
-- C++23 compiler (Clang 21+ or GCC 15+)
-- LLVM 21 (`llvm-config-21` / `LLVMConfig.cmake` with `libLLVM`)
+- CMake 3.27+ (or `mise install` via [mise.toml](mise.toml) for portable CLI tools `cmake`, `ninja`, and `python`)
+- C++23 compiler (Clang 21+ or GCC 15+) and LLVM 21 (`llvm-config-21` / `LLVMConfig.cmake` with `libLLVM`) via your OS package manager
+- Doxygen (`doxygen Doxyfile`) for generating API documentation
 - Network access on first configure if Catch2 v3.8.0 is fetched via CMake `FetchContent`
 
 ## Repository Layout
@@ -36,7 +36,12 @@ CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
 cmake --build --preset release -j
 ctest --preset release --output-on-failure
 ./release/tests/slang_benchmarks "[!benchmark]"
+
+# Generate API documentation (fails on undocumented symbols or parameter mismatches)
+doxygen Doxyfile
 ```
+
+Common workflows are also available as `mise` tasks (`mise run build`, `mise run test`, `mise run bench`, `mise run docs`).
 
 ## `slangc` CLI Options
 

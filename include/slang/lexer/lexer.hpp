@@ -1,3 +1,6 @@
+/// @file
+/// @brief Configurable lexical analyzer emitting Tokens and caret Diagnostics.
+
 #ifndef SLANG_LEXER_LEXER_HPP
 #define SLANG_LEXER_LEXER_HPP
 
@@ -11,22 +14,34 @@
 
 namespace slang::lexer {
 
-/// Configuration options for lexical analysis.
+/// @brief Configuration options controlling lexical analysis behavior.
 struct LexerOptions {
-    bool emit_comments = false;
+    bool emit_comments = false; ///< When `true`, emits CommentLine and CommentBlock tokens.
 };
 
-/// Lexical analyzer with configurable comment emission, caret diagnostics,
-/// and phase/trace logging.
+/// @brief Lexical analyzer with nested block comments, radix literals,
+///        structured diagnostics, and optional Logger phase/trace hooks.
 class Lexer {
 public:
+    /// @brief Constructs a lexer scanning @p buffer.
+    /// @param buffer Immutable source buffer (must outlive this lexer).
+    /// @param diag Diagnostic engine receiving lexical error reports.
+    /// @param logger Optional logger for phase timings and token traces (`nullptr` disables).
+    /// @param options Behavioral flags such as comment emission.
     Lexer(const source::SourceBuffer& buffer, diag::DiagnosticEngine& diag,
           support::Logger* logger = nullptr,
           LexerOptions options = {}) noexcept;
 
+    /// @brief Scans and returns the next lexical token from the buffer.
+    /// @return Next Token, ending with TokenKind::EndOfFile.
     [[nodiscard]] Token next_token();
+
+    /// @brief Tokenizes the entire source buffer up to and including TokenKind::EndOfFile.
+    /// @return Vector of all scanned tokens terminating with TokenKind::EndOfFile.
     [[nodiscard]] std::vector<Token> tokenize_all();
 
+    /// @brief Reports whether scanning encountered an unclosed `/* ... */` block comment.
+    /// @return `true` if EOF was reached inside a block comment (used by interactive prompts).
     [[nodiscard]] bool has_unclosed_block_comment() const noexcept
     {
         return unclosed_block_comment_;

@@ -1,3 +1,6 @@
+/// @file
+/// @brief CLI argument parsing and frontend driver orchestration.
+
 #ifndef SLANG_DRIVER_DRIVER_HPP
 #define SLANG_DRIVER_DRIVER_HPP
 
@@ -11,36 +14,65 @@
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"
 
-namespace slang::driver {
+namespace slang {
+/// @brief Command-line interface parsing and compiler session driver.
+namespace driver {
 
-/// Parsed CLI options controlling the compiler frontend driver.
+/// @brief Parsed CLI options controlling the compiler frontend driver.
 struct DriverOptions {
-    std::vector<std::string> input_files;
-    support::LogLevel log_level = support::LogLevel::Off;
-    support::LogCategory log_categories = support::LogCategory::All;
-    bool emit_comments = false;
-    bool dump_tokens = true;
-    bool show_help = false;
-    bool interactive = false;
+    std::vector<std::string> input_files;               ///< Positional `.sl` source file paths.
+    support::LogLevel log_level = support::LogLevel::Off; ///< Active logging severity threshold.
+    support::LogCategory log_categories = support::LogCategory::All; ///< Enabled logging subsystem filter.
+    bool emit_comments = false; ///< Preserves comment tokens when `true`.
+    bool dump_tokens = true;    ///< Prints formatted tokens to stdout when `true`.
+    bool show_help = false;     ///< Prints usage information and exits with `0` when `true`.
+    bool interactive = false;   ///< Runs line-by-line interactive prompt mode when `true`.
 };
 
+/// @brief Parses CLI arguments into DriverOptions.
+/// @param argc Argument count (including program name at index `0`).
+/// @param argv Null-terminated argument string array.
+/// @return Parsed DriverOptions on success, or an error message string.
 [[nodiscard]] std::expected<DriverOptions, std::string>
 parse_cli_args(int argc, const char* const* argv);
 
+/// @brief Writes CLI usage help text to @p out.
+/// @param out Destination output stream.
+/// @param program_name Invoked binary name printed in the usage line.
 void print_usage(std::ostream& out, std::string_view program_name);
 
-/// Coordinates source loading, lexing, diagnostics rendering, and logging.
+/// @brief Coordinates source loading, lexing, caret diagnostics rendering, and logging.
 class Driver {
 public:
+    /// @brief Constructs a driver configured with @p options.
+    /// @param options Parsed CLI options controlling execution.
     explicit Driver(DriverOptions options = {});
 
+    /// @brief Executes the configured driver mode (help, files, stdin, or interactive).
+    /// @param in Input stream used when no positional files are supplied.
+    /// @param out Output stream for token dumps, prompts, and help text.
+    /// @param err Error stream for caret diagnostics and I/O errors.
+    /// @param log_sink Optional stream receiving structured logs (defaults to @p err when `nullptr`).
+    /// @return Process exit code (`0` on success, non-zero on error).
     [[nodiscard]] int run(std::istream& in, std::ostream& out,
                           std::ostream& err, std::ostream* log_sink = nullptr);
 
+    /// @brief Lexes a single immutable SourceBuffer and renders tokens or diagnostics.
+    /// @param buffer Named source buffer to process.
+    /// @param out Output stream for token dumps.
+    /// @param err Error stream for caret diagnostics.
+    /// @param logger Active logger for phase and trace output.
+    /// @return `0` if no error diagnostics occurred, `1` otherwise.
     [[nodiscard]] int run_buffer(const source::SourceBuffer& buffer,
                                  std::ostream& out, std::ostream& err,
                                  support::Logger& logger) const;
 
+    /// @brief Runs an interactive line-oriented session supporting multiline block comments.
+    /// @param in Interactive input stream.
+    /// @param out Output stream for prompts (`> ` / `... `) and token dumps.
+    /// @param err Error stream for caret diagnostics.
+    /// @param logger Active logger for phase and trace output.
+    /// @return `0` on clean exit, or non-zero if EOF hits an unclosed block comment.
     [[nodiscard]] int run_interactive(std::istream& in, std::ostream& out,
                                       std::ostream& err,
                                       support::Logger& logger) const;
@@ -49,6 +81,7 @@ private:
     DriverOptions options_;
 };
 
-} // namespace slang::driver
+} // namespace driver
+} // namespace slang
 
 #endif // SLANG_DRIVER_DRIVER_HPP
