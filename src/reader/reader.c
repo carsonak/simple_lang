@@ -1,5 +1,11 @@
+#if __has_include(<readline/readline.h>) && __has_include(<readline/history.h>)
+#define SLANG_HAS_READLINE 1
 #include <readline/history.h>   // history
 #include <readline/readline.h>  // readline
+#else
+#define SLANG_HAS_READLINE 0
+#include <string.h>
+#endif
 
 #include "reader.h"
 #include "xalloc.h"
@@ -19,6 +25,7 @@ static void _reader_update_stream(
 	const char *const restrict prompt, FILE *const restrict stream
 )
 {
+#if SLANG_HAS_READLINE
 	const char *const restrict curr_line = readline(prompt);
 
 	if (!curr_line)
@@ -68,6 +75,23 @@ static void _reader_update_stream(
 	fseek(stream, -stream_offset, SEEK_CUR);
 cleanup:
 	xfree((void *)curr_line);
+#else
+	char buffer[1024];
+
+	if (prompt)
+	{
+		fputs(prompt, stdout);
+		fflush(stdout);
+	}
+
+	if (!fgets(buffer, sizeof(buffer), stdin))
+		return;
+
+	const long pos = ftell(stream);
+	fputs(buffer, stream);
+	if (pos >= 0)
+		fseek(stream, pos, SEEK_SET);
+#endif
 }
 
 /*!

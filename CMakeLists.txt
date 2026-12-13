@@ -1,50 +1,33 @@
 cmake_minimum_required(VERSION 3.27)
 
 project(
-    bigint_calc
-    DESCRIPTION "Simple arbitrary precision calculator"
-    LANGUAGES C
+    simple_lang
+    VERSION 0.2.0
+    DESCRIPTION "Simple compiled programming language with arbitrary-precision math and LLVM backend"
+    LANGUAGES C CXX
 )
 
-include(CheckIPOSupported)
-check_ipo_supported(RESULT LTO_available)
-if(LTO_available)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION
-        "$<NOT:$<CONFIG:Debug>>"
-        CACHE BOOL "Enable Interprocedural Optimisations for non-debug builds."
-    )
-endif()
-
-# Compiler warnings
 set(CMAKE_C_STANDARD 17)
-add_compile_options(
-    -Wall
-    -Wextra
-    -pedantic
-    -Wformat=2
-    -Wshadow
-    "$<$<C_COMPILER_ID:GNU>:-Wduplicated-branches>"
-    "$<$<C_COMPILER_ID:GNU>:-Wduplicated-cond>"
-    "$<$<C_COMPILER_ID:Clang>:-Wno-gcc-compat>"
-    -Werror
-    "$<$<CONFIG:Debug,RelWithDebInfo>:-fsanitize=address,undefined>"
-    "$<$<AND:$<C_COMPILER_ID:GNU,Clang>,$<CONFIG:Debug>>:-Og>"
-)
-add_link_options(
-    "$<$<CONFIG:Debug,RelWithDebInfo>:-fsanitize=address,undefined>"
-)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Main program
+option(SIMPLE_LANG_ENABLE_TESTING "Enable Catch2 test suites for simple_lang"
+       ${PROJECT_IS_TOP_LEVEL}
+)
+option(SIMPLE_LANG_ENABLE_BENCHMARKS "Enable Catch2 micro-benchmarks" OFF)
+
+include(cmake/compiler_options.cmake)
+include(cmake/dependencies.cmake)
+
+# Legacy C executable during incremental C++23 migration
 add_executable(calc)
+target_link_libraries(calc PRIVATE slang_compiler_options)
 
 add_subdirectory(src)
 
-# Tests are automatically built if this is the main project
-option(BIGINT_CALC_ENABLE_TESTING "Enable tests for bigint_calc"
-       ${PROJECT_IS_TOP_LEVEL}
-)
-
-if(BIGINT_CALC_ENABLE_TESTING)
+if(SIMPLE_LANG_ENABLE_TESTING)
     enable_testing()
     add_subdirectory(tests)
 endif()

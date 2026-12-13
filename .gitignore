@@ -1,15 +1,17 @@
-# python caches
-__pycache__
-.mypy_cache
+# Python caches
+__pycache__/
+.mypy_cache/
 
-# Build files
-build/*
-debug/*
-release-debug/*
-release/*
+# Build outputs
+build/
+build-*/
+debug/
+release-debug/
+release/
 
-# local configs
+# Local presets
 CMakeUserPresets.json
 
-# doxygen
-docs/*
+# Generated Doxygen output
+build-docs/
+docs/doxygen/

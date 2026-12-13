@@ -14,6 +14,11 @@ target_include_directories(reader PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_include_directories(String_type PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 
 target_link_libraries(Bigint PUBLIC Bigint_common)
+target_link_libraries(Bigint_common PUBLIC slang_compiler_options)
+target_link_libraries(Deque INTERFACE slang_compiler_options)
+target_link_libraries(hash_table PRIVATE slang_compiler_options)
+target_link_libraries(parser PRIVATE slang_compiler_options)
+target_link_libraries(String_type PRIVATE slang_compiler_options)
 
 target_sources(calc PRIVATE main.c)
 target_link_libraries(calc PRIVATE Bigint Deque hash_table parser reader String_type)
