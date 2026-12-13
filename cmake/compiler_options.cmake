@@ -17,18 +17,15 @@ target_compile_features(slang_compiler_options INTERFACE cxx_std_23)
 target_compile_options(
     slang_compiler_options
     INTERFACE
+        -fno-exceptions
         -Wall
         -Wextra
         -Wpedantic
         -Wformat=2
         -Wshadow
         -Werror
-        "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>"
-        "$<$<AND:$<C_COMPILER_ID:GNU>,$<COMPILE_LANGUAGE:C>>:-Wduplicated-branches>"
-        "$<$<AND:$<C_COMPILER_ID:GNU>,$<COMPILE_LANGUAGE:C>>:-Wduplicated-cond>"
-        "$<$<AND:$<CXX_COMPILER_ID:GNU>,$<COMPILE_LANGUAGE:CXX>>:-Wduplicated-branches>"
-        "$<$<AND:$<CXX_COMPILER_ID:GNU>,$<COMPILE_LANGUAGE:CXX>>:-Wduplicated-cond>"
-        "$<$<C_COMPILER_ID:Clang>:-Wno-gcc-compat>"
+        "$<$<CXX_COMPILER_ID:GNU>:-Wduplicated-branches>"
+        "$<$<CXX_COMPILER_ID:GNU>:-Wduplicated-cond>"
         "$<$<CXX_COMPILER_ID:Clang>:-Wno-gcc-compat>"
         "$<$<CONFIG:Debug,RelWithDebInfo>:-fsanitize=address,undefined>"
         "$<$<CONFIG:Debug>:-Og>"
