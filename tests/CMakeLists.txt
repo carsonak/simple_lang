@@ -42,6 +42,13 @@ target_link_libraries(
                        legacy_c_bridge
 )
 
+add_executable(test_logger_and_diag support/test_logger_and_diag.cpp)
+target_link_libraries(
+    test_logger_and_diag PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                                 slang_support slang_diag slang_source
+)
+
 catch_discover_tests(test_bigint)
 catch_discover_tests(test_source_reader)
 catch_discover_tests(test_lexer)
+catch_discover_tests(test_logger_and_diag)
