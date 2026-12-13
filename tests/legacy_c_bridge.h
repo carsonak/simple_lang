@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,6 +49,29 @@ LegacyDivModResult legacy_bi_divmod(LegacyBigint* a, LegacyBigint* b);
 LegacyBigint* legacy_bi_div(LegacyBigint* a, LegacyBigint* b);
 LegacyBigint* legacy_bi_mod(LegacyBigint* a, LegacyBigint* b);
 LegacyBigint* legacy_bi_pow(LegacyBigint* base, int64_t exp);
+
+typedef struct LegacyReader LegacyReader;
+
+LegacyReader* legacy_reader_from_memory(const char* text, size_t len);
+void legacy_reader_close(LegacyReader* r);
+int legacy_reader_peekc(LegacyReader* r);
+int legacy_reader_getc(LegacyReader* r);
+char* legacy_reader_getline(LegacyReader* r);
+size_t legacy_reader_line(const LegacyReader* r);
+size_t legacy_reader_column(const LegacyReader* r);
+const char* legacy_reader_prompt(const LegacyReader* r);
+
+typedef struct LegacyTokenData
+{
+    int id;
+    size_t line;
+    size_t column;
+    char* lexeme;
+} LegacyTokenData;
+
+bool legacy_lex_line(LegacyReader* r, LegacyTokenData** out_tokens,
+                     size_t* out_count);
+void legacy_free_tokens(LegacyTokenData* tokens, size_t count);
 
 #ifdef __cplusplus
 }

@@ -1,10 +1,18 @@
 add_library(legacy_c_bridge STATIC legacy_c_bridge.c)
-target_link_libraries(legacy_c_bridge PRIVATE Bigint slang_compiler_options)
+target_link_libraries(
+    legacy_c_bridge PRIVATE Bigint reader parser String_type Deque
+                            slang_compiler_options
+)
 target_include_directories(
     legacy_c_bridge
     PUBLIC ${CMAKE_CURRENT_LIST_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/Bigint
             ${PROJECT_SOURCE_DIR}/src/Bigint/internals
+            ${PROJECT_SOURCE_DIR}/src/reader
+            ${PROJECT_SOURCE_DIR}/src/parser
+            ${PROJECT_SOURCE_DIR}/src/parser/internals
+            ${PROJECT_SOURCE_DIR}/src/String
+            ${PROJECT_SOURCE_DIR}/src/Deque
             ${PROJECT_SOURCE_DIR}/src/xalloc
 )
 
@@ -22,4 +30,18 @@ target_link_libraries(
 )
 target_include_directories(test_bigint PRIVATE ${CMAKE_CURRENT_LIST_DIR}/bigint)
 
+add_executable(test_source_reader source/test_source_reader.cpp)
+target_link_libraries(
+    test_source_reader PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                               legacy_c_bridge
+)
+
+add_executable(test_lexer lexer/test_lexer.cpp)
+target_link_libraries(
+    test_lexer PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                       legacy_c_bridge
+)
+
 catch_discover_tests(test_bigint)
+catch_discover_tests(test_source_reader)
+catch_discover_tests(test_lexer)
