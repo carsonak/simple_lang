@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::source::SourceBuffer line indexing.
+
 #include "slang/source/source_buffer.hpp"
 
 #include <algorithm>
@@ -7,6 +10,7 @@ namespace slang::source {
 SourceBuffer::SourceBuffer(std::string name, std::string content)
     : name_(std::move(name)), content_(std::move(content))
 {
+    // Line 1 always starts at byte offset 0; each '\n' begins the next line.
     line_starts_.push_back(0);
     for (std::size_t i = 0; i < content_.size(); ++i) {
         if (content_[i] == '\n')
@@ -25,6 +29,7 @@ SourceBuffer::line_text(std::size_t one_based_line) const noexcept
                           ? line_starts_[one_based_line]
                           : content_.size();
 
+    // Strip LF and optional preceding CR so diagnostic rendering is platform-neutral.
     if (end > start && content_[end - 1] == '\n')
         --end;
     if (end > start && content_[end - 1] == '\r')
@@ -37,6 +42,8 @@ SourceLocation
 SourceBuffer::location_for_offset(std::size_t offset) const noexcept
 {
     const std::size_t clamped = std::min(offset, content_.size());
+    // upper_bound finds the first line starting strictly after `clamped`, so
+    // subtracting 1 yields the owning 0-based line index.
     const auto it = std::upper_bound(line_starts_.begin(), line_starts_.end(),
                                      clamped);
     const std::size_t line_idx =

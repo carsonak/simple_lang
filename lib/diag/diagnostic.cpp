@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::diag::DiagnosticEngine and caret snippet renderer.
+
 #include "slang/diag/diagnostic.hpp"
 
 #include <algorithm>
@@ -7,6 +10,9 @@ namespace slang::diag {
 
 namespace {
 
+/// @brief Counts the base-10 digits needed to display line number @p n.
+/// @param n Non-negative line number.
+/// @return Minimum gutter width in characters (at least 1).
 std::size_t digit_count(std::size_t n) noexcept
 {
     std::size_t width = 1;
@@ -111,11 +117,14 @@ void render_diagnostic(const Diagnostic& diag,
         if (line == target_line) {
             out << ' ' << blank_gutter << " | ";
             const std::size_t prefix_len = target_col - 1;
+            // Preserve literal tabs before the caret so alignment matches the
+            // terminal's tab stops on the source line above.
             for (std::size_t i = 0; i < prefix_len; ++i) {
                 const char ch = (i < text.size() && text[i] == '\t') ? '\t' : ' ';
                 out << ch;
             }
 
+            // Clamp highlight width to the remainder of the current line.
             const std::size_t avail =
                 prefix_len < text.size() ? (text.size() - prefix_len) : 1;
             const std::size_t caret_len =

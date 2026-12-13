@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::support::Logger and CLI log flag parsers.
+
 #include "slang/support/logger.hpp"
 
 #include <cctype>
@@ -7,6 +10,9 @@ namespace slang::support {
 
 namespace {
 
+/// @brief Returns an ASCII-lowercased copy of @p sv for case-insensitive matching.
+/// @param sv Input ASCII string view.
+/// @return Lowercased string.
 std::string ascii_lower(std::string_view sv)
 {
     std::string out;
@@ -16,6 +22,9 @@ std::string ascii_lower(std::string_view sv)
     return out;
 }
 
+/// @brief Strips leading and trailing ASCII whitespace from @p sv.
+/// @param sv Input string view.
+/// @return Sub-view with surrounding whitespace removed.
 std::string_view trim_ascii(std::string_view sv) noexcept
 {
     while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front())))
@@ -83,6 +92,7 @@ ScopedPhaseTimer::ScopedPhaseTimer(Logger* logger, LogCategory category,
       level_(level),
       active_(logger_ != nullptr && logger_->is_enabled(level_, category_))
 {
+    // Skip clock acquisition completely when logging is inactive.
     if (active_) {
         start_ = std::chrono::steady_clock::now();
         logger_->log(level_, category_,

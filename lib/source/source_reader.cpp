@@ -1,3 +1,6 @@
+/// @file
+/// @brief Implementation of slang::source::SourceReader.
+
 #include "slang/source/source_reader.hpp"
 
 #include <utility>
@@ -54,7 +57,8 @@ std::optional<char> SourceReader::advance()
         ++loc_.column;
     }
 
-    // Periodically compact consumed prefix in stream mode to bound memory.
+    // Periodically compact the consumed prefix in stream mode to bound memory
+    // while keeping amortized O(1) per-byte cost.
     if (stream_ != nullptr && pos_ >= 4096) {
         stream_buf_.erase(0, pos_);
         pos_ = 0;
