@@ -37,11 +37,18 @@ if(SIMPLE_LANG_ENABLE_TESTING)
                             slang_driver
     )
 
+    add_executable(test_llvm_smoke codegen/test_llvm_smoke.cpp)
+    target_link_libraries(
+        test_llvm_smoke PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                                slang_codegen
+    )
+
     catch_discover_tests(test_bigint)
     catch_discover_tests(test_source_reader)
     catch_discover_tests(test_lexer)
     catch_discover_tests(test_logger_and_diag)
     catch_discover_tests(test_driver)
+    catch_discover_tests(test_llvm_smoke)
 endif()
 
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)
