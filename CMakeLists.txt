@@ -27,6 +27,7 @@ target_link_libraries(calc PRIVATE slang_compiler_options)
 
 add_subdirectory(src)
 add_subdirectory(lib)
+add_subdirectory(tools)
 
 if(SIMPLE_LANG_ENABLE_TESTING)
     enable_testing()

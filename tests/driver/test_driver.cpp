@@ -1,0 +1,86 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <sstream>
+
+#include "slang/driver/driver.hpp"
+
+using namespace slang::driver;
+using namespace slang::support;
+
+TEST_CASE("Driver parses CLI logging and mode options", "[driver]")
+{
+    const std::array<const char*, 6> argv = {
+        "slangc", "--log-level=debug", "--log-filter=lexer,driver",
+        "--emit-comments", "--no-tokens", "input.sl",
+    };
+
+    auto opts = parse_cli_args(static_cast<int>(argv.size()), argv.data());
+    REQUIRE(opts.has_value());
+    CHECK(opts->log_level == LogLevel::Debug);
+    CHECK(has_category(opts->log_categories, LogCategory::Lexer));
+    CHECK(has_category(opts->log_categories, LogCategory::Driver));
+    CHECK_FALSE(has_category(opts->log_categories, LogCategory::Codegen));
+    CHECK(opts->emit_comments);
+    CHECK_FALSE(opts->dump_tokens);
+    REQUIRE(opts->input_files.size() == 1);
+    CHECK(opts->input_files[0] == "input.sl");
+
+    const std::array<const char*, 2> bad_argv = {"slangc", "--bogus-flag"};
+    CHECK_FALSE(parse_cli_args(2, bad_argv.data()).has_value());
+}
+
+TEST_CASE("Driver executes buffer mode with token output and caret errors",
+          "[driver]")
+{
+    {
+        DriverOptions opts;
+        opts.log_level = LogLevel::Debug;
+        opts.log_categories = LogCategory::Lexer | LogCategory::Driver;
+        Driver driver(opts);
+
+        std::istringstream in("fun main() { return 0z10; }");
+        std::ostringstream out;
+        std::ostringstream err;
+        std::ostringstream logs;
+
+        CHECK(driver.run(in, out, err, &logs) == 0);
+        CHECK(err.str().empty());
+        CHECK(out.str().find("KW_FUN") != std::string::npos);
+        CHECK(out.str().find("NUM = 0z10") != std::string::npos);
+        CHECK(logs.str().find("[debug][driver] begin driver_run") !=
+              std::string::npos);
+    }
+
+    {
+        Driver driver(DriverOptions{});
+        std::istringstream in("let bad = \"unclosed;");
+        std::ostringstream out;
+        std::ostringstream err;
+
+        CHECK(driver.run(in, out, err) == 1);
+        CHECK(out.str().empty());
+        CHECK(err.str().find("error[L0004]: unterminated string literal") !=
+              std::string::npos);
+        CHECK(err.str().find("^~~~~~~~~") != std::string::npos);
+    }
+}
+
+TEST_CASE("Driver interactive mode handles multiline nested block comments",
+          "[driver]")
+{
+    DriverOptions opts;
+    opts.interactive = true;
+    Driver driver(opts);
+
+    std::istringstream in("1 /* outer\n/* inner */ end */ + 2\nexit\n");
+    std::ostringstream out;
+    std::ostringstream err;
+
+    CHECK(driver.run(in, out, err) == 0);
+    CHECK(err.str().empty());
+    CHECK(out.str().find("... ") != std::string::npos);
+    CHECK(out.str().find("NUM = 1") != std::string::npos);
+    CHECK(out.str().find("OP_ADD") != std::string::npos);
+    CHECK(out.str().find("NUM = 2") != std::string::npos);
+}

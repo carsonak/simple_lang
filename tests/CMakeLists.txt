@@ -48,7 +48,14 @@ target_link_libraries(
                                  slang_support slang_diag slang_source
 )
 
+add_executable(test_driver driver/test_driver.cpp)
+target_link_libraries(
+    test_driver PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                        slang_driver
+)
+
 catch_discover_tests(test_bigint)
 catch_discover_tests(test_source_reader)
 catch_discover_tests(test_lexer)
 catch_discover_tests(test_logger_and_diag)
+catch_discover_tests(test_driver)
