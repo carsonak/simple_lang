@@ -1,36 +1,62 @@
-# bigint_calc
+# simple_lang
 
-This is a command line program that behaves as a calculator, evaluating simple
-mathematical expresions on numbers of arbitrary precision while relying solely
-on C standard libraries.
+`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i65535`, `u1..u65535`) with GC-free region memory management and dual-entry stackless coroutines.
 
-## Building the executable
+## Prerequisites
 
-To build the executable you will need [CMake](https://cmake.org/download/).
-While in the project root directory run the following command in a terminal to setup the build system.
+- CMake 3.27+
+- C++23 compiler (Clang 21+ or GCC 15+)
+- LLVM 21 (`llvm-config-21` / `LLVMConfig.cmake` with `libLLVM`)
+- Network access on first configure if Catch2 v3.8.0 is fetched via CMake `FetchContent`
 
-`cmake -S . -B build`
+## Repository Layout
 
-Then run the following commands to build the executable and run tests.
+```text
+├── cmake/                  # C++23 / sanitizer options & LLVM 21 / Catch2 setup
+├── docs/                   # Consolidated language spec, memory/coro design, ANTLR4 grammar
+├── include/slang/          # Public C++23 headers (support, diag, source, bigint, lexer, driver, codegen)
+├── lib/                    # Modular C++23 library implementations
+├── tools/slangc/           # compiler CLI binary entry point
+├── scripts/                # Standalone helper & encoding scripts
+└── tests/                  # Catch2 v3 unit test suites, test vectors, and micro-benchmarks
+```
 
-`cmake --build build`
+## Building, Testing & Benchmarking
 
-`ctest --test-dir build`
+Configure, build, and run unit tests using CMake presets:
 
-## Usage
+```bash
+# Debug build with ASan + UBSan
+CXX=clang++-21 cmake --preset debug
+cmake --build --preset debug -j
+ctest --preset debug --output-on-failure
 
-| **Operator** | **Description** |
-| ------ | ------- |
-| `+` | Addition |
-| `-` | Subtraction |
-| `*` | Multiplication |
-| `^` | Exponentiation |
-| `/` | Division |
-| `%` | Modulus |
+# Release build with LTO and Catch2 micro-benchmarks
+CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
+cmake --build --preset release -j
+ctest --preset release --output-on-failure
+./release/tests/slang_benchmarks
+```
 
-Metacharacters such as `*` should be quoted to avoid accidental interpretation by the shell.
+## `slangc` CLI Options
 
-## TODO
+| Flag | Description |
+| --- | --- |
+| `-h`, `--help` | Show CLI usage information |
+| `--emit-comments` | Include `//` and nested `/* ... */` comment tokens in output |
+| `--no-tokens` | Suppress token stream output (diagnostics still render to stderr) |
+| `--log-level=<lvl>` | Configure compiler logging (`trace`, `debug`, `info`, `warn`, `error`, `off`) |
+| `--log-filter=<cats>` | Comma-separated categories (`driver`, `source`, `lexer`, `bigint`, `codegen`, `all`) |
 
-- Support for Floating Point numbers.
-- Support for longer expressions.
+## Integer Bases & Syntax Highlights
+
+- **Radices `2..62`**: Decimal by default; `0b` (binary), `0o` (octal), `0x` (hex), and `0z` (base 62 `[0-9A-Za-z]`). Explicit radix parsing uses `[0-9A-Z]` for bases `11..36` and extends with `[a-z]` for bases `37..62`.
+- **Comments**: `//` line comments and arbitrarily nested `/* ... */` block comments.
+- **Control & Memory**: `fun` declarations, unified `for` loops (`then` / `finally`), prefix `:label` blocks, explicit `yield`, deterministic `Drop`-driven `{}` scopes, `Region` arenas, and call-site `cor` coroutines.
+
+## Documentation
+
+- [Consolidated Language Specification](docs/specification.md)
+- [Memory Model & Coroutines Architecture](docs/memory_and_coroutines.md)
+- [Compiler Architecture & Bootstrap Roadmap](docs/architecture_and_bootstrap.md)
+- [ANTLR4 Formal Grammar](docs/simple_lang.g4)
