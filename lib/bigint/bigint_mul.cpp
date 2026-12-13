@@ -1,3 +1,6 @@
+/// @file
+/// @brief Schoolbook and Karatsuba multiplication for BigInt limbs.
+
 #include "bigint_internal.hpp"
 
 #include <algorithm>
@@ -36,6 +39,7 @@ LimbOps::mul_schoolbook(std::span<const std::uint32_t> a,
             continue;
         std::uint64_t carry = 0;
         for (std::size_t j = 0; j < b.size(); ++j) {
+            // Maximum intermediate is (kBase - 1)^2 + 2*(kBase - 1) < 10^18 < 2^64.
             const std::uint64_t cur =
                 static_cast<std::uint64_t>(out[i + j]) +
                 static_cast<std::uint64_t>(a[i]) * b[j] + carry;
@@ -55,6 +59,8 @@ LimbOps::mul_karatsuba(std::span<const std::uint32_t> a,
     if (a.size() < kKaratsubaThreshold || b.size() < kKaratsubaThreshold)
         return mul_schoolbook(a, b);
 
+    // Split a = a_hi*B^half + a_lo, b = b_hi*B^half + b_lo and compute:
+    // a*b = z2*B^(2*half) + ((a_lo+a_hi)*(b_lo+b_hi) - z2 - z0)*B^half + z0.
     const std::size_t half = std::max(a.size(), b.size()) / 2;
     const std::size_t a_split = std::min(half, a.size());
     const std::size_t b_split = std::min(half, b.size());

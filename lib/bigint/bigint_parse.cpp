@@ -1,3 +1,6 @@
+/// @file
+/// @brief Multi-radix BigInt parsing (`2..62`, `0b`/`0o`/`0x`/`0z`) and formatting.
+
 #include "bigint_internal.hpp"
 
 #include <algorithm>
@@ -10,6 +13,11 @@ namespace {
 constexpr std::string_view kBase62Alphabet =
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
+/// @brief Decodes a single digit character for @p radix.
+/// @param ch Candidate ASCII digit character.
+/// @param radix Target base in `[2, 62]`.
+/// @param allow_lower_hex Permits lowercase `a..f` for `0x` literals even though `radix == 16`.
+/// @return Numeric digit value in `[0, radix)`, or `-1` if invalid.
 int decode_digit(char ch, int radix, bool allow_lower_hex) noexcept
 {
     int value = -1;
@@ -29,6 +37,11 @@ int decode_digit(char ch, int radix, bool allow_lower_hex) noexcept
     return value;
 }
 
+/// @brief Validates digit characters and `_` separators, returning the stripped digit sequence.
+/// @param body Raw digit slice after sign and optional radix prefix.
+/// @param radix Base in `[2, 62]`.
+/// @param allow_lower_hex Whether lowercase `a..f` is permitted for hex literals.
+/// @return Clean digit string on success, or BigIntError::InvalidFormat.
 std::expected<std::string, BigIntError>
 extract_digits(std::string_view body, int radix, bool allow_lower_hex)
 {
@@ -58,6 +71,10 @@ extract_digits(std::string_view body, int radix, bool allow_lower_hex)
     return digits;
 }
 
+/// @brief Directly packs base-10 digit strings into 9-digit base-10^9 limbs in O(N).
+/// @param digits Validated ASCII decimal digit string.
+/// @param negative Sign flag.
+/// @return Normalized BigInt.
 BigInt parse_decimal_fast(std::string_view digits, bool negative)
 {
     std::size_t first_nonzero = 0;
@@ -72,6 +89,7 @@ BigInt parse_decimal_fast(std::string_view digits, bool negative)
     std::vector<std::uint32_t> limbs;
     limbs.reserve(limb_count);
 
+    // Slice from least-significant to most-significant in 9-digit chunks.
     std::size_t end = trimmed.size();
     while (end > 0) {
         const std::size_t start = (end > kBaseDigits) ? (end - kBaseDigits) : 0;
@@ -85,13 +103,20 @@ BigInt parse_decimal_fast(std::string_view digits, bool negative)
     return LimbOps::make(std::move(limbs), negative);
 }
 
+/// @brief Converts a validated arbitrary-radix digit string into base-10^9 limbs.
+/// @param digits Validated digit sequence.
+/// @param radix Base in `[2, 62]`.
+/// @param negative Sign flag.
+/// @param allow_lower_hex Whether lowercase `a..f` is permitted for hex literals.
+/// @return Normalized BigInt.
 BigInt parse_general_radix(std::string_view digits, int radix, bool negative,
                            bool allow_lower_hex)
 {
     std::vector<std::uint32_t> acc{0U};
     const auto u_radix = static_cast<std::uint32_t>(radix);
 
-    // Group chunks to reduce large-limb multiplications while staying < 2^32.
+    // Accumulate multiple digits per scalar chunk (< kBase) so big-limb
+    // multiplication runs once per chunk rather than once per character.
     std::size_t chunk_digits = 1;
     std::uint64_t chunk_mul = u_radix;
     while (chunk_mul * u_radix < kBase && chunk_digits < 16) {

@@ -1,3 +1,6 @@
+/// @file
+/// @brief Knuth Algorithm D division (truncated & floored) and binary exponentiation.
+
 #include "bigint_internal.hpp"
 
 #include <algorithm>
@@ -34,7 +37,9 @@ LimbOps::divmod_abs(std::span<const std::uint32_t> u_in,
         return {std::move(q), std::vector<std::uint32_t>{r}};
     }
 
-    // Knuth Algorithm D over base kBase = 10^9.
+    // Knuth Algorithm D over base kBase = 10^9:
+    // Scale both operands by `norm` so the divisor's top limb is >= kBase / 2,
+    // guaranteeing the 2-limb quotient estimate `qhat` is at most 2 above the true digit.
     const std::size_t n = v_in.size();
     const std::size_t m = u_in.size() - n;
     const std::uint32_t norm = kBase / (v_in.back() + 1U);
@@ -56,13 +61,15 @@ LimbOps::divmod_abs(std::span<const std::uint32_t> u_in,
         std::uint64_t qhat = u2 / v1;
         std::uint64_t rhat = u2 % v1;
 
+        // Refine `qhat` using the second divisor limb; guard `rhat < kBase` so
+        // `rhat * kBase + u0` stays strictly below 10^18 < UINT64_MAX.
         while (qhat >= kBase ||
                (rhat < kBase && qhat * v2 > rhat * kBase + u0)) {
             --qhat;
             rhat += v1;
         }
 
-        // Subtract qhat * v from u[j .. j + n].
+        // Multiply and subtract `qhat * v` from slice `u[j .. j + n]`.
         std::int64_t borrow = 0;
         for (std::size_t i = 0; i < n; ++i) {
             const std::uint64_t p = qhat * v[i];
@@ -83,7 +90,7 @@ LimbOps::divmod_abs(std::span<const std::uint32_t> u_in,
 
         const std::int64_t last = static_cast<std::int64_t>(u[j + n]) - borrow;
         if (last < 0) {
-            // Unlikely add-back when qhat was 1 too large.
+            // Rare add-back step (probability <= 2 / kBase) when qhat overshot by 1.
             --qhat;
             std::uint64_t carry = 0;
             for (std::size_t i = 0; i < n; ++i) {
@@ -101,6 +108,7 @@ LimbOps::divmod_abs(std::span<const std::uint32_t> u_in,
         q[j] = static_cast<std::uint32_t>(qhat);
     }
 
+    // Unscale the remainder by `norm` to recover the exact original remainder.
     u.resize(n);
     auto [rem, zero_check] = divmod_small(u, norm);
     (void)zero_check;
@@ -131,6 +139,7 @@ BigInt::checked_divmod_floor(const BigInt& divisor) const
     if (!trunc)
         return trunc;
 
+    // Floor adjustment only applies to non-exact divisions with opposite signs.
     if (!trunc->remainder.is_zero() &&
         (is_negative_ != divisor.is_negative_)) {
         trunc->quotient -= BigInt(1);
@@ -167,6 +176,7 @@ BigInt::checked_pow(std::int64_t exponent) const
     if (is_zero())
         return BigInt{};
 
+    // Standard right-to-left binary exponentiation by squaring.
     BigInt base = *this;
     BigInt acc(1);
     std::uint64_t exp = static_cast<std::uint64_t>(exponent);

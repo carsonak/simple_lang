@@ -1,3 +1,6 @@
+/// @file
+/// @brief Signed and unsigned BigInt addition and subtraction.
+
 #include "bigint_internal.hpp"
 
 #include <algorithm>
@@ -80,6 +83,7 @@ BigInt operator+(const BigInt& lhs, const BigInt& rhs)
         return BigInt(LimbOps::add_abs(lhs.limbs_, rhs.limbs_),
                       lhs.is_negative_);
 
+    // Opposite signs reduce to subtracting the smaller magnitude from the larger.
     const auto cmp = LimbOps::compare_abs(lhs.limbs_, rhs.limbs_);
     if (cmp == std::strong_ordering::equal)
         return BigInt{};

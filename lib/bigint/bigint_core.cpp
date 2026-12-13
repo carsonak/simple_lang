@@ -1,3 +1,6 @@
+/// @file
+/// @brief Core BigInt constructors, normalization, ordering, shifts, and base-10 formatting.
+
 #include "bigint_internal.hpp"
 
 #include <algorithm>
@@ -22,9 +25,10 @@ BigInt::BigInt(std::int64_t value)
     }
 
     is_negative_ = value < 0;
-    std::uint64_t mag = is_negative_
-                            ? (std::uint64_t{0} - static_cast<std::uint64_t>(value))
-                            : static_cast<std::uint64_t>(value);
+    // Negate in unsigned arithmetic so INT64_MIN never triggers signed overflow UB.
+    std::uint64_t mag =
+        is_negative_ ? (std::uint64_t{0} - static_cast<std::uint64_t>(value))
+                     : static_cast<std::uint64_t>(value);
     while (mag > 0) {
         limbs_.push_back(static_cast<std::uint32_t>(mag % kBase));
         mag /= kBase;
@@ -47,6 +51,7 @@ BigInt BigInt::from_u64(std::uint64_t value)
 void BigInt::normalize() noexcept
 {
     LimbOps::trim(limbs_);
+    // Canonical zero is always non-negative so equality and formatting stay unique.
     if (is_zero())
         is_negative_ = false;
 }
@@ -104,6 +109,7 @@ std::string BigInt::to_string() const
     if (is_negative_ && !is_zero())
         out.push_back('-');
 
+    // Most-significant limb has no leading zeros; lower limbs are zero-padded to 9 digits.
     out += std::to_string(limbs_.back());
     for (std::size_t i = limbs_.size() - 1; i > 0; --i)
         out += std::format("{:09}", limbs_[i - 1]);
