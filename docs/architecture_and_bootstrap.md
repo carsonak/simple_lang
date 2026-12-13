@@ -1,0 +1,72 @@
+# `simple_lang` Compiler Architecture, Tooling & Bootstrap Roadmap
+
+This document maps the C++23 compiler pipeline (`slang` / `slangc`), subsystem boundaries, diagnostics/logging infrastructure, benchmarking setup, and self-hosting roadmap.
+
+---
+
+## 1. Subsystem Dependency Architecture
+
+```mermaid
+flowchart TD
+    SLANGC["tools/slangc (CLI Entry)"] --> DRIVER["slang::driver"]
+    DRIVER --> LEXER["slang::lexer"]
+    DRIVER --> SOURCE["slang::source"]
+    DRIVER --> DIAG["slang::diag"]
+    DRIVER --> SUPPORT["slang::support"]
+    LEXER --> SOURCE
+    LEXER --> DIAG
+    LEXER --> SUPPORT
+    DIAG --> SOURCE
+    CODEGEN["slang::codegen"] --> SUPPORT
+    CODEGEN --> LLVM["LLVM 21 (libLLVM-21.so)"]
+    BIGINT["slang::bigint"]
+```
+
+All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Werror`**, and use `std::expected<T, E>` / `DiagnosticEngine` for fallible control flow.
+
+---
+
+## 2. Repository Layout & Implemented Components
+
+| Component | Headers (`include/slang/`) | Implementation (`lib/`) | Responsibility |
+|---|---|---|---|
+| **Support** | `support/logger.hpp` | `support/logger.cpp` | Dependency-injected `Logger` (`Trace..Off`), category bitmask filtering (`Driver`, `Source`, `Lexer`, `BigInt`, `Codegen`), CLI flag parsers, and `ScopedPhaseTimer` microsecond timing (`Off` by default with single-branch cost). |
+| **Diagnostics** | `diag/diagnostic.hpp` | `diag/diagnostic.cpp` | Structured `DiagnosticEngine` and `render_diagnostic(...)` rendering `--> file:line:col`, surrounding line context, tab-aligned `^~~~` carets, and actionable hints. |
+| **Source** | `source/source_buffer.hpp`, `source/source_reader.hpp` | `source/source_buffer.cpp`, `source/source_reader.cpp` | Pre-indexed $O(1)$ line slicing + $O(\log N)$ byte-offset lookup (`SourceBuffer`), plus byte-safe `0xFF` zero-copy/stream `SourceReader`. |
+| **BigInt** | `bigint/bigint.hpp` | `bigint/bigint_{core,parse,add_sub,mul,div_pow}.cpp` | Base-$10^9$ arbitrary-precision integer value type with radices `2..62`, auto-prefixes `0b`/`0o`/`0x`/`0z`, Karatsuba multiplication, normalized Knuth Algorithm D division (`checked_divmod` & `checked_divmod_floor`), and `checked_pow`. |
+| **Lexer** | `lexer/token.hpp`, `lexer/lexer.hpp` | `lexer/token.cpp`, `lexer/lexer.cpp` | Tokenizes `//` line comments, nested `/* ... */` block comments (`emit_comments` toggle), `0b`/`0o`/`0x`/`0z` integers, escaped strings, keywords (`fun`, `for`, `and`, `or`, `not`), `!=`, accurate `SourceSpan`s, and caret errors. |
+| **Driver & CLI** | `driver/driver.hpp` | `driver/driver.cpp`, `tools/slangc/main.cpp` | Parses `--log-level`, `--log-filter`, `--emit-comments`, `--no-tokens`, runs file/stdin/multiline-interactive sessions. |
+| **Codegen** | `codegen/llvm_context.hpp` | `codegen/llvm_context.cpp` | Wraps LLVM 21 target initialization, `LLVMContext`, `Module` creation, `llvm::verifyModule`, and IR printing (`i64` + arbitrary `iN` types). |
+
+---
+
+## 3. Instrumentation & Benchmarking
+
+Every library component is pure, stateless-global-free, and accepts explicit `Logger*` and `DiagnosticEngine&` dependencies so unit tests and micro-benchmarks run in-memory without subprocess or filesystem overhead.
+
+### Enabling Benchmarks & Phase Logs
+- Build benchmarks with Catch2 `BENCHMARK`:
+  ```bash
+  cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
+  cmake --build --preset release -j
+  ./release/tests/slang_benchmarks
+  ```
+- Inspect phase timing and token traces on any input file with `slangc`:
+  ```bash
+  slangc --log-level=debug --log-filter=driver,lexer example.sl
+  ```
+
+---
+
+## 4. Partial Compilation (`.slmod`), Self-Hosting & REPL Roadmap
+
+1. **Front-to-Back Pipeline Stages (Planned Next)**:
+   - **Pass 1 (Module Indexer)**: Parse directories defined in `slang.toml`, index all top-level `fun`, `struct`, `enum`, `interface`, and `type` declarations in order-independent symbol tables, and resolve imports along an acyclic DAG.
+   - **Pass 2 (HIR, Ownership & Lifetime Lowering)**: Typecheck generics `![T]`, verify move/region dominance, insert generation checks where dominance isn't statically proven, elaborate reverse-lexical `Drop` glue, and split `allocates = true` context-passing boundaries.
+   - **Pass 3 (LLVM 21 Backend & `.slmod`)**: Emit dual `$sync`/`$coro` LLVM IR, run LLVM O2/LTO passes, write `module.o` + binary `.slmod` interface caches so unchanged modules never recompile.
+2. **3-Stage Bootstrap**:
+   - **Stage 0**: Compiler written in C++23 (`slangc`) built against LLVM 21.
+   - **Stage 1**: Rewrite the compiler frontend and LLVM-C/MLIR bindings in `simple_lang`, compiled by Stage 0.
+   - **Stage 2 / 3**: Compile the `simple_lang` compiler with Stage 1 (`slangc-stage2`) and verify reproducible object-identity (`stage2 == stage3`).
+3. **Interactive LLVM ORC JIT REPL**:
+   - Leverage `SourceReader` + incremental lexer/parser state paired with LLVM 21 ORC `LLJIT` to compile and execute top-level expressions, `fun` definitions, and `cor` tasks live in a terminal playground.

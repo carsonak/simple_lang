@@ -1,0 +1,145 @@
+# `simple_lang` Consolidated Language Specification
+
+> [!NOTE]
+> This document defines the consolidated design of `simple_lang`. Sections marked **Implemented Today** correspond directly to the verified C++23 core (`slang::bigint`, `slang::source`, `slang::lexer`, `slang::diag`, `slang::support`, `slang::driver`, and `slang::codegen`); subsequent sections lock down the syntax and semantics for the parser, type checker, region/coroutine runtime, and LLVM lowering passes.
+
+---
+
+## 1. Design Philosophy
+
+`simple_lang` aims to feel like a **faster, deterministic Go** without stop-the-world garbage collection barriers:
+
+- **No Tracing GC**: Zero write barriers, zero GC safepoint pauses on LLVM IR, and full optimization freedom (`noalias`, `dereferenceable`, SROA, vectorization).
+- **Predictable Safety**: Isolated-by-default value semantics, compiler-checked exclusive/shared `Region` arenas with generational fat pointers, deterministic `Drop`-driven scopes, and call-site stackless coroutines (`cor`).
+- **Bootstrap-First Simplicity**: An unambiguous LL(1)/Pratt grammar ([simple_lang.g4](simple_lang.g4)), required semicolons on statements, explicit `Option![T]`/`Result![T, E]` error values (zero C++/Go exceptions), and a small compiler surface suitable for self-hosting.
+
+---
+
+## 2. Lexical Structure (Implemented Today)
+
+- **Comments**:
+  - Line comments begin with `//` and terminate at `\n`, `\r\n`, or `EOF`.
+  - Block comments use `/* ... */` and **nest arbitrarily** (`/* outer /* inner */ */`), enabling future doc-comments and block-comment compiler directives. Unclosed block comments report a structured `L0001` diagnostic anchored to the opening `/*`.
+- **Identifiers & Keywords**:
+  - Identifiers match `[A-Za-z_][A-Za-z0-9_]*`.
+  - Implemented core keywords: `and`, `break`, `elif`, `else`, `exit`, `false`, `for`, `fun`, `if`, `in`, `not`, `or`, `return`, `true`.
+  - Target grammar additions: `as`, `const`, `continue`, `cor`, `enum`, `finally`, `import`, `interface`, `let`, `match`, `move`, `mut`, `packed`, `pub`, `region`, `self`, `Self`, `struct`, `then`, `type`, `var`, `wait`, `yield`.
+- **Integer Literals & Radices `2..62`**:
+  - Unprefixed numbers default to **base 10**.
+  - Supported literal prefixes (case-insensitive prefix letters):
+    - `0b` / `0B`: binary (base 2, digits `0..1`)
+    - `0o` / `0O`: octal (base 8, digits `0..7`)
+    - `0x` / `0X`: hexadecimal (base 16, digits `0..9`, `A..F`, `a..f`)
+    - `0z` / `0Z`: base 62 (digits `[0-9A-Za-z]`, where `0..9` = `0..9`, `A..Z` = `10..35`, `a..z` = `36..61`)
+  - Explicit multi-base `BigInt::parse_radix(text, radix)` supports `2..62`:
+    - Bases `11..36` strictly use `[0-9A-Z]` (uppercase alphabet only).
+    - Bases `37..62` extend the digit set with lowercase `[a-z]` for `36..61`.
+  - Single `_` separators are valid between digits (`1_000_000`, `0xFF_00`); leading, trailing, or consecutive `__` separators are rejected.
+  - Arbitrary-precision suffix `n` constructs `bigint` literals in the full grammar.
+- **Strings**:
+  - Double-quoted strings `"..."` support escapes `\"`, `\\`, `\n`, `\t`, `\r`, and `\0`.
+  - `f"..."` is lexically reserved for future format strings without breaking ordinary `f` identifiers.
+
+---
+
+## 3. Bindings, Types & Structs
+
+### Bindings
+- `let x = 10;` declares an **immutable** binding (with optional explicit type `let x: i32 = 10;`).
+- `var count = 0;` declares a **mutable** binding.
+- `const MAX_SIZE: usize = 4096;` declares a compile-time constant.
+
+### Primitive & Arbitrary Bit-Width Types
+- **Signed/Unsigned Integers**: Zig-style `i1..i65535` and `u1..u65535` lowering directly to LLVM `iN` types (for example, `i24`, `u12`, `i64`), plus pointer-sized `isize` and `usize`.
+- **Arbitrary-Precision Integer**: `bigint` backed by base-$10^9$ limbs with truncated-toward-zero `/` and `%` matching fixed-width `sdiv`/`srem`, plus checked conversion and power APIs.
+- **Floats & Text**: `f32`, `f64`, `bool`, UTF-8 `str` slice.
+- **Compound Prefix Types**:
+  - Immutable pointer: `*T`, mutable pointer: `*mut T`
+  - Slice: `[]T`, fixed-size array: `[N]T`
+  - Function type: `fun(A, B) -> R`
+
+### Structs & Interfaces (No Class Hierarchy)
+- Structs store data fields and explicit-`self` methods; **there is no inheritance, `virtual` class tree, `|>`, or UFCS**:
+  ```text
+  struct Vec2 {
+      x: f64;
+      y: f64;
+
+      fun norm_sq(self: *Self) -> f64 {
+          return self.x * self.x + self.y * self.y;
+      }
+  }
+  ```
+- Struct construction uses `Type.{ field: val }` or context-inferred `.{ field: val }`.
+- `packed struct` specifies bit-packed layout with no padding.
+- Go-style structural `interface`s constrain generic parameters (`fun sum![T: Numeric](xs: []T)`) and support explicit dynamic dispatch fat pointers where requested.
+
+---
+
+## 4. Generics, Pointers & Expression Precedence
+
+- **Bang-Bracket Generics (`![T]`)**: Uniform in declarations, type positions, and call sites (`struct Map![K, V]`, `let m: Map![str, i32] = ...;`, `parse![i64](s)`), eliminating `<>` vs comparison ambiguity.
+- **Postfix Dereference & Address-Of**:
+  - `p.*` dereferences a pointer `*T` / `*mut T`.
+  - `v.&` and `v.&mut` take an immutable or mutable pointer to `v`.
+  - Keeping `*`, `**`, and `&` strictly infix binary operators preserves single-pass Pratt parsing clarity.
+- **Closures**: Explicit capture lists `fun[x, move y](a: i32) -> i32 { return a + x; }`.
+- **Operators (Highest to Lowest Precedence)**:
+  1. Postfix: `call()`, `@(opts)(args)`, `[idx]`, `.*`, `.&`, `.&mut`, `.field`, `?`
+  2. Prefix unary: `-`, `+`, `~`, `not`, `cor`, `wait`, `move`
+  3. Type cast: `x as T`
+  4. Exponentiation: `**` (right-associative)
+  5. Multiplicative: `*`, `/`, `%` (integer `/` and `%` truncate toward zero)
+  6. Additive: `+`, `-`
+  7. Bitwise shifts: `<<`, `>>`
+  8. Bitwise `&`, then `^`, then `|`
+  9. Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`
+  10. Logical `and`, then `or`
+
+---
+
+## 5. Unified Control Flow, Labels, `yield` & `with`-Style `Drop`
+
+### Conditionals & `match`
+- Headers require **no parentheses**: `if cond { ... } elif other { ... } else { ... }`.
+- `match` arms are exhaustive over enums and patterns.
+- Any `if`/`else`, `match`, `region`, or freestanding `{ ... }` block can produce a value via `yield`:
+  ```text
+  let label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
+  ```
+
+### Unified `for` Loops (`then` / `finally`)
+All looping forms consolidate cleanly under `for` (no `while` keyword):
+1. Infinite: `for { ... }`
+2. Condition: `for cond { ... }`
+3. Range / iterator: `for item in items { ... }`
+4. C-style 3-clause: `for var i = 0; i < n; i += 1 { ... }`
+
+Optional post-loop clauses execute cleanly in deterministic order:
+- `then { ... }`: runs **only** if the loop terminated normally without `break` or `return` (with access to loop-header state when exited cleanly).
+- `finally { ... }`: **always** runs when control leaves the loop (normal completion, `break`, `return`, or coroutine unwind), **before** loop-scoped values drop and before enclosing function cleanup.
+
+### Uniform `:label` Prefixes
+Any control construct can be labeled via a leading `:label`:
+- `:outer for row in grid { ... break :outer; }`
+- `:pick if a { ... yield :pick 1; } else { yield :pick 2; }`
+- `:io { let f = File.open(path)?; ... yield :io f.read_all()?; }`
+- `:m match tag { ... }` and `:arena region r { ... }`
+
+### `Drop`-Driven `{}` Scopes (No `defer` Keyword)
+There is **no `defer` keyword**. Any type implementing the compiler-recognized `Drop` interface (`fun drop(self: *mut Self)`) runs deterministically in reverse declaration order on **every exit** from its enclosing `{ ... }` block (fallthrough, `yield`, `break`, `continue`, `return`, `?`, or coroutine cancellation):
+
+- **Python `with`-style scoping**: Freestanding `{ ... }` or `:lbl { ... }` blocks isolate resources tightly so file handles, locks, and `Region` arenas drop cleanly before continuing.
+- **Prelude `drop`**: Early destruction uses the stdlib prelude inline function `fun drop![T: Drop](val: move T) {}`. Trivial value types (integers, raw `*T` pointers) fail at compile time if passed to `drop(...)`, while user-defined move-only resources run their destructor immediately without needing a keyword.
+- **Ad-hoc cleanup**: Raw C FFI handles and one-off rollbacks use stdlib `ScopeGuard` (`let _guard = guard(fun[...]() { ... });`).
+
+---
+
+## 6. Modules & Project Manifest (`slang.toml`)
+
+`simple_lang` uses Go-style **Directory = Module** compilation without header files:
+
+- A `slang.toml` manifest at the workspace root defines package name, toolchain edition, module search paths, and dependencies.
+- Every `.sl` file in a directory shares the same module namespace; symbols are indexed across a **two-pass frontend** so functions, structs, and constants may reference each other regardless of declaration order inside the module.
+- Imports form an **acyclic module DAG**; circular module imports are rejected cleanly.
+- Each compiled module emits a relocatable object file (`module.o`) alongside a compact binary interface artifact (`.slmod`) storing exported signatures, generic AST/HIR templates, `allocates` flags, and dual-entry coroutine metadata for fast partial and incremental builds.
