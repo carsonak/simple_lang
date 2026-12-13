@@ -81,8 +81,7 @@ Bigint *int_to_bi(Bigint *const dest, const intmax_t n)
 	udigit_ty tmp[6] = {0};
 	const len_ty i = (n == 0) ? 1 : uint_to_array(tmp, safe_imaxabs(n));
 
-	if (n < 0)
-		dest->is_negative = true;
+	dest->is_negative = (n < 0);
 
 	dest->len = i;
 	memmove(dest->num, tmp, sizeof(*tmp) * i);

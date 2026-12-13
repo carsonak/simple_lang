@@ -99,5 +99,8 @@ Bigint *_anybase_to_bi(const numstr *const restrict num)
 		old = _bi_free(old);
 	}
 
-	return (bigint_final);
+	if (bigint_final && !bi_iszero(bigint_final))
+		bigint_final->is_negative = num->is_negative;
+
+	return (_bi_trim(bigint_final));
 }

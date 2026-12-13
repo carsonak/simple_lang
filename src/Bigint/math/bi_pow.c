@@ -58,7 +58,7 @@ Bigint *bi_power(Bigint *const restrict base, const intmax_t exponent)
 	if (bi_isNaN(_bi_trim(base)))
 		return (_bi_alloc(0));
 
-	if (bi_iszero(base) || exponent == 0)
+	if (exponent == 0)
 	{
 		/* x^0==1 */
 		x = _bi_alloc(1);
@@ -66,6 +66,12 @@ Bigint *bi_power(Bigint *const restrict base, const intmax_t exponent)
 			x->num[0] = 1;
 
 		return (x);
+	}
+
+	if (bi_iszero(base))
+	{
+		/* 0^n==0 for n > 0 */
+		return (_bi_alloc(1));
 	}
 
 	/* https://en.wikipedia.org/wiki/Exponentiation_by_squaring */

@@ -117,13 +117,16 @@ static ldigit_ty get_current_quotient(
 	Bigint q_estimate = {
 		.len = 1, .is_negative = false, .num = (udigit_ty[2]){0}
 	};
-	ldigit_ty msd_slice = slice->num[slice->len - 1];
+	uldigit_ty msd_slice = slice->num[slice->len - 1];
 
 	if (slice->len > n2->len)
 		msd_slice = (msd_slice * BIGINT_BASE) + slice->num[slice->len - 2];
 
 	// quotient ≈ most significant "digit" (m.s.d) of slice / m.s.d of denominator.
-	q_estimate.num[0] = msd_slice / n2->num[n2->len - 1];
+	uldigit_ty q_est = msd_slice / n2->num[n2->len - 1];
+	if (q_est >= BIGINT_BASE)
+		q_est = BIGINT_BASE - 1;
+	q_estimate.num[0] = (udigit_ty)q_est;
 	*rem = _bi_free(*rem);
 	*rem = get_remainder(slice, n2, &q_estimate);
 	if (!(*rem))
@@ -137,25 +140,32 @@ static ldigit_ty get_current_quotient(
 	 */
 	while ((*rem)->is_negative || _bi_compare_const(*rem, n2) >= 0)
 	{
+		const uldigit_ty denom_msd = (uldigit_ty)n2->num[n2->len - 1] + 1U;
+		uldigit_ty rem_msd = (*rem)->num[(*rem)->len - 1];
+
+		if ((*rem)->len > n2->len)
+			rem_msd = (rem_msd * BIGINT_BASE) + (*rem)->num[(*rem)->len - 2];
+
 		if ((*rem)->is_negative)  // quotient estimate was too big.
 		{
-			/* over shoot ≈ ceil(m.s.d remainder / m.s.d denominator) */
-			/* CAUTION: Possible case => overshoot.len > n2.len. */
-			udigit_ty over_shoot =
-				((*rem)->num[(*rem)->len - 1] / n2->num[n2->len - 1]);
+			uldigit_ty over_shoot = rem_msd / denom_msd;
 
-			if ((*rem)->num[(*rem)->len - 1] % n2->num[n2->len - 1])
-				over_shoot++;
+			if (over_shoot == 0)
+				over_shoot = 1;
 
-			bi_isubtract_int(&q_estimate, over_shoot);
+			if (over_shoot > q_estimate.num[0])
+				over_shoot = q_estimate.num[0];
+
+			bi_isubtract_int(&q_estimate, (intmax_t)over_shoot);
 		}
 		else  // quotient estimate was too small.
 		{
-			/* under shoot ≈ floor(m.s.d remainder / m.s.d denominator) */
-			udigit_ty under_shoot =
-				(*rem)->num[(*rem)->len - 1] / n2->num[n2->len - 1];
+			uldigit_ty under_shoot = rem_msd / denom_msd;
 
-			bi_iadd_int(&q_estimate, under_shoot);
+			if (under_shoot == 0)
+				under_shoot = 1;
+
+			bi_iadd_int(&q_estimate, (intmax_t)under_shoot);
 		}
 
 		*rem = _bi_free(*rem);
@@ -341,23 +351,27 @@ divide_negatives(Bigint *const restrict n1, Bigint *const restrict n2)
 	if (neg1 && neg2)  // -8 / -5 = 8 / 5
 		goto cleanup;
 
-	if (neg1 || neg2)
+	if (neg1 != neg2)
 	{
-		// -8 / 5 = -((8 / 5) + 1)
-		// 8 / -5 = -((8 / 5) + 1)
-		Bigint one = {
-			.len = 1, .is_negative = false, .num = (udigit_ty[1]){1}
-		};
-
-		res.quotient = _bi_resize(res.quotient, res.quotient->len + 1);
-		if (!res.quotient)
+		if (!bi_iszero(res.remainder))
 		{
-			res.remainder = _bi_free(res.remainder);
-			goto cleanup;
+			// -7 / 4 = -((7 / 4) + 1)
+			Bigint one = {
+				.len = 1, .is_negative = false, .num = (udigit_ty[1]){1}
+			};
+
+			res.quotient = _bi_resize(res.quotient, res.quotient->len + 1);
+			if (!res.quotient)
+			{
+				res.remainder = _bi_free(res.remainder);
+				goto cleanup;
+			}
+
+			bi_iadd(res.quotient, &one);
 		}
 
-		bi_iadd(res.quotient, &one);
-		res.quotient->is_negative = true;
+		if (!bi_iszero(res.quotient))
+			res.quotient->is_negative = true;
 	}
 
 cleanup:
@@ -431,7 +445,7 @@ error_cleanup:
 		return (res);
 	}
 
-	if (res.quotient->is_negative)
+	if (res.quotient->is_negative && !bi_iszero(res.remainder))
 	{
 		// for case: -7 / 4 == -2 or 7 / -4 == -2 then;
 		// 	-7 % 4 = 1 and 7 % -4 = -1
@@ -444,7 +458,8 @@ error_cleanup:
 		_bi_free(old_rem);
 	}
 
-	res.remainder->is_negative = n2->is_negative;
+	if (!bi_iszero(res.remainder))
+		res.remainder->is_negative = n2->is_negative;
 	_bi_trim(res.quotient);
 	_bi_trim(res.remainder);
 	return (res);
