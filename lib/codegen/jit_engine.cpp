@@ -76,7 +76,11 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_fmt_print", &slang_rt_fmt_print);
     bind("slang_rt_fmt_finish_in_region", &slang_rt_fmt_finish_in_region);
     bind("slang_rt_fmt_finish", &slang_rt_fmt_finish);
-    bind("slang_rt_str_free", &slang_rt_str_free);
+    bind("slang_rt_shared_new", &slang_rt_shared_new);
+    bind("slang_rt_shared_retain", &slang_rt_shared_retain);
+    bind("slang_rt_shared_drop", &slang_rt_shared_drop);
+    bind("slang_rt_any_retain", &slang_rt_any_retain);
+    bind("slang_rt_any_drop", &slang_rt_any_drop);
     bind("slang_rt_print_str", &slang_rt_print_str);
     bind("slang_rt_println_str", &slang_rt_println_str);
     bind("slang_rt_eprint_str", &slang_rt_eprint_str);
@@ -332,7 +336,6 @@ JitEngine::run_str(std::string_view symbol_name)
     const SlangStr res = fn();
     std::string out(res.ptr != nullptr && res.len > 0 ? res.ptr : "",
                     res.len > 0 ? static_cast<std::size_t>(res.len) : 0U);
-    slang_rt_str_free(res.ptr);
     return out;
 }
 

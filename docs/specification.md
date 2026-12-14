@@ -174,12 +174,14 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 | Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. |
 | `x.&`, field access, operators, formatting, `match x` | Borrows; `x` keeps ownership. |
 
-- `bigint`, `bigrat`, and `bigfloat` behave as plain numbers, and `Chan![T]`, `RcRegion`, and `ArcRegion` are shared handles: using them by value duplicates them instead of requiring `move`.
+- `bigint`, `bigrat`, and `bigfloat` behave as plain numbers, and `Chan![T]`, `RcRegion`, `ArcRegion`, function values, and `Any` are shared handles: using them by value duplicates them instead of requiring `move`.
 - A value reached through a field, element, pointer, or borrowed binding cannot be moved out (`S0024`): borrow it with `.&`, or replace the whole value. `ptr_read`/`ptr_write` are the unchecked escape hatch.
 - Using a binding that may have been moved, on any path, is an error (`S0012`). Assigning a new value makes it usable again; the old value, if still owned, is destroyed first.
 - `match` on a fresh value or on `move x` hands the payload to the arm: bound payloads belong to their bindings, unnamed ones are destroyed when the arm ends. `match x` on a variable only borrows: its bindings refer to `x`'s payload and cannot be moved out.
 - Function parameters own their argument. Closures capture with `move x` (the environment owns `x`), copy numbers and shared handles, and refer to other owning values in place.
-- `Any` never destroys its content, so it rejects owning values (`S0025`); use `Union![...]`.
+- Copies of a function value share one environment, destroyed with the last copy, so a closure may outlive the function that created it. One that refers to a variable in place must not: returning it, sending it, storing it through a pointer, or starting it with `cor` is an error (`S0035`). Functions that receive such a closure as an argument must not keep it.
+- Copies of an `Any` share its content in the same way. Values that can only be moved do not fit in it (`S0025`); use `Union![...]`.
+- `str` never owns its bytes. `f"..."` places them in the active region; outside every region they stay valid until the program ends, so a long-running loop that builds strings should do so inside a `region`. Formatting straight into `print`, `println`, or a writer builds no string.
 - A bare `cor f(...);` statement runs the task detached. A `Task![T]` that is kept and then dropped un-awaited is cancelled.
 
 ---
@@ -197,7 +199,7 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 
 ## 7. Dynamic Sums (`Any`, `Union`), Pattern Matching, `select` & Compiler Directives
 
-- **`Any`**: A dynamically typed value represented as `{ *SlangTypeDesc, *void }` carrying a static runtime type descriptor and payload pointer. Any concrete type implicitly converts to `Any`.
+- **`Any`**: A dynamically typed value represented as `{ *SlangTypeDesc, *void }` carrying a static runtime type descriptor and the value: plain data up to 8 bytes inline, anything else in a reference-counted box. Any concrete type implicitly converts to `Any`.
 - **`Union![T1, T2, ...]`**: A tagged union over a fixed set of distinct types (`{ i32 tag, [max_size x i8] payload }`). Any member type `Ti` implicitly converts to `Union![T1, ...]`.
 - **Type Patterns & `if const`**: `match` arms and `if const` / `if var` branches accept `x: Type` (narrowing `Any` or `Union![...]`), `x: Enum.Variant` (shorthand for single-payload variant destructuring), and `Enum.Variant(x)`.
 - **Go-style `select`**: `select { v <- ch1 { ... } ch2 <- val { ... } _ { ... } }` polls non-blocking channel receive (`v <- ch` or `v, ok <- ch`) and send (`ch <- val`) arms, executing the first ready arm or `_` default, or yielding cleanly until an arm is ready.

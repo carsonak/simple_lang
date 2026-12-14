@@ -921,12 +921,29 @@ private:
         own_local(id);
     }
 
+    /// @brief Calls a runtime function that retains or destroys a handle.
+    /// @param fn Symbol from handle_clone_fn() or handle_drop_fn().
+    /// @param val Handle; a function value or an `Any` is passed as its parts.
+    /// @param type Type of @p val.
+    void emit_handle_call(std::string_view fn, llvm::Value* val, TypeId type)
+    {
+        std::vector<llvm::Value*> args{val};
+        const auto& kind = hir_.types.get(type).kind;
+        if (std::holds_alternative<FunctionType>(kind))
+            args = {builder_.CreateExtractValue(val, 1)};
+        else if (std::holds_alternative<AnyType>(kind))
+            args = {builder_.CreateExtractValue(val, 0),
+                    builder_.CreateExtractValue(val, 1)};
+        const std::vector<llvm::Type*> params(args.size(), ptr_ty_);
+        builder_.CreateCall(rt_fn(fn, void_ty_, params), args);
+    }
+
     /// @brief Duplicates a number or shared handle.
     llvm::Value* emit_clone(llvm::Value* val, TypeId type)
     {
         const std::string_view fn = handle_clone_fn(hir_.types, type);
         if (fn.ends_with("_retain")) {
-            builder_.CreateCall(rt_fn(fn, void_ty_, {ptr_ty_}), {val});
+            emit_handle_call(fn, val, type);
             return val;
         }
         return builder_.CreateCall(rt_fn(fn, ptr_ty_, {ptr_ty_}), {val});
@@ -939,8 +956,8 @@ private:
         if (!type_needs_drop(hir_, type))
             return;
         if (const auto fn = handle_drop_fn(hir_.types, type); !fn.empty()) {
-            builder_.CreateCall(rt_fn(fn, void_ty_, {ptr_ty_}),
-                                {builder_.CreateLoad(ptr_ty_, ptr)});
+            emit_handle_call(fn, builder_.CreateLoad(lower_type(type), ptr),
+                             type);
             return;
         }
         builder_.CreateCall(drop_glue(type), {ptr, region});
@@ -1259,22 +1276,66 @@ private:
         }
     }
 
-    /// @brief Builds a closure value whose environment lives in this frame.
+    /// @brief Allocates a shared box.
+    /// @param type Type of its payload.
+    /// @param destroy `void(ptr)` destructor, or `nullptr`.
+    /// @return Payload address.
+    llvm::Value* emit_shared_new(llvm::Type* type, llvm::Function* destroy)
+    {
+        llvm::Value* dtor = destroy;
+        if (dtor == nullptr)
+            dtor = llvm::ConstantPointerNull::get(ptr_ty_);
+        return builder_.CreateCall(
+            rt_fn("slang_rt_shared_new", ptr_ty_, {i64_ty_, ptr_ty_}),
+            {llvm::ConstantInt::get(
+                 i64_ty_, mod_.getDataLayout().getTypeAllocSize(type)),
+             dtor});
+    }
+
+    /// @brief Returns the `void(ptr)` destructor of a closure environment.
+    /// @return `nullptr` when the environment owns nothing.
+    llvm::Function* capture_env_dtor(const HirClosure& e,
+                                     llvm::StructType* env_ty)
+    {
+        const auto is_owned = [&](std::size_t i) {
+            return type_needs_drop(hir_, e.capture_types[i]) &&
+                   !is_capture_by_ref(hir_, e.capture_types[i],
+                                      e.capture_is_move[i]);
+        };
+        bool owns_any = false;
+        for (std::size_t i = 0; i < e.capture_types.size(); ++i)
+            owns_any = owns_any || is_owned(i);
+        if (!owns_any)
+            return nullptr;
+        const std::string name = e.lifted_fn_name + ".env.drop";
+        if (llvm::Function* existing = mod_.getFunction(name))
+            return existing;
+        return emit_helper_fn(name, void_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
+            for (std::size_t i = 0; i < e.capture_types.size(); ++i) {
+                if (is_owned(i)) {
+                    emit_drop_at(
+                        builder_.CreateStructGEP(env_ty, fn->getArg(0),
+                                                 static_cast<unsigned>(i)),
+                        e.capture_types[i],
+                        llvm::ConstantPointerNull::get(ptr_ty_));
+                }
+            }
+            builder_.CreateRetVoid();
+        });
+    }
+
+    /// @brief Builds a closure value that owns a share of its environment.
     llvm::Value* emit_closure(const HirClosure& e)
     {
         llvm::Value* env_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
         if (!e.capture_locals.empty()) {
             auto* env_ty = capture_env_type(e.capture_types, e.capture_is_move);
-            auto* env = create_entry_alloca(env_ty, "clo_env");
-            env_ptr = env;
+            env_ptr = emit_shared_new(env_ty, capture_env_dtor(e, env_ty));
             for (std::size_t i = 0; i < e.capture_locals.size(); ++i) {
                 const LocalId lid = e.capture_locals[i];
                 const TypeId type = e.capture_types[i];
-                // Addressed from the entry block so any cleanup can reach it.
-                llvm::IRBuilder<> entry(env->getParent(),
-                                        std::next(env->getIterator()));
-                llvm::Value* field = entry.CreateStructGEP(
-                    env_ty, env, static_cast<unsigned>(i));
+                llvm::Value* field = builder_.CreateStructGEP(
+                    env_ty, env_ptr, static_cast<unsigned>(i));
                 if (is_capture_by_ref(hir_, type, e.capture_is_move[i])) {
                     builder_.CreateStore(local_ptr(lid), field);
                     continue;
@@ -1288,9 +1349,6 @@ private:
                         set_flag(local_flags_[lid], false);
                     else
                         val = emit_clone(val, type);
-                    llvm::AllocaInst* flag = create_flag();
-                    set_flag(flag, true);
-                    push_drop(type, field, flag);
                 }
                 builder_.CreateStore(val, field);
             }
@@ -1860,6 +1918,7 @@ private:
                                 std::vector<llvm::Type*> tparams{ptr_ty_};
                                 for (TypeId pt : ft.params)
                                     tparams.push_back(storage_type(pt));
+                                tparams.push_back(ptr_ty_); // Active region.
                                 auto* tft = llvm::FunctionType::get(
                                     lower_type(ft.ret), tparams, false);
                                 tramp = llvm::Function::Create(
@@ -1870,15 +1929,15 @@ private:
                                     ctx_, "entry", tramp);
                                 builder_.SetInsertPoint(tb);
                                 std::vector<llvm::Value*> fwd;
-                                for (unsigned i = 1; i < tramp->arg_size(); ++i)
+                                const unsigned region = tramp->arg_size() - 1;
+                                for (unsigned i = 1; i < region; ++i)
                                     fwd.push_back(tramp->getArg(i));
                                 if (const auto* meta = fn_meta_.contains(e.name)
                                                            ? fn_meta_.at(e.name)
                                                            : nullptr;
                                     meta != nullptr && meta->allocates &&
                                     meta->name != "main" && !meta->is_extern) {
-                                    fwd.push_back(
-                                        llvm::ConstantPointerNull::get(ptr_ty_));
+                                    fwd.push_back(tramp->getArg(region));
                                 }
                                 llvm::Value* r =
                                     builder_.CreateCall(target_fn, fwd);
@@ -3025,8 +3084,10 @@ private:
         }
 
         // `cor foo(args...)`: synthesize a thunk unpacking heap-allocated env and spawn onto M:N scheduler.
-        if (call.is_coro_spawn && fn_map_.contains(call.callee_name)) {
-            return emit_coro_spawn(call);
+        if (call.is_coro_spawn && (call.callee_expr != nullptr ||
+                                   fn_map_.contains(call.callee_name))) {
+            const auto& task = std::get<TaskType>(hir_.types.get(res_ty).kind);
+            return emit_coro_spawn(call, task.result);
         }
 
         const HirFunction* target = fn_meta_.contains(call.callee_name)
@@ -3068,18 +3129,34 @@ private:
         }
 
         if (call.callee_expr != nullptr) {
-            llvm::Value* fn_ptr = builder_.CreateExtractValue(clo, 0);
-            llvm::Value* env_ptr = builder_.CreateExtractValue(clo, 1);
-            std::vector<llvm::Type*> ptys{ptr_ty_};
-            for (llvm::Value* a : args)
-                ptys.push_back(a->getType());
-            auto* ft = llvm::FunctionType::get(lower_type(res_ty), ptys, false);
-            std::vector<llvm::Value*> full_args{env_ptr};
-            full_args.insert(full_args.end(), args.begin(), args.end());
-            return builder_.CreateCall(ft, fn_ptr, full_args);
+            args.push_back(
+                call.region_override != nullptr
+                    ? emit_borrow(call.region_override.get())
+                    : builder_.CreateLoad(ptr_ty_, active_region_slot_));
+            return emit_indirect_call(clo, args, res_ty);
         }
 
         return nullptr;
+    }
+
+    /// @brief Calls a function value.
+    /// @param fn_val Function value `{ code, environment }`.
+    /// @param args Arguments, ending with the active region.
+    /// @param ret Return type.
+    /// @return Result of the call.
+    llvm::Value* emit_indirect_call(llvm::Value* fn_val,
+                                    const std::vector<llvm::Value*>& args,
+                                    TypeId ret)
+    {
+        std::vector<llvm::Value*> full_args{
+            builder_.CreateExtractValue(fn_val, 1)};
+        full_args.insert(full_args.end(), args.begin(), args.end());
+        std::vector<llvm::Type*> params;
+        for (llvm::Value* a : full_args)
+            params.push_back(a->getType());
+        return builder_.CreateCall(
+            llvm::FunctionType::get(lower_type(ret), params, false),
+            builder_.CreateExtractValue(fn_val, 0), full_args);
     }
 
     /// @brief Emits a 64-bit hash whose low bits depend on the whole value.
@@ -3116,20 +3193,35 @@ private:
                    : llvm::ConstantPointerNull::get(ptr_ty_);
     }
 
-    llvm::Value* emit_coro_spawn(const HirCall& call)
+    /// @brief Starts a call as a coroutine.
+    /// @param call Call of a named function or a function value.
+    /// @param ret Type of its result.
+    /// @return Task handle.
+    llvm::Value* emit_coro_spawn(const HirCall& call, TypeId ret)
     {
-        llvm::Function* target = fn_map_.at(call.callee_name);
-        const auto* meta = fn_meta_.at(call.callee_name);
+        const bool is_indirect = call.callee_expr != nullptr;
+        const bool takes_region =
+            is_indirect || (fn_meta_.at(call.callee_name)->allocates &&
+                            call.callee_name != "main");
 
+        // Environment: arguments, region, and the called function value.
         std::vector<llvm::Value*> arg_vals;
         std::vector<llvm::Type*> env_fields;
+        llvm::Value* callee = nullptr;
+        if (is_indirect)
+            callee = emit_clone(emit_borrow(call.callee_expr.get()),
+                                call.callee_expr->type);
         for (llvm::Value* v : emit_operands(call.args)) {
             arg_vals.push_back(v);
             env_fields.push_back(v->getType());
         }
-        if (meta->allocates && meta->name != "main") {
+        if (takes_region) {
             arg_vals.push_back(emit_spawn_region(call));
             env_fields.push_back(ptr_ty_);
+        }
+        if (is_indirect) {
+            arg_vals.push_back(callee);
+            env_fields.push_back(closure_ty_);
         }
 
         const std::string thunk_name =
@@ -3167,11 +3259,20 @@ private:
             }
             builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}), {ep});
         }
-        llvm::Value* ret_v = builder_.CreateCall(target, call_args);
+        llvm::Value* ret_v = nullptr;
+        if (is_indirect) {
+            llvm::Value* fn_val = call_args.back();
+            call_args.pop_back();
+            ret_v = emit_indirect_call(fn_val, call_args, ret);
+            emit_handle_call("slang_rt_shared_drop", fn_val,
+                             call.callee_expr->type);
+        } else {
+            ret_v = builder_.CreateCall(fn_map_.at(call.callee_name), call_args);
+        }
         // encode_word() places its slots in the current function's entry block.
         llvm::Function* const saved_fn = cur_llvm_fn_;
         cur_llvm_fn_ = thunk;
-        builder_.CreateRet(encode_word(ret_v, meta->ret_type));
+        builder_.CreateRet(encode_word(ret_v, ret));
         cur_llvm_fn_ = saved_fn;
         builder_.restoreIP(saved_ip);
 
@@ -3183,7 +3284,7 @@ private:
                                       {ptr_ty_, ptr_ty_}),
                                 {task, spawn_env_dtor(call, env_ty, thunk_name)});
         }
-        if (llvm::Function* dtor = word_dtor(meta->ret_type)) {
+        if (llvm::Function* dtor = word_dtor(ret)) {
             builder_.CreateCall(rt_fn("slang_rt_task_set_result_dtor", void_ty_,
                                       {ptr_ty_, ptr_ty_}),
                                 {task, dtor});
@@ -3196,7 +3297,8 @@ private:
     llvm::Value* spawn_env_dtor(const HirCall& call, llvm::StructType* env_ty,
                                 const std::string& thunk_name)
     {
-        const bool owns_args = std::ranges::any_of(call.args, [&](const auto& a) {
+        const bool is_indirect = call.callee_expr != nullptr;
+        const bool owns_args = is_indirect || std::ranges::any_of(call.args, [&](const auto& a) {
             return type_needs_drop(hir_, a->type);
         });
         if (!owns_args)
@@ -3210,6 +3312,13 @@ private:
                             call.args[i]->type,
                             llvm::ConstantPointerNull::get(ptr_ty_));
                     }
+                }
+                if (is_indirect) {
+                    emit_drop_at(builder_.CreateStructGEP(
+                                     env_ty, fn->getArg(0),
+                                     env_ty->getNumElements() - 1),
+                                 call.callee_expr->type,
+                                 llvm::ConstantPointerNull::get(ptr_ty_));
                 }
                 builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}),
                                     {fn->getArg(0)});
@@ -3291,14 +3400,15 @@ private:
             ll_ty->isVoidTy() ? 1 : dl.getABITypeAlign(ll_ty).value();
 
         auto* desc_ty = llvm::StructType::get(
-            ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_});
+            ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_, i64_ty_});
         llvm::Value* name_ptr = make_global_cstr(tname);
         auto* init = llvm::ConstantStruct::get(
             desc_ty,
             {llvm::ConstantInt::get(i64_ty_, tid),
              llvm::cast<llvm::Constant>(name_ptr),
              llvm::ConstantInt::get(i64_ty_, sz),
-             llvm::ConstantInt::get(i64_ty_, align)});
+             llvm::ConstantInt::get(i64_ty_, align),
+             llvm::ConstantInt::get(i64_ty_, is_boxed_in_any(ty) ? 1 : 0)});
         auto* gv = new llvm::GlobalVariable(
             mod_, desc_ty, true, llvm::GlobalValue::InternalLinkage, init,
             std::format("__slang_td_{:016x}", tid));
@@ -3306,51 +3416,44 @@ private:
         return gv;
     }
 
+    /// @brief Returns whether an `Any` keeps a value of type @p id in a shared
+    ///        box instead of in its payload word.
+    bool is_boxed_in_any(TypeId id)
+    {
+        llvm::Type* ty = lower_type(id);
+        return type_needs_drop(hir_, id) ||
+               (!ty->isVoidTy() &&
+                mod_.getDataLayout().getTypeAllocSize(ty) > 8);
+    }
+
     llvm::Value* emit_box_any(const HirBoxAny& box)
     {
         llvm::Value* val = emit_expr(box.value.get());
         llvm::Value* desc = get_type_desc(box.source_type);
-        const auto& dl = mod_.getDataLayout();
-        const std::uint64_t sz = dl.getTypeAllocSize(val->getType());
         llvm::Value* data_ptr = nullptr;
-        if (sz <= 8) {
-            llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "any.box");
+        if (is_boxed_in_any(box.source_type)) {
+            llvm::Function* destroy = nullptr;
+            if (type_needs_drop(hir_, box.source_type)) {
+                const std::string name =
+                    std::format("__slang_any_drop_{}", box.source_type);
+                destroy = mod_.getFunction(name);
+                if (destroy == nullptr) {
+                    destroy = emit_helper_fn(
+                        name, void_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
+                            emit_drop_at(fn->getArg(0), box.source_type,
+                                         llvm::ConstantPointerNull::get(ptr_ty_));
+                            builder_.CreateRetVoid();
+                        });
+                }
+            }
+            data_ptr = emit_shared_new(val->getType(), destroy);
+            builder_.CreateStore(val, data_ptr);
+        } else {
+            llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "any.inline");
             builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0), tmp);
             builder_.CreateStore(val, tmp);
-            llvm::Value* bits = builder_.CreateLoad(i64_ty_, tmp);
-            data_ptr = builder_.CreateIntToPtr(bits, ptr_ty_);
-        } else {
-            llvm::Value* reg =
-                builder_.CreateLoad(ptr_ty_, active_region_slot_);
-            llvm::Value* has_reg = builder_.CreateICmpNE(
-                reg, llvm::ConstantPointerNull::get(ptr_ty_));
-            auto* reg_bb =
-                llvm::BasicBlock::Create(ctx_, "any.reg", cur_llvm_fn_);
-            auto* stk_bb =
-                llvm::BasicBlock::Create(ctx_, "any.stk", cur_llvm_fn_);
-            auto* done_bb =
-                llvm::BasicBlock::Create(ctx_, "any.done", cur_llvm_fn_);
-            llvm::AllocaInst* ptr_slot =
-                create_entry_alloca(ptr_ty_, "any.ptr");
-            llvm::AllocaInst* stk_slot =
-                create_entry_alloca(val->getType(), "any.stk");
-            builder_.CreateCondBr(has_reg, reg_bb, stk_bb);
-            builder_.SetInsertPoint(reg_bb);
-            const std::uint64_t align =
-                dl.getABITypeAlign(val->getType()).value();
-            llvm::Value* rptr = builder_.CreateCall(
-                rt_fn("slang_rt_region_alloc", ptr_ty_,
-                      {ptr_ty_, i64_ty_, i64_ty_}),
-                {reg, llvm::ConstantInt::get(i64_ty_, sz),
-                 llvm::ConstantInt::get(i64_ty_, align)});
-            builder_.CreateStore(rptr, ptr_slot);
-            builder_.CreateBr(done_bb);
-            builder_.SetInsertPoint(stk_bb);
-            builder_.CreateStore(stk_slot, ptr_slot);
-            builder_.CreateBr(done_bb);
-            builder_.SetInsertPoint(done_bb);
-            data_ptr = builder_.CreateLoad(ptr_ty_, ptr_slot);
-            builder_.CreateStore(val, data_ptr);
+            data_ptr = builder_.CreateIntToPtr(
+                builder_.CreateLoad(i64_ty_, tmp), ptr_ty_);
         }
         llvm::Value* agg = llvm::UndefValue::get(any_ty_);
         agg = builder_.CreateInsertValue(agg, desc, 0);
@@ -3739,23 +3842,13 @@ private:
                             arm.bound_payload_indices[i]),
                         owned);
                 } else if (is_any && arm.is_type_match) {
-                    llvm::Type* lty =
-                        lower_type(cur_hir_fn_->locals[lid].type);
-                    const std::uint64_t lsz =
-                        mod_.getDataLayout().getTypeAllocSize(lty);
-                    if (lsz <= 8) {
-                        llvm::Value* bits =
-                            builder_.CreatePtrToInt(any_data_ptr, i64_ty_);
-                        llvm::AllocaInst* tmp =
-                            create_entry_alloca(i64_ty_, "any.unbox");
-                        builder_.CreateStore(bits, tmp);
-                        builder_.CreateStore(builder_.CreateLoad(lty, tmp),
-                                             local_slots_[lid]);
-                    } else {
-                        builder_.CreateStore(
-                            builder_.CreateLoad(lty, any_data_ptr),
-                            local_slots_[lid]);
-                    }
+                    // Other copies of the Any may share the box.
+                    llvm::Value* payload =
+                        is_boxed_in_any(cur_hir_fn_->locals[lid].type)
+                            ? any_data_ptr
+                            : spill(builder_.CreatePtrToInt(any_data_ptr, i64_ty_),
+                                    "any.inline");
+                    bind_matched(lid, payload, false);
                 } else if (is_union && arm.is_type_match) {
                     bind_matched(lid,
                                  builder_.CreateStructGEP(scrut->getType(),

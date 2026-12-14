@@ -290,6 +290,24 @@ TEST_CASE("Operators, conversions, and calls reject operands of the wrong type",
     CHECK(error_codes("fun f() { const a: i64 = 1.5; }") == "S0010");
 }
 
+TEST_CASE("Closures that refer to a local cannot outlive it",
+          "[sema][diag][ownership]")
+{
+    const std::string d =
+        "struct D { id: i64; fun drop(self: *mut Self) {} } ";
+    const auto with = [&](const std::string& ret, const std::string& body) {
+        return error_codes(d + "fun f(d: D)" + ret + " { " + body + " }");
+    };
+    const std::string refers = "fun[d]() -> i64 { return d.id; }";
+    const std::string owns = "fun[move d]() -> i64 { return d.id; }";
+    CHECK(with(" -> fun() -> i64", "return " + refers + ";") == "S0035");
+    CHECK(with(" -> fun() -> i64", "const c = " + refers + "; return c;") ==
+          "S0035");
+    CHECK(with("", "const c = " + refers + "; cor c();") == "S0035");
+    CHECK(with(" -> fun() -> i64", "return " + owns + ";") == "");
+    CHECK(with(" -> i64", "const c = " + refers + "; return c();") == "");
+}
+
 TEST_CASE("Only mutable places can change", "[sema][diag][types]")
 {
     const std::string s = "struct S { v: i64; } ";

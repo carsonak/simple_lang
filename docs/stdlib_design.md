@@ -122,7 +122,7 @@ pub interface Repr {
   - Dynamic collections (`Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`) implement `Repr` manually to emit **valid empty constructor code** without dumping element data (e.g., `Vec![i64](1024)`, `HashMap![str, i64]()`).
 - **Printing & Format Strings**:
   - Builtins: `print(val)`, `println(val)`, `eprint(val)`, `eprintln(val)`, and `dbg(expr)` (prints `[file:line] expr = <repr>` to `stderr` and returns `expr`).
-  - Format strings `f"..."`: `{x}` uses `Display` (falling back to `Repr`); `{x:r}` forces `Repr`; `{x:x}` / `{x:.2f}` / `{n:z}` use `Format` specs. Temporary `f"..."` buffers allocate in the active `Region` or drop deterministically on scope exit.
+  - Format strings `f"..."`: `{x}` uses `Display` (falling back to `Repr`); `{x:r}` forces `Repr`; `{x:x}` / `{x:.2f}` / `{n:z}` use `Format` specs. `f"..."` buffers allocate in the active `Region`; outside every region they live until the program ends, because `str` does not own its bytes.
 
 ---
 

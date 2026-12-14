@@ -20,8 +20,8 @@ namespace hir {
 
 /// @brief Returns the runtime function that duplicates a handle of type @p id.
 ///
-/// Arbitrary-precision numbers behave as plain values and channels and shared
-/// regions as reference-counted handles, so using one by value duplicates it
+/// Arbitrary-precision numbers behave as plain values; channels, shared
+/// regions, functions, and `Any` as reference-counted handles. So using one by value duplicates it
 /// instead of requiring `move`. `*_clone` symbols return a new handle;
 /// `*_retain` symbols return nothing and the same handle is shared.
 /// @param types Type table that interned @p id.

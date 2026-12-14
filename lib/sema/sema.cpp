@@ -3930,6 +3930,8 @@ private:
             if (const auto* ft =
                     std::get_if<FunctionType>(&mod_.types.get(callee->type).kind)) {
                 ret_ty = ft->ret;
+                // The callee is unknown, so it is handed the active region.
+                cur_fn_->allocates = true;
                 for (std::size_t i = 0; i < call.args.size(); ++i) {
                     const TypeId pty = i < ft->params.size() ? ft->params[i]
                                                              : kInvalidTypeId;
@@ -4089,6 +4091,8 @@ private:
         lifted.ret_type = ft.ret;
         lifted.span = span;
         lifted.is_closure_lifted = true;
+        // Callers of a function value pass the region unconditionally.
+        lifted.allocates = true;
         lifted.capture_unpack_types = hc.capture_types;
         lifted.capture_is_move = hc.capture_is_move;
 

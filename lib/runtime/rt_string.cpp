@@ -4,6 +4,7 @@
 #include "slang/runtime/runtime_abi.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -13,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <vector>
 
 #include "slang/bigint/bigint.hpp"
@@ -205,18 +205,45 @@ std::string encode_utf8(uint32_t cp)
     return out;
 }
 
-/// @brief Tracks heap-allocated format-string buffers so `slang_rt_str_free` safely ignores static literals.
-struct HeapStrTracker {
-    std::mutex mu;
-    std::unordered_set<const char*> ptrs;
-};
-
-/// @brief Returns the process-wide HeapStrTracker singleton.
-/// @return Reference to HeapStrTracker.
-HeapStrTracker& heap_str_tracker()
+/// @brief Allocates bytes that are never freed but stay reachable.
+///
+/// Each thread carves strings out of its own block, so nothing but
+/// a new block is shared. Blocks are linked from a root: they are a deliberate cost of
+/// formatting outside a region, not a leak.
+/// @param size Number of bytes.
+/// @return Memory, or `nullptr` when out of memory.
+char* alloc_permanent(std::size_t size)
 {
-    static HeapStrTracker tracker;
-    return tracker;
+    struct Block {
+        Block* next;
+    };
+    static constinit std::atomic<Block*> blocks{nullptr};
+    static constexpr std::size_t kBlockSize = 16 * 1024;
+    thread_local char* free_space = nullptr;
+    thread_local std::size_t free_size = 0;
+
+    if (size > free_size) {
+        const bool is_large = size > kBlockSize / 4;
+        const std::size_t capacity = is_large ? size : kBlockSize;
+        auto* block =
+            static_cast<Block*>(std::malloc(sizeof(Block) + capacity));
+        if (block == nullptr)
+            return nullptr;
+        block->next = blocks.load(std::memory_order_relaxed);
+        while (!blocks.compare_exchange_weak(block->next, block,
+                                             std::memory_order_release,
+                                             std::memory_order_relaxed)) {
+        }
+        char* const bytes = reinterpret_cast<char*>(block + 1);
+        if (is_large)
+            return bytes;
+        free_space = bytes;
+        free_size = capacity;
+    }
+    char* const result = free_space;
+    free_space += size;
+    free_size -= size;
+    return result;
 }
 
 /// @brief Stores process-wide CLI arguments for `std.env.args()`.
@@ -430,7 +457,7 @@ SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf)
     if (buf == nullptr)
         return SlangStr{.ptr = "", .len = 0};
     const std::size_t len = buf->data.size();
-    char* copy = static_cast<char*>(std::malloc(len + 1));
+    char* copy = alloc_permanent(len + 1);
     if (copy == nullptr) {
         delete buf;
         slang_rt_panic("RT0003", "out of memory finalizing format string");
@@ -440,22 +467,7 @@ SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf)
         std::memcpy(copy, buf->data.data(), len);
     copy[len] = '\0';
     delete buf;
-    {
-        auto& tr = heap_str_tracker();
-        std::lock_guard lock(tr.mu);
-        tr.ptrs.insert(copy);
-    }
     return SlangStr{.ptr = copy, .len = static_cast<int64_t>(len)};
-}
-
-void slang_rt_str_free(const char* ptr)
-{
-    if (ptr == nullptr)
-        return;
-    auto& tr = heap_str_tracker();
-    std::lock_guard lock(tr.mu);
-    if (tr.ptrs.erase(ptr) > 0)
-        std::free(const_cast<char*>(ptr));
 }
 
 void slang_rt_print_str(const char* ptr, int64_t len)

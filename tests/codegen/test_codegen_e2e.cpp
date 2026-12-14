@@ -1139,6 +1139,105 @@ TEST_CASE("An array is usable where a slice is expected", "[codegen][e2e]")
     CHECK(*res == 2248);
 }
 
+TEST_CASE("Closures own their environment and may outlive their creator",
+          "[codegen][e2e][closures][ownership]")
+{
+    const auto res = jit_run_i64(R"SLANG(
+        struct D { count: *mut i64; fun drop(self: *mut Self) { self.count.* += 1; } }
+        fun add(k: i64) -> fun(i64) -> i64 { return fun[k](x: i64) -> i64 { return x + k; }; }
+        fun comp(f: fun(i64) -> i64, g: fun(i64) -> i64) -> fun(i64) -> i64 {
+            return fun[f, g](x: i64) -> i64 { return g(f(x)); };
+        }
+        fun hold(d: D) -> fun() -> i64 { return fun[move d]() -> i64 { return 1; }; }
+        fun text(k: bigint) -> fun() -> str { return fun[k]() -> str { return f"{k}"; }; }
+        fun main() -> i64 {
+            const f = add(5);
+            const g = add(9);
+            if f(1) * 100 + g(1) != 610 { return 1; }
+
+            var h = comp(f, g);
+            for var i = 0; i < 3; i += 1 { h = comp(h, h); }
+            if h(0) != 112 { return 2; }
+
+            // The environment goes with its last copy.
+            var drops = 0;
+            {
+                const a = hold(D.{ count: drops.&mut });
+                { const b = a; if b() != 1 { return 3; } }
+                if drops != 0 { return 4; }
+            }
+            if drops != 1 { return 5; }
+
+            // A closure builds strings in the caller's region, or outside any.
+            const s = text(100000000000000000000);
+            if s() != "100000000000000000000" { return 6; }
+            region r { if s() != "100000000000000000000" { return 7; } }
+
+            const ch = Chan![fun(i64) -> i64](1);
+            ch <- add(7);
+            const received = <-ch;
+            return received(0) * 10;
+        }
+    )SLANG");
+    REQUIRE(res.has_value());
+    CHECK(*res == 70);
+}
+
+TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro]")
+{
+    const auto res = jit_run_i64(R"SLANG(
+        fun start(b: bigint) -> Task![i64] {
+            const f = fun[b](x: i64) -> i64 { return b as i64 + x; };
+            return cor f(2);
+        }
+        fun main() -> i64 {
+            const k = 4;
+            const f = fun[k]() -> str { return f"k{k}"; };
+            const t = cor f();
+            cor f();
+            const cancelled = cor f();
+            if wait t != "k4" { return 1; }
+            const u = start(9);
+            return wait u;
+        }
+    )SLANG");
+    REQUIRE(res.has_value());
+    CHECK(*res == 11);
+}
+
+TEST_CASE("An Any outlives the function that filled it", "[codegen][e2e][any]")
+{
+    const auto res = jit_run_i64(R"SLANG(
+        fun mk(n: i64) -> Any {
+            if n == 0 { return "hello"; }
+            if n == 1 { return (1, 2, 3); }
+            if n == 2 { return 100000000000000000000 as bigint; }
+            return 5;
+        }
+        fun score(a: Any) -> i64 {
+            return match a {
+                s: str => s.len() as i64,
+                t: (i64, i64, i64) => t.0 + t.1 + t.2,
+                b: bigint => (b / 50000000000000000000) as i64,
+                n: i64 => n,
+                _ => 0,
+            };
+        }
+        fun main() -> i64 {
+            var total = 0;
+            for var i = 0; i < 4; i += 1 {
+                const a = mk(i);
+                const b = a;
+                total = total * 10 + score(b);
+                if score(a) != score(b) { return -1; }
+            }
+            return total;
+        }
+    )SLANG");
+    REQUIRE(res.has_value());
+    CHECK(*res == 5625);
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {

@@ -4,6 +4,7 @@ add_library(
     rt_string.cpp
     rt_bigint.cpp
     rt_region.cpp
+    rt_shared.cpp
     rt_coro.cpp
     rt_channel.cpp
     rt_profile.cpp

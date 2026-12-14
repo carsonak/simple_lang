@@ -56,12 +56,13 @@ typedef struct SlangTypeDesc {
     const char* name; ///< NUL-terminated canonical type name.
     size_t size;      ///< Size in bytes of the concrete type.
     size_t align;     ///< Alignment in bytes of the concrete type.
+    uint64_t is_boxed; ///< `1` when values live in a slang_rt_shared_new() box.
 } SlangTypeDesc;
 
 /// @brief Dynamically typed `Any` value (`{ *SlangTypeDesc, *void }` in LLVM IR).
 typedef struct SlangAny {
     const SlangTypeDesc* desc; ///< Runtime type descriptor.
-    void* data;                ///< Inline-encoded value (`<= 8` bytes) or region-allocated payload pointer.
+    void* data;                ///< Plain data up to 8 bytes inline, anything else in a shared box.
 } SlangAny;
 
 /// @brief Function pointer signature for test-interceptable runtime trap callbacks.
@@ -180,14 +181,41 @@ void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr);
 /// @return Resulting UTF-8 SlangStr.
 SlangStr slang_rt_fmt_finish_in_region(SlangFmtBuf* buf, SlangRegion* region);
 
-/// @brief Finalizes @p buf into a heap-allocated NUL-terminated UTF-8 SlangStr and frees @p buf.
-/// @param buf Builder consumed by this call.
-/// @return Resulting UTF-8 SlangStr.
+/// @brief Finalizes @p buf into a string that lives until the process exits.
+///
+/// `str` does not own its bytes, so without a region nothing can tell when the
+/// last copy is gone.
+/// @param buf Formatting buffer, consumed.
+/// @return NUL-terminated string.
 SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf);
 
-/// @brief Frees a dynamically allocated string buffer produced by runtime formatting.
-/// @param ptr String buffer pointer (may be `NULL`).
-void slang_rt_str_free(const char* ptr);
+// ============================================================================
+// Shared Boxes (closure environments and `Any` payloads)
+// ============================================================================
+
+/// @brief Allocates a reference-counted box with one owner.
+/// @param size Payload size in bytes.
+/// @param destroy Destructor of the payload, or `NULL`.
+/// @return Payload address, aligned for every type.
+void* slang_rt_shared_new(int64_t size, void (*destroy)(void*));
+
+/// @brief Adds an owner to a box.
+/// @param payload Address from slang_rt_shared_new() (`NULL`-safe).
+void slang_rt_shared_retain(void* payload);
+
+/// @brief Removes an owner, destroying the box with its last one.
+/// @param payload Address from slang_rt_shared_new() (`NULL`-safe).
+void slang_rt_shared_drop(void* payload);
+
+/// @brief Adds an owner to the payload of an `Any`.
+/// @param desc Type descriptor (`NULL`-safe).
+/// @param data Payload word.
+void slang_rt_any_retain(const SlangTypeDesc* desc, void* data);
+
+/// @brief Removes an owner from the payload of an `Any`.
+/// @param desc Type descriptor (`NULL`-safe).
+/// @param data Payload word.
+void slang_rt_any_drop(const SlangTypeDesc* desc, void* data);
 
 /// @brief Prints a UTF-8 SlangStr to stdout without trailing newline.
 /// @param ptr Pointer to UTF-8 bytes.
