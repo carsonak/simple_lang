@@ -2286,6 +2286,46 @@ private:
             expr->kind);
     }
 
+    /// @brief Lowers a function named without being called, as a function value.
+    /// @param name Canonical function name present in `fn_sigs_`.
+    /// @param generic_args Explicit type arguments (`![T]`), possibly empty.
+    /// @param span Source span of the reference.
+    /// @return Reference to the function, or an error expression when a generic
+    ///         function is missing its type arguments (`S0022`).
+    template <typename TypeNodes>
+    std::unique_ptr<HirExpr> lower_function_ref(const std::string& name,
+                                                const TypeNodes& generic_args,
+                                                source::SourceSpan span)
+    {
+        std::string target = name;
+        if (!generic_args.empty()) {
+            std::vector<TypeId> gargs;
+            for (const ast::TypeNode* a : generic_args)
+                gargs.push_back(
+                    resolve_type(a, *cur_type_env_, cur_owner_struct_));
+            target = instantiate_generic_fun(name, gargs, span);
+        } else if (fn_sigs_.at(name).is_generic) {
+            diag_.report_error(
+                "S0022",
+                std::format("generic function '{}' needs type arguments here",
+                            name),
+                span, std::format("write '{}![...]'", name));
+            return error_expr(span);
+        }
+        const auto& sig = fn_sigs_.at(target);
+        const TypeId fty = mod_.types.intern_function(FunctionType{
+            .params = sig.param_types,
+            .ret = sig.ret_type,
+            .allocates = sig.allocates,
+            .is_suspending = sig.is_suspending,
+        });
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = fty,
+            .span = span,
+            .kind = HirGlobalRef{.name = target, .is_const = false},
+        });
+    }
+
     std::unique_ptr<HirExpr> lower_ident_expr(const ast::IdentExpr& id,
                                               source::SourceSpan span)
     {
@@ -2314,29 +2354,8 @@ private:
                 .kind = HirGlobalRef{.name = name, .is_const = true},
             });
         }
-        if (fn_sigs_.contains(name)) {
-            std::string target_name = name;
-            if (!id.generic_args.empty()) {
-                std::vector<TypeId> gargs;
-                for (const ast::TypeNode* a : id.generic_args) {
-                    gargs.push_back(
-                        resolve_type(a, *cur_type_env_, cur_owner_struct_));
-                }
-                target_name = instantiate_generic_fun(name, gargs, span);
-            }
-            const auto& sig = fn_sigs_.at(target_name);
-            const TypeId fty = mod_.types.intern_function(FunctionType{
-                .params = sig.param_types,
-                .ret = sig.ret_type,
-                .allocates = sig.allocates,
-                .is_suspending = sig.is_suspending,
-            });
-            return std::make_unique<HirExpr>(HirExpr{
-                .type = fty,
-                .span = span,
-                .kind = HirGlobalRef{.name = target_name, .is_const = false},
-            });
-        }
+        if (fn_sigs_.contains(name))
+            return lower_function_ref(name, id.generic_args, span);
         // Built-in namespaces (`Region`, `Task`, `Chan`, `File`, `drop`, `guard`, `print`, `println`, `eprint`, `eprintln`, `dbg`, `bigrat`, `bigfloat`)
         if (name == "Region" || name == "Task" || name == "Chan" ||
             name == "drop" || name == "guard" || name == "print" ||
@@ -2559,6 +2578,8 @@ private:
                         .kind = HirGlobalRef{.name = qname, .is_const = true},
                     });
                 }
+                if (fn_sigs_.contains(qname) && lookup_local(id->name) == nullptr)
+                    return lower_function_ref(qname, f.generic_args, span);
                 if (enum_name_to_id_.contains(qname) ||
                     struct_decls_.contains(qname)) {
                     return std::make_unique<HirExpr>(HirExpr{
