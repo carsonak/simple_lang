@@ -502,6 +502,26 @@ SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env);
 /// @return Task return value.
 int64_t slang_rt_task_wait(SlangTask* task);
 
+/// @brief Destroys one 64-bit payload word that owns memory or resources.
+typedef void (*SlangWordDtor)(int64_t word);
+
+/// @brief Registers how to destroy @p task's environment if it is cancelled before running.
+/// @param task Active task handle owned by the caller.
+/// @param dtor Destructor receiving the `env` passed to slang_rt_task_spawn().
+/// @note An entry thunk that does run owns its environment and frees it itself.
+void slang_rt_task_set_env_dtor(SlangTask* task, void (*dtor)(void* env));
+
+/// @brief Registers how to destroy a task result that is never claimed.
+/// @param task Active task handle owned by the caller.
+/// @param dtor Destructor for the result word.
+void slang_rt_task_set_result_dtor(SlangTask* task, SlangWordDtor dtor);
+
+/// @brief Awaits @p task and transfers ownership of its result word to the caller.
+/// @param task Active task handle.
+/// @return Result word, or `0` when the task was cancelled before running.
+/// @note Panics with `RT0008` if the result was already taken.
+int64_t slang_rt_task_take(SlangTask* task);
+
 /// @brief Polls whether @p task has completed without blocking.
 /// @param task Active task handle.
 /// @return `1` if completed, `0` otherwise.
@@ -523,6 +543,11 @@ void slang_rt_task_drop(SlangTask* task);
 /// @param capacity Ring capacity (`0` = unbounded queue).
 /// @return Owning SlangChan handle.
 SlangChan* slang_rt_chan_new(size_t capacity);
+
+/// @brief Registers how to destroy values still queued when @p ch is dropped.
+/// @param ch Channel handle.
+/// @param dtor Destructor for each queued word.
+void slang_rt_chan_set_elem_dtor(SlangChan* ch, SlangWordDtor dtor);
 
 /// @brief Sends @p value into @p ch, blocking if bounded and full.
 /// @param ch Active channel handle.

@@ -589,6 +589,100 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
     CHECK(*sa_res == 134);
 }
 
+TEST_CASE("Enum payloads of any size round-trip through construction, match, ?, and repr",
+          "[codegen][jit][e2e][enum]")
+{
+    const std::string src = R"(
+struct Pt { a: i64; b: i64; c: i64; }
+enum Res { Ok(Pt), Err(i32) }
+enum Small { Ok(i64), Err(i32) }
+enum Mixed { S(str), T((i64, i64)), F(f32), Two(str, i64), Nest(Res), E }
+
+fun mk(ok: bool) -> Res {
+    if ok { return Res.Ok(Pt.{ a: 7, b: 8, c: 9 }); }
+    return Res.Err(-5);
+}
+fun narrow(ok: bool) -> Small {
+    const p = mk(ok)?; // Err must survive a change of Result layout
+    return Small.Ok(p.a + p.b + p.c);
+}
+fun eval(m: Mixed) -> i64 {
+    return match m {
+        Mixed.S(s) => s.len() as i64,
+        Mixed.T(t) => t.0 * 10 + t.1,
+        Mixed.F(f) => (f * 2.0) as i64,
+        Mixed.Two(_, n) => n,
+        Mixed.Nest(r) => match r { Res.Ok(p) => p.c, Res.Err(e) => e as i64, },
+        Mixed.E => 1,
+    };
+}
+fun main() -> i64 {
+    var acc: i64 = 0;
+    match narrow(true) { Small.Ok(v) => { acc += v; }, Small.Err(_) => { return -1; }, }
+    match narrow(false) { Small.Ok(_) => { return -2; }, Small.Err(e) => { acc += e as i64; }, }
+    if acc != 19 { return -3; }
+    if eval(Mixed.S("hello")) != 5 { return -4; }
+    if eval(Mixed.T((4, 2))) != 42 { return -5; }
+    if eval(Mixed.F(1.5)) != 3 { return -6; }
+    if eval(Mixed.Two("x", 77)) != 77 { return -7; }
+    if eval(Mixed.Nest(mk(true))) != 9 { return -8; }
+    if eval(Mixed.E) != 1 { return -9; }
+    return 0;
+}
+)";
+    for (const OptLevel opt : {OptLevel::O0, OptLevel::O2}) {
+        auto res = jit_run_i64(src, opt);
+        REQUIRE(res.has_value());
+        CHECK(*res == 0);
+    }
+}
+
+TEST_CASE("Aggregate values cross channels, select, and Task results intact",
+          "[codegen][jit][e2e][coro]")
+{
+    const std::string src = R"(
+struct Pt { a: i64; b: i64; c: i64; }
+fun work(n: i64) -> Pt { return Pt.{ a: n, b: n * 2, c: n * 3 }; }
+fun main() -> i64 {
+    const t = cor work(5);
+    const p = wait t;
+    if p.a + p.b + p.c != 30 { return -1; }
+
+    const unclaimed = cor work(6); // dropped without wait: result box must not leak
+
+    var ch: Chan![Pt] = Chan![Pt](4);
+    ch <- work(1);
+    ch <- work(2);
+    ch <- work(3); // left queued: channel drop must free it
+    const first = <-ch;
+    if first.c != 3 { return -2; }
+    var got: i64 = 0;
+    select { m <- ch { got = m.b; } }
+    if got != 4 { return -3; }
+
+    var names: Chan![str] = Chan![str](1);
+    names <- "abcdef";
+    const nm = <-names;
+    return nm.len() as i64;
+}
+)";
+    auto res = jit_run_i64(src);
+    REQUIRE(res.has_value());
+    CHECK(*res == 6);
+}
+
+TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
+          "[codegen][e2e][enum]")
+{
+    auto res = jit_run_i64(R"(
+struct Node { v: i64; next: Link; }
+enum Link { None, Some(Node) }
+fun main() -> i64 { const l = Link.None; return 0; }
+)");
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error() == "sema error");
+}
+
 TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
           "[runtime][os][epoll][sync]")
 {

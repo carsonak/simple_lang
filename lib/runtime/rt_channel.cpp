@@ -12,6 +12,7 @@
 struct SlangChan {
     size_t capacity = 0; // 0 = unbounded
     bool closed = false;
+    SlangWordDtor elem_dtor = nullptr; // destroys values never received
     std::deque<int64_t> queue;
     std::mutex mu;
     std::condition_variable not_empty;
@@ -25,6 +26,12 @@ SlangChan* slang_rt_chan_new(size_t capacity)
     auto* ch = new SlangChan{};
     ch->capacity = capacity;
     return ch;
+}
+
+void slang_rt_chan_set_elem_dtor(SlangChan* ch, SlangWordDtor dtor)
+{
+    if (ch != nullptr)
+        ch->elem_dtor = dtor;
 }
 
 void slang_rt_chan_send(SlangChan* ch, int64_t value)
@@ -131,7 +138,14 @@ void slang_rt_chan_close(SlangChan* ch)
     ch->not_full.notify_all();
 }
 
-void slang_rt_chan_drop(SlangChan* ch) { delete ch; }
+void slang_rt_chan_drop(SlangChan* ch)
+{
+    if (ch != nullptr && ch->elem_dtor != nullptr) {
+        for (const int64_t word : ch->queue)
+            ch->elem_dtor(word);
+    }
+    delete ch;
+}
 
 } // extern "C"
 /// @endcond

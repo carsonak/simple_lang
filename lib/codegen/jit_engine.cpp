@@ -137,12 +137,16 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 
     bind("slang_rt_task_spawn", &slang_rt_task_spawn);
     bind("slang_rt_task_wait", &slang_rt_task_wait);
+    bind("slang_rt_task_set_env_dtor", &slang_rt_task_set_env_dtor);
+    bind("slang_rt_task_set_result_dtor", &slang_rt_task_set_result_dtor);
+    bind("slang_rt_task_take", &slang_rt_task_take);
     bind("slang_rt_task_is_done", &slang_rt_task_is_done);
     bind("slang_rt_task_cancel", &slang_rt_task_cancel);
     bind("slang_rt_task_detach", &slang_rt_task_detach);
     bind("slang_rt_task_drop", &slang_rt_task_drop);
 
     bind("slang_rt_chan_new", &slang_rt_chan_new);
+    bind("slang_rt_chan_set_elem_dtor", &slang_rt_chan_set_elem_dtor);
     bind("slang_rt_chan_send", &slang_rt_chan_send);
     bind("slang_rt_chan_recv", &slang_rt_chan_recv);
     bind("slang_rt_chan_try_recv", &slang_rt_chan_try_recv);

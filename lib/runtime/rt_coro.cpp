@@ -22,6 +22,9 @@ struct SlangTask {
     std::atomic<bool> detached{false};
     std::atomic<int> ref_count{2}; // 1 for scheduler execution, 1 for owning handle
     int64_t result = 0;
+    void (*env_dtor)(void*) = nullptr;   // destroys env if entry never runs
+    SlangWordDtor result_dtor = nullptr; // destroys a result nobody claimed
+    bool result_taken = false;           // guarded by mu
     std::mutex mu;
     std::condition_variable cv;
 };
@@ -35,6 +38,10 @@ void release_task(SlangTask* task) noexcept
 {
     if (task != nullptr &&
         task->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        if (task->result_dtor != nullptr && !task->result_taken &&
+            task->result != 0) {
+            task->result_dtor(task->result);
+        }
         delete task;
     }
 }
@@ -132,6 +139,8 @@ private:
             if (!task->cancelled.load(std::memory_order_acquire) &&
                 task->entry != nullptr) {
                 task->result = task->entry(task->env);
+            } else if (task->env_dtor != nullptr && task->env != nullptr) {
+                task->env_dtor(task->env);
             }
             {
                 std::lock_guard lock(task->mu);
@@ -199,6 +208,38 @@ int64_t slang_rt_task_wait(SlangTask* task)
         return task->done.load(std::memory_order_acquire);
     });
     return task->result;
+}
+
+void slang_rt_task_set_env_dtor(SlangTask* task, void (*dtor)(void* env))
+{
+    // The worker reads this only after observing `cancelled`, which the same
+    // owner can only set later, so the release/acquire pair orders the write.
+    if (task != nullptr)
+        task->env_dtor = dtor;
+}
+
+void slang_rt_task_set_result_dtor(SlangTask* task, SlangWordDtor dtor)
+{
+    // Safe while the worker runs: it never reads this field, and the caller's
+    // handle keeps the final release (which does) from happening first.
+    if (task != nullptr)
+        task->result_dtor = dtor;
+}
+
+int64_t slang_rt_task_take(SlangTask* task)
+{
+    if (task == nullptr)
+        return 0;
+    const int64_t word = slang_rt_task_wait(task);
+    {
+        std::lock_guard lock(task->mu);
+        if (!task->result_taken) {
+            task->result_taken = true;
+            return word;
+        }
+    }
+    slang_rt_panic("RT0008", "task result was already taken by an earlier wait");
+    return 0;
 }
 
 int32_t slang_rt_task_is_done(const SlangTask* task)

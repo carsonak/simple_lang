@@ -84,6 +84,7 @@ struct Vec2 {
 - Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values).
 - Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`), and FFI declarations use `extern "C" fun name(...) -> R;`.
 - `packed struct` specifies bit-packed layout with no padding.
+- Structs and enums have finite size: a type that contains itself by value is rejected (`S0021`). Put the recursive part behind a pointer or a collection such as `Vec`.
 - Go-style structural `interface`s constrain generic parameters (`fun sum![T: Numeric](xs: []T)`) and support explicit dynamic dispatch fat pointers where requested.
 
 ---

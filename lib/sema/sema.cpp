@@ -77,6 +77,7 @@ public:
                                         "analyze_module");
         pass1_index_symbols(programs, imports);
         pass2_lower_bodies();
+        check_finite_layouts();
         propagate_call_graph_effects();
         return std::move(mod_);
     }
@@ -396,6 +397,69 @@ private:
             hs.drop_fn_name = std::move(drop_name);
         }
         cur_module_prefix_ = prev_pref;
+    }
+
+    /// @brief Reports structs/enums that contain themselves by value (infinite size).
+    void check_finite_layouts()
+    {
+        enum class Mark : std::uint8_t { White, Grey, Black };
+        std::unordered_map<TypeId, Mark> marks;
+        auto visit = [this, &marks](auto&& self, TypeId id) -> void {
+            const auto kind = mod_.types.get(id).kind;
+            const bool nominal = std::holds_alternative<StructType>(kind) ||
+                                 std::holds_alternative<EnumType>(kind);
+            if (nominal) {
+                Mark& mark = marks[id];
+                if (mark == Mark::Black)
+                    return;
+                if (mark == Mark::Grey) {
+                    diag_.report_error(
+                        "S0021",
+                        std::format("type '{}' contains itself by value and has infinite size",
+                                    mod_.types.to_string(id)),
+                        type_decl_span(mod_.types.to_string(id)),
+                        "store the recursive part behind a pointer or a collection such as Vec");
+                    mark = Mark::Black;
+                    return;
+                }
+                mark = Mark::Grey;
+            }
+            if (const auto* st = std::get_if<StructType>(&kind)) {
+                for (const auto& f : mod_.structs[st->struct_id].fields)
+                    self(self, f.type);
+            } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+                for (const auto& v : mod_.enums[et->enum_id].variants) {
+                    for (const TypeId p : v.payload)
+                        self(self, p);
+                }
+            } else if (const auto* ar = std::get_if<ArrayType>(&kind)) {
+                self(self, ar->elem);
+            } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+                for (const TypeId el : tt->elems)
+                    self(self, el);
+            } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+                for (const TypeId m : ut->members)
+                    self(self, m);
+            }
+            if (nominal)
+                marks[id] = Mark::Black;
+        };
+        for (const auto& [name, id] : struct_name_to_type_)
+            visit(visit, id);
+        for (const auto& [name, id] : enum_name_to_type_)
+            visit(visit, id);
+    }
+
+    /// @brief Finds the declaration span of a struct/enum by canonical name.
+    /// @param name Canonical or monomorphized type name.
+    /// @return Declaration span, or an empty span for synthesized types.
+    source::SourceSpan type_decl_span(const std::string& name) const
+    {
+        if (auto it = struct_decls_.find(name); it != struct_decls_.end())
+            return it->second->span;
+        if (auto it = enum_decls_.find(name); it != enum_decls_.end())
+            return it->second->span;
+        return {};
     }
 
     void populate_concrete_enum(const std::string& canonical_name,
@@ -3422,6 +3486,7 @@ private:
                                         p.binding, v.payload[0], is_const,
                                         false, span, std::nullopt,
                                         std::nullopt, std::nullopt));
+                                    ha.bound_payload_indices.push_back(0);
                                 }
                                 break;
                             }
@@ -3469,6 +3534,8 @@ private:
                                                     false, span, std::nullopt,
                                                     std::nullopt,
                                                     std::nullopt));
+                                            ha.bound_payload_indices.push_back(
+                                                static_cast<std::uint32_t>(i));
                                         }
                                     }
                                 }

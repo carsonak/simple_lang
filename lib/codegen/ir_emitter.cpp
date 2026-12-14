@@ -85,24 +85,16 @@ public:
 
         enum_types_.resize(hir_.enums.size(), nullptr);
         for (std::size_t i = 0; i < hir_.enums.size(); ++i) {
-            // Tagged union: `{ i32 tag, [max_payload_words x i64] }` for clean alignment.
-            std::size_t max_words = 1;
-            for (const auto& v : hir_.enums[i].variants)
-                max_words = std::max(max_words, v.payload.size());
-            auto* payload_ty = llvm::ArrayType::get(i64_ty_, max_words);
-            enum_types_[i] = llvm::StructType::create(
-                ctx_, {i32_ty_, payload_ty}, hir_.enums[i].name);
+            enum_types_[i] =
+                llvm::StructType::create(ctx_, hir_.enums[i].name);
         }
 
-        for (std::size_t i = 0; i < hir_.structs.size(); ++i) {
-            std::vector<llvm::Type*> fields;
-            fields.reserve(hir_.structs[i].fields.size());
-            for (const auto& f : hir_.structs[i].fields)
-                fields.push_back(lower_type(f.type));
-            if (fields.empty())
-                fields.push_back(i8_ty_);
-            struct_types_[i]->setBody(fields, hir_.structs[i].is_packed);
-        }
+        struct_defined_.assign(hir_.structs.size(), false);
+        enum_defined_.assign(hir_.enums.size(), false);
+        for (std::size_t i = 0; i < hir_.structs.size(); ++i)
+            define_struct(i);
+        for (std::size_t i = 0; i < hir_.enums.size(); ++i)
+            define_enum(i);
 
         // Index module-level folded constants.
         for (const auto& c : hir_.consts)
@@ -182,6 +174,8 @@ public:
         }
         if (dib_ != nullptr)
             dib_->finalize();
+        if (!internal_error_.empty())
+            return std::unexpected(internal_error_);
         return {};
     }
 
@@ -201,6 +195,232 @@ private:
     // ========================================================================
     // Type Lowering & Runtime Declarations
     // ========================================================================
+
+    /// @brief Defines every nominal type stored by value inside @p id.
+    ///
+    /// Enum payload areas are sized with the DataLayout, which needs complete
+    /// member types. Sema already rejected by-value cycles (`S0021`).
+    void ensure_sized(TypeId id)
+    {
+        const auto& kind = hir_.types.get(id).kind;
+        if (const auto* st = std::get_if<StructType>(&kind)) {
+            define_struct(st->struct_id);
+        } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+            define_enum(et->enum_id);
+        } else if (const auto* ar = std::get_if<ArrayType>(&kind)) {
+            ensure_sized(ar->elem);
+        } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+            for (const TypeId el : tt->elems)
+                ensure_sized(el);
+        } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+            for (const TypeId m : ut->members)
+                ensure_sized(m);
+        }
+    }
+
+    /// @brief Sets the LLVM body of struct @p idx after its by-value members.
+    void define_struct(std::size_t idx)
+    {
+        if (struct_defined_[idx])
+            return;
+        struct_defined_[idx] = true;
+        std::vector<llvm::Type*> fields;
+        fields.reserve(hir_.structs[idx].fields.size());
+        for (const auto& f : hir_.structs[idx].fields) {
+            ensure_sized(f.type);
+            fields.push_back(storage_type(f.type));
+        }
+        if (fields.empty())
+            fields.push_back(i8_ty_);
+        struct_types_[idx]->setBody(fields, hir_.structs[idx].is_packed);
+    }
+
+    /// @brief Sets the LLVM body of enum @p idx: `{ i32 tag, [N x i64] }`.
+    ///
+    /// N covers the largest variant. Each variant views that area as a struct
+    /// of its payload types (see variant_type()).
+    void define_enum(std::size_t idx)
+    {
+        if (enum_defined_[idx])
+            return;
+        enum_defined_[idx] = true;
+        std::uint64_t max_words = 1;
+        for (const auto& v : hir_.enums[idx].variants) {
+            for (const TypeId p : v.payload)
+                ensure_sized(p);
+            const std::uint64_t bytes =
+                mod_.getDataLayout().getTypeAllocSize(variant_type(v));
+            max_words = std::max(max_words, (bytes + 7) / 8);
+        }
+        enum_types_[idx]->setBody(
+            {i32_ty_, llvm::ArrayType::get(i64_ty_, max_words)});
+    }
+
+    /// @brief Lowers a type for use as a member; unit becomes a placeholder byte.
+    llvm::Type* storage_type(TypeId id)
+    {
+        llvm::Type* ty = lower_type(id);
+        return ty->isVoidTy() ? i8_ty_ : ty;
+    }
+
+    /// @brief Returns the struct type describing the payload of variant @p v.
+    llvm::StructType* variant_type(const HirEnumVariant& v)
+    {
+        std::vector<llvm::Type*> elems;
+        elems.reserve(v.payload.size());
+        for (const TypeId p : v.payload)
+            elems.push_back(storage_type(p));
+        return llvm::StructType::get(ctx_, elems);
+    }
+
+    /// @brief Returns a pointer to payload @p field inside an enum stored at @p slot.
+    llvm::Value* enum_payload_ptr(llvm::Value* slot, std::uint32_t enum_id,
+                                  std::uint32_t variant, std::uint32_t field)
+    {
+        llvm::Value* area =
+            builder_.CreateStructGEP(enum_types_[enum_id], slot, 1);
+        return builder_.CreateStructGEP(
+            variant_type(hir_.enums[enum_id].variants[variant]), area, field);
+    }
+
+    /// @brief Loads payload @p field from an enum stored at @p slot.
+    /// @return Payload value, or `nullptr` for a unit payload.
+    /// @note The payload area is only 8-byte aligned, so loads say so explicitly.
+    llvm::Value* load_enum_payload(llvm::Value* slot, std::uint32_t enum_id,
+                                   std::uint32_t variant, std::uint32_t field)
+    {
+        llvm::Type* ty =
+            lower_type(hir_.enums[enum_id].variants[variant].payload[field]);
+        if (ty->isVoidTy())
+            return nullptr;
+        return builder_.CreateAlignedLoad(
+            ty, enum_payload_ptr(slot, enum_id, variant, field),
+            payload_align(ty));
+    }
+
+    /// @brief Stores @p val as payload @p field of an enum stored at @p slot.
+    void store_enum_payload(llvm::Value* slot, std::uint32_t enum_id,
+                            std::uint32_t variant, std::uint32_t field,
+                            llvm::Value* val)
+    {
+        if (val == nullptr || val->getType()->isVoidTy())
+            return;
+        builder_.CreateAlignedStore(
+            val, enum_payload_ptr(slot, enum_id, variant, field),
+            payload_align(val->getType()));
+    }
+
+    /// @brief Alignment guaranteed for @p ty inside an 8-byte-aligned payload area.
+    llvm::Align payload_align(llvm::Type* ty) const
+    {
+        return std::min(mod_.getDataLayout().getABITypeAlign(ty),
+                        llvm::Align(8));
+    }
+
+    /// @brief Spills an aggregate rvalue into a fresh entry-block slot.
+    llvm::AllocaInst* spill(llvm::Value* val, const char* name)
+    {
+        llvm::AllocaInst* slot = create_entry_alloca(val->getType(), name);
+        builder_.CreateStore(val, slot);
+        return slot;
+    }
+
+    /// @brief Returns whether @p ty travels through a 64-bit word as a heap box.
+    bool is_boxed_word(llvm::Type* ty) const
+    {
+        return !ty->isVoidTy() && mod_.getDataLayout().getTypeAllocSize(ty) > 8;
+    }
+
+    /// @brief Packs any value into the 64-bit word used by channels and tasks.
+    ///
+    /// Values up to 8 bytes are stored inline; larger ones move to a heap box
+    /// that decode_word() frees.
+    llvm::Value* encode_word(llvm::Value* val)
+    {
+        if (val == nullptr || val->getType()->isVoidTy())
+            return llvm::ConstantInt::get(i64_ty_, 0);
+        llvm::Type* ty = val->getType();
+        if (is_boxed_word(ty)) {
+            llvm::Value* box = builder_.CreateCall(
+                rt_fn("malloc", ptr_ty_, {i64_ty_}),
+                {llvm::ConstantInt::get(
+                    i64_ty_, mod_.getDataLayout().getTypeAllocSize(ty))});
+            builder_.CreateStore(val, box);
+            return builder_.CreatePtrToInt(box, i64_ty_);
+        }
+        llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "word.enc");
+        builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0), tmp);
+        builder_.CreateStore(val, tmp);
+        return builder_.CreateLoad(i64_ty_, tmp);
+    }
+
+    /// @brief Unpacks a word made by encode_word(), freeing its box if it has one.
+    /// @note A null box (closed channel, cancelled task) yields a zero value.
+    llvm::Value* decode_word(llvm::Value* word, TypeId id)
+    {
+        llvm::Type* ty = lower_type(id);
+        if (ty->isVoidTy())
+            return nullptr;
+        if (!is_boxed_word(ty)) {
+            llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "word.dec");
+            builder_.CreateStore(word, tmp);
+            return builder_.CreateLoad(ty, tmp);
+        }
+        llvm::AllocaInst* out = create_entry_alloca(ty, "unbox");
+        builder_.CreateStore(llvm::Constant::getNullValue(ty), out);
+        auto* some_bb =
+            llvm::BasicBlock::Create(ctx_, "unbox.some", cur_llvm_fn_);
+        auto* end_bb =
+            llvm::BasicBlock::Create(ctx_, "unbox.end", cur_llvm_fn_);
+        builder_.CreateCondBr(
+            builder_.CreateICmpNE(word, llvm::ConstantInt::get(i64_ty_, 0)),
+            some_bb, end_bb);
+        builder_.SetInsertPoint(some_bb);
+        llvm::Value* box = builder_.CreateIntToPtr(word, ptr_ty_);
+        builder_.CreateStore(builder_.CreateLoad(ty, box), out);
+        builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}), {box});
+        builder_.CreateBr(end_bb);
+        builder_.SetInsertPoint(end_bb);
+        return builder_.CreateLoad(ty, out);
+    }
+
+    /// @brief Returns the destructor for an unclaimed word of type @p id.
+    /// @return `void(i64)` function, or `nullptr` when the word owns nothing.
+    llvm::Function* word_dtor(TypeId id)
+    {
+        if (!is_boxed_word(lower_type(id)))
+            return nullptr;
+        constexpr const char* kName = "__slang_word_free";
+        if (llvm::Function* existing = mod_.getFunction(kName))
+            return existing;
+        auto* fn = llvm::Function::Create(
+            llvm::FunctionType::get(void_ty_, {i64_ty_}, false),
+            llvm::Function::InternalLinkage, kName, mod_);
+        const auto saved_ip = builder_.saveIP();
+        builder_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", fn));
+        builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}),
+                            {builder_.CreateIntToPtr(fn->getArg(0), ptr_ty_)});
+        builder_.CreateRetVoid();
+        builder_.restoreIP(saved_ip);
+        return fn;
+    }
+
+    /// @brief Awaits @p task and returns its result as type @p id.
+    llvm::Value* emit_task_wait(llvm::Value* task, TypeId id)
+    {
+        // Results that own memory may be claimed once; plain words may be re-read.
+        const char* fn = word_dtor(id) != nullptr ? "slang_rt_task_take"
+                                                  : "slang_rt_task_wait";
+        return decode_word(
+            builder_.CreateCall(rt_fn(fn, i64_ty_, {ptr_ty_}), {task}), id);
+    }
+
+    /// @brief Records the first internal lowering failure; emit() returns it.
+    void report_internal_error(std::string msg)
+    {
+        if (internal_error_.empty())
+            internal_error_ = std::move(msg);
+    }
 
     llvm::Type* lower_type(TypeId id)
     {
@@ -604,7 +824,7 @@ private:
                 } else if constexpr (std::is_same_v<T, HirChanSend>) {
                     llvm::Value* ch = emit_expr(s.channel.get());
                     llvm::Value* val = emit_expr(s.value.get());
-                    llvm::Value* word = coerce_to_i64(val, s.value->type);
+                    llvm::Value* word = encode_word(val);
                     builder_.CreateCall(
                         rt_fn("slang_rt_chan_send", void_ty_, {ptr_ty_, i64_ty_}),
                         {ch, word});
@@ -844,8 +1064,8 @@ private:
                     llvm::ConstantInt::get(i32_ty_, 0));
                 if (f.item_local.has_value()) {
                     const TypeId ity = cur_hir_fn_->locals[*f.item_local].type;
-                    builder_.CreateStore(coerce_from_i64(word, ity),
-                                         local_slots_[*f.item_local]);
+                    if (llvm::Value* item = decode_word(word, ity))
+                        builder_.CreateStore(item, local_slots_[*f.item_local]);
                 }
                 builder_.CreateCondBr(ok, body_bb, normal_exit_bb);
             } else if (range_idx != nullptr && range_len != nullptr) {
@@ -970,6 +1190,9 @@ private:
             return builder_.CreatePtrToInt(v, i64_ty_);
         if (v->getType()->isDoubleTy())
             return builder_.CreateBitCast(v, i64_ty_);
+        report_internal_error(std::format(
+            "internal error: value of type '{}' does not fit a 64-bit word",
+            hir_.types.to_string(ty)));
         return llvm::ConstantInt::get(i64_ty_, 0);
     }
 
@@ -989,6 +1212,9 @@ private:
             return builder_.CreateIntToPtr(word, dst);
         if (dst->isDoubleTy())
             return builder_.CreateBitCast(word, dst);
+        report_internal_error(std::format(
+            "internal error: cannot rebuild type '{}' from a 64-bit word",
+            hir_.types.to_string(ty)));
         return llvm::Constant::getNullValue(dst);
     }
 
@@ -1176,7 +1402,17 @@ private:
                     }
                     return raw_ptr;
                 } else if constexpr (std::is_same_v<T, HirTry>) {
+                    const auto* et = std::get_if<EnumType>(
+                        &hir_.types.get(e.target->type).kind);
+                    const auto* ret_et = std::get_if<EnumType>(
+                        &hir_.types.get(cur_hir_fn_->ret_type).kind);
+                    if (et == nullptr || ret_et == nullptr) {
+                        report_internal_error(
+                            "internal error: '?' lowered outside an Option/Result function");
+                        return nullptr;
+                    }
                     llvm::Value* val = emit_expr(e.target.get());
+                    llvm::AllocaInst* val_slot = spill(val, "try.val");
                     llvm::Value* tag = builder_.CreateExtractValue(val, 0);
                     llvm::Value* is_ok = builder_.CreateICmpEQ(
                         tag, llvm::ConstantInt::get(i32_ty_, e.ok_tag));
@@ -1189,24 +1425,25 @@ private:
                     builder_.SetInsertPoint(err_bb);
                     llvm::Type* fn_ret_ty =
                         lower_type(cur_hir_fn_->ret_type);
-                    llvm::Value* err_agg =
-                        llvm::Constant::getNullValue(fn_ret_ty);
-                    err_agg = builder_.CreateInsertValue(
-                        err_agg, llvm::ConstantInt::get(i32_ty_, e.err_tag), 0);
+                    // The callee's and caller's enums may differ in layout
+                    // (Result![A, E] vs Result![B, E]), so rebuild the error.
+                    llvm::AllocaInst* err_slot = spill(
+                        llvm::Constant::getNullValue(fn_ret_ty), "try.ret");
+                    builder_.CreateStore(
+                        llvm::ConstantInt::get(i32_ty_, e.err_tag),
+                        builder_.CreateStructGEP(fn_ret_ty, err_slot, 0));
                     if (!e.is_option) {
-                        llvm::Value* err_word =
-                            builder_.CreateExtractValue(val, {1, 0});
-                        err_agg = builder_.CreateInsertValue(err_agg, err_word,
-                                                             {1, 0});
+                        store_enum_payload(
+                            err_slot, ret_et->enum_id, e.err_tag, 0,
+                            load_enum_payload(val_slot, et->enum_id, e.err_tag,
+                                              0));
                     }
-                    builder_.CreateRet(err_agg);
+                    builder_.CreateRet(builder_.CreateLoad(fn_ret_ty, err_slot));
 
                     builder_.SetInsertPoint(ok_bb);
                     if (expr->type == hir_.types.void_ty())
                         return nullptr;
-                    llvm::Value* ok_word =
-                        builder_.CreateExtractValue(val, {1, 0});
-                    return coerce_from_i64(ok_word, expr->type);
+                    return load_enum_payload(val_slot, et->enum_id, e.ok_tag, 0);
                 } else if constexpr (std::is_same_v<T, HirStructLit>) {
                     llvm::Type* sty = struct_types_[e.struct_id];
                     llvm::Value* agg = llvm::Constant::getNullValue(sty);
@@ -1219,15 +1456,20 @@ private:
                     return agg;
                 } else if constexpr (std::is_same_v<T, HirEnumLit>) {
                     llvm::Type* ety = enum_types_[e.enum_id];
-                    llvm::Value* agg = llvm::Constant::getNullValue(ety);
-                    agg = builder_.CreateInsertValue(
-                        agg, llvm::ConstantInt::get(i32_ty_, e.variant_index), 0);
-                    for (std::uint32_t i = 0; i < e.payload.size(); ++i) {
-                        llvm::Value* word = coerce_to_i64(
-                            emit_expr(e.payload[i].get()), e.payload[i]->type);
-                        agg = builder_.CreateInsertValue(agg, word, {1, i});
+                    std::vector<llvm::Value*> payload;
+                    payload.reserve(e.payload.size());
+                    for (const auto& p : e.payload)
+                        payload.push_back(emit_expr(p.get()));
+                    llvm::AllocaInst* slot =
+                        spill(llvm::Constant::getNullValue(ety), "enum.lit");
+                    builder_.CreateStore(
+                        llvm::ConstantInt::get(i32_ty_, e.variant_index),
+                        builder_.CreateStructGEP(ety, slot, 0));
+                    for (std::uint32_t i = 0; i < payload.size(); ++i) {
+                        store_enum_payload(slot, e.enum_id, e.variant_index, i,
+                                           payload[i]);
                     }
-                    return agg;
+                    return builder_.CreateLoad(ety, slot);
                 } else if constexpr (std::is_same_v<T, HirArrayLit>) {
                     llvm::Type* aty = lower_type(expr->type);
                     llvm::Value* agg = llvm::Constant::getNullValue(aty);
@@ -1334,9 +1576,7 @@ private:
     {
         if (u.op == ast::UnaryOp::Wait) {
             llvm::Value* task = emit_expr(u.operand.get());
-            llvm::Value* word = builder_.CreateCall(
-                rt_fn("slang_rt_task_wait", i64_ty_, {ptr_ty_}), {task});
-            return coerce_from_i64(word, res_ty);
+            return emit_task_wait(task, res_ty);
         }
         if (u.op == ast::UnaryOp::ChanRecv) {
             llvm::Value* ch = emit_expr(u.operand.get());
@@ -1344,7 +1584,7 @@ private:
             llvm::Value* word = builder_.CreateCall(
                 rt_fn("slang_rt_chan_recv", i64_ty_, {ptr_ty_, ptr_ty_}),
                 {ch, ok_slot});
-            return coerce_from_i64(word, res_ty);
+            return decode_word(word, res_ty);
         }
 
         llvm::Value* val = emit_expr(u.operand.get());
@@ -1817,6 +2057,7 @@ private:
                 return;
             }
             const auto& he = hir_.enums[et->enum_id];
+            llvm::AllocaInst* val_slot = spill(val, "enum.repr");
             llvm::Value* tag = builder_.CreateExtractValue(val, 0);
             auto* merge_bb =
                 llvm::BasicBlock::Create(ctx_, "enum_repr_end", cur_llvm_fn_);
@@ -1835,9 +2076,9 @@ private:
                     for (std::size_t pi = 0; pi < v.payload.size(); ++pi) {
                         if (pi > 0)
                             emit_append_cstr(buf, ", ");
-                        llvm::Value* word = builder_.CreateExtractValue(
-                            val, {1, static_cast<unsigned>(pi)});
-                        llvm::Value* pv = coerce_from_i64(word, v.payload[pi]);
+                        llvm::Value* pv = load_enum_payload(
+                            val_slot, et->enum_id, v.tag,
+                            static_cast<std::uint32_t>(pi));
                         emit_value_to_fmt_buf(buf, pv, v.payload[pi], "", true);
                     }
                     emit_append_cstr(buf, ")");
@@ -2011,14 +2252,21 @@ private:
                     ? llvm::ConstantInt::get(i64_ty_, 0)
                     : coerce_to_i64(emit_expr(call.args[0].get()),
                                     call.args[0]->type);
-            return builder_.CreateCall(
+            llvm::Value* ch = builder_.CreateCall(
                 rt_fn("slang_rt_chan_new", ptr_ty_, {i64_ty_}), {cap});
+            if (const auto* ct =
+                    std::get_if<ChanType>(&hir_.types.get(res_ty).kind)) {
+                if (llvm::Function* dtor = word_dtor(ct->elem)) {
+                    builder_.CreateCall(
+                        rt_fn("slang_rt_chan_set_elem_dtor", void_ty_,
+                              {ptr_ty_, ptr_ty_}),
+                        {ch, dtor});
+                }
+            }
+            return ch;
         }
         if (call.callee_name == "slang_rt_task_wait" && !call.args.empty()) {
-            llvm::Value* w = builder_.CreateCall(
-                rt_fn("slang_rt_task_wait", i64_ty_, {ptr_ty_}),
-                {emit_expr(call.args[0].get())});
-            return coerce_from_i64(w, res_ty);
+            return emit_task_wait(emit_expr(call.args[0].get()), res_ty);
         }
         if (call.callee_name == "slang_rt_task_is_done" && !call.args.empty()) {
             llvm::Value* r = builder_.CreateCall(
@@ -2231,16 +2479,28 @@ private:
             builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}), {ep});
         }
         llvm::Value* ret_v = builder_.CreateCall(target, call_args);
-        llvm::Value* ret_word =
-            target->getReturnType()->isVoidTy()
-                ? llvm::ConstantInt::get(i64_ty_, 0)
-                : coerce_to_i64(ret_v, meta->ret_type);
-        builder_.CreateRet(ret_word);
+        // encode_word() places its slots in the current function's entry block.
+        llvm::Function* const saved_fn = cur_llvm_fn_;
+        cur_llvm_fn_ = thunk;
+        builder_.CreateRet(encode_word(ret_v));
+        cur_llvm_fn_ = saved_fn;
         builder_.restoreIP(saved_ip);
 
-        return builder_.CreateCall(
+        llvm::Value* task = builder_.CreateCall(
             rt_fn("slang_rt_task_spawn", ptr_ty_, {ptr_ty_, ptr_ty_}),
             {thunk, env_ptr});
+        if (env_ty != nullptr) {
+            builder_.CreateCall(rt_fn("slang_rt_task_set_env_dtor", void_ty_,
+                                      {ptr_ty_, ptr_ty_}),
+                                {task,
+                                 rt_fn("free", void_ty_, {ptr_ty_}).getCallee()});
+        }
+        if (llvm::Function* dtor = word_dtor(meta->ret_type)) {
+            builder_.CreateCall(rt_fn("slang_rt_task_set_result_dtor", void_ty_,
+                                      {ptr_ty_, ptr_ty_}),
+                                {task, dtor});
+        }
+        return task;
     }
 
     llvm::Value* emit_if(const HirIf& hi, TypeId res_ty)
@@ -2515,29 +2775,41 @@ private:
 
             llvm::Value* ch = emit_expr(arm.chan.get());
             llvm::Value* ready = nullptr;
+            llvm::Value* send_word = nullptr;
             if (arm.kind == HirSelectArmKind::Recv) {
                 ready = builder_.CreateCall(
                     rt_fn("slang_rt_chan_try_recv", i32_ty_,
                           {ptr_ty_, ptr_ty_, ptr_ty_}),
                     {ch, val_slot, ok_slot});
             } else {
-                llvm::Value* sval = coerce_to_i64(
-                    emit_expr(arm.send_val.get()), arm.elem_type);
+                send_word = encode_word(emit_expr(arm.send_val.get()));
                 ready = builder_.CreateCall(
                     rt_fn("slang_rt_chan_try_send", i32_ty_,
                           {ptr_ty_, i64_ty_}),
-                    {ch, sval});
+                    {ch, send_word});
             }
             llvm::Value* cond = builder_.CreateICmpNE(
                 ready, llvm::ConstantInt::get(i32_ty_, 0));
-            builder_.CreateCondBr(cond, arm_bb, next_bb);
+            llvm::Function* unsent_dtor =
+                send_word != nullptr ? word_dtor(arm.elem_type) : nullptr;
+            if (unsent_dtor != nullptr) {
+                // A send that was not accepted still owns its box.
+                auto* unsent_bb =
+                    llvm::BasicBlock::Create(ctx_, "sel.unsent", cur_llvm_fn_);
+                builder_.CreateCondBr(cond, arm_bb, unsent_bb);
+                builder_.SetInsertPoint(unsent_bb);
+                builder_.CreateCall(unsent_dtor, {send_word});
+                builder_.CreateBr(next_bb);
+            } else {
+                builder_.CreateCondBr(cond, arm_bb, next_bb);
+            }
 
             builder_.SetInsertPoint(arm_bb);
             if (arm.kind == HirSelectArmKind::Recv) {
                 if (arm.recv_local != kInvalidLocalId) {
                     llvm::Value* raw_v = builder_.CreateLoad(i64_ty_, val_slot);
-                    builder_.CreateStore(coerce_from_i64(raw_v, arm.elem_type),
-                                         local_slots_[arm.recv_local]);
+                    if (llvm::Value* v = decode_word(raw_v, arm.elem_type))
+                        builder_.CreateStore(v, local_slots_[arm.recv_local]);
                 }
                 if (arm.ok_local != kInvalidLocalId) {
                     llvm::Value* raw_ok = builder_.CreateLoad(i32_ty_, ok_slot);
@@ -2584,7 +2856,9 @@ private:
 
         llvm::Value* any_data_ptr = nullptr;
         llvm::AllocaInst* union_slot = nullptr;
+        llvm::AllocaInst* enum_slot = nullptr;
         if (is_enum) {
+            enum_slot = spill(scrut, "enum.scrut");
             tag_val = builder_.CreateExtractValue(scrut, 0, "enum.tag");
         } else if (is_any) {
             llvm::Value* desc_ptr =
@@ -2647,12 +2921,16 @@ private:
             // Bind destructured enum/Any/Union payload locals or wildcard binding.
             for (std::uint32_t i = 0; i < arm.bound_locals.size(); ++i) {
                 const LocalId lid = arm.bound_locals[i];
-                if (is_enum) {
-                    llvm::Value* word =
-                        builder_.CreateExtractValue(scrut, {1, i});
-                    builder_.CreateStore(
-                        coerce_from_i64(word, cur_hir_fn_->locals[lid].type),
-                        local_slots_[lid]);
+                if (is_enum && arm.tag_value.has_value()) {
+                    const auto eid =
+                        std::get<EnumType>(
+                            hir_.types.get(hm.scrutinee->type).kind)
+                            .enum_id;
+                    if (llvm::Value* pv = load_enum_payload(
+                            enum_slot, eid,
+                            static_cast<std::uint32_t>(*arm.tag_value),
+                            arm.bound_payload_indices[i]))
+                        builder_.CreateStore(pv, local_slots_[lid]);
                 } else if (is_any && arm.is_type_match) {
                     llvm::Type* lty =
                         lower_type(cur_hir_fn_->locals[lid].type);
@@ -2782,6 +3060,9 @@ private:
 
     std::vector<llvm::StructType*> struct_types_;
     std::vector<llvm::StructType*> enum_types_;
+    std::vector<bool> struct_defined_;
+    std::vector<bool> enum_defined_;
+    std::string internal_error_;
     std::unordered_map<TypeId, llvm::StructType*> union_types_;
     std::unordered_map<std::string, llvm::Value*> type_desc_cache_;
     std::unordered_map<std::string, const HirConst*> const_map_;
