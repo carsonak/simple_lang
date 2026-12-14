@@ -360,3 +360,73 @@ TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run 
     REQUIRE(dbg_res.has_value());
     CHECK(*dbg_res == 42);
 }
+
+TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, @[...], and extern C work E2E",
+          "[codegen][constructors][tuples][directives]")
+{
+    const std::string src = R"SLANG(
+        extern "C" fun slang_rt_i64_pow(base: i64, exp: i64) -> i64;
+
+        struct Counter {
+            val: i64;
+
+            fun new(init_val: i64 = 10) -> Self {
+                return Counter.{ val: init_val };
+            }
+        }
+
+        struct Box![T] {
+            item: T;
+            tag: i64;
+
+            fun new(item: T, tag: i64 = 7) -> Self {
+                return Box![T].{ item: item, tag: tag };
+            }
+        }
+
+        @[inline]
+        fun divmod(a: i64, b: i64) -> (i64, i64) {
+            return (a / b, a % b);
+        }
+
+        @[noinline]
+        fun compute_in_region(n: i64) -> i64 {
+            const x = region [4096] {
+                var a: i64;
+                var c: Counter;
+                const b = Box![i64](5);
+                const c2 = Counter(20);
+                yield a + c.val + b.item + b.tag + c2.val;
+            };
+            const y = region scratch[n * 1024] {
+                const (q, r) = divmod(17, 5);
+                const tup = (q, r);
+                yield tup.0 * 10 + tup.1;
+            };
+            const p = slang_rt_i64_pow(2, 4);
+            return x + y + p;
+        }
+
+        fun main() -> i64 {
+            return compute_in_region(4);
+        }
+    )SLANG";
+
+    // x = 0 + 10 + 5 + 7 + 20 = 42
+    // y = 3 * 10 + 2 = 32
+    // p = 2 ** 4 = 16
+    // total = 90
+    auto res = jit_run_i64(src);
+    REQUIRE(res.has_value());
+    CHECK(*res == 90);
+
+    const std::string tuple_repr_src = R"SLANG(
+        fun main() -> str {
+            const t = (3, "ok");
+            return f"{t:r}";
+        }
+    )SLANG";
+    auto trepr = jit_run_str(tuple_repr_src);
+    REQUIRE(trepr.has_value());
+    CHECK(*trepr == R"((3, "ok"))");
+}

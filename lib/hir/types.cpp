@@ -134,6 +134,19 @@ TypeId TypeTable::intern_array(TypeId elem, std::uint64_t length)
     return push(ArrayType{.elem = elem, .length = length});
 }
 
+TypeId TypeTable::intern_tuple(std::vector<TypeId> elems)
+{
+    if (elems.empty())
+        return void_id_;
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* t = std::get_if<TupleType>(&types_[id].kind)) {
+            if (t->elems == elems)
+                return id;
+        }
+    }
+    return push(TupleType{.elems = std::move(elems)});
+}
+
 TypeId TypeTable::intern_function(FunctionType fn)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
@@ -280,6 +293,14 @@ std::string TypeTable::to_string(TypeId id) const
                 return "[]" + to_string(t.elem);
             } else if constexpr (std::is_same_v<T, ArrayType>) {
                 return std::format("[{}]{}", t.length, to_string(t.elem));
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                std::string out = "(";
+                for (std::size_t i = 0; i < t.elems.size(); ++i) {
+                    if (i > 0) out += ", ";
+                    out += to_string(t.elems[i]);
+                }
+                out += ")";
+                return out;
             } else if constexpr (std::is_same_v<T, FunctionType>) {
                 std::string out = "fun(";
                 for (std::size_t i = 0; i < t.params.size(); ++i) {

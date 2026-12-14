@@ -18,7 +18,15 @@ modulePath
     ;
 
 topItem
-    : 'pub'? (funDecl | structDecl | enumDecl | interfaceDecl | typeAlias | constDecl)
+    : directive* 'pub'? (funDecl | externFunDecl | structDecl | enumDecl | interfaceDecl | typeAlias | constDecl)
+    ;
+
+directive
+    : '@' '[' IDENT ('(' (STRING_LITERAL | IDENT) ')')? ']'
+    ;
+
+externFunDecl
+    : 'extern' STRING_LITERAL 'fun' IDENT '(' paramList? ')' ('->' typeRef)? ';'
     ;
 
 genericParams
@@ -42,7 +50,7 @@ paramList
     ;
 
 param
-    : 'move'? IDENT ':' typeRef
+    : 'move'? IDENT ':' typeRef ('=' expr)?
     | 'self' ':' ('*' 'mut'? 'Self' | 'move'? 'Self')
     ;
 
@@ -51,8 +59,8 @@ structDecl
     ;
 
 structMember
-    : 'pub'? IDENT ':' typeRef ';'
-    | 'pub'? funDecl
+    : directive* 'pub'? IDENT ':' typeRef ';'
+    | directive* 'pub'? funDecl
     ;
 
 enumDecl
@@ -87,6 +95,7 @@ typeRef
     : '*' 'mut'? typeRef
     | '[' ']' typeRef
     | '[' expr ']' typeRef
+    | '(' (typeRef (',' typeRef)* ','?)? ')'
     | 'fun' '(' (typeRef (',' typeRef)* ','?)? ')' ('->' typeRef)?
     | qualifiedType
     ;
@@ -130,7 +139,9 @@ stmt
     ;
 
 varDecl
-    : ('const' | 'var') IDENT (':' typeRef)? '=' expr ';'
+    : ('const' | 'var') IDENT ':' typeRef ('=' expr)? ';'
+    | ('const' | 'var') IDENT '=' expr ';'
+    | ('const' | 'var') '(' IDENT (',' IDENT)+ ','? ')' '=' expr ';'
     ;
 
 channelSendStmt
@@ -152,13 +163,13 @@ forStmt
 
 forClause
     : IDENT (',' IDENT)? '<-' expr
-    | varDecl expr? ';' expr?
-    | expr ';' expr? ';' expr?
+    | varDecl expr? ';' ((expr assignOp expr) | expr)?
+    | expr ';' expr? ';' ((expr assignOp expr) | expr)?
     | expr
     ;
 
 regionBlock
-    : 'region' (IDENT ('(' 'capacity' ':' expr ')')?)? block
+    : 'region' IDENT? ('[' expr ']' | '(' 'capacity' ':' expr ')')? block
     ;
 
 // ============================================================================
@@ -229,7 +240,7 @@ postfixOp
     | '[' expr ']'
     | '.' '*'
     | '.' '&' 'mut'?
-    | '.' IDENT genericArgs?
+    | '.' (IDENT | INT_LITERAL) genericArgs?
     | '?'
     ;
 
@@ -258,7 +269,7 @@ primaryExpr
     | anonStructLiteral
     | arrayLiteral
     | IDENT genericArgs? structLiteralSuffix?
-    | '(' expr ')'
+    | '(' (expr (',' expr)* ','?)? ')'
     | block
     ;
 
@@ -345,6 +356,7 @@ STRING_LITERAL
     : '"' ( ~["\\\r\n] | '\\' (["'\\ntr0] | 'x' [0-9a-fA-F][0-9a-fA-F] | 'u{' [0-9a-fA-F]+ '}') )* '"'
     ;
 
+// Note: The hand-written lexer supports arbitrary matching N >= 0 '#' delimiters (r"...", r#"..."#, r##"..."##, etc.).
 RAW_STRING_LITERAL
     : 'r"' ~["]* '"'
     | 'r#"' .*? '"#'

@@ -328,6 +328,13 @@ private:
                         write_expr(e.elements[i].get());
                     }
                     out_ << ']';
+                } else if constexpr (std::is_same_v<T, HirTupleLit>) {
+                    out_ << '(';
+                    for (std::size_t i = 0; i < e.elements.size(); ++i) {
+                        if (i > 0) out_ << ", ";
+                        write_expr(e.elements[i].get());
+                    }
+                    out_ << ')';
                 } else if constexpr (std::is_same_v<T, HirFormatExpr>) {
                     out_ << "fstr(";
                     for (std::size_t i = 0; i < e.parts.size(); ++i) {

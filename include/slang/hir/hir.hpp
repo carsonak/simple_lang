@@ -154,6 +154,11 @@ struct HirArrayLit {
     std::vector<std::unique_ptr<HirExpr>> elements; ///< Element expressions.
 };
 
+/// @brief Typed tuple literal (`(a, b)`).
+struct HirTupleLit {
+    std::vector<std::unique_ptr<HirExpr>> elements; ///< Element expressions.
+};
+
 /// @brief Typed interpolated format string (`f"..."`).
 struct HirFormatExpr {
     std::vector<HirFormatPart> parts; ///< Ordered literal and typed expression parts.
@@ -216,8 +221,8 @@ struct HirExpr {
         HirIntLit, HirFloatLit, HirCharLit, HirStringLit, HirBoolLit,
         HirLocalRef, HirGlobalRef, HirUnary, HirBinary, HirCast, HirCall,
         HirIndex, HirField, HirDeref, HirAddrOf, HirTry, HirStructLit,
-        HirEnumLit, HirArrayLit, HirFormatExpr, HirClosure, HirIf, HirMatch,
-        HirBlockExpr, HirRegionExpr>;
+        HirEnumLit, HirArrayLit, HirTupleLit, HirFormatExpr, HirClosure, HirIf,
+        HirMatch, HirBlockExpr, HirRegionExpr>;
 
     TypeId type = kInvalidTypeId; ///< Resolved concrete TypeId.
     source::SourceSpan span;      ///< Originating source span.
@@ -405,6 +410,11 @@ struct HirConst {
 struct HirFunction {
     std::string name;              ///< Canonical mangled/qualified name.
     bool is_pub = false;           ///< Public visibility flag.
+    bool is_extern = false;        ///< `true` when declared `extern "C" fun ...;`.
+    bool is_inline = false;        ///< `true` when marked `@[inline]`.
+    bool is_noinline = false;      ///< `true` when marked `@[noinline]`.
+    bool is_no_profile = false;    ///< `true` when marked `@[no_profile]`.
+    std::string intrinsic_name;    ///< Non-empty when marked `@[intrinsic("...")]`.
     bool is_monomorphized = false; ///< `true` if instantiated from a generic template.
     bool allocates = false;        ///< `true` when function receives implicit active `Region*`.
     bool is_suspending = false;    ///< `true` when function may suspend (`$sync` + `$coro` dual entry).

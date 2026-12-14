@@ -162,3 +162,31 @@ fun workflow(ch: Chan![i64]) -> i64 {
     REQUIRE(pos_f1 != std::string::npos);
     CHECK(pos_f2 < pos_f1);
 }
+
+TEST_CASE("Sema rejects uninitialized non-nullable pointers and resource handles (S0020)",
+          "[sema][zero-init]")
+{
+    const std::string bad_ptr = R"(
+        fun main() -> i64 {
+            var p: *i64;
+            return 0;
+        }
+    )";
+    DiagnosticEngine d1;
+    (void)analyze_src(bad_ptr, d1);
+    CHECK(d1.has_errors());
+    REQUIRE(!d1.diagnostics().empty());
+    CHECK(d1.diagnostics().front().code == "S0020");
+
+    const std::string bad_reg = R"(
+        fun main() -> i64 {
+            var r: Region;
+            return 0;
+        }
+    )";
+    DiagnosticEngine d2;
+    (void)analyze_src(bad_reg, d2);
+    CHECK(d2.has_errors());
+    REQUIRE(!d2.diagnostics().empty());
+    CHECK(d2.diagnostics().front().code == "S0020");
+}

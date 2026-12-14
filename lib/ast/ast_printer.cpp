@@ -209,6 +209,13 @@ public:
                         write_expr(el, indent + 1);
                     }
                     out_ << ')';
+                } else if constexpr (std::is_same_v<T, TupleLitExpr>) {
+                    out_ << "(tuple";
+                    for (const Expr* el : node.elements) {
+                        out_ << ' ';
+                        write_expr(el, indent + 1);
+                    }
+                    out_ << ')';
                 } else if constexpr (std::is_same_v<T, ClosureExpr>) {
                     out_ << "(closure [";
                     for (std::size_t i = 0; i < node.captures.size(); ++i) {
@@ -366,6 +373,13 @@ private:
                         out_ << " -> ";
                         write_type(node.ret, indent);
                     }
+                } else if constexpr (std::is_same_v<T, TupleType>) {
+                    out_ << '(';
+                    for (std::size_t i = 0; i < node.elems.size(); ++i) {
+                        if (i > 0) out_ << ", ";
+                        write_type(node.elems[i], indent);
+                    }
+                    out_ << ')';
                 } else if constexpr (std::is_same_v<T, ErrorType>) {
                     out_ << "<error-type>";
                 }
@@ -453,13 +467,25 @@ private:
             [this, indent](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, VarDeclStmt>) {
-                    out_ << (node.is_const ? "(const " : "(var ") << node.name;
+                    out_ << (node.is_const ? "(const " : "(var ");
+                    if (!node.tuple_names.empty()) {
+                        out_ << '(';
+                        for (std::size_t i = 0; i < node.tuple_names.size(); ++i) {
+                            if (i > 0) out_ << ' ';
+                            out_ << node.tuple_names[i];
+                        }
+                        out_ << ')';
+                    } else {
+                        out_ << node.name;
+                    }
                     if (node.type != nullptr) {
                         out_ << ": ";
                         write_type(node.type, indent);
                     }
-                    out_ << ' ';
-                    write_expr(node.init, indent + 1);
+                    if (node.init != nullptr) {
+                        out_ << ' ';
+                        write_expr(node.init, indent + 1);
+                    }
                     out_ << ')';
                 } else if constexpr (std::is_same_v<T, AssignStmt>) {
                     out_ << "(assign " << to_string(node.op) << ' ';

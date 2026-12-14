@@ -135,6 +135,11 @@ struct FunType {
     const TypeNode* ret = nullptr;     ///< Optional return type (`nullptr` means `void`).
 };
 
+/// @brief Tuple type (`(A, B)` or unit `()`).
+struct TupleType {
+    std::span<const TypeNode*> elems; ///< Element types (`0` elements for unit `()`).
+};
+
 /// @brief Error placeholder type used during syntax error recovery.
 struct ErrorType {};
 
@@ -142,7 +147,7 @@ struct ErrorType {};
 struct TypeNode {
     /// @brief Variant type enumerating all AST type node kinds.
     using Kind = std::variant<NamedType, PointerType, SliceType, ArrayType,
-                              FunType, ErrorType>;
+                              FunType, TupleType, ErrorType>;
 
     source::SourceSpan span; ///< Source span covering this type annotation.
     Kind kind;               ///< Concrete type syntax variant.
@@ -236,6 +241,7 @@ struct Param {
     bool is_ptr_self = false; ///< `true` for `self: *Self` or `self: *mut Self`.
     std::string_view name;   ///< Parameter identifier (`"self"` if `is_self`).
     const TypeNode* type = nullptr; ///< Explicit parameter type (optional for `self`).
+    const Expr* default_value = nullptr; ///< Optional default parameter expression (`= expr`).
     source::SourceSpan span; ///< Source span.
 };
 
@@ -364,6 +370,11 @@ struct ArrayLitExpr {
     std::span<const Expr*> elements; ///< Element expressions.
 };
 
+/// @brief Tuple literal expression (`(a, b)` or unit `()`).
+struct TupleLitExpr {
+    std::span<const Expr*> elements; ///< Tuple element expressions.
+};
+
 /// @brief Closure expression with explicit capture list (`fun[x, move y](a: i32) -> i32 { ... }`).
 struct ClosureExpr {
     std::span<CaptureItem> captures; ///< Captured outer variables.
@@ -410,8 +421,8 @@ struct Expr {
         IntLitExpr, FloatLitExpr, CharLitExpr, StringLitExpr, FormatStringExpr,
         BoolLitExpr, IdentExpr, SelfExpr, UnaryExpr, BinaryExpr, CastExpr,
         CallExpr, IndexExpr, FieldExpr, DerefExpr, AddrOfExpr, TryExpr,
-        StructLitExpr, ArrayLitExpr, ClosureExpr, IfExpr, MatchExpr, BlockExpr,
-        RegionExpr, ErrorExpr>;
+        StructLitExpr, ArrayLitExpr, TupleLitExpr, ClosureExpr, IfExpr,
+        MatchExpr, BlockExpr, RegionExpr, ErrorExpr>;
 
     source::SourceSpan span; ///< Source span covering this expression.
     Kind kind;               ///< Concrete expression variant.
@@ -431,9 +442,10 @@ struct BlockStmt {
 /// @brief Local immutable `const` or mutable `var` declaration.
 struct VarDeclStmt {
     bool is_const = false;          ///< `true` for `const`, `false` for `var`.
-    std::string_view name;          ///< Binding identifier.
+    std::string_view name;          ///< Binding identifier (empty for tuple destructuring).
+    std::span<std::string_view> tuple_names; ///< Non-empty for `const (a, b) = expr;`.
     const TypeNode* type = nullptr; ///< Optional explicit type annotation.
-    const Expr* init = nullptr;     ///< Initializer expression.
+    const Expr* init = nullptr;     ///< Initializer expression (may be `nullptr` for zero-init).
 };
 
 /// @brief Assignment or compound-assignment statement (`lhs += rhs;`).
@@ -543,15 +555,25 @@ struct ImportDecl {
     source::SourceSpan span;          ///< Source span.
 };
 
+/// @brief Compiler directive attribute (`@[inline]`, `@[intrinsic("name")]`, `@[repr(C)]`).
+struct Attribute {
+    std::string_view name;   ///< Attribute identifier (`inline`, `noinline`, `intrinsic`, `unsafe`, `no_profile`, `repr`).
+    std::string_view arg;    ///< Optional argument string or identifier (`"name"`, `"C"`).
+    source::SourceSpan span; ///< Source span covering `@[...]`.
+};
+
 /// @brief Function or struct method declaration.
 struct FunDecl {
     bool is_pub = false;              ///< `true` when marked `pub`.
+    bool is_extern = false;           ///< `true` when declared `extern "ABI" fun ...;`.
+    std::string_view extern_abi;      ///< ABI string for `extern` declarations (e.g. `"C"`).
+    std::span<Attribute> attrs;       ///< Attached `@[...]` compiler directives.
     std::string_view doc_comment;     ///< Attached leading doc comment, if any.
     std::string_view name;            ///< Function identifier.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<Param> params;          ///< Formal parameter list.
     const TypeNode* ret_type = nullptr; ///< Optional return type (`nullptr` = `void`).
-    const BlockStmt* body = nullptr;  ///< Function body (`nullptr` for interface signatures).
+    const BlockStmt* body = nullptr;  ///< Function body (`nullptr` for interface/extern signatures).
     source::SourceSpan span;          ///< Source span.
 };
 
@@ -568,6 +590,7 @@ struct StructField {
 struct StructDecl {
     bool is_pub = false;              ///< `true` when marked `pub`.
     bool is_packed = false;           ///< `true` when declared `packed struct`.
+    std::span<Attribute> attrs;       ///< Attached `@[...]` compiler directives.
     std::string_view doc_comment;     ///< Attached doc comment, if any.
     std::string_view name;            ///< Struct identifier.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.

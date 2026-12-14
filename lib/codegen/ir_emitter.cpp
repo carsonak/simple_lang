@@ -86,6 +86,8 @@ public:
 
         // Step 3: Emit function bodies.
         for (const auto& fn : hir_.functions) {
+            if (fn.is_extern || fn.body == nullptr)
+                continue;
             emit_function_body(fn);
             if (fn.is_suspending)
                 emit_coro_dual_entry(fn);
@@ -133,6 +135,14 @@ private:
                     return str_ty_;
                 } else if constexpr (std::is_same_v<T, ArrayType>) {
                     return llvm::ArrayType::get(lower_type(t.elem), t.length);
+                } else if constexpr (std::is_same_v<T, TupleType>) {
+                    if (t.elems.empty())
+                        return void_ty_;
+                    std::vector<llvm::Type*> elems;
+                    elems.reserve(t.elems.size());
+                    for (TypeId el : t.elems)
+                        elems.push_back(lower_type(el));
+                    return llvm::StructType::get(ctx_, elems);
                 } else if constexpr (std::is_same_v<T, PointerType>) {
                     return t.is_region_fat ? static_cast<llvm::Type*>(fat_ptr_ty_)
                                            : static_cast<llvm::Type*>(ptr_ty_);
@@ -207,7 +217,8 @@ private:
             param_tys.push_back(lower_type(fn.locals[pid].type));
         // Functions with `allocates = true` accept an implicit active `Region*`
         // unless this is the `main` entry point.
-        const bool hidden_region = fn.allocates && fn.name != "main";
+        const bool hidden_region =
+            fn.allocates && fn.name != "main" && !fn.is_extern;
         if (hidden_region)
             param_tys.push_back(ptr_ty_);
 
@@ -215,6 +226,10 @@ private:
         auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
         auto* lfn = llvm::Function::Create(
             ft, llvm::Function::ExternalLinkage, fn.name, mod_);
+        if (fn.is_inline)
+            lfn->addFnAttr(llvm::Attribute::AlwaysInline);
+        if (fn.is_noinline)
+            lfn->addFnAttr(llvm::Attribute::NoInline);
         fn_map_[fn.name] = lfn;
         fn_meta_[fn.name] = &fn;
     }
@@ -381,6 +396,15 @@ private:
             [this](const auto& s) {
                 using T = std::decay_t<decltype(s)>;
                 if constexpr (std::is_same_v<T, HirLocalInit>) {
+                    if (s.init == nullptr) {
+                        llvm::Type* lty = local_types_[s.local_id];
+                        if (lty != nullptr && !lty->isVoidTy()) {
+                            builder_.CreateStore(
+                                llvm::Constant::getNullValue(lty),
+                                local_slots_[s.local_id]);
+                        }
+                        return;
+                    }
                     llvm::Value* val = emit_expr(s.init.get());
                     if (val != nullptr && !val->getType()->isVoidTy())
                         builder_.CreateStore(val, local_slots_[s.local_id]);
@@ -483,6 +507,11 @@ private:
                         &hir_.types.get(struct_tid).kind)) {
                     return builder_.CreateStructGEP(
                         struct_types_[st->struct_id], base, fld->field_index);
+                }
+                if (std::holds_alternative<TupleType>(
+                        hir_.types.get(struct_tid).kind)) {
+                    return builder_.CreateStructGEP(
+                        lower_type(struct_tid), base, fld->field_index);
                 }
             }
         }
@@ -891,6 +920,16 @@ private:
                 } else if constexpr (std::is_same_v<T, HirArrayLit>) {
                     llvm::Type* aty = lower_type(expr->type);
                     llvm::Value* agg = llvm::Constant::getNullValue(aty);
+                    for (std::uint32_t i = 0; i < e.elements.size(); ++i) {
+                        agg = builder_.CreateInsertValue(
+                            agg, emit_expr(e.elements[i].get()), i);
+                    }
+                    return agg;
+                } else if constexpr (std::is_same_v<T, HirTupleLit>) {
+                    if (e.elements.empty())
+                        return nullptr;
+                    llvm::Type* tty = lower_type(expr->type);
+                    llvm::Value* agg = llvm::Constant::getNullValue(tty);
                     for (std::uint32_t i = 0; i < e.elements.size(); ++i) {
                         agg = builder_.CreateInsertValue(
                             agg, emit_expr(e.elements[i].get()), i);
@@ -1388,6 +1427,18 @@ private:
             emit_append_cstr(buf, "]");
             return;
         }
+        if (const auto* tt = std::get_if<TupleType>(&kind)) {
+            emit_append_cstr(buf, "(");
+            for (std::size_t i = 0; i < tt->elems.size(); ++i) {
+                if (i > 0)
+                    emit_append_cstr(buf, ", ");
+                llvm::Value* ev =
+                    builder_.CreateExtractValue(val, static_cast<unsigned>(i));
+                emit_value_to_fmt_buf(buf, ev, tt->elems[i], "", true);
+            }
+            emit_append_cstr(buf, ")");
+            return;
+        }
         if (std::holds_alternative<PointerType>(kind)) {
             llvm::Value* raw_ptr =
                 val->getType()->isStructTy()
@@ -1553,7 +1604,7 @@ private:
         if (!call.callee_name.empty() && fn_map_.contains(call.callee_name)) {
             llvm::Function* callee = fn_map_.at(call.callee_name);
             const auto* meta = fn_meta_.at(call.callee_name);
-            if (meta->allocates && meta->name != "main") {
+            if (meta->allocates && meta->name != "main" && !meta->is_extern) {
                 llvm::Value* reg =
                     call.region_override != nullptr
                         ? emit_expr(call.region_override.get())

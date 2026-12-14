@@ -380,14 +380,69 @@ ast::ImportDecl Parser::parse_import(ast::BumpArena& arena)
     };
 }
 
+std::span<ast::Attribute> Parser::parse_attributes(ast::BumpArena& arena)
+{
+    std::vector<ast::Attribute> attrs;
+    while (check(lexer::TokenKind::At) &&
+           check(lexer::TokenKind::LBracket, 1)) {
+        const auto start = advance().span.start; // '@'
+        advance();                               // '['
+        std::string_view name;
+        if (check(lexer::TokenKind::Identifier))
+            name = arena.intern(advance().lexeme);
+        else
+            expect(lexer::TokenKind::Identifier, "compiler directive name");
+
+        std::string_view arg;
+        if (match(lexer::TokenKind::LParen)) {
+            if (check(lexer::TokenKind::String) ||
+                check(lexer::TokenKind::Identifier)) {
+                arg = arena.intern(advance().lexeme);
+            } else {
+                expect(lexer::TokenKind::String, "directive argument");
+            }
+            expect(lexer::TokenKind::RParen, "')' closing directive argument");
+        }
+        expect(lexer::TokenKind::RBracket, "']' closing compiler directive");
+        attrs.push_back(ast::Attribute{
+            .name = name,
+            .arg = arg,
+            .span = merge_span(start, previous().span),
+        });
+    }
+    return arena.alloc_span(attrs);
+}
+
 const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
 {
     const std::string_view doc = take_doc_comments(arena);
     const auto start = peek().span.start;
+    auto attrs = parse_attributes(arena);
     const bool is_pub = match(lexer::TokenKind::KwPub);
+
+    if (check(lexer::TokenKind::Identifier) && peek().lexeme == "extern") {
+        advance(); // 'extern'
+        std::string_view abi = arena.intern("C");
+        if (check(lexer::TokenKind::String))
+            abi = arena.intern(advance().lexeme);
+        else
+            expect(lexer::TokenKind::String, "ABI string (e.g. \"C\") after 'extern'");
+        if (!check(lexer::TokenKind::KwFun)) {
+            expect(lexer::TokenKind::KwFun, "'fun' after extern ABI");
+            synchronize_top_item();
+            return nullptr;
+        }
+        auto fn = parse_fun_decl(arena, is_pub, doc, false);
+        fn.is_extern = true;
+        fn.extern_abi = abi;
+        fn.attrs = attrs;
+        return arena.make<ast::Item>(
+            ast::Item{.span = merge_span(start, fn.span), .kind = fn});
+    }
 
     if (check(lexer::TokenKind::KwFun)) {
         auto fn = parse_fun_decl(arena, is_pub, doc, true);
+        fn.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, fn.span), .kind = fn});
     }
@@ -399,11 +454,13 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
             return nullptr;
         }
         auto st = parse_struct_decl(arena, is_pub, true, doc);
+        st.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, st.span), .kind = st});
     }
     if (check(lexer::TokenKind::KwStruct)) {
         auto st = parse_struct_decl(arena, is_pub, false, doc);
+        st.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, st.span), .kind = st});
     }
@@ -535,6 +592,9 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
             }
             expect(lexer::TokenKind::Colon, "':' after parameter name");
             const ast::TypeNode* ty = parse_type(arena);
+            const ast::Expr* def_val = nullptr;
+            if (match(lexer::TokenKind::Equal))
+                def_val = parse_expr(arena);
             params.push_back(ast::Param{
                 .is_self = false,
                 .is_move = is_move,
@@ -542,6 +602,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
                 .is_ptr_self = false,
                 .name = name,
                 .type = ty,
+                .default_value = def_val,
                 .span = merge_span(pstart, previous().span),
             });
         }
@@ -579,6 +640,9 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
 
     return ast::FunDecl{
         .is_pub = is_pub,
+        .is_extern = false,
+        .extern_abi = {},
+        .attrs = {},
         .doc_comment = doc,
         .name = name,
         .generics = generics,
@@ -610,10 +674,12 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
         if (check(lexer::TokenKind::RBrace) || at_eof())
             break;
         const auto mstart = peek().span.start;
+        auto mattrs = parse_attributes(arena);
         const bool mpub = match(lexer::TokenKind::KwPub);
 
         if (check(lexer::TokenKind::KwFun)) {
             auto fn = parse_fun_decl(arena, mpub, member_doc, true);
+            fn.attrs = mattrs;
             methods.push_back(arena.make<ast::FunDecl>(fn));
         } else if (check(lexer::TokenKind::Identifier)) {
             const std::string_view fname = arena.intern(advance().lexeme);
@@ -642,6 +708,7 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
     return ast::StructDecl{
         .is_pub = is_pub,
         .is_packed = is_packed,
+        .attrs = {},
         .doc_comment = doc,
         .name = name,
         .generics = generics,
@@ -825,6 +892,24 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena)
         return arena.make<ast::TypeNode>(ast::TypeNode{
             .span = merge_span(start, elem->span),
             .kind = ast::ArrayType{.length = length, .elem = elem},
+        });
+    }
+
+    if (match(lexer::TokenKind::LParen)) {
+        std::vector<const ast::TypeNode*> elems;
+        bool had_comma = false;
+        while (!at_eof() && !check(lexer::TokenKind::RParen)) {
+            elems.push_back(parse_type(arena));
+            if (!match(lexer::TokenKind::Comma))
+                break;
+            had_comma = true;
+        }
+        expect(lexer::TokenKind::RParen, "')' closing tuple type");
+        if (elems.size() == 1 && !had_comma)
+            return elems[0];
+        return arena.make<ast::TypeNode>(ast::TypeNode{
+            .span = merge_span(start, previous().span),
+            .kind = ast::TupleType{.elems = arena.alloc_span(elems)},
         });
     }
 
@@ -1065,17 +1150,36 @@ const ast::Stmt* Parser::parse_var_decl(ast::BumpArena& arena,
     const bool is_const = (kw.kind == lexer::TokenKind::KwConst);
 
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    std::vector<std::string_view> tuple_names;
+    if (match(lexer::TokenKind::LParen)) {
+        while (!at_eof() && !check(lexer::TokenKind::RParen)) {
+            if (check(lexer::TokenKind::Identifier)) {
+                tuple_names.push_back(arena.intern(advance().lexeme));
+            } else {
+                expect(lexer::TokenKind::Identifier,
+                       "variable name in tuple destructuring");
+                break;
+            }
+            if (!match(lexer::TokenKind::Comma))
+                break;
+        }
+        expect(lexer::TokenKind::RParen, "')' closing tuple destructuring");
+    } else if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else
+    } else {
         expect(lexer::TokenKind::Identifier, "variable name");
+    }
 
     const ast::TypeNode* ty = nullptr;
-    if (match(lexer::TokenKind::Colon))
+    if (tuple_names.empty() && match(lexer::TokenKind::Colon))
         ty = parse_type(arena);
 
-    expect(lexer::TokenKind::Equal, "'=' in variable declaration");
-    const ast::Expr* init = parse_expr(arena);
+    const ast::Expr* init = nullptr;
+    if (match(lexer::TokenKind::Equal)) {
+        init = parse_expr(arena);
+    } else if (ty == nullptr || !tuple_names.empty()) {
+        expect(lexer::TokenKind::Equal, "'=' in variable declaration");
+    }
     if (require_semicolon &&
         !expect(lexer::TokenKind::Semicolon, "';' after variable declaration")) {
         synchronize_stmt();
@@ -1083,8 +1187,11 @@ const ast::Stmt* Parser::parse_var_decl(ast::BumpArena& arena,
 
     return arena.make<ast::Stmt>(ast::Stmt{
         .span = merge_span(kw.span.start, previous().span),
-        .kind = ast::VarDeclStmt{
-            .is_const = is_const, .name = name, .type = ty, .init = init},
+        .kind = ast::VarDeclStmt{.is_const = is_const,
+                                 .name = name,
+                                 .tuple_names = arena.alloc_span(tuple_names),
+                                 .type = ty,
+                                 .init = init},
     });
 }
 
@@ -1252,7 +1359,13 @@ const ast::Expr* Parser::parse_region_expr(ast::BumpArena& arena,
             expect(lexer::TokenKind::Colon, "':' after 'capacity'");
             capacity = parse_expr(arena);
             expect(lexer::TokenKind::RParen, "')' closing region options");
+        } else if (match(lexer::TokenKind::LBracket)) {
+            capacity = parse_expr(arena);
+            expect(lexer::TokenKind::RBracket, "']' closing region capacity");
         }
+    } else if (match(lexer::TokenKind::LBracket)) {
+        capacity = parse_expr(arena);
+        expect(lexer::TokenKind::RBracket, "']' closing region capacity");
     }
 
     const ast::BlockStmt* body = parse_block(arena);
@@ -1599,9 +1712,21 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
     }
 
     if (match(lexer::TokenKind::LParen)) {
-        const ast::Expr* inner = parse_expr(arena);
-        expect(lexer::TokenKind::RParen, "')' closing parenthesized expression");
-        return inner;
+        std::vector<const ast::Expr*> elems;
+        bool had_comma = false;
+        while (!at_eof() && !check(lexer::TokenKind::RParen)) {
+            elems.push_back(parse_expr(arena));
+            if (!match(lexer::TokenKind::Comma))
+                break;
+            had_comma = true;
+        }
+        expect(lexer::TokenKind::RParen, "')' closing parenthesized or tuple expression");
+        if (elems.size() == 1 && !had_comma)
+            return elems[0];
+        return arena.make<ast::Expr>(ast::Expr{
+            .span = merge_span(start, previous().span),
+            .kind = ast::TupleLitExpr{.elements = arena.alloc_span(elems)},
+        });
     }
 
     if (tok.kind == lexer::TokenKind::LBrace) {
@@ -1741,7 +1866,8 @@ const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
                 continue;
             }
             if (check(lexer::TokenKind::Identifier) ||
-                check(lexer::TokenKind::KwWait)) {
+                check(lexer::TokenKind::KwWait) ||
+                check(lexer::TokenKind::Integer)) {
                 const auto& ftok = advance();
                 const std::string_view fname =
                     ftok.kind == lexer::TokenKind::KwWait

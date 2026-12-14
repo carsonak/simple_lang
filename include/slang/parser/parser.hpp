@@ -74,6 +74,7 @@ private:
     ast::ConstDecl parse_const_decl(ast::BumpArena& arena, bool is_pub,
                                     std::string_view doc);
 
+    std::span<ast::Attribute> parse_attributes(ast::BumpArena& arena);
     std::span<ast::GenericParam> parse_generic_params(ast::BumpArena& arena);
     std::span<const ast::TypeNode*> parse_generic_args(ast::BumpArena& arena);
     std::span<ast::Param> parse_param_list(ast::BumpArena& arena);

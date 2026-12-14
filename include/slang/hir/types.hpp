@@ -76,6 +76,11 @@ struct ArrayType {
     std::uint64_t length = 0;     ///< Compile-time element count.
 };
 
+/// @brief Tuple type (`(A, B)`).
+struct TupleType {
+    std::vector<TypeId> elems; ///< Ordered element types.
+};
+
 /// @brief Function or closure signature type.
 struct FunctionType {
     std::vector<TypeId> params;      ///< Parameter types.
@@ -133,7 +138,7 @@ struct Type {
         ErrorType, VoidType, NeverType, BoolType, CharType, SignedIntType,
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
         BigFloatType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
-        ArrayType, FunctionType, StructType, EnumType, InterfaceType,
+        ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
         TypeParamType, RegionType, RcRegionType, ArcRegionType, WeakRegionType,
         TaskType, ChanType>;
 
@@ -243,6 +248,11 @@ public:
     /// @param length Compile-time element count.
     /// @return Interned TypeId.
     [[nodiscard]] TypeId intern_array(TypeId elem, std::uint64_t length);
+
+    /// @brief Interns a tuple type `(T1, T2, ...)`.
+    /// @param elems Ordered element TypeIds.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_tuple(std::vector<TypeId> elems);
 
     /// @brief Interns a function signature type.
     /// @param fn FunctionType descriptor.

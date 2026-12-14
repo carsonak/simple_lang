@@ -52,9 +52,11 @@
 
 ## 3. Bindings, Types & Structs
 
-### Bindings
+### Bindings & Safe Zero-Initialization
 - `const x = 10;` declares an **immutable** binding (with optional explicit type `const x: i32 = 10;`). When initialized by a compile-time constant expression it is compile-time folded (and usable in type positions such as `[MAX_SIZE]u8`); module-level `const` declarations require compile-time constant initializers.
 - `var count = 0;` declares a **mutable** binding (never-reassigned `var`s optimize identically to `const` under SSA).
+- **Safe Zero-Initialization**: An uninitialized typed declaration (`var v: Vec![i64];`, `var n: i64;`) invokes `T.new()` if a zero-arg constructor exists, or zero-initializes plain data (primitives, slices, arrays, tuples, and structs with zero-initializable fields). Uninitialized non-null pointers (`*T`, `*mut T`) or resource handles without a 0-arg `new()` are rejected at compile time (`S0020`).
+- **Tuple Destructuring**: `const (q, r) = divmod(17, 5);` unpacks tuple values directly into bindings.
 
 ### Primitive & Arbitrary Bit-Width Types
 - **Signed/Unsigned Integers**: Zig-style `i1..i65535` and `u1..u65535` lowering directly to LLVM `iN` types (for example, `i24`, `u12`, `i64`), plus pointer-sized `isize` and `usize`.
@@ -63,6 +65,7 @@
 - **Compound Prefix Types**:
   - Immutable pointer: `*T`, mutable pointer: `*mut T`
   - Slice: `[]T`, fixed-size array: `[N]T`
+  - Tuple: `(A, B)` (and unit `()`), positional `.0`/`.1`
   - Function type: `fun(A, B) -> R`
 
 ### Structs & Interfaces (No Class Hierarchy)
@@ -78,7 +81,8 @@ struct Vec2 {
     }
 }
 ```
-- Struct construction uses `Type.{ field: val }` or context-inferred `.{ field: val }`.
+- Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values).
+- Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`), and FFI declarations use `extern "C" fun name(...) -> R;`.
 - `packed struct` specifies bit-packed layout with no padding.
 - Go-style structural `interface`s constrain generic parameters (`fun sum![T: Numeric](xs: []T)`) and support explicit dynamic dispatch fat pointers where requested.
 
