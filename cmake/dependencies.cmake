@@ -41,6 +41,7 @@ else()
 endif()
 
 if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_BENCHMARKS)
+    set(CATCH_CONFIG_DISABLE_EXCEPTIONS ON CACHE BOOL "" FORCE)
     set(CATCH_CONFIG_NO_POSIX_SIGNALS ON CACHE BOOL "" FORCE)
     set(CATCH_INSTALL_DOCS OFF CACHE BOOL "" FORCE)
     set(CATCH_INSTALL_EXTRAS ON CACHE BOOL "" FORCE)
@@ -50,17 +51,28 @@ if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_BENCHMARKS)
         GIT_REPOSITORY https://github.com/catchorg/Catch2.git
         GIT_TAG v3.8.0
         GIT_SHALLOW TRUE
+        FIND_PACKAGE_ARGS 3.8.0 CONFIG
     )
     FetchContent_MakeAvailable(Catch2)
 
     if(TARGET Catch2)
-        target_compile_options(Catch2 PRIVATE -fno-exceptions)
-        target_compile_definitions(Catch2 PUBLIC CATCH_CONFIG_DISABLE_EXCEPTIONS)
+        get_target_property(_slang_catch2_imported Catch2 IMPORTED)
+        if(NOT _slang_catch2_imported)
+            target_compile_options(Catch2 PRIVATE -fno-exceptions)
+            target_compile_definitions(
+                Catch2 PUBLIC CATCH_CONFIG_DISABLE_EXCEPTIONS
+            )
+        endif()
     endif()
     if(TARGET Catch2WithMain)
-        target_compile_options(Catch2WithMain PRIVATE -fno-exceptions)
+        get_target_property(_slang_catch2_main_imported Catch2WithMain IMPORTED)
+        if(NOT _slang_catch2_main_imported)
+            target_compile_options(Catch2WithMain PRIVATE -fno-exceptions)
+        endif()
     endif()
 
-    list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
+    if(DEFINED catch2_SOURCE_DIR)
+        list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
+    endif()
     include(Catch)
 endif()
