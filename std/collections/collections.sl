@@ -1,5 +1,9 @@
 /// @file std/collections/collections.sl
 /// @brief Pure-simple_lang collections: Vec, List, Deque, BinaryHeap, HashMap, HashSet, ByteBuf, StringBuilder.
+///
+/// Containers own their elements. Adding takes ownership, `pop`/`remove` hand it
+/// back, `get`/`peek` lend a pointer that is valid until the container changes,
+/// and whatever is left is destroyed with the container.
 
 import std.core;
 
@@ -52,13 +56,15 @@ pub struct Vec![T] {
         self.capacity = new_cap;
     }
 
+    fun slot(self: *Self, idx: usize) -> *mut u8 {
+        return ptr_offset(self.data, idx * size_of![T]());
+    }
+
     pub fun push(self: *mut Self, val: T) {
         if self.length >= self.capacity {
             self.reserve(self.length + 1);
         }
-        const elem_sz = size_of![T]();
-        const dst = ptr_offset(self.data, self.length * elem_sz);
-        ptr_write![T](dst, val);
+        ptr_write![T](self.slot(self.length), move val);
         self.length += 1;
     }
 
@@ -67,57 +73,80 @@ pub struct Vec![T] {
             return core.Option![T].None;
         }
         self.length -= 1;
-        const elem_sz = size_of![T]();
-        const src = ptr_offset(self.data, self.length * elem_sz);
-        return core.Option![T].Some(ptr_read![T](src));
+        return core.Option![T].Some(ptr_read![T](self.slot(self.length)));
     }
 
-    pub fun get(self: *Self, idx: usize) -> core.Option![T] {
+    pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
         if idx >= self.length {
-            return core.Option![T].None;
+            return core.Option![*T].None;
         }
-        const elem_sz = size_of![T]();
-        return core.Option![T].Some(ptr_read![T](ptr_offset(self.data, idx * elem_sz)));
+        return core.Option![*T].Some(self.slot(idx) as *T);
     }
 
-    pub fun get_unchecked(self: *Self, idx: usize) -> T {
-        const elem_sz = size_of![T]();
-        return ptr_read![T](ptr_offset(self.data, idx * elem_sz));
+    pub fun get_mut(self: *mut Self, idx: usize) -> core.Option![*mut T] {
+        if idx >= self.length {
+            return core.Option![*mut T].None;
+        }
+        return core.Option![*mut T].Some(self.slot(idx) as *mut T);
     }
 
+    /// Like `get`, but the caller guarantees `idx < len()`.
+    pub fun get_unchecked(self: *Self, idx: usize) -> *T {
+        return self.slot(idx) as *T;
+    }
+
+    /// Replaces element `idx`; does nothing when it is out of range.
     pub fun set(self: *mut Self, idx: usize, val: T) {
         if idx >= self.length {
             return;
         }
-        const elem_sz = size_of![T]();
-        ptr_write![T](ptr_offset(self.data, idx * elem_sz), val);
+        drop_in_place![T](self.slot(idx));
+        ptr_write![T](self.slot(idx), move val);
+    }
+
+    pub fun swap(self: *mut Self, i: usize, j: usize) {
+        if i == j or i >= self.length or j >= self.length {
+            return;
+        }
+        const a = ptr_read![T](self.slot(i));
+        ptr_write![T](self.slot(i), ptr_read![T](self.slot(j)));
+        ptr_write![T](self.slot(j), move a);
+    }
+
+    /// Destroys the elements from `new_len` on.
+    pub fun truncate(self: *mut Self, new_len: usize) {
+        for self.length > new_len {
+            self.length -= 1;
+            drop_in_place![T](self.slot(self.length));
+        }
     }
 
     pub fun clear(self: *mut Self) {
-        self.length = 0;
+        self.truncate(0);
     }
 
     pub fun as_slice(self: *Self) -> []T {
         return slice_from_raw![T](self.data as *T, self.length);
     }
 
-    pub fun sort_by(self: *mut Self, cmp: fun(T, T) -> i64) {
-        if self.length <= 1 {
-            return;
-        }
-        const elem_sz = size_of![T]();
+    /// Sorts in ascending order of `cmp`, keeping equal elements in place.
+    pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> core.Ordering) {
+        const elem_sz = size_of![T]() as i64;
         for var i: usize = 1; i < self.length; i += 1 {
-            const key = ptr_read![T](ptr_offset(self.data, i * elem_sz));
+            const key = ptr_read![T](self.slot(i));
             var j = i;
             for j > 0 {
-                const prev = ptr_read![T](ptr_offset(self.data, (j - 1) * elem_sz));
-                if cmp(prev, key) <= 0 {
+                const in_order = match cmp(self.get_unchecked(j - 1), key.&) {
+                    core.Ordering.Greater => false,
+                    _ => true,
+                };
+                if in_order {
                     break;
                 }
-                ptr_write![T](ptr_offset(self.data, j * elem_sz), prev);
+                slang_rt_mem_copy(self.slot(j), self.slot(j - 1), elem_sz);
                 j -= 1;
             }
-            ptr_write![T](ptr_offset(self.data, j * elem_sz), key);
+            ptr_write![T](self.slot(j), move key);
         }
     }
 
@@ -127,6 +156,7 @@ pub struct Vec![T] {
     }
 
     pub fun drop(self: *mut Self) {
+        self.clear();
         if (self.data as usize) != 0 {
             slang_rt_mem_free(self.data);
             self.data = 0 as *mut u8;
@@ -134,6 +164,11 @@ pub struct Vec![T] {
         self.length = 0;
         self.capacity = 0;
     }
+}
+
+/// Sorts `v` with the built-in comparison operators.
+pub fun sort![T](v: *mut Vec![T]) {
+    v.sort_by(core.compare![T]);
 }
 
 pub struct ByteBuf {
@@ -247,7 +282,6 @@ pub struct StringBuilder {
         const s = "StringBuilder()";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
-
 }
 
 pub struct List {
@@ -266,7 +300,10 @@ pub struct List {
     }
 
     pub fun get(self: *Self, idx: usize) -> core.Option![Any] {
-        return self.items.get(idx);
+        return match self.items.get(idx) {
+            core.Option.Some(item) => core.Option![Any].Some(item.*),
+            core.Option.None => core.Option![Any].None,
+        };
     }
 
     pub fun clear(self: *mut Self) {
@@ -277,7 +314,6 @@ pub struct List {
         const s = f"List({self.items.cap()})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
-
 }
 
 pub struct Deque![T] {
@@ -304,15 +340,18 @@ pub struct Deque![T] {
         return self.length;
     }
 
-    pub fun grow(self: *mut Self) {
+    fun slot(self: *Self, pos: usize) -> *mut u8 {
+        const idx = (self.head + pos) % self.capacity;
+        return ptr_offset(self.data, idx * size_of![T]());
+    }
+
+    fun grow(self: *mut Self) {
         const new_cap: usize = if self.capacity == 0 { yield 8; } else { yield self.capacity * 2; };
         const elem_sz = size_of![T]();
         const bytes = (new_cap * elem_sz) as i64;
         const fresh = slang_rt_mem_alloc(if bytes > 0 { yield bytes; } else { yield 1; });
         for var i: usize = 0; i < self.length; i += 1 {
-            const idx = (self.head + i) % self.capacity;
-            const v = ptr_read![T](ptr_offset(self.data, idx * elem_sz));
-            ptr_write![T](ptr_offset(fresh, i * elem_sz), v);
+            slang_rt_mem_copy(ptr_offset(fresh, i * elem_sz), self.slot(i), elem_sz as i64);
         }
         if (self.data as usize) != 0 {
             slang_rt_mem_free(self.data);
@@ -326,9 +365,7 @@ pub struct Deque![T] {
         if self.length >= self.capacity {
             self.grow();
         }
-        const elem_sz = size_of![T]();
-        const idx = (self.head + self.length) % self.capacity;
-        ptr_write![T](ptr_offset(self.data, idx * elem_sz), val);
+        ptr_write![T](self.slot(self.length), move val);
         self.length += 1;
     }
 
@@ -336,9 +373,8 @@ pub struct Deque![T] {
         if self.length >= self.capacity {
             self.grow();
         }
-        const elem_sz = size_of![T]();
         self.head = if self.head == 0 { yield self.capacity - 1; } else { yield self.head - 1; };
-        ptr_write![T](ptr_offset(self.data, self.head * elem_sz), val);
+        ptr_write![T](self.slot(0), move val);
         self.length += 1;
     }
 
@@ -346,8 +382,7 @@ pub struct Deque![T] {
         if self.length == 0 {
             return core.Option![T].None;
         }
-        const elem_sz = size_of![T]();
-        const v = ptr_read![T](ptr_offset(self.data, self.head * elem_sz));
+        const v = ptr_read![T](self.slot(0));
         self.head = (self.head + 1) % self.capacity;
         self.length -= 1;
         return core.Option![T].Some(v);
@@ -358,9 +393,22 @@ pub struct Deque![T] {
             return core.Option![T].None;
         }
         self.length -= 1;
-        const elem_sz = size_of![T]();
-        const idx = (self.head + self.length) % self.capacity;
-        return core.Option![T].Some(ptr_read![T](ptr_offset(self.data, idx * elem_sz)));
+        return core.Option![T].Some(ptr_read![T](self.slot(self.length)));
+    }
+
+    /// Lends the element at distance `idx` from the front.
+    pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
+        if idx >= self.length {
+            return core.Option![*T].None;
+        }
+        return core.Option![*T].Some(self.slot(idx) as *T);
+    }
+
+    pub fun clear(self: *mut Self) {
+        for self.length > 0 {
+            self.length -= 1;
+            drop_in_place![T](self.slot(self.length));
+        }
     }
 
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
@@ -369,6 +417,7 @@ pub struct Deque![T] {
     }
 
     pub fun drop(self: *mut Self) {
+        self.clear();
         if (self.data as usize) != 0 {
             slang_rt_mem_free(self.data);
             self.data = 0 as *mut u8;
@@ -390,22 +439,19 @@ pub struct BinaryHeap![T] {
     }
 
     pub fun push(self: *mut Self, val: T) {
-        self.data.push(val);
+        self.data.push(move val);
         var idx = self.data.len() - 1;
         for idx > 0 {
             const parent = (idx - 1) / 2;
-            const cur_v = self.data.get_unchecked(idx);
-            const par_v = self.data.get_unchecked(parent);
-            if cur_v <= par_v {
+            if self.data.get_unchecked(idx).* <= self.data.get_unchecked(parent).* {
                 break;
             }
-            self.data.set(idx, par_v);
-            self.data.set(parent, cur_v);
+            self.data.swap(idx, parent);
             idx = parent;
         }
     }
 
-    pub fun peek(self: *Self) -> core.Option![T] {
+    pub fun peek(self: *Self) -> core.Option![*T] {
         return self.data.get(0);
     }
 
@@ -414,43 +460,32 @@ pub struct BinaryHeap![T] {
         if n == 0 {
             return core.Option![T].None;
         }
-        const top = self.data.get_unchecked(0);
-        const last = match self.data.pop() {
-            core.Option.Some(v) => v,
-            core.Option.None => top,
-        };
-        if self.data.len() > 0 {
-            self.data.set(0, last);
-            var idx: usize = 0;
-            const m = self.data.len();
-            for {
-                const left = idx * 2 + 1;
-                if left >= m {
-                    break;
-                }
-                var best = left;
-                const right = left + 1;
-                if right < m and self.data.get_unchecked(right) > self.data.get_unchecked(left) {
-                    best = right;
-                }
-                const cur_v = self.data.get_unchecked(idx);
-                const best_v = self.data.get_unchecked(best);
-                if cur_v >= best_v {
-                    break;
-                }
-                self.data.set(idx, best_v);
-                self.data.set(best, cur_v);
-                idx = best;
+        self.data.swap(0, n - 1);
+        const top = self.data.pop();
+        const m = n - 1;
+        var idx: usize = 0;
+        for {
+            var best = idx * 2 + 1;
+            if best >= m {
+                break;
             }
+            const right = best + 1;
+            if right < m and self.data.get_unchecked(right).* > self.data.get_unchecked(best).* {
+                best = right;
+            }
+            if self.data.get_unchecked(idx).* >= self.data.get_unchecked(best).* {
+                break;
+            }
+            self.data.swap(idx, best);
+            idx = best;
         }
-        return core.Option![T].Some(top);
+        return top;
     }
 
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"BinaryHeap({self.data.cap()})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
-
 }
 
 fun hash_any_key(a: Any) -> u64 {
@@ -508,17 +543,21 @@ pub struct HashMap![K, V] {
     keys: *mut u8;
     vals: *mut u8;
     length: usize;
+    tombstones: usize;
     capacity: usize;
 
     pub fun new(cap: usize = 16) -> Self {
         const init_cap: usize = if cap < 8 { yield 8; } else { yield cap; };
         const ksz = size_of![K]();
         const vsz = size_of![V]();
+        const states = slang_rt_mem_alloc(init_cap as i64);
+        slang_rt_mem_set(states, 0, init_cap as i64);
         return HashMap![K, V].{
-            states: slang_rt_mem_alloc(init_cap as i64),
+            states: states,
             keys: slang_rt_mem_alloc((init_cap * ksz) as i64),
             vals: slang_rt_mem_alloc((init_cap * vsz) as i64),
             length: 0,
+            tombstones: 0,
             capacity: init_cap,
         };
     }
@@ -527,7 +566,35 @@ pub struct HashMap![K, V] {
         return self.length;
     }
 
-    pub fun rehash(self: *mut Self, new_cap: usize) {
+    fun state(self: *Self, idx: usize) -> u8 {
+        return ptr_read![u8](ptr_offset(self.states, idx));
+    }
+
+    fun key_slot(self: *Self, idx: usize) -> *mut u8 {
+        return ptr_offset(self.keys, idx * size_of![K]());
+    }
+
+    fun val_slot(self: *Self, idx: usize) -> *mut u8 {
+        return ptr_offset(self.vals, idx * size_of![V]());
+    }
+
+    /// Returns the slot holding `key`, or `capacity` when it is absent.
+    fun find(self: *Self, key: *K) -> usize {
+        var idx = (hash_any_key(key.*) as usize) % self.capacity;
+        for var step: usize = 0; step < self.capacity; step += 1 {
+            const st = self.state(idx);
+            if st == 0 {
+                break;
+            }
+            if st == 1 and eq_any_key((self.key_slot(idx) as *K).*, key.*) {
+                return idx;
+            }
+            idx = (idx + 1) % self.capacity;
+        }
+        return self.capacity;
+    }
+
+    fun rehash(self: *mut Self, new_cap: usize) {
         const ksz = size_of![K]();
         const vsz = size_of![V]();
         const old_states = self.states;
@@ -536,16 +603,16 @@ pub struct HashMap![K, V] {
         const old_cap = self.capacity;
 
         self.states = slang_rt_mem_alloc(new_cap as i64);
+        slang_rt_mem_set(self.states, 0, new_cap as i64);
         self.keys = slang_rt_mem_alloc((new_cap * ksz) as i64);
         self.vals = slang_rt_mem_alloc((new_cap * vsz) as i64);
         self.capacity = new_cap;
         self.length = 0;
+        self.tombstones = 0;
 
         for var i: usize = 0; i < old_cap; i += 1 {
             if ptr_read![u8](ptr_offset(old_states, i)) == 1 {
-                const k = ptr_read![K](ptr_offset(old_keys, i * ksz));
-                const v = ptr_read![V](ptr_offset(old_vals, i * vsz));
-                self.insert(k, v);
+                self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
             }
         }
         slang_rt_mem_free(old_states);
@@ -553,81 +620,75 @@ pub struct HashMap![K, V] {
         slang_rt_mem_free(old_vals);
     }
 
-    pub fun insert(self: *mut Self, key: K, val: V) -> bool {
-        if (self.length + 1) * 10 >= self.capacity * 7 {
-            self.rehash(self.capacity * 2);
+    /// Adds or replaces the value of `key` and returns the replaced value.
+    pub fun insert(self: *mut Self, key: K, val: V) -> core.Option![V] {
+        const found = self.find(key.&);
+        if found < self.capacity {
+            const old = ptr_read![V](self.val_slot(found));
+            ptr_write![V](self.val_slot(found), move val);
+            return core.Option![V].Some(old);
         }
-        const ksz = size_of![K]();
-        const vsz = size_of![V]();
-        const h = hash_any_key(key);
-        var idx = (h as usize) % self.capacity;
-        for var step: usize = 0; step < self.capacity; step += 1 {
-            const st = ptr_read![u8](ptr_offset(self.states, idx));
-            if st != 1 {
-                ptr_write![u8](ptr_offset(self.states, idx), 1);
-                ptr_write![K](ptr_offset(self.keys, idx * ksz), key);
-                ptr_write![V](ptr_offset(self.vals, idx * vsz), val);
-                self.length += 1;
-                return true;
-            }
-            const cur_k = ptr_read![K](ptr_offset(self.keys, idx * ksz));
-            if eq_any_key(cur_k, key) {
-                ptr_write![V](ptr_offset(self.vals, idx * vsz), val);
-                return false;
-            }
+        // Tombstones count too: lookups only stop at a never-used slot.
+        if (self.length + self.tombstones + 1) * 10 >= self.capacity * 7 {
+            self.rehash(if self.length * 2 >= self.capacity { yield self.capacity * 2; } else { yield self.capacity; });
+        }
+        var idx = (hash_any_key(key) as usize) % self.capacity;
+        for self.state(idx) == 1 {
             idx = (idx + 1) % self.capacity;
         }
-        return false;
-    }
-
-    pub fun get(self: *Self, key: K) -> core.Option![V] {
-        const ksz = size_of![K]();
-        const vsz = size_of![V]();
-        const h = hash_any_key(key);
-        var idx = (h as usize) % self.capacity;
-        for var step: usize = 0; step < self.capacity; step += 1 {
-            const st = ptr_read![u8](ptr_offset(self.states, idx));
-            if st == 0 {
-                return core.Option![V].None;
-            }
-            if st == 1 {
-                const cur_k = ptr_read![K](ptr_offset(self.keys, idx * ksz));
-                if eq_any_key(cur_k, key) {
-                    return core.Option![V].Some(ptr_read![V](ptr_offset(self.vals, idx * vsz)));
-                }
-            }
-            idx = (idx + 1) % self.capacity;
+        if self.state(idx) == 2 {
+            self.tombstones -= 1;
         }
+        ptr_write![u8](ptr_offset(self.states, idx), 1);
+        ptr_write![K](self.key_slot(idx), move key);
+        ptr_write![V](self.val_slot(idx), move val);
+        self.length += 1;
         return core.Option![V].None;
     }
 
-    pub fun contains(self: *Self, key: K) -> bool {
-        return match self.get(key) {
-            core.Option.Some(_) => true,
-            core.Option.None => false,
-        };
+    pub fun get(self: *Self, key: K) -> core.Option![*V] {
+        const idx = self.find(key.&);
+        if idx == self.capacity {
+            return core.Option![*V].None;
+        }
+        return core.Option![*V].Some(self.val_slot(idx) as *V);
     }
 
-    pub fun remove(self: *mut Self, key: K) -> bool {
-        const ksz = size_of![K]();
-        const h = hash_any_key(key);
-        var idx = (h as usize) % self.capacity;
-        for var step: usize = 0; step < self.capacity; step += 1 {
-            const st = ptr_read![u8](ptr_offset(self.states, idx));
-            if st == 0 {
-                return false;
-            }
-            if st == 1 {
-                const cur_k = ptr_read![K](ptr_offset(self.keys, idx * ksz));
-                if eq_any_key(cur_k, key) {
-                    ptr_write![u8](ptr_offset(self.states, idx), 2);
-                    self.length -= 1;
-                    return true;
-                }
-            }
-            idx = (idx + 1) % self.capacity;
+    pub fun get_mut(self: *mut Self, key: K) -> core.Option![*mut V] {
+        const idx = self.find(key.&);
+        if idx == self.capacity {
+            return core.Option![*mut V].None;
         }
-        return false;
+        return core.Option![*mut V].Some(self.val_slot(idx) as *mut V);
+    }
+
+    pub fun contains(self: *Self, key: K) -> bool {
+        return self.find(key.&) < self.capacity;
+    }
+
+    /// Removes `key` and returns its value.
+    pub fun remove(self: *mut Self, key: K) -> core.Option![V] {
+        const idx = self.find(key.&);
+        if idx == self.capacity {
+            return core.Option![V].None;
+        }
+        ptr_write![u8](ptr_offset(self.states, idx), 2);
+        self.length -= 1;
+        self.tombstones += 1;
+        drop_in_place![K](self.key_slot(idx));
+        return core.Option![V].Some(ptr_read![V](self.val_slot(idx)));
+    }
+
+    pub fun clear(self: *mut Self) {
+        for var i: usize = 0; i < self.capacity; i += 1 {
+            if self.state(i) == 1 {
+                drop_in_place![K](self.key_slot(i));
+                drop_in_place![V](self.val_slot(i));
+            }
+        }
+        slang_rt_mem_set(self.states, 0, self.capacity as i64);
+        self.length = 0;
+        self.tombstones = 0;
     }
 
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
@@ -637,6 +698,7 @@ pub struct HashMap![K, V] {
 
     pub fun drop(self: *mut Self) {
         if (self.states as usize) != 0 {
+            self.clear();
             slang_rt_mem_free(self.states);
             slang_rt_mem_free(self.keys);
             slang_rt_mem_free(self.vals);
@@ -661,20 +723,25 @@ pub struct HashSet![T] {
     }
 
     pub fun insert(self: *mut Self, val: T) -> bool {
-        return self.inner.insert(val, 1);
+        return match self.inner.insert(move val, 1) {
+            core.Option.Some(_) => false,
+            core.Option.None => true,
+        };
     }
 
     pub fun contains(self: *Self, val: T) -> bool {
-        return self.inner.contains(val);
+        return self.inner.contains(move val);
     }
 
     pub fun remove(self: *mut Self, val: T) -> bool {
-        return self.inner.remove(val);
+        return match self.inner.remove(move val) {
+            core.Option.Some(_) => true,
+            core.Option.None => false,
+        };
     }
 
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = "HashSet()";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
-
 }

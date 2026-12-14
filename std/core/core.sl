@@ -27,6 +27,17 @@ pub enum Ordering {
     Greater,
 }
 
+/// Orders two values with the built-in comparison operators.
+pub fun compare![T](a: *T, b: *T) -> Ordering {
+    if a.* < b.* {
+        return Ordering.Less;
+    }
+    if a.* > b.* {
+        return Ordering.Greater;
+    }
+    return Ordering.Equal;
+}
+
 pub interface Drop {
     fun drop(self: *mut Self);
 }
@@ -134,7 +145,7 @@ pub struct Rc![T] {
         const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
         ptr_write![i64](mem, 1);
         const val_ptr = ptr_offset(mem, 8);
-        ptr_write![T](val_ptr, val);
+        ptr_write![T](val_ptr, move val);
         return Rc![T].{ raw: mem };
     }
 
@@ -144,8 +155,8 @@ pub struct Rc![T] {
         return Rc![T].{ raw: self.raw };
     }
 
-    pub fun get(self: *Self) -> T {
-        return ptr_read![T](ptr_offset(self.raw, 8));
+    pub fun get(self: *Self) -> *T {
+        return ptr_offset(self.raw, 8) as *T;
     }
 
     pub fun strong_count(self: *Self) -> i64 {
@@ -155,6 +166,7 @@ pub struct Rc![T] {
     pub fun drop(self: *mut Self) {
         const rc = ptr_read![i64](self.raw);
         if rc <= 1 {
+            drop_in_place![T](ptr_offset(self.raw, 8));
             slang_rt_mem_free(self.raw);
         } else {
             ptr_write![i64](self.raw, rc - 1);
@@ -170,7 +182,7 @@ pub struct Arc![T] {
         const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
         ptr_write![i64](mem, 1);
         const val_ptr = ptr_offset(mem, 8);
-        ptr_write![T](val_ptr, val);
+        ptr_write![T](val_ptr, move val);
         return Arc![T].{ raw: mem };
     }
 
@@ -179,8 +191,8 @@ pub struct Arc![T] {
         return Arc![T].{ raw: self.raw };
     }
 
-    pub fun get(self: *Self) -> T {
-        return ptr_read![T](ptr_offset(self.raw, 8));
+    pub fun get(self: *Self) -> *T {
+        return ptr_offset(self.raw, 8) as *T;
     }
 
     pub fun strong_count(self: *Self) -> i64 {
@@ -190,6 +202,7 @@ pub struct Arc![T] {
     pub fun drop(self: *mut Self) {
         const prev = __core_atomic_sub(self.raw as *mut i64, 1);
         if prev <= 1 {
+            drop_in_place![T](ptr_offset(self.raw, 8));
             slang_rt_mem_free(self.raw);
         }
     }

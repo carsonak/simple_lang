@@ -378,16 +378,16 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "    v.push(30);\n"
           << "    v.push(10);\n"
           << "    v.push(20);\n"
-          << "    v.sort_by(fun(a: i64, b: i64) -> i64 { return a - b; });\n"
+          << "    v.sort_by(core.compare![i64]);\n"
           << "    const v0 = match v.get(0) {\n"
-          << "        core.Option.Some(x) => x,\n"
+          << "        core.Option.Some(x) => x.*,\n"
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
           << "    var hm = collections.HashMap![str, i64](8);\n"
           << "    hm.insert(\"alpha\", 7);\n"
           << "    hm.insert(\"beta\", 13);\n"
           << "    const hv = match hm.get(\"alpha\") {\n"
-          << "        core.Option.Some(x) => x,\n"
+          << "        core.Option.Some(x) => x.*,\n"
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
           << "    var dq = collections.Deque![i64](4);\n"
@@ -413,9 +413,9 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "    var mu = sync.Mutex![i64](40);\n"
           << "    {\n"
           << "        var g = mu.lock();\n"
-          << "        g.set(g.get() + 2);\n"
+          << "        g.set(g.get().* + 2);\n"
           << "    }\n"
-          << "    const mu_v = mu.lock().get();\n\n"
+          << "    const mu_v = mu.lock().get().*;\n\n"
           << "    var at = sync.AtomicI64(5);\n"
           << "    at.fetch_add(3);\n\n"
           << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
@@ -444,4 +444,129 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
     CHECK(WEXITSTATUS(rc) == 81);
 
     fs::remove_all(tmp, ec);
+}
+
+namespace {
+
+/// @brief Compiles a program against the in-tree std, runs it, and returns its exit code.
+/// @param name Unique name of the temporary build directory.
+/// @param src Complete source of `main.sl`.
+/// @return Exit code, or -1 when building or running fails.
+/// @note ASan builds report leaks and memory errors through the exit code.
+int run_std_program(const std::string& name, const std::string& src)
+{
+    namespace fs = std::filesystem;
+    fs::path std_dir;
+    for (const fs::path cand : {"std", "../std", "../../std"}) {
+        if (fs::exists(cand / "core/core.sl")) {
+            std_dir = fs::canonical(cand);
+            break;
+        }
+    }
+    REQUIRE(!std_dir.empty());
+
+    const fs::path tmp = fs::temp_directory_path() / name;
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+    const fs::path main_sl = tmp / "main.sl";
+    std::ofstream(main_sl) << src;
+
+    const fs::path exe_out = tmp / "program";
+    DriverOptions opts;
+    opts.build_exe = true;
+    opts.dump_tokens = false;
+    opts.std_path = std_dir.string();
+    opts.output_path = exe_out.string();
+    opts.input_files = {main_sl.string()};
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(driver.run(in, out, err) == 0);
+    CHECK(err.str() == "");
+    if (!fs::exists(exe_out))
+        return -1;
+    const int rc = std::system(exe_out.string().c_str());
+    fs::remove_all(tmp, ec);
+    return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
+}
+
+} // namespace
+
+TEST_CASE("std containers, Rc, and Mutex own and destroy their elements",
+          "[driver][std][e2e][ownership]")
+{
+    // Destructors append their id as a digit to `log`; a non-zero result names
+    // the first failed check.
+    CHECK(run_std_program("slang_std_ownership_test", R"SL(import std.core;
+import std.collections;
+import std.sync;
+
+struct D {
+    id: i64;
+    log: *mut i64;
+    fun drop(self: *mut Self) { self.log.* = self.log.* * 10 + self.id; }
+}
+fun mk(id: i64, log: *mut i64) -> D { return D.{ id: id, log: log }; }
+fun by_id(a: *D, b: *D) -> core.Ordering { return core.compare![i64](a.id.&, b.id.&); }
+
+fun main() -> i64 {
+    var log: i64 = 0;
+    const l = log.&mut;
+    {
+        var v = collections.Vec![D]();
+        for var i: i64 = 3; i > 0; i -= 1 { v.push(mk(i, l)); }
+        v.sort_by(by_id);
+        if log != 0 { return 1; }
+        v.set(1, mk(7, l));
+        if log != 2 { return 2; }
+        match v.pop() { core.Option.Some(d) => { if d.id != 3 { return 3; } } core.Option.None => {} }
+        if log != 23 { return 4; }
+        match v.get(0) { core.Option.Some(p) => { if p.id != 1 { return 5; } } core.Option.None => { return 6; } }
+    }
+    if log != 2371 { return 7; }
+
+    log = 0;
+    {
+        var m = collections.HashMap![str, D]();
+        for var i: i64 = 0; i < 2; i += 1 { m.insert("a", mk(i + 1, l)); }
+        m.insert("b", mk(3, l));
+        if log != 1 { return 8; }
+        match m.remove("b") { core.Option.Some(d) => { if d.id != 3 { return 9; } } core.Option.None => { return 10; } }
+        if m.contains("b") or log != 13 { return 11; }
+    }
+    if log != 132 { return 12; }
+
+    var h = collections.HashMap![i64, i64]();
+    for var i: i64 = 0; i < 2000; i += 1 { h.insert(i, i * 2); h.remove(i - 3); }
+    if h.len() != 3 or h.capacity > 64 { return 13; }
+
+    log = 0;
+    {
+        var q = collections.Deque![D](2);
+        q.push_back(mk(1, l)); q.push_back(mk(2, l)); q.push_front(mk(3, l));
+        q.pop_front();
+        if log != 3 { return 14; }
+        const r = core.Rc![D](mk(5, l));
+        const r2 = r.clone();
+        if r2.get().id != 5 { return 15; }
+        var mu = sync.Mutex![D](mk(6, l));
+        mu.lock().set(mk(8, l));
+        if log != 36 { return 16; }
+    }
+    if log != 368521 { return 17; }
+
+    var big = collections.BinaryHeap![bigint]();
+    big.push(5); big.push(9); big.push(7);
+    var s: bigint = 0;
+    for { match big.pop() { core.Option.Some(x) => { s = s * 10 + x; } core.Option.None => { break; } } }
+    if s != 975 { return 18; }
+    var nums = collections.Vec![i64]();
+    nums.push(2); nums.push(1);
+    collections.sort(nums.&mut);
+    if nums.get_unchecked(0).* != 1 { return 19; }
+    return 0;
+}
+)SL") == 0);
 }

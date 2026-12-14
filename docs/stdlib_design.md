@@ -195,15 +195,15 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard;
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.
 
 ### 3.2 `std.collections`
-All containers support Region-aware allocation and `new(cap: usize = 0)`:
-- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `len() -> usize`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_mut_slice() -> []mut T`, `sort()`, `sort_by(cmp: fun(*T, *T) -> Ordering)`, `to_list() -> List`, `Vec![T].from![I: Iterable![T]](src: *I) -> Vec![T]`.
+All containers support Region-aware allocation and `new(cap: usize = 0)`. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
+- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)`, `swap(i, j)`, `truncate(n)`, `len() -> usize`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_mut_slice() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`, `to_list() -> List`, `Vec![T].from![I: Iterable![T]](src: *I) -> Vec![T]`.
 - **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`, `List.from![T, I: Iterable![T]](src: *I) -> List`.
 - **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: K) -> Option![*V]`, `get_mut(k: K) -> Option![*mut V]`, `remove(k: K) -> Option![V]`, `contains(k: K) -> bool`, `len() -> usize`, `HashMap![K, V].from(...)`.
 - **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`, `to_vec() -> Vec![T]`, `HashSet![T].from![I: Iterable![T]](src: *I) -> HashSet![T]`.
 - **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `len() -> usize`, `Deque![T].from(...)`.
 - **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`, `BinaryHeap![T].from![I: Iterable![T]](src: *I) -> BinaryHeap![T]`.
 - **`ByteBuf` & `StringBuilder`**: `push_byte`, `push_bytes`, `push_str`, `as_bytes() -> []u8`, `as_str() -> str`, `to_string() -> str`, `clear()`.
-- **Free sorting functions**: `sort![T: Ord](s: []mut T)` and `sort_by![T](s: []mut T, cmp: fun(*T, *T) -> Ordering)`.
+- **Free sorting functions**: `sort![T](v: *mut Vec![T])` (built-in comparison operators), `sort![T: Ord](s: []mut T)` and `sort_by![T](s: []mut T, cmp: fun(*T, *T) -> Ordering)`.
 
 ### 3.3 `std.io` & `std.env`
 ```slang
