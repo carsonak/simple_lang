@@ -849,6 +849,27 @@ fun main() -> i64 {
     CHECK(*res == 31);
 }
 
+TEST_CASE("Detached tasks finish before their compiled code is freed",
+          "[codegen][jit][e2e][coro]")
+{
+    for (int i = 0; i < 5; ++i) {
+        const auto res = jit_run_i64(R"(
+fun spin(n: i64) -> i64 {
+    var acc = 0;
+    for var i = 0; i < n; i += 1 { acc = (acc + i) % 1000; }
+    return acc;
+}
+fun main() -> i64 {
+    cor spin(2000000);
+    cor spin(2000000);
+    return 1;
+}
+)");
+        REQUIRE(res.has_value());
+        CHECK(*res == 1);
+    }
+}
+
 TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]")
 {
     const auto codes = [](const std::string& body) {

@@ -84,6 +84,7 @@ public:
 
     void submit(SlangTask* task)
     {
+        unfinished_.fetch_add(1, std::memory_order_relaxed);
         const std::size_t idx =
             next_shard_.fetch_add(1, std::memory_order_relaxed) % queues_.size();
         {
@@ -92,6 +93,15 @@ public:
         }
         pending_count_.fetch_add(1, std::memory_order_release);
         wake_cv_.notify_one();
+    }
+
+    /// @brief Blocks until every submitted task ran and was released.
+    void wait_idle()
+    {
+        std::unique_lock lock(idle_mu_);
+        idle_cv_.wait(lock, [this]() {
+            return unfinished_.load(std::memory_order_acquire) == 0;
+        });
     }
 
 private:
@@ -149,6 +159,12 @@ private:
             task->cv.notify_all();
             worker_busy_[id].store(false, std::memory_order_release);
             release_task(task);
+            if (unfinished_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                // The lock keeps a waiter from missing this between its check
+                // and its sleep.
+                std::lock_guard lock(idle_mu_);
+                idle_cv_.notify_all();
+            }
         }
     }
 
@@ -173,6 +189,9 @@ private:
     std::atomic<bool> stopping_{false};
     std::atomic<std::size_t> pending_count_{0};
     std::atomic<std::size_t> next_shard_{0};
+    std::atomic<std::size_t> unfinished_{0}; // Queued or running.
+    std::mutex idle_mu_;
+    std::condition_variable idle_cv_;
 };
 
 /// @brief Returns the lazily initialized process-wide M:N coroutine scheduler.
@@ -182,6 +201,9 @@ CoroScheduler& scheduler()
     static CoroScheduler sched;
     return sched;
 }
+
+/// @brief Set once the first task is spawned, so waiting starts no threads.
+std::atomic<bool> has_spawned{false};
 
 } // namespace
 
@@ -194,6 +216,7 @@ SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env)
     task->entry = entry;
     task->env = env;
     slang_rt_profile_record_coro_spawn();
+    has_spawned.store(true, std::memory_order_release);
     scheduler().submit(task);
     return task;
 }
@@ -275,6 +298,12 @@ void slang_rt_task_drop(SlangTask* task)
         });
     }
     release_task(task);
+}
+
+void slang_rt_tasks_finish(void)
+{
+    if (has_spawned.load(std::memory_order_acquire))
+        scheduler().wait_idle();
 }
 
 } // extern "C"

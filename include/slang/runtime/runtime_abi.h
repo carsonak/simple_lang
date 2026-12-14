@@ -625,6 +625,10 @@ void slang_rt_coro_yield(void);
 /// @param ch Channel handle.
 void slang_rt_chan_close(SlangChan* ch);
 
+/// @brief Blocks until no task is queued or running, detached ones included.
+/// @note The JIT calls this before it frees the code those tasks run.
+void slang_rt_tasks_finish(void);
+
 /// @brief Adds an owner to a shared channel handle (`NULL`-safe).
 /// @param ch Channel handle; each retain needs a matching slang_rt_chan_drop().
 void slang_rt_chan_retain(SlangChan* ch);

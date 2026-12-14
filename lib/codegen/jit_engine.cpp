@@ -256,7 +256,11 @@ struct JitEngine::Impl {
 /// @endcond
 
 JitEngine::JitEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-JitEngine::~JitEngine() = default;
+JitEngine::~JitEngine()
+{
+    // Detached tasks may still run the code that is about to be unmapped.
+    slang_rt_tasks_finish();
+}
 
 std::expected<std::unique_ptr<JitEngine>, std::string>
 JitEngine::create(support::Logger* logger)
