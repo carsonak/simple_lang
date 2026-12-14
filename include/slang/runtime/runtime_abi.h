@@ -605,6 +605,351 @@ void slang_rt_trace_exit(const char* fn_name);
 /// @brief Flushes per-function trace call counts and durations as JSON to `SLANG_TRACE_OUT` (if set).
 void slang_rt_trace_flush(void);
 
+// ============================================================================
+// Thin OS Syscall & Raw Memory Shims (`rt_os.cpp`)
+// ============================================================================
+
+/// @brief Opens or creates a file descriptor with POSIX flags and mode.
+/// @param path UTF-8 path bytes (need not be NUL-terminated).
+/// @param path_len Byte length of @p path.
+/// @param flags Bitflags (`1` = Read, `2` = Write, `4` = Create, `8` = Truncate, `16` = Append, `32` = Exclusive).
+/// @param mode POSIX permission bits used when creating.
+/// @return Non-negative file descriptor on success, or `-errno` on failure.
+int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags,
+                         uint32_t mode);
+
+/// @brief Closes an open file descriptor.
+/// @param fd File descriptor.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_close(int32_t fd);
+
+/// @brief Reads up to @p len bytes from @p fd into @p buf.
+/// @param fd File descriptor.
+/// @param buf Destination buffer.
+/// @param len Maximum bytes to read.
+/// @return Non-negative byte count on success (`0` = EOF), or `-errno` on failure.
+int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len);
+
+/// @brief Writes up to @p len bytes from @p buf to @p fd.
+/// @param fd File descriptor.
+/// @param buf Source buffer.
+/// @param len Byte count to write.
+/// @return Non-negative byte count written on success, or `-errno` on failure.
+int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len);
+
+/// @brief Positional read at @p offset without changing the file offset.
+/// @param fd File descriptor.
+/// @param buf Destination buffer.
+/// @param len Maximum bytes to read.
+/// @param offset Byte offset in file.
+/// @return Non-negative byte count on success, or `-errno` on failure.
+int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len,
+                          int64_t offset);
+
+/// @brief Positional write at @p offset without changing the file offset.
+/// @param fd File descriptor.
+/// @param buf Source buffer.
+/// @param len Byte count to write.
+/// @param offset Byte offset in file.
+/// @return Non-negative byte count written on success, or `-errno` on failure.
+int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
+                           int64_t offset);
+
+/// @brief Repositions the file offset of @p fd.
+/// @param fd File descriptor.
+/// @param offset Signed byte offset.
+/// @param whence `0` = `SEEK_SET`, `1` = `SEEK_CUR`, `2` = `SEEK_END`.
+/// @return Resulting offset on success, or `-errno` on failure.
+int64_t slang_rt_os_lseek(int32_t fd, int64_t offset, int32_t whence);
+
+/// @brief Truncates or extends the file referred to by @p fd to @p length bytes.
+/// @param fd File descriptor.
+/// @param length Target byte length.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_ftruncate(int32_t fd, int64_t length);
+
+/// @brief Atomically renames @p old_p to @p new_p.
+/// @param old_p Source path bytes.
+/// @param old_len Byte length of @p old_p.
+/// @param new_p Destination path bytes.
+/// @param new_len Byte length of @p new_p.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_rename(const char* old_p, int64_t old_len,
+                           const char* new_p, int64_t new_len);
+
+/// @brief Unlinks (deletes) a file at @p path.
+/// @param path Path bytes.
+/// @param path_len Byte length of @p path.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_unlink(const char* path, int64_t path_len);
+
+/// @brief Creates a directory at @p path with @p mode permissions.
+/// @param path Path bytes.
+/// @param path_len Byte length of @p path.
+/// @param mode POSIX permission bits.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_mkdir(const char* path, int64_t path_len, uint32_t mode);
+
+/// @brief Removes an empty directory at @p path.
+/// @param path Path bytes.
+/// @param path_len Byte length of @p path.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_rmdir(const char* path, int64_t path_len);
+
+/// @brief Changes POSIX permission bits on @p path.
+/// @param path Path bytes.
+/// @param path_len Byte length of @p path.
+/// @param mode POSIX permission bits.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_chmod(const char* path, int64_t path_len, uint32_t mode);
+
+/// @brief Changes POSIX permission bits on open file descriptor @p fd.
+/// @param fd File descriptor.
+/// @param mode POSIX permission bits.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_fchmod(int32_t fd, uint32_t mode);
+
+/// @brief Queries file metadata for @p path.
+/// @param path Path bytes.
+/// @param path_len Byte length of @p path.
+/// @param out_size Optional output for file size in bytes.
+/// @param out_mode Optional output for POSIX mode bits.
+/// @param out_is_dir Optional output (`1` if directory, `0` otherwise).
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_stat(const char* path, int64_t path_len, int64_t* out_size,
+                         uint32_t* out_mode, int32_t* out_is_dir);
+
+/// @brief Queries file metadata for open file descriptor @p fd.
+/// @param fd File descriptor.
+/// @param out_size Optional output for file size in bytes.
+/// @param out_mode Optional output for POSIX mode bits.
+/// @param out_is_dir Optional output (`1` if directory, `0` otherwise).
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode,
+                          int32_t* out_is_dir);
+
+/// @brief Copies an environment variable value into caller-provided @p buf.
+/// @param name Environment variable name bytes.
+/// @param name_len Byte length of @p name.
+/// @param buf Destination buffer.
+/// @param cap Capacity of @p buf in bytes.
+/// @return Value byte length on success, or `-1` if unset.
+int64_t slang_rt_os_getenv_buf(const char* name, int64_t name_len, uint8_t* buf,
+                               int64_t cap);
+
+/// @brief Copies the current working directory into caller-provided @p buf.
+/// @param buf Destination buffer.
+/// @param cap Capacity of @p buf in bytes.
+/// @return Byte length of path on success, or `-errno` on failure.
+int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap);
+
+/// @brief Fills @p buf with @p len cryptographically secure random bytes.
+/// @param buf Destination buffer.
+/// @param len Byte count.
+/// @return Bytes written on success, or `-errno` on failure.
+int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len);
+
+/// @brief Returns monotonic clock timestamp in nanoseconds.
+/// @return Monotonic nanoseconds since an arbitrary epoch.
+int64_t slang_rt_os_clock_ns(void);
+
+/// @brief Allocates @p size bytes on the C heap (profile-tracked when `--profile=alloc`).
+/// @param size Byte count (`>= 1`).
+/// @return Newly allocated pointer, or `NULL` on OOM.
+void* slang_rt_mem_alloc(int64_t size);
+
+/// @brief Reallocates @p ptr to @p new_size bytes.
+/// @param ptr Existing heap pointer (or `NULL`).
+/// @param new_size Target byte size.
+/// @return Reallocated pointer.
+void* slang_rt_mem_realloc(void* ptr, int64_t new_size);
+
+/// @brief Frees a pointer previously returned by slang_rt_mem_alloc() / slang_rt_mem_realloc().
+/// @param ptr Heap pointer (`NULL`-safe).
+void slang_rt_mem_free(void* ptr);
+
+/// @brief Copies @p n non-overlapping bytes from @p src to @p dst.
+/// @param dst Destination pointer.
+/// @param src Source pointer.
+/// @param n Byte count.
+void slang_rt_mem_copy(void* dst, const void* src, int64_t n);
+
+/// @brief Copies @p n potentially overlapping bytes from @p src to @p dst.
+/// @param dst Destination pointer.
+/// @param src Source pointer.
+/// @param n Byte count.
+void slang_rt_mem_move(void* dst, const void* src, int64_t n);
+
+/// @brief Fills @p n bytes at @p dst with byte value @p val.
+/// @param dst Destination pointer.
+/// @param val Fill byte value.
+/// @param n Byte count.
+void slang_rt_mem_set(void* dst, int32_t val, int64_t n);
+
+/// @brief Compares @p n bytes at @p a and @p b lexicographically.
+/// @param a First buffer.
+/// @param b Second buffer.
+/// @param n Byte count.
+/// @return `< 0`, `0`, or `> 0`.
+int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n);
+
+// ============================================================================
+// Socket & Linux `epoll` Netpoller Shims (`rt_net_poll.cpp`)
+// ============================================================================
+
+/// @brief Creates a non-blocking, close-on-exec socket.
+/// @param domain Address family (`1` = IPv4 `AF_INET`, `2` = IPv6 `AF_INET6`).
+/// @param type Socket kind (`1` = `SOCK_STREAM`, `2` = `SOCK_DGRAM`).
+/// @param proto Protocol (`0` for default).
+/// @return Non-negative socket fd on success, or `-errno` on failure.
+int32_t slang_rt_os_socket(int32_t domain, int32_t type, int32_t proto);
+
+/// @brief Binds socket @p fd to an IPv4 address (network byte order) and host-order @p port.
+/// @param fd Socket file descriptor.
+/// @param ip_be IPv4 address in network byte order (`0` = `INADDR_ANY`).
+/// @param port Port in host byte order (`0` = ephemeral).
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_bind_v4(int32_t fd, uint32_t ip_be, uint16_t port);
+
+/// @brief Marks stream socket @p fd as passive listener with @p backlog.
+/// @param fd Socket file descriptor.
+/// @param backlog Listen backlog.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_listen(int32_t fd, int32_t backlog);
+
+/// @brief Accepts a pending connection on @p fd (returned non-blocking + CLOEXEC).
+/// @param fd Listening socket fd.
+/// @param out_ip_be Optional output for peer IPv4 address in network byte order.
+/// @param out_port Optional output for peer port in host byte order.
+/// @return Accepted client fd on success, or `-errno` (e.g. `-EAGAIN`) on failure.
+int32_t slang_rt_os_accept(int32_t fd, uint32_t* out_ip_be,
+                           uint16_t* out_port);
+
+/// @brief Initiates a non-blocking IPv4 connection on @p fd.
+/// @param fd Socket file descriptor.
+/// @param ip_be Target IPv4 address in network byte order.
+/// @param port Target port in host byte order.
+/// @return `0` on immediate connect, or `-errno` (e.g. `-EINPROGRESS`) on pending/failure.
+int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint16_t port);
+
+/// @brief Sends a UDP datagram to an IPv4 peer.
+/// @param fd Socket file descriptor.
+/// @param buf Payload bytes.
+/// @param len Payload length.
+/// @param ip_be Target IPv4 address in network byte order.
+/// @param port Target port in host byte order.
+/// @return Bytes sent on success, or `-errno` on failure.
+int64_t slang_rt_os_sendto_v4(int32_t fd, const uint8_t* buf, int64_t len,
+                              uint32_t ip_be, uint16_t port);
+
+/// @brief Receives a UDP datagram and records the peer IPv4 endpoint.
+/// @param fd Socket file descriptor.
+/// @param buf Destination buffer.
+/// @param len Buffer capacity.
+/// @param out_ip_be Optional output for peer IPv4 address in network byte order.
+/// @param out_port Optional output for peer port in host byte order.
+/// @return Bytes received on success, or `-errno` on failure.
+int64_t slang_rt_os_recvfrom_v4(int32_t fd, uint8_t* buf, int64_t len,
+                                uint32_t* out_ip_be, uint16_t* out_port);
+
+/// @brief Sets an integer socket option (`SO_REUSEADDR`, `TCP_NODELAY`, etc.).
+/// @param fd Socket file descriptor.
+/// @param level Protocol level (`1` = `SOL_SOCKET`, `6` = `IPPROTO_TCP`).
+/// @param optname Option constant (`1` = `SO_REUSEADDR`, `2` = `TCP_NODELAY`).
+/// @param val Integer option value.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_setsockopt_int(int32_t fd, int32_t level, int32_t optname,
+                                   int32_t val);
+
+/// @brief Queries the bound local IPv4 port (useful after binding port `0`).
+/// @param fd Socket file descriptor.
+/// @return Bound port in host byte order, or `-errno` on failure.
+int32_t slang_rt_os_getsockname_port_v4(int32_t fd);
+
+/// @brief Waits for I/O readiness on @p fd using Linux `epoll`.
+/// @param fd File or socket descriptor.
+/// @param events Requested mask (`1` = readable `EPOLLIN`, `2` = writable `EPOLLOUT`).
+/// @param timeout_ms Timeout in milliseconds (`-1` = infinite, `0` = immediate poll).
+/// @return Ready bitmask (`1` = readable, `2` = writable, `4` = err/hup), `0` on timeout, or `-errno`.
+int32_t slang_rt_poll_wait(int32_t fd, int32_t events, int32_t timeout_ms);
+
+// ============================================================================
+// Coroutine-Aware Synchronization Primitives (`rt_sync.cpp`)
+// ============================================================================
+
+/// @brief Opaque runtime handle to a coroutine-aware mutex.
+typedef struct SlangMutex SlangMutex;
+
+/// @brief Opaque runtime handle to a counting semaphore.
+typedef struct SlangSemaphore SlangSemaphore;
+
+/// @brief Opaque runtime handle to a WaitGroup barrier.
+typedef struct SlangWaitGroup SlangWaitGroup;
+
+/// @brief Allocates a new unlocked SlangMutex.
+/// @return Owning SlangMutex handle.
+SlangMutex* slang_rt_mutex_new(void);
+
+/// @brief Acquires @p m, yielding cleanly if contended.
+/// @param m Mutex handle.
+void slang_rt_mutex_lock(SlangMutex* m);
+
+/// @brief Attempts to acquire @p m without blocking.
+/// @param m Mutex handle.
+/// @return `1` if acquired, `0` if already locked.
+int32_t slang_rt_mutex_try_lock(SlangMutex* m);
+
+/// @brief Releases @p m.
+/// @param m Mutex handle.
+void slang_rt_mutex_unlock(SlangMutex* m);
+
+/// @brief Destroys and frees a SlangMutex (`NULL`-safe).
+/// @param m Mutex handle.
+void slang_rt_mutex_drop(SlangMutex* m);
+
+/// @brief Allocates a counting semaphore initialized with @p permits.
+/// @param permits Initial permit count (`>= 0`).
+/// @return Owning SlangSemaphore handle.
+SlangSemaphore* slang_rt_sem_new(int64_t permits);
+
+/// @brief Decrements @p s, waiting cleanly if zero permits remain.
+/// @param s Semaphore handle.
+void slang_rt_sem_acquire(SlangSemaphore* s);
+
+/// @brief Attempts to acquire one permit without blocking.
+/// @param s Semaphore handle.
+/// @return `1` if acquired, `0` otherwise.
+int32_t slang_rt_sem_try_acquire(SlangSemaphore* s);
+
+/// @brief Increments @p s by one permit and wakes a waiter.
+/// @param s Semaphore handle.
+void slang_rt_sem_release(SlangSemaphore* s);
+
+/// @brief Destroys and frees a SlangSemaphore (`NULL`-safe).
+/// @param s Semaphore handle.
+void slang_rt_sem_drop(SlangSemaphore* s);
+
+/// @brief Allocates a new SlangWaitGroup with counter `0`.
+/// @return Owning SlangWaitGroup handle.
+SlangWaitGroup* slang_rt_wg_new(void);
+
+/// @brief Adds @p delta to the WaitGroup counter.
+/// @param wg WaitGroup handle.
+/// @param delta Signed counter adjustment.
+void slang_rt_wg_add(SlangWaitGroup* wg, int64_t delta);
+
+/// @brief Decrements the WaitGroup counter by `1` and wakes waiters when zero.
+/// @param wg WaitGroup handle.
+void slang_rt_wg_done(SlangWaitGroup* wg);
+
+/// @brief Blocks until the WaitGroup counter reaches `0`.
+/// @param wg WaitGroup handle.
+void slang_rt_wg_wait(SlangWaitGroup* wg);
+
+/// @brief Destroys and frees a SlangWaitGroup (`NULL`-safe).
+/// @param wg WaitGroup handle.
+void slang_rt_wg_drop(SlangWaitGroup* wg);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

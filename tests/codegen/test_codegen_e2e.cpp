@@ -5,8 +5,11 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
@@ -584,4 +587,96 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
     if (!sa_res) FAIL(sa_res.error());
     // prev(10) + cur(20) + sel_val(100) + def_val(3) + cas_ok(1) = 134
     CHECK(*sa_res == 134);
+}
+
+TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
+          "[runtime][os][epoll][sync]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_rt_os_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+
+    // 1. rt_os: open/write/pread/ftruncate/chmod/stat/rename/unlink + getcwd/getrandom/clock_ns
+    const std::string p1 = (tmp / "a.txt").string();
+    const std::string p2 = (tmp / "b.txt").string();
+    const int32_t fd = slang_rt_os_open(p1.data(), static_cast<int64_t>(p1.size()),
+                                        1 | 2 | 4 | 8, 0644);
+    REQUIRE(fd >= 0);
+    const char* msg = "hello world";
+    CHECK(slang_rt_os_write(fd, reinterpret_cast<const uint8_t*>(msg), 11) == 11);
+    CHECK(slang_rt_os_ftruncate(fd, 5) == 0);
+    uint8_t rbuf[16] = {};
+    CHECK(slang_rt_os_pread(fd, rbuf, 16, 0) == 5);
+    CHECK(std::memcmp(rbuf, "hello", 5) == 0);
+    CHECK(slang_rt_os_fchmod(fd, 0600) == 0);
+    int64_t st_sz = 0;
+    uint32_t st_mode = 0;
+    int32_t st_dir = -1;
+    CHECK(slang_rt_os_fstat(fd, &st_sz, &st_mode, &st_dir) == 0);
+    CHECK(st_sz == 5);
+    CHECK((st_mode & 0777U) == 0600U);
+    CHECK(st_dir == 0);
+    CHECK(slang_rt_os_close(fd) == 0);
+
+    CHECK(slang_rt_os_rename(p1.data(), static_cast<int64_t>(p1.size()),
+                             p2.data(), static_cast<int64_t>(p2.size())) == 0);
+    CHECK(slang_rt_os_unlink(p2.data(), static_cast<int64_t>(p2.size())) == 0);
+
+    uint8_t cwd_buf[512] = {};
+    CHECK(slang_rt_os_getcwd(cwd_buf, sizeof(cwd_buf)) > 0);
+    uint8_t rnd[16] = {};
+    CHECK(slang_rt_os_getrandom(rnd, 16) == 16);
+    CHECK(slang_rt_os_clock_ns() > 0);
+
+    // 2. rt_net_poll: loopback UDP epoll readiness
+    const int32_t srv = slang_rt_os_socket(1, 2, 0);
+    const int32_t cli = slang_rt_os_socket(1, 2, 0);
+    REQUIRE(srv >= 0);
+    REQUIRE(cli >= 0);
+    const uint32_t lo_be = 0x0100007fU; // 127.0.0.1 in little-endian u32
+    REQUIRE(slang_rt_os_bind_v4(srv, lo_be, 0) == 0);
+    const int32_t port = slang_rt_os_getsockname_port_v4(srv);
+    REQUIRE(port > 0);
+    CHECK(slang_rt_poll_wait(srv, 1, 0) == 0); // not readable yet
+    const char* ping = "ping";
+    CHECK(slang_rt_os_sendto_v4(cli, reinterpret_cast<const uint8_t*>(ping), 4,
+                                lo_be, static_cast<uint16_t>(port)) == 4);
+    CHECK((slang_rt_poll_wait(srv, 1, 1000) & 1) != 0);
+    uint8_t ubuf[16] = {};
+    uint32_t peer_ip = 0;
+    uint16_t peer_port = 0;
+    CHECK(slang_rt_os_recvfrom_v4(srv, ubuf, sizeof(ubuf), &peer_ip,
+                                  &peer_port) == 4);
+    CHECK(std::memcmp(ubuf, "ping", 4) == 0);
+    CHECK(slang_rt_os_close(cli) == 0);
+    CHECK(slang_rt_os_close(srv) == 0);
+
+    // 3. rt_sync: Mutex, Semaphore, WaitGroup across threads
+    SlangMutex* mu = slang_rt_mutex_new();
+    SlangSemaphore* sem = slang_rt_sem_new(2);
+    SlangWaitGroup* wg = slang_rt_wg_new();
+    int64_t shared_sum = 0;
+    slang_rt_wg_add(wg, 4);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            slang_rt_sem_acquire(sem);
+            slang_rt_mutex_lock(mu);
+            shared_sum += 10;
+            slang_rt_mutex_unlock(mu);
+            slang_rt_sem_release(sem);
+            slang_rt_wg_done(wg);
+        });
+    }
+    slang_rt_wg_wait(wg);
+    for (auto& t : threads)
+        t.join();
+    CHECK(shared_sum == 40);
+    slang_rt_wg_drop(wg);
+    slang_rt_sem_drop(sem);
+    slang_rt_mutex_drop(mu);
+
+    fs::remove_all(tmp, ec);
 }

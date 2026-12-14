@@ -7,6 +7,9 @@ add_library(
     rt_coro.cpp
     rt_channel.cpp
     rt_profile.cpp
+    rt_os.cpp
+    rt_net_poll.cpp
+    rt_sync.cpp
 )
 
 target_include_directories(

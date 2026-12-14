@@ -166,6 +166,64 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_trace_exit", &slang_rt_trace_exit);
     bind("slang_rt_trace_flush", &slang_rt_trace_flush);
 
+    bind("slang_rt_os_open", &slang_rt_os_open);
+    bind("slang_rt_os_close", &slang_rt_os_close);
+    bind("slang_rt_os_read", &slang_rt_os_read);
+    bind("slang_rt_os_write", &slang_rt_os_write);
+    bind("slang_rt_os_pread", &slang_rt_os_pread);
+    bind("slang_rt_os_pwrite", &slang_rt_os_pwrite);
+    bind("slang_rt_os_lseek", &slang_rt_os_lseek);
+    bind("slang_rt_os_ftruncate", &slang_rt_os_ftruncate);
+    bind("slang_rt_os_rename", &slang_rt_os_rename);
+    bind("slang_rt_os_unlink", &slang_rt_os_unlink);
+    bind("slang_rt_os_mkdir", &slang_rt_os_mkdir);
+    bind("slang_rt_os_rmdir", &slang_rt_os_rmdir);
+    bind("slang_rt_os_chmod", &slang_rt_os_chmod);
+    bind("slang_rt_os_fchmod", &slang_rt_os_fchmod);
+    bind("slang_rt_os_stat", &slang_rt_os_stat);
+    bind("slang_rt_os_fstat", &slang_rt_os_fstat);
+    bind("slang_rt_os_getenv_buf", &slang_rt_os_getenv_buf);
+    bind("slang_rt_os_getcwd", &slang_rt_os_getcwd);
+    bind("slang_rt_os_getrandom", &slang_rt_os_getrandom);
+    bind("slang_rt_os_clock_ns", &slang_rt_os_clock_ns);
+
+    bind("slang_rt_mem_alloc", &slang_rt_mem_alloc);
+    bind("slang_rt_mem_realloc", &slang_rt_mem_realloc);
+    bind("slang_rt_mem_free", &slang_rt_mem_free);
+    bind("slang_rt_mem_copy", &slang_rt_mem_copy);
+    bind("slang_rt_mem_move", &slang_rt_mem_move);
+    bind("slang_rt_mem_set", &slang_rt_mem_set);
+    bind("slang_rt_mem_cmp", &slang_rt_mem_cmp);
+
+    bind("slang_rt_os_socket", &slang_rt_os_socket);
+    bind("slang_rt_os_bind_v4", &slang_rt_os_bind_v4);
+    bind("slang_rt_os_listen", &slang_rt_os_listen);
+    bind("slang_rt_os_accept", &slang_rt_os_accept);
+    bind("slang_rt_os_connect_v4", &slang_rt_os_connect_v4);
+    bind("slang_rt_os_sendto_v4", &slang_rt_os_sendto_v4);
+    bind("slang_rt_os_recvfrom_v4", &slang_rt_os_recvfrom_v4);
+    bind("slang_rt_os_setsockopt_int", &slang_rt_os_setsockopt_int);
+    bind("slang_rt_os_getsockname_port_v4", &slang_rt_os_getsockname_port_v4);
+    bind("slang_rt_poll_wait", &slang_rt_poll_wait);
+
+    bind("slang_rt_mutex_new", &slang_rt_mutex_new);
+    bind("slang_rt_mutex_lock", &slang_rt_mutex_lock);
+    bind("slang_rt_mutex_try_lock", &slang_rt_mutex_try_lock);
+    bind("slang_rt_mutex_unlock", &slang_rt_mutex_unlock);
+    bind("slang_rt_mutex_drop", &slang_rt_mutex_drop);
+
+    bind("slang_rt_sem_new", &slang_rt_sem_new);
+    bind("slang_rt_sem_acquire", &slang_rt_sem_acquire);
+    bind("slang_rt_sem_try_acquire", &slang_rt_sem_try_acquire);
+    bind("slang_rt_sem_release", &slang_rt_sem_release);
+    bind("slang_rt_sem_drop", &slang_rt_sem_drop);
+
+    bind("slang_rt_wg_new", &slang_rt_wg_new);
+    bind("slang_rt_wg_add", &slang_rt_wg_add);
+    bind("slang_rt_wg_done", &slang_rt_wg_done);
+    bind("slang_rt_wg_wait", &slang_rt_wg_wait);
+    bind("slang_rt_wg_drop", &slang_rt_wg_drop);
+
     if (auto err = jit.getMainJITDylib().define(
             llvm::orc::absoluteSymbols(std::move(syms)))) {
         return std::unexpected(consume_llvm_error(std::move(err)));
