@@ -314,6 +314,7 @@ struct CharLitExpr {
 /// @brief Decoded string or raw string literal expression.
 struct StringLitExpr {
     std::string_view value; ///< Decoded UTF-8 bytes.
+    bool is_bytes = false;  ///< `true` for `b"..."`, whose bytes are arbitrary.
 };
 
 /// @brief Interpolated format string expression (`f"..."`).
@@ -408,6 +409,7 @@ struct StructLitExpr {
 /// @brief Array/slice literal (`[a, b, c]`).
 struct ArrayLitExpr {
     std::span<const Expr*> elements; ///< Element expressions.
+    const Expr* repeat = nullptr;    ///< Length in `[value; length]`, else null.
 };
 
 /// @brief Tuple literal expression (`(a, b)` or unit `()`).
@@ -536,7 +538,8 @@ struct ForCondition {
 struct ForRange {
     std::string_view index_var;      ///< Optional index binding (empty if single-variable form).
     std::string_view item_var;       ///< Element binding identifier.
-    const Expr* iterable = nullptr;  ///< Iterable slice, array, range, or channel expression.
+    const Expr* iterable = nullptr;  ///< Iterable slice, array, or channel expression, or the start of a range.
+    const Expr* end = nullptr;       ///< Exclusive end in `start..end`, else null.
 };
 
 /// @brief C-style 3-clause `for init; cond; post { ... }` header clause.

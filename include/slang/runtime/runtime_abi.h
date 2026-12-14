@@ -349,6 +349,45 @@ SlangBigInt* slang_rt_bigint_mod(const SlangBigInt* a, const SlangBigInt* b);
 /// @return Power result handle.
 SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base, int64_t exp);
 
+/// @brief Computes `a & b` on the two's-complement values.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Result handle.
+SlangBigInt* slang_rt_bigint_and(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes `a | b` on the two's-complement values.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Result handle.
+SlangBigInt* slang_rt_bigint_or(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes `a ^ b` on the two's-complement values.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Result handle.
+SlangBigInt* slang_rt_bigint_xor(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes `a << amount`; panics with `RT0005` when @p amount is
+///        negative or too large to hold.
+/// @param a Operand.
+/// @param amount Number of bits.
+/// @return Result handle.
+SlangBigInt* slang_rt_bigint_shl(const SlangBigInt* a,
+                                 const SlangBigInt* amount);
+
+/// @brief Computes `a >> amount`, rounding down; panics with `RT0005` when
+///        @p amount is negative.
+/// @param a Operand.
+/// @param amount Number of bits.
+/// @return Result handle.
+SlangBigInt* slang_rt_bigint_shr(const SlangBigInt* a,
+                                 const SlangBigInt* amount);
+
+/// @brief Computes `~a`.
+/// @param a Operand.
+/// @return Result handle.
+SlangBigInt* slang_rt_bigint_not(const SlangBigInt* a);
+
 /// @brief Computes unary `-a`.
 /// @param a Operand.
 /// @return Negated handle.

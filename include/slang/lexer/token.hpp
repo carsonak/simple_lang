@@ -29,6 +29,7 @@ enum class TokenKind : std::uint8_t {
     Float,      ///< Decimal or scientific floating-point literal (`3.14`, `1e10`).
     Char,       ///< Single-quoted Unicode scalar character literal (`'a'`, `'\u{1F600}'`).
     String,     ///< Decoded double-quoted (`"..."`) or raw (`r"..."` / `r#"..."#`) string literal.
+    ByteString, ///< Decoded `b"..."` byte string literal.
 
     FStringStart,      ///< Opening `f"` of an interpolated format string.
     FStringText,       ///< Decoded literal text segment inside `f"..."`.

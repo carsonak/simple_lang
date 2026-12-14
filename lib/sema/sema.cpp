@@ -67,6 +67,41 @@ bool fits_unsigned_bits(const BigInt& value, std::uint32_t bits)
     return value < *limit;
 }
 
+/// @brief Tests whether @p text is well-formed UTF-8, without overlong forms,
+///        surrogates, or code points past U+10FFFF.
+bool is_utf8(std::string_view text)
+{
+    for (std::size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        std::size_t length = 1;
+        std::uint32_t low = 0;
+        std::uint32_t code = lead;
+        if (lead >= 0x80) {
+            if (lead >= 0xC2 && lead <= 0xDF)
+                length = 2, low = 0x80, code = lead & 0x1FU;
+            else if (lead >= 0xE0 && lead <= 0xEF)
+                length = 3, low = 0x800, code = lead & 0x0FU;
+            else if (lead >= 0xF0 && lead <= 0xF4)
+                length = 4, low = 0x10000, code = lead & 0x07U;
+            else
+                return false;
+        }
+        if (text.size() - i < length)
+            return false;
+        for (std::size_t k = 1; k < length; ++k) {
+            const auto next = static_cast<unsigned char>(text[i + k]);
+            if ((next & 0xC0U) != 0x80U)
+                return false;
+            code = (code << 6U) | (next & 0x3FU);
+        }
+        if (code < low || code > 0x10FFFF ||
+            (code >= 0xD800 && code <= 0xDFFF))
+            return false;
+        i += length;
+    }
+    return true;
+}
+
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
 class ModuleAnalyzer {
 public:
@@ -895,24 +930,7 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
                     const TypeId elem =
                         resolve_part(t.elem, type_env, self_struct);
-                    std::uint64_t len = 0;
-                    auto cv = eval_const_expr(t.length, mod_.types.usize_ty());
-                    if (cv && std::holds_alternative<BigInt>(*cv)) {
-                        const auto& bi = std::get<BigInt>(*cv);
-                        if (bi.is_negative() || !fits_unsigned_bits(bi, 64)) {
-                            diag_.report_error(
-                                "S0007", "array length must be a non-negative usize",
-                                node->span);
-                        } else {
-                            len = std::stoull(bi.to_string());
-                        }
-                    } else {
-                        diag_.report_error(
-                            "S0007",
-                            "array length must be a compile-time constant integer",
-                            node->span);
-                    }
-                    return mod_.types.intern_array(elem, len);
+                    return mod_.types.intern_array(elem, array_length(t.length));
                 } else if constexpr (std::is_same_v<T, ast::FunType>) {
                     FunctionType ft;
                     for (const ast::TypeNode* p : t.params)
@@ -932,6 +950,33 @@ private:
                 }
             },
             node->kind);
+    }
+
+    /// @brief Reports text that is not UTF-8 (`S0040`).
+    void require_text(std::string_view text, source::SourceSpan span)
+    {
+        if (!is_utf8(text))
+            report_once("S0040", "a 'str' holds text, and these bytes are not "
+                        "UTF-8", span, "write 'b\"...\"' for arbitrary bytes");
+    }
+
+    /// @brief Evaluates the length of an array type or `[value; length]`.
+    /// @return The length, or 0 after a diagnostic (`S0007`).
+    std::uint64_t array_length(const ast::Expr* expr)
+    {
+        const auto value = eval_const_expr(expr, mod_.types.usize_ty());
+        if (value && std::holds_alternative<BigInt>(*value)) {
+            const auto& number = std::get<BigInt>(*value);
+            if (!number.is_negative() && fits_unsigned_bits(number, 32))
+                return std::stoull(number.to_string());
+            report_once("S0007", "array length must be a non-negative u32",
+                        expr->span);
+            return 0;
+        }
+        report_once("S0007",
+                    "array length must be a compile-time constant integer",
+                    expr->span);
+        return 0;
     }
 
     /// @brief Resolves the type of a parameter, result, member, or element,
@@ -2410,10 +2455,33 @@ private:
                     hf.condition = lower_expr(cl.condition, mod_.types.bool_ty());
                 } else if constexpr (std::is_same_v<C, ast::ForRange>) {
                     hf.mode = HirFor::Mode::Range;
-                    hf.iterable = lower_expr(cl.iterable, kInvalidTypeId);
                     TypeId elem_ty = mod_.types.i64_ty();
+                    if (cl.end != nullptr) {
+                        // A literal bound takes the type of the other one.
+                        if (is_number_literal(cl.iterable) &&
+                            !is_number_literal(cl.end)) {
+                            hf.range_end = lower_expr(cl.end, kInvalidTypeId);
+                            hf.iterable = lower_expr(cl.iterable,
+                                                     hf.range_end->type);
+                        } else {
+                            hf.iterable =
+                                lower_expr(cl.iterable, kInvalidTypeId);
+                            hf.range_end =
+                                lower_expr(cl.end, hf.iterable->type);
+                        }
+                        elem_ty = hf.iterable->type;
+                        if (!cl.index_var.empty()) {
+                            report_once("S0016",
+                                        "a 'start..end' loop has one variable",
+                                        span);
+                        }
+                    } else {
+                        hf.iterable = lower_expr(cl.iterable, kInvalidTypeId);
+                    }
                     const auto& ik = mod_.types.get(hf.iterable->type).kind;
-                    if (const auto* sl = std::get_if<SliceType>(&ik)) {
+                    if (cl.end != nullptr) {
+                        // The loop variable has the type of the bounds.
+                    } else if (const auto* sl = std::get_if<SliceType>(&ik)) {
                         elem_ty = sl->elem;
                     } else if (const auto* ar = std::get_if<ArrayType>(&ik)) {
                         elem_ty = ar->elem;
@@ -2787,6 +2855,22 @@ private:
                         .kind = HirCharLit{.codepoint = e.codepoint},
                     });
                 } else if constexpr (std::is_same_v<T, ast::StringLitExpr>) {
+                    if (e.is_bytes) {
+                        HirCall hc;
+                        hc.callee_name = "__slang_str_as_bytes";
+                        hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
+                            .type = mod_.types.str_ty(),
+                            .span = expr->span,
+                            .kind = HirStringLit{.value = std::string(e.value)},
+                        }));
+                        return std::make_unique<HirExpr>(HirExpr{
+                            .type = mod_.types.intern_slice(
+                                mod_.types.intern_unsigned(8)),
+                            .span = expr->span,
+                            .kind = std::move(hc),
+                        });
+                    }
+                    require_text(e.value, expr->span);
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = mod_.types.str_ty(),
                         .span = expr->span,
@@ -2797,6 +2881,7 @@ private:
                     HirFormatExpr hf;
                     for (const auto& part : e.parts) {
                         if (!part.is_expr) {
+                            require_text(part.text, expr->span);
                             hf.parts.push_back(HirFormatPart{
                                 .is_expr = false,
                                 .text = std::string(part.text),
@@ -3054,8 +3139,24 @@ private:
                             elem_ty = el->type;
                         hal.elements.push_back(std::move(el));
                     }
+                    std::uint64_t length = hal.elements.size();
+                    if (e.repeat != nullptr) {
+                        length = array_length(e.repeat);
+                        hal.repeat = length;
+                        if (type_needs_drop(mod_, elem_ty)) {
+                            report_once("S0025",
+                                        std::format("'[value; length]' copies "
+                                                    "its value, and '{}' can "
+                                                    "only be moved",
+                                                    mod_.types.to_string(
+                                                        elem_ty)),
+                                        expr->span);
+                        }
+                        if (length == 0)
+                            hal.elements.clear();
+                    }
                     const TypeId arr_ty =
-                        mod_.types.intern_array(elem_ty, hal.elements.size());
+                        mod_.types.intern_array(elem_ty, length);
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = arr_ty,
                         .span = expr->span,
@@ -3414,6 +3515,7 @@ private:
         else if (is_bit)
             ok = lhs == rhs &&
                  (mod_.types.is_fixed_int(lhs) ||
+                  lhs == mod_.types.bigint_ty() ||
                   (lhs == mod_.types.bool_ty() && op != Shl && op != Shr));
         else if (op == Pow && lhs == mod_.types.bigint_ty())
             ok = mod_.types.is_integer(rhs);

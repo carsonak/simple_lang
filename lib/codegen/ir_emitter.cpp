@@ -1497,6 +1497,14 @@ private:
             own_local(s.local_id);
             return;
         }
+        // Filled in place; a large array is not built as a value first.
+        if (const auto* lit = std::get_if<HirArrayLit>(&s.init->kind);
+            lit != nullptr && lit->repeat != 0) {
+            fill_array(local_slots_[s.local_id], *lit->elements.front(),
+                       lit->repeat);
+            own_local(s.local_id);
+            return;
+        }
         // `var p = make().&;` keeps the pointee alive as long as `p`.
         const HirExpr* const saved = block_lived_;
         if (const auto* ao = std::get_if<HirAddrOf>(&s.init->kind))
@@ -1741,8 +1749,17 @@ private:
         llvm::Value* chan_hdl = nullptr;
         llvm::Value* chan_word = nullptr;
 
+        // `start..end` counts in the item variable's own type.
+        llvm::AllocaInst* counter = nullptr;
+        llvm::Value* limit = nullptr;
+
         if (f.mode == HirFor::Mode::ThreeClause && f.init != nullptr) {
             emit_stmt(*f.init);
+        } else if (f.range_end != nullptr) {
+            llvm::Value* first = emit_expr(f.iterable.get());
+            limit = emit_expr(f.range_end.get());
+            counter = create_entry_alloca(first->getType(), "range.n");
+            builder_.CreateStore(first, counter);
         } else if (f.mode == HirFor::Mode::Range && f.iterable != nullptr) {
             if (f.iterable_is_channel) {
                 chan_hdl = emit_borrow(f.iterable.get());
@@ -1790,6 +1807,13 @@ private:
             } else {
                 builder_.CreateBr(body_bb);
             }
+        } else if (counter != nullptr) {
+            llvm::Value* at =
+                builder_.CreateLoad(counter->getAllocatedType(), counter);
+            llvm::Value* more = is_unsigned_type(f.iterable->type)
+                                    ? builder_.CreateICmpULT(at, limit)
+                                    : builder_.CreateICmpSLT(at, limit);
+            builder_.CreateCondBr(more, body_bb, normal_exit_bb);
         } else if (f.mode == HirFor::Mode::Range) {
             if (f.iterable_is_channel && chan_hdl != nullptr) {
                 auto* ok_slot = create_entry_alloca(i32_ty_, "chan.ok");
@@ -1815,6 +1839,12 @@ private:
             if (llvm::Value* item = decode_word(chan_word, ity))
                 builder_.CreateStore(item, local_slots_[*f.item_local]);
             own_local(*f.item_local);
+        }
+        if (counter != nullptr && f.item_local.has_value()) {
+            // A copy, so that the body cannot change the count.
+            builder_.CreateStore(
+                builder_.CreateLoad(counter->getAllocatedType(), counter),
+                local_slots_[*f.item_local]);
         }
         if (f.mode == HirFor::Mode::Range && !f.iterable_is_channel &&
             range_idx != nullptr && range_base_ptr != nullptr) {
@@ -1850,7 +1880,13 @@ private:
             builder_.CreateBr(step_bb);
 
         builder_.SetInsertPoint(step_bb);
-        if (f.mode == HirFor::Mode::ThreeClause && f.post != nullptr) {
+        if (counter != nullptr) {
+            llvm::Value* at =
+                builder_.CreateLoad(counter->getAllocatedType(), counter);
+            builder_.CreateStore(
+                builder_.CreateAdd(at, llvm::ConstantInt::get(at->getType(), 1)),
+                counter);
+        } else if (f.mode == HirFor::Mode::ThreeClause && f.post != nullptr) {
             emit_stmt(*f.post);
         } else if (f.mode == HirFor::Mode::Range && range_idx != nullptr) {
             llvm::Value* next_i = builder_.CreateAdd(
@@ -1954,6 +1990,31 @@ private:
             "internal error: cannot rebuild type '{}' from a 64-bit word",
             hir_.types.to_string(ty)));
         return llvm::Constant::getNullValue(dst);
+    }
+
+    /// @brief Stores the value of `[value; count]` into every element at
+    ///        @p slot.
+    void fill_array(llvm::Value* slot, const HirExpr& value,
+                    std::uint64_t count)
+    {
+        llvm::Value* item = emit_expr(&value);
+        llvm::BasicBlock* entry = builder_.GetInsertBlock();
+        auto* loop = llvm::BasicBlock::Create(ctx_, "fill", cur_llvm_fn_);
+        auto* done = llvm::BasicBlock::Create(ctx_, "fill.end", cur_llvm_fn_);
+        builder_.CreateBr(loop);
+        builder_.SetInsertPoint(loop);
+        llvm::PHINode* at = builder_.CreatePHI(i64_ty_, 2);
+        at->addIncoming(llvm::ConstantInt::get(i64_ty_, 0), entry);
+        builder_.CreateStore(item,
+                             builder_.CreateGEP(item->getType(), slot, {at}));
+        llvm::Value* next =
+            builder_.CreateAdd(at, llvm::ConstantInt::get(i64_ty_, 1));
+        at->addIncoming(next, loop);
+        builder_.CreateCondBr(
+            builder_.CreateICmpULT(next,
+                                   llvm::ConstantInt::get(i64_ty_, count)),
+            loop, done);
+        builder_.SetInsertPoint(done);
     }
 
     llvm::Value* emit_expr(const HirExpr* expr)
@@ -2222,6 +2283,13 @@ private:
                     }
                     return builder_.CreateLoad(ety, slot);
                 } else if constexpr (std::is_same_v<T, HirArrayLit>) {
+                    if (e.repeat != 0) {
+                        llvm::Type* array_ty = lower_type(expr->type);
+                        llvm::AllocaInst* slot =
+                            create_entry_alloca(array_ty, "repeat");
+                        fill_array(slot, *e.elements.front(), e.repeat);
+                        return builder_.CreateLoad(array_ty, slot);
+                    }
                     llvm::Type* aty = lower_type(expr->type);
                     llvm::Value* agg = llvm::Constant::getNullValue(aty);
                     const auto vals = emit_operands(e.elements);
@@ -2344,6 +2412,9 @@ private:
                 return builder_.CreateFNeg(val);
             return builder_.CreateNeg(val);
         }
+        if (u.op == ast::UnaryOp::BitNot && is_bigint_type(res_ty))
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigint_not", ptr_ty_, {ptr_ty_}), {val});
         if (u.op == ast::UnaryOp::BitNot || u.op == ast::UnaryOp::Not)
             return builder_.CreateNot(val);
         return val;
@@ -2416,6 +2487,11 @@ private:
             case ast::BinaryOp::Mul: return bin_call("slang_rt_bigint_mul");
             case ast::BinaryOp::Div: return bin_call("slang_rt_bigint_div");
             case ast::BinaryOp::Mod: return bin_call("slang_rt_bigint_mod");
+            case ast::BinaryOp::BitAnd: return bin_call("slang_rt_bigint_and");
+            case ast::BinaryOp::BitOr: return bin_call("slang_rt_bigint_or");
+            case ast::BinaryOp::BitXor: return bin_call("slang_rt_bigint_xor");
+            case ast::BinaryOp::Shl: return bin_call("slang_rt_bigint_shl");
+            case ast::BinaryOp::Shr: return bin_call("slang_rt_bigint_shr");
             case ast::BinaryOp::Pow: {
                 llvm::Value* exp =
                     rhs->getType()->isPointerTy()

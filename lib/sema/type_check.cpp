@@ -274,9 +274,15 @@ private:
     {
         visit(f.init.get());
         visit(f.iterable.get());
+        visit(f.range_end.get());
         visit(f.condition.get());
         require(f.condition.get(), mod_.types.bool_ty(), "a condition");
-        if (type_as<ArrayType>(f.iterable.get()) == nullptr &&
+        if (f.range_end != nullptr) {
+            if (!is_error(f.iterable.get()) &&
+                !mod_.types.is_fixed_int(f.iterable->type))
+                reject(f.iterable.get(), "count from");
+            require(f.range_end.get(), f.iterable->type, "the end of a range");
+        } else if (type_as<ArrayType>(f.iterable.get()) == nullptr &&
             type_as<SliceType>(f.iterable.get()) == nullptr &&
             type_as<ChanType>(f.iterable.get()) == nullptr)
             reject(f.iterable.get(), "iterate over");
@@ -320,7 +326,8 @@ private:
                 reject(operand, "negate");
             break;
         case ast::UnaryOp::BitNot:
-            if (!types.is_fixed_int(operand->type))
+            if (!types.is_fixed_int(operand->type) &&
+                operand->type != types.bigint_ty())
                 reject(operand, "invert the bits of");
             break;
         case ast::UnaryOp::Not:

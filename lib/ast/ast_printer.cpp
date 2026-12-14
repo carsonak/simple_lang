@@ -218,6 +218,10 @@ public:
                         out_ << ' ';
                         write_expr(el, indent + 1);
                     }
+                    if (node.repeat != nullptr) {
+                        out_ << " times ";
+                        write_expr(node.repeat, indent + 1);
+                    }
                     out_ << ')';
                 } else if constexpr (std::is_same_v<T, TupleLitExpr>) {
                     out_ << "(tuple";
@@ -561,6 +565,10 @@ private:
                                     out_ << cl.index_var << ", ";
                                 out_ << cl.item_var << " <- ";
                                 write_expr(cl.iterable, indent + 1);
+                                if (cl.end != nullptr) {
+                                    out_ << " .. ";
+                                    write_expr(cl.end, indent + 1);
+                                }
                                 out_ << ')';
                             } else if constexpr (std::is_same_v<C, ForThreeClause>) {
                                 out_ << " (3clause ";

@@ -200,6 +200,10 @@ private:
                         if (s.item_local) out_ << '%' << *s.item_local;
                         out_ << " <- ";
                         write_expr(s.iterable.get());
+                        if (s.range_end != nullptr) {
+                            out_ << " .. ";
+                            write_expr(s.range_end.get());
+                        }
                         out_ << ' ';
                     } else if (s.mode == HirFor::Mode::ThreeClause) {
                         out_ << "[3clause] ";

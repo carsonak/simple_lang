@@ -166,6 +166,8 @@ struct HirEnumLit {
 /// @brief Typed fixed-size array literal (`[a, b, c]`).
 struct HirArrayLit {
     std::vector<std::unique_ptr<HirExpr>> elements; ///< Element expressions.
+    /// Non-zero for `[value; repeat]`: the single element fills every slot.
+    std::uint64_t repeat = 0;
 };
 
 /// @brief Typed tuple literal (`(a, b)`).
@@ -325,7 +327,8 @@ struct HirFor {
     std::unique_ptr<HirStmt> post;            ///< Optional 3-clause post statement.
     std::optional<LocalId> index_local;       ///< Range loop index local slot.
     std::optional<LocalId> item_local;        ///< Range loop element local slot.
-    std::unique_ptr<HirExpr> iterable;        ///< Range loop iterable/channel expression.
+    std::unique_ptr<HirExpr> iterable;        ///< Range loop iterable/channel expression, or the start of `start..end`.
+    std::unique_ptr<HirExpr> range_end;       ///< Exclusive end of `start..end`, else null.
     bool iterable_is_channel = false;         ///< `true` when iterating over `Chan![T]`.
     std::unique_ptr<HirBlock> body;           ///< Loop body block.
     std::unique_ptr<HirBlock> then_block;     ///< Optional `then` block (normal completion only).

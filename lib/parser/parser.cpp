@@ -1260,7 +1260,11 @@ const ast::Stmt* Parser::parse_for_stmt(ast::BumpArena& arena,
         const std::string_view item = arena.intern(advance().lexeme);
         advance(); // '<-'
         const ast::Expr* iter = parse_expr(arena);
-        clause = ast::ForRange{.index_var = {}, .item_var = item, .iterable = iter};
+        const ast::Expr* end = nullptr;
+        if (match(lexer::TokenKind::DotDot))
+            end = parse_expr(arena);
+        clause = ast::ForRange{
+            .index_var = {}, .item_var = item, .iterable = iter, .end = end};
     } else if (check(lexer::TokenKind::Identifier) &&
                check(lexer::TokenKind::Comma, 1) &&
                check(lexer::TokenKind::Identifier, 2) &&
@@ -1771,11 +1775,14 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
         });
     }
 
-    if (tok.kind == lexer::TokenKind::String) {
+    if (tok.kind == lexer::TokenKind::String ||
+        tok.kind == lexer::TokenKind::ByteString) {
         advance();
         return arena.make<ast::Expr>(ast::Expr{
             .span = tok.span,
-            .kind = ast::StringLitExpr{.value = arena.intern(tok.lexeme)},
+            .kind = ast::StringLitExpr{
+                .value = arena.intern(tok.lexeme),
+                .is_bytes = tok.kind == lexer::TokenKind::ByteString},
         });
     }
 
@@ -1842,15 +1849,21 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
 
     if (match(lexer::TokenKind::LBracket)) {
         std::vector<const ast::Expr*> elems;
+        const ast::Expr* repeat = nullptr;
         while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
             elems.push_back(parse_expr(arena));
+            if (elems.size() == 1 && match(lexer::TokenKind::Semicolon)) {
+                repeat = parse_expr(arena);
+                break;
+            }
             if (!match(lexer::TokenKind::Comma))
                 break;
         }
         expect(lexer::TokenKind::RBracket, "']' closing array literal");
         return arena.make<ast::Expr>(ast::Expr{
             .span = merge_span(start, previous().span),
-            .kind = ast::ArrayLitExpr{.elements = arena.alloc_span(elems)},
+            .kind = ast::ArrayLitExpr{.elements = arena.alloc_span(elems),
+                                      .repeat = repeat},
         });
     }
 

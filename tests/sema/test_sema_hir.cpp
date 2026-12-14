@@ -486,3 +486,12 @@ TEST_CASE("A region stays in the block that declares it", "[sema][diag][regions]
                       "fun f() { " + r + "use(r.&); g@(region: r)(); "
                       "region s { use(s.&); g@(region: s)(); } }") == "");
 }
+
+TEST_CASE("A str is always UTF-8", "[sema][diag]")
+{
+    CHECK(error_codes(in_fun("const s = \"\\xff\";")) == "S0040");
+    CHECK(error_codes(in_fun("const s = \"\\xc0\\xaf\";")) == "S0040");
+    CHECK(error_codes(in_fun("const s = f\"a\\x80{1}\";")) == "S0040");
+    CHECK(error_codes(in_fun("const s = \"\\xe2\\x82\\xac\\u{10FFFF}\"; "
+                             "const b = b\"\\xff\";")) == "");
+}

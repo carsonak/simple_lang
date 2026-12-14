@@ -126,6 +126,51 @@ SlangBigInt* slang_rt_bigint_div(const SlangBigInt* a, const SlangBigInt* b)
     return new SlangBigInt{.value = std::move(*res)};
 }
 
+SlangBigInt* slang_rt_bigint_and(const SlangBigInt* a, const SlangBigInt* b)
+{
+    return new SlangBigInt{.value = a->value & b->value};
+}
+
+SlangBigInt* slang_rt_bigint_or(const SlangBigInt* a, const SlangBigInt* b)
+{
+    return new SlangBigInt{.value = a->value | b->value};
+}
+
+SlangBigInt* slang_rt_bigint_xor(const SlangBigInt* a, const SlangBigInt* b)
+{
+    return new SlangBigInt{.value = a->value ^ b->value};
+}
+
+SlangBigInt* slang_rt_bigint_shl(const SlangBigInt* a,
+                                 const SlangBigInt* amount)
+{
+    // 2^30 bits is 128 MiB; more is a mistake rather than a number.
+    const slang::BigInt limit(std::int64_t{1} << 30);
+    if (amount->value.is_negative() || amount->value > limit)
+        slang_rt_panic("RT0005", "bigint shift amount out of range");
+    const auto bits =
+        static_cast<std::size_t>(slang_rt_bigint_to_i64(amount));
+    return new SlangBigInt{.value = a->value << bits};
+}
+
+SlangBigInt* slang_rt_bigint_shr(const SlangBigInt* a,
+                                 const SlangBigInt* amount)
+{
+    if (amount->value.is_negative())
+        slang_rt_panic("RT0005", "bigint shift amount out of range");
+    // Past every bit only the sign is left.
+    const slang::BigInt limit(std::int64_t{1} << 30);
+    const auto bits = static_cast<std::size_t>(
+        amount->value > limit ? std::int64_t{1} << 30
+                              : slang_rt_bigint_to_i64(amount));
+    return new SlangBigInt{.value = a->value >> bits};
+}
+
+SlangBigInt* slang_rt_bigint_not(const SlangBigInt* a)
+{
+    return new SlangBigInt{.value = ~a->value};
+}
+
 SlangBigInt* slang_rt_bigint_mod(const SlangBigInt* a, const SlangBigInt* b)
 {
     auto res = a->value.checked_mod(b->value);

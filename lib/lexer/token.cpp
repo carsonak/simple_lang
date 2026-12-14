@@ -21,6 +21,7 @@ std::string_view to_string(TokenKind kind) noexcept
     case TokenKind::Float: return "FLOAT";
     case TokenKind::Char: return "CHAR";
     case TokenKind::String: return "STRING";
+    case TokenKind::ByteString: return "BYTE_STRING";
     case TokenKind::FStringStart: return "FSTRING_START";
     case TokenKind::FStringText: return "FSTRING_TEXT";
     case TokenKind::FStringExprStart: return "FSTRING_EXPR_START";

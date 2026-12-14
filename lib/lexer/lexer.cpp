@@ -371,6 +371,15 @@ Token Lexer::lex_identifier_or_keyword(source::SourceLocation start, char first)
         return make_token(TokenKind::FStringStart, start);
     }
 
+    // Byte string `b"..."`: the same escapes, giving bytes rather than text.
+    if (first == 'b' && reader_.peek() == '"') {
+        reader_.advance();
+        Token token = lex_string(start);
+        if (token.kind == TokenKind::String)
+            token.kind = TokenKind::ByteString;
+        return token;
+    }
+
     // Raw string prefix `r"..."` or `r#+"..."#+` without breaking identifier `r`.
     if (first == 'r') {
         std::size_t hashes = 0;

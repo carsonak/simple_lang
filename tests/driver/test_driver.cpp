@@ -1336,3 +1336,49 @@ TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
     CHECK(err.str().find("main.sl") == std::string::npos);
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("Byte strings, repeated arrays, counted loops, and bigint bit operators",
+          "[driver][e2e][language]")
+{
+    CHECK(run_std_program("slang_language_pieces_test", R"SL(fun sum(s: []u8) -> i64 {
+    var total: i64 = 0;
+    for b <- s { total += b as i64; }
+    return total;
+}
+fun main() -> i32 {
+    const raw = b"A\x00\xff";
+    if raw.len() != 3 or sum(raw) != 320 { return 1; }
+
+    var zeros = [0 as u8; 4096];
+    zeros[4095] = 7;
+    if zeros.len() != 4096 or sum(zeros) != 7 { return 2; }
+    const sevens = [7; 3];
+    if sevens.len() != 3 or sevens[0] + sevens[2] != 14 { return 3; }
+    const empty = [1; 0];
+    if empty.len() != 0 { return 4; }
+
+    var seen: i64 = 0;
+    for i <- 0..5 { seen = seen * 10 + i; }
+    if seen != 1234 { return 5; }
+    var n: u8 = 253;
+    var count = 0;
+    for i <- n..255 { count += i as i64; }
+    if count != 507 { return 6; }
+    for i <- 5..5 { return 7; }
+    for i <- 3..-3 { return 8; }
+    var last: i32 = 0;
+    for i <- -2..2 { if i == 0 { continue; } last = i as i32; }
+    if last != 1 { return 9; }
+
+    var big: bigint = 1;
+    var hundred: bigint = 100;
+    var high = big << hundred;
+    if high >> hundred != 1 or (high | 5) & 7 != 5 { return 10; }
+    if (high ^ high) != 0 or ~big != -2 { return 11; }
+    var minus: bigint = -9;
+    var one: bigint = 1;
+    if minus >> one != -5 { return 12; }
+    return 0;
+}
+)SL") == 0);
+}
