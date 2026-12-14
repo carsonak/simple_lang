@@ -6,6 +6,7 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -15,6 +16,8 @@
 #include <set>
 #include <unistd.h>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "slang/ast/ast_printer.hpp"
 #include "slang/codegen/ir_emitter.hpp"
@@ -130,6 +133,39 @@ build_search_config(const std::filesystem::path& entry_dir,
         }
     }
     return cfg;
+}
+
+/// @brief Checks that a program has a `main` with a supported signature (`S0036`).
+/// @param mod Analyzed entry module.
+/// @param diag Sink for the error.
+void check_entry_point(const hir::HirModule& mod, diag::DiagnosticEngine& diag)
+{
+    const auto main_fn =
+        std::ranges::find(mod.functions, "main", &hir::HirFunction::name);
+    if (main_fn == mod.functions.end()) {
+        diag.report_error("S0036", "the program has no 'main' function", {},
+                          "add 'fun main() { ... }'");
+        return;
+    }
+    const hir::TypeTable& types = mod.types;
+    const auto* fixed = std::get_if<hir::SignedIntType>(
+        &types.get(main_fn->ret_type).kind);
+    bool is_supported = main_fn->ret_type == types.void_ty() ||
+                        (fixed != nullptr && fixed->bits == 32) ||
+                        main_fn->ret_type == types.i64_ty();
+    if (const auto* result = std::get_if<hir::EnumType>(
+            &types.get(main_fn->ret_type).kind)) {
+        const auto& variants = mod.enums[result->enum_id].variants;
+        is_supported = variants.size() == 2 && variants[0].name == "Ok" &&
+                       variants[0].payload == std::vector{types.void_ty()} &&
+                       variants[1].name == "Err" &&
+                       variants[1].payload.size() == 1;
+    }
+    if (!is_supported || !main_fn->params.empty())
+        diag.report_error("S0036", "unsupported signature for 'main'",
+                          main_fn->span,
+                          "it takes no parameters and returns nothing, 'i32', "
+                          "'i64', or 'Result![(), E]'");
 }
 
 /// @brief Recursively parses imported modules into a topological ImportedModule list.
@@ -483,6 +519,8 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                           buffer.name(),
                           std::span<const ast::Program* const>(&entry_ptr, 1),
                           imports);
+            if (!diags.has_errors() && (options_.build_exe || options_.run_jit))
+                check_entry_point(hir_mod, diags);
             if (!diags.has_errors()) {
                 if (options_.emit_hir)
                     hir::print_hir(hir_mod, out);
@@ -492,6 +530,7 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                     codegen::LlvmBackendContext backend(&logger);
                     codegen::EmitOptions emit_opts{
                         .emit_entry_shim = options_.build_exe,
+                        .emit_run_entry = options_.run_jit,
                         .emit_debug_info = options_.emit_debug_info,
                         .frame_pointers = options_.frame_pointers,
                         .profile_alloc = options_.profile_alloc,
@@ -596,7 +635,7 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                             err << "error[jit]: " << add_res.error() << '\n';
                             return 1;
                         }
-                        auto res = (*jit)->run_i64("main");
+                        auto res = (*jit)->run_i64(codegen::kRunEntry);
                         if (!res) {
                             err << "error[jit]: " << res.error() << '\n';
                             return 1;

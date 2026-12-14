@@ -1233,6 +1233,39 @@ fun main() -> i64 {
 )SL") == 0);
 }
 
+TEST_CASE("The result of main becomes the exit status", "[driver][codegen]")
+{
+    const std::string err_main = R"SL(import std.core;
+import std.io;
+fun main() -> core.Result![(), io.IoError] { return core.Result.Err(io.IoError.NotFound); }
+)SL";
+    CHECK(run_std_program("slang_main_err_test", err_main) == 1);
+    CHECK(run_std_program("slang_main_ok_test", R"SL(import std.core;
+fun main() -> core.Result![(), str] { return core.Result.Ok(()); }
+)SL") == 0);
+    CHECK(run_std_program("slang_main_void_test", "fun main() { }") == 0);
+    CHECK(run_std_program("slang_main_i32_test",
+                          "fun main() -> i32 { return 7; }") == 7);
+
+    const auto run = [](const std::string& src) {
+        DriverOptions opts;
+        opts.run_jit = true;
+        opts.dump_tokens = false;
+        Driver driver(opts);
+        std::istringstream in(src);
+        std::ostringstream out;
+        std::ostringstream err;
+        const int rc = driver.run(in, out, err);
+        return std::format("{} {}{}", rc, out.str(),
+                           err.str().substr(0, err.str().find(']')));
+    };
+    CHECK(run("fun main() -> i32 { return -3; }") == "0 -3\n");
+    CHECK(run("fun main() { }") == "0 0\n");
+    CHECK(run("fun main() -> str { return \"a\"; }") == "1 error[S0036");
+    CHECK(run("fun main(a: i64) -> i64 { return a; }") == "1 error[S0036");
+    CHECK(run("fun f() { }") == "1 error[S0036");
+}
+
 TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
 {
     namespace fs = std::filesystem;

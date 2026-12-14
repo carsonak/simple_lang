@@ -113,9 +113,12 @@ public:
         }
 
         // Step 4: Optional C-ABI `int main(int argc, char** argv)` entry shim for AOT binaries.
-        if (opts_.emit_entry_shim && fn_map_.contains("main")) {
+        llvm::Function* run_entry = nullptr;
+        if ((opts_.emit_entry_shim || opts_.emit_run_entry) &&
+            fn_map_.contains("main"))
+            run_entry = emit_run_entry();
+        if (opts_.emit_entry_shim && run_entry != nullptr) {
             llvm::Function* user_main = fn_map_.at("main");
-            const HirFunction* meta = fn_meta_.at("main");
             user_main->setName("__slang_main");
             user_main->setLinkage(llvm::Function::InternalLinkage);
 
@@ -142,7 +145,7 @@ public:
                     {llvm::ConstantInt::get(i32_ty_, pflags)});
             }
 
-            llvm::Value* res = builder_.CreateCall(user_main, {});
+            llvm::Value* status = builder_.CreateCall(run_entry, {});
 
             if (pflags != 0U) {
                 builder_.CreateCall(
@@ -153,22 +156,7 @@ public:
                     rt_fn("slang_rt_trace_flush", void_ty_, {}), {});
             }
 
-            const auto& rk = hir_.types.get(meta->ret_type).kind;
-            if (std::holds_alternative<VoidType>(rk)) {
-                builder_.CreateRet(llvm::ConstantInt::get(i32_ty_, 0));
-            } else if (std::holds_alternative<EnumType>(rk)) {
-                llvm::Value* tag = builder_.CreateExtractValue(res, 0);
-                llvm::Value* is_ok = builder_.CreateICmpEQ(
-                    tag, llvm::ConstantInt::get(i32_ty_, 0));
-                llvm::Value* code = builder_.CreateSelect(
-                    is_ok, llvm::ConstantInt::get(i32_ty_, 0),
-                    llvm::ConstantInt::get(i32_ty_, 1));
-                builder_.CreateRet(code);
-            } else if (res->getType()->isIntegerTy()) {
-                builder_.CreateRet(builder_.CreateIntCast(res, i32_ty_, true));
-            } else {
-                builder_.CreateRet(llvm::ConstantInt::get(i32_ty_, 0));
-            }
+            builder_.CreateRet(builder_.CreateTrunc(status, i32_ty_));
         }
         if (dib_ != nullptr)
             dib_->finalize();
@@ -209,6 +197,76 @@ private:
         const HirFor* loop = nullptr;     ///< Loop of a `Finally` entry.
         std::size_t control_depth = 0;    ///< Control targets outside `loop`.
     };
+
+    /// @brief Emits kRunEntry.
+    /// @return `i64()` function that turns the result of `main` into a status.
+    llvm::Function* emit_run_entry()
+    {
+        const TypeId ret = fn_meta_.at("main")->ret_type;
+        llvm::Function* entry = emit_helper_fn(
+            kRunEntry, i64_ty_, {}, [&](llvm::Function*) {
+                active_region_slot_ =
+                    create_entry_alloca(ptr_ty_, "__active_region");
+                llvm::Value* no_region =
+                    llvm::ConstantPointerNull::get(ptr_ty_);
+                builder_.CreateStore(no_region, active_region_slot_);
+                llvm::Value* res = builder_.CreateCall(fn_map_.at("main"), {});
+
+                const auto* result =
+                    std::get_if<EnumType>(&hir_.types.get(ret).kind);
+                if (result == nullptr) {
+                    builder_.CreateRet(
+                        res->getType()->isIntegerTy()
+                            ? builder_.CreateSExtOrTrunc(res, i64_ty_)
+                            : llvm::ConstantInt::get(i64_ty_, 0));
+                    return;
+                }
+                emit_error_status(res, ret, result->enum_id);
+            });
+        entry->setLinkage(llvm::Function::ExternalLinkage);
+        return entry;
+    }
+
+    /// @brief Ends kRunEntry for a `main` that returns a `Result`.
+    /// @param res Result value, destroyed here.
+    /// @param type Type of @p res.
+    /// @param enum_id Enum of @p res.
+    void emit_error_status(llvm::Value* res, TypeId type, std::uint32_t enum_id)
+    {
+        llvm::Value* place = spill(res, "main.res");
+        const auto& variants = hir_.enums[enum_id].variants;
+        const auto err = std::ranges::find(variants, "Err", &HirEnumVariant::name);
+        llvm::Value* is_err =
+            err == variants.end()
+                ? static_cast<llvm::Value*>(builder_.getFalse())
+                : builder_.CreateICmpEQ(
+                      builder_.CreateExtractValue(res, 0),
+                      llvm::ConstantInt::get(i32_ty_, err->tag));
+        auto* err_bb = llvm::BasicBlock::Create(ctx_, "main.err", cur_llvm_fn_);
+        auto* end_bb = llvm::BasicBlock::Create(ctx_, "main.end", cur_llvm_fn_);
+        builder_.CreateCondBr(is_err, err_bb, end_bb);
+
+        builder_.SetInsertPoint(err_bb);
+        if (err != variants.end() && err->payload.size() == 1 &&
+            !lower_type(err->payload[0])->isVoidTy()) {
+            llvm::Value* buf = builder_.CreateCall(
+                rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+            emit_append_cstr(buf, "error: ");
+            llvm::Value* payload = builder_.CreateLoad(
+                lower_type(err->payload[0]),
+                enum_payload_ptr(place, enum_id, err->tag, 0));
+            emit_value_to_fmt_buf(buf, payload, err->payload[0], "", false);
+            builder_.CreateCall(rt_fn("slang_rt_fmt_print", void_ty_,
+                                      {ptr_ty_, i32_ty_, i32_ty_}),
+                                {buf, llvm::ConstantInt::get(i32_ty_, 1),
+                                 llvm::ConstantInt::get(i32_ty_, 1)});
+        }
+        builder_.CreateBr(end_bb);
+
+        builder_.SetInsertPoint(end_bb);
+        emit_drop_at(place, type, llvm::ConstantPointerNull::get(ptr_ty_));
+        builder_.CreateRet(builder_.CreateZExt(is_err, i64_ty_));
+    }
 
     // ========================================================================
     // Type Lowering & Runtime Declarations

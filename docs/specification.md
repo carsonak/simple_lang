@@ -136,6 +136,7 @@ The language has no exceptions, so a declared type is a promise that every way o
 - A function with a return type ends every path in a `return` of a value of that type. Reaching the closing `}` is an error (`S0032`), as is `return;` or a value of another type (`S0010`). A path that never ends (`for { ... }` without `break`) needs no `return`.
 - A block, `if`, or `match` used as a value yields on every path (`S0032`), always the same type (`S0010`). An `if` used as a value therefore needs an `else`.
 - `yield` outside such a block is an error (`S0011`).
+- `main` takes no parameters and returns nothing, `i32`, `i64`, or `Result![(), E]`; anything else is an error (`S0036`). An `Err` is printed to `stderr` and ends the program with status 1.
 - An error that a function can meet belongs in its type: `Result![T, E]` or `Option![T]`.
 
 ### Unified `for` Loops (`then` / `finally`)

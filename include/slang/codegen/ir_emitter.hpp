@@ -16,9 +16,15 @@
 
 namespace slang::codegen {
 
+/// @brief Symbol of `i64()`, which runs `main` and returns the exit status.
+///
+/// An `Err` returned by `main` is printed to stderr and gives status 1.
+inline constexpr const char* kRunEntry = "__slang_run";
+
 /// @brief Options controlling LLVM IR emission, debug metadata, and instrumentation.
 struct EmitOptions {
     bool emit_entry_shim = false;      ///< Wrap user `main` in C-ABI `int main(int argc, char** argv)`.
+    bool emit_run_entry = false;       ///< Emit kRunEntry, which the JIT calls to run the program.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`) via `llvm::DIBuilder`.
     bool frame_pointers = false;       ///< Preserve frame pointers (`"frame-pointer"="all"`).
     bool profile_alloc = false;        ///< Enable allocation counters (`--profile=alloc`).
