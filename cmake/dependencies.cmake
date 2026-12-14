@@ -34,7 +34,9 @@ endif()
 if(TARGET LLVM)
     target_link_libraries(slang_llvm INTERFACE LLVM)
 else()
-    llvm_map_components_to_libnames(_slang_llvm_libs core support native)
+    llvm_map_components_to_libnames(
+        _slang_llvm_libs core support native passes orcjit coroutines target mc
+    )
     target_link_libraries(slang_llvm INTERFACE ${_slang_llvm_libs})
 endif()
 

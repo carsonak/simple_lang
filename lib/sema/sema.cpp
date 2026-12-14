@@ -1698,9 +1698,6 @@ private:
                                            hre.region_local, expected);
                     const TypeId ty = last_block_yield_type_.value_or(
                         mod_.types.void_ty());
-                    auto region_drops = collect_drops_for_frame(scopes_.back());
-                    for (auto& d : region_drops)
-                        hre.body->exit_drops.push_back(std::move(d));
                     pop_scope();
 
                     return std::make_unique<HirExpr>(HirExpr{

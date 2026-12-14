@@ -1,0 +1,120 @@
+/// @file
+/// @brief Native `.o` object emission via LLVM 21 TargetMachine and AOT executable linking.
+
+#include "slang/codegen/object_emitter.hpp"
+
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/Module.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Support/CodeGen.h>
+#include <llvm/Support/FileSystem.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Support/raw_ostream.h>
+#include <llvm/Target/TargetMachine.h>
+#include <llvm/Target/TargetOptions.h>
+#include <llvm/TargetParser/Host.h>
+#include <llvm/TargetParser/Triple.h>
+
+#include <cstdlib>
+#include <format>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace slang::codegen {
+
+namespace {
+
+/// @brief Initializes host LLVM target registration once per process.
+void init_target_once()
+{
+    static std::once_flag flag;
+    std::call_once(flag, []() {
+        llvm::InitializeNativeTarget();
+        llvm::InitializeNativeTargetAsmPrinter();
+        llvm::InitializeNativeTargetAsmParser();
+    });
+}
+
+} // namespace
+
+std::expected<void, std::string>
+emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
+                 OptLevel opt_level, support::Logger* logger)
+{
+    support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
+                                    "emit_object_file");
+    init_target_once();
+
+    const std::string triple_str = llvm::sys::getDefaultTargetTriple();
+    const llvm::Triple triple(triple_str);
+    module.setTargetTriple(triple);
+
+    std::string err;
+    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
+    if (target == nullptr)
+        return std::unexpected(std::format("LLVM target lookup failed: {}", err));
+
+    llvm::TargetOptions opts;
+    auto cg_opt = llvm::CodeGenOptLevel::None;
+    switch (opt_level) {
+    case OptLevel::O0: cg_opt = llvm::CodeGenOptLevel::None; break;
+    case OptLevel::O1: cg_opt = llvm::CodeGenOptLevel::Less; break;
+    case OptLevel::O2: cg_opt = llvm::CodeGenOptLevel::Default; break;
+    case OptLevel::O3: cg_opt = llvm::CodeGenOptLevel::Aggressive; break;
+    }
+
+    std::unique_ptr<llvm::TargetMachine> tm(target->createTargetMachine(
+        triple, "generic", "", opts, llvm::Reloc::PIC_, std::nullopt, cg_opt));
+    if (tm == nullptr)
+        return std::unexpected(std::string("failed to create LLVM TargetMachine"));
+
+    module.setDataLayout(tm->createDataLayout());
+
+    std::error_code ec;
+    llvm::raw_fd_ostream dest(obj_path.string(), ec, llvm::sys::fs::OF_None);
+    if (ec) {
+        return std::unexpected(std::format(
+            "failed to open object file '{}': {}", obj_path.string(),
+            ec.message()));
+    }
+
+    llvm::legacy::PassManager pm;
+    if (tm->addPassesToEmitFile(pm, dest, nullptr,
+                                llvm::CodeGenFileType::ObjectFile)) {
+        return std::unexpected(
+            std::string("TargetMachine cannot emit native object files"));
+    }
+
+    pm.run(module);
+    dest.flush();
+    return {};
+}
+
+std::expected<void, std::string>
+link_native_executable(std::span<const std::filesystem::path> object_files,
+                       std::span<const std::filesystem::path> runtime_libs,
+                       const std::filesystem::path& output_exe,
+                       support::Logger* logger)
+{
+    support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
+                                    "link_native_executable");
+    std::string cmd = "c++ -pthread";
+    for (const auto& obj : object_files)
+        cmd += " '" + obj.string() + "'";
+    for (const auto& lib : runtime_libs)
+        cmd += " '" + lib.string() + "'";
+    cmd += " -o '" + output_exe.string() + "'";
+
+    if (logger != nullptr)
+        logger->debug(support::LogCategory::Codegen, cmd);
+
+    const int rc = std::system(cmd.c_str());
+    if (rc != 0) {
+        return std::unexpected(
+            std::format("native linker command failed with exit code {}", rc));
+    }
+    return {};
+}
+
+} // namespace slang::codegen

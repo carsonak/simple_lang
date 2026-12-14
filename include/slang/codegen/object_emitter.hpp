@@ -1,0 +1,48 @@
+/// @file
+/// @brief Native object (`.o`) emission via LLVM `TargetMachine` and AOT executable linking.
+
+#ifndef SLANG_CODEGEN_OBJECT_EMITTER_HPP
+#define SLANG_CODEGEN_OBJECT_EMITTER_HPP
+
+#include <expected>
+#include <filesystem>
+#include <span>
+#include <string>
+
+#include "slang/codegen/pass_pipeline.hpp"
+#include "slang/support/logger.hpp"
+
+/// @cond
+namespace llvm {
+class Module;
+} // namespace llvm
+/// @endcond
+
+namespace slang::codegen {
+
+/// @brief Emits a relocatable native object file (`.o`) for @p module using the host LLVM TargetMachine.
+/// @param module Verified LLVM module (its data layout and target triple are configured for host).
+/// @param obj_path Destination `.o` path.
+/// @param opt_level Optimization level applied to TargetMachine code generation.
+/// @param logger Optional logger for phase timings.
+/// @return Empty expected on success, or an error description.
+[[nodiscard]] std::expected<void, std::string>
+emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
+                 OptLevel opt_level = OptLevel::O0,
+                 support::Logger* logger = nullptr);
+
+/// @brief Links one or more `.o` object files with `libslang_rt.a` and `libslang_bigint.a` into a native executable.
+/// @param object_files Relocatable `.o` inputs.
+/// @param runtime_libs Static runtime archives (`libslang_rt.a`, `libslang_bigint.a`).
+/// @param output_exe Destination executable path.
+/// @param logger Optional logger for link invocation trace.
+/// @return Empty expected on success, or linker error output.
+[[nodiscard]] std::expected<void, std::string>
+link_native_executable(std::span<const std::filesystem::path> object_files,
+                       std::span<const std::filesystem::path> runtime_libs,
+                       const std::filesystem::path& output_exe,
+                       support::Logger* logger = nullptr);
+
+} // namespace slang::codegen
+
+#endif // SLANG_CODEGEN_OBJECT_EMITTER_HPP

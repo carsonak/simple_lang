@@ -39,6 +39,10 @@ public:
     /// @return Mutable reference to the owned LLVM context.
     [[nodiscard]] llvm::LLVMContext& context() noexcept;
 
+    /// @brief Transfers ownership of the underlying `llvm::LLVMContext` (used by ORC LLJIT).
+    /// @return Owning pointer to the LLVM context; this backend allocates a fresh context on demand.
+    [[nodiscard]] std::unique_ptr<llvm::LLVMContext> take_context();
+
     /// @brief Allocates a new `llvm::Module` bound to this context.
     /// @param name Module identifier string.
     /// @return Owning pointer to the created LLVM module.

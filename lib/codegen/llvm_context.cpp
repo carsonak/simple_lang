@@ -47,6 +47,13 @@ llvm::LLVMContext& LlvmBackendContext::context() noexcept
     return *context_;
 }
 
+std::unique_ptr<llvm::LLVMContext> LlvmBackendContext::take_context()
+{
+    auto out = std::move(context_);
+    context_ = std::make_unique<llvm::LLVMContext>();
+    return out;
+}
+
 std::unique_ptr<llvm::Module>
 LlvmBackendContext::create_module(std::string_view name)
 {

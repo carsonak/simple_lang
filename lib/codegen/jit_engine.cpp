@@ -1,0 +1,204 @@
+/// @file
+/// @brief Implementation of LLVM 21 ORC `LLJIT` execution engine with bound `slang_rt` symbols.
+
+#include "slang/codegen/jit_engine.hpp"
+
+#include <llvm/ExecutionEngine/Orc/Core.h>
+#include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/Support/Error.h>
+#include <llvm/Support/TargetSelect.h>
+
+#include <format>
+#include <mutex>
+#include <utility>
+
+namespace slang::codegen {
+
+namespace {
+
+/// @brief Ensures LLVM native JIT target registries are initialized once per process.
+void init_native_jit_once()
+{
+    static std::once_flag flag;
+    std::call_once(flag, []() {
+        llvm::InitializeNativeTarget();
+        llvm::InitializeNativeTargetAsmPrinter();
+        llvm::InitializeNativeTargetAsmParser();
+    });
+}
+
+/// @brief Converts an `llvm::Error` into a human-readable string without exceptions.
+/// @param err LLVM error to consume.
+/// @return Formatted error text.
+std::string consume_llvm_error(llvm::Error err)
+{
+    std::string msg;
+    llvm::handleAllErrors(std::move(err), [&](const llvm::ErrorInfoBase& info) {
+        if (!msg.empty())
+            msg += "; ";
+        msg += info.message();
+    });
+    return msg;
+}
+
+/// @brief Registers every `slang_rt_*` C ABI host symbol inside the ORC main JITDylib.
+/// @param jit Target LLJIT instance.
+/// @return Empty expected on success, or an LLVM error string.
+std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
+{
+    llvm::orc::SymbolMap syms;
+    auto bind = [&](const char* name, auto* fn_ptr) {
+        syms[jit.mangleAndIntern(name)] = {
+            llvm::orc::ExecutorAddr::fromPtr(reinterpret_cast<void*>(fn_ptr)),
+            llvm::JITSymbolFlags::Exported,
+        };
+    };
+
+    bind("slang_rt_panic", &slang_rt_panic);
+    bind("slang_rt_trap_stale_ref", &slang_rt_trap_stale_ref);
+
+    bind("slang_rt_fmt_begin", &slang_rt_fmt_begin);
+    bind("slang_rt_fmt_str", &slang_rt_fmt_str);
+    bind("slang_rt_fmt_i64", &slang_rt_fmt_i64);
+    bind("slang_rt_fmt_u64", &slang_rt_fmt_u64);
+    bind("slang_rt_fmt_f64", &slang_rt_fmt_f64);
+    bind("slang_rt_fmt_char", &slang_rt_fmt_char);
+    bind("slang_rt_fmt_bool", &slang_rt_fmt_bool);
+    bind("slang_rt_fmt_bigint", &slang_rt_fmt_bigint);
+    bind("slang_rt_fmt_finish", &slang_rt_fmt_finish);
+    bind("slang_rt_str_free", &slang_rt_str_free);
+    bind("slang_rt_print_str", &slang_rt_print_str);
+    bind("slang_rt_println_str", &slang_rt_println_str);
+    bind("slang_rt_println_i64", &slang_rt_println_i64);
+
+    bind("slang_rt_bigint_from_i64", &slang_rt_bigint_from_i64);
+    bind("slang_rt_bigint_from_str", &slang_rt_bigint_from_str);
+    bind("slang_rt_bigint_clone", &slang_rt_bigint_clone);
+    bind("slang_rt_bigint_drop", &slang_rt_bigint_drop);
+    bind("slang_rt_bigint_add", &slang_rt_bigint_add);
+    bind("slang_rt_bigint_sub", &slang_rt_bigint_sub);
+    bind("slang_rt_bigint_mul", &slang_rt_bigint_mul);
+    bind("slang_rt_bigint_div", &slang_rt_bigint_div);
+    bind("slang_rt_bigint_mod", &slang_rt_bigint_mod);
+    bind("slang_rt_bigint_pow", &slang_rt_bigint_pow);
+    bind("slang_rt_bigint_neg", &slang_rt_bigint_neg);
+    bind("slang_rt_bigint_cmp", &slang_rt_bigint_cmp);
+    bind("slang_rt_bigint_to_i64", &slang_rt_bigint_to_i64);
+    bind("slang_rt_i64_pow", &slang_rt_i64_pow);
+
+    bind("slang_rt_region_new", &slang_rt_region_new);
+    bind("slang_rt_region_with_capacity", &slang_rt_region_with_capacity);
+    bind("slang_rt_region_alloc", &slang_rt_region_alloc);
+    bind("slang_rt_region_gen", &slang_rt_region_gen);
+    bind("slang_rt_check_gen", &slang_rt_check_gen);
+    bind("slang_rt_region_absorb", &slang_rt_region_absorb);
+    bind("slang_rt_region_drop", &slang_rt_region_drop);
+    bind("slang_rt_rcregion_retain", &slang_rt_rcregion_retain);
+    bind("slang_rt_rcregion_drop", &slang_rt_rcregion_drop);
+    bind("slang_rt_region_freeze", &slang_rt_region_freeze);
+    bind("slang_rt_arcregion_retain", &slang_rt_arcregion_retain);
+    bind("slang_rt_arcregion_drop", &slang_rt_arcregion_drop);
+
+    bind("slang_rt_task_spawn", &slang_rt_task_spawn);
+    bind("slang_rt_task_wait", &slang_rt_task_wait);
+    bind("slang_rt_task_is_done", &slang_rt_task_is_done);
+    bind("slang_rt_task_cancel", &slang_rt_task_cancel);
+    bind("slang_rt_task_detach", &slang_rt_task_detach);
+    bind("slang_rt_task_drop", &slang_rt_task_drop);
+
+    bind("slang_rt_chan_new", &slang_rt_chan_new);
+    bind("slang_rt_chan_send", &slang_rt_chan_send);
+    bind("slang_rt_chan_recv", &slang_rt_chan_recv);
+    bind("slang_rt_chan_close", &slang_rt_chan_close);
+    bind("slang_rt_chan_drop", &slang_rt_chan_drop);
+
+    if (auto err = jit.getMainJITDylib().define(
+            llvm::orc::absoluteSymbols(std::move(syms)))) {
+        return std::unexpected(consume_llvm_error(std::move(err)));
+    }
+    return {};
+}
+
+} // namespace
+
+/// @cond
+struct JitEngine::Impl {
+    support::Logger* logger = nullptr;
+    std::unique_ptr<llvm::orc::LLJIT> jit;
+};
+/// @endcond
+
+JitEngine::JitEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+JitEngine::~JitEngine() = default;
+
+std::expected<std::unique_ptr<JitEngine>, std::string>
+JitEngine::create(support::Logger* logger)
+{
+    init_native_jit_once();
+    auto jit_or_err = llvm::orc::LLJITBuilder().create();
+    if (!jit_or_err)
+        return std::unexpected(consume_llvm_error(jit_or_err.takeError()));
+
+    auto impl = std::make_unique<Impl>();
+    impl->logger = logger;
+    impl->jit = std::move(*jit_or_err);
+
+    if (auto bound = register_runtime_symbols(*impl->jit); !bound)
+        return std::unexpected(bound.error());
+
+    return std::unique_ptr<JitEngine>(new JitEngine(std::move(impl)));
+}
+
+std::expected<void, std::string>
+JitEngine::add_module(std::unique_ptr<llvm::Module> module,
+                      std::unique_ptr<llvm::LLVMContext> context)
+{
+    support::ScopedPhaseTimer timer(impl_->logger, support::LogCategory::Codegen,
+                                    "jit_add_module");
+    module->setDataLayout(impl_->jit->getDataLayout());
+    llvm::orc::ThreadSafeModule tsm(std::move(module), std::move(context));
+    if (auto err = impl_->jit->addIRModule(std::move(tsm)))
+        return std::unexpected(consume_llvm_error(std::move(err)));
+    return {};
+}
+
+std::expected<std::uintptr_t, std::string>
+JitEngine::lookup_address(std::string_view symbol_name)
+{
+    auto sym = impl_->jit->lookup(
+        llvm::StringRef(symbol_name.data(), symbol_name.size()));
+    if (!sym)
+        return std::unexpected(consume_llvm_error(sym.takeError()));
+    return static_cast<std::uintptr_t>(sym->getValue());
+}
+
+std::expected<std::int64_t, std::string>
+JitEngine::run_i64(std::string_view symbol_name)
+{
+    auto addr = lookup_address(symbol_name);
+    if (!addr)
+        return std::unexpected(addr.error());
+    using FnPtr = std::int64_t (*)();
+    auto fn = reinterpret_cast<FnPtr>(*addr);
+    return fn();
+}
+
+std::expected<std::string, std::string>
+JitEngine::run_str(std::string_view symbol_name)
+{
+    auto addr = lookup_address(symbol_name);
+    if (!addr)
+        return std::unexpected(addr.error());
+    using FnPtr = SlangStr (*)();
+    auto fn = reinterpret_cast<FnPtr>(*addr);
+    const SlangStr res = fn();
+    std::string out(res.ptr != nullptr && res.len > 0 ? res.ptr : "",
+                    res.len > 0 ? static_cast<std::size_t>(res.len) : 0U);
+    slang_rt_str_free(res.ptr);
+    return out;
+}
+
+} // namespace slang::codegen
