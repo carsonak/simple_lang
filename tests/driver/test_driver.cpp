@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -452,6 +453,7 @@ namespace {
 /// @param name Unique name of the temporary build directory.
 /// @param src Complete source of `main.sl`.
 /// @return Exit code, or -1 when building or running fails.
+/// @note The program runs inside its build directory, which is removed afterwards.
 /// @note ASan builds report leaks and memory errors through the exit code.
 int run_std_program(const std::string& name, const std::string& src)
 {
@@ -487,7 +489,8 @@ int run_std_program(const std::string& name, const std::string& src)
     CHECK(err.str() == "");
     if (!fs::exists(exe_out))
         return -1;
-    const int rc = std::system(exe_out.string().c_str());
+    const int rc =
+        std::system(std::format("cd '{}' && ./program", tmp.string()).c_str());
     fs::remove_all(tmp, ec);
     return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
 }
@@ -567,6 +570,96 @@ fun main() -> i64 {
     collections.sort(nums.&mut);
     if nums.get_unchecked(0).* != 1 { return 19; }
     return 0;
+}
+)SL") == 0);
+}
+
+TEST_CASE("std.fs reads, writes, and replaces files without leaving debris",
+          "[driver][std][e2e][fs]")
+{
+    // A non-zero result names the first failed check; 99 is an I/O error.
+    CHECK(run_std_program("slang_std_fs_test", R"SL(import std.core;
+import std.collections;
+import std.env;
+import std.io;
+import std.fs;
+
+type Edited = core.Result![collections.Vec![u8], io.IoError];
+
+fun double_it(old: []u8) -> Edited {
+    var v = collections.Vec![u8]();
+    for var i: usize = 0; i < old.len() * 2; i += 1 { v.push(old[i % old.len()]); }
+    return Edited.Ok(v);
+}
+fun refuse(old: []u8) -> Edited { return Edited.Err(io.IoError.InvalidInput); }
+fun start(old: []u8) -> Edited {
+    var v = collections.Vec![u8]();
+    if old.len() == 0 { v.push(33); }
+    return Edited.Ok(v);
+}
+
+type Res = core.Result![i64, io.IoError];
+
+fun is(path: str, want: str) -> bool {
+    return match fs.read_all(path) { core.Result.Ok(b) => b.as_str() == want, core.Result.Err(_) => false, };
+}
+
+fun run() -> core.Result![i64, io.IoError] {
+    fs.create_dir("sub")?;
+    const a = "sub/a.txt";
+    fs.write_all(a, "hello".as_bytes())?;
+    fs.append_all(a, " world".as_bytes())?;
+    if not is(a, "hello world") { return Res.Ok(1); }
+
+    fs.set_permissions(a, fs.Permissions(0o600))?;
+    const md = fs.metadata(a)?;
+    if md.size != 11 or md.mode != 0o600 or not md.is_file or md.is_dir or md.mtime_ns <= 0 { return Res.Ok(2); }
+    if not fs.metadata("sub")?.is_dir { return Res.Ok(3); }
+
+    fs.edit_atomic(a, double_it)?;
+    if not is(a, "hello worldhello world") or fs.metadata(a)?.mode != 0o600 { return Res.Ok(4); }
+    match fs.edit_atomic(a, refuse) { core.Result.Ok(_) => { return Res.Ok(5); } core.Result.Err(_) => {} }
+    if not is(a, "hello worldhello world") { return Res.Ok(6); }
+    fs.edit_atomic("sub/new", start)?;
+    if not is("sub/new", "!") { return Res.Ok(7); }
+    fs.remove("sub/new")?;
+    // The rename over a directory fails after the replacement was written.
+    fs.create_dir("sub/d")?;
+    match fs.edit_atomic("sub/d", start) { core.Result.Ok(_) => { return Res.Ok(8); } core.Result.Err(_) => {} }
+    fs.remove_dir("sub/d")?;
+
+    const b = "sub/b.txt";
+    fs.rename(a, b)?;
+    {
+        var f = fs.File.open_rw(b)?;
+        f.truncate(5)?;
+        if f.pwrite(1, str_ptr("AB"), 2)? != 2 { return Res.Ok(9); }
+        if f.seek(io.SeekFrom.End(-2))? != 3 { return Res.Ok(10); }
+        var rest = collections.ByteBuf();
+        if f.read_to_end(rest.&mut)? != 2 or rest.as_str() != "lo" { return Res.Ok(11); }
+        f.sync()?;
+        f.close()?;
+        f.close()?;
+    }
+    if not is(b, "hABlo") { return Res.Ok(12); }
+    const again = match fs.File.open_with(b, fs.OpenOptions.create().exclusive()) {
+        core.Result.Err(e) => match e { io.IoError.AlreadyExists => true, _ => false, },
+        core.Result.Ok(_) => false,
+    };
+    if not again { return Res.Ok(13); }
+    const gone = match fs.File.open(a) {
+        core.Result.Err(e) => match e { io.IoError.NotFound => true, _ => false, },
+        core.Result.Ok(_) => false,
+    };
+    if not gone { return Res.Ok(14); }
+    fs.remove(b)?;
+    // Fails unless every temporary file is gone as well.
+    fs.remove_dir("sub")?;
+    return Res.Ok(0);
+}
+
+fun main() -> i64 {
+    return match run() { core.Result.Ok(n) => n, core.Result.Err(_) => 99, };
 }
 )SL") == 0);
 }

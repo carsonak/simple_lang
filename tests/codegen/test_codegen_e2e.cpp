@@ -1,3 +1,4 @@
+#include <cerrno>
 #include <catch2/catch_test_macros.hpp>
 
 #include <llvm/IR/LLVMContext.h>
@@ -1007,11 +1008,18 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
     CHECK(slang_rt_os_fchmod(fd, 0600) == 0);
     int64_t st_sz = 0;
     uint32_t st_mode = 0;
-    int32_t st_dir = -1;
-    CHECK(slang_rt_os_fstat(fd, &st_sz, &st_mode, &st_dir) == 0);
+    int32_t st_kind = -1;
+    int64_t st_mtime = 0;
+    CHECK(slang_rt_os_fsync(fd) == 0);
+    CHECK(slang_rt_os_fstat(fd, &st_sz, &st_mode, &st_kind, &st_mtime) == 0);
     CHECK(st_sz == 5);
     CHECK((st_mode & 0777U) == 0600U);
-    CHECK(st_dir == 0);
+    CHECK(st_kind == 2);
+    CHECK(st_mtime > 0);
+    // A NUL byte must not cut the path short and reach another file.
+    const std::string nul_path = p1 + std::string("\0x", 2);
+    CHECK(slang_rt_os_unlink(nul_path.data(),
+                             static_cast<int64_t>(nul_path.size())) == -EINVAL);
     CHECK(slang_rt_os_close(fd) == 0);
 
     CHECK(slang_rt_os_rename(p1.data(), static_cast<int64_t>(p1.size()),

@@ -186,6 +186,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_os_mkdir", &slang_rt_os_mkdir);
     bind("slang_rt_os_rmdir", &slang_rt_os_rmdir);
     bind("slang_rt_os_chmod", &slang_rt_os_chmod);
+    bind("slang_rt_os_fsync", &slang_rt_os_fsync);
     bind("slang_rt_os_fchmod", &slang_rt_os_fchmod);
     bind("slang_rt_os_stat", &slang_rt_os_stat);
     bind("slang_rt_os_fstat", &slang_rt_os_fstat);

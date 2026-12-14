@@ -707,6 +707,11 @@ int64_t slang_rt_os_lseek(int32_t fd, int64_t offset, int32_t whence);
 /// @return `0` on success, or `-errno` on failure.
 int32_t slang_rt_os_ftruncate(int32_t fd, int64_t length);
 
+/// @brief Flushes the data and metadata of @p fd to the storage device.
+/// @param fd File descriptor.
+/// @return `0` on success, or `-errno` on failure.
+int32_t slang_rt_os_fsync(int32_t fd);
+
 /// @brief Atomically renames @p old_p to @p new_p.
 /// @param old_p Source path bytes.
 /// @param old_len Byte length of @p old_p.
@@ -753,19 +758,24 @@ int32_t slang_rt_os_fchmod(int32_t fd, uint32_t mode);
 /// @param path_len Byte length of @p path.
 /// @param out_size Optional output for file size in bytes.
 /// @param out_mode Optional output for POSIX mode bits.
-/// @param out_is_dir Optional output (`1` if directory, `0` otherwise).
+/// @param out_kind Optional output (`1` directory, `2` regular file, `0` other).
+/// @param out_mtime_ns Optional output for the modification time in nanoseconds
+///        since the Unix epoch.
 /// @return `0` on success, or `-errno` on failure.
 int32_t slang_rt_os_stat(const char* path, int64_t path_len, int64_t* out_size,
-                         uint32_t* out_mode, int32_t* out_is_dir);
+                         uint32_t* out_mode, int32_t* out_kind,
+                         int64_t* out_mtime_ns);
 
 /// @brief Queries file metadata for open file descriptor @p fd.
 /// @param fd File descriptor.
 /// @param out_size Optional output for file size in bytes.
 /// @param out_mode Optional output for POSIX mode bits.
-/// @param out_is_dir Optional output (`1` if directory, `0` otherwise).
+/// @param out_kind Optional output (`1` directory, `2` regular file, `0` other).
+/// @param out_mtime_ns Optional output for the modification time in nanoseconds
+///        since the Unix epoch.
 /// @return `0` on success, or `-errno` on failure.
 int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode,
-                          int32_t* out_is_dir);
+                          int32_t* out_kind, int64_t* out_mtime_ns);
 
 /// @brief Copies an environment variable value into caller-provided @p buf.
 /// @param name Environment variable name bytes.

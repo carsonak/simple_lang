@@ -44,7 +44,7 @@ pub interface Reader {
 
 pub interface Writer {
     fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, IoError];
-    fun flush(self: *mut Self) -> core.Result![i32, IoError];
+    fun flush(self: *mut Self) -> core.Result![(), IoError];
 }
 
 pub interface Seeker {
@@ -52,7 +52,7 @@ pub interface Seeker {
 }
 
 pub interface Closer {
-    fun close(self: *mut Self) -> core.Result![i32, IoError];
+    fun close(self: *mut Self) -> core.Result![(), IoError];
 }
 
 pub struct StdIn {
@@ -90,8 +90,8 @@ pub struct StdOut {
         return self.write(str_ptr(s), s.len());
     }
 
-    pub fun flush(self: *mut Self) -> core.Result![i32, IoError] {
-        return core.Result![i32, IoError].Ok(0);
+    pub fun flush(self: *mut Self) -> core.Result![(), IoError] {
+        return core.Result![(), IoError].Ok(());
     }
 }
 
@@ -114,8 +114,8 @@ pub struct StdErr {
         return self.write(str_ptr(s), s.len());
     }
 
-    pub fun flush(self: *mut Self) -> core.Result![i32, IoError] {
-        return core.Result![i32, IoError].Ok(0);
+    pub fun flush(self: *mut Self) -> core.Result![(), IoError] {
+        return core.Result![(), IoError].Ok(());
     }
 }
 
@@ -224,17 +224,17 @@ pub struct BufWriter {
         };
     }
 
-    pub fun flush(self: *mut Self) -> core.Result![i32, IoError] {
+    pub fun flush(self: *mut Self) -> core.Result![(), IoError] {
         var off: usize = 0;
         for off < self.used {
             const n = slang_rt_os_write(self.fd, ptr_offset(self.buf as *u8, off), (self.used - off) as i64);
             if n <= 0 {
-                return core.Result![i32, IoError].Err(io_error_from_errno(n as i32));
+                return core.Result![(), IoError].Err(io_error_from_errno(n as i32));
             }
             off += n as usize;
         }
         self.used = 0;
-        return core.Result![i32, IoError].Ok(0);
+        return core.Result![(), IoError].Ok(());
     }
 
     pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, IoError] {

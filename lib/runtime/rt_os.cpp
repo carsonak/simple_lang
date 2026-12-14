@@ -15,6 +15,10 @@
 
 namespace {
 
+/// @brief Copies a length-delimited string so that it can be passed as a C string.
+/// @param p String bytes, not NUL-terminated.
+/// @param len Byte length of @p p.
+/// @return Owned copy, empty when there is nothing to copy.
 std::string to_cstr(const char* p, int64_t len)
 {
     if (p == nullptr || len <= 0)
@@ -22,6 +26,52 @@ std::string to_cstr(const char* p, int64_t len)
     return std::string(p, static_cast<size_t>(len));
 }
 
+/// @brief Reports whether @p path holds a NUL byte, which would silently cut it
+///        short and make the system call act on a different file.
+/// @param path Path to check.
+/// @return True when the path must be rejected with `EINVAL`.
+bool has_nul(const std::string& path) noexcept
+{
+    return path.find('\0') != std::string::npos;
+}
+
+/// @brief Repeats a system call for as long as a signal interrupts it.
+/// @param call Callable returning a negative value and setting `errno` on failure.
+/// @return Non-negative result of @p call, or `-errno`.
+template <typename Call> int64_t retry_eintr(Call call) noexcept
+{
+    for (;;) {
+        const auto rc = call();
+        if (rc >= 0)
+            return static_cast<int64_t>(rc);
+        if (errno != EINTR)
+            return -errno;
+    }
+}
+
+/// @brief Unpacks a `stat` result into the ABI's optional outputs.
+/// @param st Filled `stat` structure.
+/// @param out_size Optional output for the size in bytes.
+/// @param out_mode Optional output for the permission bits.
+/// @param out_kind Optional output: `1` directory, `2` regular file, `0` other.
+/// @param out_mtime_ns Optional output for the modification time.
+void fill_stat(const struct stat& st, int64_t* out_size, uint32_t* out_mode,
+               int32_t* out_kind, int64_t* out_mtime_ns) noexcept
+{
+    if (out_size != nullptr)
+        *out_size = static_cast<int64_t>(st.st_size);
+    if (out_mode != nullptr)
+        *out_mode = static_cast<uint32_t>(st.st_mode & 07777U);
+    if (out_kind != nullptr)
+        *out_kind = S_ISDIR(st.st_mode) ? 1 : (S_ISREG(st.st_mode) ? 2 : 0);
+    if (out_mtime_ns != nullptr)
+        *out_mtime_ns = static_cast<int64_t>(st.st_mtim.tv_sec) * 1'000'000'000 +
+                        static_cast<int64_t>(st.st_mtim.tv_nsec);
+}
+
+/// @brief Converts a POSIX return code to the ABI convention.
+/// @param rc Return code of the call that just ran.
+/// @return @p rc, or `-errno` when it is negative.
 int32_t ret_errno(ssize_t rc) noexcept
 {
     if (rc < 0)
@@ -38,6 +88,8 @@ int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags,
                          uint32_t mode)
 {
     const std::string p = to_cstr(path, path_len);
+    if (has_nul(p))
+        return -EINVAL;
     const bool rd = (flags & 1) != 0;
     const bool wr = (flags & 2) != 0;
     int oflags = O_CLOEXEC;
@@ -56,8 +108,8 @@ int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags,
     if ((flags & 32) != 0)
         oflags |= O_EXCL;
 
-    const int fd = ::open(p.c_str(), oflags, static_cast<mode_t>(mode));
-    return fd < 0 ? -errno : fd;
+    return static_cast<int32_t>(retry_eintr(
+        [&] { return ::open(p.c_str(), oflags, static_cast<mode_t>(mode)); }));
 }
 
 int32_t slang_rt_os_close(int32_t fd)
@@ -69,25 +121,26 @@ int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len)
 {
     if (len <= 0)
         return 0;
-    const ssize_t n = ::read(fd, buf, static_cast<size_t>(len));
-    return n < 0 ? -errno : static_cast<int64_t>(n);
+    return retry_eintr(
+        [&] { return ::read(fd, buf, static_cast<size_t>(len)); });
 }
 
 int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len)
 {
     if (len <= 0)
         return 0;
-    const ssize_t n = ::write(fd, buf, static_cast<size_t>(len));
-    return n < 0 ? -errno : static_cast<int64_t>(n);
+    return retry_eintr(
+        [&] { return ::write(fd, buf, static_cast<size_t>(len)); });
 }
 
 int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len, int64_t offset)
 {
     if (len <= 0)
         return 0;
-    const ssize_t n =
-        ::pread(fd, buf, static_cast<size_t>(len), static_cast<off_t>(offset));
-    return n < 0 ? -errno : static_cast<int64_t>(n);
+    return retry_eintr([&] {
+        return ::pread(fd, buf, static_cast<size_t>(len),
+                       static_cast<off_t>(offset));
+    });
 }
 
 int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
@@ -95,9 +148,10 @@ int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
 {
     if (len <= 0)
         return 0;
-    const ssize_t n = ::pwrite(fd, buf, static_cast<size_t>(len),
-                               static_cast<off_t>(offset));
-    return n < 0 ? -errno : static_cast<int64_t>(n);
+    return retry_eintr([&] {
+        return ::pwrite(fd, buf, static_cast<size_t>(len),
+                        static_cast<off_t>(offset));
+    });
 }
 
 int64_t slang_rt_os_lseek(int32_t fd, int64_t offset, int32_t whence)
@@ -116,35 +170,50 @@ int32_t slang_rt_os_ftruncate(int32_t fd, int64_t length)
     return ::ftruncate(fd, static_cast<off_t>(length)) < 0 ? -errno : 0;
 }
 
+int32_t slang_rt_os_fsync(int32_t fd)
+{
+    return static_cast<int32_t>(retry_eintr([&] { return ::fsync(fd); }));
+}
+
 int32_t slang_rt_os_rename(const char* old_p, int64_t old_len,
                            const char* new_p, int64_t new_len)
 {
     const std::string op = to_cstr(old_p, old_len);
     const std::string np = to_cstr(new_p, new_len);
+    if (has_nul(op) || has_nul(np))
+        return -EINVAL;
     return ret_errno(::rename(op.c_str(), np.c_str()));
 }
 
 int32_t slang_rt_os_unlink(const char* path, int64_t path_len)
 {
     const std::string p = to_cstr(path, path_len);
+    if (has_nul(p))
+        return -EINVAL;
     return ret_errno(::unlink(p.c_str()));
 }
 
 int32_t slang_rt_os_mkdir(const char* path, int64_t path_len, uint32_t mode)
 {
     const std::string p = to_cstr(path, path_len);
+    if (has_nul(p))
+        return -EINVAL;
     return ret_errno(::mkdir(p.c_str(), static_cast<mode_t>(mode)));
 }
 
 int32_t slang_rt_os_rmdir(const char* path, int64_t path_len)
 {
     const std::string p = to_cstr(path, path_len);
+    if (has_nul(p))
+        return -EINVAL;
     return ret_errno(::rmdir(p.c_str()));
 }
 
 int32_t slang_rt_os_chmod(const char* path, int64_t path_len, uint32_t mode)
 {
     const std::string p = to_cstr(path, path_len);
+    if (has_nul(p))
+        return -EINVAL;
     return ret_errno(::chmod(p.c_str(), static_cast<mode_t>(mode)));
 }
 
@@ -154,33 +223,26 @@ int32_t slang_rt_os_fchmod(int32_t fd, uint32_t mode)
 }
 
 int32_t slang_rt_os_stat(const char* path, int64_t path_len, int64_t* out_size,
-                         uint32_t* out_mode, int32_t* out_is_dir)
+                         uint32_t* out_mode, int32_t* out_kind,
+                         int64_t* out_mtime_ns)
 {
     const std::string p = to_cstr(path, path_len);
+    if (has_nul(p))
+        return -EINVAL;
     struct stat st {};
     if (::stat(p.c_str(), &st) < 0)
         return -errno;
-    if (out_size != nullptr)
-        *out_size = static_cast<int64_t>(st.st_size);
-    if (out_mode != nullptr)
-        *out_mode = static_cast<uint32_t>(st.st_mode & 07777U);
-    if (out_is_dir != nullptr)
-        *out_is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
+    fill_stat(st, out_size, out_mode, out_kind, out_mtime_ns);
     return 0;
 }
 
 int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode,
-                          int32_t* out_is_dir)
+                          int32_t* out_kind, int64_t* out_mtime_ns)
 {
     struct stat st {};
     if (::fstat(fd, &st) < 0)
         return -errno;
-    if (out_size != nullptr)
-        *out_size = static_cast<int64_t>(st.st_size);
-    if (out_mode != nullptr)
-        *out_mode = static_cast<uint32_t>(st.st_mode & 07777U);
-    if (out_is_dir != nullptr)
-        *out_is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
+    fill_stat(st, out_size, out_mode, out_kind, out_mtime_ns);
     return 0;
 }
 
