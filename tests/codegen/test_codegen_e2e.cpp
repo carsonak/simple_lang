@@ -891,6 +891,29 @@ TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]"
           V{"S0027"});
 }
 
+TEST_CASE("Enum payloads with padding are sized with the target's alignment",
+          "[codegen][jit][e2e][enum]")
+{
+    // i64 aligns to 8 here but to 4 in LLVM's default layout; with the latter
+    // the payload came out one word short and lost the trailing bools.
+    auto res = jit_run_i64(R"(
+struct M { a: u64; m: u32; t: i64; b: bool; c: bool; }
+enum Res { Ok(M), Err(i64) }
+fun mk(kind: i32) -> Res {
+    return Res.Ok(M.{ a: 1, m: 2, t: 3, b: kind == 2, c: kind == 1 });
+}
+fun score(r: Res) -> i64 {
+    return match r {
+        Res.Ok(m) => if m.b and not m.c { yield 1; } elif m.c and not m.b { yield 2; } else { yield 9; },
+        Res.Err(_) => 8,
+    };
+}
+fun main() -> i64 { return score(mk(2)) * 10 + score(mk(1)); }
+)");
+    REQUIRE(res.has_value());
+    CHECK(*res == 12);
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {

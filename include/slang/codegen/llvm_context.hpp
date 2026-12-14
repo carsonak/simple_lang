@@ -45,7 +45,8 @@ public:
 
     /// @brief Allocates a new `llvm::Module` bound to this context.
     /// @param name Module identifier string.
-    /// @return Owning pointer to the created LLVM module.
+    /// @return Owning pointer to the created LLVM module, with the data layout
+    ///         of the host already set.
     [[nodiscard]] std::unique_ptr<llvm::Module>
     create_module(std::string_view name);
 

@@ -3,14 +3,18 @@
 
 #include "slang/codegen/llvm_context.hpp"
 
+#include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/Support/Error.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include <format>
 #include <mutex>
+#include <optional>
+#include <utility>
 
 namespace slang::codegen {
 
@@ -27,6 +31,27 @@ void initialize_native_llvm_target_once()
         llvm::InitializeNativeTargetAsmPrinter();
         llvm::InitializeNativeTargetAsmParser();
     });
+}
+
+/// @brief Returns the data layout of the host, computed once.
+/// @return Host layout, or nothing when LLVM does not support the host.
+const std::optional<llvm::DataLayout>& host_data_layout()
+{
+    static const std::optional<llvm::DataLayout> layout =
+        []() -> std::optional<llvm::DataLayout> {
+        auto builder = llvm::orc::JITTargetMachineBuilder::detectHost();
+        if (!builder) {
+            llvm::consumeError(builder.takeError());
+            return std::nullopt;
+        }
+        auto dl = builder->getDefaultDataLayoutForTarget();
+        if (!dl) {
+            llvm::consumeError(dl.takeError());
+            return std::nullopt;
+        }
+        return std::move(*dl);
+    }();
+    return layout;
 }
 
 } // namespace
@@ -64,8 +89,13 @@ LlvmBackendContext::create_module(std::string_view name)
                                                  name);
                           });
     }
-    return std::make_unique<llvm::Module>(llvm::StringRef(name.data(), name.size()),
-                                          *context_);
+    auto module = std::make_unique<llvm::Module>(
+        llvm::StringRef(name.data(), name.size()), *context_);
+    // Lowering asks for type sizes and alignments, so the layout has to be the
+    // final one from the start. LLVM's default aligns i64 to 4 bytes.
+    if (const auto& layout = host_data_layout())
+        module->setDataLayout(*layout);
+    return module;
 }
 
 std::expected<void, std::string>
