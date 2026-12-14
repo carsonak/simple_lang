@@ -313,7 +313,10 @@ private:
         switch (e.op) {
         case ast::UnaryOp::Neg:
         case ast::UnaryOp::Pos:
-            if (!types.is_numeric(operand->type))
+            // Lowering checks type parameters against their bounds.
+            if (!types.is_numeric(operand->type) &&
+                !std::holds_alternative<TypeParamType>(
+                    types.get(operand->type).kind))
                 reject(operand, "negate");
             break;
         case ast::UnaryOp::BitNot:

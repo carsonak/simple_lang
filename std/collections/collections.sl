@@ -184,7 +184,7 @@ pub struct Vec![T] {
 }
 
 /// Sorts `v` with the built-in comparison operators.
-pub fun sort![T](v: *mut Vec![T]) {
+pub fun sort![T: Ord](v: *mut Vec![T]) {
     v.sort_by(core.compare![T]);
 }
 
@@ -445,7 +445,7 @@ pub struct Deque![T] {
     }
 }
 
-pub struct BinaryHeap![T] {
+pub struct BinaryHeap![T: Ord] {
     data: Vec![T];
 
     pub fun new(cap: usize = 0) -> Self {
@@ -507,7 +507,7 @@ pub struct BinaryHeap![T] {
 }
 
 /// Keys are `str`, `bool`, or fixed-width integers. The iteration order is unspecified.
-pub struct HashMap![K, V] {
+pub struct HashMap![K: Eq + Hash, V] {
     states: *mut u8;
     keys: *mut u8;
     vals: *mut u8;
@@ -700,7 +700,7 @@ pub struct HashMap![K, V] {
     }
 }
 
-pub struct HashSet![T] {
+pub struct HashSet![T: Eq + Hash] {
     inner: HashMap![T, u8];
 
     pub fun new(cap: usize = 16) -> Self {

@@ -386,3 +386,62 @@ TEST_CASE("Names are declared once per scope", "[sema][diag]")
     CHECK(error_codes("fun f(a: i64) { const a = a + 1; { const a = a; } "
                       "const (_, _) = (1, 2); }") == "");
 }
+
+TEST_CASE("Generic bodies are checked where they are written",
+          "[sema][diag][generics]")
+{
+    // Nothing calls any of these.
+    CHECK(error_codes("fun f![T](x: T) -> T { return y; }") == "S0006");
+    CHECK(error_codes("fun f![T](x: T) { const a: Nope = x; }") == "S0006");
+    CHECK(error_codes("fun f![T](x: T, y: T) -> bool { return x > y; }") ==
+          "S0028");
+    CHECK(error_codes("fun f![T: Eq](x: T, y: T) -> bool { return x < y; }") ==
+          "S0028");
+    CHECK(error_codes("fun f![T](x: T) -> T { return x + x; }") == "S0028");
+    CHECK(error_codes("fun f![T](x: T) -> i64 { return x; }") == "S0010");
+    CHECK(error_codes("fun f![T](x: T) { x.go(); }") == "S0030");
+    CHECK(error_codes("fun g![T: Ord](x: T) {} fun f![T](x: T) { g(x); }") ==
+          "S0008");
+    CHECK(error_codes("fun f![T: i64](x: T) {}") == "S0008");
+    CHECK(error_codes("struct B![T] { v: T; "
+                      "fun big(self: *Self) -> bool { return self.v > 0; } }") ==
+          "S0028");
+    CHECK(error_codes("struct B { fun f![T](self: *Self, x: T) -> T { "
+                      "return x * x; } }") == "S0028");
+    CHECK(error_codes("enum E![T] { V(T); fun f(self: *Self) { missing(); } }")
+              .find("S0006") != std::string::npos);
+
+    CHECK(error_codes(
+              "fun top![T: Ord](x: T, y: T) -> bool { return x > y or x == y; } "
+              "fun sum![T: Numeric](x: T, y: T) -> T { var s: T = 0; "
+              "s += x * y - 1; return -s; } "
+              "fun wide![T: Numeric](x: T) -> f64 { return x as f64; } "
+              "interface Named { fun name(self: *Self) -> str; "
+              "fun same(self: *Self, o: *Self) -> bool; } "
+              "fun hello![T: Named](x: *T, y: *T) -> str { "
+              "if x.same(y) { return x.name(); } return y.name(); } "
+              "interface Source![T] { fun next(self: *mut Self) -> T; } "
+              "fun pull![T, S: Source![T]](s: *mut S) -> T { return s.next(); } "
+              "struct B![T] { v: T; fun get(self: *Self) -> *T { "
+              "return self.v.&; } }") == "");
+}
+
+TEST_CASE("An unmet interface lists what is wrong, once", "[sema][diag]")
+{
+    DiagnosticEngine diag;
+    analyze_src("interface Shape { fun area(self: *Self) -> i64; "
+                "fun name(self: *Self) -> str; "
+                "fun scale(self: *mut Self, by: i64); } "
+                "struct Dot { fun name(self: *Self) -> i64 { return 1; } "
+                "fun scale(self: *mut Self, by: i64) {} } "
+                "fun use![T: Shape](s: *T) -> i64 { return s.area(); } "
+                "fun f(d: Dot) -> i64 { return use(d.&); }",
+                diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    const auto& d = diag.diagnostics().front();
+    CHECK(d.code == "S0008");
+    CHECK(d.hint.find("missing method 'area': fun() -> i64") !=
+          std::string::npos);
+    CHECK(d.hint.find("'name' is fun() -> i64, not fun() -> str") !=
+          std::string::npos);
+}

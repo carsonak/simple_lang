@@ -95,7 +95,37 @@ public:
         return std::move(mod_);
     }
 
+    /// @brief Checks the body of every generic function where it is written,
+    ///        with its type parameters standing for unknown types.
+    ///
+    /// Only what a bound promises may be done with such a value. The analyzer
+    /// is used up afterwards: instances made of placeholder types are not code.
+    /// @param programs Files of the module.
+    /// @param imports Imported modules.
+    void check_generics(std::span<const ast::Program* const> programs,
+                        std::span<const ImportedModule> imports)
+    {
+        pass1_index_symbols(programs, imports);
+        const std::size_t signature_work = pending_mono_funs_.size();
+        check_generic_types();
+        check_generic_functions();
+        check_types(
+            mod_,
+            [this](TypeId actual, TypeId expected) {
+                return is_type_compatible(actual, expected);
+            },
+            diag_);
+        pending_mono_funs_.resize(signature_work);
+    }
+
 private:
+    /// @brief What a type argument must support.
+    struct Bound {
+        enum Kind : std::uint8_t { Numeric, Ord, Eq, Hash, Interface };
+        Kind kind = Interface;
+        TypeId iface = kInvalidTypeId;  ///< For `Interface`.
+        std::vector<TypeId> args = {};  ///< Type arguments of the interface.
+    };
     struct ScopeLocal {
         LocalId id = 0;
         std::string name;
@@ -921,47 +951,6 @@ private:
         return out;
     }
 
-    bool satisfies_interface(TypeId concrete, std::uint32_t iface_id) const
-    {
-        const auto& iface = mod_.interfaces[iface_id];
-        // Method calls go through pointers, so `*mut T` can stand in for `T`.
-        if (const auto* ptr =
-                std::get_if<PointerType>(&mod_.types.get(concrete).kind);
-            ptr != nullptr && ptr->is_mut && !iface.methods.empty() &&
-            std::holds_alternative<StructType>(
-                mod_.types.get(ptr->pointee).kind))
-            return satisfies_interface(ptr->pointee, iface_id);
-        const auto* st = std::get_if<StructType>(&mod_.types.get(concrete).kind);
-        if (st == nullptr) {
-            // Built-in `Numeric` and `Drop` structural hooks.
-            if (iface.name == "Numeric")
-                return mod_.types.is_numeric(concrete);
-            if (iface.name == "Drop")
-                return type_needs_drop(mod_, concrete);
-            return false;
-        }
-        const auto& hs = mod_.structs[st->struct_id];
-        for (const auto& req : iface.methods) {
-            const std::string expected_mname =
-                std::format("{}.{}", hs.name, req.name);
-            if (!fn_sigs_.contains(expected_mname))
-                return false;
-            const auto& sig = fn_sigs_.at(expected_mname);
-            if (sig.ret_type != req.ret)
-                return false;
-            // Compare non-self parameters.
-            const std::size_t self_offset =
-                (!sig.ast->params.empty() && sig.ast->params[0].is_self) ? 1 : 0;
-            if (sig.param_types.size() - self_offset != req.params.size())
-                return false;
-            for (std::size_t i = 0; i < req.params.size(); ++i) {
-                if (sig.param_types[self_offset + i] != req.params[i])
-                    return false;
-            }
-        }
-        return true;
-    }
-
     /// @brief Resolves names relative to another module for the guard's lifetime.
     class ScopedModulePrefix {
     public:
@@ -988,28 +977,471 @@ private:
                    : std::string(canonical.substr(0, dot));
     }
 
-    void check_generic_bounds(std::span<const ast::GenericParam> gparams,
+    // ------------------------------------------------------------------
+    // Bounds
+    // ------------------------------------------------------------------
+
+    /// @brief Returns the built-in bound that @p name stands for.
+    static std::optional<Bound::Kind> builtin_bound(std::string_view name)
+    {
+        if (name.starts_with("std.core."))
+            name.remove_prefix(std::string_view("std.core.").size());
+        if (name == "Numeric")
+            return Bound::Numeric;
+        if (name == "Ord")
+            return Bound::Ord;
+        if (name == "Eq")
+            return Bound::Eq;
+        if (name == "Hash")
+            return Bound::Hash;
+        return std::nullopt;
+    }
+
+    /// @brief Resolves one bound of a type parameter.
+    /// @param node Bound as written.
+    /// @param env Type parameters the bound may mention.
+    /// @return The bound, or nothing after a diagnostic.
+    std::optional<Bound> resolve_bound(const ast::TypeNode* node,
+                                       const std::map<std::string, TypeId>& env)
+    {
+        const auto* named = std::get_if<ast::NamedType>(&node->kind);
+        if (named != nullptr && named->path.size() == 1) {
+            const std::string name =
+                resolve_local_or_qualified(named->path[0]);
+            const auto built_in = builtin_bound(name);
+            if (built_in && !interface_decls_.contains(name))
+                return Bound{.kind = *built_in};
+        }
+        const TypeId type = resolve_type(node, env, {});
+        if (type == mod_.types.error_ty())
+            return std::nullopt;
+        const auto* iface =
+            std::get_if<InterfaceType>(&mod_.types.get(type).kind);
+        if (iface == nullptr) {
+            report_once("S0008",
+                        std::format("'{}' is not an interface",
+                                    mod_.types.to_string(type)),
+                        node->span);
+            return std::nullopt;
+        }
+        if (iface->name.starts_with("std.core.")) {
+            if (const auto built_in = builtin_bound(iface->name))
+                return Bound{.kind = *built_in};
+        }
+        Bound bound{.kind = Bound::Interface, .iface = type};
+        for (const ast::TypeNode* arg : named->generic_args)
+            bound.args.push_back(resolve_type(arg, env, {}));
+        return bound;
+    }
+
+    /// @brief Returns whether the type parameter @p type promises @p kind.
+    [[nodiscard]] bool has_bound(TypeId type, Bound::Kind kind) const
+    {
+        const auto it = param_bounds_.find(type);
+        if (it == param_bounds_.end())
+            return false;
+        return std::ranges::any_of(it->second, [kind](const Bound& b) {
+            // Numbers can be ordered, and what can be ordered can be compared.
+            return b.kind == kind ||
+                   (kind == Bound::Ord && b.kind == Bound::Numeric) ||
+                   (kind == Bound::Eq &&
+                    (b.kind == Bound::Numeric || b.kind == Bound::Ord));
+        });
+    }
+
+    [[nodiscard]] bool is_type_param(TypeId type) const
+    {
+        return type != kInvalidTypeId &&
+               std::holds_alternative<TypeParamType>(mod_.types.get(type).kind);
+    }
+
+    /// @brief Returns whether @p type is or is built from a type parameter.
+    [[nodiscard]] bool mentions_param(TypeId type) const
+    {
+        if (type == kInvalidTypeId)
+            return false;
+        if (const auto origin = generic_origins_.find(type);
+            origin != generic_origins_.end()) {
+            return std::ranges::any_of(origin->second.args, [this](TypeId a) {
+                return mentions_param(a);
+            });
+        }
+        const auto& kind = mod_.types.get(type).kind;
+        if (std::holds_alternative<TypeParamType>(kind))
+            return true;
+        if (const auto* p = std::get_if<PointerType>(&kind))
+            return mentions_param(p->pointee);
+        if (const auto* sl = std::get_if<SliceType>(&kind))
+            return mentions_param(sl->elem);
+        if (const auto* a = std::get_if<ArrayType>(&kind))
+            return mentions_param(a->elem);
+        if (const auto* t = std::get_if<TupleType>(&kind))
+            return std::ranges::any_of(
+                t->elems, [this](TypeId e) { return mentions_param(e); });
+        return false;
+    }
+
+    /// @brief Replaces the placeholders of an interface method signature.
+    /// @param type Type as the interface writes it.
+    /// @param self Type that stands for `Self`.
+    /// @param iface Interface the signature belongs to.
+    /// @param env Its type parameters and their arguments.
+    TypeId substitute(TypeId type, TypeId self, TypeId iface,
+                      const std::map<TypeId, TypeId>& env)
+    {
+        if (type == iface)
+            return self;
+        if (const auto it = env.find(type); it != env.end())
+            return it->second;
+        const auto sub = [&](TypeId t) {
+            return substitute(t, self, iface, env);
+        };
+        if (const auto origin = generic_origins_.find(type);
+            origin != generic_origins_.end()) {
+            const std::string base = origin->second.base;
+            std::vector<TypeId> args = origin->second.args;
+            for (TypeId& a : args)
+                a = sub(a);
+            if (args == generic_origins_.at(type).args)
+                return type;
+            if (const auto en = enum_decls_.find(base); en != enum_decls_.end())
+                return instantiate_generic_enum(base, en->second, args,
+                                                en->second->span);
+            return instantiate_generic_struct(
+                base, struct_decls_.at(base), args,
+                struct_decls_.at(base)->span);
+        }
+        // Copied, since interning can move the storage.
+        const auto kind = mod_.types.get(type).kind;
+        if (const auto* p = std::get_if<PointerType>(&kind))
+            return mod_.types.intern_pointer(sub(p->pointee), p->is_mut);
+        if (const auto* sl = std::get_if<SliceType>(&kind))
+            return mod_.types.intern_slice(sub(sl->elem));
+        if (const auto* a = std::get_if<ArrayType>(&kind))
+            return mod_.types.intern_array(sub(a->elem), a->length);
+        if (const auto* t = std::get_if<TupleType>(&kind)) {
+            std::vector<TypeId> elems;
+            for (const TypeId e : t->elems)
+                elems.push_back(sub(e));
+            return mod_.types.intern_tuple(std::move(elems));
+        }
+        return type;
+    }
+
+    /// @brief Maps the type parameters of the interface in @p bound to the
+    ///        arguments the bound gives.
+    [[nodiscard]] std::map<TypeId, TypeId> interface_env(const Bound& bound)
+    {
+        std::map<TypeId, TypeId> env;
+        const auto& name =
+            std::get<InterfaceType>(mod_.types.get(bound.iface).kind).name;
+        const auto decl = interface_decls_.find(name);
+        if (decl == interface_decls_.end())
+            return env;
+        for (std::size_t i = 0;
+             i < decl->second->generics.size() && i < bound.args.size(); ++i) {
+            env[mod_.types.intern_type_param(std::string(
+                decl->second->generics[i].name))] = bound.args[i];
+        }
+        return env;
+    }
+
+    /// @brief Spells a method signature for a diagnostic.
+    [[nodiscard]] std::string signature_text(std::span<const TypeId> params,
+                                             TypeId ret) const
+    {
+        std::string out = "fun(";
+        for (std::size_t i = 0; i < params.size(); ++i)
+            out += (i == 0 ? "" : ", ") + mod_.types.to_string(params[i]);
+        out += ")";
+        if (ret != mod_.types.void_ty())
+            out += " -> " + mod_.types.to_string(ret);
+        return out;
+    }
+
+    /// @brief Lists what @p concrete lacks to satisfy the interface in
+    ///        @p bound; empty when nothing.
+    std::vector<std::string> interface_problems(TypeId concrete,
+                                                const Bound& bound)
+    {
+        const std::uint32_t iface_id =
+            std::get<InterfaceType>(mod_.types.get(bound.iface).kind).iface_id;
+        // Method calls go through pointers, so `*mut T` can stand in for `T`.
+        if (const auto* ptr =
+                std::get_if<PointerType>(&mod_.types.get(concrete).kind);
+            ptr != nullptr && ptr->is_mut)
+            concrete = ptr->pointee;
+        const std::string iface_name = mod_.interfaces[iface_id].name;
+        if (iface_name == "Drop" && type_needs_drop(mod_, concrete))
+            return {};
+        std::string owner;
+        const auto& kind = mod_.types.get(concrete).kind;
+        if (const auto* st = std::get_if<StructType>(&kind))
+            owner = mod_.structs[st->struct_id].name;
+        else if (const auto* et = std::get_if<EnumType>(&kind))
+            owner = mod_.enums[et->enum_id].name;
+
+        const auto env = interface_env(bound);
+        std::vector<std::string> problems;
+        // Copied, since substituting can instantiate types.
+        const auto methods = mod_.interfaces[iface_id].methods;
+        for (const auto& req : methods) {
+            std::vector<TypeId> want;
+            for (const TypeId p : req.params)
+                want.push_back(substitute(p, concrete, bound.iface, env));
+            const TypeId ret =
+                substitute(req.ret, concrete, bound.iface, env);
+            const auto found =
+                fn_sigs_.find(std::format("{}.{}", owner, req.name));
+            if (owner.empty() || found == fn_sigs_.end()) {
+                problems.push_back(std::format("missing method '{}': {}",
+                                               req.name,
+                                               signature_text(want, ret)));
+                continue;
+            }
+            const FnSig& sig = found->second;
+            if (sig.is_generic) // Checked where the instance calls it.
+                continue;
+            const std::size_t self_count =
+                !sig.ast->params.empty() && sig.ast->params[0].is_self ? 1 : 0;
+            const std::vector<TypeId> have(
+                sig.param_types.begin() +
+                    static_cast<std::ptrdiff_t>(self_count),
+                sig.param_types.end());
+            if (have != want || sig.ret_type != ret) {
+                problems.push_back(std::format(
+                    "'{}' is {}, not {}", req.name,
+                    signature_text(have, sig.ret_type),
+                    signature_text(want, ret)));
+            }
+        }
+        return problems;
+    }
+
+    /// @brief Reports that @p type does not meet @p bound, if so (`S0008`).
+    bool check_bound(TypeId type, const Bound& bound, source::SourceSpan span)
+    {
+        if (type == mod_.types.error_ty())
+            return true;
+        const TypeTable& types = mod_.types;
+        // `*mut T` stands in for `T` where methods are asked for.
+        if (const auto* ptr = std::get_if<PointerType>(&types.get(type).kind);
+            ptr != nullptr && ptr->is_mut && bound.kind == Bound::Interface &&
+            is_type_param(ptr->pointee))
+            type = ptr->pointee;
+        const auto& kind = types.get(type).kind;
+        std::string name;
+        std::string detail;
+        bool ok = false;
+        switch (bound.kind) {
+        case Bound::Numeric:
+            name = "Numeric";
+            ok = types.is_numeric(type);
+            break;
+        case Bound::Ord:
+            name = "Ord";
+            ok = types.is_numeric(type) || type == types.char_ty() ||
+                 type == types.str_ty();
+            detail = "numbers, 'char', and 'str' can be ordered";
+            break;
+        case Bound::Eq:
+            name = "Eq";
+            ok = types.is_numeric(type) || type == types.char_ty() ||
+                 type == types.str_ty() || type == types.bool_ty() ||
+                 std::holds_alternative<PointerType>(kind);
+            detail = "numbers, 'bool', 'char', 'str', and pointers can be "
+                     "compared";
+            break;
+        case Bound::Hash:
+            name = "Hash";
+            ok = types.is_fixed_int(type) || type == types.str_ty() ||
+                 type == types.bool_ty();
+            detail = "fixed-width integers, 'bool', and 'str' can be hashed";
+            break;
+        case Bound::Interface:
+            name = types.to_string(bound.iface);
+            if (!is_type_param(type)) {
+                const auto problems = interface_problems(type, bound);
+                ok = problems.empty();
+                for (const std::string& p : problems)
+                    detail += (detail.empty() ? "" : "; ") + p;
+            }
+            break;
+        }
+        if (is_type_param(type)) {
+            const auto it = param_bounds_.find(type);
+            ok = bound.kind != Bound::Interface
+                     ? has_bound(type, bound.kind)
+                     : it != param_bounds_.end() &&
+                           std::ranges::any_of(it->second, [&](const Bound& b) {
+                               return b.iface == bound.iface &&
+                                      b.args == bound.args;
+                           });
+            detail = std::format("declare '{}: {}'", types.to_string(type),
+                                 name);
+        }
+        if (!ok) {
+            report_once("S0008",
+                        std::format("type '{}' does not satisfy '{}'",
+                                    mod_.types.to_string(type), name),
+                        span, std::move(detail));
+        }
+        return ok;
+    }
+
+    /// @brief Checks type arguments against the bounds of their parameters.
+    /// @return Whether they all fit; errors have been reported otherwise.
+    bool check_generic_bounds(std::span<const ast::GenericParam> gparams,
                               const std::vector<TypeId>& gargs,
                               const std::string& module_prefix,
                               source::SourceSpan span)
     {
         // Bounds name interfaces from the declaring module, not the caller's.
         const ScopedModulePrefix in_module(*this, module_prefix);
+        std::map<std::string, TypeId> env;
+        for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i)
+            env[std::string(gparams[i].name)] = gargs[i];
+        bool ok = true;
         for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
-            for (const ast::TypeNode* bound : gparams[i].bounds) {
-                const TypeId bty = resolve_type(bound, {}, {});
-                if (const auto* it =
-                        std::get_if<InterfaceType>(&mod_.types.get(bty).kind)) {
-                    if (!satisfies_interface(gargs[i], it->iface_id)) {
-                        diag_.report_error(
-                            "S0008",
-                            std::format("type '{}' does not satisfy interface '{}'",
-                                        mod_.types.to_string(gargs[i]),
-                                        it->name),
-                            span);
-                    }
-                }
+            for (const ast::TypeNode* node : gparams[i].bounds) {
+                const auto bound = resolve_bound(node, env);
+                ok = bound && check_bound(gargs[i], *bound, span) && ok;
             }
+        }
+        return ok;
+    }
+
+    // ------------------------------------------------------------------
+    // Generic bodies, checked where they are written
+    // ------------------------------------------------------------------
+
+    /// @brief Makes placeholders for @p generics, records their bounds, and
+    ///        adds them to @p env.
+    /// @return The placeholders in declaration order.
+    std::vector<TypeId>
+    declare_params(std::span<const ast::GenericParam> generics,
+                   std::map<std::string, TypeId>& env)
+    {
+        std::vector<TypeId> params;
+        for (const auto& g : generics) {
+            const TypeId id =
+                mod_.types.intern_type_param(std::string(g.name));
+            params.push_back(id);
+            env[std::string(g.name)] = id;
+            param_bounds_.erase(id);
+        }
+        for (std::size_t i = 0; i < generics.size(); ++i) {
+            for (const ast::TypeNode* node : generics[i].bounds) {
+                if (auto bound = resolve_bound(node, env))
+                    param_bounds_[params[i]].push_back(std::move(*bound));
+            }
+        }
+        return params;
+    }
+
+    /// @brief Lowers one body whose types may be placeholders.
+    void check_body(const std::string& name, const ast::FunDecl* decl,
+                    const std::string& owner,
+                    const std::map<std::string, TypeId>& env)
+    {
+        if (decl->body != nullptr)
+            lower_function(name, decl, owner, env, true);
+    }
+
+    /// @brief Checks the generic methods of @p owner, whose own type
+    ///        parameters are in @p outer.
+    void check_generic_methods(const std::string& owner,
+                               std::span<const ast::FunDecl* const> methods,
+                               const std::map<std::string, TypeId>& outer)
+    {
+        const auto outer_bounds = param_bounds_;
+        for (const ast::FunDecl* m : methods) {
+            if (m->generics.empty())
+                continue;
+            const std::string name = std::format("{}.{}", owner, m->name);
+            auto env = outer;
+            param_bounds_ = outer_bounds;
+            const ScopedModulePrefix in_module(*this, module_prefix_of(owner));
+            declare_params(m->generics, env);
+            FnSig sig = fn_sigs_.at(name);
+            resolve_fun_signature(sig, env, owner);
+            fn_sigs_[name + "$check"] = sig;
+            check_body(name + "$check", m, owner, env);
+        }
+        param_bounds_ = outer_bounds;
+    }
+
+    /// @brief Instantiates each generic type with its own placeholders and
+    ///        checks its methods.
+    void check_generic_types()
+    {
+        const auto check = [this](const std::string& base, const auto* decl) {
+            if (decl->generics.empty())
+                return;
+            param_bounds_.clear();
+            std::map<std::string, TypeId> env;
+            const ScopedModulePrefix in_module(*this, module_prefix_of(base));
+            const auto params = declare_params(decl->generics, env);
+            // Methods are only queued while some function is being lowered.
+            HirFunction nowhere;
+            cur_fn_ = &nowhere;
+            const std::size_t first = pending_mono_funs_.size();
+            TypeId self = kInvalidTypeId;
+            if constexpr (std::is_same_v<std::decay_t<decltype(*decl)>,
+                                         ast::StructDecl>)
+                self = instantiate_generic_struct(base, decl, params,
+                                                  decl->span);
+            else
+                self = instantiate_generic_enum(base, decl, params,
+                                                decl->span);
+            cur_fn_ = nullptr;
+            if (self == mod_.types.error_ty())
+                return;
+            const std::string owner = mangle_generic(base, params);
+            std::vector<PendingMonoFun> bodies;
+            for (std::size_t i = first; i < pending_mono_funs_.size(); ++i) {
+                if (pending_mono_funs_[i].owner_struct == owner)
+                    bodies.push_back(pending_mono_funs_[i]);
+            }
+            for (const PendingMonoFun& body : bodies)
+                check_body(body.canonical_name, body.ast, owner,
+                           body.type_env);
+            check_generic_methods(owner, decl->methods, env);
+        };
+        for (const auto& [name, decl] : struct_decls_)
+            check(name, decl);
+        for (const auto& [name, decl] : enum_decls_)
+            check(name, decl);
+    }
+
+    /// @brief Checks generic functions and the generic methods of plain types.
+    void check_generic_functions()
+    {
+        std::vector<std::string> names;
+        for (const auto& [name, sig] : fn_sigs_) {
+            if (sig.is_generic && sig.owner_struct.empty() &&
+                sig.ast != nullptr)
+                names.push_back(name);
+        }
+        for (const std::string& name : names) {
+            param_bounds_.clear();
+            std::map<std::string, TypeId> env;
+            FnSig sig = fn_sigs_.at(name);
+            const ScopedModulePrefix in_module(*this, sig.module_prefix);
+            declare_params(sig.ast->generics, env);
+            resolve_fun_signature(sig, env, {});
+            sig.is_generic = false;
+            fn_sigs_[name + "$check"] = sig;
+            check_body(name + "$check", sig.ast, {}, env);
+        }
+        param_bounds_.clear();
+        for (const auto& [name, decl] : struct_decls_) {
+            if (decl->generics.empty())
+                check_generic_methods(name, decl->methods, {});
+        }
+        for (const auto& [name, decl] : enum_decls_) {
+            if (decl->generics.empty())
+                check_generic_methods(name, decl->methods, {});
         }
     }
 
@@ -1039,8 +1471,9 @@ private:
                                       const std::vector<TypeId>& args,
                                       source::SourceSpan span)
     {
-        check_generic_bounds(decl->generics, args, module_prefix_of(base_name),
-                             span);
+        if (!check_generic_bounds(decl->generics, args,
+                                  module_prefix_of(base_name), span))
+            return mod_.types.error_ty();
 
         const std::string mangled = mangle_generic(base_name, args);
         if (struct_name_to_type_.contains(mangled))
@@ -1084,8 +1517,18 @@ private:
         std::vector<TypeId> args;
         for (const ast::TypeNode* a : ast_args)
             args.push_back(resolve_type(a, type_env, self_struct));
-        check_generic_bounds(decl->generics, args, module_prefix_of(base_name),
-                             span);
+        return instantiate_generic_enum(base_name, decl, args, span);
+    }
+
+    /// @brief Instantiates generic enum @p base_name with resolved arguments.
+    TypeId instantiate_generic_enum(const std::string& base_name,
+                                    const ast::EnumDecl* decl,
+                                    const std::vector<TypeId>& args,
+                                    source::SourceSpan span)
+    {
+        if (!check_generic_bounds(decl->generics, args,
+                                  module_prefix_of(base_name), span))
+            return mod_.types.error_ty();
 
         const std::string mangled = mangle_generic(base_name, args);
         if (enum_name_to_type_.contains(mangled))
@@ -1119,8 +1562,9 @@ private:
                 span);
             return base_name;
         }
-        check_generic_bounds(tmpl.ast->generics, gargs, tmpl.module_prefix,
-                             span);
+        if (!check_generic_bounds(tmpl.ast->generics, gargs,
+                                  tmpl.module_prefix, span))
+            return {};
 
         const std::string mangled = mangle_generic(base_name, gargs);
         if (fn_sigs_.contains(mangled))
@@ -1585,7 +2029,9 @@ private:
                               std::is_same_v<T, BigIntType> ||
                               std::is_same_v<T, BigRatType> ||
                               std::is_same_v<T, BigFloatType> ||
+                              std::is_same_v<T, TypeParamType> ||
                               std::is_same_v<T, ErrorType>) {
+                    // A type parameter is judged in each instance.
                     return true;
                 } else if constexpr (std::is_same_v<T, ArrayType>) {
                     return is_zero_initializable(k.elem);
@@ -2143,6 +2589,11 @@ private:
         const TypeTable& t = mod_.types;
         if (src == dst || src == t.error_ty() || dst == t.error_ty())
             return true;
+        const bool src_param = has_bound(src, Bound::Numeric);
+        const bool dst_param = has_bound(dst, Bound::Numeric);
+        if (src_param || dst_param)
+            return (src_param || t.is_numeric(src)) &&
+                   (dst_param || t.is_numeric(dst));
         const auto is_pointer = [&t](TypeId ty) {
             return std::holds_alternative<PointerType>(t.get(ty).kind);
         };
@@ -2271,7 +2722,8 @@ private:
                          expected == mod_.types.bigint_ty() ||
                          expected == mod_.types.bigrat_ty() ||
                          expected == mod_.types.bigfloat_ty() ||
-                         mod_.types.is_float(expected))) {
+                         mod_.types.is_float(expected) ||
+                         has_bound(expected, Bound::Numeric))) {
                         validate_int_fits_type(e.value, expected, expr->span);
                         resolved = expected;
                     }
@@ -2284,7 +2736,8 @@ private:
                     TypeId resolved =
                         (expected != kInvalidTypeId &&
                          (mod_.types.is_float(expected) ||
-                          expected == mod_.types.bigfloat_ty()))
+                          expected == mod_.types.bigfloat_ty() ||
+                          has_bound(expected, Bound::Numeric)))
                             ? expected
                             : mod_.types.f64_ty();
                     return std::make_unique<HirExpr>(HirExpr{
@@ -2688,6 +3141,8 @@ private:
                 gargs.push_back(
                     resolve_type(a, *cur_type_env_, cur_owner_struct_));
             target = instantiate_generic_fun(name, gargs, span);
+            if (target.empty())
+                return error_expr(span);
         } else if (fn_sigs_.at(name).is_generic) {
             diag_.report_error(
                 "S0022",
@@ -2842,6 +3297,16 @@ private:
                        u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : expected);
         const TypeId out_ty =
             u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : inner->type;
+        if ((u.op == ast::UnaryOp::Neg || u.op == ast::UnaryOp::Pos) &&
+            is_type_param(inner->type) &&
+            !has_bound(inner->type, Bound::Numeric)) {
+            report_once("S0013",
+                        std::format("cannot negate a value of type '{}'",
+                                    mod_.types.to_string(inner->type)),
+                        span,
+                        std::format("declare '{}: Numeric'",
+                                    mod_.types.to_string(inner->type)));
+        }
         return std::make_unique<HirExpr>(HirExpr{
             .type = out_ty,
             .span = span,
@@ -2869,6 +3334,27 @@ private:
         const bool is_big = lhs == mod_.types.bigint_ty() ||
                             lhs == mod_.types.bigrat_ty() ||
                             lhs == mod_.types.bigfloat_ty();
+        if (lhs == rhs && is_type_param(lhs)) {
+            const Bound::Kind need = op == Eq || op == Ne ? Bound::Eq
+                                     : op == Lt || op == Le || op == Gt ||
+                                             op == Ge
+                                         ? Bound::Ord
+                                         : Bound::Numeric;
+            if (is_bit || !has_bound(lhs, need)) {
+                const std::string_view name = need == Bound::Eq    ? "Eq"
+                                              : need == Bound::Ord ? "Ord"
+                                                                   : "Numeric";
+                report_once(
+                    "S0028",
+                    std::format("operator is not defined for '{}'",
+                                mod_.types.to_string(lhs)),
+                    span,
+                    is_bit ? "no bound promises bit operators"
+                           : std::format("declare '{}: {}'",
+                                         mod_.types.to_string(lhs), name));
+            }
+            return;
+        }
         bool ok = false;
         if (op == Eq || op == Ne || op == Lt || op == Le || op == Gt || op == Ge)
             ok = lhs == rhs ? !is_compound(lhs)
@@ -3329,6 +3815,11 @@ private:
         for (const auto& g : generics) {
             const auto it = found.find(g.name);
             if (it == found.end()) {
+                // An argument that failed to lower has been reported.
+                if (std::ranges::any_of(site.lowered, [this](const auto& a) {
+                        return a != nullptr && a->type == mod_.types.error_ty();
+                    }))
+                    return std::nullopt;
                 diag_.report_error(
                     "S0022",
                     std::format("cannot infer type parameter '{}' of '{}'",
@@ -3374,6 +3865,8 @@ private:
                 return error_expr(site.span);
             }
             target = instantiate_generic_fun(target, gargs, site.span);
+            if (target.empty())
+                return error_expr(site.span);
         }
 
         const FnSig& sig = fn_sigs_.at(target); // std::map: stable reference
@@ -3571,7 +4064,9 @@ private:
         while (const auto* ptr =
                    std::get_if<PointerType>(&mod_.types.get(pointee).kind))
             pointee = ptr->pointee;
-        if (pointee == mod_.types.error_ty()) // Reported where it came from.
+        // Errors were reported where they came from, and an unknown type is
+        // derived in each instance.
+        if (pointee == mod_.types.error_ty() || mentions_param(pointee))
             return error_expr(span);
         const JsonDeriveQueries queries{
             .generic_base = [this](TypeId id) -> std::string_view {
@@ -3684,6 +4179,7 @@ private:
                 auto val = lower_expr(call.args[0], kInvalidTypeId);
                 const auto& k = mod_.types.get(val->type).kind;
                 if (val->type != mod_.types.error_ty() &&
+                    !has_bound(val->type, Bound::Hash) &&
                     val->type != mod_.types.str_ty() &&
                     val->type != mod_.types.bool_ty() &&
                     !std::holds_alternative<SignedIntType>(k) &&
@@ -3813,6 +4309,7 @@ private:
             if (id->name == "drop" && call.args.size() == 1) {
                 auto arg = lower_expr(call.args[0], kInvalidTypeId);
                 if (arg->type != mod_.types.error_ty() &&
+                    !is_type_param(arg->type) &&
                     !type_needs_drop(mod_, arg->type)) {
                     diag_.report_error(
                         "S0015",
@@ -4017,6 +4514,10 @@ private:
                 });
             }
 
+            if (is_type_param(recv_ty))
+                return lower_bound_call(recv_ty, std::move(recv), fld->field,
+                                        call, span);
+
             const auto& recv_kind = mod_.types.get(recv_ty).kind;
             std::string owner;
             if (const auto* st = std::get_if<StructType>(&recv_kind))
@@ -4116,6 +4617,67 @@ private:
             .span = span,
             .kind = std::move(hc),
         });
+    }
+
+    /// @brief Lowers a method call on a value of a type parameter, which only a
+    ///        bound can promise. The result is never turned into code.
+    /// @param self Type parameter of the receiver.
+    /// @param recv Lowered receiver.
+    /// @param method Method name.
+    /// @param call Call as written.
+    /// @param span Span of the call.
+    std::unique_ptr<HirExpr> lower_bound_call(TypeId self,
+                                              std::unique_ptr<HirExpr> recv,
+                                              std::string_view method,
+                                              const ast::CallExpr& call,
+                                              source::SourceSpan span)
+    {
+        const auto bounds = param_bounds_.find(self);
+        const std::vector<Bound> declared =
+            bounds == param_bounds_.end() ? std::vector<Bound>{}
+                                          : bounds->second;
+        for (const Bound& bound : declared) {
+            if (bound.kind != Bound::Interface)
+                continue;
+            const std::uint32_t iface_id =
+                std::get<InterfaceType>(mod_.types.get(bound.iface).kind)
+                    .iface_id;
+            const auto methods = mod_.interfaces[iface_id].methods;
+            const auto found = std::ranges::find_if(
+                methods, [method](const auto& m) { return m.name == method; });
+            if (found == methods.end())
+                continue;
+            const auto env = interface_env(bound);
+            HirCall hc;
+            hc.callee_name = "__slang_bound_method";
+            hc.args.push_back(std::move(recv));
+            if (call.args.size() != found->params.size()) {
+                report_once("S0016",
+                            std::format("'{}' expects {} argument(s), got {}",
+                                        method, found->params.size(),
+                                        call.args.size()),
+                            span);
+            }
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                const TypeId want =
+                    i < found->params.size()
+                        ? substitute(found->params[i], self, bound.iface, env)
+                        : kInvalidTypeId;
+                hc.args.push_back(lower_expr(call.args[i], want));
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = substitute(found->ret, self, bound.iface, env),
+                .span = span,
+                .kind = std::move(hc),
+            });
+        }
+        report_once("S0030",
+                    std::format("'{}' has no method '{}'",
+                                mod_.types.to_string(self), method),
+                    span, "only a bound on the type parameter can promise one");
+        for (const ast::Expr* a : call.args)
+            lower_expr(a, kInvalidTypeId);
+        return error_expr(span);
     }
 
     std::unique_ptr<HirExpr> lower_struct_lit(const ast::StructLitExpr& sl,
@@ -4821,6 +5383,8 @@ private:
         std::vector<TypeId> args;
     };
     std::unordered_map<TypeId, GenericOrigin> generic_origins_;
+    /// Bounds of the type parameters of the generic being checked.
+    std::map<TypeId, std::vector<Bound>> param_bounds_;
 
     std::map<std::string, std::uint32_t> struct_name_to_id_;
     std::map<std::string, TypeId> struct_name_to_type_;
@@ -4871,8 +5435,7 @@ hir::HirModule SemanticAnalyzer::analyze_module(
     std::string_view module_name,
     std::span<const ast::Program* const> programs)
 {
-    ModuleAnalyzer analyzer(module_name, diag_, logger_);
-    return analyzer.run(programs);
+    return analyze_with_imports(module_name, programs, {});
 }
 
 hir::HirModule SemanticAnalyzer::analyze_with_imports(
@@ -4881,7 +5444,20 @@ hir::HirModule SemanticAnalyzer::analyze_with_imports(
     std::span<const ImportedModule> imports)
 {
     ModuleAnalyzer analyzer(module_name, diag_, logger_);
-    return analyzer.run(programs, imports);
+    hir::HirModule module = analyzer.run(programs, imports);
+
+    diag::DiagnosticEngine generic_diag;
+    ModuleAnalyzer(module_name, generic_diag, nullptr)
+        .check_generics(programs, imports);
+    // An instance may already have reported the same place.
+    std::set<std::pair<std::uint32_t, std::size_t>> seen;
+    for (const auto& d : diag_.diagnostics())
+        seen.emplace(d.span.start.file, d.span.start.offset);
+    for (const auto& d : generic_diag.diagnostics()) {
+        if (seen.emplace(d.span.start.file, d.span.start.offset).second)
+            diag_.report(d);
+    }
+    return module;
 }
 
 } // namespace slang::sema

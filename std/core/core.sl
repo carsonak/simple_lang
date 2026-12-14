@@ -136,7 +136,7 @@ pub enum Ordering {
 }
 
 /// Orders two values with the built-in comparison operators.
-pub fun compare![T](a: *T, b: *T) -> Ordering {
+pub fun compare![T: Ord](a: *T, b: *T) -> Ordering {
     if a.* < b.* {
         return Ordering.Less;
     }

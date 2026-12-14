@@ -122,7 +122,7 @@ enum ResultTag {
     Err(i64),
 }
 
-fun double_val![T](x: T) -> T {
+fun double_val![T: Numeric](x: T) -> T {
     return x + x;
 }
 
@@ -681,7 +681,7 @@ struct Acc { t: i64; fun put(self: *mut Self, n: i64) -> i64 { self.t += n; retu
 struct Wrap![T: Sink] {
     w: *mut T;
     fun new(w: *mut T, start: i64 = 1) -> Self { w.put(start); return Wrap![T].{ w: w }; }
-    fun go![N](self: *mut Self, n: N) -> i64 { return self.w.put(n as i64); }
+    fun go![N: Numeric](self: *mut Self, n: N) -> i64 { return self.w.put(n as i64); }
     fun make(w: *mut T) -> Self { return Wrap![T].{ w: w }; }
 }
 fun pick![T](a: T, b: T, first: bool) -> T { if first { return a; } return b; }
