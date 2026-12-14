@@ -671,6 +671,57 @@ fun main() -> i64 {
     CHECK(*res == 6);
 }
 
+TEST_CASE("Generic arguments are inferred for functions, methods, and constructors",
+          "[codegen][jit][e2e][generics]")
+{
+    auto res = jit_run_i64(R"(
+interface Sink { fun put(self: *mut Self, n: i64) -> i64; }
+struct Acc { t: i64; fun put(self: *mut Self, n: i64) -> i64 { self.t += n; return self.t; } }
+struct Wrap![T: Sink] {
+    w: *mut T;
+    fun new(w: *mut T, start: i64 = 1) -> Self { w.put(start); return Wrap![T].{ w: w }; }
+    fun go![N](self: *mut Self, n: N) -> i64 { return self.w.put(n as i64); }
+    fun make(w: *mut T) -> Self { return Wrap![T].{ w: w }; }
+}
+fun pick![T](a: T, b: T, first: bool) -> T { if first { return a; } return b; }
+fun main() -> i64 {
+    var a = Acc.{ t: 0 };
+    var w = Wrap(a.&mut);           // struct argument inferred, default used: t = 1
+    const small: i32 = 4;
+    w.go(small);                    // method argument inferred: t = 5
+    var v = Wrap![Acc].make(a.&mut); // static method on a generic struct
+    v.go(5);                        // literal falls back to i64: t = 10
+    const x: i32 = pick(1, small, false); // literal adopts i32
+    return a.t + (x as i64);        // 14
+}
+)");
+    REQUIRE(res.has_value());
+    CHECK(*res == 14);
+}
+
+TEST_CASE("Calls with wrong arity or uninferable type arguments are rejected",
+          "[codegen][e2e][diag]")
+{
+    const auto rejects = [](const std::string& body) {
+        auto res = jit_run_i64(
+            "struct S { x: i64; fun of(x: i64) -> Self { return S.{ x: x }; }\n"
+            "  fun add(self: *Self, y: i64) -> i64 { return self.x + y; } }\n"
+            "enum E { V(i64), N }\n"
+            "fun f(a: i64, b: i64 = 2) -> i64 { return a + b; }\n"
+            "fun none![T]() -> i64 { return 0; }\n"
+            "fun main() -> i64 { const s = S.of(1); " + body + " return 0; }");
+        return !res.has_value() && res.error() == "sema error";
+    };
+    CHECK_FALSE(rejects("f(1); s.add(2); const e = E.V(1);"));
+    CHECK(rejects("f();"));
+    CHECK(rejects("f(1, 2, 3);"));
+    CHECK(rejects("s.add();"));
+    CHECK(rejects("S.of();"));
+    CHECK(rejects("const e = E.V();"));
+    CHECK(rejects("const e = E.V(1, 2);"));
+    CHECK(rejects("none();"));
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {
