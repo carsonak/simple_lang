@@ -554,6 +554,48 @@ private:
         builder_.SetInsertPoint(some_bb);
     }
 
+    /// @brief Stops the program with @p code when @p bad is true.
+    /// @param bad `i1` that is true for an invalid operation.
+    /// @param code Run-time error code.
+    /// @param why Message printed with the code.
+    void emit_trap_if(llvm::Value* bad, std::string_view code,
+                      std::string_view why)
+    {
+        auto* trap_bb =
+            llvm::BasicBlock::Create(ctx_, "check.trap", cur_llvm_fn_);
+        auto* ok_bb = llvm::BasicBlock::Create(ctx_, "check.ok", cur_llvm_fn_);
+        builder_.CreateCondBr(bad, trap_bb, ok_bb);
+        builder_.SetInsertPoint(trap_bb);
+        builder_.CreateCall(
+            rt_fn("slang_rt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
+            {make_global_cstr(code), make_global_cstr(why)});
+        builder_.CreateUnreachable();
+        builder_.SetInsertPoint(ok_bb);
+    }
+
+    /// @brief Widens an index or slice bound so that it compares unsigned
+    ///        against a length: negative values become too large.
+    /// @param value Integer of any width.
+    /// @param type Its source type.
+    /// @return `iN` with `N >= 64`.
+    llvm::Value* widen_index(llvm::Value* value, TypeId type)
+    {
+        const unsigned bits = value->getType()->getIntegerBitWidth();
+        return builder_.CreateIntCast(
+            value, builder_.getIntNTy(std::max(bits, 64U)),
+            !is_unsigned_type(type));
+    }
+
+    /// @brief Returns whether the `i64` @p limit is below the widened index
+    ///        @p index, or equal to it when @p inclusive is false.
+    llvm::Value* emit_past(llvm::Value* index, llvm::Value* limit,
+                           bool inclusive)
+    {
+        llvm::Value* wide = builder_.CreateZExt(limit, index->getType());
+        return inclusive ? builder_.CreateICmpUGT(index, wide)
+                         : builder_.CreateICmpUGE(index, wide);
+    }
+
     /// @brief Records the first internal lowering failure; emit() returns it.
     void report_internal_error(std::string msg)
     {
@@ -1605,22 +1647,29 @@ private:
         if (const auto* idx = std::get_if<HirIndex>(&expr->kind)) {
             // Extended by its own type; GEP would read a `u8` as signed.
             llvm::Value* i_val =
-                coerce_to_i64(emit_expr(idx->index.get()), idx->index->type);
+                widen_index(emit_expr(idx->index.get()), idx->index->type);
+            const auto checked = [&](llvm::Value* length) {
+                emit_trap_if(emit_past(i_val, length, false), "RT0010",
+                             "index out of bounds");
+                return builder_.CreateTrunc(i_val, i64_ty_);
+            };
             const auto& tk = hir_.types.get(idx->target->type).kind;
-            if (std::holds_alternative<ArrayType>(tk)) {
+            if (const auto* ar = std::get_if<ArrayType>(&tk)) {
                 llvm::Value* arr_ptr = emit_lvalue_ptr(idx->target.get());
                 if (arr_ptr == nullptr)
                     arr_ptr = spill(emit_borrow(idx->target.get()), "idx.arr");
                 llvm::Type* arr_ty = lower_type(idx->target->type);
                 return builder_.CreateGEP(
                     arr_ty, arr_ptr,
-                    {llvm::ConstantInt::get(i64_ty_, 0), i_val});
+                    {llvm::ConstantInt::get(i64_ty_, 0),
+                     checked(llvm::ConstantInt::get(i64_ty_, ar->length))});
             }
             if (const auto* sl = std::get_if<SliceType>(&tk)) {
                 llvm::Value* slice_val = emit_borrow(idx->target.get());
                 llvm::Value* data_ptr = builder_.CreateExtractValue(slice_val, 0);
-                return builder_.CreateGEP(lower_type(sl->elem), data_ptr,
-                                          {i_val});
+                llvm::Value* at =
+                    checked(builder_.CreateExtractValue(slice_val, 1));
+                return builder_.CreateGEP(lower_type(sl->elem), data_ptr, {at});
             }
         }
         if (const auto* dr = std::get_if<HirDeref>(&expr->kind)) {
@@ -2049,15 +2098,22 @@ private:
                         base_ptr = builder_.CreateExtractValue(sv, 0);
                         total_len = builder_.CreateExtractValue(sv, 1);
                     }
+                    // Both bounds must lie in `0..=len`, in order.
+                    const auto bound = [&](const HirExpr* at,
+                                           llvm::Value* limit) {
+                        llvm::Value* value =
+                            widen_index(emit_expr(at), at->type);
+                        emit_trap_if(emit_past(value, limit, true), "RT0011",
+                                     "slice bounds out of range");
+                        return builder_.CreateTrunc(value, i64_ty_);
+                    };
+                    llvm::Value* hi = e.end != nullptr
+                                          ? bound(e.end.get(), total_len)
+                                          : total_len;
                     llvm::Value* lo =
                         e.start != nullptr
-                            ? coerce_to_i64(emit_expr(e.start.get()),
-                                            e.start->type)
+                            ? bound(e.start.get(), hi)
                             : llvm::ConstantInt::get(i64_ty_, 0);
-                    llvm::Value* hi =
-                        e.end != nullptr
-                            ? coerce_to_i64(emit_expr(e.end.get()), e.end->type)
-                            : total_len;
                     llvm::Value* new_ptr =
                         builder_.CreateGEP(elem_llvm_ty, base_ptr, {lo});
                     llvm::Value* new_len = builder_.CreateSub(hi, lo);
@@ -2454,12 +2510,8 @@ private:
         case ast::BinaryOp::Add: return builder_.CreateAdd(lhs, rhs);
         case ast::BinaryOp::Sub: return builder_.CreateSub(lhs, rhs);
         case ast::BinaryOp::Mul: return builder_.CreateMul(lhs, rhs);
-        case ast::BinaryOp::Div:
-            return is_u ? builder_.CreateUDiv(lhs, rhs)
-                        : builder_.CreateSDiv(lhs, rhs);
-        case ast::BinaryOp::Mod:
-            return is_u ? builder_.CreateURem(lhs, rhs)
-                        : builder_.CreateSRem(lhs, rhs);
+        case ast::BinaryOp::Div: return emit_int_divide(lhs, rhs, is_u, false);
+        case ast::BinaryOp::Mod: return emit_int_divide(lhs, rhs, is_u, true);
         case ast::BinaryOp::Pow: {
             llvm::Value* b64 = coerce_to_i64(lhs, operand_ty);
             llvm::Value* e64 = coerce_to_i64(rhs, operand_ty);
@@ -2471,10 +2523,8 @@ private:
         case ast::BinaryOp::BitAnd: return builder_.CreateAnd(lhs, rhs);
         case ast::BinaryOp::BitOr: return builder_.CreateOr(lhs, rhs);
         case ast::BinaryOp::BitXor: return builder_.CreateXor(lhs, rhs);
-        case ast::BinaryOp::Shl: return builder_.CreateShl(lhs, rhs);
-        case ast::BinaryOp::Shr:
-            return is_u ? builder_.CreateLShr(lhs, rhs)
-                        : builder_.CreateAShr(lhs, rhs);
+        case ast::BinaryOp::Shl: return emit_shift(lhs, rhs, false, is_u);
+        case ast::BinaryOp::Shr: return emit_shift(lhs, rhs, true, is_u);
         case ast::BinaryOp::Eq: return builder_.CreateICmpEQ(lhs, rhs);
         case ast::BinaryOp::Ne: return builder_.CreateICmpNE(lhs, rhs);
         case ast::BinaryOp::Lt:
@@ -2491,6 +2541,53 @@ private:
                         : builder_.CreateICmpSGE(lhs, rhs);
         default: return lhs;
         }
+    }
+
+    /// @brief Integer `/` or `%`. A zero divisor stops the program. The smallest
+    ///        value divided by -1 wraps, like the other operators.
+    llvm::Value* emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
+                                 bool is_unsigned, bool remainder)
+    {
+        llvm::Type* type = rhs->getType();
+        llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+        emit_trap_if(builder_.CreateICmpEQ(rhs, zero), "RT0001",
+                     "integer division by zero");
+        if (is_unsigned) {
+            return remainder ? builder_.CreateURem(lhs, rhs)
+                             : builder_.CreateUDiv(lhs, rhs);
+        }
+        // LLVM leaves `MIN / -1` undefined, so -1 never reaches it.
+        llvm::Value* negates = builder_.CreateICmpEQ(
+            rhs, llvm::Constant::getAllOnesValue(type));
+        llvm::Value* safe = builder_.CreateSelect(
+            negates, llvm::ConstantInt::get(type, 1), rhs);
+        if (remainder) {
+            return builder_.CreateSelect(negates, zero,
+                                         builder_.CreateSRem(lhs, safe));
+        }
+        return builder_.CreateSelect(negates, builder_.CreateNeg(lhs),
+                                     builder_.CreateSDiv(lhs, safe));
+    }
+
+    /// @brief Shift by any amount. Amounts of the width or more (negative ones
+    ///        count as huge) shift everything out, leaving 0 or the sign.
+    llvm::Value* emit_shift(llvm::Value* lhs, llvm::Value* rhs, bool right,
+                            bool is_unsigned)
+    {
+        llvm::Type* type = lhs->getType();
+        const unsigned bits = type->getIntegerBitWidth();
+        llvm::Value* out = builder_.CreateICmpUGE(
+            rhs, llvm::ConstantInt::get(type, bits));
+        llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+        if (right && !is_unsigned) {
+            llvm::Value* amount = builder_.CreateSelect(
+                out, llvm::ConstantInt::get(type, bits - 1), rhs);
+            return builder_.CreateAShr(lhs, amount);
+        }
+        llvm::Value* amount = builder_.CreateSelect(out, zero, rhs);
+        llvm::Value* shifted = right ? builder_.CreateLShr(lhs, amount)
+                                     : builder_.CreateShl(lhs, amount);
+        return builder_.CreateSelect(out, zero, shifted);
     }
 
     /// @brief Returns whether @p id is an arbitrary-precision number.

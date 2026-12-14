@@ -727,6 +727,47 @@ fun main() -> i64 {
 )SL") == 134);
 }
 
+TEST_CASE("Invalid indexes, slices, and divisors stop the program",
+          "[driver][e2e][safety]")
+{
+    // A trap aborts, which the shell reports as 134.
+    const auto stops = [](const std::string& body) {
+        return run_std_program("slang_trap_test",
+                               "fun main() -> i32 { " + body + " }\n") == 134;
+    };
+    CHECK(stops("var a = [1, 2, 3]; var i = 3; return a[i] as i32;"));
+    CHECK(stops("var a = [1, 2, 3]; var i = -1; a[i] = 9; return 0;"));
+    CHECK(stops("var a = [1, 2, 3]; const s = a[0..]; var i = 7; "
+                "return s[i] as i32;"));
+    CHECK(stops("var a = [1, 2, 3]; var n = 9; return a[0..n].len() as i32;"));
+    CHECK(stops("var a = [1, 2, 3]; var n = 2; return a[n..1].len() as i32;"));
+    CHECK(stops("const s = \"abc\"; var n = 4; return s[n..].len() as i32;"));
+    CHECK(stops("var d = 0; return (5 / d) as i32;"));
+    CHECK(stops("var d: u8 = 0; return (5 % d) as i32;"));
+
+    CHECK(run_std_program("slang_arith_edge_test", R"SL(fun main() -> i32 {
+    var min: i8 = -128;
+    var minus: i8 = -1;
+    if min / minus != min or min % minus != 0 { return 1; }
+    var one: i64 = 1;
+    var far: i64 = 70;
+    var back: i64 = -1;
+    if one << far != 0 or one >> far != 0 or one << back != 0 { return 2; }
+    var neg: i64 = -8;
+    if neg >> far != -1 { return 3; }
+    var small: u8 = 255;
+    var eight: u8 = 8;
+    if small >> eight != 0 or small << eight != 0 { return 4; }
+    small <<= eight;
+    if small != 0 { return 5; }
+    var a = [1, 2, 3];
+    var end = 3;
+    if a[end..].len() != 0 or a[0..end].len() != 3 { return 6; }
+    return 0;
+}
+)SL") == 0);
+}
+
 TEST_CASE("Buffered readers and writers wrap any reader or writer",
           "[driver][std][e2e][io]")
 {
