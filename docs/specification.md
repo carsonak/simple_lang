@@ -55,6 +55,9 @@
 ### Bindings & Safe Zero-Initialization
 - `const x = 10;` declares an **immutable** binding (with optional explicit type `const x: i32 = 10;`). When initialized by a compile-time constant expression it is compile-time folded (and usable in type positions such as `[MAX_SIZE]u8`); module-level `const` declarations require compile-time constant initializers.
 - `var count = 0;` declares a **mutable** binding (never-reassigned `var`s optimize identically to `const` under SSA).
+- **Immutable means all of it**: fields and elements of a `const`, a parameter, or a pattern binding cannot be assigned or borrowed with `.&mut`, and nothing can be changed through a `*T` (`S0005`). Take a `var` or a `*mut T`.
+- **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, `*mut T` is usable as `*T`, `[N]T` as `[]T`, and any member as its `Union![...]` or `Any`.
+- `_ = expr;` evaluates `expr` and destroys the result at once.
 - **Safe Zero-Initialization**: An uninitialized typed declaration (`var v: Vec![i64];`, `var n: i64;`) invokes `T.new()` if a zero-arg constructor exists, or zero-initializes plain data (primitives, slices, arrays, tuples, and structs with zero-initializable fields). Uninitialized non-null pointers (`*T`, `*mut T`) or resource handles without a 0-arg `new()` are rejected at compile time (`S0020`).
 - **Tuple Destructuring**: `const (q, r) = divmod(17, 5);` unpacks tuple values directly into bindings.
 
@@ -109,7 +112,8 @@ struct Vec2 {
   8. Bitwise `&`, then `^`, then `|`
   9. Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`
   10. Logical `and`, then `or`
-- **Operand types**: Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool`, and pointers. Structs, enums, tuples, arrays, slices, unions, and `Any` have no built-in operators (`S0028`).
+- **Conversions (`as`)**: Between fixed-width integers, `f32`, and `f64`, and between integers, `bool`, and `char`; narrowing drops the high bits, and a float out of range becomes the closest integer (NaN becomes `0`). Any fixed-width integer or float converts to `bigint` or `bigfloat`, integers and `bigint` also to `bigrat`, `bigint` to every integer and to `bigfloat`, and all three to `f32`/`f64`. Pointers convert to other pointers and integers. Anything else is an error (`S0034`).
+- **Operand types**: Both sides of an operator have the same type; convert one with `as` (`a as i64 + b`). Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool`, and pointers. Structs, enums, tuples, arrays, slices, unions, and `Any` have no built-in operators (`S0028`).
 - **Generic enum variants**: `Result.Ok(v)` takes its type arguments from the expected type (a `return`, an annotated binding, a parameter). Without one, write them out: `Result![i64, str].Ok(v)` (`S0022`). Variants are also reachable through a type alias: `type Res = Result![i64, str];` then `Res.Ok(v)`.
 
 ---
@@ -118,13 +122,21 @@ struct Vec2 {
 
 ### Conditionals & `match`
 - Headers require **no parentheses**: `if cond { ... } elif other { ... } else { ... }`.
-- `match` arms are exhaustive over enums and patterns.
+- `match` arms are exhaustive: `bool` and enums need an arm for every value or variant, other types need a `_` arm. A missing value and an arm that can never be reached are errors (`S0033`).
+- Patterns may be integers (also negative, of any width, and `bigint`), `char`, `str`, and `bool` literals. A pattern must fit the type of the matched value (`S0027`).
 - Variant payload patterns are names or `_` (`Some(x)`, `Pair(_, b)`); literal or nested payload patterns such as `Some(3)` are rejected (`S0027`).
 - Any `if`/`else`, `match`, `region`, or freestanding `{ ... }` block can produce a value via `yield`:
 
 ```text
 const label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
 ```
+
+### Every Exit Has a Value
+The language has no exceptions, so a declared type is a promise that every way out keeps:
+- A function with a return type ends every path in a `return` of a value of that type. Reaching the closing `}` is an error (`S0032`), as is `return;` or a value of another type (`S0010`). A path that never ends (`for { ... }` without `break`) needs no `return`.
+- A block, `if`, or `match` used as a value yields on every path (`S0032`), always the same type (`S0010`). An `if` used as a value therefore needs an `else`.
+- `yield` outside such a block is an error (`S0011`).
+- An error that a function can meet belongs in its type: `Result![T, E]` or `Option![T]`.
 
 ### Unified `for` Loops (`then` / `finally`)
 All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):

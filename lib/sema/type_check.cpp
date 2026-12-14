@@ -1,0 +1,520 @@
+/// @file
+/// @brief Implementation of the `check_types` pass.
+
+#include "type_check.hpp"
+
+#include <format>
+#include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+#include "slang/hir/drop_info.hpp"
+
+namespace slang::sema {
+
+namespace {
+
+using namespace slang::hir;
+
+/// @brief Walks all functions of one module.
+class TypeChecker {
+public:
+    TypeChecker(const HirModule& mod, const TypeCompatibility& compatible,
+                diag::DiagnosticEngine& diag)
+        : mod_(mod), compatible_(compatible), diag_(diag)
+    {
+        for (const auto& fn : mod_.functions)
+            functions_.emplace(fn.name, &fn);
+    }
+
+    void run()
+    {
+        for (const auto& fn : mod_.functions) {
+            fn_ = &fn;
+            targets_.clear();
+            visit_block(fn.body.get());
+        }
+    }
+
+private:
+    /// @brief Construct that a `yield` may hand its value to.
+    struct Target {
+        std::string_view label;
+        bool is_loop = false;
+        TypeId type = kInvalidTypeId;
+    };
+
+    /// @brief Reports an error once, however often a generic body is instantiated.
+    void mismatch(std::string message, source::SourceSpan span,
+                  std::string hint = {})
+    {
+        report("S0010", std::move(message), span, std::move(hint));
+    }
+
+    /// @copydoc mismatch
+    /// @param code Diagnostic code.
+    void report(std::string code, std::string message, source::SourceSpan span,
+                std::string hint = {})
+    {
+        if (reported_
+                .emplace(span.start.file, span.start.offset, span.length,
+                         message)
+                .second)
+            diag_.report_error(std::move(code), std::move(message), span,
+                               std::move(hint));
+    }
+
+    /// @brief Checks a value against the type its receiver needs.
+    /// @param value Value handed over; may be null.
+    /// @param want Required type.
+    /// @param what Subject of the error message, such as `argument 1 of 'f'`.
+    void require(const HirExpr* value, TypeId want, std::string_view what)
+    {
+        if (value == nullptr || want == kInvalidTypeId ||
+            value->type == kInvalidTypeId || compatible_(value->type, want))
+            return;
+        mismatch(std::format("{} must be '{}', not '{}'", what,
+                             mod_.types.to_string(want),
+                             mod_.types.to_string(value->type)),
+                 value->span,
+                 std::holds_alternative<InterfaceType>(
+                     mod_.types.get(want).kind)
+                     ? "interfaces only constrain type parameters: "
+                       "'fun f![T: Interface](x: *T)'"
+                     : "");
+    }
+
+    template <typename Kind>
+    [[nodiscard]] const Kind* type_as(const HirExpr* expr) const
+    {
+        return expr != nullptr
+                   ? std::get_if<Kind>(&mod_.types.get(expr->type).kind)
+                   : nullptr;
+    }
+
+    [[nodiscard]] bool is_error(const HirExpr* expr) const
+    {
+        return expr == nullptr || expr->type == mod_.types.error_ty();
+    }
+
+    /// @brief Reports an operand that has no such operation (`S0013`).
+    void reject(const HirExpr* operand, std::string_view action)
+    {
+        if (!is_error(operand))
+            report("S0013",
+                   std::format("cannot {} a value of type '{}'", action,
+                               mod_.types.to_string(operand->type)),
+                   operand->span);
+    }
+
+    /// @brief Checks a subscript or slice bound.
+    void require_integer(const HirExpr* index)
+    {
+        if (!is_error(index) && !mod_.types.is_fixed_int(index->type))
+            mismatch(std::format("an index must be an integer, not '{}'",
+                                 mod_.types.to_string(index->type)),
+                     index->span);
+    }
+
+    /// @brief Reports a change to something immutable (`S0005`).
+    /// @param place Assigned or mutably borrowed expression.
+    /// @param span Span of the change.
+    void require_mutable(const HirExpr* place, source::SourceSpan span)
+    {
+        while (place != nullptr) {
+            const HirExpr* target = nullptr;
+            const HirExpr* pointer = nullptr;
+            if (const auto* ref = std::get_if<HirLocalRef>(&place->kind)) {
+                if (fn_->locals[ref->local_id].is_const)
+                    report("S0005",
+                           std::format("cannot change '{}': it is immutable",
+                                       ref->name),
+                           span, "declare it with 'var'");
+                return;
+            }
+            if (const auto* field = std::get_if<HirField>(&place->kind)) {
+                (field->auto_deref ? pointer : target) = field->target.get();
+            } else if (const auto* deref = std::get_if<HirDeref>(&place->kind)) {
+                pointer = deref->target.get();
+            } else if (const auto* index = std::get_if<HirIndex>(&place->kind)) {
+                // Elements of a slice belong to someone else.
+                if (type_as<ArrayType>(index->target.get()) != nullptr)
+                    target = index->target.get();
+            }
+            if (const auto* ptr = type_as<PointerType>(pointer);
+                ptr != nullptr && !ptr->is_mut) {
+                report("S0005",
+                       std::format("cannot change a value through a '{}'",
+                                   mod_.types.to_string(pointer->type)),
+                       span, "take a '*mut' pointer");
+            }
+            place = target;
+        }
+    }
+
+    void visit_block(const HirBlock* blk)
+    {
+        if (blk == nullptr)
+            return;
+        for (const auto& stmt : blk->stmts)
+            visit(stmt.get());
+    }
+
+    void visit_all(const std::vector<std::unique_ptr<HirExpr>>& exprs)
+    {
+        for (const auto& e : exprs)
+            visit(e.get());
+    }
+
+    /// @brief Visits a block whose `yield` statements produce a @p type.
+    void visit_value_block(const HirBlock* blk, std::string_view label,
+                           TypeId type)
+    {
+        targets_.push_back(Target{.label = label, .type = type});
+        visit_block(blk);
+        targets_.pop_back();
+    }
+
+    void visit(const HirStmt* stmt)
+    {
+        if (stmt == nullptr)
+            return;
+        std::visit([&](const auto& s) { check(s, stmt->span); }, stmt->kind);
+    }
+
+    void visit(const HirExpr* expr)
+    {
+        if (expr == nullptr)
+            return;
+        std::visit([&](const auto& e) { check(e, *expr); }, expr->kind);
+    }
+
+    // ------------------------------------------------------------------
+    // Statements
+    // ------------------------------------------------------------------
+
+    void check(const HirLocalInit& s, source::SourceSpan)
+    {
+        visit(s.init.get());
+        const HirLocal& loc = fn_->locals[s.local_id];
+        require(s.init.get(), loc.type, std::format("'{}'", loc.name));
+    }
+
+    void check(const HirAssign& s, source::SourceSpan)
+    {
+        visit(s.target.get());
+        visit(s.value.get());
+        if (s.target != nullptr && !is_error(s.target.get())) {
+            if (!is_borrowed_value(*s.target))
+                report("S0005", "only a variable, field, element, or pointee "
+                                "can be assigned to",
+                       s.target->span);
+            else if (!std::holds_alternative<HirLocalRef>(s.target->kind))
+                require_mutable(s.target.get(), s.target->span);
+        }
+        // Operands of compound assignments were checked like any operator.
+        if (s.target != nullptr && s.op == ast::AssignOp::Assign)
+            require(s.value.get(), s.target->type, "the assigned value");
+    }
+
+    void check(const HirChanSend& s, source::SourceSpan)
+    {
+        visit(s.channel.get());
+        visit(s.value.get());
+        if (const auto* ch = type_as<ChanType>(s.channel.get()))
+            require(s.value.get(), ch->elem, "the sent value");
+        else
+            reject(s.channel.get(), "send to");
+    }
+
+    void check(const HirReturn& s, source::SourceSpan span)
+    {
+        visit(s.value.get());
+        if (s.value != nullptr) {
+            require(s.value.get(), fn_->ret_type, "the returned value");
+        } else if (fn_->ret_type != mod_.types.void_ty() &&
+                   fn_->ret_type != mod_.types.error_ty()) {
+            mismatch(std::format("'return' needs a value of type '{}'",
+                                 mod_.types.to_string(fn_->ret_type)),
+                     span);
+        }
+    }
+
+    void check(const HirBreak& s, source::SourceSpan) { visit(s.value.get()); }
+
+    void check(const HirContinue&, source::SourceSpan) {}
+
+    void check(const HirYield& s, source::SourceSpan)
+    {
+        visit(s.value.get());
+        for (std::size_t i = targets_.size(); i > 0; --i) {
+            const Target& t = targets_[i - 1];
+            if (s.label.empty() ? t.is_loop : t.label != s.label)
+                continue;
+            require(s.value.get(), t.type, "the yielded value");
+            return;
+        }
+    }
+
+    void check(const HirExprStmt& s, source::SourceSpan) { visit(s.expr.get()); }
+
+    void check(const HirBlock& s, source::SourceSpan) { visit_block(&s); }
+
+    void check(const HirFor& f, source::SourceSpan)
+    {
+        visit(f.init.get());
+        visit(f.iterable.get());
+        visit(f.condition.get());
+        require(f.condition.get(), mod_.types.bool_ty(), "a condition");
+        if (type_as<ArrayType>(f.iterable.get()) == nullptr &&
+            type_as<SliceType>(f.iterable.get()) == nullptr &&
+            type_as<ChanType>(f.iterable.get()) == nullptr)
+            reject(f.iterable.get(), "iterate over");
+        targets_.push_back(Target{.label = f.label, .is_loop = true});
+        visit(f.post.get());
+        visit_block(f.body.get());
+        targets_.pop_back();
+        visit_block(f.then_block.get());
+        visit_block(f.finally_block.get());
+    }
+
+    // ------------------------------------------------------------------
+    // Expressions
+    // ------------------------------------------------------------------
+
+    /// @brief Literals and names have nothing to check.
+    template <typename T>
+    void check(const T&, const HirExpr&)
+    {
+        static_assert(
+            std::is_same_v<T, HirIntLit> || std::is_same_v<T, HirFloatLit> ||
+            std::is_same_v<T, HirCharLit> || std::is_same_v<T, HirStringLit> ||
+            std::is_same_v<T, HirBoolLit> || std::is_same_v<T, HirLocalRef> ||
+            std::is_same_v<T, HirGlobalRef> || std::is_same_v<T, HirClosure>);
+    }
+
+    void check(const HirUnary& e, const HirExpr&)
+    {
+        const HirExpr* operand = e.operand.get();
+        visit(operand);
+        if (is_error(operand))
+            return;
+        const TypeTable& types = mod_.types;
+        switch (e.op) {
+        case ast::UnaryOp::Neg:
+        case ast::UnaryOp::Pos:
+            if (!types.is_numeric(operand->type))
+                reject(operand, "negate");
+            break;
+        case ast::UnaryOp::BitNot:
+            if (!types.is_fixed_int(operand->type))
+                reject(operand, "invert the bits of");
+            break;
+        case ast::UnaryOp::Not:
+            require(operand, types.bool_ty(), "the operand of 'not'");
+            break;
+        case ast::UnaryOp::Wait:
+            if (type_as<TaskType>(operand) == nullptr)
+                reject(operand, "wait for");
+            break;
+        case ast::UnaryOp::ChanRecv:
+            if (type_as<ChanType>(operand) == nullptr)
+                reject(operand, "receive from");
+            break;
+        default:
+            break;
+        }
+    }
+
+    void check(const HirBinary& e, const HirExpr&)
+    {
+        visit(e.lhs.get());
+        visit(e.rhs.get());
+        if (e.op == ast::BinaryOp::And || e.op == ast::BinaryOp::Or) {
+            require(e.lhs.get(), mod_.types.bool_ty(), "a condition");
+            require(e.rhs.get(), mod_.types.bool_ty(), "a condition");
+        }
+    }
+
+    void check(const HirCast& e, const HirExpr&) { visit(e.operand.get()); }
+
+    void check(const HirCall& e, const HirExpr& expr)
+    {
+        visit(e.callee_expr.get());
+        visit(e.region_override.get());
+        visit_all(e.args);
+        if (const auto it = functions_.find(e.callee_name);
+            it != functions_.end()) {
+            const HirFunction& fn = *it->second;
+            for (std::size_t i = 0; i < e.args.size() && i < fn.params.size();
+                 ++i) {
+                const HirLocal& param = fn.locals[fn.params[i]];
+                require(e.args[i].get(), param.type,
+                        std::format("'{}' of '{}'", param.name, fn.name));
+            }
+        } else if (e.callee_expr != nullptr) {
+            const auto* ft = std::get_if<FunctionType>(
+                &mod_.types.get(e.callee_expr->type).kind);
+            for (std::size_t i = 0;
+                 ft != nullptr && i < e.args.size() && i < ft->params.size();
+                 ++i)
+                require(e.args[i].get(), ft->params[i],
+                        std::format("argument {}", i + 1));
+            if (ft == nullptr)
+                reject(e.callee_expr.get(), "call");
+            else if (e.args.size() != ft->params.size())
+                report("S0016",
+                       std::format("expected {} argument(s), got {}",
+                                   ft->params.size(), e.args.size()),
+                       expr.span);
+        }
+    }
+
+    void check(const HirIndex& e, const HirExpr&)
+    {
+        visit(e.target.get());
+        visit(e.index.get());
+        require_integer(e.index.get());
+        if (type_as<ArrayType>(e.target.get()) == nullptr &&
+            type_as<SliceType>(e.target.get()) == nullptr)
+            reject(e.target.get(), "index");
+    }
+
+    void check(const HirSlice& e, const HirExpr&)
+    {
+        visit(e.target.get());
+        visit(e.start.get());
+        visit(e.end.get());
+        require_integer(e.start.get());
+        require_integer(e.end.get());
+    }
+
+    void check(const HirField& e, const HirExpr&) { visit(e.target.get()); }
+
+    void check(const HirDeref& e, const HirExpr&) { visit(e.target.get()); }
+
+    void check(const HirAddrOf& e, const HirExpr& expr)
+    {
+        visit(e.target.get());
+        if (e.is_mut)
+            require_mutable(e.target.get(), expr.span);
+    }
+
+    void check(const HirTry& e, const HirExpr&) { visit(e.target.get()); }
+
+    void check(const HirStructLit& e, const HirExpr&)
+    {
+        visit_all(e.fields);
+        const auto& fields = mod_.structs[e.struct_id].fields;
+        for (std::size_t i = 0; i < e.fields.size() && i < fields.size(); ++i)
+            require(e.fields[i].get(), fields[i].type,
+                    std::format("field '{}'", fields[i].name));
+    }
+
+    void check(const HirEnumLit& e, const HirExpr&)
+    {
+        visit_all(e.payload);
+        const auto& variant = mod_.enums[e.enum_id].variants[e.variant_index];
+        for (std::size_t i = 0;
+             i < e.payload.size() && i < variant.payload.size(); ++i)
+            require(e.payload[i].get(), variant.payload[i],
+                    std::format("the value in '{}'", variant.name));
+    }
+
+    void check(const HirArrayLit& e, const HirExpr& expr)
+    {
+        visit_all(e.elements);
+        const auto& kind = mod_.types.get(expr.type).kind;
+        TypeId elem = kInvalidTypeId;
+        if (const auto* arr = std::get_if<ArrayType>(&kind))
+            elem = arr->elem;
+        else if (const auto* sl = std::get_if<SliceType>(&kind))
+            elem = sl->elem;
+        for (const auto& value : e.elements)
+            require(value.get(), elem, "an array element");
+    }
+
+    void check(const HirTupleLit& e, const HirExpr& expr)
+    {
+        visit_all(e.elements);
+        const auto* tt =
+            std::get_if<TupleType>(&mod_.types.get(expr.type).kind);
+        for (std::size_t i = 0;
+             tt != nullptr && i < e.elements.size() && i < tt->elems.size();
+             ++i)
+            require(e.elements[i].get(), tt->elems[i],
+                    std::format("tuple element {}", i));
+    }
+
+    void check(const HirFormatExpr& e, const HirExpr&)
+    {
+        for (const auto& part : e.parts)
+            visit(part.expr.get());
+    }
+
+    void check(const HirIf& e, const HirExpr& expr)
+    {
+        for (const auto& br : e.branches) {
+            visit(br.condition.get());
+            require(br.condition.get(), mod_.types.bool_ty(), "a condition");
+            visit_value_block(br.body.get(), e.label, expr.type);
+        }
+        visit_value_block(e.else_block.get(), e.label, expr.type);
+    }
+
+    void check(const HirMatch& e, const HirExpr& expr)
+    {
+        visit(e.scrutinee.get());
+        for (const auto& arm : e.arms)
+            visit_value_block(arm.body.get(), e.label, expr.type);
+    }
+
+    void check(const HirSelect& e, const HirExpr& expr)
+    {
+        for (const auto& arm : e.arms) {
+            visit(arm.chan.get());
+            visit(arm.send_val.get());
+            require(arm.send_val.get(), arm.elem_type, "the sent value");
+            visit_value_block(arm.body.get(), {}, expr.type);
+        }
+    }
+
+    void check(const HirBoxAny& e, const HirExpr&) { visit(e.value.get()); }
+
+    void check(const HirUnionWrap& e, const HirExpr&) { visit(e.value.get()); }
+
+    void check(const HirBlockExpr& e, const HirExpr& expr)
+    {
+        visit_value_block(e.body.get(), e.label, expr.type);
+    }
+
+    void check(const HirRegionExpr& e, const HirExpr& expr)
+    {
+        visit(e.capacity.get());
+        visit_value_block(e.body.get(), e.label, expr.type);
+    }
+
+    const HirModule& mod_;
+    const TypeCompatibility& compatible_;
+    diag::DiagnosticEngine& diag_;
+    std::unordered_map<std::string_view, const HirFunction*> functions_;
+    std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
+        reported_;
+    const HirFunction* fn_ = nullptr;
+    std::vector<Target> targets_;
+};
+
+} // namespace
+
+void check_types(const HirModule& mod, const TypeCompatibility& compatible,
+                 diag::DiagnosticEngine& diag)
+{
+    TypeChecker(mod, compatible, diag).run();
+}
+
+} // namespace slang::sema

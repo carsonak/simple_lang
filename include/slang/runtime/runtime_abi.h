@@ -337,6 +337,32 @@ int32_t slang_rt_bigint_cmp(const SlangBigInt* a, const SlangBigInt* b);
 /// @return Signed 64-bit value.
 int64_t slang_rt_bigint_to_i64(const SlangBigInt* a);
 
+/// @brief Creates a SlangBigInt from a fixed-width integer of any size.
+/// @param words Two's complement value, lowest word first, sign- or
+///        zero-extended to whole words.
+/// @param count Number of words.
+/// @param is_signed `1` when the highest bit is a sign.
+/// @return Newly allocated SlangBigInt handle.
+SlangBigInt* slang_rt_bigint_from_words(const uint64_t* words, int64_t count,
+                                        int32_t is_signed);
+
+/// @brief Writes @p a as a fixed-width integer, dropping bits that do not fit.
+/// @param a Operand.
+/// @param words Receives the two's complement value, lowest word first.
+/// @param count Number of words.
+void slang_rt_bigint_to_words(const SlangBigInt* a, uint64_t* words,
+                              int64_t count);
+
+/// @brief Creates a SlangBigInt from a float, dropping the fraction.
+/// @param value Number (panics with `RT0006` on NaN and infinity).
+/// @return Newly allocated SlangBigInt handle.
+SlangBigInt* slang_rt_bigint_from_f64(double value);
+
+/// @brief Converts a SlangBigInt to the closest `f64`.
+/// @param a Operand.
+/// @return Converted value, infinite when out of range.
+double slang_rt_bigint_to_f64(const SlangBigInt* a);
+
 /// @brief Computes integer exponentiation `base ** exp` for 64-bit signed integers.
 /// @param base Signed 64-bit base.
 /// @param exp Non-negative exponent (traps if negative).
@@ -352,6 +378,21 @@ int64_t slang_rt_i64_pow(int64_t base, int64_t exp);
 /// @param den Non-zero signed 64-bit denominator.
 /// @return Newly allocated SlangBigRat handle.
 SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den);
+
+/// @brief Creates the whole number @p value as a SlangBigRat.
+/// @param value Non-null SlangBigInt handle.
+/// @return Newly allocated SlangBigRat handle.
+SlangBigRat* slang_rt_bigrat_from_bigint(const SlangBigInt* value);
+
+/// @brief Converts a SlangBigRat to the closest `f64`.
+/// @param a Operand.
+/// @return Converted value.
+double slang_rt_bigrat_to_f64(const SlangBigRat* a);
+
+/// @brief Converts a SlangBigFloat to the closest `f64`.
+/// @param a Operand.
+/// @return Converted value.
+double slang_rt_bigfloat_to_f64(const SlangBigFloat* a);
 
 /// @brief Clones an existing SlangBigRat handle.
 /// @param src Source handle (`NULL` clones as zero).
@@ -584,6 +625,10 @@ void slang_rt_task_detach(SlangTask* task);
 /// @param task Task handle (`NULL`-safe).
 void slang_rt_task_drop(SlangTask* task);
 
+/// @brief Blocks until no task is queued or running, detached ones included.
+/// @note The JIT calls this before it frees the code those tasks run.
+void slang_rt_tasks_finish(void);
+
 /// @brief Creates a new bounded/unbounded typed MPMC channel carrying 64-bit words/pointers.
 /// @param capacity Ring capacity (`0` = unbounded queue).
 /// @return Owning SlangChan handle.
@@ -624,10 +669,6 @@ void slang_rt_coro_yield(void);
 /// @brief Closes @p ch so receivers observe end-of-stream after draining queued items.
 /// @param ch Channel handle.
 void slang_rt_chan_close(SlangChan* ch);
-
-/// @brief Blocks until no task is queued or running, detached ones included.
-/// @note The JIT calls this before it frees the code those tasks run.
-void slang_rt_tasks_finish(void);
 
 /// @brief Adds an owner to a shared channel handle (`NULL`-safe).
 /// @param ch Channel handle; each retain needs a matching slang_rt_chan_drop().

@@ -25,6 +25,24 @@ HirModule analyze_src(std::string src, DiagnosticEngine& diag)
     return sema.analyze("test_mod", parsed.program);
 }
 
+/// @brief Analyzes a program that must be rejected.
+/// @return Codes of its errors in order, separated by spaces.
+std::string error_codes(const std::string& src)
+{
+    DiagnosticEngine diag;
+    (void)analyze_src(src, diag);
+    std::string codes;
+    for (const auto& d : diag.diagnostics())
+        codes += (codes.empty() ? "" : " ") + d.code;
+    return codes;
+}
+
+/// @brief Wraps statements in a function without a return type.
+std::string in_fun(const std::string& body)
+{
+    return "fun f() { " + body + " }";
+}
+
 } // namespace
 
 TEST_CASE("Sema resolves untyped integers, i24/u12 bounds, and auto-promotes >i64 to bigint",
@@ -189,4 +207,97 @@ TEST_CASE("Sema rejects uninitialized non-nullable pointers and resource handles
     CHECK(d2.has_errors());
     REQUIRE(!d2.diagnostics().empty());
     CHECK(d2.diagnostics().front().code == "S0020");
+}
+
+TEST_CASE("Every way out of a function produces a value of the declared type",
+          "[sema][diag][types]")
+{
+    CHECK(error_codes("fun f() -> i64 { }") == "S0032");
+    CHECK(error_codes("fun f(a: bool) -> i64 { if a { return 1; } }") ==
+          "S0032");
+    CHECK(error_codes("fun f(n: i64) -> i64 { for n > 0 { return 1; } }") ==
+          "S0032");
+    CHECK(error_codes("fun f() -> i64 { return; }") == "S0010");
+    CHECK(error_codes("fun f() -> i64 { return \"a\"; }") == "S0010");
+    CHECK(error_codes("fun f() -> i64 { return true; }") == "S0010");
+    CHECK(error_codes("fun f(a: i32) -> i64 { return a; }") == "S0010");
+    CHECK(error_codes("fun f() -> i64 { const g = fun() -> i64 { }; return g(); }") ==
+          "S0032");
+
+    // Every one of these leaves with a value, or not at all.
+    CHECK(error_codes("fun f(a: bool) -> i64 { if a { return 1; } else { return 2; } }") ==
+          "");
+    CHECK(error_codes("fun f(a: bool) -> i64 { match a { true => { return 1; } false => { return 2; } } }") ==
+          "");
+    CHECK(error_codes("fun f(a: i64) -> i64 { for { if a > 0 { return a; } } }") ==
+          "");
+}
+
+TEST_CASE("Blocks used as values yield on every path", "[sema][diag][types]")
+{
+    CHECK(error_codes(in_fun("const a = if true { yield 1; };")) == "S0032");
+    CHECK(error_codes(in_fun("const a = if true { yield 1; } else { };")) ==
+          "S0032");
+    CHECK(error_codes("fun f(b: bool) { const a = { if b { yield :out 1; } }; }") !=
+          "");
+    CHECK(error_codes(in_fun("const a = if true { yield 1; } else { yield \"a\"; };")) ==
+          "S0010");
+    CHECK(error_codes(in_fun("yield 1;")) == "S0011");
+    // A literal takes the type of the other branches, whatever the order.
+    CHECK(error_codes("fun f(b: usize) -> usize { const a = if true { yield 1; } else { yield b; }; return a; }") ==
+          "");
+}
+
+TEST_CASE("A match covers every value", "[sema][diag][match]")
+{
+    CHECK(error_codes("fun f(a: i64) -> i64 { return match a { 1 => 2, }; }") ==
+          "S0033");
+    CHECK(error_codes("fun f(a: bool) -> i64 { return match a { true => 2, }; }") ==
+          "S0033");
+    CHECK(error_codes("enum E { A, B } fun f(a: E) -> i64 { return match a { E.A => 2, }; }") ==
+          "S0033");
+    CHECK(error_codes("fun f(a: i64) -> i64 { return match a { _ => 2, 1 => 3, }; }") ==
+          "S0033");
+    CHECK(error_codes("fun f(a: i64) -> i64 { return match a { \"a\" => 2, _ => 3, }; }") ==
+          "S0027");
+}
+
+TEST_CASE("Operators, conversions, and calls reject operands of the wrong type",
+          "[sema][diag][types]")
+{
+    CHECK(error_codes("fun f(a: i32, b: i64) -> bool { return a < b; }") ==
+          "S0028");
+    CHECK(error_codes("fun f(a: i32, b: i64) -> i64 { return a as i64 + b; }") ==
+          "");
+    CHECK(error_codes(in_fun("const a = -\"a\";")) == "S0013");
+    CHECK(error_codes(in_fun("const a = not 5;")) == "S0010");
+    CHECK(error_codes(in_fun("const a = ~1.5;")) == "S0013");
+    CHECK(error_codes(in_fun("const a = wait 5;")) == "S0013");
+    CHECK(error_codes(in_fun("const a = 5; a <- 1;")) == "S0013");
+    CHECK(error_codes(in_fun("const a = 5; const b = a[0];")) == "S0013");
+    CHECK(error_codes(in_fun("const a = [1]; const b = a[\"0\"];")) == "S0010");
+    CHECK(error_codes(in_fun("const a = 5; for x <- a { }")) == "S0013");
+    CHECK(error_codes(in_fun("const a = 5; a(1);")) == "S0013");
+    CHECK(error_codes(in_fun("const a = fun(x: i64) {}; a(1, 2);")) == "S0016");
+    CHECK(error_codes(in_fun("const a = \"1\" as i64;")) == "S0034");
+    CHECK(error_codes("const K: i64 = \"a\";") == "S0010");
+    CHECK(error_codes("struct S { v: i64; } fun f() { const s = S.{ }; }") ==
+          "S0017");
+    CHECK(error_codes("interface N { fun n(self: *Self) -> i64; } struct S { fun n(self: *Self) -> i64 { return 1; } } fun g(x: N) {} fun f(s: S) { g(s); }") ==
+          "S0010");
+    // One mistake gives one error.
+    CHECK(error_codes("fun f() -> i64 { return nope(1); }") == "S0006");
+    CHECK(error_codes("fun f() { const a: i64 = 1.5; }") == "S0010");
+}
+
+TEST_CASE("Only mutable places can change", "[sema][diag][types]")
+{
+    const std::string s = "struct S { v: i64; } ";
+    CHECK(error_codes(s + in_fun("const s = S.{ v: 1 }; s.v = 2;")) == "S0005");
+    CHECK(error_codes(in_fun("const a = [1, 2]; a[0] = 2;")) == "S0005");
+    CHECK(error_codes(in_fun("const a = 1; const p = a.&mut;")) == "S0005");
+    CHECK(error_codes("fun f(p: *i64) { p.* = 2; }") == "S0005");
+    CHECK(error_codes(in_fun("5 = 6;")) == "S0005");
+    CHECK(error_codes(s + "fun f(p: *mut S) { p.v = 2; }") == "");
+    CHECK(error_codes(s + in_fun("var s = S.{ v: 1 }; s.v = 2;")) == "");
 }

@@ -74,6 +74,28 @@ enum class AssignOp : std::uint8_t {
     ShrAssign, ///< `>>=`
 };
 
+/// @brief Returns the operator that a compound assignment applies.
+/// @param op Any operator except AssignOp::Assign.
+/// @return `Add` for `+=`, and so on.
+[[nodiscard]] constexpr BinaryOp compound_operator(AssignOp op) noexcept
+{
+    switch (op) {
+    case AssignOp::Assign:
+    case AssignOp::AddAssign: return BinaryOp::Add;
+    case AssignOp::SubAssign: return BinaryOp::Sub;
+    case AssignOp::MulAssign: return BinaryOp::Mul;
+    case AssignOp::DivAssign: return BinaryOp::Div;
+    case AssignOp::ModAssign: return BinaryOp::Mod;
+    case AssignOp::PowAssign: return BinaryOp::Pow;
+    case AssignOp::AndAssign: return BinaryOp::BitAnd;
+    case AssignOp::OrAssign: return BinaryOp::BitOr;
+    case AssignOp::XorAssign: return BinaryOp::BitXor;
+    case AssignOp::ShlAssign: return BinaryOp::Shl;
+    case AssignOp::ShrAssign: return BinaryOp::Shr;
+    }
+    return BinaryOp::Add;
+}
+
 /// @brief Converts a UnaryOp to its canonical operator spelling.
 /// @param op Unary operator enum value.
 /// @return Static string view naming @p op.

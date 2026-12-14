@@ -5,6 +5,7 @@
 
 #include "json_derive.hpp"
 #include "ownership.hpp"
+#include "type_check.hpp"
 #include "slang/hir/drop_info.hpp"
 
 #include <algorithm>
@@ -82,6 +83,12 @@ public:
         pass1_index_symbols(programs, imports);
         pass2_lower_bodies();
         check_finite_layouts();
+        check_types(
+            mod_,
+            [this](TypeId actual, TypeId expected) {
+                return is_type_compatible(actual, expected);
+            },
+            diag_);
         check_ownership(mod_, diag_);
         propagate_call_graph_effects();
         return std::move(mod_);
@@ -99,12 +106,21 @@ private:
         std::optional<ConstValue> const_val;
     };
 
+    /// @brief Type that the `yield` statements of one construct agree on.
+    struct YieldInfo {
+        /// Required type, or the type found so far; invalid while unknown.
+        TypeId type = kInvalidTypeId;
+        /// Literals that chose `type` by their default. They adapt to the first
+        /// yielded value that has a type of its own.
+        std::vector<HirExpr*> literals = {};
+    };
+
     struct ScopeFrame {
         std::string label = {};
         bool is_loop = false;
         bool is_region = false;
         std::optional<LocalId> region_local = std::nullopt;
-        std::optional<TypeId> yield_type = std::nullopt;
+        YieldInfo* yields = nullptr; ///< Null when `yield` cannot target the scope.
         std::vector<LocalId> declared_locals = {};
     };
 
@@ -630,6 +646,30 @@ private:
                 final_ty = mod_.types.error_ty();
         } else if (const auto* bi = std::get_if<BigInt>(&*val)) {
             validate_int_fits_type(*bi, final_ty, decl->init->span);
+        }
+        const bool fits = std::visit(
+            [&](const auto& v) {
+                using V = std::decay_t<decltype(v)>;
+                const TypeTable& types = mod_.types;
+                if constexpr (std::is_same_v<V, BigInt>)
+                    return types.is_numeric(final_ty);
+                else if constexpr (std::is_same_v<V, double>)
+                    return types.is_float(final_ty);
+                else if constexpr (std::is_same_v<V, bool>)
+                    return final_ty == types.bool_ty();
+                else if constexpr (std::is_same_v<V, std::uint32_t>)
+                    return final_ty == types.char_ty();
+                else if constexpr (std::is_same_v<V, std::string>)
+                    return final_ty == types.str_ty();
+                else
+                    return true;
+            },
+            *val);
+        if (!fits && final_ty != mod_.types.error_ty()) {
+            diag_.report_error("S0010",
+                               std::format("the value of '{}' is not a '{}'",
+                                           name, mod_.types.to_string(final_ty)),
+                               decl->init->span);
         }
 
         resolved_consts_[name] = std::pair<TypeId, ConstValue>{final_ty, *val};
@@ -1319,7 +1359,7 @@ private:
         }
 
         fn.body = lower_block(decl->body, {}, false, false, std::nullopt,
-                              kInvalidTypeId);
+                              nullptr);
         pop_scope();
 
         cur_fn_ = nullptr;
@@ -1329,13 +1369,15 @@ private:
     }
 
     void push_scope(std::string_view label, bool is_loop, bool is_region,
-                    std::optional<LocalId> region_local)
+                    std::optional<LocalId> region_local,
+                    YieldInfo* yields = nullptr)
     {
         scopes_.push_back(ScopeFrame{
             .label = std::string(label),
             .is_loop = is_loop,
             .is_region = is_region,
             .region_local = region_local,
+            .yields = yields,
         });
         if (is_region)
             ++cur_region_depth_;
@@ -1396,16 +1438,14 @@ private:
     std::unique_ptr<HirBlock>
     lower_block(const ast::BlockStmt* blk, std::string_view label, bool is_loop,
                 bool is_region, std::optional<LocalId> region_local,
-                TypeId expected_yield)
+                YieldInfo* yields)
     {
         auto out = std::make_unique<HirBlock>();
         out->label = std::string(!label.empty() ? label
                                                 : (blk ? blk->label : ""));
         out->span = blk != nullptr ? blk->span : source::SourceSpan{};
 
-        push_scope(out->label, is_loop, is_region, region_local);
-        if (expected_yield != kInvalidTypeId)
-            scopes_.back().yield_type = expected_yield;
+        push_scope(out->label, is_loop, is_region, region_local, yields);
 
         if (blk != nullptr) {
             for (const ast::Stmt* stmt : blk->stmts) {
@@ -1414,9 +1454,56 @@ private:
             }
         }
 
-        last_block_yield_type_ = scopes_.back().yield_type;
         pop_scope();
         return out;
+    }
+
+    /// @brief Type of a construct once all its `yield` statements are lowered.
+    [[nodiscard]] TypeId result_type(const YieldInfo& yields) const
+    {
+        return yields.type != kInvalidTypeId ? yields.type
+                                             : mod_.types.void_ty();
+    }
+
+    /// @brief Returns whether @p e is a number literal, possibly negated.
+    static bool is_number_literal(const ast::Expr* e)
+    {
+        if (const auto* u = std::get_if<ast::UnaryExpr>(&e->kind);
+            u != nullptr && u->op == ast::UnaryOp::Neg)
+            e = u->operand;
+        return std::holds_alternative<ast::IntLitExpr>(e->kind) ||
+               std::holds_alternative<ast::FloatLitExpr>(e->kind);
+    }
+
+    /// @brief Lowers the value of a `yield` and settles the type it agrees on.
+    /// @param value Yielded expression; may be null.
+    /// @param yields Construct that receives the value.
+    /// @return Lowered value.
+    std::unique_ptr<HirExpr> lower_yielded(const ast::Expr* value,
+                                           YieldInfo& yields)
+    {
+        const bool undecided =
+            yields.type == kInvalidTypeId || !yields.literals.empty();
+        if (value == nullptr || !undecided)
+            return lower_expr(value, yields.type);
+
+        const bool is_literal = is_number_literal(value);
+        auto val = lower_expr(value, is_literal ? yields.type : kInvalidTypeId);
+        const bool adapt = mod_.types.is_numeric(val->type);
+        for (HirExpr* lit : yields.literals) {
+            const auto* number = std::get_if<HirIntLit>(&lit->kind);
+            if (!adapt || (number == nullptr && !mod_.types.is_float(val->type)))
+                continue;
+            if (number != nullptr)
+                validate_int_fits_type(number->value, val->type, lit->span);
+            lit->type = val->type;
+        }
+        if (is_literal)
+            yields.literals.push_back(val.get());
+        else
+            yields.literals.clear();
+        yields.type = val->type;
+        return val;
     }
 
     bool is_zero_initializable(TypeId ty) const
@@ -1608,19 +1695,6 @@ private:
                     }
                     if (final_ty == mod_.types.untyped_float_ty())
                         final_ty = mod_.types.f64_ty();
-                    if (expected != kInvalidTypeId && init != nullptr &&
-                        init->type != expected &&
-                        init->type != mod_.types.error_ty() &&
-                        expected != mod_.types.error_ty() &&
-                        !is_type_compatible(init->type, expected)) {
-                        diag_.report_error(
-                            "S0010",
-                            std::format(
-                                "cannot initialize '{}' of type '{}' with expression of type '{}'",
-                                s.name, mod_.types.to_string(expected),
-                                mod_.types.to_string(init->type)),
-                            stmt->span);
-                    }
                     std::optional<ConstValue> cval;
                     if (s.is_const && s.init != nullptr)
                         cval = eval_const_expr(s.init, final_ty);
@@ -1649,6 +1723,17 @@ private:
                                              .init = std::move(init)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::AssignStmt>) {
+                    const auto* name =
+                        std::get_if<ast::IdentExpr>(&s.target->kind);
+                    if (name != nullptr && name->name == "_" &&
+                        s.op == ast::AssignOp::Assign) {
+                        // `_ = value;` evaluates and drops the value.
+                        return std::make_unique<HirStmt>(HirStmt{
+                            .span = stmt->span,
+                            .kind = HirExprStmt{
+                                .expr = lower_expr(s.value, kInvalidTypeId)},
+                        });
+                    }
                     auto target = lower_expr(s.target, kInvalidTypeId);
                     if (const auto* lref =
                             std::get_if<HirLocalRef>(&target->kind)) {
@@ -1666,7 +1751,7 @@ private:
                     }
                     auto val = lower_expr(s.value, target->type);
                     if (s.op != ast::AssignOp::Assign)
-                        check_operands(ast::BinaryOp::Add, target->type,
+                        check_operands(ast::compound_operator(s.op), target->type,
                                        val->type, stmt->span);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
@@ -1713,13 +1798,16 @@ private:
                     });
                 } else if constexpr (std::is_same_v<T, ast::BreakStmt>) {
                     find_target_scope(s.label, true, stmt->span, "break");
-                    std::unique_ptr<HirExpr> val;
-                    if (s.value != nullptr)
-                        val = lower_expr(s.value, kInvalidTypeId);
+                    if (s.value != nullptr) {
+                        diag_.report_error(
+                            "S0011", "a loop has no value, so 'break' cannot carry one",
+                            stmt->span,
+                            "assign to a variable, or 'yield' from a labelled block");
+                    }
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirBreak{.label = std::string(s.label),
-                                         .value = std::move(val)},
+                                         .value = nullptr},
                     });
                 } else if constexpr (std::is_same_v<T, ast::ContinueStmt>) {
                     find_target_scope(s.label, true, stmt->span, "continue");
@@ -1730,26 +1818,28 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::YieldStmt>) {
                     const auto target_idx =
                         find_target_scope(s.label, false, stmt->span, "yield");
-                    TypeId expected = kInvalidTypeId;
-                    if (target_idx && scopes_[*target_idx].yield_type)
-                        expected = *scopes_[*target_idx].yield_type;
-                    auto val = lower_expr(s.value, expected);
-                    if (target_idx && !scopes_[*target_idx].yield_type)
-                        scopes_[*target_idx].yield_type = val->type;
+                    YieldInfo nowhere;
+                    auto val = lower_yielded(
+                        s.value,
+                        target_idx ? *scopes_[*target_idx].yields : nowhere);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirYield{.label = std::string(s.label),
                                          .value = std::move(val)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::ExprStmt>) {
-                    auto e = lower_expr(s.expr, kInvalidTypeId);
+                    const auto* me = std::get_if<ast::MatchExpr>(&s.expr->kind);
+                    auto e = me != nullptr
+                                 ? lower_match_expr(*me, kInvalidTypeId,
+                                                    s.expr->span, true)
+                                 : lower_expr(s.expr, kInvalidTypeId);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirExprStmt{.expr = std::move(e)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::BlockStmt>) {
                     auto b = lower_block(&s, s.label, false, false, std::nullopt,
-                                         kInvalidTypeId);
+                                         nullptr);
                     return std::make_unique<HirStmt>(
                         HirStmt{.span = stmt->span, .kind = std::move(*b)});
                 } else {
@@ -1811,15 +1901,14 @@ private:
             },
             fs.clause);
 
-        hf.body = lower_block(fs.body, {}, true, false, std::nullopt,
-                              kInvalidTypeId);
+        hf.body = lower_block(fs.body, {}, true, false, std::nullopt, nullptr);
         if (fs.then_block != nullptr) {
             hf.then_block = lower_block(fs.then_block, {}, false, false,
-                                        std::nullopt, kInvalidTypeId);
+                                        std::nullopt, nullptr);
         }
         if (fs.finally_block != nullptr) {
             hf.finally_block = lower_block(fs.finally_block, {}, false, false,
-                                           std::nullopt, kInvalidTypeId);
+                                           std::nullopt, nullptr);
         }
         pop_scope();
 
@@ -1833,12 +1922,9 @@ private:
     {
         for (std::size_t s = scopes_.size(); s > 0; --s) {
             const auto& f = scopes_[s - 1];
-            if (!label.empty()) {
-                if (f.label == label)
-                    return s - 1;
-            } else if (!must_be_loop || f.is_loop) {
+            const bool is_target = must_be_loop ? f.is_loop : f.yields != nullptr;
+            if (is_target && (label.empty() || f.label == label))
                 return s - 1;
-            }
         }
         diag_.report_error(
             "S0011",
@@ -1881,11 +1967,6 @@ private:
         const auto* es = std::get_if<SliceType>(&mod_.types.get(expected).kind);
         if (aa && es && aa->elem == es->elem)
             return true;
-        // Struct satisfying interface coerces to dynamic interface fat pointer.
-        if (const auto* ei =
-                std::get_if<InterfaceType>(&mod_.types.get(expected).kind)) {
-            return satisfies_interface(actual, ei->iface_id);
-        }
         // Any concrete non-void/non-error type coerces to Any.
         if (expected == mod_.types.any_ty() &&
             actual != mod_.types.void_ty() &&
@@ -1901,6 +1982,42 @@ private:
             }
         }
         return false;
+    }
+
+    /// @brief Returns whether `value as dst` is defined for a value of type @p src.
+    [[nodiscard]] bool is_castable(TypeId src, TypeId dst) const
+    {
+        const TypeTable& t = mod_.types;
+        if (src == dst || src == t.error_ty() || dst == t.error_ty())
+            return true;
+        const auto is_pointer = [&t](TypeId ty) {
+            return std::holds_alternative<PointerType>(t.get(ty).kind);
+        };
+        const auto is_int_like = [&t](TypeId ty) {
+            return t.is_fixed_int(ty) || ty == t.bool_ty() || ty == t.char_ty();
+        };
+        if (is_pointer(src))
+            return is_pointer(dst) || t.is_fixed_int(dst);
+        if (is_pointer(dst))
+            return t.is_fixed_int(src);
+        if (is_int_like(src) && is_int_like(dst))
+            return true;
+        const auto is_native_float = [&t](TypeId ty) {
+            return ty == t.f32_ty() || ty == t.f64_ty();
+        };
+        const auto is_native = [&](TypeId ty) {
+            return t.is_fixed_int(ty) || is_native_float(ty);
+        };
+        if (is_native(src) && is_native(dst))
+            return true;
+        if (src == t.bigint_ty())
+            return is_native(dst) || dst == t.bigrat_ty() ||
+                   dst == t.bigfloat_ty();
+        if (src == t.bigrat_ty() || src == t.bigfloat_ty())
+            return is_native_float(dst);
+        if (dst == t.bigint_ty() || dst == t.bigfloat_ty())
+            return is_native(src);
+        return dst == t.bigrat_ty() && t.is_fixed_int(src);
     }
 
     /// @brief Converts a region-tracked pointer to a plain one.
@@ -1934,6 +2051,19 @@ private:
                 std::get_if<PointerType>(&mod_.types.get(expected).kind);
             ep != nullptr && !ep->is_region_fat)
             return to_plain_pointer(std::move(res));
+        const auto* arr =
+            std::get_if<ArrayType>(&mod_.types.get(res->type).kind);
+        const auto* slice =
+            std::get_if<SliceType>(&mod_.types.get(expected).kind);
+        if (arr != nullptr && slice != nullptr && arr->elem == slice->elem) {
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = expected,
+                .span = sp,
+                .kind = HirSlice{.target = std::move(res),
+                                 .start = nullptr,
+                                 .end = nullptr},
+            });
+        }
         if (expected == mod_.types.any_ty() &&
             res->type != mod_.types.void_ty()) {
             const TypeId src = res->type;
@@ -2079,7 +2209,33 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::CastExpr>) {
                     const TypeId dst = resolve_type(
                         e.target_type, *cur_type_env_, cur_owner_struct_);
-                    auto op = lower_expr(e.operand, kInvalidTypeId);
+                    // A literal takes the target type itself, so nothing is
+                    // lost on the way there.
+                    const bool is_exact =
+                        is_number_literal(e.operand) &&
+                        (dst == mod_.types.bigint_ty() ||
+                         dst == mod_.types.bigrat_ty() ||
+                         dst == mod_.types.bigfloat_ty());
+                    auto op = lower_expr(e.operand,
+                                         is_exact ? dst : kInvalidTypeId);
+                    if (op->type == dst)
+                        return op;
+                    if (dst == mod_.types.any_ty() ||
+                        std::holds_alternative<UnionType>(
+                            mod_.types.get(dst).kind)) {
+                        op = wrap_implicit_conversion(std::move(op), dst);
+                        if (op->type == dst)
+                            return op;
+                    }
+                    if (!is_castable(op->type, dst)) {
+                        diag_.report_error(
+                            "S0034",
+                            std::format("cannot convert '{}' to '{}'",
+                                        mod_.types.to_string(op->type),
+                                        mod_.types.to_string(dst)),
+                            expr->span);
+                        return error_expr(expr->span);
+                    }
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = dst,
                         .span = expr->span,
@@ -2284,18 +2440,18 @@ private:
                             break;
                         }
                     }
-                    if (has_pat_branch)
-                        return lower_pattern_if_expr(e, 0, expected, expr->span);
+                    if (has_pat_branch) {
+                        YieldInfo yields{.type = expected};
+                        return lower_pattern_if_expr(e, 0, yields, expr->span);
+                    }
 
                     HirIf hi;
                     hi.label = std::string(e.label);
-                    TypeId result_ty = mod_.types.void_ty();
+                    YieldInfo yields{.type = expected};
                     for (const auto& br : e.branches) {
                         auto cond = lower_expr(br.condition, mod_.types.bool_ty());
                         auto body = lower_block(br.body, e.label, false, false,
-                                                std::nullopt, expected);
-                        if (last_block_yield_type_.has_value())
-                            result_ty = *last_block_yield_type_;
+                                                std::nullopt, &yields);
                         hi.branches.push_back(HirIfBranch{
                             .condition = std::move(cond),
                             .body = std::move(body),
@@ -2303,15 +2459,10 @@ private:
                     }
                     if (e.else_block != nullptr) {
                         hi.else_block = lower_block(e.else_block, e.label, false,
-                                                    false, std::nullopt,
-                                                    result_ty != mod_.types.void_ty()
-                                                        ? result_ty
-                                                        : expected);
-                        if (last_block_yield_type_.has_value())
-                            result_ty = *last_block_yield_type_;
+                                                    false, std::nullopt, &yields);
                     }
                     return std::make_unique<HirExpr>(HirExpr{
-                        .type = result_ty,
+                        .type = result_type(yields),
                         .span = expr->span,
                         .kind = std::move(hi),
                     });
@@ -2320,12 +2471,11 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::SelectExpr>) {
                     return lower_select_expr(e, expected, expr->span);
                 } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
+                    YieldInfo yields{.type = expected};
                     auto blk = lower_block(e.block, e.label, false, false,
-                                           std::nullopt, expected);
-                    const TypeId ty = last_block_yield_type_.value_or(
-                        mod_.types.void_ty());
+                                           std::nullopt, &yields);
                     return std::make_unique<HirExpr>(HirExpr{
-                        .type = ty,
+                        .type = result_type(yields),
                         .span = expr->span,
                         .kind = HirBlockExpr{.label = std::string(e.label),
                                              .body = std::move(blk)},
@@ -2337,9 +2487,8 @@ private:
                     if (e.capacity != nullptr)
                         hre.capacity = lower_expr(e.capacity, mod_.types.usize_ty());
 
-                    push_scope(e.label, false, true, std::nullopt);
-                    if (expected != kInvalidTypeId)
-                        scopes_.back().yield_type = expected;
+                    YieldInfo yields{.type = expected};
+                    push_scope(e.label, false, true, std::nullopt, &yields);
                     if (!e.name.empty()) {
                         const LocalId rloc = declare_local(
                             e.name, mod_.types.region_ty(), true, false,
@@ -2348,16 +2497,11 @@ private:
                         hre.region_local = rloc;
                     }
                     hre.body = lower_block(e.body, {}, false, false,
-                                           hre.region_local, expected);
-                    // `yield :label` records its type on this scope, a plain
-                    // `yield` on the one of the body.
-                    const TypeId ty = last_block_yield_type_.value_or(
-                        scopes_.back().yield_type.value_or(
-                            mod_.types.void_ty()));
+                                           hre.region_local, &yields);
                     pop_scope();
 
                     return std::make_unique<HirExpr>(HirExpr{
-                        .type = ty,
+                        .type = result_type(yields),
                         .span = expr->span,
                         .kind = std::move(hre),
                     });
@@ -2559,23 +2703,44 @@ private:
     void check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                         source::SourceSpan span)
     {
-        const TypeId str = mod_.types.str_ty();
-        const bool is_cmp =
-            op == ast::BinaryOp::Eq || op == ast::BinaryOp::Ne ||
-            op == ast::BinaryOp::Lt || op == ast::BinaryOp::Le ||
-            op == ast::BinaryOp::Gt || op == ast::BinaryOp::Ge;
-        if ((lhs == str || rhs == str) && lhs != mod_.types.error_ty() &&
-            rhs != mod_.types.error_ty()) {
-            if (lhs == rhs && is_cmp)
-                return;
-        } else if (!is_compound(lhs) && !is_compound(rhs)) {
+        using enum ast::BinaryOp;
+        const TypeId error = mod_.types.error_ty();
+        if (lhs == error || rhs == error || op == And || op == Or)
             return;
-        }
+        const auto is_pointer = [this](TypeId ty) {
+            return std::holds_alternative<PointerType>(mod_.types.get(ty).kind);
+        };
+        const bool is_bit = op == BitAnd || op == BitOr || op == BitXor ||
+                            op == Shl || op == Shr;
+        const bool is_big = lhs == mod_.types.bigint_ty() ||
+                            lhs == mod_.types.bigrat_ty() ||
+                            lhs == mod_.types.bigfloat_ty();
+        bool ok = false;
+        if (op == Eq || op == Ne || op == Lt || op == Le || op == Gt || op == Ge)
+            ok = lhs == rhs ? !is_compound(lhs)
+                            : is_pointer(lhs) && is_pointer(rhs);
+        else if (is_bit)
+            ok = lhs == rhs &&
+                 (mod_.types.is_fixed_int(lhs) ||
+                  (lhs == mod_.types.bool_ty() && op != Shl && op != Shr));
+        else if (op == Pow && lhs == mod_.types.bigint_ty())
+            ok = mod_.types.is_integer(rhs);
+        else if ((op == Pow || op == Mod) && is_big)
+            ok = op == Mod && lhs == rhs && lhs == mod_.types.bigint_ty();
+        else
+            ok = lhs == rhs && mod_.types.is_numeric(lhs);
+        if (ok)
+            return;
+        const bool both_numbers =
+            mod_.types.is_numeric(lhs) && mod_.types.is_numeric(rhs);
         diag_.report_error(
             "S0028",
             std::format("operator is not defined for '{}' and '{}'",
                         mod_.types.to_string(lhs), mod_.types.to_string(rhs)),
-            span, is_compound(lhs) ? "compare the parts, or use 'match'" : "");
+            span,
+            both_numbers       ? "convert one side with 'as'"
+            : is_compound(lhs) ? "compare the parts, or use 'match'"
+                               : "");
     }
 
     /// @brief Reports whether values of @p ty consist of several parts, so that
@@ -2591,6 +2756,9 @@ private:
                std::holds_alternative<ArrayType>(k) ||
                std::holds_alternative<SliceType>(k) ||
                std::holds_alternative<UnionType>(k) ||
+               std::holds_alternative<FunctionType>(k) ||
+               std::holds_alternative<InterfaceType>(k) ||
+               std::holds_alternative<VoidType>(k) ||
                std::holds_alternative<AnyType>(k);
     }
 
@@ -2609,12 +2777,13 @@ private:
             is_logic ? mod_.types.bool_ty()
                      : (is_cmp ? kInvalidTypeId : expected);
 
-        // If LHS is an untyped int literal and RHS has a concrete type, infer from RHS.
-        const bool lhs_is_lit = std::holds_alternative<ast::IntLitExpr>(b.lhs->kind);
+        // A literal on the left takes the type of the right side.
+        const bool lhs_is_lit =
+            is_number_literal(b.lhs) && !is_number_literal(b.rhs);
         std::unique_ptr<HirExpr> lhs;
         std::unique_ptr<HirExpr> rhs;
-        if (lhs_is_lit && op_expected == kInvalidTypeId) {
-            rhs = lower_expr(b.rhs, kInvalidTypeId);
+        if (lhs_is_lit) {
+            rhs = lower_expr(b.rhs, op_expected);
             lhs = lower_expr(b.lhs, rhs->type);
         } else {
             lhs = lower_expr(b.lhs, op_expected);
@@ -3729,6 +3898,11 @@ private:
         }
 
         TypeId ret_ty = mod_.types.void_ty();
+        if (callee->type == mod_.types.error_ty()) {
+            for (const ast::Expr* a : call.args)
+                lower_expr(a, kInvalidTypeId);
+            return error_expr(span);
+        }
         if (const auto* gref = std::get_if<HirGlobalRef>(&callee->kind)) {
             hc.callee_name = gref->name;
             if (gref->name == "dbg") {
@@ -3836,7 +4010,7 @@ private:
             });
         }
 
-        const auto& hs = mod_.structs[st->struct_id];
+        const HirStruct hs = mod_.structs[st->struct_id];
         HirStructLit hsl{.struct_id = st->struct_id, .fields = {}};
         hsl.fields.resize(hs.fields.size());
 
@@ -3844,6 +4018,11 @@ private:
             bool found = false;
             for (std::size_t i = 0; i < hs.fields.size(); ++i) {
                 if (hs.fields[i].name == f.name) {
+                    if (hsl.fields[i] != nullptr)
+                        diag_.report_error(
+                            "S0017",
+                            std::format("field '{}' is set twice", f.name),
+                            f.span);
                     hsl.fields[i] = lower_expr(f.value, hs.fields[i].type);
                     found = true;
                     break;
@@ -3854,6 +4033,16 @@ private:
                     "S0017",
                     std::format("struct '{}' has no field '{}'", hs.name, f.name),
                     f.span);
+            }
+        }
+        for (std::size_t i = 0; i < hsl.fields.size(); ++i) {
+            if (hsl.fields[i] == nullptr) {
+                diag_.report_error(
+                    "S0017",
+                    std::format("field '{}' of '{}' is missing",
+                                hs.fields[i].name, hs.name),
+                    span);
+                hsl.fields[i] = error_expr(span);
             }
         }
         return std::make_unique<HirExpr>(HirExpr{
@@ -3937,7 +4126,7 @@ private:
         }
 
         lifted.body = lower_block(cl.body, {}, false, false, std::nullopt,
-                                  ft.ret);
+                                  nullptr);
         pop_scope();
 
         cur_fn_ = saved_fn;
@@ -3954,23 +4143,81 @@ private:
         });
     }
 
+    /// @brief Returns whether codegen can switch on numbers of type @p type.
+    ///        Others are compared with each pattern in turn.
+    [[nodiscard]] bool has_word_tag(TypeId type) const
+    {
+        const auto& kind = mod_.types.get(type).kind;
+        if (const auto* s = std::get_if<SignedIntType>(&kind))
+            return s->bits <= 64;
+        const auto* u = std::get_if<UnsignedIntType>(&kind);
+        return u != nullptr && u->bits <= 64;
+    }
+
     void bind_match_pattern(const ast::Pattern* pat, bool is_const,
                             TypeId scrut_ty, HirMatchArm& ha,
                             source::SourceSpan span)
     {
         if (pat == nullptr)
             return;
+        const auto reject = [&](std::string message, std::string hint = {}) {
+            if (scrut_ty != mod_.types.error_ty())
+                diag_.report_error("S0027", std::move(message), pat->span,
+                                   std::move(hint));
+        };
+        // A plain name matches everything and refers to the whole value.
+        const auto bind_whole = [&](std::string_view name) {
+            ha.is_wildcard = true;
+            ha.bound_locals.push_back(
+                declare_local(name, scrut_ty, is_const, false, span,
+                              std::nullopt, std::nullopt, std::nullopt));
+        };
+        const auto reject_type = [&](std::string_view what) {
+            reject(std::format("{} cannot match a value of type '{}'", what,
+                               mod_.types.to_string(scrut_ty)));
+        };
         std::visit(
-            [this, is_const, scrut_ty, &ha, span](const auto& p) {
+            [&](const auto& p) {
                 using P = std::decay_t<decltype(p)>;
                 if constexpr (std::is_same_v<P, ast::WildcardPattern>) {
                     ha.is_wildcard = true;
                 } else if constexpr (std::is_same_v<P, ast::IntPattern>) {
-                    if (fits_signed_bits(p.value, 64))
-                        ha.tag_value = std::stoll(p.value.to_string());
+                    if (!mod_.types.is_numeric(scrut_ty)) {
+                        reject_type("a number");
+                        return;
+                    }
+                    validate_int_fits_type(p.value, scrut_ty, pat->span);
+                    if (has_word_tag(scrut_ty)) {
+                        // Values past the i64 range only occur for u64 and
+                        // wrap around, like the tag that codegen compares.
+                        const std::string digits = p.value.to_string();
+                        ha.tag_value =
+                            digits.starts_with('-')
+                                ? std::strtoll(digits.c_str(), nullptr, 10)
+                                : static_cast<std::int64_t>(std::strtoull(
+                                      digits.c_str(), nullptr, 10));
+                        return;
+                    }
+                    ha.literal = std::make_unique<HirExpr>(
+                        HirExpr{.type = scrut_ty,
+                                .span = pat->span,
+                                .kind = HirIntLit{.value = p.value}});
+                } else if constexpr (std::is_same_v<P, ast::StringPattern>) {
+                    if (scrut_ty != mod_.types.str_ty()) {
+                        reject_type("a string");
+                        return;
+                    }
+                    ha.literal = std::make_unique<HirExpr>(HirExpr{
+                        .type = scrut_ty,
+                        .span = pat->span,
+                        .kind = HirStringLit{.value = std::string(p.value)}});
                 } else if constexpr (std::is_same_v<P, ast::CharPattern>) {
+                    if (scrut_ty != mod_.types.char_ty())
+                        reject_type("a character");
                     ha.tag_value = static_cast<std::int64_t>(p.codepoint);
                 } else if constexpr (std::is_same_v<P, ast::BoolPattern>) {
+                    if (scrut_ty != mod_.types.bool_ty())
+                        reject_type("'true' or 'false'");
                     ha.tag_value = p.value ? 1 : 0;
                 } else if constexpr (std::is_same_v<P, ast::TypePattern>) {
                     if (const auto* et = std::get_if<EnumType>(
@@ -3993,9 +4240,11 @@ private:
                                         std::nullopt, std::nullopt));
                                     ha.bound_payload_indices.push_back(0);
                                 }
-                                break;
+                                return;
                             }
                         }
+                        reject(std::format("'{}' has no variant '{}'", he.name,
+                                           vname));
                         return;
                     }
                     const TypeId target_ty = resolve_type(
@@ -4010,6 +4259,11 @@ private:
                                 break;
                             }
                         }
+                        if (!ha.tag_value)
+                            reject_type(std::format(
+                                "type '{}'", mod_.types.to_string(target_ty)));
+                    } else if (scrut_ty != mod_.types.any_ty()) {
+                        reject_type("a type pattern");
                     }
                     ha.bound_locals.push_back(declare_local(
                         p.binding, target_ty, is_const, false, span,
@@ -4019,8 +4273,27 @@ private:
                             &mod_.types.get(scrut_ty).kind)) {
                         const auto& he = mod_.enums[et->enum_id];
                         const std::string_view vname = p.path.back();
+                        const bool is_variant = std::ranges::any_of(
+                            he.variants,
+                            [&](const auto& v) { return v.name == vname; });
+                        if (!is_variant) {
+                            if (p.path.size() == 1 && !p.has_parens)
+                                bind_whole(p.path[0]);
+                            else
+                                reject(std::format("'{}' has no variant '{}'",
+                                                   he.name, vname));
+                            return;
+                        }
                         for (const auto& v : he.variants) {
                             if (v.name == vname) {
+                                if (p.has_parens &&
+                                    p.subpatterns.size() != v.payload.size()) {
+                                    reject(std::format(
+                                        "'{}' holds {} value(s), but the pattern names {}",
+                                        vname, v.payload.size(),
+                                        p.subpatterns.size()));
+                                    return;
+                                }
                                 ha.tag_value =
                                     static_cast<std::int64_t>(v.tag);
                                 for (std::size_t i = 0;
@@ -4057,93 +4330,77 @@ private:
                             }
                         }
                     } else if (p.path.size() == 1 && !p.has_parens) {
-                        ha.is_wildcard = true;
-                        ha.bound_locals.push_back(declare_local(
-                            p.path[0], scrut_ty, is_const, false, span,
-                            std::nullopt, std::nullopt, std::nullopt));
+                        bind_whole(p.path[0]);
+                    } else {
+                        reject_type("a variant pattern");
                     }
                 }
             },
             pat->kind);
     }
 
+    /// @brief Lowers an `if` chain with at least one `if const pattern = value`.
+    /// @param ie Whole chain.
+    /// @param idx First branch to lower; the ones before it did not match.
+    /// @param yields Receives the type of the chain.
+    /// @param span Span of the chain.
+    /// @return Nested `match` and `if` expressions.
     std::unique_ptr<HirExpr> lower_pattern_if_expr(const ast::IfExpr& ie,
                                                    std::size_t idx,
-                                                   TypeId expected,
+                                                   YieldInfo& yields,
                                                    source::SourceSpan span)
     {
         if (idx >= ie.branches.size()) {
-            if (ie.else_block != nullptr) {
-                auto blk = lower_block(ie.else_block, ie.label, false, false,
-                                       std::nullopt, expected);
-                const TypeId ty =
-                    last_block_yield_type_.value_or(mod_.types.void_ty());
-                return std::make_unique<HirExpr>(HirExpr{
-                    .type = ty,
-                    .span = span,
-                    .kind = HirBlockExpr{.label = std::string(ie.label),
-                                         .body = std::move(blk)},
-                });
-            }
+            auto blk = ie.else_block != nullptr
+                           ? lower_block(ie.else_block, ie.label, false, false,
+                                         std::nullopt, &yields)
+                           : std::make_unique<HirBlock>();
             return std::make_unique<HirExpr>(HirExpr{
-                .type = mod_.types.void_ty(),
+                .type = result_type(yields),
                 .span = span,
                 .kind = HirBlockExpr{.label = std::string(ie.label),
-                                     .body = std::make_unique<HirBlock>()},
+                                     .body = std::move(blk)},
             });
         }
+
+        // Runs when branch `idx` is not taken.
+        const auto lower_rest = [&] {
+            auto rest = lower_pattern_if_expr(ie, idx + 1, yields, span);
+            auto blk = std::make_unique<HirBlock>();
+            blk->span = span;
+            HirStmt stmt{.span = span, .kind = HirExprStmt{}};
+            if (rest->type != mod_.types.void_ty())
+                stmt.kind = HirYield{.label = std::string(ie.label),
+                                     .value = std::move(rest)};
+            else
+                stmt.kind = HirExprStmt{.expr = std::move(rest)};
+            blk->stmts.push_back(std::make_unique<HirStmt>(std::move(stmt)));
+            return blk;
+        };
 
         const auto& br = ie.branches[idx];
         if (br.is_pattern_branch) {
             HirMatch hm;
             hm.label = std::string(ie.label);
             hm.scrutinee = lower_expr(br.scrutinee, kInvalidTypeId);
-            TypeId result_ty = mod_.types.void_ty();
 
             HirMatchArm then_arm;
             then_arm.ast_pattern = br.pattern;
-            push_scope(ie.label, false, false, std::nullopt);
-            if (expected != kInvalidTypeId)
-                scopes_.back().yield_type = expected;
+            push_scope(ie.label, false, false, std::nullopt, &yields);
             bind_match_pattern(br.pattern, !br.is_mut, hm.scrutinee->type,
                                then_arm, br.span);
             then_arm.body = lower_block(br.body, ie.label, false, false,
-                                        std::nullopt, expected);
-            if (last_block_yield_type_.has_value())
-                result_ty = *last_block_yield_type_;
+                                        std::nullopt, &yields);
             pop_scope();
             hm.arms.push_back(std::move(then_arm));
 
             HirMatchArm else_arm;
             else_arm.is_wildcard = true;
-            push_scope(ie.label, false, false, std::nullopt);
-            if (expected != kInvalidTypeId)
-                scopes_.back().yield_type = expected;
-            auto rest = lower_pattern_if_expr(ie, idx + 1, expected, span);
-            if (result_ty == mod_.types.void_ty() &&
-                rest->type != mod_.types.void_ty()) {
-                result_ty = rest->type;
-            }
-            auto else_blk = std::make_unique<HirBlock>();
-            else_blk->span = span;
-            if (rest->type != mod_.types.void_ty()) {
-                else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
-                    .span = span,
-                    .kind = HirYield{.label = std::string(ie.label),
-                                     .value = std::move(rest)},
-                }));
-            } else {
-                else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
-                    .span = span,
-                    .kind = HirExprStmt{.expr = std::move(rest)},
-                }));
-            }
-            pop_scope();
-            else_arm.body = std::move(else_blk);
+            else_arm.body = lower_rest();
             hm.arms.push_back(std::move(else_arm));
 
             return std::make_unique<HirExpr>(HirExpr{
-                .type = result_ty,
+                .type = result_type(yields),
                 .span = span,
                 .kind = std::move(hm),
             });
@@ -4153,35 +4410,14 @@ private:
         hi.label = std::string(ie.label);
         auto cond = lower_expr(br.condition, mod_.types.bool_ty());
         auto body = lower_block(br.body, ie.label, false, false, std::nullopt,
-                                expected);
-        TypeId result_ty =
-            last_block_yield_type_.value_or(mod_.types.void_ty());
+                                &yields);
         hi.branches.push_back(HirIfBranch{
             .condition = std::move(cond),
             .body = std::move(body),
         });
-        auto rest = lower_pattern_if_expr(ie, idx + 1, expected, span);
-        if (result_ty == mod_.types.void_ty() &&
-            rest->type != mod_.types.void_ty()) {
-            result_ty = rest->type;
-        }
-        auto else_blk = std::make_unique<HirBlock>();
-        else_blk->span = span;
-        if (rest->type != mod_.types.void_ty()) {
-            else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
-                .span = span,
-                .kind = HirYield{.label = std::string(ie.label),
-                                 .value = std::move(rest)},
-            }));
-        } else {
-            else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
-                .span = span,
-                .kind = HirExprStmt{.expr = std::move(rest)},
-            }));
-        }
-        hi.else_block = std::move(else_blk);
+        hi.else_block = lower_rest();
         return std::make_unique<HirExpr>(HirExpr{
-            .type = result_ty,
+            .type = result_type(yields),
             .span = span,
             .kind = std::move(hi),
         });
@@ -4192,7 +4428,7 @@ private:
                                                source::SourceSpan span)
     {
         HirSelect hs;
-        TypeId result_ty = mod_.types.void_ty();
+        YieldInfo yields{.type = expected};
         for (const auto& arm : se.arms) {
             HirSelectArm hsa;
             bool is_recv = (arm.kind == ast::SelectArmKind::Recv);
@@ -4214,9 +4450,7 @@ private:
             if (arm.kind == ast::SelectArmKind::Default) {
                 hsa.kind = HirSelectArmKind::Default;
                 hsa.body = lower_block(arm.body, {}, false, false, std::nullopt,
-                                       expected);
-                if (last_block_yield_type_.has_value())
-                    result_ty = *last_block_yield_type_;
+                                       &yields);
             } else if (is_recv) {
                 hsa.kind = HirSelectArmKind::Recv;
                 hsa.chan = lower_expr(recv_chan_expr, kInvalidTypeId);
@@ -4226,9 +4460,7 @@ private:
                     elem_ty = ct->elem;
                 }
                 hsa.elem_type = elem_ty;
-                push_scope({}, false, false, std::nullopt);
-                if (expected != kInvalidTypeId)
-                    scopes_.back().yield_type = expected;
+                push_scope({}, false, false, std::nullopt, &yields);
                 hsa.recv_local = declare_local(
                     arm.recv_name, elem_ty, true, false, arm.span,
                     std::nullopt, std::nullopt, std::nullopt);
@@ -4238,9 +4470,7 @@ private:
                         arm.span, std::nullopt, std::nullopt, std::nullopt);
                 }
                 hsa.body = lower_block(arm.body, {}, false, false, std::nullopt,
-                                       expected);
-                if (last_block_yield_type_.has_value())
-                    result_ty = *last_block_yield_type_;
+                                       &yields);
                 pop_scope();
             } else {
                 hsa.kind = HirSelectArmKind::Send;
@@ -4253,60 +4483,113 @@ private:
                 hsa.elem_type = elem_ty;
                 hsa.send_val = lower_expr(arm.send_val, elem_ty);
                 hsa.body = lower_block(arm.body, {}, false, false, std::nullopt,
-                                       expected);
-                if (last_block_yield_type_.has_value())
-                    result_ty = *last_block_yield_type_;
+                                       &yields);
             }
             hs.arms.push_back(std::move(hsa));
         }
         return std::make_unique<HirExpr>(HirExpr{
-            .type = result_ty,
+            .type = result_type(yields),
             .span = span,
             .kind = std::move(hs),
         });
     }
 
+    /// @brief Reports values that no arm of @p hm handles (`S0033`).
+    /// @param hm Lowered match.
+    /// @param span Span of the match.
+    void check_match_arms(const HirMatch& hm, source::SourceSpan span)
+    {
+        const TypeId type = hm.scrutinee->type;
+        if (type == mod_.types.error_ty())
+            return;
+        std::set<std::int64_t> seen;
+        bool catch_all = false;
+        for (const auto& arm : hm.arms) {
+            if (catch_all ||
+                (arm.tag_value && !seen.insert(*arm.tag_value).second)) {
+                diag_.report_error("S0033", "an earlier arm already matches this",
+                                   arm.ast_pattern->span);
+            }
+            catch_all = catch_all || arm.is_wildcard;
+        }
+        if (catch_all)
+            return;
+
+        std::vector<std::string> names;
+        const auto& kind = mod_.types.get(type).kind;
+        if (const auto* et = std::get_if<EnumType>(&kind)) {
+            for (const auto& v : mod_.enums[et->enum_id].variants)
+                names.push_back(v.name);
+        } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+            for (const TypeId m : ut->members)
+                names.push_back(mod_.types.to_string(m));
+        } else if (type == mod_.types.bool_ty()) {
+            names = {"false", "true"};
+        }
+        std::string missing;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            if (!seen.contains(static_cast<std::int64_t>(i)))
+                missing += std::format("{}'{}'", missing.empty() ? "" : ", ",
+                                       names[i]);
+        }
+        if (names.empty())
+            missing = std::format("all values of type '{}'",
+                                  mod_.types.to_string(type));
+        if (!missing.empty()) {
+            diag_.report_error(
+                "S0033", std::format("'match' does not handle {}", missing), span,
+                "add the missing arms, or '_' for everything else");
+        }
+    }
+
+    /// @brief Lowers a `match` expression or statement.
+    /// @param me Source expression.
+    /// @param expected Type required by the context, if known.
+    /// @param span Span of the expression.
+    /// @param discarded `true` for a statement; arms written as `=> value` may
+    ///        then have unrelated types.
+    /// @return Lowered expression.
     std::unique_ptr<HirExpr> lower_match_expr(const ast::MatchExpr& me,
                                               TypeId expected,
-                                              source::SourceSpan span)
+                                              source::SourceSpan span,
+                                              bool discarded = false)
     {
         HirMatch hm;
         hm.label = std::string(me.label);
         hm.scrutinee = lower_expr(me.scrutinee, kInvalidTypeId);
-        TypeId result_ty = mod_.types.void_ty();
+        YieldInfo yields{.type = expected};
 
         for (const auto& arm : me.arms) {
             HirMatchArm ha;
             ha.ast_pattern = arm.pattern;
-            push_scope(me.label, false, false, std::nullopt);
-            if (expected != kInvalidTypeId)
-                scopes_.back().yield_type = expected;
-
-            bind_match_pattern(arm.pattern, true, hm.scrutinee->type, ha, span);
+            push_scope(me.label, false, false, std::nullopt, &yields);
+            bind_match_pattern(arm.pattern, true, hm.scrutinee->type, ha,
+                               arm.span);
 
             if (arm.block_body != nullptr) {
                 ha.body = lower_block(arm.block_body, me.label, false, false,
-                                      std::nullopt, expected);
-                if (last_block_yield_type_.has_value())
-                    result_ty = *last_block_yield_type_;
+                                      std::nullopt, &yields);
             } else if (arm.expr_body != nullptr) {
-                auto ex = lower_expr(arm.expr_body, expected);
-                result_ty = ex->type;
-                auto blk = std::make_unique<HirBlock>();
-                blk->span = arm.span;
-                blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
-                    .span = arm.span,
-                    .kind = HirYield{.label = std::string(me.label),
-                                     .value = std::move(ex)},
-                }));
-                ha.body = std::move(blk);
+                HirStmt stmt{.span = arm.span, .kind = HirExprStmt{}};
+                if (discarded)
+                    stmt.kind = HirExprStmt{
+                        .expr = lower_expr(arm.expr_body, kInvalidTypeId)};
+                else
+                    stmt.kind =
+                        HirYield{.label = std::string(me.label),
+                                 .value = lower_yielded(arm.expr_body, yields)};
+                ha.body = std::make_unique<HirBlock>();
+                ha.body->span = arm.span;
+                ha.body->stmts.push_back(
+                    std::make_unique<HirStmt>(std::move(stmt)));
             }
             pop_scope();
             hm.arms.push_back(std::move(ha));
         }
+        check_match_arms(hm, span);
 
         return std::make_unique<HirExpr>(HirExpr{
-            .type = result_ty,
+            .type = result_type(yields),
             .span = span,
             .kind = std::move(hm),
         });
@@ -4390,7 +4673,6 @@ private:
     /// Set while lowering `const p = x.&` in a region: only such a binding
     /// remembers the region, every other address is a plain pointer.
     bool track_address_ = false;
-    std::optional<TypeId> last_block_yield_type_;
     std::size_t closure_counter_ = 0;
 };
 

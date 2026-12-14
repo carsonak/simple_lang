@@ -1594,14 +1594,20 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
         return arena.make<ast::Pattern>(
             ast::Pattern{.span = tok.span, .kind = ast::WildcardPattern{}});
     }
-    if (tok.kind == lexer::TokenKind::Integer) {
-        advance();
-        auto parsed = BigInt::parse(tok.lexeme);
+    const bool is_negative = tok.kind == lexer::TokenKind::Minus &&
+                             check(lexer::TokenKind::Integer, 1);
+    if (is_negative || tok.kind == lexer::TokenKind::Integer) {
+        const auto start = tok.span.start;
+        if (is_negative)
+            advance();
+        const auto& number = advance();
+        BigInt value = BigInt::parse(number.lexeme).value_or(BigInt{});
         return arena.make<ast::Pattern>(ast::Pattern{
-            .span = tok.span,
-            .kind = ast::IntPattern{.raw = arena.intern(tok.lexeme),
-                                    .value = parsed ? std::move(*parsed)
-                                                    : BigInt{}},
+            .span = merge_span(start, number.span),
+            .kind = ast::IntPattern{
+                .raw = arena.intern(
+                    std::format("{}{}", is_negative ? "-" : "", number.lexeme)),
+                .value = is_negative ? -value : std::move(value)},
         });
     }
     if (tok.kind == lexer::TokenKind::Char) {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <set>
 #include <string>
@@ -90,6 +91,33 @@ private:
         flow_ = Flow{.moved = std::vector<bool>(fn.locals.size(), false),
                      .reachable = true};
         visit_block(fn.body.get());
+        if (fn.body != nullptr && flow_.reachable &&
+            fn.ret_type != mod_.types.void_ty() &&
+            fn.ret_type != mod_.types.error_ty()) {
+            report("S0032",
+                   std::format("'{}' can end without returning a '{}'", fn.name,
+                               mod_.types.to_string(fn.ret_type)),
+                   fn.span, "every path must end in 'return'");
+        }
+    }
+
+    /// @brief Reports a path that reaches the end of a block whose value is used.
+    ///
+    /// Called where control falls out of the block, before its `yield` paths
+    /// are joined.
+    /// @param expr Construct that should produce a value.
+    void check_yields(const HirExpr& expr)
+    {
+        if (flow_.reachable && &expr != discarded_ &&
+            expr.type != mod_.types.void_ty() &&
+            expr.type != mod_.types.error_ty()) {
+            report("S0032",
+                   std::format("this can end without yielding a '{}'",
+                               mod_.types.to_string(expr.type)),
+                   expr.span,
+                   "every path must end in 'yield'; inside a nested 'match', "
+                   "'if', or block, name the target: 'yield :label value'");
+        }
     }
 
     /// @brief Records whether a binding owns the value it is initialized with.
@@ -118,7 +146,9 @@ private:
     void report(std::string code, std::string message, source::SourceSpan span,
                 std::string hint = {})
     {
-        if (reported_.emplace(code, span.start.offset, span.length, message)
+        if (reported_
+                .emplace(code, span.start.file, span.start.offset, span.length,
+                         message)
                 .second) {
             diag_.report_error(std::move(code), std::move(message), span,
                                std::move(hint));
@@ -249,7 +279,11 @@ private:
         jump(s.label, false, false);
     }
 
-    void visit_stmt_kind(HirExprStmt& s) { visit(s.expr, Use::Borrow); }
+    void visit_stmt_kind(HirExprStmt& s)
+    {
+        discarded_ = s.expr.get();
+        visit(s.expr, Use::Borrow);
+    }
 
     void visit_stmt_kind(HirBlock& s) { visit_block(&s); }
 
@@ -551,7 +585,7 @@ private:
         }
     }
 
-    void visit_kind(std::unique_ptr<HirExpr>&, HirIf& e, Use)
+    void visit_kind(std::unique_ptr<HirExpr>& expr, HirIf& e, Use)
     {
         push_frame(e.label);
         Flow done;
@@ -564,10 +598,11 @@ private:
         }
         visit_block(e.else_block.get());
         flow_.merge(done);
+        check_yields(*expr);
         pop_frame();
     }
 
-    void visit_kind(std::unique_ptr<HirExpr>&, HirMatch& e, Use)
+    void visit_kind(std::unique_ptr<HirExpr>& expr, HirMatch& e, Use)
     {
         visit(e.scrutinee, Use::Borrow);
         const bool owns_payload =
@@ -583,10 +618,11 @@ private:
             done.merge(flow_);
         }
         flow_ = std::move(done);
+        check_yields(*expr);
         pop_frame();
     }
 
-    void visit_kind(std::unique_ptr<HirExpr>&, HirSelect& e, Use)
+    void visit_kind(std::unique_ptr<HirExpr>& expr, HirSelect& e, Use)
     {
         // All operands are evaluated once, before waiting for an arm.
         for (auto& arm : e.arms) {
@@ -604,6 +640,7 @@ private:
             done.merge(flow_);
         }
         flow_ = std::move(done);
+        check_yields(*expr);
         pop_frame();
     }
 
@@ -626,20 +663,22 @@ private:
         visit(e.value, operand_use(use));
     }
 
-    void visit_kind(std::unique_ptr<HirExpr>&, HirBlockExpr& e, Use)
+    void visit_kind(std::unique_ptr<HirExpr>& expr, HirBlockExpr& e, Use)
     {
         push_frame(e.label);
         visit_block(e.body.get());
+        check_yields(*expr);
         pop_frame();
     }
 
-    void visit_kind(std::unique_ptr<HirExpr>&, HirRegionExpr& e, Use)
+    void visit_kind(std::unique_ptr<HirExpr>& expr, HirRegionExpr& e, Use)
     {
         visit(e.capacity, Use::Borrow);
         if (e.region_local.has_value())
             bind_local(*e.region_local, true);
         push_frame(e.label);
         visit_block(e.body.get());
+        check_yields(*expr);
         pop_frame();
     }
 
@@ -691,9 +730,11 @@ private:
     HirModule& mod_;
     diag::DiagnosticEngine& diag_;
     std::unordered_map<std::string_view, const HirFunction*> functions_;
-    std::set<std::tuple<std::string, std::size_t, std::size_t, std::string>>
+    std::set<std::tuple<std::string, std::uint32_t, std::size_t, std::size_t,
+                        std::string>>
         reported_;
     HirFunction* fn_ = nullptr;
+    const HirExpr* discarded_ = nullptr; ///< Last expression statement.
     Flow flow_;
     std::vector<Frame> frames_;
 };

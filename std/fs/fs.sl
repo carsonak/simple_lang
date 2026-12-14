@@ -308,7 +308,8 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> core.Result![collections.Vec
     var mode: u32 = 0o644;
     var old = collections.ByteBuf();
     match File.open(path) {
-        core.Result.Ok(f) => {
+        core.Result.Ok(opened) => {
+            var f = move opened;
             mode = f.metadata()?.mode;
             f.read_to_end(old.&mut)?;
         }

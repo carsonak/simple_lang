@@ -261,7 +261,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
           << "fun work(n: i64) -> i64 {\n"
           << "    region r[256] {\n"
           << "        const s = f\"v={n}\";\n"
-          << "        return secret(s.len());\n"
+          << "        return secret(s.len() as i64);\n"
           << "    }\n"
           << "}\n\n"
           << "fun main() -> i64 {\n"

@@ -101,6 +101,13 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_bigint_neg", &slang_rt_bigint_neg);
     bind("slang_rt_bigint_cmp", &slang_rt_bigint_cmp);
     bind("slang_rt_bigint_to_i64", &slang_rt_bigint_to_i64);
+    bind("slang_rt_bigint_from_words", &slang_rt_bigint_from_words);
+    bind("slang_rt_bigint_to_words", &slang_rt_bigint_to_words);
+    bind("slang_rt_bigint_from_f64", &slang_rt_bigint_from_f64);
+    bind("slang_rt_bigint_to_f64", &slang_rt_bigint_to_f64);
+    bind("slang_rt_bigrat_from_bigint", &slang_rt_bigrat_from_bigint);
+    bind("slang_rt_bigrat_to_f64", &slang_rt_bigrat_to_f64);
+    bind("slang_rt_bigfloat_to_f64", &slang_rt_bigfloat_to_f64);
     bind("slang_rt_i64_pow", &slang_rt_i64_pow);
 
     bind("slang_rt_bigrat_from_i64", &slang_rt_bigrat_from_i64);

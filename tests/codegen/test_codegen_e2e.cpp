@@ -526,7 +526,7 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
             };
             const u: Union![i64, str] = "hi";
             const m_u = if const s: str = u {
-                yield s.len();
+                yield s.len() as i64;
             } else {
                 yield 0;
             };
@@ -1068,6 +1068,75 @@ fun main() -> i64 {
 )");
     REQUIRE_FALSE(res.has_value());
     CHECK(res.error() == "sema error");
+}
+
+TEST_CASE("match compares strings, big numbers, and booleans", "[codegen][e2e][match]")
+{
+    const auto res = jit_run_i64(R"SLANG(
+        fun word(s: str) -> i64 { return match s { "one" => 1, "two" => 2, _ => 0 }; }
+        fun big(b: bigint) -> i64 {
+            return match b { 100000000000000000000000 => 3, -4 => 4, _ => 0 };
+        }
+        fun wide(u: u64) -> i64 { return match u { 18446744073709551615 => 5, _ => 0 }; }
+        fun flag(b: bool) -> i64 { return match b { true => 6, false => 7 }; }
+        fun main() -> i64 {
+            var n = word("two") * 10 + word("o");
+            n = n * 10 + big(100000000000000000000000);
+            n = n * 10 + big(-4);
+            n = n * 10 + wide(18446744073709551615);
+            n = n * 10 + flag(true);
+            return n * 10 + flag(false);
+        }
+    )SLANG");
+    REQUIRE(res.has_value());
+    CHECK(*res == 2034567);
+}
+
+TEST_CASE("Numbers convert between widths and to arbitrary precision",
+          "[codegen][e2e][bignum]")
+{
+    const auto res = jit_run_i64(R"SLANG(
+        fun check(ok: bool, bit: i64) -> i64 {
+            return if ok { yield 0; } else { yield bit; };
+        }
+        fun main() -> i64 {
+            var bad = 0;
+            const t = true;
+            bad += check(t as i64 == 1 and t as u8 == 1 and 2 as bool, 1);
+            const u: u64 = 18446744073709551615;
+            bad += check(u as bigint == 18446744073709551615, 2);
+            bad += check((u as bigint + 1) as u64 == 0, 4);
+            const w: i128 = -170141183460469231731687303715884105728;
+            bad += check((w as bigint) as i128 == w, 8);
+            bad += check(-2.5 as bigint == -2 and 1e20 as bigint == 100000000000000000000, 16);
+            const three: bigrat = 3;
+            bad += check((three / 4) as f64 == 0.75, 32);
+            const half: bigfloat = 2.5;
+            bad += check((half * 3) as f64 == 7.5, 64);
+            // Out of range: the closest value.
+            bad += check(1e300 as i64 == 9223372036854775807, 128);
+            return bad;
+        }
+    )SLANG");
+    REQUIRE(res.has_value());
+    CHECK(*res == 0);
+}
+
+TEST_CASE("An array is usable where a slice is expected", "[codegen][e2e]")
+{
+    const auto res = jit_run_i64(R"SLANG(
+        struct S { x: []i64; }
+        fun second(x: []i64) -> i64 { return x[1]; }
+        fun main() -> i64 {
+            const a = [1, 2];
+            const s = S.{ x: a };
+            const z: []i64 = [7, 8];
+            const i: u8 = 1;
+            return second(a) * 1000 + s.x[1] * 100 + second([3, 4]) * 10 + z[i];
+        }
+    )SLANG");
+    REQUIRE(res.has_value());
+    CHECK(*res == 2248);
 }
 
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",

@@ -3,6 +3,7 @@
 
 #include "slang/runtime/runtime_abi.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -168,6 +169,47 @@ int64_t slang_rt_bigint_to_i64(const SlangBigInt* a)
     return words.empty() ? 0 : static_cast<int64_t>(words[0]);
 }
 
+SlangBigInt* slang_rt_bigint_from_words(const uint64_t* words, int64_t count,
+                                        int32_t is_signed)
+{
+    return new SlangBigInt{.value = slang::BigInt::from_twos_complement_words(
+                               {words, static_cast<std::size_t>(count)},
+                               is_signed != 0)};
+}
+
+void slang_rt_bigint_to_words(const SlangBigInt* a, uint64_t* words,
+                              int64_t count)
+{
+    const auto limbs = a->value.to_twos_complement_words(
+        static_cast<std::size_t>(count) * 64);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i)
+        words[i] = i < limbs.size() ? limbs[i] : 0;
+}
+
+SlangBigInt* slang_rt_bigint_from_f64(double value)
+{
+    if (!std::isfinite(value)) {
+        slang_rt_panic("RT0006", "cannot convert NaN or infinity to bigint");
+        return new SlangBigInt{.value = slang::BigInt{}};
+    }
+    int exp = 0;
+    const double fraction = std::frexp(std::trunc(value), &exp);
+    // A double has 53 significant bits, so this is exact.
+    const auto mantissa = static_cast<int64_t>(std::ldexp(fraction, 53));
+    exp -= 53;
+    slang::BigInt result(mantissa);
+    if (exp > 0)
+        result = result * *slang::BigInt(int64_t{2}).checked_pow(exp);
+    else if (exp < 0)
+        result = slang::BigInt(mantissa / (int64_t{1} << std::min(-exp, 62)));
+    return new SlangBigInt{.value = std::move(result)};
+}
+
+double slang_rt_bigint_to_f64(const SlangBigInt* a)
+{
+    return a->value.to_double();
+}
+
 int64_t slang_rt_i64_pow(int64_t base, int64_t exp)
 {
     if (exp < 0) {
@@ -193,9 +235,24 @@ SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den)
         slang::bigint::BigRat::make(slang::BigInt(num), slang::BigInt(den));
     if (!res) {
         slang_rt_panic("RT0001", "bigrat division by zero");
-        return new SlangBigRat{};
+        return new SlangBigRat{.value = slang::bigint::BigRat{}};
     }
     return new SlangBigRat{.value = std::move(*res)};
+}
+
+SlangBigRat* slang_rt_bigrat_from_bigint(const SlangBigInt* value)
+{
+    return new SlangBigRat{.value = slang::bigint::BigRat(value->value)};
+}
+
+double slang_rt_bigrat_to_f64(const SlangBigRat* a)
+{
+    return a->value.to_double();
+}
+
+double slang_rt_bigfloat_to_f64(const SlangBigFloat* a)
+{
+    return a->value.to_double();
 }
 
 SlangBigRat* slang_rt_bigrat_clone(const SlangBigRat* src)
@@ -226,7 +283,7 @@ SlangBigRat* slang_rt_bigrat_div(const SlangBigRat* a, const SlangBigRat* b)
     auto res = a->value.checked_div(b->value);
     if (!res) {
         slang_rt_panic("RT0001", "bigrat division by zero");
-        return new SlangBigRat{};
+        return new SlangBigRat{.value = slang::bigint::BigRat{}};
     }
     return new SlangBigRat{.value = std::move(*res)};
 }
@@ -312,7 +369,7 @@ SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a,
     auto res = a->value.checked_div(b->value);
     if (!res) {
         slang_rt_panic("RT0001", "bigfloat division by zero");
-        return new SlangBigFloat{};
+        return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
     }
     return new SlangBigFloat{.value = std::move(*res)};
 }
@@ -327,7 +384,7 @@ SlangBigFloat* slang_rt_bigfloat_sqrt(const SlangBigFloat* a)
     auto res = a->value.checked_sqrt();
     if (!res) {
         slang_rt_panic("RT0006", "bigfloat sqrt domain error");
-        return new SlangBigFloat{};
+        return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
     }
     return new SlangBigFloat{.value = std::move(*res)};
 }

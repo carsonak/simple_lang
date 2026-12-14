@@ -1487,7 +1487,9 @@ private:
             }
         }
         if (const auto* idx = std::get_if<HirIndex>(&expr->kind)) {
-            llvm::Value* i_val = emit_expr(idx->index.get());
+            // Extended by its own type; GEP would read a `u8` as signed.
+            llvm::Value* i_val =
+                coerce_to_i64(emit_expr(idx->index.get()), idx->index->type);
             const auto& tk = hir_.types.get(idx->target->type).kind;
             if (std::holds_alternative<ArrayType>(tk)) {
                 llvm::Value* arr_ptr = emit_lvalue_ptr(idx->target.get());
@@ -1533,23 +1535,9 @@ private:
 
         llvm::Type* elem_ty = lower_type(a.target->type);
         llvm::Value* lhs = builder_.CreateLoad(elem_ty, ptr);
-        ast::BinaryOp bop = ast::BinaryOp::Add;
-        switch (a.op) {
-        case ast::AssignOp::AddAssign: bop = ast::BinaryOp::Add; break;
-        case ast::AssignOp::SubAssign: bop = ast::BinaryOp::Sub; break;
-        case ast::AssignOp::MulAssign: bop = ast::BinaryOp::Mul; break;
-        case ast::AssignOp::DivAssign: bop = ast::BinaryOp::Div; break;
-        case ast::AssignOp::ModAssign: bop = ast::BinaryOp::Mod; break;
-        case ast::AssignOp::PowAssign: bop = ast::BinaryOp::Pow; break;
-        case ast::AssignOp::AndAssign: bop = ast::BinaryOp::BitAnd; break;
-        case ast::AssignOp::OrAssign: bop = ast::BinaryOp::BitOr; break;
-        case ast::AssignOp::XorAssign: bop = ast::BinaryOp::BitXor; break;
-        case ast::AssignOp::ShlAssign: bop = ast::BinaryOp::Shl; break;
-        case ast::AssignOp::ShrAssign: bop = ast::BinaryOp::Shr; break;
-        default: break;
-        }
         emit_replace(*a.target, ptr,
-                     emit_binary_values(bop, a.target->type, lhs, rhs));
+                     emit_binary_values(ast::compound_operator(a.op),
+                                        a.target->type, lhs, rhs));
     }
 
     /// @brief Stores @p val at @p ptr after destroying what @p target held.
@@ -1764,7 +1752,8 @@ private:
         if (v->getType()->isIntegerTy()) {
             const unsigned bw = v->getType()->getIntegerBitWidth();
             if (bw < 64) {
-                return is_unsigned_type(ty)
+                // `true` is 1, not -1.
+                return is_unsigned_type(ty) || bw == 1
                            ? builder_.CreateZExt(v, i64_ty_)
                            : builder_.CreateSExt(v, i64_ty_);
             }
@@ -1817,8 +1806,17 @@ private:
                             {make_global_cstr(e.value.to_string())});
                     }
                     if (is_float_type(expr->type)) {
-                        const double d = std::stod(e.value.to_string());
-                        return llvm::ConstantFP::get(lower_type(expr->type), d);
+                        return llvm::ConstantFP::get(lower_type(expr->type),
+                                                     e.value.to_double());
+                    }
+                    if (is_bigrat_type(expr->type) ||
+                        is_bigfloat_type(expr->type)) {
+                        return emit_from_bigint_temp(
+                            builder_.CreateCall(
+                                rt_fn("slang_rt_bigint_from_str", ptr_ty_,
+                                      {ptr_ty_}),
+                                {make_global_cstr(e.value.to_string())}),
+                            expr->type);
                     }
                     auto* ity = llvm::cast<llvm::IntegerType>(lower_type(expr->type));
                     const std::string dec = e.value.to_string();
@@ -1829,6 +1827,10 @@ private:
                         ap.negate();
                     return llvm::ConstantInt::get(ity, ap);
                 } else if constexpr (std::is_same_v<T, HirFloatLit>) {
+                    if (is_bigfloat_type(expr->type)) {
+                        return emit_to_bigfloat(
+                            llvm::ConstantFP::get(f64_ty_, e.value));
+                    }
                     return llvm::ConstantFP::get(lower_type(expr->type), e.value);
                 } else if constexpr (std::is_same_v<T, HirCharLit>) {
                     return llvm::ConstantInt::get(i32_ty_, e.codepoint);
@@ -2374,6 +2376,89 @@ private:
         }
     }
 
+    /// @brief Returns whether @p id is an arbitrary-precision number.
+    bool is_big_type(TypeId id) const noexcept
+    {
+        return is_bigint_type(id) || is_bigrat_type(id) || is_bigfloat_type(id);
+    }
+
+    /// @brief Creates a `bigfloat` of default precision from an `f64`.
+    llvm::Value* emit_to_bigfloat(llvm::Value* value)
+    {
+        return builder_.CreateCall(
+            rt_fn("slang_rt_bigfloat_from_f64", ptr_ty_, {f64_ty_, i64_ty_}),
+            {value, llvm::ConstantInt::get(i64_ty_, 0)});
+    }
+
+    /// @brief Creates a `bigrat` or `bigfloat` from a borrowed `bigint`.
+    llvm::Value* emit_from_bigint(llvm::Value* big, TypeId dst_ty)
+    {
+        if (is_bigrat_type(dst_ty))
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigrat_from_bigint", ptr_ty_, {ptr_ty_}), {big});
+        return builder_.CreateCall(
+            rt_fn("slang_rt_bigfloat_from_bigint", ptr_ty_, {ptr_ty_, i64_ty_}),
+            {big, llvm::ConstantInt::get(i64_ty_, 0)});
+    }
+
+    /// @brief Like emit_from_bigint(), but also destroys @p big.
+    llvm::Value* emit_from_bigint_temp(llvm::Value* big, TypeId dst_ty)
+    {
+        llvm::Value* res = emit_from_bigint(big, dst_ty);
+        builder_.CreateCall(rt_fn("slang_rt_bigint_drop", void_ty_, {ptr_ty_}),
+                            {big});
+        return res;
+    }
+
+    /// @brief Converts between arbitrary-precision and other numbers.
+    /// @param src Borrowed source value.
+    /// @param src_ty Type of @p src.
+    /// @param dst_ty Target type; sema allowed the combination.
+    /// @return New value of type @p dst_ty.
+    llvm::Value* emit_big_cast(llvm::Value* src, TypeId src_ty, TypeId dst_ty)
+    {
+        llvm::Type* const dst = lower_type(dst_ty);
+        if (is_big_type(src_ty)) {
+            if (is_big_type(dst_ty))
+                return emit_from_bigint(src, dst_ty);
+            if (dst->isFloatingPointTy()) {
+                const std::string_view fn =
+                    is_bigint_type(src_ty)   ? "slang_rt_bigint_to_f64"
+                    : is_bigrat_type(src_ty) ? "slang_rt_bigrat_to_f64"
+                                             : "slang_rt_bigfloat_to_f64";
+                return builder_.CreateFPCast(
+                    builder_.CreateCall(rt_fn(fn, f64_ty_, {ptr_ty_}), {src}),
+                    dst);
+            }
+            const unsigned words = (dst->getIntegerBitWidth() + 63) / 64;
+            llvm::Type* wide = builder_.getIntNTy(words * 64);
+            llvm::AllocaInst* buf = create_entry_alloca(wide, "big.words");
+            builder_.CreateCall(rt_fn("slang_rt_bigint_to_words", void_ty_,
+                                      {ptr_ty_, ptr_ty_, i64_ty_}),
+                                {src, buf, llvm::ConstantInt::get(i64_ty_, words)});
+            return builder_.CreateTrunc(builder_.CreateLoad(wide, buf), dst);
+        }
+
+        if (src->getType()->isFloatingPointTy()) {
+            llvm::Value* value = builder_.CreateFPCast(src, f64_ty_);
+            if (is_bigfloat_type(dst_ty))
+                return emit_to_bigfloat(value);
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigint_from_f64", ptr_ty_, {f64_ty_}), {value});
+        }
+        const bool is_signed = !is_unsigned_type(src_ty);
+        const unsigned words = (src->getType()->getIntegerBitWidth() + 63) / 64;
+        llvm::Type* wide = builder_.getIntNTy(words * 64);
+        llvm::Value* buf =
+            spill(builder_.CreateIntCast(src, wide, is_signed), "big.words");
+        llvm::Value* big = builder_.CreateCall(
+            rt_fn("slang_rt_bigint_from_words", ptr_ty_,
+                  {ptr_ty_, i64_ty_, i32_ty_}),
+            {buf, llvm::ConstantInt::get(i64_ty_, words),
+             llvm::ConstantInt::get(i32_ty_, is_signed ? 1 : 0)});
+        return is_bigint_type(dst_ty) ? big : emit_from_bigint_temp(big, dst_ty);
+    }
+
     llvm::Value* emit_cast(const HirCast& c, TypeId dst_ty)
     {
         const TypeId src_ty = c.operand->type;
@@ -2381,16 +2466,8 @@ private:
             return emit_expr(c.operand.get());
         llvm::Value* src = emit_borrow(c.operand.get());
 
-        if (is_bigint_type(dst_ty)) {
-            return builder_.CreateCall(
-                rt_fn("slang_rt_bigint_from_i64", ptr_ty_, {i64_ty_}),
-                {coerce_to_i64(src, src_ty)});
-        }
-        if (is_bigint_type(src_ty)) {
-            llvm::Value* i64_v = builder_.CreateCall(
-                rt_fn("slang_rt_bigint_to_i64", i64_ty_, {ptr_ty_}), {src});
-            return coerce_from_i64(i64_v, dst_ty);
-        }
+        if (is_big_type(src_ty) || is_big_type(dst_ty))
+            return emit_big_cast(src, src_ty, dst_ty);
 
         if (src->getType() == fat_ptr_ty_ && lower_type(dst_ty) != fat_ptr_ty_)
             src = emit_checked_fat_ptr(src, true);
@@ -2401,8 +2478,11 @@ private:
             const unsigned sb = lsrc->getIntegerBitWidth();
             const unsigned db = ldst->getIntegerBitWidth();
             if (db == sb) return src;
+            if (db == 1)
+                return builder_.CreateICmpNE(
+                    src, llvm::ConstantInt::get(lsrc, 0));
             if (db < sb) return builder_.CreateTrunc(src, ldst);
-            return is_unsigned_type(src_ty) ? builder_.CreateZExt(src, ldst)
+            return is_unsigned_type(src_ty) || sb == 1 ? builder_.CreateZExt(src, ldst)
                                             : builder_.CreateSExt(src, ldst);
         }
         if (lsrc->isIntegerTy() && ldst->isFloatingPointTy()) {
@@ -2410,8 +2490,11 @@ private:
                                             : builder_.CreateSIToFP(src, ldst);
         }
         if (lsrc->isFloatingPointTy() && ldst->isIntegerTy()) {
-            return is_unsigned_type(dst_ty) ? builder_.CreateFPToUI(src, ldst)
-                                            : builder_.CreateFPToSI(src, ldst);
+            // Out-of-range values become the closest integer and NaN zero.
+            return builder_.CreateIntrinsic(
+                is_unsigned_type(dst_ty) ? llvm::Intrinsic::fptoui_sat
+                                         : llvm::Intrinsic::fptosi_sat,
+                {ldst, lsrc}, {src});
         }
         if (lsrc->isFloatingPointTy() && ldst->isFloatingPointTy()) {
             return ldst->isDoubleTy() ? builder_.CreateFPExt(src, ldst)
@@ -3568,7 +3651,9 @@ private:
             tag_val = builder_.CreateLoad(i64_ty_, desc_ptr, "any.tid");
         } else if (is_union) {
             tag_val = builder_.CreateExtractValue(scrut, 0, "union.tag");
-        } else {
+        } else if (std::ranges::any_of(hm.arms, [](const auto& arm) {
+                       return arm.tag_value.has_value();
+                   })) {
             tag_val = coerce_to_i64(scrut, hm.scrutinee->type);
         }
 
@@ -3580,8 +3665,15 @@ private:
         auto* default_bb =
             llvm::BasicBlock::Create(ctx_, "match.def", cur_llvm_fn_);
 
-        auto* sw = builder_.CreateSwitch(tag_val, default_bb,
-                                         static_cast<unsigned>(hm.arms.size()));
+        // Values without a tag, such as strings, are compared with one pattern
+        // after the other. These tests branch to `default_bb` in the end.
+        llvm::SwitchInst* sw = nullptr;
+        llvm::BasicBlock* compare_bb = nullptr;
+        if (tag_val != nullptr)
+            sw = builder_.CreateSwitch(tag_val, default_bb,
+                                       static_cast<unsigned>(hm.arms.size()));
+        else
+            compare_bb = builder_.GetInsertBlock();
 
         control_stack_.push_back(ControlTarget{
             .label = hm.label,
@@ -3597,7 +3689,17 @@ private:
         bool default_used = false;
         for (const auto& arm : hm.arms) {
             llvm::BasicBlock* arm_bb = nullptr;
-            if (arm.is_wildcard ||
+            if (arm.literal != nullptr) {
+                builder_.SetInsertPoint(compare_bb);
+                llvm::Value* is_equal = emit_binary_values(
+                    ast::BinaryOp::Eq, hm.scrutinee->type, scrut,
+                    emit_borrow(arm.literal.get()));
+                arm_bb =
+                    llvm::BasicBlock::Create(ctx_, "match.arm", cur_llvm_fn_);
+                compare_bb =
+                    llvm::BasicBlock::Create(ctx_, "match.next", cur_llvm_fn_);
+                builder_.CreateCondBr(is_equal, arm_bb, compare_bb);
+            } else if (arm.is_wildcard ||
                 (!arm.tag_value.has_value() && !arm.is_type_match)) {
                 arm_bb = default_used ? llvm::BasicBlock::Create(
                                             ctx_, "match.arm", cur_llvm_fn_)
@@ -3671,12 +3773,13 @@ private:
         }
 
         if (!default_used) {
+            // Sema made sure that some arm matches.
             builder_.SetInsertPoint(default_bb);
-            if (owned) {
-                emit_drop_at(place, hm.scrutinee->type,
-                             builder_.CreateLoad(ptr_ty_, active_region_slot_));
-            }
-            builder_.CreateBr(merge_bb);
+            builder_.CreateUnreachable();
+        }
+        if (compare_bb != nullptr) {
+            builder_.SetInsertPoint(compare_bb);
+            builder_.CreateBr(default_bb);
         }
 
         control_stack_.pop_back();

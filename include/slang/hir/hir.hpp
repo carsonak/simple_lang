@@ -205,6 +205,7 @@ struct HirMatchArm {
     bool is_type_match = false;                ///< `true` for `Any`/`Union` type-narrowing pattern.
     TypeId match_type = kInvalidTypeId;        ///< Target type for `is_type_match` arms.
     std::optional<std::int64_t> tag_value;     ///< Matched integer/char/bool/enum/union tag discriminant.
+    std::unique_ptr<HirExpr> literal = {};     ///< Compared value where no tag exists (`str`, `bigint`, floats, wide integers).
     std::vector<LocalId> bound_locals;         ///< Locals bound by payload destructuring.
     std::vector<std::uint32_t> bound_payload_indices; ///< Payload position of each `bound_locals` entry (enum arms only).
     std::unique_ptr<HirBlock> body;            ///< Arm body block.
