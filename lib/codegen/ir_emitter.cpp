@@ -44,6 +44,8 @@ public:
         str_ty_ = llvm::StructType::create(ctx_, {ptr_ty_, i64_ty_}, "SlangStr");
         fat_ptr_ty_ = llvm::StructType::create(
             ctx_, {ptr_ty_, ptr_ty_, i64_ty_}, "SlangRegionPtr");
+        closure_ty_ =
+            llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangClosure");
     }
 
     std::expected<void, std::string> emit()
@@ -150,8 +152,10 @@ private:
                     return struct_types_[t.struct_id];
                 } else if constexpr (std::is_same_v<T, EnumType>) {
                     return enum_types_[t.enum_id];
+                } else if constexpr (std::is_same_v<T, FunctionType>) {
+                    return closure_ty_;
                 } else {
-                    // BigInt, BigRat, BigFloat, Region, Task, Chan, Function ptrs
+                    // BigInt, BigRat, BigFloat, Region, Task, Chan
                     return ptr_ty_;
                 }
             },
@@ -171,6 +175,16 @@ private:
     bool is_bigint_type(TypeId id) const noexcept
     {
         return std::holds_alternative<BigIntType>(hir_.types.get(id).kind);
+    }
+
+    bool is_bigrat_type(TypeId id) const noexcept
+    {
+        return std::holds_alternative<BigRatType>(hir_.types.get(id).kind);
+    }
+
+    bool is_bigfloat_type(TypeId id) const noexcept
+    {
+        return std::holds_alternative<BigFloatType>(hir_.types.get(id).kind);
     }
 
     llvm::FunctionCallee rt_fn(std::string_view name, llvm::Type* ret,
@@ -260,6 +274,23 @@ private:
             const LocalId pid = fn.params[i];
             builder_.CreateStore(lfn->getArg(static_cast<unsigned>(i)),
                                  local_slots_[pid]);
+        }
+
+        // Unpack captured environment fields for lifted closures.
+        if (fn.is_closure_lifted && !fn.capture_unpack_locals.empty()) {
+            std::vector<llvm::Type*> env_tys;
+            env_tys.reserve(fn.capture_unpack_types.size());
+            for (TypeId ct : fn.capture_unpack_types)
+                env_tys.push_back(lower_type(ct));
+            auto* env_struct_ty = llvm::StructType::get(ctx_, env_tys);
+            llvm::Value* env_ptr = lfn->getArg(0);
+            for (std::size_t i = 0; i < fn.capture_unpack_locals.size(); ++i) {
+                const LocalId clid = fn.capture_unpack_locals[i];
+                llvm::Value* gep = builder_.CreateStructGEP(
+                    env_struct_ty, env_ptr, static_cast<unsigned>(i));
+                llvm::Value* val = builder_.CreateLoad(env_tys[i], gep);
+                builder_.CreateStore(val, local_slots_[clid]);
+            }
         }
 
         // Active Region* register slot (initialized from hidden param or null).
@@ -359,6 +390,8 @@ private:
                 continue;
             llvm::AllocaInst* slot = local_slots_[d.local_id];
             if (d.drop_fn == "slang_rt_bigint_drop" ||
+                d.drop_fn == "slang_rt_bigrat_drop" ||
+                d.drop_fn == "slang_rt_bigfloat_drop" ||
                 d.drop_fn == "slang_rt_region_drop" ||
                 d.drop_fn == "slang_rt_rcregion_drop" ||
                 d.drop_fn == "slang_rt_arcregion_drop" ||
@@ -841,8 +874,56 @@ private:
                 } else if constexpr (std::is_same_v<T, HirGlobalRef>) {
                     if (e.is_const && const_map_.contains(e.name))
                         return emit_const_value(*const_map_.at(e.name));
-                    if (fn_map_.contains(e.name))
-                        return fn_map_.at(e.name);
+                    if (fn_map_.contains(e.name)) {
+                        llvm::Function* target_fn = fn_map_.at(e.name);
+                        if (std::holds_alternative<FunctionType>(
+                                hir_.types.get(expr->type).kind)) {
+                            const std::string tramp_name =
+                                std::format("__tramp_{}", e.name);
+                            llvm::Function* tramp = mod_.getFunction(tramp_name);
+                            if (tramp == nullptr) {
+                                const auto& ft = std::get<FunctionType>(
+                                    hir_.types.get(expr->type).kind);
+                                std::vector<llvm::Type*> tparams{ptr_ty_};
+                                for (TypeId pt : ft.params)
+                                    tparams.push_back(lower_type(pt));
+                                auto* tft = llvm::FunctionType::get(
+                                    lower_type(ft.ret), tparams, false);
+                                tramp = llvm::Function::Create(
+                                    tft, llvm::Function::InternalLinkage,
+                                    tramp_name, mod_);
+                                auto saved_ip = builder_.saveIP();
+                                auto* tb = llvm::BasicBlock::Create(
+                                    ctx_, "entry", tramp);
+                                builder_.SetInsertPoint(tb);
+                                std::vector<llvm::Value*> fwd;
+                                for (unsigned i = 1; i < tramp->arg_size(); ++i)
+                                    fwd.push_back(tramp->getArg(i));
+                                if (const auto* meta = fn_meta_.contains(e.name)
+                                                           ? fn_meta_.at(e.name)
+                                                           : nullptr;
+                                    meta != nullptr && meta->allocates &&
+                                    meta->name != "main" && !meta->is_extern) {
+                                    fwd.push_back(
+                                        llvm::ConstantPointerNull::get(ptr_ty_));
+                                }
+                                llvm::Value* r =
+                                    builder_.CreateCall(target_fn, fwd);
+                                if (tft->getReturnType()->isVoidTy())
+                                    builder_.CreateRetVoid();
+                                else
+                                    builder_.CreateRet(r);
+                                builder_.restoreIP(saved_ip);
+                            }
+                            llvm::Value* agg =
+                                llvm::Constant::getNullValue(closure_ty_);
+                            agg = builder_.CreateInsertValue(agg, tramp, 0);
+                            agg = builder_.CreateInsertValue(
+                                agg, llvm::ConstantPointerNull::get(ptr_ty_), 1);
+                            return agg;
+                        }
+                        return target_fn;
+                    }
                     return llvm::ConstantPointerNull::get(ptr_ty_);
                 } else if constexpr (std::is_same_v<T, HirUnary>) {
                     return emit_unary(e, expr->type);
@@ -855,6 +936,48 @@ private:
                 } else if constexpr (std::is_same_v<T, HirIndex>) {
                     llvm::Value* ptr = emit_lvalue_ptr(expr);
                     return builder_.CreateLoad(lower_type(expr->type), ptr);
+                } else if constexpr (std::is_same_v<T, HirSlice>) {
+                    const auto& tk = hir_.types.get(e.target->type).kind;
+                    llvm::Value* base_ptr = nullptr;
+                    llvm::Value* total_len = nullptr;
+                    llvm::Type* elem_llvm_ty = i8_ty_;
+                    if (const auto* ar = std::get_if<ArrayType>(&tk)) {
+                        elem_llvm_ty = lower_type(ar->elem);
+                        total_len = llvm::ConstantInt::get(i64_ty_, ar->length);
+                        llvm::Value* arr_ptr = emit_lvalue_ptr(e.target.get());
+                        if (arr_ptr == nullptr) {
+                            llvm::AllocaInst* tmp = create_entry_alloca(
+                                lower_type(e.target->type), "slice_arr_tmp");
+                            builder_.CreateStore(emit_expr(e.target.get()), tmp);
+                            arr_ptr = tmp;
+                        }
+                        base_ptr = builder_.CreateGEP(
+                            lower_type(e.target->type), arr_ptr,
+                            {llvm::ConstantInt::get(i64_ty_, 0),
+                             llvm::ConstantInt::get(i64_ty_, 0)});
+                    } else {
+                        if (const auto* sl = std::get_if<SliceType>(&tk))
+                            elem_llvm_ty = lower_type(sl->elem);
+                        llvm::Value* sv = emit_expr(e.target.get());
+                        base_ptr = builder_.CreateExtractValue(sv, 0);
+                        total_len = builder_.CreateExtractValue(sv, 1);
+                    }
+                    llvm::Value* lo =
+                        e.start != nullptr
+                            ? coerce_to_i64(emit_expr(e.start.get()),
+                                            e.start->type)
+                            : llvm::ConstantInt::get(i64_ty_, 0);
+                    llvm::Value* hi =
+                        e.end != nullptr
+                            ? coerce_to_i64(emit_expr(e.end.get()), e.end->type)
+                            : total_len;
+                    llvm::Value* new_ptr =
+                        builder_.CreateGEP(elem_llvm_ty, base_ptr, {lo});
+                    llvm::Value* new_len = builder_.CreateSub(hi, lo);
+                    llvm::Value* res = llvm::Constant::getNullValue(str_ty_);
+                    res = builder_.CreateInsertValue(res, new_ptr, 0);
+                    res = builder_.CreateInsertValue(res, new_len, 1);
+                    return res;
                 } else if constexpr (std::is_same_v<T, HirField>) {
                     if (e.auto_deref) {
                         llvm::Value* ptr = emit_lvalue_ptr(expr);
@@ -895,7 +1018,37 @@ private:
                     }
                     return raw_ptr;
                 } else if constexpr (std::is_same_v<T, HirTry>) {
-                    return emit_expr(e.target.get());
+                    llvm::Value* val = emit_expr(e.target.get());
+                    llvm::Value* tag = builder_.CreateExtractValue(val, 0);
+                    llvm::Value* is_ok = builder_.CreateICmpEQ(
+                        tag, llvm::ConstantInt::get(i32_ty_, e.ok_tag));
+                    auto* ok_bb = llvm::BasicBlock::Create(ctx_, "try.ok",
+                                                           cur_llvm_fn_);
+                    auto* err_bb = llvm::BasicBlock::Create(ctx_, "try.err",
+                                                            cur_llvm_fn_);
+                    builder_.CreateCondBr(is_ok, ok_bb, err_bb);
+
+                    builder_.SetInsertPoint(err_bb);
+                    llvm::Type* fn_ret_ty =
+                        lower_type(cur_hir_fn_->ret_type);
+                    llvm::Value* err_agg =
+                        llvm::Constant::getNullValue(fn_ret_ty);
+                    err_agg = builder_.CreateInsertValue(
+                        err_agg, llvm::ConstantInt::get(i32_ty_, e.err_tag), 0);
+                    if (!e.is_option) {
+                        llvm::Value* err_word =
+                            builder_.CreateExtractValue(val, {1, 0});
+                        err_agg = builder_.CreateInsertValue(err_agg, err_word,
+                                                             {1, 0});
+                    }
+                    builder_.CreateRet(err_agg);
+
+                    builder_.SetInsertPoint(ok_bb);
+                    if (expr->type == hir_.types.void_ty())
+                        return nullptr;
+                    llvm::Value* ok_word =
+                        builder_.CreateExtractValue(val, {1, 0});
+                    return coerce_from_i64(ok_word, expr->type);
                 } else if constexpr (std::is_same_v<T, HirStructLit>) {
                     llvm::Type* sty = struct_types_[e.struct_id];
                     llvm::Value* agg = llvm::Constant::getNullValue(sty);
@@ -938,7 +1091,33 @@ private:
                 } else if constexpr (std::is_same_v<T, HirFormatExpr>) {
                     return emit_format_expr(e);
                 } else if constexpr (std::is_same_v<T, HirClosure>) {
-                    return llvm::ConstantPointerNull::get(ptr_ty_);
+                    llvm::Function* lfn = fn_map_.at(e.lifted_fn_name);
+                    llvm::Value* env_ptr =
+                        llvm::ConstantPointerNull::get(ptr_ty_);
+                    if (!e.capture_locals.empty()) {
+                        std::vector<llvm::Type*> env_tys;
+                        env_tys.reserve(e.capture_types.size());
+                        for (TypeId ct : e.capture_types)
+                            env_tys.push_back(lower_type(ct));
+                        auto* env_struct_ty =
+                            llvm::StructType::get(ctx_, env_tys);
+                        env_ptr = create_entry_alloca(env_struct_ty, "clo_env");
+                        for (std::size_t i = 0; i < e.capture_locals.size();
+                             ++i) {
+                            const LocalId lid = e.capture_locals[i];
+                            llvm::Value* cv = builder_.CreateLoad(
+                                local_types_[lid], local_slots_[lid]);
+                            llvm::Value* gep = builder_.CreateStructGEP(
+                                env_struct_ty, env_ptr,
+                                static_cast<unsigned>(i));
+                            builder_.CreateStore(cv, gep);
+                        }
+                    }
+                    llvm::Value* agg =
+                        llvm::Constant::getNullValue(closure_ty_);
+                    agg = builder_.CreateInsertValue(agg, lfn, 0);
+                    agg = builder_.CreateInsertValue(agg, env_ptr, 1);
+                    return agg;
                 } else if constexpr (std::is_same_v<T, HirIf>) {
                     return emit_if(e, expr->type);
                 } else if constexpr (std::is_same_v<T, HirMatch>) {
@@ -1012,6 +1191,14 @@ private:
                 return builder_.CreateCall(
                     rt_fn("slang_rt_bigint_neg", ptr_ty_, {ptr_ty_}), {val});
             }
+            if (is_bigrat_type(u.operand->type)) {
+                return builder_.CreateCall(
+                    rt_fn("slang_rt_bigrat_neg", ptr_ty_, {ptr_ty_}), {val});
+            }
+            if (is_bigfloat_type(u.operand->type)) {
+                return builder_.CreateCall(
+                    rt_fn("slang_rt_bigfloat_neg", ptr_ty_, {ptr_ty_}), {val});
+            }
             if (is_float_type(u.operand->type))
                 return builder_.CreateFNeg(val);
             return builder_.CreateNeg(val);
@@ -1065,6 +1252,26 @@ private:
             builder_.CreateCall(
                 rt_fn("slang_rt_bigint_drop", void_ty_, {ptr_ty_}), {rhs});
         }
+        if (is_bigrat_type(b.lhs->type) &&
+            !std::holds_alternative<HirLocalRef>(b.lhs->kind)) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_bigrat_drop", void_ty_, {ptr_ty_}), {lhs});
+        }
+        if (is_bigrat_type(b.rhs->type) &&
+            !std::holds_alternative<HirLocalRef>(b.rhs->kind)) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_bigrat_drop", void_ty_, {ptr_ty_}), {rhs});
+        }
+        if (is_bigfloat_type(b.lhs->type) &&
+            !std::holds_alternative<HirLocalRef>(b.lhs->kind)) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_drop", void_ty_, {ptr_ty_}), {lhs});
+        }
+        if (is_bigfloat_type(b.rhs->type) &&
+            !std::holds_alternative<HirLocalRef>(b.rhs->kind)) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_drop", void_ty_, {ptr_ty_}), {rhs});
+        }
         return res;
     }
 
@@ -1096,6 +1303,39 @@ private:
             default: {
                 llvm::Value* cmp = builder_.CreateCall(
                     rt_fn("slang_rt_bigint_cmp", i32_ty_, {ptr_ty_, ptr_ty_}),
+                    {lhs, rhs});
+                llvm::Value* zero = llvm::ConstantInt::get(i32_ty_, 0);
+                switch (op) {
+                case ast::BinaryOp::Eq: return builder_.CreateICmpEQ(cmp, zero);
+                case ast::BinaryOp::Ne: return builder_.CreateICmpNE(cmp, zero);
+                case ast::BinaryOp::Lt: return builder_.CreateICmpSLT(cmp, zero);
+                case ast::BinaryOp::Le: return builder_.CreateICmpSLE(cmp, zero);
+                case ast::BinaryOp::Gt: return builder_.CreateICmpSGT(cmp, zero);
+                case ast::BinaryOp::Ge: return builder_.CreateICmpSGE(cmp, zero);
+                default: return zero;
+                }
+            }
+            }
+        }
+
+        if (is_bigrat_type(operand_ty) || is_bigfloat_type(operand_ty)) {
+            const std::string pfx = is_bigrat_type(operand_ty)
+                                        ? "slang_rt_bigrat_"
+                                        : "slang_rt_bigfloat_";
+            auto bin_call = [&](std::string_view suffix) {
+                return builder_.CreateCall(
+                    rt_fn(pfx + std::string(suffix), ptr_ty_,
+                          {ptr_ty_, ptr_ty_}),
+                    {lhs, rhs});
+            };
+            switch (op) {
+            case ast::BinaryOp::Add: return bin_call("add");
+            case ast::BinaryOp::Sub: return bin_call("sub");
+            case ast::BinaryOp::Mul: return bin_call("mul");
+            case ast::BinaryOp::Div: return bin_call("div");
+            default: {
+                llvm::Value* cmp = builder_.CreateCall(
+                    rt_fn(pfx + "cmp", i32_ty_, {ptr_ty_, ptr_ty_}),
                     {lhs, rhs});
                 llvm::Value* zero = llvm::ConstantInt::get(i32_ty_, 0);
                 switch (op) {
@@ -1292,6 +1532,20 @@ private:
         if (std::holds_alternative<BigIntType>(kind)) {
             builder_.CreateCall(
                 rt_fn("slang_rt_fmt_bigint", void_ty_,
+                      {ptr_ty_, ptr_ty_, ptr_ty_}),
+                {buf, val, spec_cstr});
+            return;
+        }
+        if (std::holds_alternative<BigRatType>(kind)) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_fmt_bigrat", void_ty_,
+                      {ptr_ty_, ptr_ty_, ptr_ty_}),
+                {buf, val, spec_cstr});
+            return;
+        }
+        if (std::holds_alternative<BigFloatType>(kind)) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_fmt_bigfloat", void_ty_,
                       {ptr_ty_, ptr_ty_, ptr_ty_}),
                 {buf, val, spec_cstr});
             return;
@@ -1591,6 +1845,64 @@ private:
                 {emit_expr(call.args[0].get())});
             return nullptr;
         }
+        if (call.callee_name == "__slang_slice_len" && call.args.size() == 1) {
+            const auto& tk = hir_.types.get(call.args[0]->type).kind;
+            if (const auto* ar = std::get_if<ArrayType>(&tk))
+                return llvm::ConstantInt::get(i64_ty_, ar->length);
+            llvm::Value* sv = emit_expr(call.args[0].get());
+            return builder_.CreateExtractValue(sv, 1);
+        }
+        if (call.callee_name == "__slang_str_as_bytes" &&
+            call.args.size() == 1) {
+            return emit_expr(call.args[0].get());
+        }
+        if (call.callee_name == "slang_rt_bigrat_from_i64" &&
+            call.args.size() == 2) {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigrat_from_i64", ptr_ty_, {i64_ty_, i64_ty_}),
+                {coerce_to_i64(emit_expr(call.args[0].get()),
+                               call.args[0]->type),
+                 coerce_to_i64(emit_expr(call.args[1].get()),
+                               call.args[1]->type)});
+        }
+        if (call.callee_name == "slang_rt_bigfloat_from_i64" &&
+            call.args.size() == 2) {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_from_i64", ptr_ty_, {i64_ty_, i64_ty_}),
+                {coerce_to_i64(emit_expr(call.args[0].get()),
+                               call.args[0]->type),
+                 coerce_to_i64(emit_expr(call.args[1].get()),
+                               call.args[1]->type)});
+        }
+        if (call.callee_name == "slang_rt_bigfloat_from_f64" &&
+            call.args.size() == 2) {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_from_f64", ptr_ty_, {f64_ty_, i64_ty_}),
+                {emit_expr(call.args[0].get()),
+                 coerce_to_i64(emit_expr(call.args[1].get()),
+                               call.args[1]->type)});
+        }
+        if (call.callee_name == "slang_rt_bigfloat_from_bigint" &&
+            call.args.size() == 2) {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_from_bigint", ptr_ty_,
+                      {ptr_ty_, i64_ty_}),
+                {emit_expr(call.args[0].get()),
+                 coerce_to_i64(emit_expr(call.args[1].get()),
+                               call.args[1]->type)});
+        }
+        if (call.callee_name == "slang_rt_bigfloat_sqrt" &&
+            call.args.size() == 1) {
+            llvm::Value* arg = emit_expr(call.args[0].get());
+            llvm::Value* res = builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_sqrt", ptr_ty_, {ptr_ty_}), {arg});
+            if (!std::holds_alternative<HirLocalRef>(call.args[0]->kind)) {
+                builder_.CreateCall(
+                    rt_fn("slang_rt_bigfloat_drop", void_ty_, {ptr_ty_}),
+                    {arg});
+            }
+            return res;
+        }
 
         // `cor foo(args...)`: synthesize a thunk unpacking heap-allocated env and spawn onto M:N scheduler.
         if (call.is_coro_spawn && fn_map_.contains(call.callee_name)) {
@@ -1612,6 +1924,19 @@ private:
                 args.push_back(reg);
             }
             return builder_.CreateCall(callee, args);
+        }
+
+        if (call.callee_expr != nullptr) {
+            llvm::Value* clo = emit_expr(call.callee_expr.get());
+            llvm::Value* fn_ptr = builder_.CreateExtractValue(clo, 0);
+            llvm::Value* env_ptr = builder_.CreateExtractValue(clo, 1);
+            std::vector<llvm::Type*> ptys{ptr_ty_};
+            for (llvm::Value* a : args)
+                ptys.push_back(a->getType());
+            auto* ft = llvm::FunctionType::get(lower_type(res_ty), ptys, false);
+            std::vector<llvm::Value*> full_args{env_ptr};
+            full_args.insert(full_args.end(), args.begin(), args.end());
+            return builder_.CreateCall(ft, fn_ptr, full_args);
         }
 
         return nullptr;
@@ -1889,6 +2214,7 @@ private:
     llvm::Type* void_ty_ = nullptr;
     llvm::StructType* str_ty_ = nullptr;
     llvm::StructType* fat_ptr_ty_ = nullptr;
+    llvm::StructType* closure_ty_ = nullptr;
 
     std::vector<llvm::StructType*> struct_types_;
     std::vector<llvm::StructType*> enum_types_;

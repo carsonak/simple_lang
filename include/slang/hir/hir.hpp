@@ -131,9 +131,19 @@ struct HirAddrOf {
     bool is_mut = false;             ///< `true` for `.&mut`.
 };
 
+/// @brief Typed sub-slice range expression (`target[start..end]`).
+struct HirSlice {
+    std::unique_ptr<HirExpr> target; ///< Sliced array, slice, or `str` expression.
+    std::unique_ptr<HirExpr> start;  ///< Optional inclusive start index (`nullptr` = `0`).
+    std::unique_ptr<HirExpr> end;    ///< Optional exclusive end index (`nullptr` = `len`).
+};
+
 /// @brief Typed error-propagation expression (`target?`).
 struct HirTry {
     std::unique_ptr<HirExpr> target; ///< Fallible expression.
+    std::uint32_t ok_tag = 0;        ///< Variant tag for `Ok` / `Some`.
+    std::uint32_t err_tag = 1;       ///< Variant tag for `Err` / `None`.
+    bool is_option = false;          ///< `true` when unwrapping `Option`, `false` for `Result`.
 };
 
 /// @brief Typed struct literal initializer (`Type.{ f: v }`).
@@ -169,6 +179,7 @@ struct HirClosure {
     std::string lifted_fn_name;          ///< Synthesized top-level closure helper function name.
     std::vector<LocalId> capture_locals; ///< Captured outer local IDs.
     std::vector<bool> capture_is_move;   ///< Parallel move-capture flags.
+    std::vector<TypeId> capture_types;   ///< Captured value TypeIds (for env struct layout).
 };
 
 /// @brief Single branch of a typed HirIf expression.
@@ -220,7 +231,7 @@ struct HirExpr {
     using Kind = std::variant<
         HirIntLit, HirFloatLit, HirCharLit, HirStringLit, HirBoolLit,
         HirLocalRef, HirGlobalRef, HirUnary, HirBinary, HirCast, HirCall,
-        HirIndex, HirField, HirDeref, HirAddrOf, HirTry, HirStructLit,
+        HirIndex, HirSlice, HirField, HirDeref, HirAddrOf, HirTry, HirStructLit,
         HirEnumLit, HirArrayLit, HirTupleLit, HirFormatExpr, HirClosure, HirIf,
         HirMatch, HirBlockExpr, HirRegionExpr>;
 
@@ -419,6 +430,9 @@ struct HirFunction {
     bool allocates = false;        ///< `true` when function receives implicit active `Region*`.
     bool is_suspending = false;    ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
     std::vector<LocalId> params;   ///< Formal parameter local IDs.
+    bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
+    std::vector<TypeId> capture_unpack_types;   ///< Captured field types in `__env`.
+    std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.
     TypeId ret_type = kInvalidTypeId; ///< Resolved return type.
     std::vector<HirLocal> locals;  ///< All parameter and local variable slots.
     std::unique_ptr<HirBlock> body; ///< Lowered typed function body.

@@ -107,6 +107,7 @@ enum class TokenKind : std::uint8_t {
     LeftArrow,           ///< `<-` range-loop pull / channel send-recv arrow.
     GenericOpen,         ///< `![` bang-bracket generic parameter/argument opener.
     DotLBrace,           ///< `.{` struct literal opener.
+    DotDot,              ///< `..` slice range operator.
     Dot,                 ///< `.` member access / postfix deref-addr prefix.
     Colon,               ///< `:` type annotation / `:label` / field separator.
     Question,            ///< `?` postfix error-propagation operator.

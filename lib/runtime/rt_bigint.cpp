@@ -6,11 +6,21 @@
 #include <charconv>
 #include <string>
 
+#include "slang/bigint/bigfloat.hpp"
 #include "slang/bigint/bigint.hpp"
+#include "slang/bigint/bigrat.hpp"
 
 /// @cond
 struct SlangBigInt {
     slang::BigInt value;
+};
+
+struct SlangBigRat {
+    slang::bigint::BigRat value;
+};
+
+struct SlangBigFloat {
+    slang::bigint::BigFloat value;
 };
 
 extern "C" {
@@ -126,6 +136,169 @@ int64_t slang_rt_i64_pow(int64_t base, int64_t exp)
             b *= b;
     }
     return acc;
+}
+
+SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den)
+{
+    auto res =
+        slang::bigint::BigRat::make(slang::BigInt(num), slang::BigInt(den));
+    if (!res) {
+        slang_rt_panic("RT0001", "bigrat division by zero");
+        return new SlangBigRat{};
+    }
+    return new SlangBigRat{.value = std::move(*res)};
+}
+
+void slang_rt_bigrat_drop(SlangBigRat* val) { delete val; }
+
+SlangBigRat* slang_rt_bigrat_add(const SlangBigRat* a, const SlangBigRat* b)
+{
+    return new SlangBigRat{.value = a->value + b->value};
+}
+
+SlangBigRat* slang_rt_bigrat_sub(const SlangBigRat* a, const SlangBigRat* b)
+{
+    return new SlangBigRat{.value = a->value - b->value};
+}
+
+SlangBigRat* slang_rt_bigrat_mul(const SlangBigRat* a, const SlangBigRat* b)
+{
+    return new SlangBigRat{.value = a->value * b->value};
+}
+
+SlangBigRat* slang_rt_bigrat_div(const SlangBigRat* a, const SlangBigRat* b)
+{
+    auto res = a->value.checked_div(b->value);
+    if (!res) {
+        slang_rt_panic("RT0001", "bigrat division by zero");
+        return new SlangBigRat{};
+    }
+    return new SlangBigRat{.value = std::move(*res)};
+}
+
+SlangBigRat* slang_rt_bigrat_neg(const SlangBigRat* a)
+{
+    return new SlangBigRat{.value = -(a->value)};
+}
+
+int32_t slang_rt_bigrat_cmp(const SlangBigRat* a, const SlangBigRat* b)
+{
+    const auto ord = a->value <=> b->value;
+    if (ord < 0) return -1;
+    if (ord > 0) return 1;
+    return 0;
+}
+
+void slang_rt_fmt_bigrat(SlangFmtBuf* buf, const SlangBigRat* value,
+                         const char* spec)
+{
+    if (buf == nullptr || value == nullptr)
+        return;
+    const std::string s = value->value.to_string();
+    slang_rt_fmt_str(buf, s.data(), static_cast<int64_t>(s.size()), spec);
+}
+
+SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t prec_bits)
+{
+    const std::size_t p =
+        prec_bits > 0 ? static_cast<std::size_t>(prec_bits)
+                      : slang::bigint::BigFloat::kDefaultPrecision;
+    return new SlangBigFloat{.value = slang::bigint::BigFloat(value, p)};
+}
+
+SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits)
+{
+    const std::size_t p =
+        prec_bits > 0 ? static_cast<std::size_t>(prec_bits)
+                      : slang::bigint::BigFloat::kDefaultPrecision;
+    return new SlangBigFloat{
+        .value = slang::bigint::BigFloat::from_double(value, p)};
+}
+
+SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value,
+                                             int64_t prec_bits)
+{
+    const std::size_t p =
+        prec_bits > 0 ? static_cast<std::size_t>(prec_bits)
+                      : slang::bigint::BigFloat::kDefaultPrecision;
+    return new SlangBigFloat{
+        .value = slang::bigint::BigFloat(value->value, p)};
+}
+
+void slang_rt_bigfloat_drop(SlangBigFloat* val) { delete val; }
+
+SlangBigFloat* slang_rt_bigfloat_add(const SlangBigFloat* a,
+                                     const SlangBigFloat* b)
+{
+    return new SlangBigFloat{.value = a->value + b->value};
+}
+
+SlangBigFloat* slang_rt_bigfloat_sub(const SlangBigFloat* a,
+                                     const SlangBigFloat* b)
+{
+    return new SlangBigFloat{.value = a->value - b->value};
+}
+
+SlangBigFloat* slang_rt_bigfloat_mul(const SlangBigFloat* a,
+                                     const SlangBigFloat* b)
+{
+    return new SlangBigFloat{.value = a->value * b->value};
+}
+
+SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a,
+                                     const SlangBigFloat* b)
+{
+    auto res = a->value.checked_div(b->value);
+    if (!res) {
+        slang_rt_panic("RT0001", "bigfloat division by zero");
+        return new SlangBigFloat{};
+    }
+    return new SlangBigFloat{.value = std::move(*res)};
+}
+
+SlangBigFloat* slang_rt_bigfloat_neg(const SlangBigFloat* a)
+{
+    return new SlangBigFloat{.value = -(a->value)};
+}
+
+SlangBigFloat* slang_rt_bigfloat_sqrt(const SlangBigFloat* a)
+{
+    auto res = a->value.checked_sqrt();
+    if (!res) {
+        slang_rt_panic("RT0006", "bigfloat sqrt domain error");
+        return new SlangBigFloat{};
+    }
+    return new SlangBigFloat{.value = std::move(*res)};
+}
+
+int32_t slang_rt_bigfloat_cmp(const SlangBigFloat* a, const SlangBigFloat* b)
+{
+    const auto ord = a->value <=> b->value;
+    if (ord < 0) return -1;
+    if (ord > 0) return 1;
+    return 0;
+}
+
+void slang_rt_fmt_bigfloat(SlangFmtBuf* buf, const SlangBigFloat* value,
+                           const char* spec)
+{
+    if (buf == nullptr || value == nullptr)
+        return;
+    std::size_t digits = 0;
+    if (spec != nullptr) {
+        const std::string_view sv(spec);
+        const auto dot = sv.find('.');
+        if (dot != std::string_view::npos) {
+            std::size_t d = 0;
+            for (std::size_t i = dot + 1;
+                 i < sv.size() && sv[i] >= '0' && sv[i] <= '9'; ++i) {
+                d = d * 10U + static_cast<std::size_t>(sv[i] - '0');
+            }
+            digits = d;
+        }
+    }
+    const std::string s = value->value.to_string(digits);
+    slang_rt_fmt_str(buf, s.data(), static_cast<int64_t>(s.size()), "");
 }
 
 } // extern "C"

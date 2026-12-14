@@ -336,6 +336,13 @@ struct IndexExpr {
     const Expr* index = nullptr;  ///< Index expression.
 };
 
+/// @brief Sub-slice range expression (`s[lo..hi]`, `s[..hi]`, `s[lo..]`, `s[..]`).
+struct SliceExpr {
+    const Expr* target = nullptr; ///< Sliced array, slice, or `str` expression.
+    const Expr* start = nullptr;  ///< Optional inclusive start index (`nullptr` = `0`).
+    const Expr* end = nullptr;    ///< Optional exclusive end index (`nullptr` = `len`).
+};
+
 /// @brief Field or method selection expression (`obj.field` / `obj.method![T]`).
 struct FieldExpr {
     const Expr* target = nullptr;            ///< Receiver expression.
@@ -420,9 +427,9 @@ struct Expr {
     using Kind = std::variant<
         IntLitExpr, FloatLitExpr, CharLitExpr, StringLitExpr, FormatStringExpr,
         BoolLitExpr, IdentExpr, SelfExpr, UnaryExpr, BinaryExpr, CastExpr,
-        CallExpr, IndexExpr, FieldExpr, DerefExpr, AddrOfExpr, TryExpr,
-        StructLitExpr, ArrayLitExpr, TupleLitExpr, ClosureExpr, IfExpr,
-        MatchExpr, BlockExpr, RegionExpr, ErrorExpr>;
+        CallExpr, IndexExpr, SliceExpr, FieldExpr, DerefExpr, AddrOfExpr,
+        TryExpr, StructLitExpr, ArrayLitExpr, TupleLitExpr, ClosureExpr,
+        IfExpr, MatchExpr, BlockExpr, RegionExpr, ErrorExpr>;
 
     source::SourceSpan span; ///< Source span covering this expression.
     Kind kind;               ///< Concrete expression variant.

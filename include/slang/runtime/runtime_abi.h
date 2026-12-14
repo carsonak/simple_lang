@@ -20,6 +20,12 @@ typedef struct SlangStr {
 /// @brief Opaque runtime handle to an arbitrary-precision `bigint`.
 typedef struct SlangBigInt SlangBigInt;
 
+/// @brief Opaque runtime handle to an exact arbitrary-precision `bigrat`.
+typedef struct SlangBigRat SlangBigRat;
+
+/// @brief Opaque runtime handle to a configurable-precision `bigfloat`.
+typedef struct SlangBigFloat SlangBigFloat;
+
 /// @brief Opaque runtime handle to a format-string builder (`f"..."`).
 typedef struct SlangFmtBuf SlangFmtBuf;
 
@@ -117,6 +123,20 @@ void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec);
 /// @param spec NUL-terminated format specifier.
 void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
                          const char* spec);
+
+/// @brief Appends an exact `bigrat` formatted as `"p"` or `"p/q"`.
+/// @param buf Active format builder.
+/// @param value Non-null SlangBigRat handle.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_bigrat(SlangFmtBuf* buf, const SlangBigRat* value,
+                         const char* spec);
+
+/// @brief Appends a `bigfloat` formatted as a decimal string.
+/// @param buf Active format builder.
+/// @param value Non-null SlangBigFloat handle.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_bigfloat(SlangFmtBuf* buf, const SlangBigFloat* value,
+                           const char* spec);
 
 /// @brief Appends a valid `simple_lang` double-quoted escaped string literal to @p buf.
 /// @param buf Active format builder.
@@ -273,6 +293,122 @@ int64_t slang_rt_bigint_to_i64(const SlangBigInt* a);
 /// @param exp Non-negative exponent (traps if negative).
 /// @return `base ** exp`.
 int64_t slang_rt_i64_pow(int64_t base, int64_t exp);
+
+// ============================================================================
+// Runtime Arbitrary-Precision `bigrat` & `bigfloat` Hooks
+// ============================================================================
+
+/// @brief Creates a reduced SlangBigRat `num / den`.
+/// @param num Signed 64-bit numerator.
+/// @param den Non-zero signed 64-bit denominator.
+/// @return Newly allocated SlangBigRat handle.
+SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den);
+
+/// @brief Destroys and frees a SlangBigRat handle (`NULL`-safe).
+/// @param val Handle to drop.
+void slang_rt_bigrat_drop(SlangBigRat* val);
+
+/// @brief Computes `a + b` returning a new SlangBigRat handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Sum handle.
+SlangBigRat* slang_rt_bigrat_add(const SlangBigRat* a, const SlangBigRat* b);
+
+/// @brief Computes `a - b` returning a new SlangBigRat handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Difference handle.
+SlangBigRat* slang_rt_bigrat_sub(const SlangBigRat* a, const SlangBigRat* b);
+
+/// @brief Computes `a * b` returning a new SlangBigRat handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Product handle.
+SlangBigRat* slang_rt_bigrat_mul(const SlangBigRat* a, const SlangBigRat* b);
+
+/// @brief Computes `a / b` returning a new SlangBigRat handle (traps on zero divisor).
+/// @param a Dividend.
+/// @param b Non-zero divisor.
+/// @return Quotient handle.
+SlangBigRat* slang_rt_bigrat_div(const SlangBigRat* a, const SlangBigRat* b);
+
+/// @brief Computes unary `-a` for SlangBigRat.
+/// @param a Operand.
+/// @return Negated handle.
+SlangBigRat* slang_rt_bigrat_neg(const SlangBigRat* a);
+
+/// @brief Three-way compares two SlangBigRat handles (`-1`, `0`, `+1`).
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Comparison sign.
+int32_t slang_rt_bigrat_cmp(const SlangBigRat* a, const SlangBigRat* b);
+
+/// @brief Creates a SlangBigFloat from a signed 64-bit integer with @p prec_bits precision.
+/// @param value Integer value.
+/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @return Newly allocated SlangBigFloat handle.
+SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t prec_bits);
+
+/// @brief Creates a SlangBigFloat from an IEEE-754 double with @p prec_bits precision.
+/// @param value Double value.
+/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @return Newly allocated SlangBigFloat handle.
+SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits);
+
+/// @brief Creates a SlangBigFloat from a SlangBigInt with @p prec_bits precision.
+/// @param value Non-null SlangBigInt handle.
+/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @return Newly allocated SlangBigFloat handle.
+SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value,
+                                             int64_t prec_bits);
+
+/// @brief Destroys and frees a SlangBigFloat handle (`NULL`-safe).
+/// @param val Handle to drop.
+void slang_rt_bigfloat_drop(SlangBigFloat* val);
+
+/// @brief Computes `a + b` returning a new SlangBigFloat handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Sum handle.
+SlangBigFloat* slang_rt_bigfloat_add(const SlangBigFloat* a,
+                                     const SlangBigFloat* b);
+
+/// @brief Computes `a - b` returning a new SlangBigFloat handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Difference handle.
+SlangBigFloat* slang_rt_bigfloat_sub(const SlangBigFloat* a,
+                                     const SlangBigFloat* b);
+
+/// @brief Computes `a * b` returning a new SlangBigFloat handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Product handle.
+SlangBigFloat* slang_rt_bigfloat_mul(const SlangBigFloat* a,
+                                     const SlangBigFloat* b);
+
+/// @brief Computes `a / b` returning a new SlangBigFloat handle.
+/// @param a Dividend.
+/// @param b Non-zero divisor.
+/// @return Quotient handle.
+SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a,
+                                     const SlangBigFloat* b);
+
+/// @brief Computes unary `-a` for SlangBigFloat.
+/// @param a Operand.
+/// @return Negated handle.
+SlangBigFloat* slang_rt_bigfloat_neg(const SlangBigFloat* a);
+
+/// @brief Computes `sqrt(a)` for SlangBigFloat (traps if negative).
+/// @param a Non-negative operand.
+/// @return Square root handle.
+SlangBigFloat* slang_rt_bigfloat_sqrt(const SlangBigFloat* a);
+
+/// @brief Three-way compares two SlangBigFloat handles (`-1`, `0`, `+1`).
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Comparison sign.
+int32_t slang_rt_bigfloat_cmp(const SlangBigFloat* a, const SlangBigFloat* b);
 
 // ============================================================================
 // Region Slab Arenas & 56-Bit Generational Descriptors

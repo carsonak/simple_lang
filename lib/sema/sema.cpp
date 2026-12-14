@@ -1779,6 +1779,36 @@ private:
                         .kind = HirIndex{.target = std::move(tgt),
                                          .index = std::move(idx)},
                     });
+                } else if constexpr (std::is_same_v<T, ast::SliceExpr>) {
+                    auto tgt = lower_expr(e.target, kInvalidTypeId);
+                    std::unique_ptr<HirExpr> start_hir;
+                    std::unique_ptr<HirExpr> end_hir;
+                    if (e.start != nullptr)
+                        start_hir = lower_expr(e.start, mod_.types.usize_ty());
+                    if (e.end != nullptr)
+                        end_hir = lower_expr(e.end, mod_.types.usize_ty());
+                    TypeId res_ty = mod_.types.error_ty();
+                    const auto& tk = mod_.types.get(tgt->type).kind;
+                    if (std::holds_alternative<StrType>(tk)) {
+                        res_ty = mod_.types.str_ty();
+                    } else if (std::holds_alternative<SliceType>(tk)) {
+                        res_ty = tgt->type;
+                    } else if (const auto* ar = std::get_if<ArrayType>(&tk)) {
+                        res_ty = mod_.types.intern_slice(ar->elem);
+                    } else {
+                        diag_.report_error(
+                            "S0013",
+                            std::format("cannot slice value of type '{}'",
+                                        mod_.types.to_string(tgt->type)),
+                            expr->span);
+                    }
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = res_ty,
+                        .span = expr->span,
+                        .kind = HirSlice{.target = std::move(tgt),
+                                         .start = std::move(start_hir),
+                                         .end = std::move(end_hir)},
+                    });
                 } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
                     return lower_field_expr(e, expr->span);
                 } else if constexpr (std::is_same_v<T, ast::DerefExpr>) {
@@ -1826,10 +1856,46 @@ private:
                     });
                 } else if constexpr (std::is_same_v<T, ast::TryExpr>) {
                     auto tgt = lower_expr(e.target, kInvalidTypeId);
+                    TypeId ok_ty = tgt->type;
+                    std::uint32_t ok_tag = 0;
+                    std::uint32_t err_tag = 1;
+                    bool is_option = false;
+                    if (const auto* et = std::get_if<EnumType>(
+                            &mod_.types.get(tgt->type).kind)) {
+                        const auto& he = mod_.enums[et->enum_id];
+                        bool found_ok = false;
+                        for (const auto& v : he.variants) {
+                            if (v.name == "Ok" || v.name == "Some") {
+                                ok_tag = v.tag;
+                                is_option = (v.name == "Some");
+                                ok_ty = v.payload.empty() ? mod_.types.void_ty()
+                                                          : v.payload[0];
+                                found_ok = true;
+                            } else if (v.name == "Err" || v.name == "None") {
+                                err_tag = v.tag;
+                            }
+                        }
+                        if (!found_ok) {
+                            diag_.report_error(
+                                "S0018",
+                                std::format("'?' requires Option or Result enum, got '{}'",
+                                            he.name),
+                                expr->span);
+                        }
+                    } else if (tgt->type != mod_.types.error_ty()) {
+                        diag_.report_error(
+                            "S0018",
+                            std::format("'?' requires Option or Result, got '{}'",
+                                        mod_.types.to_string(tgt->type)),
+                            expr->span);
+                    }
                     return std::make_unique<HirExpr>(HirExpr{
-                        .type = tgt->type,
+                        .type = ok_ty,
                         .span = expr->span,
-                        .kind = HirTry{.target = std::move(tgt)},
+                        .kind = HirTry{.target = std::move(tgt),
+                                       .ok_tag = ok_tag,
+                                       .err_tag = err_tag,
+                                       .is_option = is_option},
                     });
                 } else if constexpr (std::is_same_v<T, ast::StructLitExpr>) {
                     return lower_struct_lit(e, expected, expr->span);
@@ -2012,11 +2078,12 @@ private:
                 .kind = HirGlobalRef{.name = target_name, .is_const = false},
             });
         }
-        // Built-in namespaces (`Region`, `Task`, `Chan`, `File`, `drop`, `guard`, `print`, `println`, `eprint`, `eprintln`, `dbg`)
+        // Built-in namespaces (`Region`, `Task`, `Chan`, `File`, `drop`, `guard`, `print`, `println`, `eprint`, `eprintln`, `dbg`, `bigrat`, `bigfloat`)
         if (name == "Region" || name == "Task" || name == "Chan" ||
             name == "drop" || name == "guard" || name == "print" ||
             name == "println" || name == "eprint" || name == "eprintln" ||
-            name == "dbg" || enum_name_to_id_.contains(name)) {
+            name == "dbg" || name == "bigrat" || name == "bigfloat" ||
+            enum_name_to_id_.contains(name)) {
             return std::make_unique<HirExpr>(HirExpr{
                 .type = mod_.types.void_ty(),
                 .span = span,
@@ -2342,7 +2409,7 @@ private:
                         }
                     }
                 }
-                // Static Region.new() / Region.with_capacity(n) / Chan.new()
+                // Static Region.new() / Region.with_capacity(n)
                 if (ename == "Region" &&
                     (fld->field == "new" || fld->field == "with_capacity")) {
                     cur_fn_->allocates = true;
@@ -2357,6 +2424,38 @@ private:
                         .kind = std::move(hc),
                     });
                 }
+                if (ename == "bigrat" && fld->field == "from_i64" &&
+                    call.args.size() == 2) {
+                    HirCall hc;
+                    hc.callee_name = "slang_rt_bigrat_from_i64";
+                    hc.args.push_back(lower_expr(call.args[0], mod_.types.i64_ty()));
+                    hc.args.push_back(lower_expr(call.args[1], mod_.types.i64_ty()));
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.bigrat_ty(),
+                        .span = span,
+                        .kind = std::move(hc),
+                    });
+                }
+                if (ename == "bigfloat" &&
+                    (fld->field == "from_i64" || fld->field == "from_f64" ||
+                     fld->field == "from_bigint") &&
+                    call.args.size() == 2) {
+                    HirCall hc;
+                    hc.callee_name =
+                        std::format("slang_rt_bigfloat_{}", fld->field);
+                    TypeId arg0_ty = mod_.types.i64_ty();
+                    if (fld->field == "from_f64")
+                        arg0_ty = mod_.types.f64_ty();
+                    else if (fld->field == "from_bigint")
+                        arg0_ty = mod_.types.bigint_ty();
+                    hc.args.push_back(lower_expr(call.args[0], arg0_ty));
+                    hc.args.push_back(lower_expr(call.args[1], mod_.types.i64_ty()));
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.bigfloat_ty(),
+                        .span = span,
+                        .kind = std::move(hc),
+                    });
+                }
             }
 
             // Receiver method call (`x.norm_sq()`, `t.wait()`, `r.absorb(move c)`)
@@ -2365,6 +2464,44 @@ private:
             if (const auto* pt =
                     std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
                 recv_ty = pt->pointee;
+            }
+            // Built-in `.len()` on slice / array / str
+            if (fld->field == "len" && call.args.empty() &&
+                (std::holds_alternative<SliceType>(mod_.types.get(recv_ty).kind) ||
+                 std::holds_alternative<ArrayType>(mod_.types.get(recv_ty).kind) ||
+                 std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind))) {
+                HirCall hc;
+                hc.callee_name = "__slang_slice_len";
+                hc.args.push_back(std::move(recv));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.usize_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            // Built-in `.as_bytes()` on `str`
+            if (fld->field == "as_bytes" && call.args.empty() &&
+                std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind)) {
+                HirCall hc;
+                hc.callee_name = "__slang_str_as_bytes";
+                hc.args.push_back(std::move(recv));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.intern_slice(mod_.types.intern_unsigned(8)),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            // Built-in `.sqrt()` on `bigfloat`
+            if (fld->field == "sqrt" && call.args.empty() &&
+                std::holds_alternative<BigFloatType>(mod_.types.get(recv_ty).kind)) {
+                HirCall hc;
+                hc.callee_name = "slang_rt_bigfloat_sqrt";
+                hc.args.push_back(std::move(recv));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.bigfloat_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
             }
             if (const auto* tt =
                     std::get_if<TaskType>(&mod_.types.get(recv_ty).kind)) {
@@ -2544,7 +2681,47 @@ private:
         TypeId sty = sl.type != nullptr
                          ? resolve_type(sl.type, *cur_type_env_, cur_owner_struct_)
                          : expected;
-        const auto* st = std::get_if<StructType>(&mod_.types.get(sty).kind);
+        const auto* st =
+            sty != kInvalidTypeId
+                ? std::get_if<StructType>(&mod_.types.get(sty).kind)
+                : nullptr;
+        if (st == nullptr && sl.type == nullptr) {
+            // Standalone inferred anonymous structural struct `.{ a: 1, b: "x" }`
+            std::vector<std::unique_ptr<HirExpr>> lowered_vals;
+            std::string anon_name = "__anon";
+            for (const auto& f : sl.fields) {
+                auto lv = lower_expr(f.value, kInvalidTypeId);
+                if (lv->type == mod_.types.untyped_float_ty())
+                    lv->type = mod_.types.f64_ty();
+                anon_name += std::format("__{}_{}", f.name, lv->type);
+                lowered_vals.push_back(std::move(lv));
+            }
+            if (!struct_name_to_type_.contains(anon_name)) {
+                const auto sid =
+                    static_cast<std::uint32_t>(mod_.structs.size());
+                HirStruct hs{.id = sid, .name = anon_name, .is_pub = true};
+                for (std::size_t i = 0; i < sl.fields.size(); ++i) {
+                    hs.fields.push_back(HirStructField{
+                        .name = std::string(sl.fields[i].name),
+                        .type = lowered_vals[i]->type,
+                        .is_pub = true,
+                    });
+                }
+                mod_.structs.push_back(std::move(hs));
+                struct_name_to_id_[anon_name] = sid;
+                struct_name_to_type_[anon_name] =
+                    mod_.types.intern_struct(sid, anon_name);
+            }
+            const TypeId anon_ty = struct_name_to_type_.at(anon_name);
+            const auto& ast_st = std::get<StructType>(mod_.types.get(anon_ty).kind);
+            HirStructLit hsl{.struct_id = ast_st.struct_id,
+                             .fields = std::move(lowered_vals)};
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = anon_ty,
+                .span = span,
+                .kind = std::move(hsl),
+            });
+        }
         if (st == nullptr) {
             diag_.report_error("S0016", "cannot infer struct type for struct literal",
                                span);
@@ -2588,12 +2765,15 @@ private:
         HirClosure hc;
         hc.lifted_fn_name =
             std::format("{}__closure_{}", cur_fn_->name, closure_counter_++);
+        std::vector<std::string> cap_names;
         for (const auto& cap : cl.captures) {
             if (auto* loc = lookup_local(cap.name)) {
                 if (cap.is_move)
                     loc->moved = true;
                 hc.capture_locals.push_back(loc->id);
                 hc.capture_is_move.push_back(cap.is_move);
+                hc.capture_types.push_back(loc->type);
+                cap_names.emplace_back(cap.name);
             } else {
                 diag_.report_error(
                     "S0006",
@@ -2609,6 +2789,62 @@ private:
         ft.ret = cl.ret_type != nullptr
                      ? resolve_type(cl.ret_type, *cur_type_env_, cur_owner_struct_)
                      : mod_.types.void_ty();
+
+        // Lift closure body into a real HirFunction taking `(__env: *u8, params...)`.
+        HirFunction lifted;
+        lifted.name = hc.lifted_fn_name;
+        lifted.ret_type = ft.ret;
+        lifted.span = span;
+        lifted.is_closure_lifted = true;
+        lifted.capture_unpack_types = hc.capture_types;
+
+        HirFunction* saved_fn = cur_fn_;
+        auto saved_scopes = std::move(scopes_);
+        auto saved_locals = std::move(local_states_);
+        const std::size_t saved_reg_depth = cur_region_depth_;
+
+        cur_fn_ = &lifted;
+        scopes_.clear();
+        local_states_.clear();
+        cur_region_depth_ = 0;
+
+        push_scope({}, false, false, std::nullopt);
+        const TypeId env_ptr_ty =
+            mod_.types.intern_pointer(mod_.types.intern_unsigned(8), true);
+        const LocalId env_lid =
+            declare_local("__env", env_ptr_ty, true, true, span, std::nullopt,
+                          std::nullopt, std::nullopt);
+        lifted.params.push_back(env_lid);
+
+        for (std::size_t i = 0; i < cl.params.size(); ++i) {
+            const LocalId plid =
+                declare_local(cl.params[i].name, ft.params[i], true, true,
+                              cl.params[i].span, std::nullopt, std::nullopt,
+                              std::nullopt);
+            lifted.params.push_back(plid);
+        }
+
+        for (std::size_t i = 0; i < cap_names.size(); ++i) {
+            const LocalId clid =
+                declare_local(cap_names[i], hc.capture_types[i], false, false,
+                              span, std::nullopt, std::nullopt, std::nullopt);
+            lifted.capture_unpack_locals.push_back(clid);
+        }
+
+        lifted.body = lower_block(cl.body, {}, false, false, std::nullopt,
+                                  ft.ret);
+        auto param_drops = collect_drops_for_frame(scopes_.back());
+        for (auto& d : param_drops)
+            lifted.body->exit_drops.push_back(std::move(d));
+        pop_scope();
+
+        cur_fn_ = saved_fn;
+        scopes_ = std::move(saved_scopes);
+        local_states_ = std::move(saved_locals);
+        cur_region_depth_ = saved_reg_depth;
+
+        mod_.functions.push_back(std::move(lifted));
+
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.intern_function(std::move(ft)),
             .span = span,

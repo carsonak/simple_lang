@@ -877,8 +877,11 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
                            "use 'not' for logical negation, '!=', or '!['");
         return make_token(TokenKind::Invalid, start, "!");
     case '.':
-        return make_token(consume_if('{') ? TokenKind::DotLBrace : TokenKind::Dot,
-                          start);
+        if (consume_if('{'))
+            return make_token(TokenKind::DotLBrace, start);
+        if (consume_if('.'))
+            return make_token(TokenKind::DotDot, start);
+        return make_token(TokenKind::Dot, start);
     case ':': return make_token(TokenKind::Colon, start);
     case '?': return make_token(TokenKind::Question, start);
     case '@': return make_token(TokenKind::At, start);

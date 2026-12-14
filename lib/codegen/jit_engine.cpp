@@ -71,6 +71,8 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_fmt_char", &slang_rt_fmt_char);
     bind("slang_rt_fmt_bool", &slang_rt_fmt_bool);
     bind("slang_rt_fmt_bigint", &slang_rt_fmt_bigint);
+    bind("slang_rt_fmt_bigrat", &slang_rt_fmt_bigrat);
+    bind("slang_rt_fmt_bigfloat", &slang_rt_fmt_bigfloat);
     bind("slang_rt_fmt_print", &slang_rt_fmt_print);
     bind("slang_rt_fmt_finish_in_region", &slang_rt_fmt_finish_in_region);
     bind("slang_rt_fmt_finish", &slang_rt_fmt_finish);
@@ -98,6 +100,27 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_bigint_cmp", &slang_rt_bigint_cmp);
     bind("slang_rt_bigint_to_i64", &slang_rt_bigint_to_i64);
     bind("slang_rt_i64_pow", &slang_rt_i64_pow);
+
+    bind("slang_rt_bigrat_from_i64", &slang_rt_bigrat_from_i64);
+    bind("slang_rt_bigrat_drop", &slang_rt_bigrat_drop);
+    bind("slang_rt_bigrat_add", &slang_rt_bigrat_add);
+    bind("slang_rt_bigrat_sub", &slang_rt_bigrat_sub);
+    bind("slang_rt_bigrat_mul", &slang_rt_bigrat_mul);
+    bind("slang_rt_bigrat_div", &slang_rt_bigrat_div);
+    bind("slang_rt_bigrat_neg", &slang_rt_bigrat_neg);
+    bind("slang_rt_bigrat_cmp", &slang_rt_bigrat_cmp);
+
+    bind("slang_rt_bigfloat_from_i64", &slang_rt_bigfloat_from_i64);
+    bind("slang_rt_bigfloat_from_f64", &slang_rt_bigfloat_from_f64);
+    bind("slang_rt_bigfloat_from_bigint", &slang_rt_bigfloat_from_bigint);
+    bind("slang_rt_bigfloat_drop", &slang_rt_bigfloat_drop);
+    bind("slang_rt_bigfloat_add", &slang_rt_bigfloat_add);
+    bind("slang_rt_bigfloat_sub", &slang_rt_bigfloat_sub);
+    bind("slang_rt_bigfloat_mul", &slang_rt_bigfloat_mul);
+    bind("slang_rt_bigfloat_div", &slang_rt_bigfloat_div);
+    bind("slang_rt_bigfloat_neg", &slang_rt_bigfloat_neg);
+    bind("slang_rt_bigfloat_sqrt", &slang_rt_bigfloat_sqrt);
+    bind("slang_rt_bigfloat_cmp", &slang_rt_bigfloat_cmp);
 
     bind("slang_rt_region_new", &slang_rt_region_new);
     bind("slang_rt_region_with_capacity", &slang_rt_region_with_capacity);

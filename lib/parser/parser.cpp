@@ -992,6 +992,25 @@ const ast::Stmt* Parser::parse_stmt(ast::BumpArena& arena)
     if (check(lexer::TokenKind::KwConst) || check(lexer::TokenKind::KwVar))
         return parse_var_decl(arena, true);
 
+    // Nested named function (`fun name[x](a: i64) -> i64 { ... }`), desugared
+    // to an immutable local closure binding `const name = fun[x](...) { ... };`.
+    if (check(lexer::TokenKind::KwFun) &&
+        check(lexer::TokenKind::Identifier, 1)) {
+        advance(); // 'fun'
+        const std::string_view fname = arena.intern(advance().lexeme);
+        const ast::Expr* clo = parse_closure(arena, start);
+        return arena.make<ast::Stmt>(ast::Stmt{
+            .span = merge_span(start, clo->span),
+            .kind = ast::VarDeclStmt{
+                .is_const = true,
+                .name = fname,
+                .tuple_names = {},
+                .type = nullptr,
+                .init = clo,
+            },
+        });
+    }
+
     // Optional `:label` prefix on control-flow constructs (`for`, `if`, `match`, `region`, `{}`).
     if (check(lexer::TokenKind::Colon) && check(lexer::TokenKind::Identifier, 1)) {
         advance(); // ':'
@@ -1840,12 +1859,37 @@ const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
         }
 
         if (match(lexer::TokenKind::LBracket)) {
-            const ast::Expr* idx = parse_expr(arena);
-            expect(lexer::TokenKind::RBracket, "']' closing index expression");
-            lhs = arena.make<ast::Expr>(ast::Expr{
-                .span = merge_span(lhs->span.start, previous().span),
-                .kind = ast::IndexExpr{.target = lhs, .index = idx},
-            });
+            const ast::Expr* start_expr = nullptr;
+            const ast::Expr* end_expr = nullptr;
+            bool is_slice = false;
+            if (match(lexer::TokenKind::DotDot)) {
+                is_slice = true;
+                if (!check(lexer::TokenKind::RBracket))
+                    end_expr = parse_expr(arena);
+            } else {
+                start_expr = parse_expr(arena);
+                if (match(lexer::TokenKind::DotDot)) {
+                    is_slice = true;
+                    if (!check(lexer::TokenKind::RBracket))
+                        end_expr = parse_expr(arena);
+                }
+            }
+            expect(lexer::TokenKind::RBracket,
+                   is_slice ? "']' closing slice range"
+                            : "']' closing index expression");
+            if (is_slice) {
+                lhs = arena.make<ast::Expr>(ast::Expr{
+                    .span = merge_span(lhs->span.start, previous().span),
+                    .kind = ast::SliceExpr{.target = lhs,
+                                           .start = start_expr,
+                                           .end = end_expr},
+                });
+            } else {
+                lhs = arena.make<ast::Expr>(ast::Expr{
+                    .span = merge_span(lhs->span.start, previous().span),
+                    .kind = ast::IndexExpr{.target = lhs, .index = start_expr},
+                });
+            }
             continue;
         }
 
@@ -2063,27 +2107,28 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
 const ast::Expr* Parser::parse_closure(ast::BumpArena& arena,
                                        source::SourceLocation start)
 {
-    expect(lexer::TokenKind::LBracket, "'[' for closure capture list");
     std::vector<ast::CaptureItem> captures;
-    while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
-        const auto cstart = peek().span.start;
-        const bool is_move = match(lexer::TokenKind::KwMove);
-        std::string_view cname;
-        if (check(lexer::TokenKind::Identifier))
-            cname = arena.intern(advance().lexeme);
-        else {
-            expect(lexer::TokenKind::Identifier, "captured variable name");
-            break;
+    if (match(lexer::TokenKind::LBracket)) {
+        while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
+            const auto cstart = peek().span.start;
+            const bool is_move = match(lexer::TokenKind::KwMove);
+            std::string_view cname;
+            if (check(lexer::TokenKind::Identifier))
+                cname = arena.intern(advance().lexeme);
+            else {
+                expect(lexer::TokenKind::Identifier, "captured variable name");
+                break;
+            }
+            captures.push_back(ast::CaptureItem{
+                .is_move = is_move,
+                .name = cname,
+                .span = merge_span(cstart, previous().span),
+            });
+            if (!match(lexer::TokenKind::Comma))
+                break;
         }
-        captures.push_back(ast::CaptureItem{
-            .is_move = is_move,
-            .name = cname,
-            .span = merge_span(cstart, previous().span),
-        });
-        if (!match(lexer::TokenKind::Comma))
-            break;
+        expect(lexer::TokenKind::RBracket, "']' closing closure capture list");
     }
-    expect(lexer::TokenKind::RBracket, "']' closing closure capture list");
 
     expect(lexer::TokenKind::LParen, "'(' for closure parameter list");
     auto params = parse_param_list(arena);

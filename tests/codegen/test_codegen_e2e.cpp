@@ -430,3 +430,76 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
     REQUIRE(trepr.has_value());
     CHECK(*trepr == R"((3, "ok"))");
 }
+
+TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, bigrat/bigfloat, and anon structs work E2E",
+          "[codegen][closures][try][slices][bignum]")
+{
+    const std::string clo_src = R"SLANG(
+        fun double_it(x: i64) -> i64 { return x * 2; }
+        fun apply(f: fun(i64) -> i64, x: i64) -> i64 { return f(x); }
+
+        fun main() -> i64 {
+            const k: i64 = 10;
+            fun add_k[k](x: i64) -> i64 { return x + k; }
+            const mul3 = fun(x: i64) -> i64 { return x * 3; };
+            const sub_k = fun[k](x: i64) -> i64 { return x - k; };
+            return apply(double_it, 5) + apply(add_k, 4) + apply(mul3, 6) + apply(sub_k, 25);
+        }
+    )SLANG";
+    // 10 + 14 + 18 + 15 = 57
+    auto clo_res = jit_run_i64(clo_src);
+    REQUIRE(clo_res.has_value());
+    CHECK(*clo_res == 57);
+
+    const std::string try_slice_anon_src = R"SLANG(
+        enum Res {
+            Ok(i64),
+            Err(i64),
+        }
+
+        fun step(ok: bool, v: i64) -> Res {
+            if ok { return Res.Ok(v); }
+            return Res.Err(-99);
+        }
+
+        fun run_try(fail: bool) -> Res {
+            const a = step(true, 10)?;
+            const b = step(not fail, 32)?;
+            return Res.Ok(a + b);
+        }
+
+        fun main() -> str {
+            const r_ok = match run_try(false) {
+                Res.Ok(v) => v,
+                Res.Err(e) => e,
+            };
+            const r_err = match run_try(true) {
+                Res.Ok(v) => v,
+                Res.Err(e) => e,
+            };
+            const s = "abcdef";
+            const sub = s[1..4];
+            const bytes = sub.as_bytes();
+            const arr = [10, 20, 30, 40];
+            const sl = arr[1..3];
+            const rec = .{ id: r_ok, err: r_err, sub: sub, blen: bytes.len(), sl0: sl[0], sl_len: sl.len() };
+            return f"{rec.id}:{rec.err}:{rec.sub}:{rec.blen}:{rec.sl0}:{rec.sl_len}";
+        }
+    )SLANG";
+    auto tsa_res = jit_run_str(try_slice_anon_src);
+    REQUIRE(tsa_res.has_value());
+    CHECK(*tsa_res == "42:-99:bcd:3:20:2");
+
+    const std::string bignum_src = R"SLANG(
+        fun main() -> str {
+            const r1 = bigrat.from_i64(1, 3);
+            const r2 = bigrat.from_i64(1, 6);
+            const rsum = r1 + r2;
+            const bf = bigfloat.from_i64(2, 128).sqrt();
+            return f"{rsum}|{bf:.6}";
+        }
+    )SLANG";
+    auto bn_res = jit_run_str(bignum_src);
+    REQUIRE(bn_res.has_value());
+    CHECK(bn_res->starts_with("1/2|1.41421"));
+}

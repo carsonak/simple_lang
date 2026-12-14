@@ -172,6 +172,16 @@ public:
                     out_ << ' ';
                     write_expr(node.index, indent + 1);
                     out_ << ')';
+                } else if constexpr (std::is_same_v<T, SliceExpr>) {
+                    out_ << "(slice ";
+                    write_expr(node.target, indent + 1);
+                    out_ << ' ';
+                    if (node.start != nullptr) write_expr(node.start, indent + 1);
+                    else out_ << "0";
+                    out_ << "..";
+                    if (node.end != nullptr) write_expr(node.end, indent + 1);
+                    else out_ << "len";
+                    out_ << ')';
                 } else if constexpr (std::is_same_v<T, FieldExpr>) {
                     out_ << "(field ";
                     write_expr(node.target, indent + 1);

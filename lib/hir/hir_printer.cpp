@@ -293,6 +293,13 @@ private:
                     out_ << '[';
                     write_expr(e.index.get());
                     out_ << ']';
+                } else if constexpr (std::is_same_v<T, HirSlice>) {
+                    write_expr(e.target.get());
+                    out_ << '[';
+                    if (e.start != nullptr) write_expr(e.start.get());
+                    out_ << "..";
+                    if (e.end != nullptr) write_expr(e.end.get());
+                    out_ << ']';
                 } else if constexpr (std::is_same_v<T, HirField>) {
                     write_expr(e.target.get());
                     out_ << '.' << e.field_name << '#' << e.field_index;
