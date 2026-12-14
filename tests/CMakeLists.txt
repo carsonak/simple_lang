@@ -55,6 +55,13 @@ if(SIMPLE_LANG_ENABLE_TESTING)
                                 slang_codegen
     )
 
+    add_executable(test_codegen_e2e codegen/test_codegen_e2e.cpp)
+    target_link_libraries(
+        test_codegen_e2e PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                                 slang_parser slang_sema slang_codegen
+                                 slang_module slang_rt
+    )
+
     catch_discover_tests(test_bigint)
     catch_discover_tests(test_source_reader)
     catch_discover_tests(test_lexer)
@@ -63,6 +70,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     catch_discover_tests(test_logger_and_diag)
     catch_discover_tests(test_driver)
     catch_discover_tests(test_llvm_smoke)
+    catch_discover_tests(test_codegen_e2e)
 endif()
 
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)

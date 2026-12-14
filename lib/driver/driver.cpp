@@ -3,15 +3,23 @@
 
 #include "slang/driver/driver.hpp"
 
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <utility>
 
 #include "slang/ast/ast_printer.hpp"
+#include "slang/codegen/ir_emitter.hpp"
+#include "slang/codegen/jit_engine.hpp"
+#include "slang/codegen/llvm_context.hpp"
+#include "slang/codegen/object_emitter.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/hir_printer.hpp"
 #include "slang/lexer/lexer.hpp"
+#include "slang/module/slmod_io.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/sema/sema.hpp"
 
@@ -75,6 +83,28 @@ parse_cli_args(int argc, const char* const* argv)
         } else if (arg == "--emit-hir") {
             opts.emit_hir = true;
             opts.dump_tokens = false;
+        } else if (arg == "--emit-ir") {
+            opts.emit_ir = true;
+            opts.dump_tokens = false;
+        } else if (arg == "--emit-obj") {
+            opts.emit_obj = true;
+            opts.dump_tokens = false;
+        } else if (arg == "--run" || (i == 1 && arg == "run")) {
+            opts.run_jit = true;
+            opts.dump_tokens = false;
+        } else if (arg == "-O0") {
+            opts.opt_level = codegen::OptLevel::O0;
+        } else if (arg == "-O1") {
+            opts.opt_level = codegen::OptLevel::O1;
+        } else if (arg == "-O2") {
+            opts.opt_level = codegen::OptLevel::O2;
+        } else if (arg == "-O3") {
+            opts.opt_level = codegen::OptLevel::O3;
+        } else if (arg == "-o" || arg.starts_with("-o=")) {
+            auto val = consume_flag_value(argc, argv, i, arg, "-o");
+            if (!val)
+                return std::unexpected(val.error());
+            opts.output_path = *val;
         } else if (arg == "--log-level" || arg.starts_with("--log-level=")) {
             auto val = consume_flag_value(argc, argv, i, arg, "--log-level");
             if (!val)
@@ -110,6 +140,10 @@ void print_usage(std::ostream& out, std::string_view program_name)
         << "  --no-tokens               Suppress token dump on stdout\n"
         << "  --dump-ast                Parse source and print AST\n"
         << "  --emit-hir                Analyze source and emit Typed HIR\n"
+        << "  --emit-ir                 Lower to LLVM 21 IR and print\n"
+        << "  --emit-obj -o <file.o>    Emit native object file + .slmod cache\n"
+        << "  --run | run               JIT-compile and execute main() via ORC LLJIT\n"
+        << "  -O0 | -O1 | -O2 | -O3     LLVM PassBuilder optimization level\n"
         << "  --log-level=<lvl>         trace|debug|info|warn|error|off\n"
         << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,parser,sema,hir,module,bigint,codegen,runtime,all\n";
 }
@@ -121,16 +155,82 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
 {
     diag::DiagnosticEngine diags;
 
-    if (options_.dump_ast || options_.emit_hir) {
+    if (options_.dump_ast || options_.emit_hir || options_.emit_ir ||
+        options_.emit_obj || options_.run_jit) {
         parser::Parser p(buffer, diags, &logger);
         auto parsed = p.parse_program();
         if (options_.dump_ast && !diags.has_errors())
             ast::print_ast(parsed.program, out);
-        if (options_.emit_hir && !diags.has_errors()) {
+
+        if ((options_.emit_hir || options_.emit_ir || options_.emit_obj ||
+             options_.run_jit) &&
+            !diags.has_errors()) {
             sema::SemanticAnalyzer analyzer(diags, &logger);
             auto hir_mod = analyzer.analyze(buffer.name(), parsed.program);
-            if (!diags.has_errors())
-                hir::print_hir(hir_mod, out);
+            if (!diags.has_errors()) {
+                if (options_.emit_hir)
+                    hir::print_hir(hir_mod, out);
+
+                if (options_.emit_ir || options_.emit_obj || options_.run_jit) {
+                    codegen::LlvmBackendContext backend(&logger);
+                    auto llvm_mod =
+                        codegen::emit_llvm_ir(backend, hir_mod, &logger);
+                    if (!llvm_mod) {
+                        err << "error[codegen]: " << llvm_mod.error() << '\n';
+                        return 1;
+                    }
+                    if (auto opt_res = codegen::run_optimization_pipeline(
+                            **llvm_mod, options_.opt_level, &logger);
+                        !opt_res) {
+                        err << "error[opt]: " << opt_res.error() << '\n';
+                        return 1;
+                    }
+                    if (options_.emit_ir)
+                        out << backend.emit_ir_string(**llvm_mod);
+                    if (options_.emit_obj) {
+                        const std::filesystem::path obj_path =
+                            options_.output_path.empty() ? "module.o"
+                                                         : options_.output_path;
+                        if (auto obj_res = codegen::emit_object_file(
+                                **llvm_mod, obj_path, options_.opt_level,
+                                &logger);
+                            !obj_res) {
+                            err << "error[obj]: " << obj_res.error() << '\n';
+                            return 1;
+                        }
+                        std::filesystem::path slmod_path = obj_path;
+                        slmod_path.replace_extension(".slmod");
+                        const auto slmod = module::extract_slmod(
+                            hir_mod,
+                            module::compute_source_hash(buffer.content()));
+                        if (auto sm_res =
+                                module::write_slmod_file(slmod, slmod_path);
+                            !sm_res) {
+                            err << "error[slmod]: " << sm_res.error() << '\n';
+                            return 1;
+                        }
+                    }
+                    if (options_.run_jit) {
+                        auto jit = codegen::JitEngine::create(&logger);
+                        if (!jit) {
+                            err << "error[jit]: " << jit.error() << '\n';
+                            return 1;
+                        }
+                        if (auto add_res = (*jit)->add_module(
+                                std::move(*llvm_mod), backend.take_context());
+                            !add_res) {
+                            err << "error[jit]: " << add_res.error() << '\n';
+                            return 1;
+                        }
+                        auto res = (*jit)->run_i64("main");
+                        if (!res) {
+                            err << "error[jit]: " << res.error() << '\n';
+                            return 1;
+                        }
+                        out << *res << '\n';
+                    }
+                }
+            }
         }
         for (const auto& d : diags.diagnostics())
             diag::render_diagnostic(d, buffer, err, 1);

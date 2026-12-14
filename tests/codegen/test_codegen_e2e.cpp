@@ -1,0 +1,276 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+#include "slang/codegen/ir_emitter.hpp"
+#include "slang/codegen/jit_engine.hpp"
+#include "slang/codegen/llvm_context.hpp"
+#include "slang/codegen/object_emitter.hpp"
+#include "slang/codegen/pass_pipeline.hpp"
+#include "slang/diag/diagnostic.hpp"
+#include "slang/module/slmod_io.hpp"
+#include "slang/parser/parser.hpp"
+#include "slang/runtime/runtime_abi.h"
+#include "slang/sema/sema.hpp"
+#include "slang/source/source_buffer.hpp"
+
+using namespace slang::codegen;
+using namespace slang::diag;
+using namespace slang::module;
+using namespace slang::parser;
+using namespace slang::sema;
+using namespace slang::source;
+
+namespace {
+
+std::expected<std::int64_t, std::string>
+jit_run_i64(std::string src, OptLevel opt = OptLevel::O0)
+{
+    SourceBuffer buf("e2e.sl", std::move(src));
+    DiagnosticEngine diag;
+    Parser p(buf, diag);
+    auto parsed = p.parse_program();
+    if (diag.has_errors())
+        return std::unexpected(std::string("parse error"));
+
+    SemanticAnalyzer sema(diag);
+    auto hir_mod = sema.analyze("e2e", parsed.program);
+    if (diag.has_errors())
+        return std::unexpected(std::string("sema error"));
+
+    LlvmBackendContext backend;
+    auto llvm_mod = emit_llvm_ir(backend, hir_mod);
+    if (!llvm_mod)
+        return std::unexpected(llvm_mod.error());
+    if (auto pr = run_optimization_pipeline(**llvm_mod, opt); !pr)
+        return std::unexpected(pr.error());
+
+    auto jit = JitEngine::create();
+    if (!jit)
+        return std::unexpected(jit.error());
+    if (auto ar = (*jit)->add_module(std::move(*llvm_mod), backend.take_context());
+        !ar) {
+        return std::unexpected(ar.error());
+    }
+    return (*jit)->run_i64("main");
+}
+
+std::expected<std::string, std::string> jit_run_str(std::string src)
+{
+    SourceBuffer buf("e2e_str.sl", std::move(src));
+    DiagnosticEngine diag;
+    Parser p(buf, diag);
+    auto parsed = p.parse_program();
+    if (diag.has_errors())
+        return std::unexpected(std::string("parse error"));
+
+    SemanticAnalyzer sema(diag);
+    auto hir_mod = sema.analyze("e2e_str", parsed.program);
+    if (diag.has_errors())
+        return std::unexpected(std::string("sema error"));
+
+    LlvmBackendContext backend;
+    auto llvm_mod = emit_llvm_ir(backend, hir_mod);
+    if (!llvm_mod)
+        return std::unexpected(llvm_mod.error());
+    if (auto pr = run_optimization_pipeline(**llvm_mod, OptLevel::O1); !pr)
+        return std::unexpected(pr.error());
+
+    auto jit = JitEngine::create();
+    if (!jit)
+        return std::unexpected(jit.error());
+    if (auto ar = (*jit)->add_module(std::move(*llvm_mod), backend.take_context());
+        !ar) {
+        return std::unexpected(ar.error());
+    }
+    return (*jit)->run_str("main");
+}
+
+std::atomic<int> g_stale_traps{0};
+
+void test_trap_cb(const char* /*code*/, const char* /*msg*/)
+{
+    g_stale_traps.fetch_add(1, std::memory_order_relaxed);
+}
+
+} // namespace
+
+TEST_CASE("E2E JIT executes i24/i64 math, **, if-yield, for <-, then/finally, structs, enums, and generics",
+          "[codegen][jit][e2e]")
+{
+    const std::string src = R"(
+struct Vec2 {
+    x: i64;
+    y: i64;
+    fun norm_sq(self: *Self) -> i64 {
+        return self.x * self.x + self.y * self.y;
+    }
+}
+
+enum ResultTag {
+    Ok(i64),
+    Err(i64),
+}
+
+fun double_val![T](x: T) -> T {
+    return x + x;
+}
+
+fun main() -> i64 {
+    const v = Vec2.{ x: 3, y: 4 };
+    var total = v.norm_sq(); // 25
+    const arr = [1, 2, 3, 4];
+    for item <- arr {
+        total += item;
+    } then {
+        total += 10; // runs on normal exit -> 25 + 10 + 10 = 45
+    } finally {
+        total += 5;  // always runs -> 50
+    }
+
+    const picked = if total == 50 { yield 2 ** 3 ** 2; } else { yield 0; }; // 512
+    const small: i24 = 100;
+    const tag = ResultTag.Ok(7);
+    const m = match tag {
+        ResultTag.Ok(n) => n,
+        ResultTag.Err(e) => -e,
+    };
+    return total + picked + (small as i64) + double_val![i64](m); // 50 + 512 + 100 + 14 = 676
+}
+)";
+    auto res = jit_run_i64(src, OptLevel::O2);
+    REQUIRE(res.has_value());
+    CHECK(*res == 676);
+}
+
+TEST_CASE("E2E JIT executes f-strings with :x, :z base-62, alignment, and runtime bigint",
+          "[codegen][jit][fstring][bigint]")
+{
+    const std::string src = R"(
+fun main() -> str {
+    const x: i64 = 255;
+    const big: bigint = 100000000000000000000 + 23;
+    const b62: i64 = 62;
+    return f"hex={x:x}, b62={b62:z}, big={big}, ch={'A'}";
+}
+)";
+    auto res = jit_run_str(src);
+    REQUIRE(res.has_value());
+    CHECK(*res == "hex=ff, b62=10, big=100000000000000000023, ch=A");
+}
+
+TEST_CASE("E2E JIT executes Region blocks, coroutines (cor/wait), and runtime Region/Channel/Trap invariants",
+          "[codegen][jit][regions][coro]")
+{
+    // 1. JIT-executed `region` + `cor` + `wait`
+    const std::string src = R"(
+fun compute(a: i64, b: i64) -> i64 {
+    return region work(capacity: 2048) {
+        yield a * b + 1;
+    };
+}
+
+fun main() -> i64 {
+    const t1 = cor compute(6, 7);
+    const t2 = cor compute(8, 9);
+    return (wait t1) + (wait t2); // 43 + 73 = 116
+}
+)";
+    auto res = jit_run_i64(src, OptLevel::O1);
+    REQUIRE(res.has_value());
+    CHECK(*res == 116);
+
+    // 2. Runtime Region slab absorb, 56-bit generation check trap, RcRegion, and ArcRegion
+    SlangRegion* parent = slang_rt_region_with_capacity(512);
+    SlangRegion* child = slang_rt_region_with_capacity(512);
+    const uint64_t child_gen = slang_rt_region_gen(child);
+    void* p = slang_rt_region_alloc(child, 64, 16);
+    REQUIRE(p != nullptr);
+    slang_rt_check_gen(child, child_gen); // valid before absorb
+
+    slang_rt_region_absorb(parent, child);
+    g_stale_traps.store(0);
+    slang_rt_set_trap_handler(&test_trap_cb);
+    slang_rt_check_gen(child, child_gen); // stale after absorb/retire -> must trap!
+    slang_rt_set_trap_handler(nullptr);
+    CHECK(g_stale_traps.load() == 1);
+
+    slang_rt_region_freeze(parent);
+    slang_rt_arcregion_retain(parent);
+    slang_rt_arcregion_drop(parent);
+    slang_rt_arcregion_drop(parent); // reclaims all slabs cleanly (0 ASan leaks)
+
+    // 3. Runtime MPMC channel send/recv/close
+    SlangChan* ch = slang_rt_chan_new(4);
+    slang_rt_chan_send(ch, 10);
+    slang_rt_chan_send(ch, 20);
+    slang_rt_chan_close(ch);
+    int32_t ok = 0;
+    CHECK(slang_rt_chan_recv(ch, &ok) == 10);
+    CHECK(ok == 1);
+    CHECK(slang_rt_chan_recv(ch, &ok) == 20);
+    CHECK(ok == 1);
+    CHECK(slang_rt_chan_recv(ch, &ok) == 0);
+    CHECK(ok == 0);
+    slang_rt_chan_drop(ch);
+}
+
+TEST_CASE("AOT object emission (.o) and .slmod binary interface cache round-trip cleanly",
+          "[codegen][aot][slmod]")
+{
+    const std::string src = R"(
+pub struct Pair {
+    a: i64;
+    b: i64;
+}
+
+pub fun sum_pair(p: Pair) -> i64 {
+    return p.a + p.b;
+}
+)";
+    SourceBuffer buf("mod_test.sl", src);
+    DiagnosticEngine diag;
+    Parser p(buf, diag);
+    auto parsed = p.parse_program();
+    REQUIRE_FALSE(diag.has_errors());
+
+    SemanticAnalyzer sema(diag);
+    auto hir_mod = sema.analyze("demo.math", parsed.program);
+    REQUIRE_FALSE(diag.has_errors());
+
+    // Emit `.slmod` binary cache and round-trip verify.
+    const auto tmp_dir = std::filesystem::temp_directory_path();
+    const auto slmod_path = tmp_dir / "slang_test_demo_math.slmod";
+    const auto obj_path = tmp_dir / "slang_test_demo_math.o";
+
+    const auto hash = compute_source_hash(src);
+    const auto art = extract_slmod(hir_mod, hash);
+    REQUIRE(write_slmod_file(art, slmod_path).has_value());
+
+    auto loaded = read_slmod_file(slmod_path);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->module_name == "demo.math");
+    CHECK(loaded->source_hash == hash);
+    REQUIRE(loaded->structs.size() == 1);
+    CHECK(loaded->structs[0].name == "Pair");
+    REQUIRE(loaded->functions.size() == 1);
+    CHECK(loaded->functions[0].name == "sum_pair");
+
+    // Emit native `.o` object file via LLVM 21 TargetMachine.
+    LlvmBackendContext backend;
+    auto llvm_mod = emit_llvm_ir(backend, hir_mod);
+    REQUIRE(llvm_mod.has_value());
+    REQUIRE(emit_object_file(**llvm_mod, obj_path, OptLevel::O2).has_value());
+    CHECK(std::filesystem::exists(obj_path));
+    CHECK(std::filesystem::file_size(obj_path) > 0);
+
+    std::error_code ec;
+    std::filesystem::remove(slmod_path, ec);
+    std::filesystem::remove(obj_path, ec);
+}

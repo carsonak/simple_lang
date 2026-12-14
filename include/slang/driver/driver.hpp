@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "slang/codegen/pass_pipeline.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"
 
@@ -27,6 +28,11 @@ struct DriverOptions {
     bool dump_tokens = true;    ///< Prints formatted tokens to stdout when `true`.
     bool dump_ast = false;      ///< Parses input and dumps the arena AST when `true`.
     bool emit_hir = false;      ///< Runs semantic analysis and emits Typed HIR when `true`.
+    bool emit_ir = false;       ///< Lowers HIR to LLVM 21 IR and prints it when `true`.
+    bool emit_obj = false;      ///< Emits a native `.o` object file (and `.slmod` cache) when `true`.
+    bool run_jit = false;       ///< Compiles and executes `main()` via LLVM 21 ORC LLJIT when `true`.
+    std::string output_path;    ///< Optional `-o <path>` destination for `.o` / `.slmod`.
+    codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< LLVM optimization level (`-O0..-O3`).
     bool show_help = false;     ///< Prints usage information and exits with `0` when `true`.
     bool interactive = false;   ///< Runs line-by-line interactive prompt mode when `true`.
 };
