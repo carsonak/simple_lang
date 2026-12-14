@@ -462,7 +462,7 @@ private:
         for (const auto& f : decl->fields) {
             fields.push_back(HirStructField{
                 .name = std::string(f.name),
-                .type = resolve_type(f.type, type_env, canonical_name),
+                .type = resolve_part(f.type, type_env, canonical_name),
                 .is_pub = f.is_pub,
             });
         }
@@ -614,7 +614,7 @@ private:
         for (const auto& v : decl->variants) {
             HirEnumVariant hv{.name = std::string(v.name), .tag = tag++};
             for (const ast::TypeNode* fty : v.fields)
-                hv.payload.push_back(resolve_type(fty, type_env, canonical_name));
+                hv.payload.push_back(resolve_part(fty, type_env, canonical_name));
             variants.push_back(std::move(hv));
         }
         mod_.enums[eid].variants = std::move(variants);
@@ -678,11 +678,11 @@ private:
                 sig.param_types.push_back(self_ty);
             } else {
                 sig.param_types.push_back(
-                    resolve_type(p.type, type_env, self_struct));
+                    resolve_part(p.type, type_env, self_struct));
             }
         }
         sig.ret_type = sig.ast->ret_type != nullptr
-                           ? resolve_type(sig.ast->ret_type, type_env, self_struct)
+                           ? resolve_part(sig.ast->ret_type, type_env, self_struct)
                            : mod_.types.void_ty();
     }
 
@@ -810,11 +810,11 @@ private:
 
                     // Built-in generic handles: Task![T], Chan![T]
                     if (name == "Task" && t.generic_args.size() == 1) {
-                        return mod_.types.intern_task(resolve_type(
+                        return mod_.types.intern_task(resolve_part(
                             t.generic_args[0], type_env, self_struct));
                     }
                     if (name == "Chan" && t.generic_args.size() == 1) {
-                        return mod_.types.intern_chan(resolve_type(
+                        return mod_.types.intern_chan(resolve_part(
                             t.generic_args[0], type_env, self_struct));
                     }
                     if (name == "Union" && !t.generic_args.empty()) {
@@ -822,7 +822,7 @@ private:
                         members.reserve(t.generic_args.size());
                         for (const ast::TypeNode* ga : t.generic_args) {
                             members.push_back(
-                                resolve_type(ga, type_env, self_struct));
+                                resolve_part(ga, type_env, self_struct));
                         }
                         return mod_.types.intern_union(std::move(members));
                     }
@@ -890,11 +890,11 @@ private:
                     return mod_.types.intern_pointer(inner, t.is_mut);
                 } else if constexpr (std::is_same_v<T, ast::SliceType>) {
                     const TypeId elem =
-                        resolve_type(t.elem, type_env, self_struct);
+                        resolve_part(t.elem, type_env, self_struct);
                     return mod_.types.intern_slice(elem);
                 } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
                     const TypeId elem =
-                        resolve_type(t.elem, type_env, self_struct);
+                        resolve_part(t.elem, type_env, self_struct);
                     std::uint64_t len = 0;
                     auto cv = eval_const_expr(t.length, mod_.types.usize_ty());
                     if (cv && std::holds_alternative<BigInt>(*cv)) {
@@ -916,22 +916,34 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::FunType>) {
                     FunctionType ft;
                     for (const ast::TypeNode* p : t.params)
-                        ft.params.push_back(resolve_type(p, type_env, self_struct));
+                        ft.params.push_back(resolve_part(p, type_env, self_struct));
                     ft.ret = t.ret != nullptr
-                                 ? resolve_type(t.ret, type_env, self_struct)
+                                 ? resolve_part(t.ret, type_env, self_struct)
                                  : mod_.types.void_ty();
                     return mod_.types.intern_function(std::move(ft));
                 } else if constexpr (std::is_same_v<T, ast::TupleType>) {
                     std::vector<TypeId> elems;
                     elems.reserve(t.elems.size());
                     for (const ast::TypeNode* el : t.elems)
-                        elems.push_back(resolve_type(el, type_env, self_struct));
+                        elems.push_back(resolve_part(el, type_env, self_struct));
                     return mod_.types.intern_tuple(std::move(elems));
                 } else {
                     return mod_.types.error_ty();
                 }
             },
             node->kind);
+    }
+
+    /// @brief Resolves the type of a parameter, result, member, or element,
+    ///        none of which can be a region.
+    TypeId resolve_part(const ast::TypeNode* node,
+                        const std::map<std::string, TypeId>& type_env,
+                        const std::string& self_struct)
+    {
+        const TypeId type = resolve_type(node, type_env, self_struct);
+        if (node != nullptr && reject_region(type, node->span))
+            return mod_.types.error_ty();
+        return type;
     }
 
     std::string mangle_generic(std::string_view base,
@@ -1303,6 +1315,8 @@ private:
         for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i)
             env[std::string(gparams[i].name)] = gargs[i];
         bool ok = true;
+        for (const TypeId arg : gargs)
+            ok = !reject_region(arg, span) && ok;
         for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
             for (const ast::TypeNode* node : gparams[i].bounds) {
                 const auto bound = resolve_bound(node, env);
@@ -2263,6 +2277,7 @@ private:
                         });
                     }
                     auto target = lower_expr(s.target, kInvalidTypeId);
+                    reject_region(target->type, stmt->span);
                     if (const auto* lref =
                             std::get_if<HirLocalRef>(&target->kind)) {
                         auto& loc = local_states_[lref->local_id];
@@ -2294,19 +2309,6 @@ private:
                     if (const auto* ct = std::get_if<ChanType>(
                             &mod_.types.get(ch->type).kind)) {
                         elem_ty = ct->elem;
-                    }
-                    // Region escape safety: reject `ch <- move r` if an outer fat pointer
-                    // still references `r`.
-                    if (const auto* u = std::get_if<ast::UnaryExpr>(&s.value->kind)) {
-                        if (u->op == ast::UnaryOp::Move) {
-                            if (const auto* id =
-                                    std::get_if<ast::IdentExpr>(&u->operand->kind)) {
-                                if (const auto* reg_loc = lookup_local(id->name)) {
-                                    if (reg_loc->type == mod_.types.region_ty())
-                                        check_region_escape(reg_loc->id, stmt->span);
-                                }
-                            }
-                        }
                     }
                     auto val = lower_expr(s.value, elem_ty);
                     return std::make_unique<HirStmt>(HirStmt{
@@ -2360,6 +2362,7 @@ private:
                     auto val = lower_yielded(
                         s.value,
                         target_idx ? *scopes_[*target_idx].yields : nowhere);
+                    reject_region(val->type, val->span);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirYield{.label = std::string(s.label),
@@ -2468,6 +2471,20 @@ private:
                                std::move(hint));
     }
 
+    /// @brief Reports a use that would let a region leave its block (`S0039`).
+    /// @return Whether @p type is `Region`.
+    bool reject_region(TypeId type, source::SourceSpan span)
+    {
+        if (type != mod_.types.region_ty())
+            return false;
+        report_once("S0039",
+                    "a region stays in the block that declares it: it cannot "
+                    "be moved, stored, returned, or sent",
+                    span,
+                    "lend it with '@(region: r)' or as a '*Region' argument");
+        return true;
+    }
+
     /// @brief Reports @p what outside a function marked `@[unsafe]` (`S0038`).
     void require_unsafe(std::string_view what, source::SourceSpan span)
     {
@@ -2563,21 +2580,6 @@ private:
                 : std::format("'{}' references unknown label ':{}'", kw, label),
             span);
         return std::nullopt;
-    }
-
-    void check_region_escape(LocalId reg_local, source::SourceSpan span)
-    {
-        for (const auto& loc : local_states_) {
-            if (!loc.moved && loc.origin_region_local.has_value() &&
-                *loc.origin_region_local == reg_local) {
-                diag_.report_error(
-                    "S0014",
-                    std::format(
-                        "cannot transfer region across channel while reference '{}' still points into it",
-                        loc.name),
-                    span);
-            }
-        }
     }
 
     bool is_type_compatible(TypeId actual, TypeId expected) const noexcept
@@ -2682,6 +2684,8 @@ private:
             return res;
         }
         const auto sp = res->span;
+        if (expected == mod_.types.any_ty() && reject_region(res->type, sp))
+            return res;
         if (const auto* ep =
                 std::get_if<PointerType>(&mod_.types.get(expected).kind);
             ep != nullptr && !ep->is_region_fat)
@@ -3045,6 +3049,7 @@ private:
                     for (std::size_t i = 0; i < e.elements.size(); ++i) {
                         auto el = lower_expr(e.elements[i],
                                              i == 0 ? elem_expected : elem_ty);
+                        reject_region(el->type, el->span);
                         if (i == 0 && elem_expected == kInvalidTypeId)
                             elem_ty = el->type;
                         hal.elements.push_back(std::move(el));
@@ -3070,6 +3075,7 @@ private:
                                 ? exp_tt->elems[i]
                                 : kInvalidTypeId;
                         auto el = lower_expr(e.elements[i], el_exp);
+                        reject_region(el->type, el->span);
                         elem_tys.push_back(el->type);
                         htl.elements.push_back(std::move(el));
                     }
@@ -3273,6 +3279,7 @@ private:
 
         if (u.op == ast::UnaryOp::Move) {
             auto inner = lower_expr(u.operand, expected);
+            reject_region(inner->type, span);
             if (auto* lref = std::get_if<HirLocalRef>(&inner->kind)) {
                 local_states_[lref->local_id].moved = true;
                 lref->is_move = true;
@@ -3854,6 +3861,13 @@ private:
             unify_generic(formals[i]->type,
                           is_int ? mod_.types.i64_ty() : mod_.types.f64_ty(),
                           names, found);
+        }
+
+        // Same place and message as for a 'move', so one mistake, one error.
+        for (std::size_t i = 0; i < site.lowered.size(); ++i) {
+            if (site.lowered[i] != nullptr &&
+                reject_region(site.lowered[i]->type, site.args[i]->span))
+                return std::nullopt;
         }
 
         std::vector<TypeId> out;
@@ -4749,6 +4763,7 @@ private:
             std::string anon_name = "__anon";
             for (const auto& f : sl.fields) {
                 auto lv = lower_expr(f.value, kInvalidTypeId);
+                reject_region(lv->type, lv->span);
                 if (lv->type == mod_.types.untyped_float_ty())
                     lv->type = mod_.types.f64_ty();
                 anon_name += std::format("__{}_{}", f.name, lv->type);
@@ -4841,8 +4856,10 @@ private:
         std::vector<std::string> cap_names;
         for (const auto& cap : cl.captures) {
             if (auto* loc = lookup_local(cap.name)) {
-                if (cap.is_move)
+                if (cap.is_move) {
+                    reject_region(loc->type, cap.span);
                     loc->moved = true;
+                }
                 hc.capture_locals.push_back(loc->id);
                 hc.capture_is_move.push_back(cap.is_move);
                 hc.capture_types.push_back(loc->type);

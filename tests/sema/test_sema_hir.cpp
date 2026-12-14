@@ -466,3 +466,23 @@ TEST_CASE("Raw memory and C functions need @[unsafe]", "[sema][diag][unsafe]")
                           "return g(); } "
                           "fun h() -> i32 { return f(); }") == "");
 }
+
+TEST_CASE("A region stays in the block that declares it", "[sema][diag][regions]")
+{
+    const std::string r = "const r = Region.new(); ";
+    CHECK(error_codes("fun f() -> Region { " + r + "return r; }") == "S0039");
+    CHECK(error_codes("struct S { r: Region; }") == "S0039");
+    CHECK(error_codes("fun f(r: Region) {}") == "S0039");
+    CHECK(error_codes("fun f(c: Chan![Region]) {}") == "S0039");
+    CHECK(error_codes("fun f() { var q = Region.new(); { var p = Region.new(); "
+                      "q = move p; } }").find("S0039") != std::string::npos);
+    CHECK(error_codes("fun id![T](x: T) {} fun f() { " + r + "id(move r); }") ==
+          "S0039");
+    CHECK(error_codes("fun id![T](x: T) {} fun f() { id(Region.new()); }") ==
+          "S0039");
+    CHECK(error_codes("fun f() { const q = region p { yield p; }; }")
+              .find("S0039") != std::string::npos);
+    CHECK(error_codes("fun use(r: *Region) {} fun g() {} "
+                      "fun f() { " + r + "use(r.&); g@(region: r)(); "
+                      "region s { use(s.&); g@(region: s)(); } }") == "");
+}
