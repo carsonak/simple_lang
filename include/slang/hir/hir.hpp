@@ -106,6 +106,7 @@ struct HirCall {
     bool is_coro_spawn = false;              ///< `true` when launched via `cor f(...)`.
     bool callee_allocates = false;           ///< `true` when callee expects implicit `Region*`.
     bool callee_suspends = false;            ///< `true` when callee has dual `$sync`/`$coro` entry.
+    bool returns_nothing = false;            ///< `true` when the callee has no return type, so the call is only a statement.
 };
 
 /// @brief Typed subscript indexing expression (`target[index]`).

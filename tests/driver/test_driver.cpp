@@ -1176,22 +1176,22 @@ fun main() -> i64 {
     var out = io.MemWriter();
     var w = json.JsonWriter(out.&mut);
     if w.end_object().is_ok() or w.key("a").is_ok() { return 3; }
-    w.begin_object();
+    _ = w.begin_object();
     if w.write_i64(1).is_ok() or w.end_array().is_ok() { return 4; }
-    w.key("a");
+    _ = w.key("a");
     if w.key("b").is_ok() or w.end_object().is_ok() { return 5; }
-    w.begin_array();
-    w.write_null();
+    _ = w.begin_array();
+    _ = w.write_null();
     if w.key("c").is_ok() or w.end_object().is_ok() { return 6; }
-    w.end_array();
-    w.end_object();
+    _ = w.end_array();
+    _ = w.end_object();
     if w.write_null().is_ok() { return 7; }
     if not same(out.as_str(), "{\"a\":[null]}") { return 8; }
 
     // Nesting in the writer is unlimited.
     var deep = io.MemWriter();
     var dw = json.JsonWriter(deep.&mut);
-    for var i = 0; i < 300; i += 1 { dw.begin_array(); dw.write_i64(i); }
+    for var i = 0; i < 300; i += 1 { _ = dw.begin_array(); _ = dw.write_i64(i); }
     for var i = 0; i < 300; i += 1 { if dw.end_array().is_err() { return 9; } }
     if deep.as_str().len() != 600 + 299 + 10 + 180 + 600 { return 10; }
 
@@ -1267,7 +1267,7 @@ fun main() -> i64 {
             }
         }
     };
-    fs.remove(path);
+    _ = fs.remove(path);
     if total != 2999 * 1500 { return 3; }
     return 0;
 }

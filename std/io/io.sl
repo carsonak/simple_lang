@@ -355,7 +355,7 @@ pub struct BufWriter![W: Writer] {
     }
 
     pub fun drop(self: *mut Self) {
-        self.flush();
+        _ = self.flush();
         slang_rt_mem_free(self.buf);
     }
 }

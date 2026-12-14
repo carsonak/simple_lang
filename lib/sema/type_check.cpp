@@ -261,7 +261,12 @@ private:
         }
     }
 
-    void check(const HirExprStmt& s, source::SourceSpan) { visit(s.expr.get()); }
+    void check(const HirExprStmt& s, source::SourceSpan)
+    {
+        // Here, and only here, a call may produce nothing.
+        statement_ = s.expr.get();
+        visit(s.expr.get());
+    }
 
     void check(const HirBlock& s, source::SourceSpan) { visit_block(&s); }
 
@@ -345,6 +350,9 @@ private:
 
     void check(const HirCall& e, const HirExpr& expr)
     {
+        if (e.returns_nothing && &expr != statement_)
+            mismatch("this call returns nothing, so it has no value to use",
+                     expr.span, "call it on a line of its own");
         visit(e.callee_expr.get());
         visit(e.region_override.get());
         visit_all(e.args);
@@ -506,6 +514,7 @@ private:
     std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
         reported_;
     const HirFunction* fn_ = nullptr;
+    const HirExpr* statement_ = nullptr; ///< Expression used as a statement.
     std::vector<Target> targets_;
 };
 

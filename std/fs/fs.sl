@@ -340,7 +340,7 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> core.Result![collections.Vec
     const res = replace_file(move out, tmp.as_str(), path, fresh.as_slice(), mode);
     match res {
         core.Result.Ok(_) => {}
-        core.Result.Err(_) => { remove(tmp.as_str()); }
+        core.Result.Err(_) => { _ = remove(tmp.as_str()); }
     }
     return res;
 }

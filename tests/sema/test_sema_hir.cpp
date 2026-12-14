@@ -319,3 +319,70 @@ TEST_CASE("Only mutable places can change", "[sema][diag][types]")
     CHECK(error_codes(s + "fun f(p: *mut S) { p.v = 2; }") == "");
     CHECK(error_codes(s + in_fun("var s = S.{ v: 1 }; s.v = 2;")) == "");
 }
+
+TEST_CASE("A function without a return type gives no value", "[sema][diag][types]")
+{
+    CHECK(error_codes("fun h() {} fun f() { return h(); }") == "S0010");
+    CHECK(error_codes("fun f() { return 5; }") == "S0010");
+    CHECK(error_codes("fun h() {} fun f() { const x = h(); }") == "S0010");
+    CHECK(error_codes("fun h() {} fun g![T](x: T) {} fun f() { g(h()); }") ==
+          "S0010");
+    CHECK(error_codes("fun f() { const x = println(\"a\"); }") == "S0010");
+    CHECK(error_codes("fun f() { const g = fun[]() {}; const x = g(); }") ==
+          "S0010");
+    CHECK(error_codes("fun h() {} fun f(ok: bool) { if ok { return; } h(); "
+                      "_ = h(); match ok { true => h(), _ => h() } return; }") ==
+          "");
+    CHECK(error_codes("fun id![T](x: T) -> T { return x; } "
+                      "fun u() -> () { return (); } "
+                      "fun f() { const a = id(()); const b = u(); }") == "");
+}
+
+TEST_CASE("'?' only returns failures of the function's own type",
+          "[sema][diag][types]")
+{
+    const std::string decls =
+        "enum R![T, E] { Ok(T), Err(E) } enum O![T] { Some(T), None } "
+        "fun a() -> R![i64, str] { return R.Ok(1); } "
+        "fun o() -> O![i64] { return O.Some(1); } ";
+    CHECK(error_codes(decls + "fun f() -> R![i64, i32] { return R.Ok(a()?); }") ==
+          "S0018");
+    CHECK(error_codes(decls + "fun f() -> i64 { return a()?; }") == "S0018");
+    CHECK(error_codes(decls + "fun f() -> O![i64] { return O.Some(a()?); }") ==
+          "S0018");
+    CHECK(error_codes(decls + "fun f() -> R![i64, str] { return R.Ok(o()?); }") ==
+          "S0018");
+    CHECK(error_codes(decls + "fun f() -> R![bool, str] { "
+                              "return R.Ok(a()? > 0); } "
+                              "fun g() -> O![bool] { return O.Some(o()? > 0); }") ==
+          "");
+}
+
+TEST_CASE("A Result cannot be silently ignored", "[sema][diag]")
+{
+    const std::string decls = "enum R![T, E] { Ok(T), Err(E) } "
+                              "fun a() -> R![i64, str] { return R.Ok(1); } ";
+    CHECK(error_codes(decls + "fun f() { a(); }") == "S0037");
+    CHECK(error_codes(decls + "fun f(x: bool) { match x { _ => a() } }") ==
+          "S0037");
+    CHECK(error_codes(decls + "fun f() { _ = a(); const r = a(); "
+                              "match a() { R.Ok(_) => {} R.Err(_) => {} } }") ==
+          "");
+}
+
+TEST_CASE("Names are declared once per scope", "[sema][diag]")
+{
+    CHECK(error_codes("struct P { x: i64; x: i64; }") == "S0001");
+    CHECK(error_codes("enum E { A, A }") == "S0001");
+    CHECK(error_codes("struct P { fun m(self: *Self) {} "
+                      "fun m(self: *Self) {} }") == "S0001");
+    CHECK(error_codes("fun f(a: i64, a: i64) {}") == "S0001");
+    CHECK(error_codes("fun f![T, T](a: T) {}") == "S0001");
+    CHECK(error_codes("interface I { fun m(self: *Self, a: i64, a: i64); }") ==
+          "S0001");
+    CHECK(error_codes("fun f() { const a = 1; const a = 2; }") == "S0001");
+    CHECK(error_codes("enum E { P(i64, i64) } fun f(e: E) { "
+                      "match e { E.P(a, a) => {} } }") == "S0001");
+    CHECK(error_codes("fun f(a: i64) { const a = a + 1; { const a = a; } "
+                      "const (_, _) = (1, 2); }") == "");
+}

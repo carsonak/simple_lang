@@ -767,9 +767,9 @@ fun main() -> i64 {
     { const k = keep(l); if log != 2 { return -1; } }
     if log != 21 { return -2; }
 
-    log = 0; early(true, l);        // t.a, t.b, then a; the result is discarded
+    log = 0; _ = early(true, l);    // t.a, t.b, then a; the result is discarded
     if log != 534 { return -3; }
-    log = 0; early(false, l);       // `?` drops the finished field and `a`
+    log = 0; _ = early(false, l);   // `?` drops the finished field and `a`
     if log != 54 { return -4; }
 
     log = 0;

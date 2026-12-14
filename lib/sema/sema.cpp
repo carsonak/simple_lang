@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -273,11 +274,50 @@ private:
         }
     }
 
+    /// @brief Reports names that occur twice in @p items (`S0001`).
+    /// @param items Declarations with a `name` and a `span`.
+    /// @param what Kind of declaration, for the message.
+    template <typename Items>
+    void check_unique(const Items& items, std::string_view what)
+    {
+        std::set<std::string_view> seen;
+        for (const auto& item : items) {
+            const auto& decl = deref_item(item);
+            if (decl.name != "_" && !seen.insert(decl.name).second)
+                report_once("S0001",
+                            std::format("duplicate {} '{}'", what, decl.name),
+                            decl.span);
+        }
+    }
+
+    template <typename Item>
+    static const Item& deref_item(const Item& item)
+    {
+        return item;
+    }
+
+    static const ast::FunDecl& deref_item(const ast::FunDecl* item)
+    {
+        return *item;
+    }
+
+    /// @brief Checks the type and value parameter names of one function.
+    void check_signature_names(const ast::FunDecl& decl)
+    {
+        check_unique(decl.generics, "type parameter");
+        check_unique(decl.params, "parameter");
+    }
+
     void register_struct_decl(const ast::StructDecl* decl,
                               std::string_view prefix = {})
     {
         const std::string name = qualify_name(prefix, decl->name);
         check_duplicate(name, decl->span);
+        check_unique(decl->generics, "type parameter");
+        check_unique(decl->fields, "field");
+        check_unique(decl->methods, "method");
+        for (const ast::FunDecl* m : decl->methods)
+            check_signature_names(*m);
         struct_decls_[name] = decl;
         if (decl->generics.empty()) {
             const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
@@ -297,6 +337,11 @@ private:
     {
         const std::string name = qualify_name(prefix, decl->name);
         check_duplicate(name, decl->span);
+        check_unique(decl->generics, "type parameter");
+        check_unique(decl->variants, "variant");
+        check_unique(decl->methods, "method");
+        for (const ast::FunDecl* m : decl->methods)
+            check_signature_names(*m);
         enum_decls_[name] = decl;
         if (decl->generics.empty()) {
             const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
@@ -315,6 +360,10 @@ private:
     {
         const std::string name = qualify_name(prefix, decl->name);
         check_duplicate(name, decl->span);
+        check_unique(decl->generics, "type parameter");
+        check_unique(decl->methods, "method");
+        for (const ast::FunDecl* m : decl->methods)
+            check_signature_names(*m);
         interface_decls_[name] = decl;
         const auto iid = static_cast<std::uint32_t>(mod_.interfaces.size());
         mod_.interfaces.push_back(HirInterface{
@@ -351,6 +400,7 @@ private:
         if (decl->is_extern && fn_sigs_.contains(name))
             return;
         check_duplicate(name, decl->span);
+        check_signature_names(*decl);
         fn_sigs_[name] = FnSig{
             .name = name,
             .ast = decl,
@@ -1341,6 +1391,7 @@ private:
         fn.span = decl->span;
 
         cur_fn_ = &fn;
+        cur_declares_return_ = decl->ret_type != nullptr;
         cur_owner_struct_ = owner_struct;
         cur_module_prefix_ = sig.module_prefix;
         cur_type_env_ = &type_env;
@@ -1398,6 +1449,18 @@ private:
                           std::optional<LocalId> region_local,
                           std::optional<ConstValue> const_val)
     {
+        // Parameters are checked with their declaration.
+        if (!is_param && !scopes_.empty() && name != "_" &&
+            !name.starts_with("__")) {
+            for (const LocalId other : scopes_.back().declared_locals) {
+                if (local_states_[other].name == name)
+                    report_once("S0001",
+                                std::format("'{}' is already declared in this "
+                                            "scope",
+                                            name),
+                                span);
+            }
+        }
         const auto id = static_cast<LocalId>(cur_fn_->locals.size());
         cur_fn_->locals.push_back(HirLocal{
             .id = id,
@@ -1790,8 +1853,18 @@ private:
                     return lower_for_stmt(s, stmt->span);
                 } else if constexpr (std::is_same_v<T, ast::ReturnStmt>) {
                     std::unique_ptr<HirExpr> val;
-                    if (s.value != nullptr)
+                    if (s.value != nullptr) {
                         val = lower_expr(s.value, cur_fn_->ret_type);
+                        if (!cur_declares_return_) {
+                            report_once(
+                                "S0010",
+                                "a function without a return type cannot "
+                                "return a value",
+                                stmt->span,
+                                "write 'return;', or declare a return type");
+                            val.reset();
+                        }
+                    }
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirReturn{.value = std::move(val)},
@@ -1833,6 +1906,8 @@ private:
                                  ? lower_match_expr(*me, kInvalidTypeId,
                                                     s.expr->span, true)
                                  : lower_expr(s.expr, kInvalidTypeId);
+                    if (me == nullptr)
+                        check_used_result(*e);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirExprStmt{.expr = std::move(e)},
@@ -1914,6 +1989,84 @@ private:
 
         return std::make_unique<HirStmt>(
             HirStmt{.span = span, .kind = std::move(hf)});
+    }
+
+    /// @brief Reports an error once, however often a generic body is lowered.
+    void report_once(std::string code, std::string message,
+                     source::SourceSpan span, std::string hint = {})
+    {
+        if (reported_
+                .emplace(span.start.file, span.start.offset, span.length,
+                         message)
+                .second)
+            diag_.report_error(std::move(code), std::move(message), span,
+                               std::move(hint));
+    }
+
+    /// @brief Returns the error type when @p type is a `Result`-like enum, that
+    ///        is one with `Ok` and `Err` variants.
+    [[nodiscard]] std::optional<TypeId> result_error_type(TypeId type) const
+    {
+        const auto* et = std::get_if<EnumType>(&mod_.types.get(type).kind);
+        if (et == nullptr)
+            return std::nullopt;
+        bool has_ok = false;
+        std::optional<TypeId> error;
+        for (const auto& v : mod_.enums[et->enum_id].variants) {
+            if (v.name == "Ok")
+                has_ok = true;
+            else if (v.name == "Err")
+                error = v.payload.empty() ? mod_.types.void_ty() : v.payload[0];
+        }
+        return has_ok ? error : std::nullopt;
+    }
+
+    /// @brief Reports a statement that loses a `Result` (`S0037`).
+    void check_used_result(const HirExpr& value)
+    {
+        if (result_error_type(value.type))
+            report_once("S0037", "this Result is ignored", value.span,
+                        "handle it with 'match' or '?', or discard it with "
+                        "'_ = ...;'");
+    }
+
+    /// @brief Checks that `?` can hand its failure to the current function.
+    /// @param source Type of the operand.
+    /// @param is_option Whether the operand is an `Option`.
+    /// @param span Span of the whole expression.
+    void check_try_propagation(TypeId source, bool is_option,
+                               source::SourceSpan span)
+    {
+        const TypeId ret = cur_fn_->ret_type;
+        if (source == mod_.types.error_ty() || ret == mod_.types.error_ty())
+            return;
+        const auto from = result_error_type(source);
+        const auto into = result_error_type(ret);
+        if (is_option) {
+            const auto* et = std::get_if<EnumType>(&mod_.types.get(ret).kind);
+            if (et != nullptr &&
+                std::ranges::any_of(mod_.enums[et->enum_id].variants,
+                                    [](const auto& v) {
+                                        return v.name == "None";
+                                    }))
+                return;
+            report_once("S0018",
+                        "'?' on an Option needs a function that returns an "
+                        "Option",
+                        span);
+        } else if (from && !into) {
+            report_once("S0018",
+                        "'?' on a Result needs a function that returns a Result",
+                        span);
+        } else if (from && into && *from != *into) {
+            report_once(
+                "S0018",
+                std::format("'?' cannot return a '{}' from a function that "
+                            "fails with '{}'",
+                            mod_.types.to_string(*from),
+                            mod_.types.to_string(*into)),
+                span, "convert it first: '.map_err(...)?'");
+        }
     }
 
     std::optional<std::size_t>
@@ -2369,6 +2522,7 @@ private:
                                         mod_.types.to_string(tgt->type)),
                             expr->span);
                     }
+                    check_try_propagation(tgt->type, is_option, expr->span);
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = ok_ty,
                         .span = expr->span,
@@ -3226,6 +3380,8 @@ private:
         HirCall hc;
         hc.callee_name = target;
         hc.is_coro_spawn = site.is_coro_spawn;
+        hc.returns_nothing = !site.is_coro_spawn && sig.ast != nullptr &&
+                             sig.ast->ret_type == nullptr;
         for (const auto& opt : site.options) {
             if (opt.name == "region") {
                 hc.region_override =
@@ -3926,10 +4082,18 @@ private:
             }
             for (const ast::Expr* a : call.args)
                 hc.args.push_back(lower_expr(a, kInvalidTypeId));
+            hc.returns_nothing =
+                !is_coro_spawn &&
+                (gref->name == "print" || gref->name == "println" ||
+                 gref->name == "eprint" || gref->name == "eprintln");
         } else {
             if (const auto* ft =
                     std::get_if<FunctionType>(&mod_.types.get(callee->type).kind)) {
                 ret_ty = ft->ret;
+                // In a generic instance `()` may stand for a type parameter.
+                hc.returns_nothing = !is_coro_spawn &&
+                                     ret_ty == mod_.types.void_ty() &&
+                                     !cur_fn_->is_monomorphized;
                 // The callee is unknown, so it is handed the active region.
                 cur_fn_->allocates = true;
                 for (std::size_t i = 0; i < call.args.size(); ++i) {
@@ -4100,8 +4264,10 @@ private:
         auto saved_scopes = std::move(scopes_);
         auto saved_locals = std::move(local_states_);
         const std::size_t saved_reg_depth = cur_region_depth_;
+        const bool saved_declares_return = cur_declares_return_;
 
         cur_fn_ = &lifted;
+        cur_declares_return_ = cl.ret_type != nullptr;
         scopes_.clear();
         local_states_.clear();
         cur_region_depth_ = 0;
@@ -4137,6 +4303,7 @@ private:
         scopes_ = std::move(saved_scopes);
         local_states_ = std::move(saved_locals);
         cur_region_depth_ = saved_reg_depth;
+        cur_declares_return_ = saved_declares_return;
 
         mod_.functions.push_back(std::move(lifted));
 
@@ -4575,10 +4742,11 @@ private:
                                       std::nullopt, &yields);
             } else if (arm.expr_body != nullptr) {
                 HirStmt stmt{.span = arm.span, .kind = HirExprStmt{}};
-                if (discarded)
-                    stmt.kind = HirExprStmt{
-                        .expr = lower_expr(arm.expr_body, kInvalidTypeId)};
-                else
+                if (discarded) {
+                    auto value = lower_expr(arm.expr_body, kInvalidTypeId);
+                    check_used_result(*value);
+                    stmt.kind = HirExprStmt{.expr = std::move(value)};
+                } else
                     stmt.kind =
                         HirYield{.label = std::string(me.label),
                                  .value = lower_yielded(arm.expr_body, yields)};
@@ -4667,6 +4835,10 @@ private:
     std::unordered_map<std::string, std::set<std::string>> call_edges_;
 
     HirFunction* cur_fn_ = nullptr;
+    /// Whether the function being lowered writes a return type.
+    bool cur_declares_return_ = false;
+    std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
+        reported_;
     std::string cur_owner_struct_;
     std::string cur_module_prefix_;
     std::map<std::string, std::string> import_aliases_;
