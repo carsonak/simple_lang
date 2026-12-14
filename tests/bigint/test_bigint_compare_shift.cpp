@@ -7,10 +7,10 @@ using slang::BigInt;
 TEST_CASE("BigInt comparisons and three-way ordering", "[bigint][compare]")
 {
     const BigInt zero{};
-    const auto pos1 = BigInt::parse("1000000000000000000").value();
-    const auto pos2 = BigInt::parse("999999999999999999").value();
-    const auto neg1 = BigInt::parse("-1000000000000000000").value();
-    const auto neg2 = BigInt::parse("-999999999999999999").value();
+    const auto pos1 = BigInt::parse("100000000000000000000").value();
+    const auto pos2 = BigInt::parse("99999999999999999999").value();
+    const auto neg1 = BigInt::parse("-100000000000000000000").value();
+    const auto neg2 = BigInt::parse("-99999999999999999999").value();
 
     CHECK(zero == BigInt(0));
     CHECK(pos1 > pos2);
@@ -25,20 +25,20 @@ TEST_CASE("BigInt comparisons and three-way ordering", "[bigint][compare]")
     CHECK(BigInt::parse("-123456789").value() == -123456789);
 }
 
-TEST_CASE("BigInt limb shifts preserve sign on non-zero values",
+TEST_CASE("BigInt base-2^64 limb shifts and bit shifts preserve sign",
           "[bigint][shift]")
 {
-    const auto a = BigInt::parse("123456789").value();
-    CHECK(a.shift_left_limbs(1).to_string() == "123456789000000000");
-
-    const BigInt l2 = a.shift_left_limbs(2);
-    CHECK(l2.to_string() == "123456789000000000000000000");
-    CHECK(l2.shift_right_limbs(1).to_string() == "123456789000000000");
-    CHECK(a.shift_right_limbs(5).is_zero());
+    const BigInt one(1);
+    const BigInt l1 = one.shift_left_limbs(1); // 2^64
+    CHECK(l1.to_string() == "18446744073709551616");
+    CHECK(l1 == (one << 64U));
+    CHECK(l1.shift_right_limbs(1) == 1);
+    CHECK(one.shift_right_limbs(1).is_zero());
 
     const BigInt neg(-42);
     const BigInt neg_l1 = neg.shift_left_limbs(1);
-    CHECK(neg_l1.to_string() == "-42000000000");
+    CHECK(neg_l1 == (neg << 64U));
+    CHECK(neg_l1.shift_right_limbs(1) == -42);
 
     const BigInt neg_zero = neg_l1.shift_right_limbs(2);
     CHECK(neg_zero.is_zero());

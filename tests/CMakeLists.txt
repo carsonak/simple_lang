@@ -6,6 +6,9 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         bigint/test_bigint_add_sub.cpp
         bigint/test_bigint_mul.cpp
         bigint/test_bigint_div_pow.cpp
+        bigint/test_bigint_bitwise_nt.cpp
+        bigint/test_bigrat.cpp
+        bigint/test_bigfloat.cpp
     )
     target_link_libraries(
         test_bigint PRIVATE Catch2::Catch2WithMain slang_compiler_options

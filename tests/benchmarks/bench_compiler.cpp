@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "slang/bigint/bigfloat.hpp"
 #include "slang/bigint/bigint.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/lexer/lexer.hpp"
@@ -44,9 +45,15 @@ TEST_CASE("BigInt micro-benchmarks", "[!benchmark][bigint]")
         return (a * b).limb_count();
     };
 
-    BENCHMARK("BigInt Knuth divmod (2000 / 1000 digits)")
+    BENCHMARK("BigInt Knuth/BZ divmod (2000 / 1000 digits)")
     {
         return dividend.checked_divmod(divisor).value().quotient.limb_count();
+    };
+
+    const slang::BigFloat bf2(2, 256);
+    BENCHMARK("BigFloat::checked_ln(2) at 256-bit precision")
+    {
+        return bf2.checked_ln().value().precision();
     };
 }
 
