@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "slang/ast/ast.hpp"
 #include "slang/diag/diagnostic.hpp"
@@ -16,6 +17,13 @@
 namespace slang {
 /// @brief Name resolution, type checking, monomorphization, ownership, region, and HIR lowering.
 namespace sema {
+
+/// @brief Parsed AST files belonging to an imported module and its local alias.
+struct ImportedModule {
+    std::string canonical_name;                 ///< Full dot-separated module name (e.g. `"app.math"`).
+    std::string alias;                          ///< Local qualifier name in the importing module.
+    std::vector<const ast::Program*> programs;  ///< Parsed AST programs of the imported module.
+};
 
 /// @brief Two-pass frontend analyzer turning one or more parsed AST Programs
 ///        (all `.sl` files in a module) into a verified Typed hir::HirModule.
@@ -41,6 +49,16 @@ public:
     [[nodiscard]] hir::HirModule
     analyze_module(std::string_view module_name,
                    std::span<const ast::Program* const> programs);
+
+    /// @brief Analyzes a multi-file module together with resolved imported modules.
+    /// @param module_name Canonical module name.
+    /// @param programs All parsed AST Programs belonging to this module.
+    /// @param imports Resolved imported modules visible via their local alias or canonical name.
+    /// @return Lowered Typed HirModule.
+    [[nodiscard]] hir::HirModule
+    analyze_with_imports(std::string_view module_name,
+                         std::span<const ast::Program* const> programs,
+                         std::span<const ImportedModule> imports);
 
 private:
     diag::DiagnosticEngine& diag_;

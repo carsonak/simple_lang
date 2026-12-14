@@ -6,9 +6,14 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
+#include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
+#include <unistd.h>
 #include <utility>
 
 #include "slang/ast/ast_printer.hpp"
@@ -20,8 +25,12 @@
 #include "slang/driver/repl.hpp"
 #include "slang/hir/hir_printer.hpp"
 #include "slang/lexer/lexer.hpp"
+#include "slang/module/lockfile.hpp"
+#include "slang/module/manifest.hpp"
+#include "slang/module/module_graph.hpp"
 #include "slang/module/slmod_io.hpp"
 #include "slang/parser/parser.hpp"
+#include "slang/runtime/runtime_abi.h"
 #include "slang/sema/sema.hpp"
 
 namespace slang::driver {
@@ -62,6 +71,230 @@ std::expected<std::string, std::string> read_file_contents(const std::string& pa
     return content;
 }
 
+/// @brief Returns the directory containing the current `slangc` executable, if available.
+/// @return Executable directory path or empty path.
+std::filesystem::path get_self_exe_dir()
+{
+    char buf[4096];
+    const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0)
+        return {};
+    buf[n] = '\0';
+    return std::filesystem::path(buf).parent_path();
+}
+
+/// @brief Locates `slang.toml` / `slang.lock` and builds a ModuleSearchConfig from @p entry_dir.
+/// @param entry_dir Directory of the entry source file.
+/// @param std_override Optional CLI `--std-path` override.
+/// @return Configured ModuleSearchConfig.
+module::ModuleSearchConfig
+build_search_config(const std::filesystem::path& entry_dir,
+                    std::string_view std_override)
+{
+    module::ModuleSearchConfig cfg;
+    std::error_code ec;
+    std::filesystem::path cur =
+        entry_dir.empty() ? std::filesystem::current_path(ec)
+                          : std::filesystem::absolute(entry_dir, ec);
+    while (!cur.empty()) {
+        if (std::filesystem::exists(cur / "slang.toml", ec)) {
+            cfg.project_root = cur;
+            if (auto m = module::load_manifest_file(cur / "slang.toml"))
+                cfg.manifest = std::move(*m);
+            if (std::filesystem::exists(cur / "slang.lock", ec)) {
+                if (auto l = module::load_lockfile_file(cur / "slang.lock"))
+                    cfg.lockfile = std::move(*l);
+            }
+            break;
+        }
+        if (cur == cur.parent_path())
+            break;
+        cur = cur.parent_path();
+    }
+    if (cfg.project_root.empty())
+        cfg.project_root = entry_dir;
+
+    if (!std_override.empty()) {
+        cfg.std_root = std::filesystem::path(std_override);
+    } else if (const char* env_std = std::getenv("SLANG_STD_PATH")) {
+        cfg.std_root = std::filesystem::path(env_std);
+    } else {
+        const auto exe_dir = get_self_exe_dir();
+        if (!exe_dir.empty() &&
+            std::filesystem::exists(exe_dir / "../../std", ec)) {
+            cfg.std_root = std::filesystem::weakly_canonical(
+                exe_dir / "../../std", ec);
+        } else if (!cfg.project_root.empty() &&
+                   std::filesystem::exists(cfg.project_root / "std", ec)) {
+            cfg.std_root = cfg.project_root / "std";
+        }
+    }
+    return cfg;
+}
+
+/// @brief Recursively parses imported modules into a topological ImportedModule list.
+/// @param entry_prog Entry program AST.
+/// @param entry_dir Directory of the entry file.
+/// @param std_override Optional `--std-path` override.
+/// @param logger Optional compiler logger.
+/// @param err Error stream for import/parse errors.
+/// @param buffers Storage keeping parsed source buffers alive.
+/// @param parsed_storage Storage keeping parsed AST arenas alive.
+/// @param out_imports Output topological ImportedModule list.
+/// @return `true` on success, `false` on error.
+bool load_imported_modules(
+    const ast::Program& entry_prog, const std::filesystem::path& entry_dir,
+    std::string_view std_override, support::Logger* logger, std::ostream& err,
+    std::vector<std::unique_ptr<source::SourceBuffer>>& buffers,
+    std::vector<std::unique_ptr<parser::ParseResult>>& parsed_storage,
+    std::vector<sema::ImportedModule>& out_imports)
+{
+    if (entry_prog.imports.empty())
+        return true;
+
+    const auto cfg = build_search_config(entry_dir, std_override);
+    std::map<std::string, module::ModuleNode> graph;
+    std::map<std::string, std::string> alias_for_mod;
+    std::map<std::string, std::vector<const ast::Program*>> mod_progs;
+
+    auto join_path = [](std::span<const std::string_view> segs) {
+        std::string s;
+        for (std::size_t i = 0; i < segs.size(); ++i) {
+            if (i > 0) s.push_back('.');
+            s += segs[i];
+        }
+        return s;
+    };
+
+    std::vector<std::string> queue;
+    module::ModuleNode root_node;
+    root_node.name = "__entry__";
+    for (const auto& imp : entry_prog.imports) {
+        const std::string cname = join_path(imp.path);
+        root_node.imports.push_back(cname);
+        const std::string alias = imp.alias.empty()
+                                      ? std::string(imp.path.back())
+                                      : std::string(imp.alias);
+        alias_for_mod[cname] = alias;
+        queue.push_back(cname);
+    }
+    graph["__entry__"] = std::move(root_node);
+
+    std::set<std::string> visited;
+    std::size_t qi = 0;
+    while (qi < queue.size()) {
+        const std::string mod_name = queue[qi++];
+        if (!visited.insert(mod_name).second)
+            continue;
+        auto dir_res = module::resolve_import_directory(mod_name, cfg);
+        if (!dir_res) {
+            err << "error[module]: " << dir_res.error() << '\n';
+            return false;
+        }
+        auto files_res = module::discover_module_files(*dir_res);
+        if (!files_res) {
+            err << "error[module]: " << files_res.error() << '\n';
+            return false;
+        }
+        module::ModuleNode node;
+        node.name = mod_name;
+        node.directory = *dir_res;
+        node.files = *files_res;
+
+        for (const auto& fpath : node.files) {
+            auto txt = read_file_contents(fpath.string());
+            if (!txt) {
+                err << "error[module]: " << txt.error() << '\n';
+                return false;
+            }
+            buffers.push_back(std::make_unique<source::SourceBuffer>(
+                fpath.string(), std::move(*txt)));
+            diag::DiagnosticEngine fdiag;
+            parser::Parser fp(*buffers.back(), fdiag, logger);
+            parsed_storage.push_back(
+                std::make_unique<parser::ParseResult>(fp.parse_program()));
+            if (fdiag.has_errors()) {
+                for (const auto& d : fdiag.diagnostics())
+                    diag::render_diagnostic(d, *buffers.back(), err, 1);
+                return false;
+            }
+            const auto& prog = parsed_storage.back()->program;
+            mod_progs[mod_name].push_back(&prog);
+            for (const auto& sub_imp : prog.imports) {
+                const std::string sub_name = join_path(sub_imp.path);
+                node.imports.push_back(sub_name);
+                if (!alias_for_mod.contains(sub_name)) {
+                    alias_for_mod[sub_name] = sub_imp.alias.empty()
+                                                  ? std::string(sub_imp.path.back())
+                                                  : std::string(sub_imp.alias);
+                }
+                queue.push_back(sub_name);
+            }
+        }
+        graph[mod_name] = std::move(node);
+    }
+
+    auto order_res = module::resolve_module_order(graph);
+    if (!order_res) {
+        err << "error[module]: " << order_res.error() << '\n';
+        return false;
+    }
+
+    for (const std::string& mname : *order_res) {
+        if (mname == "__entry__")
+            continue;
+        out_imports.push_back(sema::ImportedModule{
+            .canonical_name = mname,
+            .alias = alias_for_mod.contains(mname) ? alias_for_mod.at(mname)
+                                                   : mname,
+            .programs = std::move(mod_progs[mname]),
+        });
+    }
+    return true;
+}
+
+/// @brief Locates `libslang_rt.a` and `libslang_bigint.a` for AOT linking.
+/// @param out_rt Output path to `libslang_rt.a`.
+/// @param out_bi Output path to `libslang_bigint.a`.
+/// @return `true` if both static libraries were found.
+bool find_runtime_archives(std::filesystem::path& out_rt,
+                           std::filesystem::path& out_bi)
+{
+    std::error_code ec;
+    auto check_base = [&](const std::filesystem::path& base) -> bool {
+        const auto rt1 = base / "runtime/libslang_rt.a";
+        const auto bi1 = base / "bigint/libslang_bigint.a";
+        if (std::filesystem::exists(rt1, ec) &&
+            std::filesystem::exists(bi1, ec)) {
+            out_rt = rt1;
+            out_bi = bi1;
+            return true;
+        }
+        const auto rt2 = base / "libslang_rt.a";
+        const auto bi2 = base / "libslang_bigint.a";
+        if (std::filesystem::exists(rt2, ec) &&
+            std::filesystem::exists(bi2, ec)) {
+            out_rt = rt2;
+            out_bi = bi2;
+            return true;
+        }
+        return false;
+    };
+
+    if (const char* env_lib = std::getenv("SLANG_LIB_DIR")) {
+        if (check_base(std::filesystem::path(env_lib)))
+            return true;
+    }
+    const auto exe_dir = get_self_exe_dir();
+    if (!exe_dir.empty()) {
+        if (check_base(exe_dir / "../../lib"))
+            return true;
+        if (check_base(exe_dir / "../lib"))
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 std::expected<DriverOptions, std::string>
@@ -70,7 +303,11 @@ parse_cli_args(int argc, const char* const* argv)
     DriverOptions opts;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "-h" || arg == "--help") {
+        if (arg == "--") {
+            for (int j = i + 1; j < argc; ++j)
+                opts.run_args.emplace_back(argv[j]);
+            break;
+        } else if (arg == "-h" || arg == "--help") {
             opts.show_help = true;
         } else if (arg == "--emit-comments") {
             opts.emit_comments = true;
@@ -94,9 +331,17 @@ parse_cli_args(int argc, const char* const* argv)
         } else if (arg == "--emit-obj") {
             opts.emit_obj = true;
             opts.dump_tokens = false;
+        } else if (i == 1 && arg == "build") {
+            opts.build_exe = true;
+            opts.dump_tokens = false;
         } else if (arg == "--run" || (i == 1 && arg == "run")) {
             opts.run_jit = true;
             opts.dump_tokens = false;
+        } else if (arg == "--std-path" || arg.starts_with("--std-path=")) {
+            auto val = consume_flag_value(argc, argv, i, arg, "--std-path");
+            if (!val)
+                return std::unexpected(val.error());
+            opts.std_path = *val;
         } else if (arg == "-O0") {
             opts.opt_level = codegen::OptLevel::O0;
         } else if (arg == "-O1") {
@@ -147,8 +392,10 @@ void print_usage(std::ostream& out, std::string_view program_name)
         << "  --emit-hir                Analyze source and emit Typed HIR\n"
         << "  --emit-ir                 Lower to LLVM 21 IR and print\n"
         << "  --emit-obj -o <file.o>    Emit native object file + .slmod cache\n"
+        << "  build <file.sl> -o <out>  Compile & link native AOT executable\n"
         << "  --run | run               JIT-compile and execute main() via ORC LLJIT\n"
         << "  --repl | repl             Start interactive LLJIT REPL session\n"
+        << "  --std-path=<dir>          Override standard library root directory\n"
         << "  -O0 | -O1 | -O2 | -O3     LLVM PassBuilder optimization level\n"
         << "  --log-level=<lvl>         trace|debug|info|warn|error|off\n"
         << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,parser,sema,hir,module,bigint,codegen,runtime,all\n";
@@ -162,25 +409,46 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
     diag::DiagnosticEngine diags;
 
     if (options_.dump_ast || options_.emit_hir || options_.emit_ir ||
-        options_.emit_obj || options_.run_jit) {
+        options_.emit_obj || options_.build_exe || options_.run_jit) {
         parser::Parser p(buffer, diags, &logger);
         auto parsed = p.parse_program();
         if (options_.dump_ast && !diags.has_errors())
             ast::print_ast(parsed.program, out);
 
         if ((options_.emit_hir || options_.emit_ir || options_.emit_obj ||
-             options_.run_jit) &&
+             options_.build_exe || options_.run_jit) &&
             !diags.has_errors()) {
+            const std::filesystem::path buf_path(buffer.name());
+            const std::filesystem::path entry_dir =
+                buf_path.has_parent_path() ? buf_path.parent_path()
+                                           : std::filesystem::path{};
+            std::vector<std::unique_ptr<source::SourceBuffer>> imp_buffers;
+            std::vector<std::unique_ptr<parser::ParseResult>> imp_parsed;
+            std::vector<sema::ImportedModule> imports;
+            if (!load_imported_modules(parsed.program, entry_dir,
+                                       options_.std_path, &logger, err,
+                                       imp_buffers, imp_parsed, imports)) {
+                return 1;
+            }
+
             sema::SemanticAnalyzer analyzer(diags, &logger);
-            auto hir_mod = analyzer.analyze(buffer.name(), parsed.program);
+            const ast::Program* entry_ptr = &parsed.program;
+            auto hir_mod =
+                imports.empty()
+                    ? analyzer.analyze(buffer.name(), parsed.program)
+                    : analyzer.analyze_with_imports(
+                          buffer.name(),
+                          std::span<const ast::Program* const>(&entry_ptr, 1),
+                          imports);
             if (!diags.has_errors()) {
                 if (options_.emit_hir)
                     hir::print_hir(hir_mod, out);
 
-                if (options_.emit_ir || options_.emit_obj || options_.run_jit) {
+                if (options_.emit_ir || options_.emit_obj ||
+                    options_.build_exe || options_.run_jit) {
                     codegen::LlvmBackendContext backend(&logger);
-                    auto llvm_mod =
-                        codegen::emit_llvm_ir(backend, hir_mod, &logger);
+                    auto llvm_mod = codegen::emit_llvm_ir(
+                        backend, hir_mod, &logger, options_.build_exe);
                     if (!llvm_mod) {
                         err << "error[codegen]: " << llvm_mod.error() << '\n';
                         return 1;
@@ -216,7 +484,52 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                             return 1;
                         }
                     }
+                    if (options_.build_exe) {
+                        const std::filesystem::path exe_path =
+                            options_.output_path.empty() ? "a.out"
+                                                         : options_.output_path;
+                        std::filesystem::path tmp_obj = exe_path;
+                        tmp_obj += ".slang.tmp.o";
+                        if (auto obj_res = codegen::emit_object_file(
+                                **llvm_mod, tmp_obj, options_.opt_level,
+                                &logger);
+                            !obj_res) {
+                            err << "error[obj]: " << obj_res.error() << '\n';
+                            return 1;
+                        }
+                        std::filesystem::path rt_a;
+                        std::filesystem::path bi_a;
+                        if (!find_runtime_archives(rt_a, bi_a)) {
+                            std::error_code ec;
+                            std::filesystem::remove(tmp_obj, ec);
+                            err << "error[link]: could not locate libslang_rt.a and libslang_bigint.a (set SLANG_LIB_DIR)\n";
+                            return 1;
+                        }
+                        std::string san_flags;
+#if defined(__SANITIZE_ADDRESS__)
+                        san_flags = " -fsanitize=address,undefined";
+#endif
+                        const std::string cmd = std::format(
+                            "c++ \"{}\" \"{}\" \"{}\" -o \"{}\"{} -pthread -lm -ldl",
+                            tmp_obj.string(), rt_a.string(), bi_a.string(),
+                            exe_path.string(), san_flags);
+                        const int link_rc = std::system(cmd.c_str());
+                        std::error_code ec;
+                        std::filesystem::remove(tmp_obj, ec);
+                        if (link_rc != 0) {
+                            err << "error[link]: native linker command failed\n";
+                            return 1;
+                        }
+                    }
                     if (options_.run_jit) {
+                        const std::string arg0(buffer.name());
+                        std::vector<const char*> cargs;
+                        cargs.push_back(arg0.c_str());
+                        for (const auto& a : options_.run_args)
+                            cargs.push_back(a.c_str());
+                        slang_rt_set_args(static_cast<int32_t>(cargs.size()),
+                                          cargs.data());
+
                         auto jit = codegen::JitEngine::create(&logger);
                         if (!jit) {
                             err << "error[jit]: " << jit.error() << '\n';

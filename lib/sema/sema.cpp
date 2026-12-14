@@ -70,11 +70,12 @@ public:
         mod_.name = std::string(module_name);
     }
 
-    HirModule run(std::span<const ast::Program* const> programs)
+    HirModule run(std::span<const ast::Program* const> programs,
+                  std::span<const ImportedModule> imports = {})
     {
         support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema,
                                         "analyze_module");
-        pass1_index_symbols(programs);
+        pass1_index_symbols(programs, imports);
         pass2_lower_bodies();
         propagate_call_graph_effects();
         return std::move(mod_);
@@ -107,6 +108,7 @@ private:
         std::string name = {};
         const ast::FunDecl* ast = nullptr;
         std::string owner_struct = {};
+        std::string module_prefix = {};
         bool is_generic = false;
         std::vector<TypeId> param_types = {};
         TypeId ret_type = kInvalidTypeId;
@@ -114,64 +116,129 @@ private:
         bool is_suspending = false;
     };
 
-    // ========================================================================
-    // Pass 1: Order-Independent Symbol Indexing
-    // ========================================================================
-
-    void pass1_index_symbols(std::span<const ast::Program* const> programs)
+    std::string qualify_name(std::string_view prefix,
+                             std::string_view name) const
     {
-        // Step 1a: Register all top-level type/const/function names first.
+        if (prefix.empty())
+            return std::string(name);
+        return std::format("{}.{}", prefix, name);
+    }
+
+    std::string resolve_local_or_qualified(std::string_view name) const
+    {
+        if (!cur_module_prefix_.empty()) {
+            const std::string q = std::format("{}.{}", cur_module_prefix_, name);
+            if (fn_sigs_.contains(q) || struct_decls_.contains(q) ||
+                enum_decls_.contains(q) || const_decls_.contains(q) ||
+                alias_decls_.contains(q)) {
+                return q;
+            }
+        }
+        return std::string(name);
+    }
+
+    void index_program_items(const ast::Program* prog,
+                             std::string_view prefix)
+    {
+        if (prog == nullptr)
+            return;
+        for (const ast::Item* item : prog->items) {
+            std::visit(
+                [this, prefix](const auto& decl) {
+                    using T = std::decay_t<decltype(decl)>;
+                    if constexpr (std::is_same_v<T, ast::StructDecl>) {
+                        register_struct_decl(&decl, prefix);
+                    } else if constexpr (std::is_same_v<T, ast::EnumDecl>) {
+                        register_enum_decl(&decl, prefix);
+                    } else if constexpr (std::is_same_v<
+                                             T, ast::InterfaceDecl>) {
+                        register_interface_decl(&decl, prefix);
+                    } else if constexpr (std::is_same_v<
+                                             T, ast::TypeAliasDecl>) {
+                        register_alias_decl(&decl, prefix);
+                    } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
+                        register_const_decl(&decl, prefix);
+                    } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
+                        register_fun_decl(&decl, prefix);
+                    }
+                },
+                item->kind);
+        }
+    }
+
+    void pass1_index_symbols(std::span<const ast::Program* const> programs,
+                             std::span<const ImportedModule> imports)
+    {
+        // Step 1a: Register imported modules under `<canonical_name>.<sym>` and aliases.
+        for (const auto& imp : imports) {
+            import_aliases_[imp.alias] = imp.canonical_name;
+            import_aliases_[imp.canonical_name] = imp.canonical_name;
+            for (const ast::Program* prog : imp.programs)
+                index_program_items(prog, imp.canonical_name);
+        }
+
+        // Step 1b: Register current module's top-level names and import aliases.
         for (const ast::Program* prog : programs) {
             if (prog == nullptr)
                 continue;
-            for (const ast::Item* item : prog->items) {
-                std::visit(
-                    [this](const auto& decl) {
-                        using T = std::decay_t<decltype(decl)>;
-                        if constexpr (std::is_same_v<T, ast::StructDecl>) {
-                            register_struct_decl(&decl);
-                        } else if constexpr (std::is_same_v<T, ast::EnumDecl>) {
-                            register_enum_decl(&decl);
-                        } else if constexpr (std::is_same_v<
-                                                 T, ast::InterfaceDecl>) {
-                            register_interface_decl(&decl);
-                        } else if constexpr (std::is_same_v<
-                                                 T, ast::TypeAliasDecl>) {
-                            register_alias_decl(&decl);
-                        } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
-                            register_const_decl(&decl);
-                        } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
-                            register_fun_decl(&decl);
-                        }
-                    },
-                    item->kind);
+            for (const auto& imp : prog->imports) {
+                if (!imp.path.empty()) {
+                    std::string canon;
+                    for (std::size_t i = 0; i < imp.path.size(); ++i) {
+                        if (i > 0) canon.push_back('.');
+                        canon += imp.path[i];
+                    }
+                    const std::string alias =
+                        imp.alias.empty() ? std::string(imp.path.back())
+                                          : std::string(imp.alias);
+                    import_aliases_[alias] = canon;
+                }
             }
+            index_program_items(prog, {});
         }
 
-        // Step 1b: Resolve concrete struct fields, enum payloads, interface methods,
+        // Step 1c: Resolve concrete struct fields, enum payloads, interface methods,
         // module constants, and non-generic function signatures.
+        auto prefix_of = [](std::string_view cname) -> std::string {
+            const auto dot = cname.rfind('.');
+            return dot == std::string_view::npos
+                       ? std::string{}
+                       : std::string(cname.substr(0, dot));
+        };
         for (const auto& [name, decl] : struct_decls_) {
             if (!decl->generics.empty())
                 continue;
+            cur_module_prefix_ = prefix_of(name);
             populate_concrete_struct(name, decl, {});
+            cur_module_prefix_.clear();
         }
 
         for (const auto& [name, decl] : enum_decls_) {
             if (!decl->generics.empty())
                 continue;
+            cur_module_prefix_ = prefix_of(name);
             populate_concrete_enum(name, decl, {});
+            cur_module_prefix_.clear();
         }
 
-        for (const auto& [name, decl] : interface_decls_)
+        for (const auto& [name, decl] : interface_decls_) {
+            cur_module_prefix_ = prefix_of(name);
             populate_interface(name, decl);
+            cur_module_prefix_.clear();
+        }
 
-        for (const auto& [name, decl] : const_decls_)
+        for (const auto& [name, decl] : const_decls_) {
+            cur_module_prefix_ = prefix_of(name);
             resolve_top_const(name, decl);
+            cur_module_prefix_.clear();
+        }
 
         for (auto& [name, sig] : fn_sigs_) {
             if (sig.is_generic || sig.ast == nullptr)
                 continue;
+            cur_module_prefix_ = sig.module_prefix;
             resolve_fun_signature(sig, {}, sig.owner_struct);
+            cur_module_prefix_.clear();
         }
     }
 
@@ -185,10 +252,11 @@ private:
         }
     }
 
-    void register_struct_decl(const ast::StructDecl* decl)
+    void register_struct_decl(const ast::StructDecl* decl,
+                              std::string_view prefix = {})
     {
-        check_duplicate(decl->name, decl->span);
-        const std::string name(decl->name);
+        const std::string name = qualify_name(prefix, decl->name);
+        check_duplicate(name, decl->span);
         struct_decls_[name] = decl;
         if (decl->generics.empty()) {
             const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
@@ -203,10 +271,11 @@ private:
         }
     }
 
-    void register_enum_decl(const ast::EnumDecl* decl)
+    void register_enum_decl(const ast::EnumDecl* decl,
+                            std::string_view prefix = {})
     {
-        check_duplicate(decl->name, decl->span);
-        const std::string name(decl->name);
+        const std::string name = qualify_name(prefix, decl->name);
+        check_duplicate(name, decl->span);
         enum_decls_[name] = decl;
         if (decl->generics.empty()) {
             const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
@@ -220,10 +289,11 @@ private:
         }
     }
 
-    void register_interface_decl(const ast::InterfaceDecl* decl)
+    void register_interface_decl(const ast::InterfaceDecl* decl,
+                                 std::string_view prefix = {})
     {
-        check_duplicate(decl->name, decl->span);
-        const std::string name(decl->name);
+        const std::string name = qualify_name(prefix, decl->name);
+        check_duplicate(name, decl->span);
         interface_decls_[name] = decl;
         const auto iid = static_cast<std::uint32_t>(mod_.interfaces.size());
         mod_.interfaces.push_back(HirInterface{
@@ -235,26 +305,32 @@ private:
         interface_name_to_type_[name] = mod_.types.intern_interface(iid, name);
     }
 
-    void register_alias_decl(const ast::TypeAliasDecl* decl)
+    void register_alias_decl(const ast::TypeAliasDecl* decl,
+                             std::string_view prefix = {})
     {
-        check_duplicate(decl->name, decl->span);
-        alias_decls_[std::string(decl->name)] = decl;
+        const std::string name = qualify_name(prefix, decl->name);
+        check_duplicate(name, decl->span);
+        alias_decls_[name] = decl;
     }
 
-    void register_const_decl(const ast::ConstDecl* decl)
+    void register_const_decl(const ast::ConstDecl* decl,
+                             std::string_view prefix = {})
     {
-        check_duplicate(decl->name, decl->span);
-        const_decls_[std::string(decl->name)] = decl;
+        const std::string name = qualify_name(prefix, decl->name);
+        check_duplicate(name, decl->span);
+        const_decls_[name] = decl;
     }
 
-    void register_fun_decl(const ast::FunDecl* decl)
+    void register_fun_decl(const ast::FunDecl* decl,
+                           std::string_view prefix = {})
     {
-        check_duplicate(decl->name, decl->span);
-        const std::string name(decl->name);
+        const std::string name = qualify_name(prefix, decl->name);
+        check_duplicate(name, decl->span);
         fn_sigs_[name] = FnSig{
             .name = name,
             .ast = decl,
             .owner_struct = {},
+            .module_prefix = std::string(prefix),
             .is_generic = !decl->generics.empty(),
         };
     }
@@ -283,10 +359,16 @@ private:
                 hs.implements_drop = true;
                 hs.drop_fn_name = mname;
             }
+            const auto dot = canonical_name.rfind('.');
+            const std::string mod_pref =
+                dot == std::string::npos
+                    ? std::string{}
+                    : canonical_name.substr(0, dot);
             FnSig sig{
                 .name = mname,
                 .ast = m,
                 .owner_struct = canonical_name,
+                .module_prefix = mod_pref,
                 .is_generic = !m->generics.empty(),
             };
             if (!sig.is_generic)
@@ -427,7 +509,13 @@ private:
                 if constexpr (std::is_same_v<T, ast::NamedType>) {
                     if (t.path.empty())
                         return mod_.types.error_ty();
-                    const std::string name(t.path.back());
+                    std::string name = resolve_local_or_qualified(t.path.back());
+                    if (t.path.size() >= 2 &&
+                        import_aliases_.contains(std::string(t.path[0]))) {
+                        name = std::format(
+                            "{}.{}", import_aliases_.at(std::string(t.path[0])),
+                            t.path[1]);
+                    }
 
                     if (name == "Self") {
                         if (!self_struct.empty() &&
@@ -1014,6 +1102,7 @@ private:
 
         cur_fn_ = &fn;
         cur_owner_struct_ = owner_struct;
+        cur_module_prefix_ = sig.module_prefix;
         cur_type_env_ = &type_env;
         scopes_.clear();
         local_states_.clear();
@@ -1038,6 +1127,7 @@ private:
         pop_scope();
 
         cur_fn_ = nullptr;
+        cur_module_prefix_.clear();
         cur_type_env_ = nullptr;
         mod_.functions.push_back(std::move(fn));
     }
@@ -2034,12 +2124,12 @@ private:
     std::unique_ptr<HirExpr> lower_ident_expr(const ast::IdentExpr& id,
                                               source::SourceSpan span)
     {
-        const std::string name(id.name);
-        if (auto* loc = lookup_local(name)) {
+        const std::string raw_name(id.name);
+        if (auto* loc = lookup_local(raw_name)) {
             if (loc->moved) {
                 diag_.report_error(
                     "S0012",
-                    std::format("use of moved value '{}'", name), span);
+                    std::format("use of moved value '{}'", raw_name), span);
             }
             return std::make_unique<HirExpr>(HirExpr{
                 .type = loc->type,
@@ -2047,6 +2137,15 @@ private:
                 .kind = HirLocalRef{.local_id = loc->id, .name = loc->name},
             });
         }
+        if (import_aliases_.contains(raw_name)) {
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = mod_.types.void_ty(),
+                .span = span,
+                .kind = HirGlobalRef{.name = import_aliases_.at(raw_name),
+                                     .is_const = false},
+            });
+        }
+        const std::string name = resolve_local_or_qualified(id.name);
         if (resolved_consts_.contains(name)) {
             const auto& [cty, _] = resolved_consts_.at(name);
             return std::make_unique<HirExpr>(HirExpr{
@@ -2228,9 +2327,30 @@ private:
     std::unique_ptr<HirExpr> lower_field_expr(const ast::FieldExpr& f,
                                               source::SourceSpan span)
     {
-        // Enum variant constructor path `Enum.Variant`.
+        // Enum variant constructor path `Enum.Variant` or `mod.CONST`.
         if (const auto* id = std::get_if<ast::IdentExpr>(&f.target->kind)) {
-            const std::string ename(id->name);
+            const std::string raw_id(id->name);
+            if (import_aliases_.contains(raw_id)) {
+                const std::string qname = std::format(
+                    "{}.{}", import_aliases_.at(raw_id), f.field);
+                if (const_decls_.contains(qname)) {
+                    resolve_top_const(qname, const_decls_.at(qname));
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = resolved_consts_.at(qname).first,
+                        .span = span,
+                        .kind = HirGlobalRef{.name = qname, .is_const = true},
+                    });
+                }
+                if (enum_name_to_id_.contains(qname) ||
+                    struct_decls_.contains(qname)) {
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.void_ty(),
+                        .span = span,
+                        .kind = HirGlobalRef{.name = qname, .is_const = false},
+                    });
+                }
+            }
+            const std::string ename = resolve_local_or_qualified(id->name);
             if (enum_name_to_id_.contains(ename)) {
                 const std::uint32_t eid = enum_name_to_id_.at(ename);
                 const auto& he = mod_.enums[eid];
@@ -2383,9 +2503,88 @@ private:
 
         // Method call syntax `recv.method(args...)` & enum variant `Enum.Variant(args...)`.
         if (const auto* fld = std::get_if<ast::FieldExpr>(&call.callee->kind)) {
-            // Enum variant payload constructor `Enum.Variant(a, b)`
+            // Enum variant payload constructor `Enum.Variant(a, b)` or `mod.fn(args...)` / `mod.Struct(args...)`
             if (const auto* id = std::get_if<ast::IdentExpr>(&fld->target->kind)) {
-                const std::string ename(id->name);
+                const std::string raw_id(id->name);
+                if (import_aliases_.contains(raw_id)) {
+                    const std::string qname = std::format(
+                        "{}.{}", import_aliases_.at(raw_id), fld->field);
+                    if (struct_decls_.contains(qname)) {
+                        std::string target_struct = qname;
+                        if (!fld->generic_args.empty()) {
+                            const TypeId sty = instantiate_generic_struct(
+                                qname, struct_decls_.at(qname),
+                                fld->generic_args, *cur_type_env_,
+                                cur_owner_struct_, span);
+                            if (const auto* st = std::get_if<StructType>(
+                                    &mod_.types.get(sty).kind)) {
+                                target_struct = st->name;
+                            }
+                        }
+                        const std::string ctor =
+                            std::format("{}.new", target_struct);
+                        if (fn_sigs_.contains(ctor)) {
+                            const auto& sig = fn_sigs_.at(ctor);
+                            HirCall hc;
+                            hc.callee_name = ctor;
+                            hc.is_coro_spawn = is_coro_spawn;
+                            for (std::size_t i = 0; i < sig.param_types.size();
+                                 ++i) {
+                                if (i < call.args.size()) {
+                                    hc.args.push_back(lower_expr(
+                                        call.args[i], sig.param_types[i]));
+                                } else if (sig.ast != nullptr &&
+                                           i < sig.ast->params.size() &&
+                                           sig.ast->params[i].default_value !=
+                                               nullptr) {
+                                    hc.args.push_back(lower_expr(
+                                        sig.ast->params[i].default_value,
+                                        sig.param_types[i]));
+                                }
+                            }
+                            call_edges_[cur_fn_->name].insert(ctor);
+                            const TypeId ret =
+                                is_coro_spawn
+                                    ? mod_.types.intern_task(sig.ret_type)
+                                    : sig.ret_type;
+                            return std::make_unique<HirExpr>(HirExpr{
+                                .type = ret,
+                                .span = span,
+                                .kind = std::move(hc),
+                            });
+                        }
+                    }
+                    if (fn_sigs_.contains(qname)) {
+                        const auto& sig = fn_sigs_.at(qname);
+                        HirCall hc;
+                        hc.callee_name = qname;
+                        hc.is_coro_spawn = is_coro_spawn;
+                        for (std::size_t i = 0; i < sig.param_types.size(); ++i) {
+                            if (i < call.args.size()) {
+                                hc.args.push_back(
+                                    lower_expr(call.args[i], sig.param_types[i]));
+                            } else if (sig.ast != nullptr &&
+                                       i < sig.ast->params.size() &&
+                                       sig.ast->params[i].default_value !=
+                                           nullptr) {
+                                hc.args.push_back(lower_expr(
+                                    sig.ast->params[i].default_value,
+                                    sig.param_types[i]));
+                            }
+                        }
+                        call_edges_[cur_fn_->name].insert(qname);
+                        const TypeId ret =
+                            is_coro_spawn
+                                ? mod_.types.intern_task(sig.ret_type)
+                                : sig.ret_type;
+                        return std::make_unique<HirExpr>(HirExpr{
+                            .type = ret,
+                            .span = span,
+                            .kind = std::move(hc),
+                        });
+                    }
+                }
+                const std::string ename = resolve_local_or_qualified(id->name);
                 if (enum_name_to_id_.contains(ename)) {
                     const std::uint32_t eid = enum_name_to_id_.at(ename);
                     const auto& he = mod_.enums[eid];
@@ -3015,6 +3214,8 @@ private:
 
     HirFunction* cur_fn_ = nullptr;
     std::string cur_owner_struct_;
+    std::string cur_module_prefix_;
+    std::map<std::string, std::string> import_aliases_;
     const std::map<std::string, TypeId>* cur_type_env_ = nullptr;
     std::vector<ScopeFrame> scopes_;
     std::vector<ScopeLocal> local_states_;
@@ -3044,6 +3245,15 @@ hir::HirModule SemanticAnalyzer::analyze_module(
 {
     ModuleAnalyzer analyzer(module_name, diag_, logger_);
     return analyzer.run(programs);
+}
+
+hir::HirModule SemanticAnalyzer::analyze_with_imports(
+    std::string_view module_name,
+    std::span<const ast::Program* const> programs,
+    std::span<const ImportedModule> imports)
+{
+    ModuleAnalyzer analyzer(module_name, diag_, logger_);
+    return analyzer.run(programs, imports);
 }
 
 } // namespace slang::sema

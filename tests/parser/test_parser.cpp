@@ -1,10 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <fstream>
 #include <map>
 #include <string>
 
 #include "slang/ast/ast_printer.hpp"
 #include "slang/diag/diagnostic.hpp"
+#include "slang/module/lockfile.hpp"
 #include "slang/module/manifest.hpp"
 #include "slang/module/module_graph.hpp"
 #include "slang/parser/parser.hpp"
@@ -203,4 +205,69 @@ math = "0.1.0"
     auto bad = resolve_module_order(cyclic);
     REQUIRE_FALSE(bad.has_value());
     CHECK(bad.error().find("circular module import") != std::string::npos);
+}
+
+TEST_CASE("Lockfile parser and deterministic import directory resolver work accurately",
+          "[module][lockfile]")
+{
+    const std::string lock_toml = R"(
+version = 1
+
+[[package]]
+name = "acme_crypto"
+version = "0.4.1"
+root = ".slang/vendor/acme_crypto-0.4.1/src"
+deps = []
+
+[[package]]
+name = "json_extra"
+version = "1.2.0"
+root = ".slang/vendor/json_extra-1.2.0/src"
+deps = ["acme_crypto"]
+)";
+    auto lf = parse_lockfile(lock_toml);
+    REQUIRE(lf.has_value());
+    CHECK(lf->version == 1);
+    REQUIRE(lf->packages.size() == 2);
+    CHECK(lf->packages[0].name == "acme_crypto");
+    CHECK(lf->packages[0].version == "0.4.1");
+    CHECK(lf->packages[0].root == ".slang/vendor/acme_crypto-0.4.1/src");
+    CHECK(lf->packages[1].deps == std::vector<std::string>{"acme_crypto"});
+
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_mod_resolve_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "std/io", ec);
+    fs::create_directories(tmp / "proj/app/math", ec);
+    fs::create_directories(tmp / "proj/.slang/vendor/acme_crypto-0.4.1/src", ec);
+
+    auto touch = [](const fs::path& p) {
+        std::ofstream f(p);
+        f << "pub fun noop() -> i64 { return 0; }\n";
+    };
+    touch(tmp / "std/io/io.sl");
+    touch(tmp / "proj/app/math/ops.sl");
+    touch(tmp / "proj/.slang/vendor/acme_crypto-0.4.1/src/crypto.sl");
+
+    ModuleSearchConfig cfg;
+    cfg.std_root = tmp / "std";
+    cfg.project_root = tmp / "proj";
+    cfg.manifest.deps["acme_crypto"] = "0.4.1";
+    cfg.lockfile = *lf;
+
+    auto r_std = resolve_import_directory("std.io", cfg);
+    REQUIRE(r_std.has_value());
+    CHECK(fs::equivalent(*r_std, tmp / "std/io"));
+
+    auto r_loc = resolve_import_directory("app.math", cfg);
+    REQUIRE(r_loc.has_value());
+    CHECK(fs::equivalent(*r_loc, tmp / "proj/app/math"));
+
+    auto r_pkg = resolve_import_directory("acme_crypto", cfg);
+    REQUIRE(r_pkg.has_value());
+    CHECK(fs::equivalent(*r_pkg,
+                         tmp / "proj/.slang/vendor/acme_crypto-0.4.1/src"));
+
+    fs::remove_all(tmp, ec);
 }

@@ -11,6 +11,9 @@
 #include <string_view>
 #include <vector>
 
+#include "slang/module/lockfile.hpp"
+#include "slang/module/manifest.hpp"
+
 namespace slang::module {
 
 /// @brief Single module node representing a directory of `.sl` files sharing one namespace.
@@ -38,6 +41,24 @@ discover_module_files(const std::filesystem::path& dir);
 /// @return Topological compile order on success, or an error describing the import cycle or missing module.
 [[nodiscard]] std::expected<std::vector<std::string>, std::string>
 resolve_module_order(const std::map<std::string, ModuleNode>& modules);
+
+/// @brief Configuration roots and manifests used to locate imported modules.
+struct ModuleSearchConfig {
+    std::filesystem::path std_root = {};     ///< Root directory containing `std/` packages.
+    std::filesystem::path project_root = {}; ///< Directory containing `slang.toml` / `slang.lock`.
+    Manifest manifest = {};                  ///< Parsed `slang.toml` manifest.
+    Lockfile lockfile = {};                  ///< Parsed `slang.lock` third-party package map.
+};
+
+/// @brief Resolves a dot-separated import path (`std.fs`, `app.math`, `acme_crypto.hash`)
+///        to its module directory on disk in deterministic priority order:
+///        `std.*` -> local project paths -> `slang.lock` third-party packages.
+/// @param import_path Dot-separated import path.
+/// @param cfg Search roots, manifest, and lockfile configuration.
+/// @return Existing module directory path on success, or a diagnostic error string.
+[[nodiscard]] std::expected<std::filesystem::path, std::string>
+resolve_import_directory(std::string_view import_path,
+                         const ModuleSearchConfig& cfg);
 
 } // namespace slang::module
 

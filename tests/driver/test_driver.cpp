@@ -1,7 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
+#include <string>
 
 #include "slang/driver/driver.hpp"
 #include "slang/driver/repl.hpp"
@@ -100,7 +104,7 @@ TEST_CASE("Driver supports --dump-ast and --emit-hir modes", "[driver]")
         std::ostringstream out;
         std::ostringstream err;
         CHECK(driver.run(in, out, err) == 0);
-        CHECK(err.str().empty());
+        CHECK(err.str() == "");
         CHECK(out.str().find("(fun add") != std::string::npos);
     }
 
@@ -114,7 +118,7 @@ TEST_CASE("Driver supports --dump-ast and --emit-hir modes", "[driver]")
         std::ostringstream out;
         std::ostringstream err;
         CHECK(driver.run(in, out, err) == 0);
-        CHECK(err.str().empty());
+        CHECK(err.str() == "");
         CHECK(out.str().find("hir module <stdin>") != std::string::npos);
         CHECK(out.str().find("fun add(") != std::string::npos);
     }
@@ -161,4 +165,80 @@ TEST_CASE("ReplSession evaluates expressions, persists vars/structs/funcs, and h
     CHECK(out.str().find("session reset") != std::string::npos);
 
     CHECK(repl.eval_line(":quit", out, err) == -1);
+}
+
+TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build work E2E",
+          "[driver][module][build]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_aot_multimod_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "app/math", ec);
+    fs::create_directories(tmp / ".slang/vendor/extpkg/src", ec);
+
+    {
+        std::ofstream f(tmp / "slang.toml");
+        f << "[package]\nname = \"demo\"\nentry = \"app\"\n\n[dependencies]\nextpkg = \"0.1.0\"\n";
+    }
+    {
+        std::ofstream f(tmp / "slang.lock");
+        f << "version = 1\n\n[[package]]\nname = \"extpkg\"\nversion = \"0.1.0\"\nroot = \".slang/vendor/extpkg/src\"\ndeps = []\n";
+    }
+    {
+        std::ofstream f(tmp / "app/math/ops.sl");
+        f << "pub struct Vec2 { x: i64; y: i64; pub fun new(x: i64, y: i64) -> Self { return Vec2.{ x: x, y: y }; } }\n"
+          << "pub fun add_v(a: Vec2) -> i64 { return a.x + a.y; }\n";
+    }
+    {
+        std::ofstream f(tmp / ".slang/vendor/extpkg/src/ext.sl");
+        f << "pub const BONUS: i64 = 100;\n";
+    }
+    const fs::path entry_sl = tmp / "main.sl";
+    {
+        std::ofstream f(entry_sl);
+        f << "import app.math as m;\n"
+          << "import extpkg;\n"
+          << "fun main() -> i64 {\n"
+          << "    const v = m.Vec2(12, 30);\n"
+          << "    return m.add_v(v) + extpkg.BONUS;\n"
+          << "}\n";
+    }
+
+    // 1. Multi-module JIT run
+    {
+        DriverOptions opts;
+        opts.run_jit = true;
+        opts.dump_tokens = false;
+        opts.input_files = {entry_sl.string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 0);
+        CHECK(err.str() == "");
+        CHECK(out.str().find("142") != std::string::npos);
+    }
+
+    // 2. Native AOT `slangc build` executable
+    const fs::path exe_out = tmp / "demo_bin";
+    {
+        DriverOptions opts;
+        opts.build_exe = true;
+        opts.dump_tokens = false;
+        opts.output_path = exe_out.string();
+        opts.input_files = {entry_sl.string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 0);
+        CHECK(err.str() == "");
+        REQUIRE(fs::exists(exe_out));
+        const int rc = std::system(exe_out.string().c_str());
+        CHECK(WIFEXITED(rc));
+        CHECK(WEXITSTATUS(rc) == 142);
+    }
+
+    fs::remove_all(tmp, ec);
 }

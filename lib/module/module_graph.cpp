@@ -108,4 +108,105 @@ resolve_module_order(const std::map<std::string, ModuleNode>& modules)
     return order;
 }
 
+std::expected<std::filesystem::path, std::string>
+resolve_import_directory(std::string_view import_path,
+                         const ModuleSearchConfig& cfg)
+{
+    if (import_path.empty())
+        return std::unexpected(std::string("empty module import path"));
+
+    std::vector<std::string_view> segs;
+    std::size_t pos = 0;
+    while (pos <= import_path.size()) {
+        const std::size_t dot = import_path.find('.', pos);
+        if (dot == std::string_view::npos) {
+            segs.push_back(import_path.substr(pos));
+            break;
+        }
+        segs.push_back(import_path.substr(pos, dot - pos));
+        pos = dot + 1;
+    }
+
+    auto has_sl_files = [](const std::filesystem::path& dir) -> bool {
+        std::error_code ec;
+        if (!std::filesystem::exists(dir, ec) ||
+            !std::filesystem::is_directory(dir, ec)) {
+            return false;
+        }
+        for (std::filesystem::directory_iterator it(dir, ec);
+             !ec && it != std::filesystem::directory_iterator{};
+             it.increment(ec)) {
+            if (it->is_regular_file(ec) && it->path().extension() == ".sl")
+                return true;
+        }
+        return false;
+    };
+
+    // 1. `std.*` -> `<std_root>/<subpath>`
+    if (segs.front() == "std") {
+        if (cfg.std_root.empty()) {
+            return std::unexpected(std::format(
+                "cannot resolve '{}': std library root not configured",
+                import_path));
+        }
+        std::filesystem::path p = cfg.std_root;
+        for (std::size_t i = 1; i < segs.size(); ++i)
+            p /= segs[i];
+        if (has_sl_files(p))
+            return p;
+        return std::unexpected(std::format(
+            "std module '{}' not found at '{}'", import_path, p.string()));
+    }
+
+    // 2. Project-local modules (relative to project_root and manifest search_paths)
+    std::filesystem::path rel;
+    for (std::string_view s : segs)
+        rel /= s;
+
+    std::vector<std::filesystem::path> candidate_roots;
+    if (!cfg.project_root.empty())
+        candidate_roots.push_back(cfg.project_root);
+    for (const auto& sp : cfg.manifest.search_paths) {
+        std::filesystem::path root = sp;
+        if (root.is_relative() && !cfg.project_root.empty())
+            root = cfg.project_root / root;
+        candidate_roots.push_back(std::move(root));
+    }
+    if (!cfg.manifest.entry.empty() && !cfg.project_root.empty()) {
+        candidate_roots.push_back(cfg.project_root / cfg.manifest.entry);
+    }
+
+    for (const auto& root : candidate_roots) {
+        const auto cand = root / rel;
+        if (has_sl_files(cand))
+            return cand;
+    }
+
+    // 3. Third-party packages in `slang.lock`
+    const std::string pkg_name(segs.front());
+    for (const auto& pkg : cfg.lockfile.packages) {
+        if (pkg.name == pkg_name) {
+            if (!cfg.manifest.deps.empty() &&
+                !cfg.manifest.deps.contains(pkg_name)) {
+                return std::unexpected(std::format(
+                    "package '{}' in slang.lock is not declared in slang.toml [dependencies]",
+                    pkg_name));
+            }
+            std::filesystem::path p = pkg.root;
+            if (p.is_relative() && !cfg.project_root.empty())
+                p = cfg.project_root / p;
+            for (std::size_t i = 1; i < segs.size(); ++i)
+                p /= segs[i];
+            if (has_sl_files(p))
+                return p;
+            return std::unexpected(std::format(
+                "module '{}' in package '{}' not found at '{}'", import_path,
+                pkg_name, p.string()));
+        }
+    }
+
+    return std::unexpected(
+        std::format("unresolved module import '{}'", import_path));
+}
+
 } // namespace slang::module

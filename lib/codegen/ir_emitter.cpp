@@ -48,7 +48,7 @@ public:
             llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangClosure");
     }
 
-    std::expected<void, std::string> emit()
+    std::expected<void, std::string> emit(bool emit_entry_shim = false)
     {
         // Step 1: Pre-declare nominal struct and enum LLVM types.
         struct_types_.resize(hir_.structs.size(), nullptr);
@@ -93,6 +93,43 @@ public:
             emit_function_body(fn);
             if (fn.is_suspending)
                 emit_coro_dual_entry(fn);
+        }
+
+        // Step 4: Optional C-ABI `int main(int argc, char** argv)` entry shim for AOT binaries.
+        if (emit_entry_shim && fn_map_.contains("main")) {
+            llvm::Function* user_main = fn_map_.at("main");
+            const HirFunction* meta = fn_meta_.at("main");
+            user_main->setName("__slang_main");
+            user_main->setLinkage(llvm::Function::InternalLinkage);
+
+            auto* entry_ft =
+                llvm::FunctionType::get(i32_ty_, {i32_ty_, ptr_ty_}, false);
+            auto* entry_fn = llvm::Function::Create(
+                entry_ft, llvm::Function::ExternalLinkage, "main", mod_);
+            auto* bb = llvm::BasicBlock::Create(ctx_, "entry", entry_fn);
+            builder_.SetInsertPoint(bb);
+
+            builder_.CreateCall(
+                rt_fn("slang_rt_set_args", void_ty_, {i32_ty_, ptr_ty_}),
+                {entry_fn->getArg(0), entry_fn->getArg(1)});
+
+            llvm::Value* res = builder_.CreateCall(user_main, {});
+            const auto& rk = hir_.types.get(meta->ret_type).kind;
+            if (std::holds_alternative<VoidType>(rk)) {
+                builder_.CreateRet(llvm::ConstantInt::get(i32_ty_, 0));
+            } else if (std::holds_alternative<EnumType>(rk)) {
+                llvm::Value* tag = builder_.CreateExtractValue(res, 0);
+                llvm::Value* is_ok = builder_.CreateICmpEQ(
+                    tag, llvm::ConstantInt::get(i32_ty_, 0));
+                llvm::Value* code = builder_.CreateSelect(
+                    is_ok, llvm::ConstantInt::get(i32_ty_, 0),
+                    llvm::ConstantInt::get(i32_ty_, 1));
+                builder_.CreateRet(code);
+            } else if (res->getType()->isIntegerTy()) {
+                builder_.CreateRet(builder_.CreateIntCast(res, i32_ty_, true));
+            } else {
+                builder_.CreateRet(llvm::ConstantInt::get(i32_ty_, 0));
+            }
         }
         return {};
     }
@@ -2235,13 +2272,13 @@ private:
 
 std::expected<std::unique_ptr<llvm::Module>, std::string>
 emit_llvm_ir(LlvmBackendContext& backend, const hir::HirModule& hir_mod,
-             support::Logger* logger)
+             support::Logger* logger, bool emit_entry_shim)
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "emit_llvm_ir");
     auto llvm_mod = backend.create_module(hir_mod.name);
     IrEmitter emitter(backend.context(), *llvm_mod, hir_mod);
-    if (auto res = emitter.emit(); !res)
+    if (auto res = emitter.emit(emit_entry_shim); !res)
         return std::unexpected(res.error());
     if (auto verified = backend.verify_module(*llvm_mod); !verified)
         return std::unexpected(verified.error());
