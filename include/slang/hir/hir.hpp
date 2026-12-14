@@ -287,13 +287,6 @@ struct HirExpr {
 // Typed Statements & Blocks
 // ============================================================================
 
-/// @brief Explicit compiler-elaborated destructor invocation (`Drop` interface or runtime handle drop).
-struct HirDropStmt {
-    LocalId local_id = 0;   ///< Local slot being destroyed.
-    TypeId type = kInvalidTypeId; ///< Type of the destroyed local.
-    std::string drop_fn;    ///< Canonical drop function (e.g. `"File.drop"`, `"slang_rt_region_drop"`).
-};
-
 /// @brief Typed local variable initialization statement.
 struct HirLocalInit {
     LocalId local_id = 0;          ///< Target local slot.
@@ -337,30 +330,26 @@ struct HirFor {
     std::unique_ptr<HirBlock> finally_block;  ///< Optional `finally` block (all exit paths).
 };
 
-/// @brief Typed `return` statement (preceded by elaborated `drops`).
+/// @brief Typed `return` statement.
 struct HirReturn {
-    std::unique_ptr<HirExpr> value;     ///< Optional return value.
-    std::vector<HirDropStmt> drops;     ///< Reverse-lexical drops executed before returning.
+    std::unique_ptr<HirExpr> value; ///< Optional return value.
 };
 
-/// @brief Typed `break` statement (preceded by elaborated `drops`).
+/// @brief Typed `break` statement.
 struct HirBreak {
-    std::string label;                  ///< Optional target `:label`.
-    std::unique_ptr<HirExpr> value;     ///< Optional break value.
-    std::vector<HirDropStmt> drops;     ///< Drops for exited scopes.
+    std::string label;              ///< Optional target `:label`.
+    std::unique_ptr<HirExpr> value; ///< Optional break value.
 };
 
-/// @brief Typed `continue` statement (preceded by elaborated `drops`).
+/// @brief Typed `continue` statement.
 struct HirContinue {
-    std::string label;                  ///< Optional target `:label`.
-    std::vector<HirDropStmt> drops;     ///< Drops for exited loop-body scopes.
+    std::string label; ///< Optional target `:label`.
 };
 
 /// @brief Typed `yield` statement producing a block/expression value.
 struct HirYield {
-    std::string label = {};               ///< Optional target `:label`.
-    std::unique_ptr<HirExpr> value;       ///< Yielded value.
-    std::vector<HirDropStmt> drops = {};  ///< Drops executed after capturing yielded value.
+    std::string label = {};         ///< Optional target `:label`.
+    std::unique_ptr<HirExpr> value; ///< Yielded value.
 };
 
 /// @brief Typed expression statement.
@@ -368,12 +357,14 @@ struct HirExprStmt {
     std::unique_ptr<HirExpr> expr; ///< Underlying expression.
 };
 
-/// @brief Ordered block of typed HIR statements with elaborated fallthrough drops.
+/// @brief Ordered block of typed HIR statements.
+/// @note Leaving the block by any path destroys the owned locals it initialized,
+///       newest first. Codegen derives this from `HirLocal::needs_drop`.
 struct HirBlock {
     std::string label;                             ///< Optional `:label`.
     std::vector<std::unique_ptr<HirStmt>> stmts;   ///< Statements executed in sequence.
-    std::vector<HirDropStmt> exit_drops;           ///< Reverse-lexical drops on normal fallthrough exit.
     source::SourceSpan span;                       ///< Source span.
+    bool is_scope = true; ///< `false` when the statements' locals belong to the enclosing block.
 };
 
 /// @brief Variant wrapper for all typed HIR statements.
@@ -381,7 +372,7 @@ struct HirStmt {
     /// @brief Variant type enumerating all typed HIR statement kinds.
     using Kind = std::variant<HirLocalInit, HirAssign, HirChanSend, HirFor,
                               HirReturn, HirBreak, HirContinue, HirYield,
-                              HirExprStmt, HirBlock, HirDropStmt>;
+                              HirExprStmt, HirBlock>;
 
     source::SourceSpan span; ///< Source span.
     Kind kind;               ///< Concrete statement variant.
@@ -398,8 +389,7 @@ struct HirLocal {
     TypeId type = kInvalidTypeId; ///< Resolved concrete type.
     bool is_const = false;        ///< `true` for immutable `const` bindings.
     bool is_param = false;        ///< `true` for formal parameters.
-    bool needs_drop = false;      ///< `true` when type implements `Drop` or is a managed handle.
-    std::string drop_fn;          ///< Canonical destructor name if `needs_drop == true`.
+    bool needs_drop = false;      ///< `true` when this binding owns a value that must be destroyed.
     source::SourceSpan span;      ///< Declaration span.
 };
 
@@ -476,6 +466,7 @@ struct HirFunction {
     bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
     std::vector<TypeId> capture_unpack_types;   ///< Captured field types in `__env`.
     std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.
+    std::vector<bool> capture_is_move; ///< Parallel move-capture flags.
     TypeId ret_type = kInvalidTypeId; ///< Resolved return type.
     std::vector<HirLocal> locals;  ///< All parameter and local variable slots.
     std::unique_ptr<HirBlock> body; ///< Lowered typed function body.

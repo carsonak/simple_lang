@@ -6,7 +6,9 @@
 
 ## 1. Isolated-by-Default Ownership & Cache-Local Block Arenas
 
-Values in `simple_lang` are **isolated by default** (there is no `isolated` keyword): structs and primitives move by value (`move` transfers ownership and invalidates the source binding statically), preventing shared-mutable data races without programmer annotations.
+Values in `simple_lang` are **isolated by default** (there is no `isolated` keyword): structs and primitives move by value (`move` transfers ownership and invalidates the source binding statically), preventing shared-mutable data races without programmer annotations. Returning or yielding a local moves it implicitly; other by-value uses of an owning local need `move`, and numbers (`bigint`, `bigrat`, `bigfloat`) and shared handles (`Chan![T]`, `RcRegion`, `ArcRegion`) are duplicated instead. The full rules are in `specification.md` §5, "Ownership & `move`".
+
+Destructors run through per-scope cleanups: every exit from a block (fallthrough, `return`, `?`, `break`, `continue`, `yield`) destroys the values still owned there, newest first, after running the `finally` blocks of the loops it leaves. A local moved on only some paths carries a runtime ownership flag, so it is destroyed exactly once.
 
 For cyclic structures, variable-length ASTs/graphs, and batch temporary allocations with strong L1/L2 spatial locality, `simple_lang` provides **`Region` arenas**:
 

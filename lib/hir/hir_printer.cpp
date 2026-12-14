@@ -3,6 +3,8 @@
 
 #include "slang/hir/hir_printer.hpp"
 
+#include "slang/hir/drop_info.hpp"
+
 #include <sstream>
 #include <type_traits>
 
@@ -74,6 +76,7 @@ public:
         }
 
         for (const auto& fn : mod_.functions) {
+            cur_fn_ = &fn;
             out_ << "  " << (fn.is_pub ? "pub " : "") << "fun " << fn.name
                  << '(';
             for (std::size_t i = 0; i < fn.params.size(); ++i) {
@@ -117,13 +120,29 @@ private:
             val);
     }
 
-    void write_drops(const std::vector<HirDropStmt>& drops, int depth)
+    /// @brief Writes the destruction of local @p id if the binding owns a value.
+    void write_drop(LocalId id, int depth)
     {
-        for (const auto& d : drops) {
-            indent(depth);
-            out_ << "drop %" << d.local_id << " : "
-                 << mod_.types.to_string(d.type) << " via " << d.drop_fn
-                 << ";\n";
+        if (id >= cur_fn_->locals.size() || !cur_fn_->locals[id].needs_drop)
+            return;
+        const TypeId type = cur_fn_->locals[id].type;
+        indent(depth);
+        out_ << "drop %" << id << " : " << mod_.types.to_string(type)
+             << " via " << drop_fn_name(mod_, type) << ";\n";
+    }
+
+    /// @brief Writes fallthrough drops of the locals @p blk declares, newest first.
+    void write_block_drops(const HirBlock& blk, int depth)
+    {
+        for (std::size_t i = blk.stmts.size(); i > 0; --i) {
+            const auto& stmt = blk.stmts[i - 1];
+            if (stmt == nullptr)
+                continue;
+            if (const auto* init = std::get_if<HirLocalInit>(&stmt->kind))
+                write_drop(init->local_id, depth);
+            else if (const auto* inner = std::get_if<HirBlock>(&stmt->kind);
+                     inner != nullptr && !inner->is_scope)
+                write_block_drops(*inner, depth);
         }
     }
 
@@ -137,7 +156,12 @@ private:
             if (stmt != nullptr)
                 write_stmt(*stmt, depth + 1);
         }
-        write_drops(blk.exit_drops, depth + 1);
+        if (blk.is_scope)
+            write_block_drops(blk, depth + 1);
+        if (&blk == cur_fn_->body.get()) {
+            for (std::size_t i = cur_fn_->params.size(); i > 0; --i)
+                write_drop(cur_fn_->params[i - 1], depth + 1);
+        }
         indent(depth);
         out_ << '}';
     }
@@ -191,7 +215,6 @@ private:
                     }
                     out_ << '\n';
                 } else if constexpr (std::is_same_v<T, HirReturn>) {
-                    write_drops(s.drops, depth);
                     indent(depth);
                     out_ << "return";
                     if (s.value) {
@@ -200,7 +223,6 @@ private:
                     }
                     out_ << ";\n";
                 } else if constexpr (std::is_same_v<T, HirBreak>) {
-                    write_drops(s.drops, depth);
                     indent(depth);
                     out_ << "break";
                     if (!s.label.empty()) out_ << " :" << s.label;
@@ -210,7 +232,6 @@ private:
                     }
                     out_ << ";\n";
                 } else if constexpr (std::is_same_v<T, HirContinue>) {
-                    write_drops(s.drops, depth);
                     indent(depth);
                     out_ << "continue";
                     if (!s.label.empty()) out_ << " :" << s.label;
@@ -222,7 +243,6 @@ private:
                     out_ << ' ';
                     write_expr(s.value.get());
                     out_ << ";\n";
-                    write_drops(s.drops, depth);
                 } else if constexpr (std::is_same_v<T, HirExprStmt>) {
                     indent(depth);
                     write_expr(s.expr.get());
@@ -231,8 +251,6 @@ private:
                     indent(depth);
                     write_block(s, depth);
                     out_ << '\n';
-                } else if constexpr (std::is_same_v<T, HirDropStmt>) {
-                    write_drops({s}, depth);
                 }
             },
             stmt.kind);
@@ -393,6 +411,7 @@ private:
         out_ << " : " << mod_.types.to_string(expr->type) << ')';
     }
 
+    const HirFunction* cur_fn_ = nullptr;
     const HirModule& mod_;
     std::ostream& out_;
 };

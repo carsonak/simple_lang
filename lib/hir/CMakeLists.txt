@@ -1,4 +1,4 @@
-add_library(slang_hir STATIC types.cpp hir_printer.cpp)
+add_library(slang_hir STATIC types.cpp drop_info.cpp hir_printer.cpp)
 
 target_include_directories(
     slang_hir PUBLIC "${PROJECT_SOURCE_DIR}/include"

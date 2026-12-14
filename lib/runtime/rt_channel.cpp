@@ -3,6 +3,7 @@
 
 #include "slang/runtime/runtime_abi.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -10,6 +11,7 @@
 
 /// @cond
 struct SlangChan {
+    std::atomic<int64_t> ref_count{1};
     size_t capacity = 0; // 0 = unbounded
     bool closed = false;
     SlangWordDtor elem_dtor = nullptr; // destroys values never received
@@ -138,9 +140,18 @@ void slang_rt_chan_close(SlangChan* ch)
     ch->not_full.notify_all();
 }
 
+void slang_rt_chan_retain(SlangChan* ch)
+{
+    if (ch != nullptr)
+        ch->ref_count.fetch_add(1, std::memory_order_relaxed);
+}
+
 void slang_rt_chan_drop(SlangChan* ch)
 {
-    if (ch != nullptr && ch->elem_dtor != nullptr) {
+    if (ch == nullptr ||
+        ch->ref_count.fetch_sub(1, std::memory_order_acq_rel) != 1)
+        return;
+    if (ch->elem_dtor != nullptr) {
         for (const int64_t word : ch->queue)
             ch->elem_dtor(word);
     }

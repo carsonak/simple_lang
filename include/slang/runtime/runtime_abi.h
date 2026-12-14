@@ -318,6 +318,11 @@ int64_t slang_rt_i64_pow(int64_t base, int64_t exp);
 /// @return Newly allocated SlangBigRat handle.
 SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den);
 
+/// @brief Clones an existing SlangBigRat handle.
+/// @param src Source handle (`NULL` clones as zero).
+/// @return Newly allocated copy.
+SlangBigRat* slang_rt_bigrat_clone(const SlangBigRat* src);
+
 /// @brief Destroys and frees a SlangBigRat handle (`NULL`-safe).
 /// @param val Handle to drop.
 void slang_rt_bigrat_drop(SlangBigRat* val);
@@ -375,6 +380,11 @@ SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits);
 /// @return Newly allocated SlangBigFloat handle.
 SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value,
                                              int64_t prec_bits);
+
+/// @brief Clones an existing SlangBigFloat handle.
+/// @param src Source handle (`NULL` clones as zero).
+/// @return Newly allocated copy.
+SlangBigFloat* slang_rt_bigfloat_clone(const SlangBigFloat* src);
 
 /// @brief Destroys and frees a SlangBigFloat handle (`NULL`-safe).
 /// @param val Handle to drop.
@@ -580,7 +590,11 @@ void slang_rt_coro_yield(void);
 /// @param ch Channel handle.
 void slang_rt_chan_close(SlangChan* ch);
 
-/// @brief Destroys and frees a SlangChan handle (`NULL`-safe).
+/// @brief Adds an owner to a shared channel handle (`NULL`-safe).
+/// @param ch Channel handle; each retain needs a matching slang_rt_chan_drop().
+void slang_rt_chan_retain(SlangChan* ch);
+
+/// @brief Releases one owner of @p ch and frees it with the last one (`NULL`-safe).
 /// @param ch Channel handle.
 void slang_rt_chan_drop(SlangChan* ch);
 

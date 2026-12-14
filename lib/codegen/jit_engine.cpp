@@ -89,6 +89,8 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_bigint_from_i64", &slang_rt_bigint_from_i64);
     bind("slang_rt_bigint_from_str", &slang_rt_bigint_from_str);
     bind("slang_rt_bigint_clone", &slang_rt_bigint_clone);
+    bind("slang_rt_bigrat_clone", &slang_rt_bigrat_clone);
+    bind("slang_rt_bigfloat_clone", &slang_rt_bigfloat_clone);
     bind("slang_rt_bigint_drop", &slang_rt_bigint_drop);
     bind("slang_rt_bigint_add", &slang_rt_bigint_add);
     bind("slang_rt_bigint_sub", &slang_rt_bigint_sub);
@@ -153,6 +155,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_chan_try_send", &slang_rt_chan_try_send);
     bind("slang_rt_chan_close", &slang_rt_chan_close);
     bind("slang_rt_chan_drop", &slang_rt_chan_drop);
+    bind("slang_rt_chan_retain", &slang_rt_chan_retain);
     bind("slang_rt_coro_yield", &slang_rt_coro_yield);
 
     bind("slang_rt_profile_enable", &slang_rt_profile_enable);

@@ -116,6 +116,7 @@ struct Vec2 {
 ### Conditionals & `match`
 - Headers require **no parentheses**: `if cond { ... } elif other { ... } else { ... }`.
 - `match` arms are exhaustive over enums and patterns.
+- Variant payload patterns are names or `_` (`Some(x)`, `Pair(_, b)`); literal or nested payload patterns such as `Some(3)` are rejected (`S0027`).
 - Any `if`/`else`, `match`, `region`, or freestanding `{ ... }` block can produce a value via `yield`:
 
 ```text
@@ -146,6 +147,25 @@ There is **no `defer` keyword**. Any type implementing the compiler-recognized `
 - **Python `with`-style scoping**: Freestanding `{ ... }` or `:lbl { ... }` blocks isolate resources tightly so file handles, locks, and `Region` arenas drop cleanly before continuing.
 - **Prelude `drop`**: Early destruction uses the stdlib prelude inline function `fun drop![T: Drop](val: move T) {}`. Trivial value types (integers, raw `*T` pointers) fail at compile time if passed to `drop(...)`, while user-defined move-only resources run their destructor immediately without needing a keyword.
 - **Ad-hoc cleanup**: Raw C FFI handles and one-off rollbacks use stdlib `ScopeGuard` (`const _guard = guard(fun[...]() { ... });`).
+- **Destruction is structural**: a struct's own `drop` runs first, then its fields are destroyed in declaration order. Enums, tuples, arrays, and unions destroy the members they hold. A `drop` method must not forward to its fields, and calling `x.drop()` directly is rejected (`S0026`).
+- **Temporaries**: a value that nothing takes over is destroyed when its statement ends (a condition's temporaries: once the condition is evaluated). `var p = make().&;` keeps the pointee alive until `p`'s block ends.
+
+### Ownership & `move`
+A value whose type needs destruction has exactly one owner. Ownership moves as follows:
+
+| Use of an owning local `x` | Effect |
+|---|---|
+| `return x;`, `yield x;`, or `x` inside a variant, struct, tuple, or array literal that is returned or yielded | Moves `x` implicitly. |
+| Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. |
+| `x.&`, field access, operators, formatting, `match x` | Borrows; `x` keeps ownership. |
+
+- `bigint`, `bigrat`, and `bigfloat` behave as plain numbers, and `Chan![T]`, `RcRegion`, and `ArcRegion` are shared handles: using them by value duplicates them instead of requiring `move`.
+- A value reached through a field, element, pointer, or borrowed binding cannot be moved out (`S0024`): borrow it with `.&`, or replace the whole value. `ptr_read`/`ptr_write` are the unchecked escape hatch.
+- Using a binding that may have been moved, on any path, is an error (`S0012`). Assigning a new value makes it usable again; the old value, if still owned, is destroyed first.
+- `match` on a fresh value or on `move x` hands the payload to the arm: bound payloads belong to their bindings, unnamed ones are destroyed when the arm ends. `match x` on a variable only borrows: its bindings refer to `x`'s payload and cannot be moved out.
+- Function parameters own their argument. Closures capture with `move x` (the environment owns `x`), copy numbers and shared handles, and refer to other owning values in place.
+- `Any` never destroys its content, so it rejects owning values (`S0025`); use `Union![...]`.
+- A bare `cor f(...);` statement runs the task detached. A `Task![T]` that is kept and then dropped un-awaited is cancelled.
 
 ---
 

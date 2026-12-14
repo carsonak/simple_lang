@@ -3,6 +3,9 @@
 
 #include "slang/sema/sema.hpp"
 
+#include "ownership.hpp"
+#include "slang/hir/drop_info.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <format>
@@ -78,6 +81,7 @@ public:
         pass1_index_symbols(programs, imports);
         pass2_lower_bodies();
         check_finite_layouts();
+        check_ownership(mod_, diag_);
         propagate_call_graph_effects();
         return std::move(mod_);
     }
@@ -89,8 +93,6 @@ private:
         TypeId type = kInvalidTypeId;
         bool is_const = false;
         bool moved = false;
-        bool needs_drop = false;
-        std::string drop_fn;
         std::optional<std::size_t> origin_region_depth;
         std::optional<LocalId> origin_region_local;
         std::optional<ConstValue> const_val;
@@ -786,7 +788,7 @@ private:
             if (iface.name == "Numeric")
                 return mod_.types.is_numeric(concrete);
             if (iface.name == "Drop")
-                return type_needs_drop(concrete).first;
+                return type_needs_drop(mod_, concrete);
             return false;
         }
         const auto& hs = mod_.structs[st->struct_id];
@@ -1146,34 +1148,6 @@ private:
         }
     }
 
-    std::pair<bool, std::string> type_needs_drop(TypeId id) const
-    {
-        const auto& k = mod_.types.get(id).kind;
-        if (std::holds_alternative<RegionType>(k))
-            return {true, "slang_rt_region_drop"};
-        if (std::holds_alternative<RcRegionType>(k))
-            return {true, "slang_rt_rcregion_drop"};
-        if (std::holds_alternative<ArcRegionType>(k))
-            return {true, "slang_rt_arcregion_drop"};
-        if (std::holds_alternative<TaskType>(k))
-            return {true, "slang_rt_task_drop"};
-        if (std::holds_alternative<ChanType>(k))
-            return {true, "slang_rt_chan_drop"};
-        if (std::holds_alternative<BigIntType>(k))
-            return {true, "slang_rt_bigint_drop"};
-        if (std::holds_alternative<BigRatType>(k))
-            return {true, "slang_rt_bigrat_drop"};
-        if (std::holds_alternative<BigFloatType>(k))
-            return {true, "slang_rt_bigfloat_drop"};
-
-        if (const auto* st = std::get_if<StructType>(&k)) {
-            const auto& hs = mod_.structs[st->struct_id];
-            if (hs.implements_drop)
-                return {true, hs.drop_fn_name};
-        }
-        return {false, {}};
-    }
-
     // ========================================================================
     // Pass 2: Function Body Lowering & Monomorphization Queue
     // ========================================================================
@@ -1231,7 +1205,6 @@ private:
                         .type = sig.param_types[i],
                         .is_const = true,
                         .is_param = true,
-                        .drop_fn = {},
                         .span = sig.ast->params[i].span,
                     });
                     fn.params.push_back(static_cast<LocalId>(i));
@@ -1296,10 +1269,6 @@ private:
 
         fn.body = lower_block(decl->body, {}, false, false, std::nullopt,
                               kInvalidTypeId);
-        // Append parameter drops at function exit if parameters were move-owned resources.
-        auto param_drops = collect_drops_for_frame(scopes_.back());
-        for (auto& d : param_drops)
-            fn.body->exit_drops.push_back(std::move(d));
         pop_scope();
 
         cur_fn_ = nullptr;
@@ -1337,15 +1306,12 @@ private:
                           std::optional<ConstValue> const_val)
     {
         const auto id = static_cast<LocalId>(cur_fn_->locals.size());
-        auto [needs_drop, drop_fn] = type_needs_drop(type);
         cur_fn_->locals.push_back(HirLocal{
             .id = id,
             .name = std::string(name),
             .type = type,
             .is_const = is_const,
             .is_param = is_param,
-            .needs_drop = needs_drop,
-            .drop_fn = drop_fn,
             .span = span,
         });
         local_states_.push_back(ScopeLocal{
@@ -1354,8 +1320,6 @@ private:
             .type = type,
             .is_const = is_const,
             .moved = false,
-            .needs_drop = needs_drop,
-            .drop_fn = std::move(drop_fn),
             .origin_region_depth = region_depth,
             .origin_region_local = region_local,
             .const_val = std::move(const_val),
@@ -1376,36 +1340,6 @@ private:
             }
         }
         return nullptr;
-    }
-
-    std::vector<HirDropStmt>
-    collect_drops_for_frame(const ScopeFrame& frame) const
-    {
-        std::vector<HirDropStmt> drops;
-        // Reverse lexical declaration order.
-        for (std::size_t i = frame.declared_locals.size(); i > 0; --i) {
-            const auto& loc = local_states_[frame.declared_locals[i - 1]];
-            if (loc.needs_drop && !loc.moved) {
-                drops.push_back(HirDropStmt{
-                    .local_id = loc.id,
-                    .type = loc.type,
-                    .drop_fn = loc.drop_fn,
-                });
-            }
-        }
-        return drops;
-    }
-
-    std::vector<HirDropStmt>
-    collect_drops_down_to(std::size_t target_frame_index) const
-    {
-        std::vector<HirDropStmt> drops;
-        for (std::size_t s = scopes_.size(); s > target_frame_index; --s) {
-            auto frame_drops = collect_drops_for_frame(scopes_[s - 1]);
-            for (auto& d : frame_drops)
-                drops.push_back(std::move(d));
-        }
-        return drops;
     }
 
     std::unique_ptr<HirBlock>
@@ -1429,7 +1363,6 @@ private:
             }
         }
 
-        out->exit_drops = collect_drops_for_frame(scopes_.back());
         last_block_yield_type_ = scopes_.back().yield_type;
         pop_scope();
         return out;
@@ -1565,6 +1498,7 @@ private:
                             "__tup_tmp", tup_ty, true, false, stmt->span,
                             std::nullopt, std::nullopt, std::nullopt);
                         HirBlock blk;
+                        blk.is_scope = false;
                         blk.stmts.push_back(std::make_unique<HirStmt>(HirStmt{
                             .span = stmt->span,
                             .kind = HirLocalInit{.local_id = tmp_id,
@@ -1715,36 +1649,25 @@ private:
                     std::unique_ptr<HirExpr> val;
                     if (s.value != nullptr)
                         val = lower_expr(s.value, cur_fn_->ret_type);
-                    auto drops = collect_drops_down_to(0);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
-                        .kind = HirReturn{.value = std::move(val),
-                                          .drops = std::move(drops)},
+                        .kind = HirReturn{.value = std::move(val)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::BreakStmt>) {
-                    const auto target_idx =
-                        find_target_scope(s.label, true, stmt->span, "break");
+                    find_target_scope(s.label, true, stmt->span, "break");
                     std::unique_ptr<HirExpr> val;
                     if (s.value != nullptr)
                         val = lower_expr(s.value, kInvalidTypeId);
-                    auto drops = target_idx ? collect_drops_down_to(*target_idx)
-                                            : std::vector<HirDropStmt>{};
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirBreak{.label = std::string(s.label),
-                                         .value = std::move(val),
-                                         .drops = std::move(drops)},
+                                         .value = std::move(val)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::ContinueStmt>) {
-                    const auto target_idx =
-                        find_target_scope(s.label, true, stmt->span, "continue");
-                    auto drops = target_idx
-                                     ? collect_drops_down_to(*target_idx + 1)
-                                     : std::vector<HirDropStmt>{};
+                    find_target_scope(s.label, true, stmt->span, "continue");
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
-                        .kind = HirContinue{.label = std::string(s.label),
-                                            .drops = std::move(drops)},
+                        .kind = HirContinue{.label = std::string(s.label)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::YieldStmt>) {
                     const auto target_idx =
@@ -1755,13 +1678,10 @@ private:
                     auto val = lower_expr(s.value, expected);
                     if (target_idx && !scopes_[*target_idx].yield_type)
                         scopes_[*target_idx].yield_type = val->type;
-                    auto drops = target_idx ? collect_drops_down_to(*target_idx)
-                                            : std::vector<HirDropStmt>{};
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirYield{.label = std::string(s.label),
-                                         .value = std::move(val),
-                                         .drops = std::move(drops)},
+                                         .value = std::move(val)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::ExprStmt>) {
                     auto e = lower_expr(s.expr, kInvalidTypeId);
@@ -2371,11 +2291,6 @@ private:
     {
         const std::string raw_name(id.name);
         if (auto* loc = lookup_local(raw_name)) {
-            if (loc->moved) {
-                diag_.report_error(
-                    "S0012",
-                    std::format("use of moved value '{}'", raw_name), span);
-            }
             return std::make_unique<HirExpr>(HirExpr{
                 .type = loc->type,
                 .span = span,
@@ -3215,6 +3130,24 @@ private:
                     .kind = std::move(hc),
                 });
             }
+            if (id->name == "drop_in_place" && id->generic_args.size() == 1 &&
+                call.args.size() == 1) {
+                // The second operand only carries the type; it is never evaluated.
+                HirCall hc;
+                hc.callee_name = "__slang_drop_in_place";
+                hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+                hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
+                    .type = resolve_type(id->generic_args[0], *cur_type_env_,
+                                         cur_owner_struct_),
+                    .span = span,
+                    .kind = HirIntLit{.value = BigInt(0)},
+                }));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.void_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
             if (id->name == "slice_from_raw" && id->generic_args.size() == 1 &&
                 call.args.size() == 2) {
                 const TypeId elem_ty = resolve_type(
@@ -3265,8 +3198,8 @@ private:
         if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
             if (id->name == "drop" && call.args.size() == 1) {
                 auto arg = lower_expr(call.args[0], kInvalidTypeId);
-                auto [needs_drop, drop_fn] = type_needs_drop(arg->type);
-                if (!needs_drop) {
+                if (arg->type != mod_.types.error_ty() &&
+                    !type_needs_drop(mod_, arg->type)) {
                     diag_.report_error(
                         "S0015",
                         std::format(
@@ -3275,7 +3208,7 @@ private:
                         span);
                 }
                 HirCall hc;
-                hc.callee_name = drop_fn.empty() ? "drop" : drop_fn;
+                hc.callee_name = "__slang_drop";
                 hc.args.push_back(std::move(arg));
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = mod_.types.void_ty(),
@@ -3461,9 +3394,18 @@ private:
                     std::get_if<StructType>(&mod_.types.get(recv_ty).kind)) {
                 const std::string mname =
                     std::format("{}.{}", st->name, fld->field);
-                if (fn_sigs_.contains(mname))
+                if (fn_sigs_.contains(mname)) {
+                    if (fld->field == "drop") {
+                        // The owner would run the destructor a second time.
+                        diag_.report_error(
+                            "S0026",
+                            "destructors cannot be called as methods", span,
+                            "write 'drop(move value)'");
+                        return error_expr(span);
+                    }
                     return build_direct_call(mname, std::move(recv),
                                              std::move(site));
+                }
             }
         }
 
@@ -3652,6 +3594,7 @@ private:
         lifted.span = span;
         lifted.is_closure_lifted = true;
         lifted.capture_unpack_types = hc.capture_types;
+        lifted.capture_is_move = hc.capture_is_move;
 
         HirFunction* saved_fn = cur_fn_;
         auto saved_scopes = std::move(scopes_);
@@ -3688,9 +3631,6 @@ private:
 
         lifted.body = lower_block(cl.body, {}, false, false, std::nullopt,
                                   ft.ret);
-        auto param_drops = collect_drops_for_frame(scopes_.back());
-        for (auto& d : param_drops)
-            lifted.body->exit_drops.push_back(std::move(d));
         pop_scope();
 
         cur_fn_ = saved_fn;
@@ -3794,7 +3734,17 @@ private:
                                                     std::nullopt));
                                             ha.bound_payload_indices.push_back(
                                                 static_cast<std::uint32_t>(i));
+                                            continue;
                                         }
+                                    }
+                                    if (!std::holds_alternative<
+                                            ast::WildcardPattern>(
+                                            p.subpatterns[i]->kind)) {
+                                        diag_.report_error(
+                                            "S0027",
+                                            "a variant payload pattern must be a name or '_'",
+                                            span,
+                                            "bind the payload and match on it separately");
                                     }
                                 }
                             }
@@ -3881,7 +3831,6 @@ private:
                     .kind = HirExprStmt{.expr = std::move(rest)},
                 }));
             }
-            else_blk->exit_drops = collect_drops_for_frame(scopes_.back());
             pop_scope();
             else_arm.body = std::move(else_blk);
             hm.arms.push_back(std::move(else_arm));
@@ -4043,7 +3992,6 @@ private:
                     .kind = HirYield{.label = std::string(me.label),
                                      .value = std::move(ex)},
                 }));
-                blk->exit_drops = collect_drops_for_frame(scopes_.back());
                 ha.body = std::move(blk);
             }
             pop_scope();

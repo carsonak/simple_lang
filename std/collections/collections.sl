@@ -248,9 +248,6 @@ pub struct StringBuilder {
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
-    pub fun drop(self: *mut Self) {
-        self.inner.drop();
-    }
 }
 
 pub struct List {
@@ -281,9 +278,6 @@ pub struct List {
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
-    pub fun drop(self: *mut Self) {
-        self.items.drop();
-    }
 }
 
 pub struct Deque![T] {
@@ -457,9 +451,6 @@ pub struct BinaryHeap![T] {
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
-    pub fun drop(self: *mut Self) {
-        self.data.drop();
-    }
 }
 
 fun hash_any_key(a: Any) -> u64 {
@@ -686,7 +677,4 @@ pub struct HashSet![T] {
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
-    pub fun drop(self: *mut Self) {
-        self.inner.drop();
-    }
 }

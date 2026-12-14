@@ -722,6 +722,175 @@ TEST_CASE("Calls with wrong arity or uninferable type arguments are rejected",
     CHECK(rejects("none();"));
 }
 
+TEST_CASE("Owned values are destroyed exactly once on every exit path",
+          "[codegen][jit][e2e][ownership]")
+{
+    // Each destructor appends its id as a decimal digit to `log`.
+    const std::string src = R"(
+struct D {
+    id: i64;
+    log: *mut i64;
+    fun drop(self: *mut Self) { self.log.* = self.log.* * 10 + self.id; }
+}
+struct Two { a: D; b: D; }
+enum RD { Ok(D), Err(i64) }
+enum RI { Ok(i64), Err(i64) }
+fun mk(id: i64, log: *mut i64) -> D { return D.{ id: id, log: log }; }
+fun keep(log: *mut i64) -> D { const a = mk(1, log); const b = mk(2, log); return a; }
+fun get(ok: bool, log: *mut i64) -> RD {
+    if ok { return RD.Ok(mk(3, log)); }
+    return RD.Err(0);
+}
+fun early(ok: bool, log: *mut i64) -> RI {
+    const a = mk(4, log);
+    const t = Two.{ a: mk(5, log), b: get(ok, log)? };
+    return RI.Ok(t.b.id);
+}
+fun maybe_drop(flag: bool, log: *mut i64) {
+    const c = mk(8, log);
+    if flag { drop(move c); log.* = log.* * 10 + 9; }
+}
+fun with_finally(log: *mut i64) -> i64 {
+    const outer = mk(1, log);
+    for var i = 2; i < 5; i += 1 {
+        const inner = mk(i, log);
+        if i == 3 { return 7; }
+    } finally {
+        log.* = log.* * 10 + 9;
+    }
+    return 0;
+}
+fun main() -> i64 {
+    var log: i64 = 0;
+    const l = log.&mut;
+    { const k = keep(l); if log != 2 { return -1; } }
+    if log != 21 { return -2; }
+
+    log = 0; early(true, l);        // t.a, t.b, then a; the result is discarded
+    if log != 534 { return -3; }
+    log = 0; early(false, l);       // `?` drops the finished field and `a`
+    if log != 54 { return -4; }
+
+    log = 0;
+    { var x = mk(5, l); x = mk(6, l); if log != 5 { return -5; } }
+    if log != 56 { return -6; }
+
+    log = 0; const n = mk(7, l).id; // temporary dies with its statement
+    if log != 7 or n != 7 { return -7; }
+
+    log = 0;
+    for var i = 1; i <= 3; i += 1 {
+        const v = mk(i, l);
+        if i == 1 { continue; }
+        if i == 2 { break; }
+    }
+    if log != 12 { return -8; }
+
+    log = 0;
+    match get(true, l) { RD.Ok(d) => { if log != 0 { return -9; } }, RD.Err(_) => {}, }
+    if log != 3 { return -10; }
+    log = 0;
+    {
+        const r = get(true, l);
+        match r { RD.Ok(d) => { if d.id != 3 { return -11; } }, RD.Err(_) => {}, }
+        if log != 0 { return -12; }
+    }
+    if log != 3 { return -13; }
+
+    log = 0; maybe_drop(true, l); maybe_drop(false, l);
+    if log != 898 { return -14; }
+    log = 0;
+    if with_finally(l) != 7 or log != 2391 { return -15; }
+
+    log = 0;
+    {
+        const c = mk(4, l);
+        const f = fun[move c]() -> i64 { return c.id; };
+        if f() + f() != 8 or log != 0 { return -16; }
+    }
+    if log != 4 { return -17; }
+    return 0;
+}
+)";
+    for (const OptLevel opt : {OptLevel::O0, OptLevel::O2}) {
+        auto res = jit_run_i64(src, opt);
+        if (!res)
+            FAIL(res.error());
+        CHECK(*res == 0);
+    }
+}
+
+TEST_CASE("Numbers and channels copy implicitly; spawned calls run detached",
+          "[codegen][jit][e2e][ownership]")
+{
+    auto res = jit_run_i64(R"(
+fun bump(n: bigint) -> bigint { return n + 1; }
+fun feed(ch: Chan![bigint], n: bigint) { ch <- n; }
+fun main() -> i64 {
+    var a: bigint = 5;
+    var b = a;
+    b += 10;
+    const c = bump(a);
+    if a != 5 or b != 15 or c != 6 { return -1; }
+    const ch = Chan![bigint](2);
+    feed(ch, a);
+    cor feed(ch, b);
+    const x = <-ch;
+    const y = <-ch;
+    if x + y != 20 { return -2; }
+    var acc: bigint = 0;
+    for v <- [a, b, c] { acc += v; }
+    return (acc as i64) + (a as i64);
+}
+)");
+    if (!res)
+        FAIL(res.error());
+    CHECK(*res == 31);
+}
+
+TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]")
+{
+    const auto codes = [](const std::string& body) {
+        const std::string src =
+            "struct D { id: i64; fun drop(self: *mut Self) {} }\n"
+            "struct H { d: D; }\n"
+            "enum O { Some(D), None }\n"
+            "fun take(d: D) {}\n"
+            "fun main() -> i64 { " + body + " return 0; }";
+        SourceBuffer buf("own.sl", src);
+        DiagnosticEngine diag;
+        Parser p(buf, diag);
+        auto parsed = p.parse_program();
+        SemanticAnalyzer sema(diag);
+        (void)sema.analyze("own", parsed.program);
+        std::vector<std::string> out;
+        for (const auto& d : diag.diagnostics())
+            out.push_back(d.code);
+        return out;
+    };
+    using V = std::vector<std::string>;
+    CHECK(codes("const a = D.{ id: 1 }; take(move a);") == V{});
+    CHECK(codes("const a = D.{ id: 1 }; take(a);") == V{"S0023"});
+    CHECK(codes("const a = D.{ id: 1 }; take(move a); take(move a);") ==
+          V{"S0012"});
+    CHECK(codes("const a = D.{ id: 1 }; if true { take(move a); } take(move a);") ==
+          V{"S0012"});
+    CHECK(codes("const a = D.{ id: 1 }; for { take(move a); }") == V{"S0012"});
+    CHECK(codes("var a = D.{ id: 1 }; for { take(move a); a = D.{ id: 2 }; }") ==
+          V{});
+    CHECK(codes("const h = H.{ d: D.{ id: 1 } }; take(h.d);") == V{"S0024"});
+    CHECK(codes("const o = O.Some(D.{ id: 1 }); "
+                "match o { O.Some(x) => { take(move x); }, O.None => {}, }") ==
+          V{"S0024"});
+    CHECK(codes("const o = O.Some(D.{ id: 1 }); "
+                "match move o { O.Some(x) => { take(move x); }, O.None => {}, }") ==
+          V{});
+    CHECK(codes("const a: Any = D.{ id: 1 };") == V{"S0025"});
+    CHECK(codes("var a = D.{ id: 1 }; a.drop();") == V{"S0026"});
+    CHECK(codes("const o = O.None; match o { O.Some(3) => {}, _ => {}, }") ==
+          V{"S0027"});
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {

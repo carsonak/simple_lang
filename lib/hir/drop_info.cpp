@@ -1,0 +1,150 @@
+/// @file
+/// @brief Implementation of the resource-ownership queries over typed HIR.
+
+#include "slang/hir/drop_info.hpp"
+
+#include <algorithm>
+#include <type_traits>
+#include <variant>
+#include <vector>
+
+namespace slang {
+namespace hir {
+
+namespace {
+
+/// @brief Recursive worker behind type_needs_drop().
+/// @param mod Module that owns the types.
+/// @param id Type to query.
+/// @param path Types being visited; stops on by-value cycles, which sema
+///        rejects (`S0021`) but may still hand to later passes.
+/// @return `true` when @p id owns a resource.
+bool needs_drop_rec(const HirModule& mod, TypeId id, std::vector<TypeId>& path)
+{
+    if (id == kInvalidTypeId)
+        return false;
+    if (!handle_drop_fn(mod.types, id).empty())
+        return true;
+    if (std::ranges::find(path, id) != path.end())
+        return false;
+
+    path.push_back(id);
+    const auto any_of = [&](const std::vector<TypeId>& ids) {
+        return std::ranges::any_of(
+            ids, [&](TypeId t) { return needs_drop_rec(mod, t, path); });
+    };
+    const bool result = std::visit(
+        [&](const auto& k) -> bool {
+            using T = std::decay_t<decltype(k)>;
+            if constexpr (std::is_same_v<T, StructType>) {
+                const auto& hs = mod.structs[k.struct_id];
+                return hs.implements_drop ||
+                       std::ranges::any_of(hs.fields, [&](const auto& f) {
+                           return needs_drop_rec(mod, f.type, path);
+                       });
+            } else if constexpr (std::is_same_v<T, EnumType>) {
+                return std::ranges::any_of(
+                    mod.enums[k.enum_id].variants,
+                    [&](const auto& v) { return any_of(v.payload); });
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return any_of(k.elems);
+            } else if constexpr (std::is_same_v<T, UnionType>) {
+                return any_of(k.members);
+            } else if constexpr (std::is_same_v<T, ArrayType>) {
+                return needs_drop_rec(mod, k.elem, path);
+            } else {
+                return false;
+            }
+        },
+        mod.types.get(id).kind);
+    path.pop_back();
+    return result;
+}
+
+} // namespace
+
+std::string_view handle_drop_fn(const TypeTable& types, TypeId id)
+{
+    return std::visit(
+        [](const auto& k) -> std::string_view {
+            using T = std::decay_t<decltype(k)>;
+            if constexpr (std::is_same_v<T, RegionType>)
+                return "slang_rt_region_drop";
+            else if constexpr (std::is_same_v<T, RcRegionType>)
+                return "slang_rt_rcregion_drop";
+            else if constexpr (std::is_same_v<T, ArcRegionType>)
+                return "slang_rt_arcregion_drop";
+            else if constexpr (std::is_same_v<T, TaskType>)
+                return "slang_rt_task_drop";
+            else if constexpr (std::is_same_v<T, ChanType>)
+                return "slang_rt_chan_drop";
+            else if constexpr (std::is_same_v<T, BigIntType>)
+                return "slang_rt_bigint_drop";
+            else if constexpr (std::is_same_v<T, BigRatType>)
+                return "slang_rt_bigrat_drop";
+            else if constexpr (std::is_same_v<T, BigFloatType>)
+                return "slang_rt_bigfloat_drop";
+            else
+                return {};
+        },
+        types.get(id).kind);
+}
+
+std::string_view handle_clone_fn(const TypeTable& types, TypeId id)
+{
+    return std::visit(
+        [](const auto& k) -> std::string_view {
+            using T = std::decay_t<decltype(k)>;
+            if constexpr (std::is_same_v<T, RcRegionType>)
+                return "slang_rt_rcregion_retain";
+            else if constexpr (std::is_same_v<T, ArcRegionType>)
+                return "slang_rt_arcregion_retain";
+            else if constexpr (std::is_same_v<T, ChanType>)
+                return "slang_rt_chan_retain";
+            else if constexpr (std::is_same_v<T, BigIntType>)
+                return "slang_rt_bigint_clone";
+            else if constexpr (std::is_same_v<T, BigRatType>)
+                return "slang_rt_bigrat_clone";
+            else if constexpr (std::is_same_v<T, BigFloatType>)
+                return "slang_rt_bigfloat_clone";
+            else
+                return {};
+        },
+        types.get(id).kind);
+}
+
+bool type_needs_drop(const HirModule& mod, TypeId id)
+{
+    std::vector<TypeId> path;
+    return needs_drop_rec(mod, id, path);
+}
+
+std::string drop_fn_name(const HirModule& mod, TypeId id)
+{
+    if (const auto fn = handle_drop_fn(mod.types, id); !fn.empty())
+        return std::string(fn);
+    if (const auto* st = std::get_if<StructType>(&mod.types.get(id).kind)) {
+        const auto& hs = mod.structs[st->struct_id];
+        if (hs.implements_drop)
+            return hs.drop_fn_name;
+    }
+    return "drop_glue";
+}
+
+bool is_borrowed_value(const HirExpr& expr)
+{
+    if (const auto* lref = std::get_if<HirLocalRef>(&expr.kind))
+        return !lref->is_move;
+    return std::holds_alternative<HirField>(expr.kind) ||
+           std::holds_alternative<HirIndex>(expr.kind) ||
+           std::holds_alternative<HirDeref>(expr.kind);
+}
+
+bool is_capture_by_ref(const HirModule& mod, TypeId id, bool is_move)
+{
+    return !is_move && handle_clone_fn(mod.types, id).empty() &&
+           type_needs_drop(mod, id);
+}
+
+} // namespace hir
+} // namespace slang

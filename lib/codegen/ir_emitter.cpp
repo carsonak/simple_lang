@@ -3,6 +3,8 @@
 
 #include "slang/codegen/ir_emitter.hpp"
 
+#include "slang/hir/drop_info.hpp"
+
 #include <llvm/ADT/APInt.h>
 #include <llvm/BinaryFormat/Dwarf.h>
 #include <llvm/IR/Attributes.h>
@@ -188,8 +190,28 @@ private:
         llvm::BasicBlock* yield_bb = nullptr;
         llvm::AllocaInst* result_slot = nullptr;
         llvm::Type* result_ty = nullptr;
-        bool broke_flag_set = false;
-        llvm::AllocaInst* broke_flag = nullptr;
+        std::size_t cleanup_depth = 0; ///< Cleanups that outlive a jump here.
+    };
+
+    /// @brief Work owed when control leaves the scope that registered it.
+    ///
+    /// Cleanups form a stack. Falling out of a scope runs and removes its
+    /// entries; `return`, `?`, `break`, `continue`, and `yield` emit copies of
+    /// all entries above their target and leave the stack unchanged.
+    struct Cleanup {
+        /// @brief What the entry does.
+        enum class Kind {
+            Drop,          ///< Destroy the value at `ptr`.
+            RestoreRegion, ///< Make the region in `ptr` the active one again.
+            Finally,       ///< Run the `finally` block of `loop`.
+        };
+        Kind kind = Kind::Drop;
+        bool is_temporary = false; ///< Ends with its statement, not its block.
+        TypeId type = kInvalidTypeId; ///< Type destroyed by `Drop`.
+        llvm::Value* ptr = nullptr;   ///< Slot that holds the value or region.
+        llvm::AllocaInst* flag = nullptr; ///< `i1` set while the value is owned; `nullptr` = always.
+        const HirFor* loop = nullptr;     ///< Loop of a `Finally` entry.
+        std::size_t control_depth = 0;    ///< Control targets outside `loop`.
     };
 
     // ========================================================================
@@ -325,22 +347,30 @@ private:
         return slot;
     }
 
-    /// @brief Returns whether @p ty travels through a 64-bit word as a heap box.
-    bool is_boxed_word(llvm::Type* ty) const
+    /// @brief Returns whether @p id travels through a 64-bit word as a heap box.
+    ///
+    /// Besides large values this boxes every owning type that is not a plain
+    /// handle, so that a zero word always means "no value" for owning types.
+    bool is_boxed_word(TypeId id)
     {
-        return !ty->isVoidTy() && mod_.getDataLayout().getTypeAllocSize(ty) > 8;
+        llvm::Type* ty = lower_type(id);
+        if (ty->isVoidTy())
+            return false;
+        return mod_.getDataLayout().getTypeAllocSize(ty) > 8 ||
+               (type_needs_drop(hir_, id) &&
+                handle_drop_fn(hir_.types, id).empty());
     }
 
     /// @brief Packs any value into the 64-bit word used by channels and tasks.
     ///
     /// Values up to 8 bytes are stored inline; larger ones move to a heap box
     /// that decode_word() frees.
-    llvm::Value* encode_word(llvm::Value* val)
+    llvm::Value* encode_word(llvm::Value* val, TypeId id)
     {
         if (val == nullptr || val->getType()->isVoidTy())
             return llvm::ConstantInt::get(i64_ty_, 0);
         llvm::Type* ty = val->getType();
-        if (is_boxed_word(ty)) {
+        if (is_boxed_word(id)) {
             llvm::Value* box = builder_.CreateCall(
                 rt_fn("malloc", ptr_ty_, {i64_ty_}),
                 {llvm::ConstantInt::get(
@@ -361,7 +391,7 @@ private:
         llvm::Type* ty = lower_type(id);
         if (ty->isVoidTy())
             return nullptr;
-        if (!is_boxed_word(ty)) {
+        if (!is_boxed_word(id)) {
             llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "word.dec");
             builder_.CreateStore(word, tmp);
             return builder_.CreateLoad(ty, tmp);
@@ -388,20 +418,50 @@ private:
     /// @return `void(i64)` function, or `nullptr` when the word owns nothing.
     llvm::Function* word_dtor(TypeId id)
     {
-        if (!is_boxed_word(lower_type(id)))
+        const bool boxed = is_boxed_word(id);
+        const bool owning = type_needs_drop(hir_, id);
+        if (!boxed && !owning)
             return nullptr;
-        constexpr const char* kName = "__slang_word_free";
-        if (llvm::Function* existing = mod_.getFunction(kName))
+        const std::string name =
+            owning ? std::format("__slang_word_drop_{}", id) : "__slang_word_free";
+        if (llvm::Function* existing = mod_.getFunction(name))
             return existing;
+        return emit_helper_fn(name, void_ty_, {i64_ty_}, [&](llvm::Function* fn) {
+            llvm::Value* ptr = boxed
+                                   ? builder_.CreateIntToPtr(fn->getArg(0), ptr_ty_)
+                                   : spill(fn->getArg(0), "word");
+            if (owning)
+                emit_drop_at(ptr, id, llvm::ConstantPointerNull::get(ptr_ty_));
+            if (boxed)
+                builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}), {ptr});
+            builder_.CreateRetVoid();
+        });
+    }
+
+    /// @brief Emits an internal helper function without disturbing the current one.
+    /// @param name Symbol name.
+    /// @param ret Return type.
+    /// @param params Parameter types.
+    /// @param body Emits the body into the new function's entry block; must
+    ///        terminate it.
+    /// @return The finished function.
+    template <typename Body>
+    llvm::Function* emit_helper_fn(const std::string& name, llvm::Type* ret,
+                                   std::vector<llvm::Type*> params, Body body)
+    {
         auto* fn = llvm::Function::Create(
-            llvm::FunctionType::get(void_ty_, {i64_ty_}, false),
-            llvm::Function::InternalLinkage, kName, mod_);
+            llvm::FunctionType::get(ret, params, false),
+            llvm::Function::InternalLinkage, name, mod_);
         const auto saved_ip = builder_.saveIP();
+        const auto saved_loc = builder_.getCurrentDebugLocation();
+        llvm::Function* const saved_fn = cur_llvm_fn_;
+        cur_llvm_fn_ = fn;
         builder_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", fn));
-        builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}),
-                            {builder_.CreateIntToPtr(fn->getArg(0), ptr_ty_)});
-        builder_.CreateRetVoid();
+        builder_.SetCurrentDebugLocation(llvm::DebugLoc());
+        body(fn);
+        cur_llvm_fn_ = saved_fn;
         builder_.restoreIP(saved_ip);
+        builder_.SetCurrentDebugLocation(saved_loc);
         return fn;
     }
 
@@ -411,8 +471,33 @@ private:
         // Results that own memory may be claimed once; plain words may be re-read.
         const char* fn = word_dtor(id) != nullptr ? "slang_rt_task_take"
                                                   : "slang_rt_task_wait";
-        return decode_word(
-            builder_.CreateCall(rt_fn(fn, i64_ty_, {ptr_ty_}), {task}), id);
+        llvm::Value* word =
+            builder_.CreateCall(rt_fn(fn, i64_ty_, {ptr_ty_}), {task});
+        emit_require_word(word, id, "waited on a task that was cancelled");
+        return decode_word(word, id);
+    }
+
+    /// @brief Panics when an owning value of type @p id is missing from @p word.
+    ///
+    /// Other types read as zero then, but a zeroed owner would later run its
+    /// destructor on a resource it never had.
+    void emit_require_word(llvm::Value* word, TypeId id, std::string_view why)
+    {
+        if (!type_needs_drop(hir_, id))
+            return;
+        auto* none_bb =
+            llvm::BasicBlock::Create(ctx_, "word.none", cur_llvm_fn_);
+        auto* some_bb =
+            llvm::BasicBlock::Create(ctx_, "word.some", cur_llvm_fn_);
+        builder_.CreateCondBr(
+            builder_.CreateICmpEQ(word, llvm::ConstantInt::get(i64_ty_, 0)),
+            none_bb, some_bb);
+        builder_.SetInsertPoint(none_bb);
+        builder_.CreateCall(
+            rt_fn("slang_rt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
+            {make_global_cstr("RT0009"), make_global_cstr(why)});
+        builder_.CreateUnreachable();
+        builder_.SetInsertPoint(some_bb);
     }
 
     /// @brief Records the first internal lowering failure; emit() returns it.
@@ -587,7 +672,10 @@ private:
         cur_llvm_fn_ = lfn;
         local_slots_.assign(fn.locals.size(), nullptr);
         local_types_.assign(fn.locals.size(), nullptr);
+        alias_slots_.assign(fn.locals.size(), nullptr);
+        local_flags_.assign(fn.locals.size(), nullptr);
         control_stack_.clear();
+        cleanups_.clear();
 
         auto* entry = llvm::BasicBlock::Create(ctx_, "entry", lfn);
         builder_.SetInsertPoint(entry);
@@ -617,30 +705,6 @@ private:
             local_slots_[loc.id] = create_entry_alloca(lty, loc.name);
         }
 
-        // Store incoming parameters.
-        for (std::size_t i = 0; i < fn.params.size(); ++i) {
-            const LocalId pid = fn.params[i];
-            builder_.CreateStore(lfn->getArg(static_cast<unsigned>(i)),
-                                 local_slots_[pid]);
-        }
-
-        // Unpack captured environment fields for lifted closures.
-        if (fn.is_closure_lifted && !fn.capture_unpack_locals.empty()) {
-            std::vector<llvm::Type*> env_tys;
-            env_tys.reserve(fn.capture_unpack_types.size());
-            for (TypeId ct : fn.capture_unpack_types)
-                env_tys.push_back(lower_type(ct));
-            auto* env_struct_ty = llvm::StructType::get(ctx_, env_tys);
-            llvm::Value* env_ptr = lfn->getArg(0);
-            for (std::size_t i = 0; i < fn.capture_unpack_locals.size(); ++i) {
-                const LocalId clid = fn.capture_unpack_locals[i];
-                llvm::Value* gep = builder_.CreateStructGEP(
-                    env_struct_ty, env_ptr, static_cast<unsigned>(i));
-                llvm::Value* val = builder_.CreateLoad(env_tys[i], gep);
-                builder_.CreateStore(val, local_slots_[clid]);
-            }
-        }
-
         // Active Region* register slot (initialized from hidden param or null).
         active_region_slot_ = create_entry_alloca(ptr_ty_, "__active_region");
         const bool hidden_region = fn.allocates && fn.name != "main";
@@ -653,6 +717,16 @@ private:
                                  active_region_slot_);
         }
 
+        // Store incoming parameters; the callee owns by-value arguments.
+        for (std::size_t i = 0; i < fn.params.size(); ++i) {
+            const LocalId pid = fn.params[i];
+            builder_.CreateStore(lfn->getArg(static_cast<unsigned>(i)),
+                                 local_slots_[pid]);
+            own_local(pid);
+        }
+        if (fn.is_closure_lifted && !fn.capture_unpack_locals.empty())
+            emit_capture_unpack(fn);
+
         if (opts_.instrument_functions && !fn.is_no_profile && !fn.is_extern) {
             builder_.CreateCall(
                 rt_fn("slang_rt_trace_enter", void_ty_, {ptr_ty_}),
@@ -663,7 +737,8 @@ private:
             emit_block(*fn.body);
 
         // Ensure every function exits with a valid LLVM terminator.
-        if (builder_.GetInsertBlock()->getTerminator() == nullptr) {
+        pop_cleanups(0);
+        if (!is_terminated()) {
             if (lfn->getReturnType()->isVoidTy())
                 builder_.CreateRetVoid();
             else
@@ -750,47 +825,481 @@ private:
     // Statements & Drop Elaboration
     // ========================================================================
 
-    void emit_drops(const std::vector<HirDropStmt>& drops)
+    /// @brief Returns whether the current block already ends in a jump or return.
+    bool is_terminated() const
     {
-        for (const auto& d : drops) {
-            if (builder_.GetInsertBlock()->getTerminator() != nullptr)
-                return;
-            if (d.local_id >= local_slots_.size())
-                continue;
-            llvm::AllocaInst* slot = local_slots_[d.local_id];
-            if (d.drop_fn == "slang_rt_bigint_drop" ||
-                d.drop_fn == "slang_rt_bigrat_drop" ||
-                d.drop_fn == "slang_rt_bigfloat_drop" ||
-                d.drop_fn == "slang_rt_region_drop" ||
-                d.drop_fn == "slang_rt_rcregion_drop" ||
-                d.drop_fn == "slang_rt_arcregion_drop" ||
-                d.drop_fn == "slang_rt_task_drop" ||
-                d.drop_fn == "slang_rt_chan_drop") {
-                llvm::Value* hdl = builder_.CreateLoad(ptr_ty_, slot);
-                builder_.CreateCall(rt_fn(d.drop_fn, void_ty_, {ptr_ty_}),
-                                    {hdl});
-            } else if (fn_map_.contains(d.drop_fn)) {
-                llvm::Function* dfn = fn_map_.at(d.drop_fn);
-                std::vector<llvm::Value*> args{slot};
-                if (fn_meta_.at(d.drop_fn)->allocates) {
-                    args.push_back(
-                        builder_.CreateLoad(ptr_ty_, active_region_slot_));
+        return builder_.GetInsertBlock()->getTerminator() != nullptr;
+    }
+
+    /// @brief Returns the address of the value bound to local @p id.
+    llvm::Value* local_ptr(LocalId id)
+    {
+        if (alias_slots_[id] != nullptr)
+            return builder_.CreateLoad(ptr_ty_, alias_slots_[id]);
+        return local_slots_[id];
+    }
+
+    /// @brief Binds local @p id to a value that stays owned by the place @p ptr.
+    void alias_local(LocalId id, llvm::Value* ptr)
+    {
+        if (alias_slots_[id] == nullptr)
+            alias_slots_[id] = create_entry_alloca(ptr_ty_, "alias");
+        builder_.CreateStore(ptr, alias_slots_[id]);
+    }
+
+    /// @brief Creates an ownership flag that is clear on function entry.
+    llvm::AllocaInst* create_flag()
+    {
+        llvm::IRBuilder<> tmp(&cur_llvm_fn_->getEntryBlock(),
+                              cur_llvm_fn_->getEntryBlock().begin());
+        auto* flag = tmp.CreateAlloca(i1_ty_, nullptr, "owned");
+        tmp.CreateStore(llvm::ConstantInt::getFalse(ctx_), flag);
+        return flag;
+    }
+
+    void set_flag(llvm::AllocaInst* flag, bool value)
+    {
+        if (flag != nullptr)
+            builder_.CreateStore(value ? llvm::ConstantInt::getTrue(ctx_)
+                                       : llvm::ConstantInt::getFalse(ctx_),
+                                 flag);
+    }
+
+    /// @brief Registers the destruction of @p ptr with the current scope.
+    void push_drop(TypeId type, llvm::Value* ptr, llvm::AllocaInst* flag,
+                   bool is_temporary = false)
+    {
+        cleanups_.push_back(Cleanup{.kind = Cleanup::Kind::Drop,
+                                    .is_temporary = is_temporary,
+                                    .type = type,
+                                    .ptr = ptr,
+                                    .flag = flag});
+    }
+
+    /// @brief Takes ownership of the value just stored in local @p id, if the
+    ///        binding owns its value at all.
+    /// @param is_present Optional `i1` that tells whether there is a value.
+    void own_local(LocalId id, llvm::Value* is_present = nullptr)
+    {
+        const HirLocal& loc = cur_hir_fn_->locals[id];
+        if (!loc.needs_drop)
+            return;
+        if (local_flags_[id] == nullptr)
+            local_flags_[id] = create_flag();
+        if (is_present != nullptr)
+            builder_.CreateStore(is_present, local_flags_[id]);
+        else
+            set_flag(local_flags_[id], true);
+        push_drop(loc.type, local_slots_[id], local_flags_[id]);
+    }
+
+    /// @brief Binds local @p id to the value at @p ptr, which keeps owning it.
+    ///
+    /// Numbers and shared handles are duplicated, other owning types aliased,
+    /// and plain data copied.
+    void bind_borrowed(LocalId id, llvm::Value* ptr, llvm::Align align)
+    {
+        const HirLocal& loc = cur_hir_fn_->locals[id];
+        llvm::Type* ty = lower_type(loc.type);
+        if (ty->isVoidTy())
+            return;
+        if (!loc.needs_drop && type_needs_drop(hir_, loc.type)) {
+            alias_local(id, ptr);
+            return;
+        }
+        llvm::Value* val = builder_.CreateAlignedLoad(ty, ptr, align);
+        if (loc.needs_drop)
+            val = emit_clone(val, loc.type);
+        builder_.CreateStore(val, local_slots_[id]);
+        own_local(id);
+    }
+
+    /// @brief Duplicates a number or shared handle.
+    llvm::Value* emit_clone(llvm::Value* val, TypeId type)
+    {
+        const std::string_view fn = handle_clone_fn(hir_.types, type);
+        if (fn.ends_with("_retain")) {
+            builder_.CreateCall(rt_fn(fn, void_ty_, {ptr_ty_}), {val});
+            return val;
+        }
+        return builder_.CreateCall(rt_fn(fn, ptr_ty_, {ptr_ty_}), {val});
+    }
+
+    /// @brief Destroys the value of type @p type stored at @p ptr.
+    /// @param region Active region handed to destructors that allocate.
+    void emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* region)
+    {
+        if (!type_needs_drop(hir_, type))
+            return;
+        if (const auto fn = handle_drop_fn(hir_.types, type); !fn.empty()) {
+            builder_.CreateCall(rt_fn(fn, void_ty_, {ptr_ty_}),
+                                {builder_.CreateLoad(ptr_ty_, ptr)});
+            return;
+        }
+        builder_.CreateCall(drop_glue(type), {ptr, region});
+    }
+
+    /// @brief Returns `void(ptr value, ptr region)` destroying an aggregate.
+    ///
+    /// A struct's own `drop` runs first, then its members in declaration order.
+    llvm::Function* drop_glue(TypeId type)
+    {
+        if (const auto it = drop_glue_.find(type); it != drop_glue_.end())
+            return it->second;
+        return emit_helper_fn(
+            std::format("__slang_drop_glue_{}", type), void_ty_,
+            {ptr_ty_, ptr_ty_}, [&](llvm::Function* fn) {
+                // Registered first: a destructor may reach its own type again.
+                drop_glue_[type] = fn;
+                emit_drop_members(type, fn->getArg(0), fn->getArg(1));
+                builder_.CreateRetVoid();
+            });
+    }
+
+    /// @brief Emits the body of drop_glue() for @p type at @p ptr.
+    void emit_drop_members(TypeId type, llvm::Value* ptr, llvm::Value* region)
+    {
+        const auto& kind = hir_.types.get(type).kind;
+        if (const auto* st = std::get_if<StructType>(&kind)) {
+            const auto& hs = hir_.structs[st->struct_id];
+            if (hs.implements_drop) {
+                const auto it = fn_map_.find(hs.drop_fn_name);
+                if (it == fn_map_.end()) {
+                    report_internal_error(
+                        std::format("internal error: destructor '{}' was not lowered",
+                                    hs.drop_fn_name));
+                    return;
                 }
-                builder_.CreateCall(dfn, args);
+                std::vector<llvm::Value*> args{ptr};
+                if (fn_meta_.at(hs.drop_fn_name)->allocates)
+                    args.push_back(region);
+                builder_.CreateCall(it->second, args);
+            }
+            for (unsigned i = 0; i < hs.fields.size(); ++i) {
+                if (type_needs_drop(hir_, hs.fields[i].type)) {
+                    emit_drop_at(builder_.CreateStructGEP(
+                                     struct_types_[st->struct_id], ptr, i),
+                                 hs.fields[i].type, region);
+                }
+            }
+        } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+            for (unsigned i = 0; i < tt->elems.size(); ++i) {
+                if (type_needs_drop(hir_, tt->elems[i])) {
+                    emit_drop_at(
+                        builder_.CreateStructGEP(lower_type(type), ptr, i),
+                        tt->elems[i], region);
+                }
+            }
+        } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
+            emit_drop_array(*at, ptr, region);
+        } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+            const auto& variants = hir_.enums[et->enum_id].variants;
+            emit_drop_variants(
+                ptr, lower_type(type), variants.size(), [&](std::size_t v) {
+                    const auto& payload = variants[v].payload;
+                    for (std::uint32_t i = 0; i < payload.size(); ++i) {
+                        if (type_needs_drop(hir_, payload[i])) {
+                            emit_drop_at(
+                                enum_payload_ptr(ptr, et->enum_id,
+                                                 static_cast<std::uint32_t>(v),
+                                                 i),
+                                payload[i], region);
+                        }
+                    }
+                });
+        } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+            emit_drop_variants(
+                ptr, lower_type(type), ut->members.size(), [&](std::size_t m) {
+                    emit_drop_at(
+                        builder_.CreateStructGEP(lower_type(type), ptr, 1),
+                        ut->members[m], region);
+                });
+        }
+    }
+
+    /// @brief Destroys every element of the array at @p ptr, first to last.
+    void emit_drop_array(const ArrayType& at, llvm::Value* ptr,
+                         llvm::Value* region)
+    {
+        llvm::AllocaInst* idx = create_entry_alloca(i64_ty_, "i");
+        builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0), idx);
+        auto* head = llvm::BasicBlock::Create(ctx_, "arr.hdr", cur_llvm_fn_);
+        auto* body = llvm::BasicBlock::Create(ctx_, "arr.body", cur_llvm_fn_);
+        auto* done = llvm::BasicBlock::Create(ctx_, "arr.end", cur_llvm_fn_);
+        builder_.CreateBr(head);
+        builder_.SetInsertPoint(head);
+        llvm::Value* i = builder_.CreateLoad(i64_ty_, idx);
+        builder_.CreateCondBr(
+            builder_.CreateICmpULT(i, llvm::ConstantInt::get(i64_ty_, at.length)),
+            body, done);
+        builder_.SetInsertPoint(body);
+        emit_drop_at(builder_.CreateGEP(lower_type(at.elem), ptr, {i}), at.elem,
+                     region);
+        builder_.CreateStore(
+            builder_.CreateAdd(i, llvm::ConstantInt::get(i64_ty_, 1)), idx);
+        builder_.CreateBr(head);
+        builder_.SetInsertPoint(done);
+    }
+
+    /// @brief Switches on the tag at @p ptr and lets @p drop_one destroy the
+    ///        content of each of the @p count variants.
+    template <typename DropOne>
+    void emit_drop_variants(llvm::Value* ptr, llvm::Type* ty, std::size_t count,
+                            DropOne drop_one)
+    {
+        llvm::Value* tag = builder_.CreateLoad(
+            i32_ty_, builder_.CreateStructGEP(ty, ptr, 0));
+        auto* done = llvm::BasicBlock::Create(ctx_, "var.end", cur_llvm_fn_);
+        auto* sw = builder_.CreateSwitch(tag, done, static_cast<unsigned>(count));
+        for (std::size_t v = 0; v < count; ++v) {
+            auto* bb = llvm::BasicBlock::Create(ctx_, "var", cur_llvm_fn_);
+            sw->addCase(llvm::ConstantInt::get(i32_ty_, v), bb);
+            builder_.SetInsertPoint(bb);
+            drop_one(v);
+            builder_.CreateBr(done);
+        }
+        builder_.SetInsertPoint(done);
+    }
+
+    /// @brief Emits the work of one cleanup entry at the current position.
+    void emit_cleanup(const Cleanup& c)
+    {
+        switch (c.kind) {
+        case Cleanup::Kind::RestoreRegion:
+            builder_.CreateStore(builder_.CreateLoad(ptr_ty_, c.ptr),
+                                 active_region_slot_);
+            return;
+        case Cleanup::Kind::Finally: {
+            // The block sees only the control targets outside its loop.
+            const auto saved = control_stack_;
+            control_stack_.erase(control_stack_.begin() +
+                                     static_cast<std::ptrdiff_t>(c.control_depth),
+                                 control_stack_.end());
+            emit_block(*c.loop->finally_block);
+            control_stack_ = saved;
+            return;
+        }
+        case Cleanup::Kind::Drop: {
+            llvm::BasicBlock* done = nullptr;
+            if (c.flag != nullptr) {
+                auto* drop_bb =
+                    llvm::BasicBlock::Create(ctx_, "drop", cur_llvm_fn_);
+                done = llvm::BasicBlock::Create(ctx_, "drop.end", cur_llvm_fn_);
+                builder_.CreateCondBr(builder_.CreateLoad(i1_ty_, c.flag),
+                                      drop_bb, done);
+                builder_.SetInsertPoint(drop_bb);
+                set_flag(c.flag, false);
+            }
+            emit_drop_at(c.ptr, c.type,
+                         builder_.CreateLoad(ptr_ty_, active_region_slot_));
+            if (done != nullptr) {
+                builder_.CreateBr(done);
+                builder_.SetInsertPoint(done);
+            }
+            return;
+        }
+        }
+    }
+
+    /// @brief Emits all cleanups above @p depth for a jump, newest first.
+    /// @note The stack is unchanged afterwards: other paths still owe the work.
+    void emit_cleanups_for_jump(std::size_t depth)
+    {
+        const auto saved = cleanups_;
+        while (cleanups_.size() > depth && !is_terminated()) {
+            const Cleanup c = cleanups_.back();
+            cleanups_.pop_back();
+            emit_cleanup(c);
+        }
+        cleanups_ = saved;
+    }
+
+    /// @brief Ends the scope that started at @p depth.
+    void pop_cleanups(std::size_t depth)
+    {
+        emit_cleanups_for_jump(depth);
+        cleanups_.resize(depth);
+    }
+
+    /// @brief Destroys the temporaries registered since @p depth, keeping
+    ///        variables declared meanwhile.
+    void end_statement(std::size_t depth)
+    {
+        for (std::size_t i = cleanups_.size(); i > depth; --i) {
+            if (!cleanups_[i - 1].is_temporary)
+                continue;
+            if (!is_terminated())
+                emit_cleanup(Cleanup(cleanups_[i - 1]));
+            cleanups_.erase(cleanups_.begin() + static_cast<std::ptrdiff_t>(i - 1));
+        }
+    }
+
+    /// @brief Keeps a fresh value alive until its statement (or block) ends.
+    /// @param val Owned value of type @p type.
+    /// @param is_temporary `false` to keep it until the enclosing block ends.
+    /// @return Slot holding the value, and its ownership flag.
+    std::pair<llvm::AllocaInst*, llvm::AllocaInst*>
+    hold_temporary(llvm::Value* val, TypeId type, bool is_temporary = true)
+    {
+        llvm::AllocaInst* slot = spill(val, "tmp");
+        llvm::AllocaInst* flag = create_flag();
+        set_flag(flag, true);
+        push_drop(type, slot, flag, is_temporary);
+        return {slot, flag};
+    }
+
+    /// @brief Evaluates @p expr only to look at its value.
+    ///
+    /// Unlike emit_expr(), which hands ownership of fresh values to the caller,
+    /// this destroys them when the current statement ends.
+    llvm::Value* emit_borrow(const HirExpr* expr)
+    {
+        llvm::Value* val = emit_expr(expr);
+        if (expr != nullptr && val != nullptr && !is_borrowed_value(*expr) &&
+            type_needs_drop(hir_, expr->type)) {
+            hold_temporary(val, expr->type);
+        }
+        return val;
+    }
+
+    /// @brief Evaluates a loop or branch condition and drops its temporaries.
+    llvm::Value* emit_condition(const HirExpr* expr)
+    {
+        const std::size_t depth = cleanups_.size();
+        llvm::Value* val = emit_expr(expr);
+        end_statement(depth);
+        return val;
+    }
+
+    /// @brief Returns whether evaluating @p expr can neither jump nor panic.
+    static bool is_trivial_operand(const HirExpr* expr)
+    {
+        return expr == nullptr ||
+               std::holds_alternative<HirLocalRef>(expr->kind) ||
+               std::holds_alternative<HirGlobalRef>(expr->kind) ||
+               std::holds_alternative<HirIntLit>(expr->kind) ||
+               std::holds_alternative<HirFloatLit>(expr->kind) ||
+               std::holds_alternative<HirCharLit>(expr->kind) ||
+               std::holds_alternative<HirBoolLit>(expr->kind) ||
+               std::holds_alternative<HirStringLit>(expr->kind);
+    }
+
+    /// @brief Evaluates operands whose ownership the caller takes over together.
+    ///
+    /// An operand already evaluated is destroyed if a later one leaves the
+    /// expression early, for example through `?`.
+    /// @return One value per operand (`nullptr` for missing or unit operands).
+    std::vector<llvm::Value*>
+    emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs)
+    {
+        std::size_t last_complex = 0;
+        for (std::size_t i = 0; i < exprs.size(); ++i) {
+            if (!is_trivial_operand(exprs[i].get()))
+                last_complex = i;
+        }
+        std::vector<llvm::Value*> vals;
+        vals.reserve(exprs.size());
+        std::vector<llvm::AllocaInst*> held;
+        for (std::size_t i = 0; i < exprs.size(); ++i) {
+            llvm::Value* val = emit_expr(exprs[i].get());
+            if (i < last_complex && val != nullptr &&
+                type_needs_drop(hir_, exprs[i]->type))
+                held.push_back(hold_temporary(val, exprs[i]->type).second);
+            vals.push_back(val);
+        }
+        for (llvm::AllocaInst* flag : held)
+            set_flag(flag, false);
+        return vals;
+    }
+
+    /// @brief Returns the LLVM layout of a closure environment.
+    llvm::StructType* capture_env_type(const std::vector<TypeId>& types,
+                                       const std::vector<bool>& is_move)
+    {
+        std::vector<llvm::Type*> fields;
+        fields.reserve(types.size());
+        for (std::size_t i = 0; i < types.size(); ++i) {
+            fields.push_back(is_capture_by_ref(hir_, types[i], is_move[i])
+                                 ? ptr_ty_
+                                 : storage_type(types[i]));
+        }
+        return llvm::StructType::get(ctx_, fields);
+    }
+
+    /// @brief Binds the captured variables of a closure from its environment.
+    void emit_capture_unpack(const HirFunction& fn)
+    {
+        auto* env_ty =
+            capture_env_type(fn.capture_unpack_types, fn.capture_is_move);
+        llvm::Value* env_ptr = cur_llvm_fn_->getArg(0);
+        for (std::size_t i = 0; i < fn.capture_unpack_locals.size(); ++i) {
+            llvm::Value* field = builder_.CreateStructGEP(
+                env_ty, env_ptr, static_cast<unsigned>(i));
+            const LocalId id = fn.capture_unpack_locals[i];
+            if (is_capture_by_ref(hir_, fn.capture_unpack_types[i],
+                                  fn.capture_is_move[i])) {
+                alias_local(id, builder_.CreateLoad(ptr_ty_, field));
+            } else {
+                bind_borrowed(id, field,
+                              mod_.getDataLayout().getABITypeAlign(
+                                  env_ty->getElementType(
+                                      static_cast<unsigned>(i))));
             }
         }
     }
 
+    /// @brief Builds a closure value whose environment lives in this frame.
+    llvm::Value* emit_closure(const HirClosure& e)
+    {
+        llvm::Value* env_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
+        if (!e.capture_locals.empty()) {
+            auto* env_ty = capture_env_type(e.capture_types, e.capture_is_move);
+            auto* env = create_entry_alloca(env_ty, "clo_env");
+            env_ptr = env;
+            for (std::size_t i = 0; i < e.capture_locals.size(); ++i) {
+                const LocalId lid = e.capture_locals[i];
+                const TypeId type = e.capture_types[i];
+                // Addressed from the entry block so any cleanup can reach it.
+                llvm::IRBuilder<> entry(env->getParent(),
+                                        std::next(env->getIterator()));
+                llvm::Value* field = entry.CreateStructGEP(
+                    env_ty, env, static_cast<unsigned>(i));
+                if (is_capture_by_ref(hir_, type, e.capture_is_move[i])) {
+                    builder_.CreateStore(local_ptr(lid), field);
+                    continue;
+                }
+                if (lower_type(type)->isVoidTy())
+                    continue;
+                llvm::Value* val =
+                    builder_.CreateLoad(local_types_[lid], local_ptr(lid));
+                if (type_needs_drop(hir_, type)) {
+                    if (e.capture_is_move[i])
+                        set_flag(local_flags_[lid], false);
+                    else
+                        val = emit_clone(val, type);
+                    llvm::AllocaInst* flag = create_flag();
+                    set_flag(flag, true);
+                    push_drop(type, field, flag);
+                }
+                builder_.CreateStore(val, field);
+            }
+        }
+        llvm::Value* agg = llvm::Constant::getNullValue(closure_ty_);
+        agg = builder_.CreateInsertValue(agg, fn_map_.at(e.lifted_fn_name), 0);
+        return builder_.CreateInsertValue(agg, env_ptr, 1);
+    }
+
     void emit_block(const HirBlock& blk)
     {
+        const std::size_t depth = cleanups_.size();
         for (const auto& s : blk.stmts) {
-            if (builder_.GetInsertBlock()->getTerminator() != nullptr)
+            if (is_terminated())
                 break;
             if (s != nullptr)
                 emit_stmt(*s);
         }
-        if (builder_.GetInsertBlock()->getTerminator() == nullptr)
-            emit_drops(blk.exit_drops);
+        if (blk.is_scope)
+            pop_cleanups(depth);
     }
 
     void emit_stmt(const HirStmt& stmt)
@@ -803,80 +1312,120 @@ private:
             builder_.SetCurrentDebugLocation(
                 llvm::DILocation::get(ctx_, line, col, cur_di_sp_));
         }
-        std::visit(
-            [this](const auto& s) {
-                using T = std::decay_t<decltype(s)>;
-                if constexpr (std::is_same_v<T, HirLocalInit>) {
-                    if (s.init == nullptr) {
-                        llvm::Type* lty = local_types_[s.local_id];
-                        if (lty != nullptr && !lty->isVoidTy()) {
-                            builder_.CreateStore(
-                                llvm::Constant::getNullValue(lty),
-                                local_slots_[s.local_id]);
-                        }
-                        return;
-                    }
-                    llvm::Value* val = emit_expr(s.init.get());
-                    if (val != nullptr && !val->getType()->isVoidTy())
-                        builder_.CreateStore(val, local_slots_[s.local_id]);
-                } else if constexpr (std::is_same_v<T, HirAssign>) {
-                    emit_assign(s);
-                } else if constexpr (std::is_same_v<T, HirChanSend>) {
-                    llvm::Value* ch = emit_expr(s.channel.get());
-                    llvm::Value* val = emit_expr(s.value.get());
-                    llvm::Value* word = encode_word(val);
-                    builder_.CreateCall(
-                        rt_fn("slang_rt_chan_send", void_ty_, {ptr_ty_, i64_ty_}),
-                        {ch, word});
-                } else if constexpr (std::is_same_v<T, HirFor>) {
-                    emit_for(s);
-                } else if constexpr (std::is_same_v<T, HirReturn>) {
-                    llvm::Value* val =
-                        s.value ? emit_expr(s.value.get()) : nullptr;
-                    emit_drops(s.drops);
-                    if (cur_llvm_fn_->getReturnType()->isVoidTy()) {
-                        builder_.CreateRetVoid();
-                    } else if (val != nullptr) {
-                        builder_.CreateRet(val);
-                    } else {
-                        builder_.CreateRet(llvm::Constant::getNullValue(
-                            cur_llvm_fn_->getReturnType()));
-                    }
-                } else if constexpr (std::is_same_v<T, HirBreak>) {
-                    if (auto* tgt = find_control_target(s.label, true)) {
-                        if (tgt->broke_flag != nullptr) {
-                            builder_.CreateStore(
-                                llvm::ConstantInt::getTrue(ctx_),
-                                tgt->broke_flag);
-                        }
-                        emit_drops(s.drops);
-                        builder_.CreateBr(tgt->break_bb);
-                    }
-                } else if constexpr (std::is_same_v<T, HirContinue>) {
-                    if (auto* tgt = find_control_target(s.label, true)) {
-                        emit_drops(s.drops);
-                        builder_.CreateBr(tgt->continue_bb);
-                    }
-                } else if constexpr (std::is_same_v<T, HirYield>) {
-                    llvm::Value* val = emit_expr(s.value.get());
-                    if (auto* tgt = find_control_target(s.label, false)) {
-                        if (tgt->result_slot != nullptr && val != nullptr &&
-                            !val->getType()->isVoidTy()) {
-                            builder_.CreateStore(val, tgt->result_slot);
-                        }
-                        emit_drops(s.drops);
-                        builder_.CreateBr(tgt->yield_bb);
-                    }
-                } else if constexpr (std::is_same_v<T, HirExprStmt>) {
-                    (void)emit_expr(s.expr.get());
-                } else if constexpr (std::is_same_v<T, HirBlock>) {
-                    emit_block(s);
-                } else if constexpr (std::is_same_v<T, HirDropStmt>) {
-                    emit_drops({s});
-                }
-            },
-            stmt.kind);
+        const std::size_t depth = cleanups_.size();
+        std::visit([this](const auto& s) { emit_stmt_kind(s); }, stmt.kind);
+        end_statement(depth);
     }
+
+    void emit_stmt_kind(const HirLocalInit& s)
+    {
+        if (s.init == nullptr) {
+            if (!lower_type(cur_hir_fn_->locals[s.local_id].type)->isVoidTy()) {
+                builder_.CreateStore(
+                    llvm::Constant::getNullValue(local_types_[s.local_id]),
+                    local_slots_[s.local_id]);
+            }
+            own_local(s.local_id);
+            return;
+        }
+        // `var p = make().&;` keeps the pointee alive as long as `p`.
+        const HirExpr* const saved = block_lived_;
+        if (const auto* ao = std::get_if<HirAddrOf>(&s.init->kind))
+            block_lived_ = ao->target.get();
+        else if (const auto* sl = std::get_if<HirSlice>(&s.init->kind))
+            block_lived_ = sl->target.get();
+        llvm::Value* val = emit_expr(s.init.get());
+        block_lived_ = saved;
+        if (is_terminated())
+            return;
+        if (val != nullptr && !val->getType()->isVoidTy())
+            builder_.CreateStore(val, local_slots_[s.local_id]);
+        own_local(s.local_id);
+    }
+
+    void emit_stmt_kind(const HirAssign& s) { emit_assign(s); }
+
+    void emit_stmt_kind(const HirChanSend& s)
+    {
+        llvm::Value* ch = emit_borrow(s.channel.get());
+        llvm::Value* word =
+            encode_word(emit_expr(s.value.get()), s.value->type);
+        builder_.CreateCall(
+            rt_fn("slang_rt_chan_send", void_ty_, {ptr_ty_, i64_ty_}),
+            {ch, word});
+    }
+
+    void emit_stmt_kind(const HirFor& s) { emit_for(s); }
+
+    void emit_stmt_kind(const HirReturn& s)
+    {
+        llvm::Value* val = s.value ? emit_expr(s.value.get()) : nullptr;
+        emit_return(val);
+    }
+
+    /// @brief Runs every pending cleanup and returns @p val (`nullptr` = zero).
+    void emit_return(llvm::Value* val)
+    {
+        if (is_terminated())
+            return;
+        emit_cleanups_for_jump(0);
+        if (is_terminated())
+            return;
+        llvm::Type* ret_ty = cur_llvm_fn_->getReturnType();
+        if (ret_ty->isVoidTy())
+            builder_.CreateRetVoid();
+        else if (val != nullptr)
+            builder_.CreateRet(val);
+        else
+            builder_.CreateRet(llvm::Constant::getNullValue(ret_ty));
+    }
+
+    /// @brief Runs the cleanups owed on the way to @p bb and jumps there.
+    void emit_jump(llvm::BasicBlock* bb, std::size_t cleanup_depth)
+    {
+        if (is_terminated())
+            return;
+        emit_cleanups_for_jump(cleanup_depth);
+        if (!is_terminated())
+            builder_.CreateBr(bb);
+    }
+
+    void emit_stmt_kind(const HirBreak& s)
+    {
+        if (const auto* tgt = find_control_target(s.label, true))
+            emit_jump(tgt->break_bb, tgt->cleanup_depth);
+    }
+
+    void emit_stmt_kind(const HirContinue& s)
+    {
+        if (const auto* tgt = find_control_target(s.label, true))
+            emit_jump(tgt->continue_bb, tgt->cleanup_depth);
+    }
+
+    void emit_stmt_kind(const HirYield& s)
+    {
+        llvm::Value* val = emit_expr(s.value.get());
+        const auto* tgt = find_control_target(s.label, false);
+        if (tgt == nullptr || is_terminated())
+            return;
+        if (tgt->result_slot != nullptr && val != nullptr &&
+            !val->getType()->isVoidTy())
+            builder_.CreateStore(val, tgt->result_slot);
+        emit_jump(tgt->yield_bb, tgt->cleanup_depth);
+    }
+
+    void emit_stmt_kind(const HirExprStmt& s)
+    {
+        const auto* call =
+            s.expr != nullptr ? std::get_if<HirCall>(&s.expr->kind) : nullptr;
+        llvm::Value* val = emit_borrow(s.expr.get());
+        // A bare `cor f();` has no handle left to wait on, so it runs detached.
+        if (call != nullptr && call->is_coro_spawn && val != nullptr)
+            builder_.CreateCall(
+                rt_fn("slang_rt_task_detach", void_ty_, {ptr_ty_}), {val});
+    }
+
+    void emit_stmt_kind(const HirBlock& s) { emit_block(s); }
 
     ControlTarget* find_control_target(std::string_view label,
                                        bool must_be_loop) noexcept
@@ -886,7 +1435,7 @@ private:
             if (!label.empty()) {
                 if (t.label == label)
                     return &t;
-            } else if (!must_be_loop || t.is_loop) {
+            } else if (t.is_loop == must_be_loop) {
                 return &t;
             }
         }
@@ -898,12 +1447,12 @@ private:
         if (expr == nullptr)
             return nullptr;
         if (const auto* lr = std::get_if<HirLocalRef>(&expr->kind))
-            return local_slots_[lr->local_id];
+            return lr->is_move ? nullptr : local_ptr(lr->local_id);
         if (const auto* fld = std::get_if<HirField>(&expr->kind)) {
             llvm::Value* base = nullptr;
             TypeId struct_tid = fld->target->type;
             if (fld->auto_deref) {
-                base = emit_expr(fld->target.get());
+                base = emit_borrow(fld->target.get());
                 if (const auto* pt = std::get_if<PointerType>(
                         &hir_.types.get(struct_tid).kind)) {
                     if (pt->is_region_fat)
@@ -931,20 +1480,22 @@ private:
             const auto& tk = hir_.types.get(idx->target->type).kind;
             if (std::holds_alternative<ArrayType>(tk)) {
                 llvm::Value* arr_ptr = emit_lvalue_ptr(idx->target.get());
+                if (arr_ptr == nullptr)
+                    arr_ptr = spill(emit_borrow(idx->target.get()), "idx.arr");
                 llvm::Type* arr_ty = lower_type(idx->target->type);
                 return builder_.CreateGEP(
                     arr_ty, arr_ptr,
                     {llvm::ConstantInt::get(i64_ty_, 0), i_val});
             }
             if (const auto* sl = std::get_if<SliceType>(&tk)) {
-                llvm::Value* slice_val = emit_expr(idx->target.get());
+                llvm::Value* slice_val = emit_borrow(idx->target.get());
                 llvm::Value* data_ptr = builder_.CreateExtractValue(slice_val, 0);
                 return builder_.CreateGEP(lower_type(sl->elem), data_ptr,
                                           {i_val});
             }
         }
         if (const auto* dr = std::get_if<HirDeref>(&expr->kind)) {
-            llvm::Value* pval = emit_expr(dr->target.get());
+            llvm::Value* pval = emit_borrow(dr->target.get());
             if (const auto* pt = std::get_if<PointerType>(
                     &hir_.types.get(dr->target->type).kind)) {
                 if (pt->is_region_fat)
@@ -958,14 +1509,16 @@ private:
     void emit_assign(const HirAssign& a)
     {
         llvm::Value* ptr = emit_lvalue_ptr(a.target.get());
-        llvm::Value* rhs = emit_expr(a.value.get());
-        if (ptr == nullptr || rhs == nullptr)
-            return;
-
         if (a.op == ast::AssignOp::Assign) {
-            builder_.CreateStore(rhs, ptr);
+            llvm::Value* val = emit_expr(a.value.get());
+            if (ptr == nullptr || val == nullptr)
+                return;
+            emit_replace(*a.target, ptr, val);
             return;
         }
+        llvm::Value* rhs = emit_borrow(a.value.get());
+        if (ptr == nullptr || rhs == nullptr)
+            return;
 
         llvm::Type* elem_ty = lower_type(a.target->type);
         llvm::Value* lhs = builder_.CreateLoad(elem_ty, ptr);
@@ -984,16 +1537,30 @@ private:
         case ast::AssignOp::ShrAssign: bop = ast::BinaryOp::Shr; break;
         default: break;
         }
-        llvm::Value* updated = emit_binary_values(bop, a.target->type, lhs, rhs);
-        builder_.CreateStore(updated, ptr);
+        emit_replace(*a.target, ptr,
+                     emit_binary_values(bop, a.target->type, lhs, rhs));
+    }
+
+    /// @brief Stores @p val at @p ptr after destroying what @p target held.
+    void emit_replace(const HirExpr& target, llvm::Value* ptr, llvm::Value* val)
+    {
+        if (type_needs_drop(hir_, target.type)) {
+            const auto* lref = std::get_if<HirLocalRef>(&target.kind);
+            llvm::AllocaInst* flag =
+                lref != nullptr ? local_flags_[lref->local_id] : nullptr;
+            emit_cleanup(Cleanup{.kind = Cleanup::Kind::Drop,
+                                 .type = target.type,
+                                 .ptr = ptr,
+                                 .flag = flag});
+            set_flag(flag, true);
+        }
+        builder_.CreateStore(val, ptr);
     }
 
     void emit_for(const HirFor& f)
     {
-        llvm::AllocaInst* broke_flag =
-            create_entry_alloca(i1_ty_, "for_broke");
-        builder_.CreateStore(llvm::ConstantInt::getFalse(ctx_), broke_flag);
-
+        // Scope of the loop header: init variables and iterable temporaries.
+        const std::size_t scope_depth = cleanups_.size();
         auto* header_bb = llvm::BasicBlock::Create(ctx_, "for.hdr", cur_llvm_fn_);
         auto* body_bb = llvm::BasicBlock::Create(ctx_, "for.body", cur_llvm_fn_);
         auto* step_bb = llvm::BasicBlock::Create(ctx_, "for.step", cur_llvm_fn_);
@@ -1008,12 +1575,13 @@ private:
         llvm::Value* range_base_ptr = nullptr;
         llvm::Type* range_elem_ty = nullptr;
         llvm::Value* chan_hdl = nullptr;
+        llvm::Value* chan_word = nullptr;
 
         if (f.mode == HirFor::Mode::ThreeClause && f.init != nullptr) {
             emit_stmt(*f.init);
         } else if (f.mode == HirFor::Mode::Range && f.iterable != nullptr) {
             if (f.iterable_is_channel) {
-                chan_hdl = emit_expr(f.iterable.get());
+                chan_hdl = emit_borrow(f.iterable.get());
             } else {
                 range_idx = create_entry_alloca(i64_ty_, "range.i");
                 builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0),
@@ -1025,20 +1593,25 @@ private:
                     if (llvm::Value* lv = emit_lvalue_ptr(f.iterable.get())) {
                         range_base_ptr = lv;
                     } else {
-                        llvm::Value* aval = emit_expr(f.iterable.get());
-                        auto* tmp =
-                            create_entry_alloca(aval->getType(), "range.arr");
-                        builder_.CreateStore(aval, tmp);
-                        range_base_ptr = tmp;
+                        range_base_ptr =
+                            spill(emit_borrow(f.iterable.get()), "range.arr");
                     }
                 } else if (const auto* sl = std::get_if<SliceType>(&ik)) {
                     range_elem_ty = lower_type(sl->elem);
-                    llvm::Value* sval = emit_expr(f.iterable.get());
+                    llvm::Value* sval = emit_borrow(f.iterable.get());
                     range_base_ptr = builder_.CreateExtractValue(sval, 0);
                     range_len = builder_.CreateExtractValue(sval, 1);
                 }
             }
         }
+
+        if (f.finally_block != nullptr) {
+            cleanups_.push_back(
+                Cleanup{.kind = Cleanup::Kind::Finally,
+                        .loop = &f,
+                        .control_depth = control_stack_.size()});
+        }
+        const std::size_t loop_depth = cleanups_.size();
 
         builder_.CreateBr(header_bb);
         builder_.SetInsertPoint(header_bb);
@@ -1048,7 +1621,7 @@ private:
         } else if (f.mode == HirFor::Mode::Condition ||
                    f.mode == HirFor::Mode::ThreeClause) {
             if (f.condition != nullptr) {
-                llvm::Value* cond = emit_expr(f.condition.get());
+                llvm::Value* cond = emit_condition(f.condition.get());
                 builder_.CreateCondBr(cond, body_bb, normal_exit_bb);
             } else {
                 builder_.CreateBr(body_bb);
@@ -1056,17 +1629,12 @@ private:
         } else if (f.mode == HirFor::Mode::Range) {
             if (f.iterable_is_channel && chan_hdl != nullptr) {
                 auto* ok_slot = create_entry_alloca(i32_ty_, "chan.ok");
-                llvm::Value* word = builder_.CreateCall(
+                chan_word = builder_.CreateCall(
                     rt_fn("slang_rt_chan_recv", i64_ty_, {ptr_ty_, ptr_ty_}),
                     {chan_hdl, ok_slot});
                 llvm::Value* ok = builder_.CreateICmpNE(
                     builder_.CreateLoad(i32_ty_, ok_slot),
                     llvm::ConstantInt::get(i32_ty_, 0));
-                if (f.item_local.has_value()) {
-                    const TypeId ity = cur_hir_fn_->locals[*f.item_local].type;
-                    if (llvm::Value* item = decode_word(word, ity))
-                        builder_.CreateStore(item, local_slots_[*f.item_local]);
-                }
                 builder_.CreateCondBr(ok, body_bb, normal_exit_bb);
             } else if (range_idx != nullptr && range_len != nullptr) {
                 llvm::Value* i_val = builder_.CreateLoad(i64_ty_, range_idx);
@@ -1078,6 +1646,12 @@ private:
         }
 
         builder_.SetInsertPoint(body_bb);
+        if (chan_word != nullptr && f.item_local.has_value()) {
+            const TypeId ity = cur_hir_fn_->locals[*f.item_local].type;
+            if (llvm::Value* item = decode_word(chan_word, ity))
+                builder_.CreateStore(item, local_slots_[*f.item_local]);
+            own_local(*f.item_local);
+        }
         if (f.mode == HirFor::Mode::Range && !f.iterable_is_channel &&
             range_idx != nullptr && range_base_ptr != nullptr) {
             llvm::Value* i_val = builder_.CreateLoad(i64_ty_, range_idx);
@@ -1086,9 +1660,9 @@ private:
             if (f.item_local.has_value()) {
                 llvm::Value* elem_ptr =
                     builder_.CreateGEP(range_elem_ty, range_base_ptr, {i_val});
-                llvm::Value* elem_val =
-                    builder_.CreateLoad(range_elem_ty, elem_ptr);
-                builder_.CreateStore(elem_val, local_slots_[*f.item_local]);
+                bind_borrowed(
+                    *f.item_local, elem_ptr,
+                    mod_.getDataLayout().getABITypeAlign(range_elem_ty));
             }
         }
 
@@ -1100,13 +1674,13 @@ private:
             .yield_bb = nullptr,
             .result_slot = nullptr,
             .result_ty = nullptr,
-            .broke_flag_set = true,
-            .broke_flag = broke_flag,
+            .cleanup_depth = loop_depth,
         });
 
         if (f.body != nullptr)
             emit_block(*f.body);
         control_stack_.pop_back();
+        pop_cleanups(loop_depth);
 
         if (builder_.GetInsertBlock()->getTerminator() == nullptr)
             builder_.CreateBr(step_bb);
@@ -1130,8 +1704,7 @@ private:
             builder_.CreateBr(finally_bb);
 
         builder_.SetInsertPoint(finally_bb);
-        if (f.finally_block != nullptr)
-            emit_block(*f.finally_block);
+        pop_cleanups(scope_depth);
         if (builder_.GetInsertBlock()->getTerminator() == nullptr)
             builder_.CreateBr(after_bb);
 
@@ -1253,8 +1826,11 @@ private:
                 } else if constexpr (std::is_same_v<T, HirBoolLit>) {
                     return llvm::ConstantInt::get(i1_ty_, e.value ? 1 : 0);
                 } else if constexpr (std::is_same_v<T, HirLocalRef>) {
-                    return builder_.CreateLoad(local_types_[e.local_id],
-                                               local_slots_[e.local_id], e.name);
+                    llvm::Value* val = builder_.CreateLoad(
+                        local_types_[e.local_id], local_ptr(e.local_id), e.name);
+                    if (e.is_move)
+                        set_flag(local_flags_[e.local_id], false);
+                    return val;
                 } else if constexpr (std::is_same_v<T, HirGlobalRef>) {
                     if (e.is_const && const_map_.contains(e.name))
                         return emit_const_value(*const_map_.at(e.name));
@@ -1330,10 +1906,7 @@ private:
                         total_len = llvm::ConstantInt::get(i64_ty_, ar->length);
                         llvm::Value* arr_ptr = emit_lvalue_ptr(e.target.get());
                         if (arr_ptr == nullptr) {
-                            llvm::AllocaInst* tmp = create_entry_alloca(
-                                lower_type(e.target->type), "slice_arr_tmp");
-                            builder_.CreateStore(emit_expr(e.target.get()), tmp);
-                            arr_ptr = tmp;
+                            arr_ptr = emit_referent(e.target.get());
                         }
                         base_ptr = builder_.CreateGEP(
                             lower_type(e.target->type), arr_ptr,
@@ -1342,7 +1915,7 @@ private:
                     } else {
                         if (const auto* sl = std::get_if<SliceType>(&tk))
                             elem_llvm_ty = lower_type(sl->elem);
-                        llvm::Value* sv = emit_expr(e.target.get());
+                        llvm::Value* sv = emit_borrow(e.target.get());
                         base_ptr = builder_.CreateExtractValue(sv, 0);
                         total_len = builder_.CreateExtractValue(sv, 1);
                     }
@@ -1367,10 +1940,10 @@ private:
                         llvm::Value* ptr = emit_lvalue_ptr(expr);
                         return builder_.CreateLoad(lower_type(expr->type), ptr);
                     }
-                    llvm::Value* agg = emit_expr(e.target.get());
+                    llvm::Value* agg = emit_borrow(e.target.get());
                     return builder_.CreateExtractValue(agg, e.field_index);
                 } else if constexpr (std::is_same_v<T, HirDeref>) {
-                    llvm::Value* pval = emit_expr(e.target.get());
+                    llvm::Value* pval = emit_borrow(e.target.get());
                     if (const auto* pt = std::get_if<PointerType>(
                             &hir_.types.get(e.target->type).kind)) {
                         if (pt->is_region_fat)
@@ -1379,12 +1952,8 @@ private:
                     return builder_.CreateLoad(lower_type(expr->type), pval);
                 } else if constexpr (std::is_same_v<T, HirAddrOf>) {
                     llvm::Value* raw_ptr = emit_lvalue_ptr(e.target.get());
-                    if (raw_ptr == nullptr) {
-                        llvm::Value* v = emit_expr(e.target.get());
-                        auto* tmp = create_entry_alloca(v->getType(), "addr.tmp");
-                        builder_.CreateStore(v, tmp);
-                        raw_ptr = tmp;
-                    }
+                    if (raw_ptr == nullptr)
+                        raw_ptr = emit_referent(e.target.get());
                     if (const auto* pt = std::get_if<PointerType>(
                             &hir_.types.get(expr->type).kind)) {
                         if (pt->is_region_fat) {
@@ -1438,7 +2007,7 @@ private:
                             load_enum_payload(val_slot, et->enum_id, e.err_tag,
                                               0));
                     }
-                    builder_.CreateRet(builder_.CreateLoad(fn_ret_ty, err_slot));
+                    emit_return(builder_.CreateLoad(fn_ret_ty, err_slot));
 
                     builder_.SetInsertPoint(ok_bb);
                     if (expr->type == hir_.types.void_ty())
@@ -1447,19 +2016,15 @@ private:
                 } else if constexpr (std::is_same_v<T, HirStructLit>) {
                     llvm::Type* sty = struct_types_[e.struct_id];
                     llvm::Value* agg = llvm::Constant::getNullValue(sty);
-                    for (std::uint32_t i = 0; i < e.fields.size(); ++i) {
-                        if (e.fields[i] != nullptr) {
-                            agg = builder_.CreateInsertValue(
-                                agg, emit_expr(e.fields[i].get()), i);
-                        }
+                    const auto vals = emit_operands(e.fields);
+                    for (std::uint32_t i = 0; i < vals.size(); ++i) {
+                        if (vals[i] != nullptr)
+                            agg = builder_.CreateInsertValue(agg, vals[i], i);
                     }
                     return agg;
                 } else if constexpr (std::is_same_v<T, HirEnumLit>) {
                     llvm::Type* ety = enum_types_[e.enum_id];
-                    std::vector<llvm::Value*> payload;
-                    payload.reserve(e.payload.size());
-                    for (const auto& p : e.payload)
-                        payload.push_back(emit_expr(p.get()));
+                    const auto payload = emit_operands(e.payload);
                     llvm::AllocaInst* slot =
                         spill(llvm::Constant::getNullValue(ety), "enum.lit");
                     builder_.CreateStore(
@@ -1473,51 +2038,23 @@ private:
                 } else if constexpr (std::is_same_v<T, HirArrayLit>) {
                     llvm::Type* aty = lower_type(expr->type);
                     llvm::Value* agg = llvm::Constant::getNullValue(aty);
-                    for (std::uint32_t i = 0; i < e.elements.size(); ++i) {
-                        agg = builder_.CreateInsertValue(
-                            agg, emit_expr(e.elements[i].get()), i);
-                    }
+                    const auto vals = emit_operands(e.elements);
+                    for (std::uint32_t i = 0; i < vals.size(); ++i)
+                        agg = builder_.CreateInsertValue(agg, vals[i], i);
                     return agg;
                 } else if constexpr (std::is_same_v<T, HirTupleLit>) {
                     if (e.elements.empty())
                         return nullptr;
                     llvm::Type* tty = lower_type(expr->type);
                     llvm::Value* agg = llvm::Constant::getNullValue(tty);
-                    for (std::uint32_t i = 0; i < e.elements.size(); ++i) {
-                        agg = builder_.CreateInsertValue(
-                            agg, emit_expr(e.elements[i].get()), i);
-                    }
+                    const auto vals = emit_operands(e.elements);
+                    for (std::uint32_t i = 0; i < vals.size(); ++i)
+                        agg = builder_.CreateInsertValue(agg, vals[i], i);
                     return agg;
                 } else if constexpr (std::is_same_v<T, HirFormatExpr>) {
                     return emit_format_expr(e);
                 } else if constexpr (std::is_same_v<T, HirClosure>) {
-                    llvm::Function* lfn = fn_map_.at(e.lifted_fn_name);
-                    llvm::Value* env_ptr =
-                        llvm::ConstantPointerNull::get(ptr_ty_);
-                    if (!e.capture_locals.empty()) {
-                        std::vector<llvm::Type*> env_tys;
-                        env_tys.reserve(e.capture_types.size());
-                        for (TypeId ct : e.capture_types)
-                            env_tys.push_back(lower_type(ct));
-                        auto* env_struct_ty =
-                            llvm::StructType::get(ctx_, env_tys);
-                        env_ptr = create_entry_alloca(env_struct_ty, "clo_env");
-                        for (std::size_t i = 0; i < e.capture_locals.size();
-                             ++i) {
-                            const LocalId lid = e.capture_locals[i];
-                            llvm::Value* cv = builder_.CreateLoad(
-                                local_types_[lid], local_slots_[lid]);
-                            llvm::Value* gep = builder_.CreateStructGEP(
-                                env_struct_ty, env_ptr,
-                                static_cast<unsigned>(i));
-                            builder_.CreateStore(cv, gep);
-                        }
-                    }
-                    llvm::Value* agg =
-                        llvm::Constant::getNullValue(closure_ty_);
-                    agg = builder_.CreateInsertValue(agg, lfn, 0);
-                    agg = builder_.CreateInsertValue(agg, env_ptr, 1);
-                    return agg;
+                    return emit_closure(e);
                 } else if constexpr (std::is_same_v<T, HirIf>) {
                     return emit_if(e, expr->type);
                 } else if constexpr (std::is_same_v<T, HirMatch>) {
@@ -1537,6 +2074,19 @@ private:
                 }
             },
             expr->kind);
+    }
+
+    /// @brief Gives a fresh value an address for `.&` or slicing.
+    ///
+    /// The value lives until the end of the statement, or of the block when it
+    /// directly initializes a variable.
+    llvm::Value* emit_referent(const HirExpr* expr)
+    {
+        const bool lives_in_block = expr == block_lived_;
+        llvm::Value* val = emit_expr(expr);
+        if (is_borrowed_value(*expr) || !type_needs_drop(hir_, expr->type))
+            return spill(val, "addr.tmp");
+        return hold_temporary(val, expr->type, !lives_in_block).first;
     }
 
     llvm::Value* emit_const_value(const HirConst& c)
@@ -1575,21 +2125,22 @@ private:
     llvm::Value* emit_unary(const HirUnary& u, TypeId res_ty)
     {
         if (u.op == ast::UnaryOp::Wait) {
-            llvm::Value* task = emit_expr(u.operand.get());
+            llvm::Value* task = emit_borrow(u.operand.get());
             return emit_task_wait(task, res_ty);
         }
         if (u.op == ast::UnaryOp::ChanRecv) {
-            llvm::Value* ch = emit_expr(u.operand.get());
+            llvm::Value* ch = emit_borrow(u.operand.get());
             auto* ok_slot = create_entry_alloca(i32_ty_, "recv.ok");
             llvm::Value* word = builder_.CreateCall(
                 rt_fn("slang_rt_chan_recv", i64_ty_, {ptr_ty_, ptr_ty_}),
                 {ch, ok_slot});
+            emit_require_word(word, res_ty, "received from a closed channel");
             return decode_word(word, res_ty);
         }
 
-        llvm::Value* val = emit_expr(u.operand.get());
         if (u.op == ast::UnaryOp::Pos || u.op == ast::UnaryOp::Move)
-            return val;
+            return emit_expr(u.operand.get());
+        llvm::Value* val = emit_borrow(u.operand.get());
         if (u.op == ast::UnaryOp::Neg) {
             if (is_bigint_type(u.operand->type)) {
                 return builder_.CreateCall(
@@ -1642,41 +2193,9 @@ private:
             return phi;
         }
 
-        llvm::Value* lhs = emit_expr(b.lhs.get());
-        llvm::Value* rhs = emit_expr(b.rhs.get());
-        llvm::Value* res = emit_binary_values(b.op, b.lhs->type, lhs, rhs);
-        // Drop anonymous temporary bigint operands (e.g. literals or nested subexpressions).
-        if (is_bigint_type(b.lhs->type) &&
-            !std::holds_alternative<HirLocalRef>(b.lhs->kind)) {
-            builder_.CreateCall(
-                rt_fn("slang_rt_bigint_drop", void_ty_, {ptr_ty_}), {lhs});
-        }
-        if (is_bigint_type(b.rhs->type) &&
-            !std::holds_alternative<HirLocalRef>(b.rhs->kind)) {
-            builder_.CreateCall(
-                rt_fn("slang_rt_bigint_drop", void_ty_, {ptr_ty_}), {rhs});
-        }
-        if (is_bigrat_type(b.lhs->type) &&
-            !std::holds_alternative<HirLocalRef>(b.lhs->kind)) {
-            builder_.CreateCall(
-                rt_fn("slang_rt_bigrat_drop", void_ty_, {ptr_ty_}), {lhs});
-        }
-        if (is_bigrat_type(b.rhs->type) &&
-            !std::holds_alternative<HirLocalRef>(b.rhs->kind)) {
-            builder_.CreateCall(
-                rt_fn("slang_rt_bigrat_drop", void_ty_, {ptr_ty_}), {rhs});
-        }
-        if (is_bigfloat_type(b.lhs->type) &&
-            !std::holds_alternative<HirLocalRef>(b.lhs->kind)) {
-            builder_.CreateCall(
-                rt_fn("slang_rt_bigfloat_drop", void_ty_, {ptr_ty_}), {lhs});
-        }
-        if (is_bigfloat_type(b.rhs->type) &&
-            !std::holds_alternative<HirLocalRef>(b.rhs->kind)) {
-            builder_.CreateCall(
-                rt_fn("slang_rt_bigfloat_drop", void_ty_, {ptr_ty_}), {rhs});
-        }
-        return res;
+        llvm::Value* lhs = emit_borrow(b.lhs.get());
+        llvm::Value* rhs = emit_borrow(b.rhs.get());
+        return emit_binary_values(b.op, b.lhs->type, lhs, rhs);
     }
 
     llvm::Value* emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
@@ -1835,10 +2354,10 @@ private:
 
     llvm::Value* emit_cast(const HirCast& c, TypeId dst_ty)
     {
-        llvm::Value* src = emit_expr(c.operand.get());
         const TypeId src_ty = c.operand->type;
         if (src_ty == dst_ty)
-            return src;
+            return emit_expr(c.operand.get());
+        llvm::Value* src = emit_borrow(c.operand.get());
 
         if (is_bigint_type(dst_ty)) {
             return builder_.CreateCall(
@@ -2143,7 +2662,7 @@ private:
                 emit_append_cstr(buf, part.text);
                 continue;
             }
-            llvm::Value* val = emit_expr(part.expr.get());
+            llvm::Value* val = emit_borrow(part.expr.get());
             emit_value_to_fmt_buf(buf, val, part.expr->type, part.spec_raw,
                                   false);
         }
@@ -2160,21 +2679,21 @@ private:
     {
         if (call.callee_name == "__slang_fmt_write_str" &&
             call.args.size() == 2) {
-            llvm::Value* buf = emit_expr(call.args[0].get());
+            llvm::Value* buf = emit_borrow(call.args[0].get());
             if (const auto* fexpr =
                     std::get_if<HirFormatExpr>(&call.args[1]->kind)) {
                 for (const auto& part : fexpr->parts) {
                     if (!part.is_expr) {
                         emit_append_cstr(buf, part.text);
                     } else {
-                        llvm::Value* pv = emit_expr(part.expr.get());
+                        llvm::Value* pv = emit_borrow(part.expr.get());
                         emit_value_to_fmt_buf(buf, pv, part.expr->type,
                                               part.spec_raw, false);
                     }
                 }
                 return nullptr;
             }
-            llvm::Value* s = emit_expr(call.args[1].get());
+            llvm::Value* s = emit_borrow(call.args[1].get());
             builder_.CreateCall(
                 rt_fn("slang_rt_fmt_str", void_ty_,
                       {ptr_ty_, ptr_ty_, i64_ty_, ptr_ty_}),
@@ -2202,13 +2721,13 @@ private:
                         if (!part.is_expr) {
                             emit_append_cstr(buf, part.text);
                         } else {
-                            llvm::Value* pv = emit_expr(part.expr.get());
+                            llvm::Value* pv = emit_borrow(part.expr.get());
                             emit_value_to_fmt_buf(buf, pv, part.expr->type,
                                                   part.spec_raw, false);
                         }
                     }
                 } else {
-                    llvm::Value* v = emit_expr(arg.get());
+                    llvm::Value* v = emit_borrow(arg.get());
                     emit_value_to_fmt_buf(buf, v, arg->type, "", false);
                 }
             }
@@ -2234,6 +2753,23 @@ private:
             return v;
         }
 
+        if (call.callee_name == "__slang_clone" && call.args.size() == 1)
+            return emit_clone(emit_borrow(call.args[0].get()), res_ty);
+        if (call.callee_name == "__slang_drop" && call.args.size() == 1) {
+            const TypeId type = call.args[0]->type;
+            if (llvm::Value* v = emit_expr(call.args[0].get())) {
+                emit_drop_at(spill(v, "drop.arg"), type,
+                             builder_.CreateLoad(ptr_ty_, active_region_slot_));
+            }
+            return nullptr;
+        }
+        if (call.callee_name == "__slang_drop_in_place" &&
+            call.args.size() == 2) {
+            emit_drop_at(emit_borrow(call.args[0].get()), call.args[1]->type,
+                         builder_.CreateLoad(ptr_ty_, active_region_slot_));
+            return nullptr;
+        }
+
         // Runtime Region / Task helpers
         if (call.callee_name == "slang_rt_region_new") {
             return builder_.CreateCall(
@@ -2243,14 +2779,14 @@ private:
             !call.args.empty()) {
             return builder_.CreateCall(
                 rt_fn("slang_rt_region_with_capacity", ptr_ty_, {i64_ty_}),
-                {coerce_to_i64(emit_expr(call.args[0].get()),
+                {coerce_to_i64(emit_borrow(call.args[0].get()),
                                call.args[0]->type)});
         }
         if (call.callee_name == "slang_rt_chan_new") {
             llvm::Value* cap =
                 call.args.empty()
                     ? llvm::ConstantInt::get(i64_ty_, 0)
-                    : coerce_to_i64(emit_expr(call.args[0].get()),
+                    : coerce_to_i64(emit_borrow(call.args[0].get()),
                                     call.args[0]->type);
             llvm::Value* ch = builder_.CreateCall(
                 rt_fn("slang_rt_chan_new", ptr_ty_, {i64_ty_}), {cap});
@@ -2266,12 +2802,12 @@ private:
             return ch;
         }
         if (call.callee_name == "slang_rt_task_wait" && !call.args.empty()) {
-            return emit_task_wait(emit_expr(call.args[0].get()), res_ty);
+            return emit_task_wait(emit_borrow(call.args[0].get()), res_ty);
         }
         if (call.callee_name == "slang_rt_task_is_done" && !call.args.empty()) {
             llvm::Value* r = builder_.CreateCall(
                 rt_fn("slang_rt_task_is_done", i32_ty_, {ptr_ty_}),
-                {emit_expr(call.args[0].get())});
+                {emit_borrow(call.args[0].get())});
             return builder_.CreateICmpNE(r, llvm::ConstantInt::get(i32_ty_, 0));
         }
         if ((call.callee_name == "slang_rt_task_cancel" ||
@@ -2279,19 +2815,19 @@ private:
             !call.args.empty()) {
             builder_.CreateCall(
                 rt_fn(call.callee_name, void_ty_, {ptr_ty_}),
-                {emit_expr(call.args[0].get())});
+                {emit_borrow(call.args[0].get())});
             return nullptr;
         }
         if (call.callee_name == "__slang_slice_len" && call.args.size() == 1) {
             const auto& tk = hir_.types.get(call.args[0]->type).kind;
             if (const auto* ar = std::get_if<ArrayType>(&tk))
                 return llvm::ConstantInt::get(i64_ty_, ar->length);
-            llvm::Value* sv = emit_expr(call.args[0].get());
+            llvm::Value* sv = emit_borrow(call.args[0].get());
             return builder_.CreateExtractValue(sv, 1);
         }
         if (call.callee_name == "__slang_str_as_bytes" &&
             call.args.size() == 1) {
-            return emit_expr(call.args[0].get());
+            return emit_borrow(call.args[0].get());
         }
         if (call.callee_name == "__slang_size_of" && call.args.size() == 1) {
             llvm::Type* ty = lower_type(call.args[0]->type);
@@ -2301,59 +2837,62 @@ private:
         }
         if (call.callee_name == "__slang_ptr_offset" &&
             call.args.size() == 2) {
-            llvm::Value* base = emit_expr(call.args[0].get());
+            llvm::Value* base = emit_borrow(call.args[0].get());
             llvm::Value* off =
-                coerce_to_i64(emit_expr(call.args[1].get()), call.args[1]->type);
+                coerce_to_i64(emit_borrow(call.args[1].get()), call.args[1]->type);
             return builder_.CreateGEP(i8_ty_, base, off);
         }
         if (call.callee_name == "__slang_ptr_read" && call.args.size() == 1) {
-            llvm::Value* p = emit_expr(call.args[0].get());
+            llvm::Value* p = emit_borrow(call.args[0].get());
+            if (lower_type(res_ty)->isVoidTy())
+                return nullptr;
             return builder_.CreateLoad(lower_type(res_ty), p);
         }
         if (call.callee_name == "__slang_ptr_write" && call.args.size() == 2) {
-            llvm::Value* p = emit_expr(call.args[0].get());
+            llvm::Value* p = emit_borrow(call.args[0].get());
             llvm::Value* v = emit_expr(call.args[1].get());
-            builder_.CreateStore(v, p);
+            if (v != nullptr)
+                builder_.CreateStore(v, p);
             return nullptr;
         }
         if (call.callee_name == "__slang_slice_from_raw" &&
             call.args.size() == 2) {
-            llvm::Value* p = emit_expr(call.args[0].get());
+            llvm::Value* p = emit_borrow(call.args[0].get());
             llvm::Value* len =
-                coerce_to_i64(emit_expr(call.args[1].get()), call.args[1]->type);
+                coerce_to_i64(emit_borrow(call.args[1].get()), call.args[1]->type);
             llvm::Value* agg = llvm::UndefValue::get(str_ty_);
             agg = builder_.CreateInsertValue(agg, p, 0);
             agg = builder_.CreateInsertValue(agg, len, 1);
             return agg;
         }
         if (call.callee_name == "__slang_slice_ptr" && call.args.size() == 1) {
-            llvm::Value* s = emit_expr(call.args[0].get());
+            llvm::Value* s = emit_borrow(call.args[0].get());
             return builder_.CreateExtractValue(s, 0);
         }
         if (call.callee_name == "slang_rt_bigrat_from_i64" &&
             call.args.size() == 2) {
             return builder_.CreateCall(
                 rt_fn("slang_rt_bigrat_from_i64", ptr_ty_, {i64_ty_, i64_ty_}),
-                {coerce_to_i64(emit_expr(call.args[0].get()),
+                {coerce_to_i64(emit_borrow(call.args[0].get()),
                                call.args[0]->type),
-                 coerce_to_i64(emit_expr(call.args[1].get()),
+                 coerce_to_i64(emit_borrow(call.args[1].get()),
                                call.args[1]->type)});
         }
         if (call.callee_name == "slang_rt_bigfloat_from_i64" &&
             call.args.size() == 2) {
             return builder_.CreateCall(
                 rt_fn("slang_rt_bigfloat_from_i64", ptr_ty_, {i64_ty_, i64_ty_}),
-                {coerce_to_i64(emit_expr(call.args[0].get()),
+                {coerce_to_i64(emit_borrow(call.args[0].get()),
                                call.args[0]->type),
-                 coerce_to_i64(emit_expr(call.args[1].get()),
+                 coerce_to_i64(emit_borrow(call.args[1].get()),
                                call.args[1]->type)});
         }
         if (call.callee_name == "slang_rt_bigfloat_from_f64" &&
             call.args.size() == 2) {
             return builder_.CreateCall(
                 rt_fn("slang_rt_bigfloat_from_f64", ptr_ty_, {f64_ty_, i64_ty_}),
-                {emit_expr(call.args[0].get()),
-                 coerce_to_i64(emit_expr(call.args[1].get()),
+                {emit_borrow(call.args[0].get()),
+                 coerce_to_i64(emit_borrow(call.args[1].get()),
                                call.args[1]->type)});
         }
         if (call.callee_name == "slang_rt_bigfloat_from_bigint" &&
@@ -2361,21 +2900,15 @@ private:
             return builder_.CreateCall(
                 rt_fn("slang_rt_bigfloat_from_bigint", ptr_ty_,
                       {ptr_ty_, i64_ty_}),
-                {emit_expr(call.args[0].get()),
-                 coerce_to_i64(emit_expr(call.args[1].get()),
+                {emit_borrow(call.args[0].get()),
+                 coerce_to_i64(emit_borrow(call.args[1].get()),
                                call.args[1]->type)});
         }
         if (call.callee_name == "slang_rt_bigfloat_sqrt" &&
             call.args.size() == 1) {
-            llvm::Value* arg = emit_expr(call.args[0].get());
-            llvm::Value* res = builder_.CreateCall(
-                rt_fn("slang_rt_bigfloat_sqrt", ptr_ty_, {ptr_ty_}), {arg});
-            if (!std::holds_alternative<HirLocalRef>(call.args[0]->kind)) {
-                builder_.CreateCall(
-                    rt_fn("slang_rt_bigfloat_drop", void_ty_, {ptr_ty_}),
-                    {arg});
-            }
-            return res;
+            return builder_.CreateCall(
+                rt_fn("slang_rt_bigfloat_sqrt", ptr_ty_, {ptr_ty_}),
+                {emit_borrow(call.args[0].get())});
         }
 
         // `cor foo(args...)`: synthesize a thunk unpacking heap-allocated env and spawn onto M:N scheduler.
@@ -2383,9 +2916,24 @@ private:
             return emit_coro_spawn(call);
         }
 
+        const HirFunction* target = fn_meta_.contains(call.callee_name)
+                                        ? fn_meta_.at(call.callee_name)
+                                        : nullptr;
+        // Foreign and intrinsic functions only look at their arguments.
+        const bool lends_args =
+            target != nullptr &&
+            (target->is_extern || !target->intrinsic_name.empty());
+        // A closure's temporaries must outlive the evaluation of its arguments.
+        llvm::Value* clo = call.callee_expr != nullptr
+                               ? emit_borrow(call.callee_expr.get())
+                               : nullptr;
         std::vector<llvm::Value*> args;
-        for (const auto& a : call.args)
-            args.push_back(emit_expr(a.get()));
+        if (lends_args) {
+            for (const auto& a : call.args)
+                args.push_back(emit_borrow(a.get()));
+        } else {
+            args = emit_operands(call.args);
+        }
 
         if (!call.callee_name.empty() && fn_meta_.contains(call.callee_name)) {
             const auto* meta = fn_meta_.at(call.callee_name);
@@ -2399,7 +2947,7 @@ private:
             if (meta->allocates && meta->name != "main" && !meta->is_extern) {
                 llvm::Value* reg =
                     call.region_override != nullptr
-                        ? emit_expr(call.region_override.get())
+                        ? emit_borrow(call.region_override.get())
                         : builder_.CreateLoad(ptr_ty_, active_region_slot_);
                 args.push_back(reg);
             }
@@ -2407,7 +2955,6 @@ private:
         }
 
         if (call.callee_expr != nullptr) {
-            llvm::Value* clo = emit_expr(call.callee_expr.get());
             llvm::Value* fn_ptr = builder_.CreateExtractValue(clo, 0);
             llvm::Value* env_ptr = builder_.CreateExtractValue(clo, 1);
             std::vector<llvm::Type*> ptys{ptr_ty_};
@@ -2429,15 +2976,14 @@ private:
 
         std::vector<llvm::Value*> arg_vals;
         std::vector<llvm::Type*> env_fields;
-        for (const auto& a : call.args) {
-            llvm::Value* v = emit_expr(a.get());
+        for (llvm::Value* v : emit_operands(call.args)) {
             arg_vals.push_back(v);
             env_fields.push_back(v->getType());
         }
         if (meta->allocates && meta->name != "main") {
             llvm::Value* reg =
                 call.region_override != nullptr
-                    ? emit_expr(call.region_override.get())
+                    ? emit_borrow(call.region_override.get())
                     : builder_.CreateLoad(ptr_ty_, active_region_slot_);
             arg_vals.push_back(reg);
             env_fields.push_back(ptr_ty_);
@@ -2482,7 +3028,7 @@ private:
         // encode_word() places its slots in the current function's entry block.
         llvm::Function* const saved_fn = cur_llvm_fn_;
         cur_llvm_fn_ = thunk;
-        builder_.CreateRet(encode_word(ret_v));
+        builder_.CreateRet(encode_word(ret_v, meta->ret_type));
         cur_llvm_fn_ = saved_fn;
         builder_.restoreIP(saved_ip);
 
@@ -2492,8 +3038,7 @@ private:
         if (env_ty != nullptr) {
             builder_.CreateCall(rt_fn("slang_rt_task_set_env_dtor", void_ty_,
                                       {ptr_ty_, ptr_ty_}),
-                                {task,
-                                 rt_fn("free", void_ty_, {ptr_ty_}).getCallee()});
+                                {task, spawn_env_dtor(call, env_ty, thunk_name)});
         }
         if (llvm::Function* dtor = word_dtor(meta->ret_type)) {
             builder_.CreateCall(rt_fn("slang_rt_task_set_result_dtor", void_ty_,
@@ -2501,6 +3046,32 @@ private:
                                 {task, dtor});
         }
         return task;
+    }
+
+    /// @brief Returns the destructor for the arguments of a spawned call that
+    ///        was cancelled before it started.
+    llvm::Value* spawn_env_dtor(const HirCall& call, llvm::StructType* env_ty,
+                                const std::string& thunk_name)
+    {
+        const bool owns_args = std::ranges::any_of(call.args, [&](const auto& a) {
+            return type_needs_drop(hir_, a->type);
+        });
+        if (!owns_args)
+            return rt_fn("free", void_ty_, {ptr_ty_}).getCallee();
+        return emit_helper_fn(
+            thunk_name + ".drop", void_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
+                for (unsigned i = 0; i < call.args.size(); ++i) {
+                    if (type_needs_drop(hir_, call.args[i]->type)) {
+                        emit_drop_at(
+                            builder_.CreateStructGEP(env_ty, fn->getArg(0), i),
+                            call.args[i]->type,
+                            llvm::ConstantPointerNull::get(ptr_ty_));
+                    }
+                }
+                builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}),
+                                    {fn->getArg(0)});
+                builder_.CreateRetVoid();
+            });
     }
 
     llvm::Value* emit_if(const HirIf& hi, TypeId res_ty)
@@ -2518,10 +3089,11 @@ private:
             .yield_bb = merge_bb,
             .result_slot = result_slot,
             .result_ty = rty,
+            .cleanup_depth = cleanups_.size(),
         });
 
         for (std::size_t i = 0; i < hi.branches.size(); ++i) {
-            llvm::Value* cond = emit_expr(hi.branches[i].condition.get());
+            llvm::Value* cond = emit_condition(hi.branches[i].condition.get());
             auto* then_bb =
                 llvm::BasicBlock::Create(ctx_, "if.then", cur_llvm_fn_);
             auto* next_bb =
@@ -2645,14 +3217,14 @@ private:
 
     llvm::Value* emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty)
     {
+        llvm::Value* payload = emit_expr(uw.value.get());
         llvm::Type* u_ll = lower_type(union_ty);
         llvm::AllocaInst* slot = create_entry_alloca(u_ll, "union.wrap");
         llvm::Value* tag_ptr = builder_.CreateStructGEP(u_ll, slot, 0);
         builder_.CreateStore(llvm::ConstantInt::get(i32_ty_, uw.member_index),
                              tag_ptr);
         llvm::Value* pay_ptr = builder_.CreateStructGEP(u_ll, slot, 1);
-        llvm::Value* val = emit_expr(uw.value.get());
-        builder_.CreateStore(val, pay_ptr);
+        builder_.CreateStore(payload, pay_ptr);
         return builder_.CreateLoad(u_ll, slot);
     }
 
@@ -2757,13 +3329,37 @@ private:
             .yield_bb = merge_bb,
             .result_slot = result_slot,
             .result_ty = rty,
+            .cleanup_depth = cleanups_.size(),
         });
+
+        // Like in Go, every operand is evaluated once, before waiting.
+        std::vector<llvm::Value*> chans(hs.arms.size(), nullptr);
+        std::vector<llvm::Value*> send_words(hs.arms.size(), nullptr);
+        for (std::size_t i = 0; i < hs.arms.size(); ++i) {
+            const auto& arm = hs.arms[i];
+            if (arm.chan != nullptr)
+                chans[i] = emit_borrow(arm.chan.get());
+            if (arm.kind == HirSelectArmKind::Send) {
+                send_words[i] = encode_word(emit_expr(arm.send_val.get()),
+                                            arm.send_val->type);
+            }
+        }
+        // Once arm `taken` is chosen, the values of other sends are unused.
+        const auto drop_unsent = [&](std::size_t taken) {
+            for (std::size_t i = 0; i < hs.arms.size(); ++i) {
+                if (i == taken || send_words[i] == nullptr)
+                    continue;
+                if (llvm::Function* dtor = word_dtor(hs.arms[i].elem_type))
+                    builder_.CreateCall(dtor, {send_words[i]});
+            }
+        };
 
         builder_.CreateBr(loop_bb);
         builder_.SetInsertPoint(loop_bb);
 
         const HirSelectArm* default_arm = nullptr;
-        for (const auto& arm : hs.arms) {
+        for (std::size_t i = 0; i < hs.arms.size(); ++i) {
+            const auto& arm = hs.arms[i];
             if (arm.kind == HirSelectArmKind::Default) {
                 default_arm = &arm;
                 continue;
@@ -2773,43 +3369,35 @@ private:
             auto* next_bb =
                 llvm::BasicBlock::Create(ctx_, "sel.next", cur_llvm_fn_);
 
-            llvm::Value* ch = emit_expr(arm.chan.get());
+            llvm::Value* ch = chans[i];
             llvm::Value* ready = nullptr;
-            llvm::Value* send_word = nullptr;
             if (arm.kind == HirSelectArmKind::Recv) {
                 ready = builder_.CreateCall(
                     rt_fn("slang_rt_chan_try_recv", i32_ty_,
                           {ptr_ty_, ptr_ty_, ptr_ty_}),
                     {ch, val_slot, ok_slot});
             } else {
-                send_word = encode_word(emit_expr(arm.send_val.get()));
                 ready = builder_.CreateCall(
                     rt_fn("slang_rt_chan_try_send", i32_ty_,
                           {ptr_ty_, i64_ty_}),
-                    {ch, send_word});
+                    {ch, send_words[i]});
             }
             llvm::Value* cond = builder_.CreateICmpNE(
                 ready, llvm::ConstantInt::get(i32_ty_, 0));
-            llvm::Function* unsent_dtor =
-                send_word != nullptr ? word_dtor(arm.elem_type) : nullptr;
-            if (unsent_dtor != nullptr) {
-                // A send that was not accepted still owns its box.
-                auto* unsent_bb =
-                    llvm::BasicBlock::Create(ctx_, "sel.unsent", cur_llvm_fn_);
-                builder_.CreateCondBr(cond, arm_bb, unsent_bb);
-                builder_.SetInsertPoint(unsent_bb);
-                builder_.CreateCall(unsent_dtor, {send_word});
-                builder_.CreateBr(next_bb);
-            } else {
-                builder_.CreateCondBr(cond, arm_bb, next_bb);
-            }
+            builder_.CreateCondBr(cond, arm_bb, next_bb);
 
             builder_.SetInsertPoint(arm_bb);
+            drop_unsent(i);
+            const std::size_t arm_depth = cleanups_.size();
             if (arm.kind == HirSelectArmKind::Recv) {
                 if (arm.recv_local != kInvalidLocalId) {
                     llvm::Value* raw_v = builder_.CreateLoad(i64_ty_, val_slot);
                     if (llvm::Value* v = decode_word(raw_v, arm.elem_type))
                         builder_.CreateStore(v, local_slots_[arm.recv_local]);
+                    own_local(arm.recv_local,
+                              builder_.CreateICmpNE(
+                                  builder_.CreateLoad(i32_ty_, ok_slot),
+                                  llvm::ConstantInt::get(i32_ty_, 0)));
                 }
                 if (arm.ok_local != kInvalidLocalId) {
                     llvm::Value* raw_ok = builder_.CreateLoad(i32_ty_, ok_slot);
@@ -2820,6 +3408,7 @@ private:
             }
             if (arm.body != nullptr)
                 emit_block(*arm.body);
+            pop_cleanups(arm_depth);
             if (builder_.GetInsertBlock()->getTerminator() == nullptr)
                 builder_.CreateBr(merge_bb);
 
@@ -2827,6 +3416,7 @@ private:
         }
 
         if (default_arm != nullptr) {
+            drop_unsent(hs.arms.size());
             if (default_arm->body != nullptr)
                 emit_block(*default_arm->body);
             if (builder_.GetInsertBlock()->getTerminator() == nullptr)
@@ -2843,9 +3433,63 @@ private:
                                       : nullptr;
     }
 
+    /// @brief Binds a match variable to the payload at @p ptr.
+    /// @param owned `true` when the arm owns the payload and hands it over.
+    void bind_matched(LocalId id, llvm::Value* ptr, bool owned)
+    {
+        llvm::Type* ty = lower_type(cur_hir_fn_->locals[id].type);
+        if (ty->isVoidTy())
+            return;
+        if (!owned) {
+            bind_borrowed(id, ptr, payload_align(ty));
+            return;
+        }
+        builder_.CreateStore(
+            builder_.CreateAlignedLoad(ty, ptr, payload_align(ty)),
+            local_slots_[id]);
+        own_local(id);
+    }
+
+    /// @brief Schedules the parts of an owned scrutinee that @p arm leaves
+    ///        unnamed for destruction at the end of the arm.
+    void own_unbound_payload(const HirMatch& hm, const HirMatchArm& arm,
+                             llvm::Value* place)
+    {
+        const TypeId type = hm.scrutinee->type;
+        const auto* et = std::get_if<EnumType>(&hir_.types.get(type).kind);
+        if (et == nullptr || !arm.tag_value.has_value()) {
+            if (arm.bound_locals.empty())
+                push_drop(type, place, nullptr);
+            return;
+        }
+        const auto variant = static_cast<std::uint32_t>(*arm.tag_value);
+        const auto& payload = hir_.enums[et->enum_id].variants[variant].payload;
+        for (std::uint32_t i = 0; i < payload.size(); ++i) {
+            if (type_needs_drop(hir_, payload[i]) &&
+                std::ranges::find(arm.bound_payload_indices, i) ==
+                    arm.bound_payload_indices.end()) {
+                push_drop(payload[i],
+                          enum_payload_ptr(place, et->enum_id, variant, i),
+                          nullptr);
+            }
+        }
+    }
+
     llvm::Value* emit_match(const HirMatch& hm, TypeId res_ty)
     {
-        llvm::Value* scrut = emit_expr(hm.scrutinee.get());
+        // A fresh value is owned by the chosen arm. Owning values that live
+        // elsewhere are matched in place so bindings can refer to them.
+        const bool owning = type_needs_drop(hir_, hm.scrutinee->type);
+        const bool owned = owning && !is_borrowed_value(*hm.scrutinee);
+        llvm::Value* place = owning && !owned
+                                 ? emit_lvalue_ptr(hm.scrutinee.get())
+                                 : nullptr;
+        llvm::Value* scrut =
+            place != nullptr
+                ? builder_.CreateLoad(lower_type(hm.scrutinee->type), place)
+                : emit_expr(hm.scrutinee.get());
+        if (place == nullptr)
+            place = spill(scrut, "match.scrut");
         llvm::Value* tag_val = nullptr;
         const bool is_enum = std::holds_alternative<EnumType>(
             hir_.types.get(hm.scrutinee->type).kind);
@@ -2855,10 +3499,7 @@ private:
             hir_.types.get(hm.scrutinee->type).kind);
 
         llvm::Value* any_data_ptr = nullptr;
-        llvm::AllocaInst* union_slot = nullptr;
-        llvm::AllocaInst* enum_slot = nullptr;
         if (is_enum) {
-            enum_slot = spill(scrut, "enum.scrut");
             tag_val = builder_.CreateExtractValue(scrut, 0, "enum.tag");
         } else if (is_any) {
             llvm::Value* desc_ptr =
@@ -2866,8 +3507,6 @@ private:
             any_data_ptr = builder_.CreateExtractValue(scrut, 1, "any.data");
             tag_val = builder_.CreateLoad(i64_ty_, desc_ptr, "any.tid");
         } else if (is_union) {
-            union_slot = create_entry_alloca(scrut->getType(), "union.scrut");
-            builder_.CreateStore(scrut, union_slot);
             tag_val = builder_.CreateExtractValue(scrut, 0, "union.tag");
         } else {
             tag_val = coerce_to_i64(scrut, hm.scrutinee->type);
@@ -2892,6 +3531,7 @@ private:
             .yield_bb = merge_bb,
             .result_slot = result_slot,
             .result_ty = rty,
+            .cleanup_depth = cleanups_.size(),
         });
 
         bool default_used = false;
@@ -2918,6 +3558,9 @@ private:
             }
 
             builder_.SetInsertPoint(arm_bb);
+            const std::size_t arm_depth = cleanups_.size();
+            if (owned)
+                own_unbound_payload(hm, arm, place);
             // Bind destructured enum/Any/Union payload locals or wildcard binding.
             for (std::uint32_t i = 0; i < arm.bound_locals.size(); ++i) {
                 const LocalId lid = arm.bound_locals[i];
@@ -2926,11 +3569,13 @@ private:
                         std::get<EnumType>(
                             hir_.types.get(hm.scrutinee->type).kind)
                             .enum_id;
-                    if (llvm::Value* pv = load_enum_payload(
-                            enum_slot, eid,
+                    bind_matched(
+                        lid,
+                        enum_payload_ptr(
+                            place, eid,
                             static_cast<std::uint32_t>(*arm.tag_value),
-                            arm.bound_payload_indices[i]))
-                        builder_.CreateStore(pv, local_slots_[lid]);
+                            arm.bound_payload_indices[i]),
+                        owned);
                 } else if (is_any && arm.is_type_match) {
                     llvm::Type* lty =
                         lower_type(cur_hir_fn_->locals[lid].type);
@@ -2950,24 +3595,27 @@ private:
                             local_slots_[lid]);
                     }
                 } else if (is_union && arm.is_type_match) {
-                    llvm::Type* lty =
-                        lower_type(cur_hir_fn_->locals[lid].type);
-                    llvm::Value* pay_ptr = builder_.CreateStructGEP(
-                        scrut->getType(), union_slot, 1, "union.pay");
-                    builder_.CreateStore(builder_.CreateLoad(lty, pay_ptr),
-                                         local_slots_[lid]);
+                    bind_matched(lid,
+                                 builder_.CreateStructGEP(scrut->getType(),
+                                                          place, 1, "union.pay"),
+                                 owned);
                 } else {
-                    builder_.CreateStore(scrut, local_slots_[lid]);
+                    bind_matched(lid, place, owned);
                 }
             }
             if (arm.body != nullptr)
                 emit_block(*arm.body);
+            pop_cleanups(arm_depth);
             if (builder_.GetInsertBlock()->getTerminator() == nullptr)
                 builder_.CreateBr(merge_bb);
         }
 
         if (!default_used) {
             builder_.SetInsertPoint(default_bb);
+            if (owned) {
+                emit_drop_at(place, hm.scrutinee->type,
+                             builder_.CreateLoad(ptr_ty_, active_region_slot_));
+            }
             builder_.CreateBr(merge_bb);
         }
 
@@ -2994,6 +3642,7 @@ private:
             .yield_bb = merge_bb,
             .result_slot = result_slot,
             .result_ty = rty,
+            .cleanup_depth = cleanups_.size(),
         });
 
         if (blk != nullptr)
@@ -3010,8 +3659,9 @@ private:
 
     llvm::Value* emit_region_expr(const HirRegionExpr& re, TypeId res_ty)
     {
-        llvm::Value* prev_reg =
-            builder_.CreateLoad(ptr_ty_, active_region_slot_);
+        const std::size_t depth = cleanups_.size();
+        llvm::AllocaInst* prev_slot = spill(
+            builder_.CreateLoad(ptr_ty_, active_region_slot_), "prev_region");
         llvm::Value* reg = nullptr;
         if (re.capacity != nullptr) {
             reg = builder_.CreateCall(
@@ -3022,16 +3672,19 @@ private:
                 rt_fn("slang_rt_region_new", ptr_ty_, {}), {});
         }
         builder_.CreateStore(reg, active_region_slot_);
-        if (re.region_local.has_value())
+        cleanups_.push_back(Cleanup{.kind = Cleanup::Kind::RestoreRegion,
+                                    .ptr = prev_slot});
+        // A named handle may be moved away, so its binding owns the region.
+        if (re.region_local.has_value()) {
             builder_.CreateStore(reg, local_slots_[*re.region_local]);
+            own_local(*re.region_local);
+        } else {
+            push_drop(hir_.types.region_ty(), spill(reg, "region"), nullptr);
+        }
 
         llvm::Value* res = emit_block_expr(re.label, re.body.get(), res_ty);
 
-        // Deterministically drop the region after the merge block (covers both
-        // fallthrough and `yield` exits).
-        builder_.CreateCall(
-            rt_fn("slang_rt_region_drop", void_ty_, {ptr_ty_}), {reg});
-        builder_.CreateStore(prev_reg, active_region_slot_);
+        pop_cleanups(depth);
         return res;
     }
 
@@ -3072,6 +3725,11 @@ private:
     const HirFunction* cur_hir_fn_ = nullptr;
     llvm::Function* cur_llvm_fn_ = nullptr;
     std::vector<llvm::AllocaInst*> local_slots_;
+    std::vector<llvm::AllocaInst*> alias_slots_; ///< Address of borrowed locals.
+    std::vector<llvm::AllocaInst*> local_flags_; ///< Ownership flag per local.
+    std::vector<Cleanup> cleanups_;              ///< Pending scope-exit work.
+    const HirExpr* block_lived_ = nullptr; ///< Temporary extended to its block.
+    std::unordered_map<TypeId, llvm::Function*> drop_glue_;
     std::vector<llvm::Type*> local_types_;
     llvm::AllocaInst* active_region_slot_ = nullptr;
     std::vector<ControlTarget> control_stack_;

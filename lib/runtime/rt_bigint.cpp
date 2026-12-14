@@ -149,6 +149,12 @@ SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den)
     return new SlangBigRat{.value = std::move(*res)};
 }
 
+SlangBigRat* slang_rt_bigrat_clone(const SlangBigRat* src)
+{
+    return src != nullptr ? new SlangBigRat(*src)
+                          : slang_rt_bigrat_from_i64(0, 1);
+}
+
 void slang_rt_bigrat_drop(SlangBigRat* val) { delete val; }
 
 SlangBigRat* slang_rt_bigrat_add(const SlangBigRat* a, const SlangBigRat* b)
@@ -223,6 +229,12 @@ SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value,
                       : slang::bigint::BigFloat::kDefaultPrecision;
     return new SlangBigFloat{
         .value = slang::bigint::BigFloat(value->value, p)};
+}
+
+SlangBigFloat* slang_rt_bigfloat_clone(const SlangBigFloat* src)
+{
+    return src != nullptr ? new SlangBigFloat(*src)
+                          : slang_rt_bigfloat_from_i64(0, 0);
 }
 
 void slang_rt_bigfloat_drop(SlangBigFloat* val) { delete val; }
