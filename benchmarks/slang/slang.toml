@@ -1,0 +1,9 @@
+[package]
+name = "slang_benchmarks"
+edition = "2026"
+entry = "bench_service"
+
+[paths]
+roots = ["bench_coro", "bench_region_json", "bench_bignum", "bench_service"]
+
+[dependencies]
