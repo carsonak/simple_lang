@@ -17,6 +17,7 @@
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/codegen/object_emitter.hpp"
 #include "slang/diag/diagnostic.hpp"
+#include "slang/driver/repl.hpp"
 #include "slang/hir/hir_printer.hpp"
 #include "slang/lexer/lexer.hpp"
 #include "slang/module/slmod_io.hpp"
@@ -75,7 +76,11 @@ parse_cli_args(int argc, const char* const* argv)
             opts.emit_comments = true;
         } else if (arg == "--dump-tokens") {
             opts.dump_tokens = true;
+            opts.dump_tokens_explicit = true;
         } else if (arg == "--no-tokens") {
+            opts.dump_tokens = false;
+        } else if (arg == "--repl" || (i == 1 && arg == "repl")) {
+            opts.run_repl = true;
             opts.dump_tokens = false;
         } else if (arg == "--dump-ast") {
             opts.dump_ast = true;
@@ -143,6 +148,7 @@ void print_usage(std::ostream& out, std::string_view program_name)
         << "  --emit-ir                 Lower to LLVM 21 IR and print\n"
         << "  --emit-obj -o <file.o>    Emit native object file + .slmod cache\n"
         << "  --run | run               JIT-compile and execute main() via ORC LLJIT\n"
+        << "  --repl | repl             Start interactive LLJIT REPL session\n"
         << "  -O0 | -O1 | -O2 | -O3     LLVM PassBuilder optimization level\n"
         << "  --log-level=<lvl>         trace|debug|info|warn|error|off\n"
         << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,parser,sema,hir,module,bigint,codegen,runtime,all\n";
@@ -332,6 +338,10 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     }
 
     if (options_.input_files.empty()) {
+        if (options_.run_repl) {
+            ReplSession repl(&logger);
+            return repl.run(in, out, err);
+        }
         if (options_.interactive)
             return run_interactive(in, out, err, logger);
 

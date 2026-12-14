@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include "slang/driver/driver.hpp"
+#include "slang/driver/repl.hpp"
 
 using namespace slang::driver;
 using namespace slang::support;
@@ -117,4 +118,47 @@ TEST_CASE("Driver supports --dump-ast and --emit-hir modes", "[driver]")
         CHECK(out.str().find("hir module <stdin>") != std::string::npos);
         CHECK(out.str().find("fun add(") != std::string::npos);
     }
+}
+
+TEST_CASE("ReplSession evaluates expressions, persists vars/structs/funcs, and handles meta-commands",
+          "[driver][repl]")
+{
+    using slang::driver::ReplSession;
+
+    ReplSession repl;
+    std::ostringstream out;
+    std::ostringstream err;
+
+    REQUIRE(repl.eval_line("1 + 2 * 3", out, err) == 0);
+    CHECK(err.str().empty());
+    CHECK(out.str().find("7 : i64") != std::string::npos);
+
+    out.str("");
+    REQUIRE(repl.eval_line("var x = 10;", out, err) == 0);
+    REQUIRE(repl.eval_line("x = x + 5;", out, err) == 0);
+    REQUIRE(repl.eval_line("x", out, err) == 0);
+    CHECK(err.str().empty());
+    CHECK(out.str().find("15 : i64") != std::string::npos);
+
+    out.str("");
+    const std::string struct_def = "struct Point { x: i64; y: i64; }";
+    CHECK(ReplSession::is_input_complete(struct_def));
+    CHECK_FALSE(ReplSession::is_input_complete("struct Point { x: i64;"));
+    REQUIRE(repl.eval_line(struct_def, out, err) == 0);
+    REQUIRE(repl.eval_line("Point.{ x: 3, y: 4 }", out, err) == 0);
+    CHECK(out.str().find("Point.{ x: 3, y: 4 } : Point") != std::string::npos);
+
+    out.str("");
+    REQUIRE(repl.eval_line(":type Point.{ x: 1, y: 2 }", out, err) == 0);
+    CHECK(out.str().find("Point") != std::string::npos);
+
+    out.str("");
+    REQUIRE(repl.eval_line(":ir 1 + 2", out, err) == 0);
+    CHECK(out.str().find("define") != std::string::npos);
+
+    out.str("");
+    REQUIRE(repl.eval_line(":reset", out, err) == 0);
+    CHECK(out.str().find("session reset") != std::string::npos);
+
+    CHECK(repl.eval_line(":quit", out, err) == -1);
 }

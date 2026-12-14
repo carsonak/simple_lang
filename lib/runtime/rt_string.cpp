@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 #include "slang/bigint/bigint.hpp"
 
@@ -218,6 +219,20 @@ HeapStrTracker& heap_str_tracker()
     return tracker;
 }
 
+/// @brief Stores process-wide CLI arguments for `std.env.args()`.
+struct ProcessArgsStore {
+    std::mutex mu;
+    std::vector<std::string> args;
+};
+
+/// @brief Returns the process-wide ProcessArgsStore singleton.
+/// @return Reference to ProcessArgsStore.
+ProcessArgsStore& process_args_store()
+{
+    static ProcessArgsStore store;
+    return store;
+}
+
 } // namespace
 
 /// @cond
@@ -234,6 +249,109 @@ void slang_rt_fmt_str(SlangFmtBuf* buf, const char* ptr, int64_t len,
         ptr != nullptr && len > 0 ? ptr : "",
         len > 0 ? static_cast<std::size_t>(len) : 0U);
     append_padded(buf->data, sv, parse_rt_spec(spec), false);
+}
+
+void slang_rt_fmt_str_repr(SlangFmtBuf* buf, const char* ptr, int64_t len)
+{
+    if (buf == nullptr)
+        return;
+    const std::string_view sv(
+        ptr != nullptr && len > 0 ? ptr : "",
+        len > 0 ? static_cast<std::size_t>(len) : 0U);
+    buf->data.push_back('"');
+    for (const unsigned char uc : sv) {
+        switch (uc) {
+        case '"': buf->data.append("\\\""); break;
+        case '\\': buf->data.append("\\\\"); break;
+        case '\n': buf->data.append("\\n"); break;
+        case '\r': buf->data.append("\\r"); break;
+        case '\t': buf->data.append("\\t"); break;
+        case '\0': buf->data.append("\\0"); break;
+        default:
+            if (uc < 0x20U || uc == 0x7FU) {
+                char hex[5];
+                std::snprintf(hex, sizeof(hex), "\\x%02X",
+                              static_cast<unsigned>(uc));
+                buf->data.append(hex);
+            } else {
+                buf->data.push_back(static_cast<char>(uc));
+            }
+            break;
+        }
+    }
+    buf->data.push_back('"');
+}
+
+void slang_rt_fmt_char_repr(SlangFmtBuf* buf, uint32_t codepoint)
+{
+    if (buf == nullptr)
+        return;
+    buf->data.push_back('\'');
+    switch (codepoint) {
+    case '\'': buf->data.append("\\'"); break;
+    case '\\': buf->data.append("\\\\"); break;
+    case '\n': buf->data.append("\\n"); break;
+    case '\r': buf->data.append("\\r"); break;
+    case '\t': buf->data.append("\\t"); break;
+    case '\0': buf->data.append("\\0"); break;
+    default:
+        if (codepoint < 0x20U || codepoint == 0x7FU) {
+            char hex[5];
+            std::snprintf(hex, sizeof(hex), "\\x%02X",
+                          static_cast<unsigned>(codepoint));
+            buf->data.append(hex);
+        } else {
+            buf->data.append(encode_utf8(codepoint));
+        }
+        break;
+    }
+    buf->data.push_back('\'');
+}
+
+void slang_rt_fmt_ptr(SlangFmtBuf* buf, const void* ptr)
+{
+    if (buf == nullptr)
+        return;
+    char tmp[32];
+    const int n = std::snprintf(tmp, sizeof(tmp), "0x%llx",
+                                static_cast<unsigned long long>(
+                                    reinterpret_cast<uintptr_t>(ptr)));
+    if (n > 0)
+        buf->data.append(tmp, static_cast<std::size_t>(n));
+}
+
+void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr)
+{
+    if (buf == nullptr)
+        return;
+    FILE* stream = (to_stderr != 0) ? stderr : stdout;
+    if (!buf->data.empty())
+        std::fwrite(buf->data.data(), 1, buf->data.size(), stream);
+    if (newline != 0)
+        std::fputc('\n', stream);
+    std::fflush(stream);
+    delete buf;
+}
+
+SlangStr slang_rt_fmt_finish_in_region(SlangFmtBuf* buf, SlangRegion* region)
+{
+    if (buf == nullptr)
+        return SlangStr{.ptr = "", .len = 0};
+    if (region == nullptr)
+        return slang_rt_fmt_finish(buf);
+    const std::size_t len = buf->data.size();
+    char* copy =
+        static_cast<char*>(slang_rt_region_alloc(region, len + 1U, 1U));
+    if (copy == nullptr) {
+        delete buf;
+        slang_rt_panic("RT0003", "out of memory finalizing region format string");
+        return SlangStr{.ptr = "", .len = 0};
+    }
+    if (len > 0)
+        std::memcpy(copy, buf->data.data(), len);
+    copy[len] = '\0';
+    delete buf;
+    return SlangStr{.ptr = copy, .len = static_cast<int64_t>(len)};
 }
 
 void slang_rt_fmt_i64(SlangFmtBuf* buf, int64_t value, const char* spec)
@@ -352,9 +470,50 @@ void slang_rt_println_str(const char* ptr, int64_t len)
     std::fputc('\n', stdout);
 }
 
+void slang_rt_eprint_str(const char* ptr, int64_t len)
+{
+    if (ptr != nullptr && len > 0)
+        std::fwrite(ptr, 1, static_cast<std::size_t>(len), stderr);
+}
+
+void slang_rt_eprintln_str(const char* ptr, int64_t len)
+{
+    slang_rt_eprint_str(ptr, len);
+    std::fputc('\n', stderr);
+}
+
 void slang_rt_println_i64(int64_t value)
 {
     std::printf("%lld\n", static_cast<long long>(value));
+}
+
+void slang_rt_set_args(int32_t argc, const char* const* argv)
+{
+    auto& store = process_args_store();
+    std::lock_guard lock(store.mu);
+    store.args.clear();
+    if (argv == nullptr || argc <= 0)
+        return;
+    store.args.reserve(static_cast<std::size_t>(argc));
+    for (int32_t i = 0; i < argc; ++i)
+        store.args.emplace_back(argv[i] != nullptr ? argv[i] : "");
+}
+
+int64_t slang_rt_args_count(void)
+{
+    auto& store = process_args_store();
+    std::lock_guard lock(store.mu);
+    return static_cast<int64_t>(store.args.size());
+}
+
+SlangStr slang_rt_arg_at(int64_t index)
+{
+    auto& store = process_args_store();
+    std::lock_guard lock(store.mu);
+    if (index < 0 || static_cast<std::size_t>(index) >= store.args.size())
+        return SlangStr{.ptr = "", .len = 0};
+    const auto& s = store.args[static_cast<std::size_t>(index)];
+    return SlangStr{.ptr = s.c_str(), .len = static_cast<int64_t>(s.size())};
 }
 
 } // extern "C"

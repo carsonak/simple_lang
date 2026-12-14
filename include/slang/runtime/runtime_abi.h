@@ -118,6 +118,34 @@ void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec);
 void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
                          const char* spec);
 
+/// @brief Appends a valid `simple_lang` double-quoted escaped string literal to @p buf.
+/// @param buf Active format builder.
+/// @param ptr Pointer to UTF-8 bytes.
+/// @param len Byte length.
+void slang_rt_fmt_str_repr(SlangFmtBuf* buf, const char* ptr, int64_t len);
+
+/// @brief Appends a valid `simple_lang` single-quoted escaped char literal to @p buf.
+/// @param buf Active format builder.
+/// @param codepoint Unicode scalar value.
+void slang_rt_fmt_char_repr(SlangFmtBuf* buf, uint32_t codepoint);
+
+/// @brief Appends a hexadecimal pointer representation (`0x...`) to @p buf.
+/// @param buf Active format builder.
+/// @param ptr Pointer value (may be `NULL`).
+void slang_rt_fmt_ptr(SlangFmtBuf* buf, const void* ptr);
+
+/// @brief Writes @p buf directly to stdout or stderr, optionally appends `\n`, flushes, and frees @p buf.
+/// @param buf Builder consumed by this call.
+/// @param newline Non-zero to append `\n`.
+/// @param to_stderr Non-zero to write to `stderr` instead of `stdout`.
+void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr);
+
+/// @brief Finalizes @p buf into a Region-allocated UTF-8 SlangStr (or heap-allocated if @p region is `NULL`) and frees @p buf.
+/// @param buf Builder consumed by this call.
+/// @param region Active Region arena (may be `NULL`).
+/// @return Resulting UTF-8 SlangStr.
+SlangStr slang_rt_fmt_finish_in_region(SlangFmtBuf* buf, SlangRegion* region);
+
 /// @brief Finalizes @p buf into a heap-allocated NUL-terminated UTF-8 SlangStr and frees @p buf.
 /// @param buf Builder consumed by this call.
 /// @return Resulting UTF-8 SlangStr.
@@ -137,9 +165,33 @@ void slang_rt_print_str(const char* ptr, int64_t len);
 /// @param len Byte length.
 void slang_rt_println_str(const char* ptr, int64_t len);
 
+/// @brief Prints a UTF-8 SlangStr to stderr without trailing newline.
+/// @param ptr Pointer to UTF-8 bytes.
+/// @param len Byte length.
+void slang_rt_eprint_str(const char* ptr, int64_t len);
+
+/// @brief Prints a UTF-8 SlangStr followed by `\n` to stderr.
+/// @param ptr Pointer to UTF-8 bytes.
+/// @param len Byte length.
+void slang_rt_eprintln_str(const char* ptr, int64_t len);
+
 /// @brief Prints a signed 64-bit integer followed by `\n` to stdout.
 /// @param value Integer to print.
 void slang_rt_println_i64(int64_t value);
+
+/// @brief Records process CLI arguments for `std.env.args()`.
+/// @param argc Argument count.
+/// @param argv Null-terminated argument string array.
+void slang_rt_set_args(int32_t argc, const char* const* argv);
+
+/// @brief Returns the number of recorded CLI arguments.
+/// @return Argument count (`>= 0`).
+int64_t slang_rt_args_count(void);
+
+/// @brief Returns the CLI argument at @p index as a SlangStr slice.
+/// @param index Zero-based argument index.
+/// @return UTF-8 SlangStr (empty if out of range).
+SlangStr slang_rt_arg_at(int64_t index);
 
 // ============================================================================
 // Runtime Arbitrary-Precision `bigint` Hooks

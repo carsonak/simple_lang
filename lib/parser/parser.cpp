@@ -1911,14 +1911,15 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
     if (i < raw.size()) {
         const char t = raw[i++];
         if (t == 'd' || t == 'x' || t == 'X' || t == 'b' || t == 'o' ||
-            t == 'z' || t == 'f' || t == 'e' || t == 'E' || t == 's') {
+            t == 'z' || t == 'f' || t == 'e' || t == 'E' || t == 's' ||
+            t == 'r') {
             out.type = t;
         } else {
             diag_.report_error(
                 "P0012",
                 std::format("unknown format type '{}' in ':{}'", t, raw),
                 spec_tok.span,
-                "supported format types: d, x, X, b, o, z, f, e, E, s");
+                "supported format types: d, x, X, b, o, z, f, e, E, s, r");
             return out;
         }
     }

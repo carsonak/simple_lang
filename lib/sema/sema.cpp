@@ -455,6 +455,9 @@ private:
                     if (auto bi = mod_.types.resolve_builtin(name))
                         return *bi;
 
+                    if (name == "FmtBuf" || name == "SlangFmtBuf")
+                        return mod_.types.void_ty();
+
                     if (alias_decls_.contains(name)) {
                         if (!resolving_aliases_.insert(name).second) {
                             diag_.report_error(
@@ -1763,10 +1766,11 @@ private:
                 .kind = HirGlobalRef{.name = target_name, .is_const = false},
             });
         }
-        // Built-in namespaces (`Region`, `Task`, `Chan`, `File`, `drop`, `guard`, `print`, `println`)
+        // Built-in namespaces (`Region`, `Task`, `Chan`, `File`, `drop`, `guard`, `print`, `println`, `eprint`, `eprintln`, `dbg`)
         if (name == "Region" || name == "Task" || name == "Chan" ||
             name == "drop" || name == "guard" || name == "print" ||
-            name == "println" || enum_name_to_id_.contains(name)) {
+            name == "println" || name == "eprint" || name == "eprintln" ||
+            name == "dbg" || enum_name_to_id_.contains(name)) {
             return std::make_unique<HirExpr>(HirExpr{
                 .type = mod_.types.void_ty(),
                 .span = span,
@@ -2066,6 +2070,19 @@ private:
                     .kind = std::move(hc),
                 });
             }
+            // `buf.write_str(s)` on `*mut FmtBuf`
+            if (fld->field == "write_str" && recv_ty == mod_.types.void_ty() &&
+                call.args.size() == 1) {
+                HirCall hc;
+                hc.callee_name = "__slang_fmt_write_str";
+                hc.args.push_back(std::move(recv));
+                hc.args.push_back(lower_expr(call.args[0], mod_.types.str_ty()));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.void_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
             if (const auto* st =
                     std::get_if<StructType>(&mod_.types.get(recv_ty).kind)) {
                 const std::string mname =
@@ -2127,6 +2144,25 @@ private:
         TypeId ret_ty = mod_.types.void_ty();
         if (const auto* gref = std::get_if<HirGlobalRef>(&callee->kind)) {
             hc.callee_name = gref->name;
+            if (gref->name == "dbg") {
+                if (call.args.size() != 1) {
+                    diag_.report_error(
+                        "S0016", "dbg() expects exactly 1 argument", span);
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.error_ty(),
+                        .span = span,
+                        .kind = std::move(hc),
+                    });
+                }
+                auto arg = lower_expr(call.args[0], kInvalidTypeId);
+                const TypeId arg_ty = arg->type;
+                hc.args.push_back(std::move(arg));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = arg_ty,
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
             if (fn_sigs_.contains(gref->name)) {
                 const auto& sig = fn_sigs_.at(gref->name);
                 ret_ty = sig.ret_type;

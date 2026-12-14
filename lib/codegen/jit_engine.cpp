@@ -62,17 +62,27 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 
     bind("slang_rt_fmt_begin", &slang_rt_fmt_begin);
     bind("slang_rt_fmt_str", &slang_rt_fmt_str);
+    bind("slang_rt_fmt_str_repr", &slang_rt_fmt_str_repr);
+    bind("slang_rt_fmt_char_repr", &slang_rt_fmt_char_repr);
+    bind("slang_rt_fmt_ptr", &slang_rt_fmt_ptr);
     bind("slang_rt_fmt_i64", &slang_rt_fmt_i64);
     bind("slang_rt_fmt_u64", &slang_rt_fmt_u64);
     bind("slang_rt_fmt_f64", &slang_rt_fmt_f64);
     bind("slang_rt_fmt_char", &slang_rt_fmt_char);
     bind("slang_rt_fmt_bool", &slang_rt_fmt_bool);
     bind("slang_rt_fmt_bigint", &slang_rt_fmt_bigint);
+    bind("slang_rt_fmt_print", &slang_rt_fmt_print);
+    bind("slang_rt_fmt_finish_in_region", &slang_rt_fmt_finish_in_region);
     bind("slang_rt_fmt_finish", &slang_rt_fmt_finish);
     bind("slang_rt_str_free", &slang_rt_str_free);
     bind("slang_rt_print_str", &slang_rt_print_str);
     bind("slang_rt_println_str", &slang_rt_println_str);
+    bind("slang_rt_eprint_str", &slang_rt_eprint_str);
+    bind("slang_rt_eprintln_str", &slang_rt_eprintln_str);
     bind("slang_rt_println_i64", &slang_rt_println_i64);
+    bind("slang_rt_set_args", &slang_rt_set_args);
+    bind("slang_rt_args_count", &slang_rt_args_count);
+    bind("slang_rt_arg_at", &slang_rt_arg_at);
 
     bind("slang_rt_bigint_from_i64", &slang_rt_bigint_from_i64);
     bind("slang_rt_bigint_from_str", &slang_rt_bigint_from_str);

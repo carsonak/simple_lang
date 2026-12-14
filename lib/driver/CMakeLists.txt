@@ -1,4 +1,4 @@
-add_library(slang_driver STATIC driver.cpp)
+add_library(slang_driver STATIC driver.cpp repl.cpp)
 target_link_libraries(
     slang_driver
     PUBLIC slang_lexer slang_ast slang_parser slang_module slang_hir slang_sema

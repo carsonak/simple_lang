@@ -35,6 +35,8 @@ struct DriverOptions {
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< LLVM optimization level (`-O0..-O3`).
     bool show_help = false;     ///< Prints usage information and exits with `0` when `true`.
     bool interactive = false;   ///< Runs line-by-line interactive prompt mode when `true`.
+    bool run_repl = false;      ///< Runs the persistent LLJIT interactive REPL when `true`.
+    bool dump_tokens_explicit = false; ///< Tracks whether `--dump-tokens` was explicitly set.
 };
 
 /// @brief Parses CLI arguments into DriverOptions.

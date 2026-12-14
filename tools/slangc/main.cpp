@@ -23,8 +23,13 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    if (opts->input_files.empty() && isatty(fileno(stdin)) != 0)
-        opts->interactive = true;
+    if (opts->input_files.empty() && !opts->show_help &&
+        isatty(fileno(stdin)) != 0) {
+        if (opts->dump_tokens_explicit)
+            opts->interactive = true;
+        else
+            opts->run_repl = true;
+    }
 
     slang::driver::Driver driver(*opts);
     return driver.run(std::cin, std::cout, std::cerr, &std::clog);

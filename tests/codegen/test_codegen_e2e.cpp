@@ -274,3 +274,89 @@ pub fun sum_pair(p: Pair) -> i64 {
     std::filesystem::remove(slmod_path, ec);
     std::filesystem::remove(obj_path, ec);
 }
+
+TEST_CASE("Synthesized Repr emits valid re-parseable simple_lang code and custom Display/Repr works",
+          "[codegen][repr][fmt]")
+{
+    const std::string src = R"(
+        struct Point {
+            x: i64;
+            y: i64;
+        }
+        enum Color {
+            Red,
+            Rgb(i64, i64, i64),
+        }
+        struct Boxed {
+            pt: Point;
+            col: Color;
+            label: str;
+            ch: char;
+        }
+        fun main() -> str {
+            const b = Boxed.{
+                pt: Point.{ x: 10, y: 20 },
+                col: Color.Rgb(1, 2, 3),
+                label: "hi\n\"sl\"",
+                ch: '\n',
+            };
+            return f"{b:r}";
+        }
+    )";
+
+    auto repr_res = jit_run_str(src);
+    REQUIRE(repr_res.has_value());
+    CHECK(*repr_res ==
+          R"(Boxed.{ pt: Point.{ x: 10, y: 20 }, col: Color.Rgb(1, 2, 3), label: "hi\n\"sl\"", ch: '\n' })");
+
+    // Re-parse the synthesized Repr output as a valid simple_lang expression.
+    const std::string reparse_src =
+        std::format("fun main() -> i64 {{ const x = {}; return 0; }}", *repr_res);
+    SourceBuffer rbuf("repr_roundtrip.sl", reparse_src);
+    DiagnosticEngine rdiag;
+    Parser rp(rbuf, rdiag);
+    auto rparsed = rp.parse_program();
+    CHECK_FALSE(rdiag.has_errors());
+}
+
+TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run leak-free",
+          "[codegen][fmt][dbg]")
+{
+    const std::string custom_src = R"SLANG(
+        struct Pair {
+            a: i64;
+            b: i64;
+
+            fun fmt(self: *Self, buf: *mut FmtBuf) {
+                buf.write_str(f"({self.a}, {self.b})");
+            }
+
+            fun repr(self: *Self, buf: *mut FmtBuf) {
+                buf.write_str(f"Pair.{{ a: {self.a}, b: {self.b} }}");
+            }
+        }
+        fun main() -> str {
+            const p = Pair.{ a: 3, b: 4 };
+            return f"{p}|{p:r}";
+        }
+    )SLANG";
+
+    auto custom_res = jit_run_str(custom_src);
+    REQUIRE(custom_res.has_value());
+    CHECK(*custom_res == "(3, 4)|Pair.{ a: 3, b: 4 }");
+
+    const std::string dbg_src = R"(
+        fun main() -> i64 {
+            const v = dbg(20 + 22);
+            region r(capacity: 4096) {
+                const s = f"val={v} hex={v:x}";
+                println(s);
+                eprintln(f"err_check={v}");
+            }
+            return v;
+        }
+    )";
+    auto dbg_res = jit_run_i64(dbg_src);
+    REQUIRE(dbg_res.has_value());
+    CHECK(*dbg_res == 42);
+}
