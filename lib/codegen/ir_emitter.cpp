@@ -1538,6 +1538,18 @@ private:
         }
 
         const bool is_u = is_unsigned_type(operand_ty);
+        if (lhs->getType()->isIntegerTy() && rhs->getType()->isIntegerTy() &&
+            lhs->getType() != rhs->getType()) {
+            const unsigned lw = lhs->getType()->getIntegerBitWidth();
+            const unsigned rw = rhs->getType()->getIntegerBitWidth();
+            if (lw < rw) {
+                lhs = is_u ? builder_.CreateZExt(lhs, rhs->getType())
+                           : builder_.CreateSExt(lhs, rhs->getType());
+            } else {
+                rhs = is_u ? builder_.CreateZExt(rhs, lhs->getType())
+                           : builder_.CreateSExt(rhs, lhs->getType());
+            }
+        }
         switch (op) {
         case ast::BinaryOp::Add: return builder_.CreateAdd(lhs, rhs);
         case ast::BinaryOp::Sub: return builder_.CreateSub(lhs, rhs);
@@ -1621,6 +1633,10 @@ private:
             return ldst->isDoubleTy() ? builder_.CreateFPExt(src, ldst)
                                       : builder_.CreateFPTrunc(src, ldst);
         }
+        if (lsrc->isPointerTy() && ldst->isIntegerTy())
+            return builder_.CreatePtrToInt(src, ldst);
+        if (lsrc->isIntegerTy() && ldst->isPointerTy())
+            return builder_.CreateIntToPtr(src, ldst);
         return src;
     }
 
@@ -2029,6 +2045,43 @@ private:
             call.args.size() == 1) {
             return emit_expr(call.args[0].get());
         }
+        if (call.callee_name == "__slang_size_of" && call.args.size() == 1) {
+            llvm::Type* ty = lower_type(call.args[0]->type);
+            const std::uint64_t sz =
+                ty->isVoidTy() ? 0 : mod_.getDataLayout().getTypeAllocSize(ty);
+            return llvm::ConstantInt::get(i64_ty_, sz);
+        }
+        if (call.callee_name == "__slang_ptr_offset" &&
+            call.args.size() == 2) {
+            llvm::Value* base = emit_expr(call.args[0].get());
+            llvm::Value* off =
+                coerce_to_i64(emit_expr(call.args[1].get()), call.args[1]->type);
+            return builder_.CreateGEP(i8_ty_, base, off);
+        }
+        if (call.callee_name == "__slang_ptr_read" && call.args.size() == 1) {
+            llvm::Value* p = emit_expr(call.args[0].get());
+            return builder_.CreateLoad(lower_type(res_ty), p);
+        }
+        if (call.callee_name == "__slang_ptr_write" && call.args.size() == 2) {
+            llvm::Value* p = emit_expr(call.args[0].get());
+            llvm::Value* v = emit_expr(call.args[1].get());
+            builder_.CreateStore(v, p);
+            return nullptr;
+        }
+        if (call.callee_name == "__slang_slice_from_raw" &&
+            call.args.size() == 2) {
+            llvm::Value* p = emit_expr(call.args[0].get());
+            llvm::Value* len =
+                coerce_to_i64(emit_expr(call.args[1].get()), call.args[1]->type);
+            llvm::Value* agg = llvm::UndefValue::get(str_ty_);
+            agg = builder_.CreateInsertValue(agg, p, 0);
+            agg = builder_.CreateInsertValue(agg, len, 1);
+            return agg;
+        }
+        if (call.callee_name == "__slang_slice_ptr" && call.args.size() == 1) {
+            llvm::Value* s = emit_expr(call.args[0].get());
+            return builder_.CreateExtractValue(s, 0);
+        }
         if (call.callee_name == "slang_rt_bigrat_from_i64" &&
             call.args.size() == 2) {
             return builder_.CreateCall(
@@ -2355,10 +2408,10 @@ private:
             return ld;
         }
         if (iname == "atomic_load_bool" && args.size() == 1) {
-            auto* ld = builder_.CreateLoad(i1_ty_, args[0]);
+            auto* ld = builder_.CreateLoad(i8_ty_, args[0]);
             ld->setAlignment(llvm::Align(1));
             ld->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
-            return ld;
+            return builder_.CreateICmpNE(ld, llvm::ConstantInt::get(i8_ty_, 0));
         }
         if ((iname == "atomic_store_i64" || iname == "atomic_store_u64") &&
             args.size() == 2) {
@@ -2368,7 +2421,8 @@ private:
             return nullptr;
         }
         if (iname == "atomic_store_bool" && args.size() == 2) {
-            auto* st = builder_.CreateStore(args[1], args[0]);
+            llvm::Value* v8 = builder_.CreateZExt(args[1], i8_ty_);
+            auto* st = builder_.CreateStore(v8, args[0]);
             st->setAlignment(llvm::Align(1));
             st->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
             return nullptr;
@@ -2386,9 +2440,12 @@ private:
                 llvm::AtomicOrdering::SequentiallyConsistent);
         }
         if (iname == "atomic_xchg_bool" && args.size() == 2) {
-            return builder_.CreateAtomicRMW(
-                llvm::AtomicRMWInst::Xchg, args[0], args[1], llvm::Align(1),
+            llvm::Value* v8 = builder_.CreateZExt(args[1], i8_ty_);
+            llvm::Value* prev = builder_.CreateAtomicRMW(
+                llvm::AtomicRMWInst::Xchg, args[0], v8, llvm::Align(1),
                 llvm::AtomicOrdering::SequentiallyConsistent);
+            return builder_.CreateICmpNE(prev,
+                                         llvm::ConstantInt::get(i8_ty_, 0));
         }
         if ((iname == "atomic_cmpxchg_i64" || iname == "atomic_cmpxchg_u64") &&
             args.size() == 3) {

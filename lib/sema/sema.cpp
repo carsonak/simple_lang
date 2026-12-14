@@ -234,7 +234,8 @@ private:
         }
 
         for (auto& [name, sig] : fn_sigs_) {
-            if (sig.is_generic || sig.ast == nullptr)
+            if (sig.is_generic || sig.ast == nullptr ||
+                !sig.owner_struct.empty())
                 continue;
             cur_module_prefix_ = sig.module_prefix;
             resolve_fun_signature(sig, {}, sig.owner_struct);
@@ -324,7 +325,11 @@ private:
     void register_fun_decl(const ast::FunDecl* decl,
                            std::string_view prefix = {})
     {
-        const std::string name = qualify_name(prefix, decl->name);
+        const std::string name =
+            decl->is_extern ? std::string(decl->name)
+                            : qualify_name(prefix, decl->name);
+        if (decl->is_extern && fn_sigs_.contains(name))
+            return;
         check_duplicate(name, decl->span);
         fn_sigs_[name] = FnSig{
             .name = name,
@@ -339,31 +344,39 @@ private:
         const std::string& canonical_name, const ast::StructDecl* decl,
         const std::map<std::string, TypeId>& type_env)
     {
-        const std::uint32_t sid = struct_name_to_id_.at(canonical_name);
-        auto& hs = mod_.structs[sid];
-        hs.fields.clear();
-        hs.methods.clear();
+        const auto dot_pos = canonical_name.rfind('.');
+        const std::string mod_pref =
+            dot_pos == std::string::npos
+                ? std::string{}
+                : canonical_name.substr(0, dot_pos);
+        const std::string prev_pref = cur_module_prefix_;
+        cur_module_prefix_ = mod_pref;
 
+        const std::uint32_t sid = struct_name_to_id_.at(canonical_name);
+        mod_.structs[sid].fields.clear();
+        mod_.structs[sid].methods.clear();
+
+        std::vector<HirStructField> fields;
+        fields.reserve(decl->fields.size());
         for (const auto& f : decl->fields) {
-            hs.fields.push_back(HirStructField{
+            fields.push_back(HirStructField{
                 .name = std::string(f.name),
                 .type = resolve_type(f.type, type_env, canonical_name),
                 .is_pub = f.is_pub,
             });
         }
+        mod_.structs[sid].fields = std::move(fields);
 
+        std::vector<std::string> methods;
+        bool has_drop = false;
+        std::string drop_name;
         for (const ast::FunDecl* m : decl->methods) {
             const std::string mname = std::format("{}.{}", canonical_name, m->name);
-            hs.methods.push_back(mname);
+            methods.push_back(mname);
             if (m->name == "drop") {
-                hs.implements_drop = true;
-                hs.drop_fn_name = mname;
+                has_drop = true;
+                drop_name = mname;
             }
-            const auto dot = canonical_name.rfind('.');
-            const std::string mod_pref =
-                dot == std::string::npos
-                    ? std::string{}
-                    : canonical_name.substr(0, dot);
             FnSig sig{
                 .name = mname,
                 .ast = m,
@@ -376,41 +389,63 @@ private:
             fn_sigs_[mname] = std::move(sig);
             method_type_envs_[mname] = type_env;
         }
+        auto& hs = mod_.structs[sid];
+        hs.methods = std::move(methods);
+        if (has_drop) {
+            hs.implements_drop = true;
+            hs.drop_fn_name = std::move(drop_name);
+        }
+        cur_module_prefix_ = prev_pref;
     }
 
     void populate_concrete_enum(const std::string& canonical_name,
                                 const ast::EnumDecl* decl,
                                 const std::map<std::string, TypeId>& type_env)
     {
+        const auto dot_pos = canonical_name.rfind('.');
+        const std::string prev_pref = cur_module_prefix_;
+        cur_module_prefix_ =
+            dot_pos == std::string::npos
+                ? std::string{}
+                : canonical_name.substr(0, dot_pos);
         const std::uint32_t eid = enum_name_to_id_.at(canonical_name);
-        auto& he = mod_.enums[eid];
-        he.variants.clear();
+        mod_.enums[eid].variants.clear();
 
+        std::vector<HirEnumVariant> variants;
         std::uint32_t tag = 0;
         for (const auto& v : decl->variants) {
             HirEnumVariant hv{.name = std::string(v.name), .tag = tag++};
             for (const ast::TypeNode* fty : v.fields)
                 hv.payload.push_back(resolve_type(fty, type_env, canonical_name));
-            he.variants.push_back(std::move(hv));
+            variants.push_back(std::move(hv));
         }
+        mod_.enums[eid].variants = std::move(variants);
+        cur_module_prefix_ = prev_pref;
     }
 
     void populate_interface(const std::string& name,
                             const ast::InterfaceDecl* decl)
     {
         const std::uint32_t iid = interface_name_to_id_.at(name);
-        auto& hi = mod_.interfaces[iid];
+        std::map<std::string, TypeId> base_env;
+        for (const auto& g : decl->generics)
+            base_env[std::string(g.name)] = mod_.types.intern_type_param(std::string(g.name));
+        std::vector<HirInterfaceMethod> methods;
         for (const ast::FunDecl* m : decl->methods) {
+            std::map<std::string, TypeId> m_env = base_env;
+            for (const auto& g : m->generics)
+                m_env[std::string(g.name)] = mod_.types.intern_type_param(std::string(g.name));
             HirInterfaceMethod hm{.name = std::string(m->name)};
             for (const auto& p : m->params) {
                 if (p.is_self)
                     continue;
-                hm.params.push_back(resolve_type(p.type, {}, {}));
+                hm.params.push_back(resolve_type(p.type, m_env, name));
             }
-            hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, {}, {})
+            hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, m_env, name)
                                             : mod_.types.void_ty();
-            hi.methods.push_back(std::move(hm));
+            methods.push_back(std::move(hm));
         }
+        mod_.interfaces[iid].methods = std::move(methods);
     }
 
     void resolve_fun_signature(FnSig& sig,
@@ -521,6 +556,10 @@ private:
                         if (!self_struct.empty() &&
                             struct_name_to_type_.contains(self_struct)) {
                             return struct_name_to_type_.at(self_struct);
+                        }
+                        if (!self_struct.empty() &&
+                            interface_name_to_type_.contains(self_struct)) {
+                            return interface_name_to_type_.at(self_struct);
                         }
                         diag_.report_error("S0006", "'Self' used outside struct/interface",
                                            node->span);
@@ -2414,9 +2453,67 @@ private:
         });
     }
 
+    std::optional<TypeId> resolve_enum_target_type(const ast::Expr* target,
+                                                   source::SourceSpan span)
+    {
+        if (target == nullptr)
+            return std::nullopt;
+        if (const auto* id = std::get_if<ast::IdentExpr>(&target->kind)) {
+            const std::string ename = resolve_local_or_qualified(id->name);
+            if (enum_decls_.contains(ename)) {
+                const auto* edecl = enum_decls_.at(ename);
+                if (!id->generic_args.empty()) {
+                    return instantiate_generic_enum(
+                        ename, edecl, id->generic_args, *cur_type_env_,
+                        cur_owner_struct_, span);
+                }
+                if (enum_name_to_type_.contains(ename))
+                    return enum_name_to_type_.at(ename);
+            }
+        } else if (const auto* outer =
+                       std::get_if<ast::FieldExpr>(&target->kind)) {
+            if (const auto* mid =
+                    std::get_if<ast::IdentExpr>(&outer->target->kind)) {
+                const std::string raw_m(mid->name);
+                if (import_aliases_.contains(raw_m)) {
+                    const std::string qname = std::format(
+                        "{}.{}", import_aliases_.at(raw_m), outer->field);
+                    if (enum_decls_.contains(qname)) {
+                        const auto* edecl = enum_decls_.at(qname);
+                        if (!outer->generic_args.empty()) {
+                            return instantiate_generic_enum(
+                                qname, edecl, outer->generic_args,
+                                *cur_type_env_, cur_owner_struct_, span);
+                        }
+                        if (enum_name_to_type_.contains(qname))
+                            return enum_name_to_type_.at(qname);
+                    }
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
     std::unique_ptr<HirExpr> lower_field_expr(const ast::FieldExpr& f,
                                               source::SourceSpan span)
     {
+        if (auto ety = resolve_enum_target_type(f.target, span)) {
+            if (const auto* et =
+                    std::get_if<EnumType>(&mod_.types.get(*ety).kind)) {
+                const auto& he = mod_.enums[et->enum_id];
+                for (const auto& v : he.variants) {
+                    if (v.name == f.field) {
+                        return std::make_unique<HirExpr>(HirExpr{
+                            .type = *ety,
+                            .span = span,
+                            .kind = HirEnumLit{.enum_id = et->enum_id,
+                                               .variant_index = v.tag,
+                                               .payload = {}},
+                        });
+                    }
+                }
+            }
+        }
         // Enum variant constructor path `Enum.Variant` or `mod.CONST`.
         if (const auto* id = std::get_if<ast::IdentExpr>(&f.target->kind)) {
             const std::string raw_id(id->name);
@@ -2540,11 +2637,12 @@ private:
                     .kind = std::move(hc),
                 });
             }
-            if (struct_decls_.contains(sname)) {
-                std::string target_struct = sname;
+            const std::string q_sname = resolve_local_or_qualified(sname);
+            if (struct_decls_.contains(q_sname)) {
+                std::string target_struct = q_sname;
                 if (!id->generic_args.empty()) {
                     const TypeId sty = instantiate_generic_struct(
-                        sname, struct_decls_.at(sname), id->generic_args,
+                        q_sname, struct_decls_.at(q_sname), id->generic_args,
                         *cur_type_env_, cur_owner_struct_, span);
                     if (const auto* st =
                             std::get_if<StructType>(&mod_.types.get(sty).kind)) {
@@ -2582,6 +2680,112 @@ private:
             }
         }
 
+        // Built-in low-level pointer/slice/size intrinsics for pure-simple_lang std
+        if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
+            if (id->name == "size_of" && id->generic_args.size() == 1 &&
+                call.args.empty()) {
+                const TypeId target_ty = resolve_type(
+                    id->generic_args[0], *cur_type_env_, cur_owner_struct_);
+                HirCall hc;
+                hc.callee_name = "__slang_size_of";
+                hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
+                    .type = target_ty,
+                    .span = span,
+                    .kind = HirIntLit{.value = BigInt(0)},
+                }));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.usize_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "ptr_offset" && call.args.size() == 2) {
+                auto p = lower_expr(call.args[0], kInvalidTypeId);
+                auto off = lower_expr(call.args[1], mod_.types.usize_ty());
+                const TypeId res_ty = p->type;
+                HirCall hc;
+                hc.callee_name = "__slang_ptr_offset";
+                hc.args.push_back(std::move(p));
+                hc.args.push_back(std::move(off));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = res_ty,
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "ptr_read" && id->generic_args.size() == 1 &&
+                call.args.size() == 1) {
+                const TypeId target_ty = resolve_type(
+                    id->generic_args[0], *cur_type_env_, cur_owner_struct_);
+                HirCall hc;
+                hc.callee_name = "__slang_ptr_read";
+                hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = target_ty,
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "ptr_write" && id->generic_args.size() == 1 &&
+                call.args.size() == 2) {
+                const TypeId target_ty = resolve_type(
+                    id->generic_args[0], *cur_type_env_, cur_owner_struct_);
+                HirCall hc;
+                hc.callee_name = "__slang_ptr_write";
+                hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+                hc.args.push_back(lower_expr(call.args[1], target_ty));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.void_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "slice_from_raw" && id->generic_args.size() == 1 &&
+                call.args.size() == 2) {
+                const TypeId elem_ty = resolve_type(
+                    id->generic_args[0], *cur_type_env_, cur_owner_struct_);
+                HirCall hc;
+                hc.callee_name = "__slang_slice_from_raw";
+                hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+                hc.args.push_back(
+                    lower_expr(call.args[1], mod_.types.usize_ty()));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.intern_slice(elem_ty),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "str_from_raw" && call.args.size() == 2) {
+                HirCall hc;
+                hc.callee_name = "__slang_slice_from_raw";
+                hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+                hc.args.push_back(
+                    lower_expr(call.args[1], mod_.types.usize_ty()));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.str_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if ((id->name == "slice_ptr" || id->name == "str_ptr") &&
+                call.args.size() == 1) {
+                auto s = lower_expr(call.args[0], kInvalidTypeId);
+                TypeId elem_ty = mod_.types.intern_unsigned(8);
+                if (const auto* sl =
+                        std::get_if<SliceType>(&mod_.types.get(s->type).kind)) {
+                    elem_ty = sl->elem;
+                }
+                HirCall hc;
+                hc.callee_name = "__slang_slice_ptr";
+                hc.args.push_back(std::move(s));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.intern_pointer(elem_ty, false),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+        }
+
         // Prelude `drop(move val)` compile-time Drop constraint verification.
         if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
             if (id->name == "drop" && call.args.size() == 1) {
@@ -2608,6 +2812,31 @@ private:
 
         // Method call syntax `recv.method(args...)` & enum variant `Enum.Variant(args...)`.
         if (const auto* fld = std::get_if<ast::FieldExpr>(&call.callee->kind)) {
+            if (auto ety = resolve_enum_target_type(fld->target, span)) {
+                if (const auto* et =
+                        std::get_if<EnumType>(&mod_.types.get(*ety).kind)) {
+                    const auto& he = mod_.enums[et->enum_id];
+                    for (const auto& v : he.variants) {
+                        if (v.name == fld->field) {
+                            HirEnumLit hel{.enum_id = et->enum_id,
+                                           .variant_index = v.tag,
+                                           .payload = {}};
+                            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                                const TypeId pty = i < v.payload.size()
+                                                       ? v.payload[i]
+                                                       : kInvalidTypeId;
+                                hel.payload.push_back(
+                                    lower_expr(call.args[i], pty));
+                            }
+                            return std::make_unique<HirExpr>(HirExpr{
+                                .type = *ety,
+                                .span = span,
+                                .kind = std::move(hel),
+                            });
+                        }
+                    }
+                }
+            }
             // Enum variant payload constructor `Enum.Variant(a, b)` or `mod.fn(args...)` / `mod.Struct(args...)`
             if (const auto* id = std::get_if<ast::IdentExpr>(&fld->target->kind)) {
                 const std::string raw_id(id->name);

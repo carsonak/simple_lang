@@ -1,0 +1,210 @@
+/// @file std/sync/sync.sl
+/// @brief Atomic primitives and coroutine-aware Mutex, Semaphore, and WaitGroup.
+
+import std.core;
+
+@[intrinsic("atomic_load_i64")]
+fun __sync_load_i64(p: *i64) -> i64;
+@[intrinsic("atomic_store_i64")]
+fun __sync_store_i64(p: *mut i64, v: i64);
+@[intrinsic("atomic_add_i64")]
+fun __sync_add_i64(p: *mut i64, v: i64) -> i64;
+@[intrinsic("atomic_sub_i64")]
+fun __sync_sub_i64(p: *mut i64, v: i64) -> i64;
+@[intrinsic("atomic_cmpxchg_i64")]
+fun __sync_cas_i64(p: *mut i64, expected: i64, desired: i64) -> bool;
+
+@[intrinsic("atomic_load_u64")]
+fun __sync_load_u64(p: *u64) -> u64;
+@[intrinsic("atomic_store_u64")]
+fun __sync_store_u64(p: *mut u64, v: u64);
+@[intrinsic("atomic_add_u64")]
+fun __sync_add_u64(p: *mut u64, v: u64) -> u64;
+
+@[intrinsic("atomic_load_bool")]
+fun __sync_load_bool(p: *u8) -> bool;
+@[intrinsic("atomic_store_bool")]
+fun __sync_store_bool(p: *mut u8, v: bool);
+@[intrinsic("atomic_xchg_bool")]
+fun __sync_xchg_bool(p: *mut u8, v: bool) -> bool;
+
+extern "C" fun slang_rt_mutex_new() -> *mut u8;
+extern "C" fun slang_rt_mutex_lock(m: *mut u8);
+extern "C" fun slang_rt_mutex_try_lock(m: *mut u8) -> i32;
+extern "C" fun slang_rt_mutex_unlock(m: *mut u8);
+extern "C" fun slang_rt_mutex_drop(m: *mut u8);
+
+extern "C" fun slang_rt_sem_new(permits: i64) -> *mut u8;
+extern "C" fun slang_rt_sem_acquire(s: *mut u8);
+extern "C" fun slang_rt_sem_try_acquire(s: *mut u8) -> i32;
+extern "C" fun slang_rt_sem_release(s: *mut u8);
+extern "C" fun slang_rt_sem_drop(s: *mut u8);
+
+extern "C" fun slang_rt_wg_new() -> *mut u8;
+extern "C" fun slang_rt_wg_add(wg: *mut u8, delta: i64);
+extern "C" fun slang_rt_wg_done(wg: *mut u8);
+extern "C" fun slang_rt_wg_wait(wg: *mut u8);
+extern "C" fun slang_rt_wg_drop(wg: *mut u8);
+
+pub struct AtomicI64 {
+    val: i64;
+
+    pub fun new(initial: i64 = 0) -> Self {
+        return AtomicI64.{ val: initial };
+    }
+
+    pub fun load(self: *Self) -> i64 {
+        return __sync_load_i64(self.val.&);
+    }
+
+    pub fun store(self: *mut Self, v: i64) {
+        __sync_store_i64(self.val.&mut, v);
+    }
+
+    pub fun fetch_add(self: *mut Self, delta: i64) -> i64 {
+        return __sync_add_i64(self.val.&mut, delta);
+    }
+
+    pub fun fetch_sub(self: *mut Self, delta: i64) -> i64 {
+        return __sync_sub_i64(self.val.&mut, delta);
+    }
+
+    pub fun compare_exchange(self: *mut Self, expected: i64, desired: i64) -> bool {
+        return __sync_cas_i64(self.val.&mut, expected, desired);
+    }
+}
+
+pub struct AtomicU64 {
+    val: u64;
+
+    pub fun new(initial: u64 = 0) -> Self {
+        return AtomicU64.{ val: initial };
+    }
+
+    pub fun load(self: *Self) -> u64 {
+        return __sync_load_u64(self.val.&);
+    }
+
+    pub fun store(self: *mut Self, v: u64) {
+        __sync_store_u64(self.val.&mut, v);
+    }
+
+    pub fun fetch_add(self: *mut Self, delta: u64) -> u64 {
+        return __sync_add_u64(self.val.&mut, delta);
+    }
+}
+
+pub struct AtomicBool {
+    val: u8;
+
+    pub fun new(initial: bool = false) -> Self {
+        return AtomicBool.{ val: if initial { yield 1; } else { yield 0; } };
+    }
+
+    pub fun load(self: *Self) -> bool {
+        return __sync_load_bool(self.val.&);
+    }
+
+    pub fun store(self: *mut Self, v: bool) {
+        __sync_store_bool(self.val.&mut, v);
+    }
+
+    pub fun swap(self: *mut Self, v: bool) -> bool {
+        return __sync_xchg_bool(self.val.&mut, v);
+    }
+}
+
+pub struct MutexGuard![T] {
+    handle: *mut u8;
+    data_ptr: *mut T;
+
+    pub fun get(self: *Self) -> T {
+        return self.data_ptr.*;
+    }
+
+    pub fun set(self: *mut Self, val: T) {
+        self.data_ptr.* = val;
+    }
+
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_mutex_unlock(self.handle);
+            self.handle = 0 as *mut u8;
+        }
+    }
+}
+
+pub struct Mutex![T] {
+    handle: *mut u8;
+    value: T;
+
+    pub fun new(val: T) -> Self {
+        return Mutex![T].{ handle: slang_rt_mutex_new(), value: val };
+    }
+
+    pub fun lock(self: *mut Self) -> MutexGuard![T] {
+        slang_rt_mutex_lock(self.handle);
+        return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.&mut };
+    }
+
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_mutex_drop(self.handle);
+            self.handle = 0 as *mut u8;
+        }
+    }
+}
+
+pub struct Semaphore {
+    handle: *mut u8;
+
+    pub fun new(permits: i64 = 1) -> Self {
+        return Semaphore.{ handle: slang_rt_sem_new(permits) };
+    }
+
+    pub fun acquire(self: *Self) {
+        slang_rt_sem_acquire(self.handle);
+    }
+
+    pub fun try_acquire(self: *Self) -> bool {
+        return slang_rt_sem_try_acquire(self.handle) != 0;
+    }
+
+    pub fun release(self: *Self) {
+        slang_rt_sem_release(self.handle);
+    }
+
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_sem_drop(self.handle);
+            self.handle = 0 as *mut u8;
+        }
+    }
+}
+
+pub struct WaitGroup {
+    handle: *mut u8;
+
+    pub fun new() -> Self {
+        return WaitGroup.{ handle: slang_rt_wg_new() };
+    }
+
+    pub fun add(self: *Self, delta: i64) {
+        slang_rt_wg_add(self.handle, delta);
+    }
+
+    pub fun done(self: *Self) {
+        slang_rt_wg_done(self.handle);
+    }
+
+    pub fun wait_all(self: *Self) {
+        slang_rt_wg_wait(self.handle);
+    }
+
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_wg_drop(self.handle);
+            self.handle = 0 as *mut u8;
+        }
+    }
+}

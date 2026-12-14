@@ -346,3 +346,102 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
 
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
+          "[driver][std][e2e]")
+{
+    namespace fs = std::filesystem;
+    fs::path std_dir;
+    for (const fs::path cand : {"std", "../std", "../../std"}) {
+        if (fs::exists(cand / "core/core.sl")) {
+            std_dir = fs::canonical(cand);
+            break;
+        }
+    }
+    REQUIRE(!std_dir.empty());
+
+    const fs::path tmp = fs::temp_directory_path() / "slang_std_phase3_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+
+    const fs::path main_sl = tmp / "main.sl";
+    {
+        std::ofstream f(main_sl);
+        f << "import std.core;\n"
+          << "import std.collections;\n"
+          << "import std.io;\n"
+          << "import std.env;\n"
+          << "import std.sync;\n\n"
+          << "fun main() -> i64 {\n"
+          << "    var v = collections.Vec![i64](4);\n"
+          << "    v.push(30);\n"
+          << "    v.push(10);\n"
+          << "    v.push(20);\n"
+          << "    v.sort_by(fun(a: i64, b: i64) -> i64 { return a - b; });\n"
+          << "    const v0 = match v.get(0) {\n"
+          << "        core.Option.Some(x) => x,\n"
+          << "        core.Option.None => 0,\n"
+          << "    };\n\n"
+          << "    var hm = collections.HashMap![str, i64](8);\n"
+          << "    hm.insert(\"alpha\", 7);\n"
+          << "    hm.insert(\"beta\", 13);\n"
+          << "    const hv = match hm.get(\"alpha\") {\n"
+          << "        core.Option.Some(x) => x,\n"
+          << "        core.Option.None => 0,\n"
+          << "    };\n\n"
+          << "    var dq = collections.Deque![i64](4);\n"
+          << "    dq.push_back(5);\n"
+          << "    dq.push_front(2);\n"
+          << "    const dq_f = match dq.pop_front() {\n"
+          << "        core.Option.Some(x) => x,\n"
+          << "        core.Option.None => 0,\n"
+          << "    };\n\n"
+          << "    var hp = collections.BinaryHeap![i64](4);\n"
+          << "    hp.push(3);\n"
+          << "    hp.push(9);\n"
+          << "    hp.push(1);\n"
+          << "    const hp_top = match hp.pop() {\n"
+          << "        core.Option.Some(x) => x,\n"
+          << "        core.Option.None => 0,\n"
+          << "    };\n\n"
+          << "    var sb = collections.StringBuilder(16);\n"
+          << "    sb.push_str(\"ok\");\n\n"
+          << "    var cur = io.Cursor(sb.as_str().as_bytes());\n"
+          << "    var cwd_buf = collections.ByteBuf(128);\n"
+          << "    const has_cwd = env.cwd_into(cwd_buf.&mut);\n\n"
+          << "    var mu = sync.Mutex![i64](40);\n"
+          << "    {\n"
+          << "        var g = mu.lock();\n"
+          << "        g.set(g.get() + 2);\n"
+          << "    }\n"
+          << "    const mu_v = mu.lock().get();\n\n"
+          << "    var at = sync.AtomicI64(5);\n"
+          << "    at.fetch_add(3);\n\n"
+          << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
+          << "    return v0 + hv + dq_f + hp_top + (cur.position() as i64) + (sb.len() as i64) + mu_v + at.load() + cwd_bonus;\n"
+          << "}\n";
+    }
+
+    const fs::path exe_out = tmp / "std_test_bin";
+    DriverOptions opts;
+    opts.build_exe = true;
+    opts.dump_tokens = false;
+    opts.std_path = std_dir.string();
+    opts.output_path = exe_out.string();
+    opts.input_files = {main_sl.string()};
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(driver.run(in, out, err) == 0);
+    CHECK(err.str() == "");
+    REQUIRE(fs::exists(exe_out));
+
+    const int rc = std::system(exe_out.string().c_str());
+    CHECK(WIFEXITED(rc));
+    // v0(10) + hv(7) + dq_f(2) + hp_top(9) + cur_pos(0) + sb_len(2) + mu_v(42) + at(8) + cwd(1) = 81
+    CHECK(WEXITSTATUS(rc) == 81);
+
+    fs::remove_all(tmp, ec);
+}

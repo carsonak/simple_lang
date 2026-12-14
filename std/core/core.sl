@@ -1,0 +1,196 @@
+/// @file std/core/core.sl
+/// @brief Core interfaces, Option/Result, ScopeGuard, Hasher, and Rc/Arc.
+
+extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
+extern "C" fun slang_rt_mem_free(ptr: *mut u8);
+
+@[intrinsic("atomic_load_i64")]
+fun __core_atomic_load(p: *i64) -> i64;
+@[intrinsic("atomic_add_i64")]
+fun __core_atomic_add(p: *mut i64, v: i64) -> i64;
+@[intrinsic("atomic_sub_i64")]
+fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
+
+pub enum Option![T] {
+    None,
+    Some(T),
+}
+
+pub enum Result![T, E] {
+    Ok(T),
+    Err(E),
+}
+
+pub enum Ordering {
+    Less,
+    Equal,
+    Greater,
+}
+
+pub interface Drop {
+    fun drop(self: *mut Self);
+}
+
+pub interface Eq {
+    fun eq(self: *Self, other: *Self) -> bool;
+}
+
+pub interface Ord {
+    fun cmp(self: *Self, other: *Self) -> Ordering;
+}
+
+pub interface Hasher {
+    fun write_bytes(self: *mut Self, bytes: []u8);
+    fun write_u64(self: *mut Self, v: u64);
+    fun finish(self: *Self) -> u64;
+}
+
+pub interface Hash {
+    fun hash![H: Hasher](self: *Self, state: *mut H);
+}
+
+pub interface Display {
+    fun fmt(self: *Self, buf: *mut FmtBuf);
+}
+
+pub interface Format {
+    fun fmt_with(self: *Self, spec: str, buf: *mut FmtBuf);
+}
+
+pub interface Repr {
+    fun repr(self: *Self, buf: *mut FmtBuf);
+}
+
+pub interface Iterable![T] {
+    fun iter_len(self: *Self) -> usize;
+    fun iter_get(self: *Self, idx: usize) -> T;
+}
+
+pub struct FnvHasher {
+    state: u64;
+
+    pub fun new() -> Self {
+        return FnvHasher.{ state: 14695981039346656037 };
+    }
+
+    pub fun write_bytes(self: *mut Self, bytes: []u8) {
+        const n = bytes.len();
+        for var i: usize = 0; i < n; i += 1 {
+            self.state = self.state ^ (bytes[i] as u64);
+            self.state = self.state * 1099511628211;
+        }
+    }
+
+    pub fun write_u64(self: *mut Self, v: u64) {
+        self.state = self.state ^ v;
+        self.state = self.state * 1099511628211;
+    }
+
+    pub fun finish(self: *Self) -> u64 {
+        return self.state;
+    }
+}
+
+pub fun fnv1a_bytes(bytes: []u8) -> u64 {
+    var h = FnvHasher();
+    h.write_bytes(bytes);
+    return h.finish();
+}
+
+pub fun fnv1a_str(s: str) -> u64 {
+    return fnv1a_bytes(s.as_bytes());
+}
+
+pub struct ScopeGuard {
+    cb: fun() -> ();
+    active: bool;
+
+    pub fun new(cb: fun() -> ()) -> Self {
+        return ScopeGuard.{ cb: cb, active: true };
+    }
+
+    pub fun dismiss(self: *mut Self) {
+        self.active = false;
+    }
+
+    pub fun drop(self: *mut Self) {
+        if self.active {
+            self.active = false;
+            const f = self.cb;
+            f();
+        }
+    }
+}
+
+pub fun guard(f: fun() -> ()) -> ScopeGuard {
+    return ScopeGuard(f);
+}
+
+pub struct Rc![T] {
+    raw: *mut u8;
+
+    pub fun new(val: T) -> Self {
+        const elem_sz = size_of![T]();
+        const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
+        ptr_write![i64](mem, 1);
+        const val_ptr = ptr_offset(mem, 8);
+        ptr_write![T](val_ptr, val);
+        return Rc![T].{ raw: mem };
+    }
+
+    pub fun clone(self: *Self) -> Self {
+        const rc = ptr_read![i64](self.raw);
+        ptr_write![i64](self.raw, rc + 1);
+        return Rc![T].{ raw: self.raw };
+    }
+
+    pub fun get(self: *Self) -> T {
+        return ptr_read![T](ptr_offset(self.raw, 8));
+    }
+
+    pub fun strong_count(self: *Self) -> i64 {
+        return ptr_read![i64](self.raw);
+    }
+
+    pub fun drop(self: *mut Self) {
+        const rc = ptr_read![i64](self.raw);
+        if rc <= 1 {
+            slang_rt_mem_free(self.raw);
+        } else {
+            ptr_write![i64](self.raw, rc - 1);
+        }
+    }
+}
+
+pub struct Arc![T] {
+    raw: *mut u8;
+
+    pub fun new(val: T) -> Self {
+        const elem_sz = size_of![T]();
+        const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
+        ptr_write![i64](mem, 1);
+        const val_ptr = ptr_offset(mem, 8);
+        ptr_write![T](val_ptr, val);
+        return Arc![T].{ raw: mem };
+    }
+
+    pub fun clone(self: *Self) -> Self {
+        __core_atomic_add(self.raw as *mut i64, 1);
+        return Arc![T].{ raw: self.raw };
+    }
+
+    pub fun get(self: *Self) -> T {
+        return ptr_read![T](ptr_offset(self.raw, 8));
+    }
+
+    pub fun strong_count(self: *Self) -> i64 {
+        return __core_atomic_load(self.raw as *i64);
+    }
+
+    pub fun drop(self: *mut Self) {
+        const prev = __core_atomic_sub(self.raw as *mut i64, 1);
+        if prev <= 1 {
+            slang_rt_mem_free(self.raw);
+        }
+    }
+}
