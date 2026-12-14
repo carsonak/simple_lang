@@ -108,6 +108,8 @@ struct Vec2 {
   8. Bitwise `&`, then `^`, then `|`
   9. Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`
   10. Logical `and`, then `or`
+- **Operand types**: Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool`, and pointers. Structs, enums, tuples, arrays, slices, unions, and `Any` have no built-in operators (`S0028`).
+- **Generic enum variants**: `Result.Ok(v)` takes its type arguments from the expected type (a `return`, an annotated binding, a parameter). Without one, write them out: `Result![i64, str].Ok(v)` (`S0022`). Variants are also reachable through a type alias: `type Res = Result![i64, str];` then `Res.Ok(v)`.
 
 ---
 

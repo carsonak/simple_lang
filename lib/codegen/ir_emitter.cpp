@@ -2198,6 +2198,24 @@ private:
         return emit_binary_values(b.op, b.lhs->type, lhs, rhs);
     }
 
+    /// @brief Turns a three-way comparison result into a boolean.
+    /// @param op Comparison operator.
+    /// @param cmp `i32` that is negative, zero, or positive.
+    /// @return `i1` outcome of `cmp op 0`.
+    llvm::Value* emit_ordering(ast::BinaryOp op, llvm::Value* cmp)
+    {
+        llvm::Value* zero = llvm::ConstantInt::get(i32_ty_, 0);
+        switch (op) {
+        case ast::BinaryOp::Eq: return builder_.CreateICmpEQ(cmp, zero);
+        case ast::BinaryOp::Ne: return builder_.CreateICmpNE(cmp, zero);
+        case ast::BinaryOp::Lt: return builder_.CreateICmpSLT(cmp, zero);
+        case ast::BinaryOp::Le: return builder_.CreateICmpSLE(cmp, zero);
+        case ast::BinaryOp::Gt: return builder_.CreateICmpSGT(cmp, zero);
+        case ast::BinaryOp::Ge: return builder_.CreateICmpSGE(cmp, zero);
+        default: return zero;
+        }
+    }
+
     llvm::Value* emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
                                     llvm::Value* lhs, llvm::Value* rhs)
     {
@@ -2227,16 +2245,7 @@ private:
                 llvm::Value* cmp = builder_.CreateCall(
                     rt_fn("slang_rt_bigint_cmp", i32_ty_, {ptr_ty_, ptr_ty_}),
                     {lhs, rhs});
-                llvm::Value* zero = llvm::ConstantInt::get(i32_ty_, 0);
-                switch (op) {
-                case ast::BinaryOp::Eq: return builder_.CreateICmpEQ(cmp, zero);
-                case ast::BinaryOp::Ne: return builder_.CreateICmpNE(cmp, zero);
-                case ast::BinaryOp::Lt: return builder_.CreateICmpSLT(cmp, zero);
-                case ast::BinaryOp::Le: return builder_.CreateICmpSLE(cmp, zero);
-                case ast::BinaryOp::Gt: return builder_.CreateICmpSGT(cmp, zero);
-                case ast::BinaryOp::Ge: return builder_.CreateICmpSGE(cmp, zero);
-                default: return zero;
-                }
+                return emit_ordering(op, cmp);
             }
             }
         }
@@ -2260,18 +2269,20 @@ private:
                 llvm::Value* cmp = builder_.CreateCall(
                     rt_fn(pfx + "cmp", i32_ty_, {ptr_ty_, ptr_ty_}),
                     {lhs, rhs});
-                llvm::Value* zero = llvm::ConstantInt::get(i32_ty_, 0);
-                switch (op) {
-                case ast::BinaryOp::Eq: return builder_.CreateICmpEQ(cmp, zero);
-                case ast::BinaryOp::Ne: return builder_.CreateICmpNE(cmp, zero);
-                case ast::BinaryOp::Lt: return builder_.CreateICmpSLT(cmp, zero);
-                case ast::BinaryOp::Le: return builder_.CreateICmpSLE(cmp, zero);
-                case ast::BinaryOp::Gt: return builder_.CreateICmpSGT(cmp, zero);
-                case ast::BinaryOp::Ge: return builder_.CreateICmpSGE(cmp, zero);
-                default: return zero;
-                }
+                return emit_ordering(op, cmp);
             }
             }
+        }
+
+        if (operand_ty == hir_.types.str_ty()) {
+            llvm::Value* cmp = builder_.CreateCall(
+                rt_fn("slang_rt_str_cmp", i32_ty_,
+                      {ptr_ty_, i64_ty_, ptr_ty_, i64_ty_}),
+                {builder_.CreateExtractValue(lhs, 0),
+                 builder_.CreateExtractValue(lhs, 1),
+                 builder_.CreateExtractValue(rhs, 0),
+                 builder_.CreateExtractValue(rhs, 1)});
+            return emit_ordering(op, cmp);
         }
 
         if (is_float_type(operand_ty)) {
@@ -2287,7 +2298,7 @@ private:
                 return builder_.CreateCall(pow_fn, {lhs, rhs});
             }
             case ast::BinaryOp::Eq: return builder_.CreateFCmpOEQ(lhs, rhs);
-            case ast::BinaryOp::Ne: return builder_.CreateFCmpONE(lhs, rhs);
+            case ast::BinaryOp::Ne: return builder_.CreateFCmpUNE(lhs, rhs);
             case ast::BinaryOp::Lt: return builder_.CreateFCmpOLT(lhs, rhs);
             case ast::BinaryOp::Le: return builder_.CreateFCmpOLE(lhs, rhs);
             case ast::BinaryOp::Gt: return builder_.CreateFCmpOGT(lhs, rhs);

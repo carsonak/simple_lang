@@ -832,6 +832,16 @@ void slang_rt_mem_set(void* dst, int32_t val, int64_t n);
 /// @return `< 0`, `0`, or `> 0`.
 int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n);
 
+/// @brief Orders two strings byte by byte; a prefix sorts before the longer string.
+/// @param a Bytes of the first string.
+/// @param a_len Byte length of @p a.
+/// @param b Bytes of the second string.
+/// @param b_len Byte length of @p b.
+/// @return Negative, zero, or positive as @p a is less than, equal to, or
+///         greater than @p b.
+int32_t slang_rt_str_cmp(const char* a, int64_t a_len, const char* b,
+                         int64_t b_len);
+
 // ============================================================================
 // Socket & Linux `epoll` Netpoller Shims (`rt_net_poll.cpp`)
 // ============================================================================

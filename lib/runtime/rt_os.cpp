@@ -271,6 +271,15 @@ void slang_rt_mem_set(void* dst, int32_t val, int64_t n)
         std::memset(dst, val, static_cast<size_t>(n));
 }
 
+int32_t slang_rt_str_cmp(const char* a, int64_t a_len, const char* b,
+                         int64_t b_len)
+{
+    const int32_t head = slang_rt_mem_cmp(a, b, a_len < b_len ? a_len : b_len);
+    if (head != 0)
+        return head;
+    return a_len < b_len ? -1 : (a_len > b_len ? 1 : 0);
+}
+
 int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n)
 {
     if (n <= 0)

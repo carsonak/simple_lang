@@ -914,6 +914,63 @@ fun main() -> i64 { return score(mk(2)) * 10 + score(mk(1)); }
     CHECK(*res == 12);
 }
 
+TEST_CASE("Generic enum variants take their type arguments from the context",
+          "[codegen][jit][e2e][enum]")
+{
+    auto res = jit_run_i64(R"(
+enum Opt![T] { Some(T), None }
+enum Res![T, E] { Ok(T), Err(E) }
+type Out = Res![i64, str];
+fun half(x: i64) -> Res![i64, str] {
+    if x % 2 != 0 { return Res.Err("odd"); }
+    return Res.Ok(x / 2);
+}
+fun third(x: i64) -> Out { return Out.Ok(x / 3); }
+fun get(o: Opt![i64]) -> i64 { return match o { Opt.Some(v) => v, Opt.None => 5, }; }
+fun main() -> i64 {
+    const none: Opt![i64] = Opt.None;
+    const a = match half(8) { Res.Ok(v) => v, Res.Err(_) => 0, };
+    const b = match third(9) { Res.Ok(v) => v, Res.Err(_) => 0, };
+    return a * 1000 + b * 100 + get(none) * 10 + get(Opt.Some(2));
+}
+)");
+    REQUIRE(res.has_value());
+    CHECK(*res == 4352);
+
+    CHECK_FALSE(jit_run_i64(R"(
+enum Opt![T] { Some(T), None }
+fun main() -> i64 { const x = Opt.None; return 0; }
+)").has_value());
+}
+
+TEST_CASE("Comparison operators cover strings and NaN and reject compound types",
+          "[codegen][jit][e2e]")
+{
+    auto res = jit_run_i64(R"(
+fun main() -> i64 {
+    var n: i64 = 0;
+    const a = "abc";
+    if a == "abc" and a != "abd" and a != "ab" { n += 1; }
+    if a < "abd" and "ab" < a and a <= "abc" and a > "" and a >= "abc" { n += 10; }
+    const zero: f64 = 0.0;
+    const nan = zero / zero;
+    if nan != nan and not (nan == nan) { n += 100; }
+    return n;
+}
+)");
+    REQUIRE(res.has_value());
+    CHECK(*res == 111);
+
+    for (const char* body :
+         {"const p = (1, 2); const q = (1, 2); if p == q { return 1; }",
+          "var s = \"a\"; s += \"b\";", "if \"a\" == 1 { return 1; }"}) {
+        auto bad = jit_run_i64(std::string("fun main() -> i64 { ") + body +
+                               " return 0; }");
+        REQUIRE_FALSE(bad.has_value());
+        CHECK(bad.error() == "sema error");
+    }
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {

@@ -1610,6 +1610,9 @@ private:
                         }
                     }
                     auto val = lower_expr(s.value, target->type);
+                    if (s.op != ast::AssignOp::Assign)
+                        check_operands(ast::BinaryOp::Add, target->type,
+                                       val->type, stmt->span);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirAssign{.op = s.op,
@@ -2006,7 +2009,7 @@ private:
                         .kind = HirCast{.operand = std::move(op)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::CallExpr>) {
-                    return lower_call_expr(e, expr->span, false);
+                    return lower_call_expr(e, expected, expr->span, false);
                 } else if constexpr (std::is_same_v<T, ast::IndexExpr>) {
                     auto tgt = lower_expr(e.target, kInvalidTypeId);
                     auto idx = lower_expr(e.index, mod_.types.usize_ty());
@@ -2053,7 +2056,7 @@ private:
                                          .end = std::move(end_hir)},
                     });
                 } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
-                    return lower_field_expr(e, expr->span);
+                    return lower_field_expr(e, expected, expr->span);
                 } else if constexpr (std::is_same_v<T, ast::DerefExpr>) {
                     auto tgt = lower_expr(e.target, kInvalidTypeId);
                     TypeId elem_ty = mod_.types.error_ty();
@@ -2384,7 +2387,7 @@ private:
     {
         if (u.op == ast::UnaryOp::Cor) {
             if (const auto* call = std::get_if<ast::CallExpr>(&u.operand->kind))
-                return lower_call_expr(*call, span, true);
+                return lower_call_expr(*call, expected, span, true);
         }
 
         if (u.op == ast::UnaryOp::Move) {
@@ -2465,6 +2468,49 @@ private:
         });
     }
 
+    /// @brief Reports operand types that have no built-in operators (`S0028`).
+    /// @param op Operator.
+    /// @param lhs Type of the left operand.
+    /// @param rhs Type of the right operand.
+    /// @param span Source span of the whole expression.
+    void check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
+                        source::SourceSpan span)
+    {
+        const TypeId str = mod_.types.str_ty();
+        const bool is_cmp =
+            op == ast::BinaryOp::Eq || op == ast::BinaryOp::Ne ||
+            op == ast::BinaryOp::Lt || op == ast::BinaryOp::Le ||
+            op == ast::BinaryOp::Gt || op == ast::BinaryOp::Ge;
+        if ((lhs == str || rhs == str) && lhs != mod_.types.error_ty() &&
+            rhs != mod_.types.error_ty()) {
+            if (lhs == rhs && is_cmp)
+                return;
+        } else if (!is_compound(lhs) && !is_compound(rhs)) {
+            return;
+        }
+        diag_.report_error(
+            "S0028",
+            std::format("operator is not defined for '{}' and '{}'",
+                        mod_.types.to_string(lhs), mod_.types.to_string(rhs)),
+            span, is_compound(lhs) ? "compare the parts, or use 'match'" : "");
+    }
+
+    /// @brief Reports whether values of @p ty consist of several parts, so that
+    ///        the built-in operators cannot apply.
+    /// @param ty Type to classify.
+    /// @return True for structs, enums, tuples, arrays, slices, unions, and `Any`.
+    [[nodiscard]] bool is_compound(TypeId ty) const
+    {
+        const auto& k = mod_.types.get(ty).kind;
+        return std::holds_alternative<StructType>(k) ||
+               std::holds_alternative<EnumType>(k) ||
+               std::holds_alternative<TupleType>(k) ||
+               std::holds_alternative<ArrayType>(k) ||
+               std::holds_alternative<SliceType>(k) ||
+               std::holds_alternative<UnionType>(k) ||
+               std::holds_alternative<AnyType>(k);
+    }
+
     std::unique_ptr<HirExpr> lower_binary_expr(const ast::BinaryExpr& b,
                                                TypeId expected,
                                                source::SourceSpan span)
@@ -2492,6 +2538,7 @@ private:
             rhs = lower_expr(b.rhs, lhs->type);
         }
 
+        check_operands(b.op, lhs->type, rhs->type, span);
         const TypeId out_ty = (is_logic || is_cmp) ? mod_.types.bool_ty()
                                                    : lhs->type;
         return std::make_unique<HirExpr>(HirExpr{
@@ -2503,51 +2550,97 @@ private:
         });
     }
 
+    /// @brief Resolves the `Enum` in `Enum.Variant`, including `mod.Enum![T]`
+    ///        and type aliases.
+    /// @param target Expression before the variant name.
+    /// @param expected Type the context asks for, see `resolve_enum_name`.
+    /// @param span Source span for diagnostics.
+    /// @return Enum type, the error type after reporting, or nothing when
+    ///         @p target does not name an enum.
     std::optional<TypeId> resolve_enum_target_type(const ast::Expr* target,
+                                                   TypeId expected,
                                                    source::SourceSpan span)
     {
         if (target == nullptr)
             return std::nullopt;
         if (const auto* id = std::get_if<ast::IdentExpr>(&target->kind)) {
-            const std::string ename = resolve_local_or_qualified(id->name);
-            if (enum_decls_.contains(ename)) {
-                const auto* edecl = enum_decls_.at(ename);
-                if (!id->generic_args.empty()) {
-                    return instantiate_generic_enum(
-                        ename, edecl, id->generic_args, *cur_type_env_,
-                        cur_owner_struct_, span);
-                }
-                if (enum_name_to_type_.contains(ename))
-                    return enum_name_to_type_.at(ename);
-            }
-        } else if (const auto* outer =
-                       std::get_if<ast::FieldExpr>(&target->kind)) {
-            if (const auto* mid =
-                    std::get_if<ast::IdentExpr>(&outer->target->kind)) {
-                const std::string raw_m(mid->name);
-                if (import_aliases_.contains(raw_m)) {
-                    const std::string qname = std::format(
-                        "{}.{}", import_aliases_.at(raw_m), outer->field);
-                    if (enum_decls_.contains(qname)) {
-                        const auto* edecl = enum_decls_.at(qname);
-                        if (!outer->generic_args.empty()) {
-                            return instantiate_generic_enum(
-                                qname, edecl, outer->generic_args,
-                                *cur_type_env_, cur_owner_struct_, span);
-                        }
-                        if (enum_name_to_type_.contains(qname))
-                            return enum_name_to_type_.at(qname);
-                    }
-                }
-            }
+            if (lookup_local(id->name) != nullptr)
+                return std::nullopt;
+            return resolve_enum_name(resolve_local_or_qualified(id->name),
+                                     id->generic_args, expected, span);
         }
-        return std::nullopt;
+        const auto* outer = std::get_if<ast::FieldExpr>(&target->kind);
+        if (outer == nullptr)
+            return std::nullopt;
+        const auto* mod = std::get_if<ast::IdentExpr>(&outer->target->kind);
+        if (mod == nullptr || lookup_local(mod->name) != nullptr)
+            return std::nullopt;
+        const auto alias = import_aliases_.find(std::string(mod->name));
+        if (alias == import_aliases_.end())
+            return std::nullopt;
+        return resolve_enum_name(
+            std::format("{}.{}", alias->second, outer->field),
+            outer->generic_args, expected, span);
+    }
+
+    /// @brief Resolves a canonical enum or type alias name to an enum type.
+    /// @param name Canonical name.
+    /// @param generic_args Explicit type arguments, possibly empty.
+    /// @param expected Type the context asks for, used to infer missing type
+    ///        arguments (`const r: Result![i64, E] = Result.Ok(1);`).
+    /// @param span Source span for diagnostics.
+    /// @return Enum type; the error type when type arguments are missing and
+    ///         cannot be inferred (`S0022`); nothing when @p name is no enum.
+    template <typename TypeNodes>
+    std::optional<TypeId> resolve_enum_name(const std::string& name,
+                                            const TypeNodes& generic_args,
+                                            TypeId expected,
+                                            source::SourceSpan span)
+    {
+        if (const auto it = alias_decls_.find(name);
+            it != alias_decls_.end() &&
+            it->second->generics.size() == generic_args.size()) {
+            std::map<std::string, TypeId> env = *cur_type_env_;
+            for (std::size_t i = 0; i < generic_args.size(); ++i) {
+                env[std::string(it->second->generics[i].name)] = resolve_type(
+                    generic_args[i], *cur_type_env_, cur_owner_struct_);
+            }
+            const TypeId ty =
+                resolve_type(it->second->target, env, cur_owner_struct_);
+            if (std::holds_alternative<EnumType>(mod_.types.get(ty).kind))
+                return ty;
+            return std::nullopt;
+        }
+        const auto decl = enum_decls_.find(name);
+        if (decl == enum_decls_.end())
+            return std::nullopt;
+        if (!generic_args.empty()) {
+            return instantiate_generic_enum(name, decl->second, generic_args,
+                                            *cur_type_env_, cur_owner_struct_,
+                                            span);
+        }
+        if (decl->second->generics.empty()) {
+            const auto it = enum_name_to_type_.find(name);
+            return it == enum_name_to_type_.end() ? std::nullopt
+                                                  : std::optional(it->second);
+        }
+        if (const auto it = generic_origins_.find(expected);
+            it != generic_origins_.end() && it->second.base == name)
+            return expected;
+        diag_.report_error(
+            "S0022",
+            std::format("cannot infer the type arguments of '{}' here", name),
+            span, "write them out as '![...]', or annotate the expected type");
+        return mod_.types.error_ty();
     }
 
     std::unique_ptr<HirExpr> lower_field_expr(const ast::FieldExpr& f,
+                                              TypeId expected,
                                               source::SourceSpan span)
     {
-        if (auto ety = resolve_enum_target_type(f.target, span)) {
+        if (auto ety = resolve_enum_target_type(f.target, expected, span)) {
+            if (*ety == mod_.types.error_ty())
+                return error_expr(span);
             if (const auto* et =
                     std::get_if<EnumType>(&mod_.types.get(*ety).kind)) {
                 const auto& he = mod_.enums[et->enum_id];
@@ -3052,6 +3145,7 @@ private:
     }
 
     std::unique_ptr<HirExpr> lower_call_expr(const ast::CallExpr& call,
+                                             TypeId expected,
                                              source::SourceSpan span,
                                              bool is_coro_spawn)
     {
@@ -3263,7 +3357,10 @@ private:
                     return build_direct_call(target, nullptr, std::move(site));
             }
 
-            if (auto ety = resolve_enum_target_type(fld->target, span)) {
+            if (auto ety =
+                    resolve_enum_target_type(fld->target, expected, span)) {
+                if (*ety == mod_.types.error_ty())
+                    return error_expr(span);
                 if (auto lit =
                         lower_variant_call(*ety, fld->field, call.args, span))
                     return lit;
