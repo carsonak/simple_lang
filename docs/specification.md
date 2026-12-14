@@ -17,14 +17,14 @@
 
 ## 2. Lexical Structure (Implemented Today)
 
-- **Comments**:
-  - Line comments begin with `//` and terminate at `\n`, `\r\n`, or `EOF`.
-  - Block comments use `/* ... */` and **nest arbitrarily** (`/* outer /* inner */ */`), enabling future doc-comments and block-comment compiler directives. Unclosed block comments report a structured `L0001` diagnostic anchored to the opening `/*`.
+- **Comments & Doc Comments**:
+  - Line comments begin with `//` and terminate at `\n`, `\r\n`, or `EOF`. Lines beginning with `///` (not `////`) are preserved as `DocCommentLine` tokens.
+  - Block comments use `/* ... */` and **nest arbitrarily** (`/* outer /* inner */ */`). Comments beginning with `/**` (not `/***/`) are preserved as `DocCommentBlock` tokens while retaining full nesting. Unclosed block comments report a structured `L0001` diagnostic anchored to the opening `/*`.
 - **Identifiers & Keywords**:
   - Identifiers match `[A-Za-z_][A-Za-z0-9_]*`.
-  - Implemented core keywords: `and`, `break`, `elif`, `else`, `exit`, `false`, `for`, `fun`, `if`, `in`, `not`, `or`, `return`, `true`.
-  - Target grammar additions: `as`, `const`, `continue`, `cor`, `enum`, `finally`, `import`, `interface`, `let`, `match`, `move`, `mut`, `packed`, `pub`, `region`, `self`, `Self`, `struct`, `then`, `type`, `var`, `wait`, `yield`.
-- **Integer Literals & Radices `2..62`**:
+  - Reserved keywords (34): `and`, `as`, `break`, `const`, `continue`, `cor`, `elif`, `else`, `enum`, `false`, `finally`, `for`, `fun`, `if`, `import`, `interface`, `match`, `move`, `mut`, `not`, `or`, `packed`, `pub`, `region`, `return`, `self`, `Self`, `struct`, `then`, `true`, `type`, `var`, `wait`, `yield`.
+  - Note: `let`, `in`, `exit`, `while`, and `fn` are ordinary identifiers (not keywords).
+- **Untyped Integer Literals & Radices `2..62`**:
   - Unprefixed numbers default to **base 10**.
   - Supported literal prefixes (case-insensitive prefix letters):
     - `0b` / `0B`: binary (base 2, digits `0..1`)
@@ -35,24 +35,31 @@
     - Bases `11..36` strictly use `[0-9A-Z]` (uppercase alphabet only).
     - Bases `37..62` extend the digit set with lowercase `[a-z]` for `36..61`.
   - Single `_` separators are valid between digits (`1_000_000`, `0xFF_00`); leading, trailing, or consecutive `__` separators are rejected.
-  - Arbitrary-precision suffix `n` constructs `bigint` literals in the full grammar.
-- **Strings**:
-  - Double-quoted strings `"..."` support escape sequences for double-quote, backslash (`\\`), newline (`\n`), tab (`\t`), carriage return (`\r`), and NUL (`\0`).
-  - `f"..."` is lexically reserved for future format strings without breaking ordinary `f` identifiers.
+  - All integer literals are **untyped arbitrary-precision integers** (no `n` suffix, avoiding any conflict with base-62 digits): they coerce to contextual types (`i1..i65535`, `u1..u65535`, `isize`, `usize`, `bigint`, `f32`/`f64`) with compile-time bounds checking, default to `i64` when unannotated, and automatically promote to `bigint` if their value exceeds `i64` range.
+- **Floating-Point Literals**:
+  - Decimal floats support fractional parts and/or scientific exponents with `_` digit separators: `3.14`, `1_000.5e-3`, `1e10`, `2_5E+3`.
+  - A `.` after digits only begins a fractional part when immediately followed by a digit, so method calls such as `123.abs()` remain unambiguous.
+- **Characters, Strings, Raw Strings & Format Strings**:
+  - Single-quoted `char` literals (`'a'`, `'\n'`, `'\x7F'`, `'\u{1F600}'`) represent a single validated Unicode scalar value (`0..0x10FFFF`, excluding UTF-16 surrogates).
+  - Double-quoted strings `"..."` support escape sequences for double-quote, single-quote, backslash (`\\`), newline (`\n`), tab (`\t`), carriage return (`\r`), NUL (`\0`), hex byte (`\xNN`), and Unicode scalar (`\u{H...}`, 1–6 hex digits encoded as UTF-8).
+  - Raw strings `r"..."` and hash-delimited `r#"..."#` (any matching count of `#`) disable escape processing.
+  - Format strings `f"..."` support arbitrary interpolated expressions inside `{...}`, literal braces via `{{` and `}}`, nested strings/format strings, and optional `:spec` format specifiers (e.g., `f"val={x + 1:x}, b62={n:z}, pi={p:.2f}"`).
+- **Operators & Punctuation**:
+  - `<-` is lexed as a single `LeftArrow` token (used for `for item <- items` range loops and channel operations `ch <- val`; write `a < -b` with a space for comparison against a negated operand).
+  - `**` / `**=` denote exponentiation; `^` / `^=` denote bitwise XOR.
 
 ---
 
 ## 3. Bindings, Types & Structs
 
 ### Bindings
-- `let x = 10;` declares an **immutable** binding (with optional explicit type `let x: i32 = 10;`).
-- `var count = 0;` declares a **mutable** binding.
-- `const MAX_SIZE: usize = 4096;` declares a compile-time constant.
+- `const x = 10;` declares an **immutable** binding (with optional explicit type `const x: i32 = 10;`). When initialized by a compile-time constant expression it is compile-time folded (and usable in type positions such as `[MAX_SIZE]u8`); module-level `const` declarations require compile-time constant initializers.
+- `var count = 0;` declares a **mutable** binding (never-reassigned `var`s optimize identically to `const` under SSA).
 
 ### Primitive & Arbitrary Bit-Width Types
 - **Signed/Unsigned Integers**: Zig-style `i1..i65535` and `u1..u65535` lowering directly to LLVM `iN` types (for example, `i24`, `u12`, `i64`), plus pointer-sized `isize` and `usize`.
-- **Arbitrary-Precision Integer**: `bigint` backed by base-$10^9$ limbs with truncated-toward-zero `/` and `%` matching fixed-width `sdiv`/`srem`, plus checked conversion and power APIs.
-- **Floats & Text**: `f32`, `f64`, `bool`, UTF-8 `str` slice.
+- **Arbitrary-Precision Numbers**: `bigint` (exact arbitrary-precision integer with truncated-toward-zero `/` and `%` matching fixed-width `sdiv`/`srem`), `bigrat` (exact reduced rational $p/q$), and `bigfloat` (configurable-precision floating-point with `sqrt`, `exp`, `ln`, `log2`, `log10`, `log`).
+- **Floats, Chars & Text**: `f32`, `f64`, `bool`, Unicode scalar `char` (`i32`), UTF-8 `str` slice.
 - **Compound Prefix Types**:
   - Immutable pointer: `*T`, mutable pointer: `*mut T`
   - Slice: `[]T`, fixed-size array: `[N]T`
@@ -79,7 +86,7 @@ struct Vec2 {
 
 ## 4. Generics, Pointers & Expression Precedence
 
-- **Bang-Bracket Generics (`![T]`)**: Uniform in declarations, type positions, and call sites (`struct Map![K, V]`, `let m: Map![str, i32] = ...;`, `parse![i64](s)`), eliminating `<>` vs comparison ambiguity.
+- **Bang-Bracket Generics (`![T]`)**: Uniform in declarations, type positions, and call sites (`struct Map![K, V]`, `const m: Map![str, i32] = ...;`, `parse![i64](s)`), eliminating `<>` vs comparison ambiguity.
 - **Postfix Dereference & Address-Of**:
   - `p.*` dereferences a pointer `*T` / `*mut T`.
   - `v.&` and `v.&mut` take an immutable or mutable pointer to `v`.
@@ -107,14 +114,14 @@ struct Vec2 {
 - Any `if`/`else`, `match`, `region`, or freestanding `{ ... }` block can produce a value via `yield`:
 
 ```text
-let label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
+const label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
 ```
 
 ### Unified `for` Loops (`then` / `finally`)
-All looping forms consolidate cleanly under `for` (no `while` keyword):
+All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):
 1. Infinite: `for { ... }`
 2. Condition: `for cond { ... }`
-3. Range / iterator: `for item in items { ... }`
+3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`)
 4. C-style 3-clause: `for var i = 0; i < n; i += 1 { ... }`
 
 Optional post-loop clauses execute cleanly in deterministic order:
@@ -123,9 +130,9 @@ Optional post-loop clauses execute cleanly in deterministic order:
 
 ### Uniform `:label` Prefixes
 Any control construct can be labeled via a leading `:label`:
-- `:outer for row in grid { ... break :outer; }`
+- `:outer for row <- grid { ... break :outer; }`
 - `:pick if a { ... yield :pick 1; } else { yield :pick 2; }`
-- `:io { let f = File.open(path)?; ... yield :io f.read_all()?; }`
+- `:io { const f = File.open(path)?; ... yield :io f.read_all()?; }`
 - `:m match tag { ... }` and `:arena region r { ... }`
 
 ### `Drop`-Driven `{}` Scopes (No `defer` Keyword)
@@ -133,7 +140,7 @@ There is **no `defer` keyword**. Any type implementing the compiler-recognized `
 
 - **Python `with`-style scoping**: Freestanding `{ ... }` or `:lbl { ... }` blocks isolate resources tightly so file handles, locks, and `Region` arenas drop cleanly before continuing.
 - **Prelude `drop`**: Early destruction uses the stdlib prelude inline function `fun drop![T: Drop](val: move T) {}`. Trivial value types (integers, raw `*T` pointers) fail at compile time if passed to `drop(...)`, while user-defined move-only resources run their destructor immediately without needing a keyword.
-- **Ad-hoc cleanup**: Raw C FFI handles and one-off rollbacks use stdlib `ScopeGuard` (`let _guard = guard(fun[...]() { ... });`).
+- **Ad-hoc cleanup**: Raw C FFI handles and one-off rollbacks use stdlib `ScopeGuard` (`const _guard = guard(fun[...]() { ... });`).
 
 ---
 

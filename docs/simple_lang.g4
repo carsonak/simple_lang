@@ -124,12 +124,17 @@ stmt
     | 'break' labelPrefix? expr? ';'
     | 'continue' labelPrefix? ';'
     | 'yield' labelPrefix? expr ';'
+    | channelSendStmt
     | assignStmt
     | expr ';'
     ;
 
 varDecl
-    : ('let' | 'var') IDENT (':' typeRef)? '=' expr ';'
+    : ('const' | 'var') IDENT (':' typeRef)? '=' expr ';'
+    ;
+
+channelSendStmt
+    : expr '<-' expr ';'
     ;
 
 assignStmt
@@ -146,7 +151,7 @@ forStmt
     ;
 
 forClause
-    : IDENT 'in' expr
+    : IDENT (',' IDENT)? '<-' expr
     | varDecl expr? ';' expr?
     | expr ';' expr? ';' expr?
     | expr
@@ -210,7 +215,7 @@ castExpr
     ;
 
 unaryExpr
-    : ('-' | '+' | '~' | 'not' | 'cor' | 'wait' | 'move') unaryExpr
+    : ('-' | '+' | '~' | 'not' | 'cor' | 'wait' | 'move' | '<-') unaryExpr
     | postfixExpr
     ;
 
@@ -239,8 +244,10 @@ argList
 primaryExpr
     : INT_LITERAL
     | FLOAT_LITERAL
+    | CHAR_LITERAL
     | STRING_LITERAL
-    | FORMAT_STRING_HOOK
+    | RAW_STRING_LITERAL
+    | formatStringExpr
     | 'true'
     | 'false'
     | 'Self'
@@ -253,6 +260,10 @@ primaryExpr
     | IDENT genericArgs? structLiteralSuffix?
     | '(' expr ')'
     | block
+    ;
+
+formatStringExpr
+    : FSTRING_START (FSTRING_TEXT | FSTRING_EXPR_START expr FSTRING_FORMAT_SPEC? FSTRING_EXPR_END)* FSTRING_END
     ;
 
 structLiteralSuffix
@@ -298,6 +309,7 @@ matchArm
 pattern
     : '_'
     | INT_LITERAL
+    | CHAR_LITERAL
     | STRING_LITERAL
     | 'true' | 'false'
     | IDENT ('.' IDENT)? ('(' pattern (',' pattern)* ')')?
@@ -308,35 +320,59 @@ pattern
 // ============================================================================
 
 SYM_GENERIC_L : '![' ;
+SYM_DOT_LBRACE : '.{' ;
+OP_LEFT_ARROW : '<-' ;
 
-// Future format string prefix reserved lexically (`f"..."`)
-FORMAT_STRING_HOOK : 'f"' ( ~["\\\r\n] | '\\' . )* '"' ;
-
+// Untyped arbitrary-precision integer literals (coerced by context; no `n` suffix)
 INT_LITERAL
-    : '0' [bB] [01] ('_'? [01])* 'n'?
-    | '0' [oO] [0-7] ('_'? [0-7])* 'n'?
-    | '0' [xX] [0-9a-fA-F] ('_'? [0-9a-fA-F])* 'n'?
-    | '0' [zZ] [0-9A-Za-z] ('_'? [0-9A-Za-z])* 'n'?
-    | [0-9] ('_'? [0-9])* 'n'?
+    : '0' [bB] [01] ('_'? [01])*
+    | '0' [oO] [0-7] ('_'? [0-7])*
+    | '0' [xX] [0-9a-fA-F] ('_'? [0-9a-fA-F])*
+    | '0' [zZ] [0-9A-Za-z] ('_'? [0-9A-Za-z])*
+    | [0-9] ('_'? [0-9])*
     ;
 
 FLOAT_LITERAL
     : [0-9] ('_'? [0-9])* '.' [0-9] ('_'? [0-9])* ([eE] [+-]? [0-9] ('_'? [0-9])*)?
+    | [0-9] ('_'? [0-9])* [eE] [+-]? [0-9] ('_'? [0-9])*
+    ;
+
+CHAR_LITERAL
+    : '\'' ( ~['\\\r\n] | '\\' (['"\\ntr0] | 'x' [0-9a-fA-F][0-9a-fA-F] | 'u{' [0-9a-fA-F]+ '}') ) '\''
     ;
 
 STRING_LITERAL
-    : '"' ( ~["\\\r\n] | '\\' ["\\ntr0] )* '"'
+    : '"' ( ~["\\\r\n] | '\\' (["'\\ntr0] | 'x' [0-9a-fA-F][0-9a-fA-F] | 'u{' [0-9a-fA-F]+ '}') )* '"'
     ;
+
+RAW_STRING_LITERAL
+    : 'r"' ~["]* '"'
+    | 'r#"' .*? '"#'
+    ;
+
+// Format string tokens are produced by the stateful brace-nesting lexer mode:
+// FSTRING_START (`f"`), FSTRING_TEXT, FSTRING_EXPR_START (`{`),
+// FSTRING_FORMAT_SPEC (`:...`), FSTRING_EXPR_END (`}`), FSTRING_END (`"`).
+FSTRING_START : 'f"' ;
+FSTRING_TEXT : ~["{}]+ ;
+FSTRING_EXPR_START : '{' ;
+FSTRING_FORMAT_SPEC : ':' ~[}]+ ;
+FSTRING_EXPR_END : '}' ;
+FSTRING_END : '"' ;
 
 IDENT
     : [a-zA-Z_] [a-zA-Z0-9_]*
+    ;
+
+DOC_COMMENT_LINE
+    : '///' (~'/' ~[\r\n]*)?
     ;
 
 LINE_COMMENT
     : '//' ~[\r\n]* -> skip
     ;
 
-// Nested block comments support future doc-comments (/** */) & directives
+// Nested block comments (`/** ... */` preserved as doc comments)
 BLOCK_COMMENT
     : '/*' ( BLOCK_COMMENT | . )*? '*/' -> skip
     ;
