@@ -1232,3 +1232,29 @@ fun main() -> i64 {
 }
 )SL") == 0);
 }
+
+TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_import_error_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "util", ec);
+    std::ofstream(tmp / "util/util.sl") << "\n\npub fun broken() -> i64 { return nope; }\n";
+    std::ofstream(tmp / "main.sl")
+        << "import util;\nfun main() -> i64 { return util.broken(); }\n";
+
+    DriverOptions opts;
+    opts.emit_hir = true;
+    opts.dump_tokens = false;
+    opts.input_files = {(tmp / "main.sl").string()};
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(driver.run(in, out, err) != 0);
+    CHECK(err.str().find("util.sl:3:") != std::string::npos);
+    CHECK(err.str().find("pub fun broken") != std::string::npos);
+    CHECK(err.str().find("main.sl") == std::string::npos);
+    fs::remove_all(tmp, ec);
+}

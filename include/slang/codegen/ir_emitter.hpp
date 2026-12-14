@@ -8,6 +8,7 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/hir/hir.hpp"
@@ -25,6 +26,7 @@ struct EmitOptions {
     bool profile_coro = false;         ///< Enable coroutine telemetry (`--profile=coro`).
     bool instrument_functions = false; ///< Emit function entry/exit trace hooks.
     std::string source_filename = {};  ///< Primary source file path for DWARF metadata.
+    std::vector<std::string> imported_filenames = {}; ///< Paths of the files with `SourceLocation::file` 1, 2, ...
 };
 
 /// @brief Lowers a verified Typed hir::HirModule into an `llvm::Module` bound to @p backend.

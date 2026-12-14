@@ -201,6 +201,7 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
         slash_end.line,
         slash_end.column > 1 ? slash_end.column - 1 : 1,
         slash_end.offset > 0 ? slash_end.offset - 1 : 0,
+        slash_end.file,
     };
 
     auto next = reader_.peek();

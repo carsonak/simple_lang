@@ -5,6 +5,7 @@
 #define SLANG_SOURCE_SOURCE_BUFFER_HPP
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,9 +19,10 @@ struct SourceLocation {
     std::size_t line = 1;   ///< 1-based line number.
     std::size_t column = 1; ///< 1-based byte column within the line.
     std::size_t offset = 0; ///< 0-based byte offset from the start of the buffer.
+    std::uint32_t file = 0; ///< file_id() of the buffer, `0` for the main file.
 
     /// @brief Compares two source locations for exact equality.
-    /// @return `true` if line, column, and offset all match.
+    /// @return `true` if line, column, offset, and file all match.
     friend bool operator==(const SourceLocation&,
                            const SourceLocation&) = default;
 };
@@ -42,7 +44,13 @@ public:
     /// @brief Constructs a source buffer and builds its line-start offset index.
     /// @param name Display filename or virtual buffer name (e.g., `"<stdin>"`).
     /// @param content Full UTF-8 / byte content of the source unit.
-    SourceBuffer(std::string name, std::string content);
+    /// @param file_id Number that tells this file from others of one compilation.
+    SourceBuffer(std::string name, std::string content,
+                 std::uint32_t file_id = 0);
+
+    /// @brief Returns the number stored in every location in this buffer.
+    /// @return Identifier given at construction.
+    [[nodiscard]] std::uint32_t file_id() const noexcept { return file_id_; }
 
     /// @brief Returns the buffer's display name.
     /// @return View of the filename or virtual source name.
@@ -86,6 +94,7 @@ private:
     std::string name_;
     std::string content_;
     std::vector<std::size_t> line_starts_;
+    std::uint32_t file_id_ = 0;
 };
 
 } // namespace source

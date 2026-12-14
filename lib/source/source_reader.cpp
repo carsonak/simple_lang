@@ -10,6 +10,7 @@ namespace slang::source {
 SourceReader::SourceReader(const SourceBuffer& buffer) noexcept
     : view_(buffer.content()), stream_eof_(true)
 {
+    loc_.file = buffer.file_id();
 }
 
 SourceReader::SourceReader(std::istream& stream) : stream_(&stream) {}

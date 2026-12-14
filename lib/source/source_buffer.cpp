@@ -7,8 +7,9 @@
 
 namespace slang::source {
 
-SourceBuffer::SourceBuffer(std::string name, std::string content)
-    : name_(std::move(name)), content_(std::move(content))
+SourceBuffer::SourceBuffer(std::string name, std::string content,
+                           std::uint32_t file_id)
+    : name_(std::move(name)), content_(std::move(content)), file_id_(file_id)
 {
     // Line 1 always starts at byte offset 0; each '\n' begins the next line.
     line_starts_.push_back(0);
@@ -53,6 +54,7 @@ SourceBuffer::location_for_offset(std::size_t offset) const noexcept
         .line = line_idx + 1,
         .column = (clamped - line_start) + 1,
         .offset = clamped,
+        .file = file_id_,
     };
 }
 

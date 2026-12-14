@@ -208,7 +208,8 @@ bool load_imported_modules(
                 return false;
             }
             buffers.push_back(std::make_unique<source::SourceBuffer>(
-                fpath.string(), std::move(*txt)));
+                fpath.string(), std::move(*txt),
+                static_cast<std::uint32_t>(buffers.size() + 1)));
             diag::DiagnosticEngine fdiag;
             parser::Parser fp(*buffers.back(), fdiag, logger);
             parsed_storage.push_back(
@@ -448,6 +449,8 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                        std::ostream& err, support::Logger& logger) const
 {
     diag::DiagnosticEngine diags;
+    // Files of imported modules; the one with file_id() N is at N - 1.
+    std::vector<std::unique_ptr<source::SourceBuffer>> imp_buffers;
 
     if (options_.dump_ast || options_.emit_hir || options_.emit_ir ||
         options_.emit_obj || options_.build_exe || options_.run_jit) {
@@ -463,7 +466,6 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
             const std::filesystem::path entry_dir =
                 buf_path.has_parent_path() ? buf_path.parent_path()
                                            : std::filesystem::path{};
-            std::vector<std::unique_ptr<source::SourceBuffer>> imp_buffers;
             std::vector<std::unique_ptr<parser::ParseResult>> imp_parsed;
             std::vector<sema::ImportedModule> imports;
             if (!load_imported_modules(parsed.program, entry_dir,
@@ -498,6 +500,8 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                         .instrument_functions = options_.instrument_functions,
                         .source_filename = std::string(buffer.name()),
                     };
+                    for (const auto& imp : imp_buffers)
+                        emit_opts.imported_filenames.emplace_back(imp->name());
                     auto llvm_mod = codegen::emit_llvm_ir(
                         backend, hir_mod, emit_opts, &logger);
                     if (!llvm_mod) {
@@ -602,8 +606,11 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                 }
             }
         }
-        for (const auto& d : diags.diagnostics())
-            diag::render_diagnostic(d, buffer, err, 1);
+        for (const auto& d : diags.diagnostics()) {
+            const std::uint32_t file = d.span.start.file;
+            diag::render_diagnostic(
+                d, file == 0 ? buffer : *imp_buffers.at(file - 1), err, 1);
+        }
         return diags.has_errors() ? 1 : 0;
     }
 

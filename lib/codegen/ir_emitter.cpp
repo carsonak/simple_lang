@@ -64,17 +64,13 @@ public:
             mod_.addModuleFlag(llvm::Module::Warning, "Debug Info Version",
                                llvm::DEBUG_METADATA_VERSION);
             dib_ = std::make_unique<llvm::DIBuilder>(mod_);
-            const std::filesystem::path spath(
-                opts_.source_filename.empty() ? hir_.name
-                                              : opts_.source_filename);
-            const std::string fname = spath.has_filename()
-                                          ? spath.filename().string()
-                                          : std::string("module.sl");
-            const std::string dname = spath.has_parent_path()
-                                          ? spath.parent_path().string()
-                                          : std::string(".");
-            di_file_ = dib_->createFile(fname, dname);
-            di_cu_ = dib_->createCompileUnit(llvm::dwarf::DW_LANG_C, di_file_,
+            di_files_.push_back(create_di_file(opts_.source_filename.empty()
+                                                   ? hir_.name
+                                                   : opts_.source_filename));
+            for (const auto& name : opts_.imported_filenames)
+                di_files_.push_back(create_di_file(name));
+            di_cu_ = dib_->createCompileUnit(llvm::dwarf::DW_LANG_C,
+                                             di_files_.front(),
                                              "slangc", false, "", 0);
         }
 
@@ -636,6 +632,16 @@ private:
     // Function Declaration & Body Lowering
     // ========================================================================
 
+    /// @brief Describes a source file for DWARF.
+    /// @param path Path as given to the compiler.
+    /// @return Debug metadata node.
+    llvm::DIFile* create_di_file(const std::filesystem::path& path)
+    {
+        return dib_->createFile(
+            path.has_filename() ? path.filename().string() : "module.sl",
+            path.has_parent_path() ? path.parent_path().string() : ".");
+    }
+
     void declare_function(const HirFunction& fn)
     {
         fn_meta_[fn.name] = &fn;
@@ -687,8 +693,9 @@ private:
             const unsigned line = fn.span.start.line > 0 ? fn.span.start.line : 1;
             const unsigned col =
                 fn.span.start.column > 0 ? fn.span.start.column : 1;
+            llvm::DIFile* file = di_files_.at(fn.span.start.file);
             cur_di_sp_ = dib_->createFunction(
-                di_file_, fn.name, fn.name, di_file_, line, sub_ty, line,
+                file, fn.name, fn.name, file, line, sub_ty, line,
                 llvm::DINode::FlagPrototyped,
                 llvm::DISubprogram::SPFlagDefinition);
             lfn->setSubprogram(cur_di_sp_);
@@ -3747,7 +3754,7 @@ private:
     const EmitOptions& opts_;
     llvm::IRBuilder<> builder_;
     std::unique_ptr<llvm::DIBuilder> dib_;
-    llvm::DIFile* di_file_ = nullptr;
+    std::vector<llvm::DIFile*> di_files_; ///< Indexed by `SourceLocation::file`.
     llvm::DICompileUnit* di_cu_ = nullptr;
     llvm::DISubprogram* cur_di_sp_ = nullptr;
 
