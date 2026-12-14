@@ -3,6 +3,7 @@
 
 #include "slang/sema/sema.hpp"
 
+#include "json_derive.hpp"
 #include "ownership.hpp"
 #include "slang/hir/drop_info.hpp"
 
@@ -2337,6 +2338,8 @@ private:
                         hre.capacity = lower_expr(e.capacity, mod_.types.usize_ty());
 
                     push_scope(e.label, false, true, std::nullopt);
+                    if (expected != kInvalidTypeId)
+                        scopes_.back().yield_type = expected;
                     if (!e.name.empty()) {
                         const LocalId rloc = declare_local(
                             e.name, mod_.types.region_ty(), true, false,
@@ -2346,8 +2349,11 @@ private:
                     }
                     hre.body = lower_block(e.body, {}, false, false,
                                            hre.region_local, expected);
+                    // `yield :label` records its type on this scope, a plain
+                    // `yield` on the one of the body.
                     const TypeId ty = last_block_yield_type_.value_or(
-                        mod_.types.void_ty());
+                        scopes_.back().yield_type.value_or(
+                            mod_.types.void_ty()));
                     pop_scope();
 
                     return std::make_unique<HirExpr>(HirExpr{
@@ -3227,6 +3233,55 @@ private:
         return std::nullopt;
     }
 
+    /// @brief Lowers `derive_to_json(writer, value)`, the body of
+    ///        `JsonWriter.write`, for the type @p call sees in this instance.
+    /// @param call Call with the writer and the value as plain names.
+    /// @param span Span of the call.
+    /// @return Block that writes the value and leaves the function on errors.
+    std::unique_ptr<HirExpr> lower_derive_to_json(const ast::CallExpr& call,
+                                                  source::SourceSpan span)
+    {
+        const TypeId type = lower_expr(call.args[1], kInvalidTypeId)->type;
+        TypeId pointee = type;
+        while (const auto* ptr =
+                   std::get_if<PointerType>(&mod_.types.get(pointee).kind))
+            pointee = ptr->pointee;
+        if (pointee == mod_.types.error_ty()) // Reported where it came from.
+            return error_expr(span);
+        const JsonDeriveQueries queries{
+            .generic_base = [this](TypeId id) -> std::string_view {
+                const auto it = generic_origins_.find(id);
+                return it == generic_origins_.end()
+                           ? std::string_view{}
+                           : std::string_view(it->second.base);
+            },
+            .first_arg = [this](TypeId id) {
+                return generic_origins_.at(id).args.front();
+            },
+            .has_to_json = [this](std::string_view name) {
+                return fn_sigs_.contains(std::format("{}.to_json", name));
+            },
+        };
+        const auto derived = derive_json(derived_code_, mod_, queries,
+                                         call.args[0], call.args[1], type, span);
+        if (derived.code == nullptr) {
+            diag_.report_error(
+                "S0031",
+                std::format("type '{}' cannot be written as JSON",
+                            mod_.types.to_string(type)),
+                span,
+                "give it a method 'fun to_json![W: io.Writer](self: *Self, w: *mut json.JsonWriter![W]) -> Result![(), io.IoError]'");
+            return error_expr(span);
+        }
+        auto env = *cur_type_env_;
+        for (const auto& [name, id] : derived.type_names)
+            env[name] = id;
+        const auto* saved = std::exchange(cur_type_env_, &env);
+        auto out = lower_expr(derived.code, kInvalidTypeId);
+        cur_type_env_ = saved;
+        return out;
+    }
+
     std::unique_ptr<HirExpr> lower_call_expr(const ast::CallExpr& call,
                                              TypeId expected,
                                              source::SourceSpan span,
@@ -3298,6 +3353,8 @@ private:
                     .kind = std::move(hc),
                 });
             }
+            if (id->name == "derive_to_json" && call.args.size() == 2)
+                return lower_derive_to_json(call, span);
             if (id->name == "hash_value" && call.args.size() == 1) {
                 auto val = lower_expr(call.args[0], kInvalidTypeId);
                 const auto& k = mod_.types.get(val->type).kind;
@@ -4302,6 +4359,7 @@ private:
     std::map<std::string, const ast::ConstDecl*> const_decls_;
     std::map<std::string, FnSig> fn_sigs_;
     std::map<std::string, std::map<std::string, TypeId>> method_type_envs_;
+    ast::BumpArena derived_code_; ///< Syntax built by the analyzer itself.
     /// @brief Generic declaration and arguments an instantiated type came from.
     struct GenericOrigin {
         std::string base;

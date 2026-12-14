@@ -4,7 +4,12 @@
 #include "slang/runtime/runtime_abi.h"
 
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 #include "slang/bigint/bigfloat.hpp"
 #include "slang/bigint/bigint.hpp"
@@ -40,6 +45,50 @@ SlangBigInt* slang_rt_bigint_from_str(const char* text)
         return new SlangBigInt{.value = slang::BigInt{}};
     }
     return new SlangBigInt{.value = std::move(*parsed)};
+}
+
+SlangBigInt* slang_rt_bigint_from_decimal(const char* text, int64_t len)
+{
+    return slang_rt_bigint_from_str(
+        std::string(text, static_cast<std::size_t>(len)).c_str());
+}
+
+int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
+                                   int64_t cap)
+{
+    const std::string text =
+        value != nullptr ? value->value.to_string() : std::string("0");
+    const auto len = static_cast<int64_t>(text.size());
+    if (len <= cap)
+        std::memcpy(buf, text.data(), text.size());
+    return len;
+}
+
+int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
+{
+    double value = 0.0;
+    const auto res = std::from_chars(text, text + len, value);
+    if (res.ec == std::errc::result_out_of_range) {
+        // from_chars does not tell overflow from underflow; strtod does.
+        value = std::strtod(
+            std::string(text, static_cast<std::size_t>(len)).c_str(), nullptr);
+        if (std::abs(value) > 1.0)
+            return 0;
+    }
+    *out = value;
+    return 1;
+}
+
+int64_t slang_rt_format_f64(double value, uint8_t* buf)
+{
+    char* const text = reinterpret_cast<char*>(buf);
+    char* end = std::to_chars(text, text + 30, value).ptr;
+    if (std::string_view(text, static_cast<std::size_t>(end - text))
+            .find_first_of(".e") == std::string_view::npos) {
+        *end++ = '.';
+        *end++ = '0';
+    }
+    return end - text;
 }
 
 SlangBigInt* slang_rt_bigint_clone(const SlangBigInt* src)

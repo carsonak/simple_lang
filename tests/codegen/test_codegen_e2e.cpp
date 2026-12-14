@@ -1018,6 +1018,37 @@ fun main() -> i64 { return 0; }
 )").has_value());
 }
 
+TEST_CASE("A labelled region takes its type from nested yields",
+          "[codegen][e2e]")
+{
+    auto res = jit_run_i64(R"(
+fun pick(n: i64) -> i64 {
+    const v = :r region {
+        if n > 0 { yield :r n * 2; }
+        yield :r 7;
+    };
+    return v;
+}
+fun main() -> i64 { return pick(5) * 10 + pick(0); }
+)");
+    REQUIRE(res.has_value());
+    CHECK(*res == 107);
+}
+
+TEST_CASE("Types without a JSON form are diagnosed", "[codegen][e2e]")
+{
+    auto res = jit_run_i64(R"(
+enum E { A }
+fun main() -> i64 {
+    const e = E.A;
+    derive_to_json(e, e);
+    return 0;
+}
+)");
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error() == "sema error");
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {

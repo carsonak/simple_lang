@@ -1,4 +1,4 @@
-add_library(slang_sema STATIC sema.cpp ownership.cpp)
+add_library(slang_sema STATIC sema.cpp ownership.cpp json_derive.cpp)
 
 target_include_directories(
     slang_sema PUBLIC "${PROJECT_SOURCE_DIR}/include"

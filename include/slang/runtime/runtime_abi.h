@@ -241,6 +241,41 @@ SlangBigInt* slang_rt_bigint_from_i64(int64_t value);
 /// @return Newly allocated SlangBigInt handle (panics on invalid format).
 SlangBigInt* slang_rt_bigint_from_str(const char* text);
 
+/// @brief Parses a decimal integer that does not end in NUL, such as `-123`.
+/// @param text Digits with an optional minus sign.
+/// @param len Byte length of @p text.
+/// @return Newly allocated SlangBigInt handle (panics on invalid format).
+SlangBigInt* slang_rt_bigint_from_decimal(const char* text, int64_t len);
+
+/// @brief Writes @p value in decimal.
+/// @param value Number to format.
+/// @param buf Output buffer, filled only when it is large enough.
+/// @param cap Capacity of @p buf in bytes.
+/// @return Length of the decimal form in bytes.
+int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
+                                   int64_t cap);
+
+/// @brief Parses a JSON number with correct rounding.
+/// @param text Number in JSON syntax.
+/// @param len Byte length of @p text.
+/// @param out Receives the result; values too small to represent become zero
+///        or a subnormal number.
+/// @return `1` on success, `0` when the magnitude is too large.
+int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out);
+
+/// @brief Writes the shortest decimal form that reads back as @p value, always
+///        with a fraction or an exponent.
+/// @param value Finite number.
+/// @param buf Output buffer of at least 32 bytes.
+/// @return Number of bytes written.
+int64_t slang_rt_format_f64(double value, uint8_t* buf);
+
+/// @brief Checks that @p len bytes at @p ptr are well-formed UTF-8.
+/// @param ptr Bytes to check.
+/// @param len Byte count.
+/// @return `1` when well-formed, `0` otherwise.
+int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len);
+
 /// @brief Clones an existing SlangBigInt handle.
 /// @param src Source handle.
 /// @return Newly allocated copy.
