@@ -694,6 +694,10 @@ private:
                         }
                         out_ << ')';
                     }
+                    for (const FunDecl* m : node.methods) {
+                        newline(indent + 1);
+                        write_fun(*m, indent + 1);
+                    }
                     out_ << ')';
                 } else if constexpr (std::is_same_v<T, InterfaceDecl>) {
                     out_ << '(';

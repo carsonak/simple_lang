@@ -536,7 +536,7 @@ private:
                     std::vector<llvm::Type*> elems;
                     elems.reserve(t.elems.size());
                     for (TypeId el : t.elems)
-                        elems.push_back(lower_type(el));
+                        elems.push_back(storage_type(el));
                     return llvm::StructType::get(ctx_, elems);
                 } else if constexpr (std::is_same_v<T, PointerType>) {
                     return t.is_region_fat ? static_cast<llvm::Type*>(fat_ptr_ty_)
@@ -643,7 +643,7 @@ private:
             return;
         std::vector<llvm::Type*> param_tys;
         for (LocalId pid : fn.params)
-            param_tys.push_back(lower_type(fn.locals[pid].type));
+            param_tys.push_back(storage_type(fn.locals[pid].type));
         // Functions with `allocates = true` accept an implicit active `Region*`
         // unless this is the `main` entry point.
         const bool hidden_region =
@@ -1202,6 +1202,10 @@ private:
         std::vector<llvm::AllocaInst*> held;
         for (std::size_t i = 0; i < exprs.size(); ++i) {
             llvm::Value* val = emit_expr(exprs[i].get());
+            // A unit value produces nothing but still takes a place.
+            if ((val == nullptr || val->getType()->isVoidTy()) &&
+                lower_type(exprs[i]->type)->isVoidTy())
+                val = llvm::ConstantInt::get(i8_ty_, 0);
             if (i < last_complex && val != nullptr &&
                 type_needs_drop(hir_, exprs[i]->type))
                 held.push_back(hold_temporary(val, exprs[i]->type).second);
@@ -1846,7 +1850,7 @@ private:
                                     hir_.types.get(expr->type).kind);
                                 std::vector<llvm::Type*> tparams{ptr_ty_};
                                 for (TypeId pt : ft.params)
-                                    tparams.push_back(lower_type(pt));
+                                    tparams.push_back(storage_type(pt));
                                 auto* tft = llvm::FunctionType::get(
                                     lower_type(ft.ret), tparams, false);
                                 tramp = llvm::Function::Create(

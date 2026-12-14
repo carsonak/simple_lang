@@ -800,3 +800,71 @@ fun run() -> core.Result![i64, io.IoError] {
 fun main() -> i64 { return match run() { core.Result.Ok(n) => n, core.Result.Err(_) => 99, }; }
 )SL") == 0);
 }
+
+TEST_CASE("Enum methods and the Option and Result helpers move their payloads",
+          "[driver][std][e2e][enum]")
+{
+    CHECK(run_std_program("slang_std_enum_methods_test", R"SL(import std.core;
+import std.collections;
+
+struct D { id: i64; log: *mut i64; fun drop(self: *mut Self) { self.log.* = self.log.* * 10 + self.id; } }
+
+enum Shape {
+    Dot,
+    Box(i64, i64),
+
+    pub fun area(self: *Self) -> i64 { return match self.* { Shape.Box(w, h) => w * h, Shape.Dot => 0, }; }
+    fun unit() -> Self { return Shape.Box(1, 1); }
+}
+
+fun opt(x: i64) -> core.Option![i64] { return if x > 0 { yield core.Option![i64].Some(x); } else { yield core.Option![i64].None; }; }
+fun res(x: i64) -> core.Result![i64, str] { if x > 0 { return core.Result.Ok(x); } return core.Result.Err("neg"); }
+
+fun main() -> i64 {
+    const b = Shape.Box(6, 7);
+    if b.area() != 42 or Shape.Dot.area() != 0 or Shape.unit().area() != 1 { return 1; }
+    if opt(3).unwrap_or(9) != 3 or opt(-3).unwrap_or(9) != 9 { return 2; }
+    if opt(3).map(fun(x: i64) -> str { return "yes"; }).unwrap_or("no") != "yes" { return 3; }
+    if opt(3).and_then(fun(x: i64) -> core.Option![i64] { return opt(x - 5); }).is_some() { return 4; }
+    if opt(-1).ok_or("none").is_ok() or res(4).ok().unwrap_or(0) != 4 or res(-4).ok().is_some() { return 5; }
+    if res(-4).map_err(fun(e: str) -> i64 { return e.len() as i64; }).is_ok() { return 6; }
+
+    var log: i64 = 0;
+    const l = log.&mut;
+    {
+        var v = collections.Vec![D]();
+        v.push(D.{ id: 1, log: l });
+        const kept = v.pop().unwrap_or(D.{ id: 2, log: l });
+        if log != 2 or kept.id != 1 { return 7; }
+        const other = v.pop().unwrap_or(D.{ id: 3, log: l });
+        if log != 2 or other.id != 3 { return 8; }
+        const some = core.Option![D].Some(D.{ id: 4, log: l });
+        const r = (move some).ok_or(5);
+        if r.is_err() { return 9; }
+    }
+    if log != 2431 { return 10; }
+    return 0;
+}
+)SL") == 0);
+}
+
+TEST_CASE("Unit values can be passed, stored, and returned like any other",
+          "[driver][std][e2e]")
+{
+    CHECK(run_std_program("slang_std_unit_test", R"SL(import std.core;
+struct Pair![A, B] { a: A; b: B; }
+fun id![T](x: T) -> T { return x; }
+fun noop(x: (), n: i64) -> i64 { return n; }
+fun f(ok: bool) -> core.Result![(), str] { if ok { return core.Result.Ok(()); } return core.Result.Err("e"); }
+fun main() -> i64 {
+    const u = id(());
+    const p = Pair![(), i64].{ a: (), b: 4 };
+    const t = ((), 3);
+    const g: fun((), i64) -> i64 = noop;
+    const h = fun(x: (), n: i64) -> i64 { return n; };
+    f(false).unwrap_or(());
+    if not f(true).ok().is_some() or f(false).ok().is_some() { return 1; }
+    return p.b * 10000 + t.1 * 1000 + noop(u, 2) * 100 + g((), 1) * 10 + h((), 5) - 43215;
+}
+)SL") == 0);
+}

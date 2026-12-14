@@ -82,6 +82,7 @@ struct Vec2 {
 }
 ```
 - Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values).
+- Enums take methods too, written after the variants: `enum Shape { Dot, Box(i64, i64), fun area(self: *Self) -> i64 { ... } }`. They cannot define `drop` (`S0029`); their payloads are destroyed automatically. `self: Self` takes the receiver by value. Using a field or method that does not exist is reported as `S0030`.
 - Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`), and FFI declarations use `extern "C" fun name(...) -> R;`.
 - `packed struct` specifies bit-packed layout with no padding.
 - Structs and enums have finite size: a type that contains itself by value is rejected (`S0021`). Put the recursive part behind a pointer or a collection such as `Vec`.

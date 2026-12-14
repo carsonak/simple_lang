@@ -997,6 +997,27 @@ fun main() -> i64 {
     CHECK(*res == 5);
 }
 
+TEST_CASE("Unknown fields and methods are diagnosed instead of crashing codegen",
+          "[codegen][e2e]")
+{
+    for (const char* expr : {"s.nope", "s.nope()", "S.nope()", "e.nope()", "n.len()"}) {
+        auto res = jit_run_i64(std::string(R"(
+struct S { a: i64; }
+enum E { A, fun zero(self: *Self) -> i64 { return 0; } }
+fun main() -> i64 {
+    const s = S.{ a: 1 };
+    const e = E.A;
+    const n = 5;
+    return )") + expr + "; }");
+        REQUIRE_FALSE(res.has_value());
+        CHECK(res.error() == "sema error");
+    }
+    CHECK_FALSE(jit_run_i64(R"(
+enum E { A, fun drop(self: *mut Self) {} }
+fun main() -> i64 { return 0; }
+)").has_value());
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {

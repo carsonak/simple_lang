@@ -655,6 +655,7 @@ struct EnumDecl {
     std::string_view name;            ///< Enum identifier.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<EnumVariant> variants;  ///< Ordered enum variants.
+    std::span<const FunDecl*> methods; ///< Explicit-`self` enum methods.
     source::SourceSpan span;          ///< Source span.
 };
 

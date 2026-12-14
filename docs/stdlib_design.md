@@ -168,7 +168,7 @@ deps = []
 
 ### 3.1 `std.core`
 ```slang
-pub enum Option![T] { None, Some(T) }
+pub enum Option![T] { None, Some(T) } // is_some, is_none, unwrap_or, map, and_then, ok_or
 pub enum Result![T, E] { Ok(T), Err(E) }
 pub enum Ordering { Less, Equal, Greater }
 

@@ -62,14 +62,71 @@ pub struct Arena {
     }
 }
 
+/// The helpers take the option by value: call them on a temporary, or write
+/// `(move opt).unwrap_or(x)` for a variable whose payload owns something.
 pub enum Option![T] {
     None,
     Some(T),
+
+    pub fun is_some(self: *Self) -> bool {
+        return match self.* { Option.Some(_) => true, Option.None => false, };
+    }
+
+    pub fun is_none(self: *Self) -> bool {
+        return not self.is_some();
+    }
+
+    pub fun unwrap_or(self: Self, fallback: T) -> T {
+        return match move self { Option.Some(v) => move v, Option.None => move fallback, };
+    }
+
+    pub fun map![U](self: Self, f: fun(T) -> U) -> Option![U] {
+        return match move self {
+            Option.Some(v) => Option![U].Some(f(move v)),
+            Option.None => Option![U].None,
+        };
+    }
+
+    pub fun and_then![U](self: Self, f: fun(T) -> Option![U]) -> Option![U] {
+        return match move self { Option.Some(v) => f(move v), Option.None => Option![U].None, };
+    }
+
+    pub fun ok_or![E](self: Self, err: E) -> Result![T, E] {
+        return match move self {
+            Option.Some(v) => Result![T, E].Ok(move v),
+            Option.None => Result![T, E].Err(move err),
+        };
+    }
 }
 
+/// Like `Option`, the helpers other than `is_ok` and `is_err` take `self` by value.
 pub enum Result![T, E] {
     Ok(T),
     Err(E),
+
+    pub fun is_ok(self: *Self) -> bool {
+        return match self.* { Result.Ok(_) => true, Result.Err(_) => false, };
+    }
+
+    pub fun is_err(self: *Self) -> bool {
+        return not self.is_ok();
+    }
+
+    /// Drops the error.
+    pub fun ok(self: Self) -> Option![T] {
+        return match move self { Result.Ok(v) => Option![T].Some(move v), Result.Err(_) => Option![T].None, };
+    }
+
+    pub fun unwrap_or(self: Self, fallback: T) -> T {
+        return match move self { Result.Ok(v) => move v, Result.Err(_) => move fallback, };
+    }
+
+    pub fun map_err![F](self: Self, f: fun(E) -> F) -> Result![T, F] {
+        return match move self {
+            Result.Ok(v) => Result![T, F].Ok(move v),
+            Result.Err(e) => Result![T, F].Err(f(move e)),
+        };
+    }
 }
 
 pub enum Ordering {

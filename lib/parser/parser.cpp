@@ -740,10 +740,32 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
     expect(lexer::TokenKind::LBrace, "'{' starting enum body");
 
     std::vector<ast::EnumVariant> variants;
+    std::vector<const ast::FunDecl*> methods;
     while (!at_eof() && !check(lexer::TokenKind::RBrace)) {
         const std::string_view vdoc = take_doc_comments(arena);
         if (check(lexer::TokenKind::RBrace) || at_eof())
             break;
+        // Methods follow the variants, each ended by its own body.
+        if (check(lexer::TokenKind::KwPub) || check(lexer::TokenKind::KwFun) ||
+            check(lexer::TokenKind::At)) {
+            auto mattrs = parse_attributes(arena);
+            const bool mpub = match(lexer::TokenKind::KwPub);
+            if (!check(lexer::TokenKind::KwFun)) {
+                expect(lexer::TokenKind::KwFun, "'fun' starting enum method");
+                advance();
+                continue;
+            }
+            auto fn = parse_fun_decl(arena, mpub, vdoc, true);
+            fn.attrs = mattrs;
+            methods.push_back(arena.make<ast::FunDecl>(fn));
+            continue;
+        }
+        if (!methods.empty()) {
+            expect(lexer::TokenKind::RBrace,
+                   "'}' closing enum body (variants go before methods)");
+            advance();
+            continue;
+        }
         const auto vstart = peek().span.start;
         if (!check(lexer::TokenKind::Identifier)) {
             expect(lexer::TokenKind::Identifier, "enum variant name");
@@ -766,7 +788,9 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
             .fields = arena.alloc_span(payload),
             .span = merge_span(vstart, previous().span),
         });
-        if (!match(lexer::TokenKind::Comma))
+        // The comma after the last variant is optional, also before a method.
+        if (!match(lexer::TokenKind::Comma) &&
+            !check(lexer::TokenKind::KwPub) && !check(lexer::TokenKind::KwFun))
             break;
     }
 
@@ -777,6 +801,7 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
         .name = name,
         .generics = generics,
         .variants = arena.alloc_span(variants),
+        .methods = arena.alloc_span(methods),
         .span = merge_span(start, previous().span),
     };
 }

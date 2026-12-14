@@ -370,35 +370,69 @@ private:
         }
         mod_.structs[sid].fields = std::move(fields);
 
-        std::vector<std::string> methods;
-        bool has_drop = false;
-        std::string drop_name;
-        for (const ast::FunDecl* m : decl->methods) {
-            const std::string mname = std::format("{}.{}", canonical_name, m->name);
-            methods.push_back(mname);
-            if (m->name == "drop") {
-                has_drop = true;
-                drop_name = mname;
-            }
+        auto methods =
+            register_methods(canonical_name, mod_pref, decl->methods, type_env);
+        auto& hs = mod_.structs[sid];
+        hs.methods = std::move(methods);
+        const bool has_drop = std::ranges::any_of(
+            decl->methods,
+            [](const ast::FunDecl* m) { return m->name == "drop"; });
+        if (has_drop) {
+            hs.implements_drop = true;
+            hs.drop_fn_name = std::format("{}.drop", canonical_name);
+        }
+        cur_module_prefix_ = prev_pref;
+    }
+
+    /// @brief Registers the methods of a concrete struct or enum.
+    /// @param owner Canonical name of the type.
+    /// @param mod_pref Module the type was declared in.
+    /// @param decls Method declarations.
+    /// @param type_env Type arguments of the owning instance.
+    /// @return Canonical method names in declaration order.
+    std::vector<std::string>
+    register_methods(const std::string& owner, const std::string& mod_pref,
+                     std::span<const ast::FunDecl* const> decls,
+                     const std::map<std::string, TypeId>& type_env)
+    {
+        std::vector<std::string> names;
+        for (const ast::FunDecl* m : decls) {
+            const std::string mname = std::format("{}.{}", owner, m->name);
+            names.push_back(mname);
             FnSig sig{
                 .name = mname,
                 .ast = m,
-                .owner_struct = canonical_name,
+                .owner_struct = owner,
                 .module_prefix = mod_pref,
                 .is_generic = !m->generics.empty(),
             };
             if (!sig.is_generic)
-                resolve_fun_signature(sig, type_env, canonical_name);
+                resolve_fun_signature(sig, type_env, owner);
             fn_sigs_[mname] = std::move(sig);
             method_type_envs_[mname] = type_env;
         }
-        auto& hs = mod_.structs[sid];
-        hs.methods = std::move(methods);
-        if (has_drop) {
-            hs.implements_drop = true;
-            hs.drop_fn_name = std::move(drop_name);
+        return names;
+    }
+
+    /// @brief Queues the bodies of methods that came up while lowering another
+    ///        body; earlier ones are picked up by `pass2_lower_bodies`.
+    /// @param owner Canonical name of the owning type.
+    /// @param methods Canonical method names.
+    /// @param type_env Type arguments of the owning instance.
+    void queue_method_bodies(const std::string& owner,
+                             const std::vector<std::string>& methods,
+                             const std::map<std::string, TypeId>& type_env)
+    {
+        if (cur_fn_ == nullptr)
+            return;
+        for (const std::string& mname : methods) {
+            const auto& sig = fn_sigs_.at(mname);
+            if (!sig.is_generic && sig.ast != nullptr &&
+                sig.ast->body != nullptr) {
+                pending_mono_funs_.push_back(
+                    PendingMonoFun{mname, sig.ast, owner, type_env});
+            }
         }
-        cur_module_prefix_ = prev_pref;
     }
 
     /// @brief Reports structs/enums that contain themselves by value (infinite size).
@@ -486,6 +520,17 @@ private:
             variants.push_back(std::move(hv));
         }
         mod_.enums[eid].variants = std::move(variants);
+        const std::string mod_pref = cur_module_prefix_;
+        const auto methods =
+            register_methods(canonical_name, mod_pref, decl->methods, type_env);
+        for (const ast::FunDecl* m : decl->methods) {
+            if (m->name == "drop") {
+                diag_.report_error(
+                    "S0029", "an enum cannot define its own destructor", m->span,
+                    "payloads are destroyed automatically; put the destructor on a payload type");
+            }
+        }
+        queue_method_bodies(canonical_name, methods, type_env);
         cur_module_prefix_ = prev_pref;
     }
 
@@ -522,10 +567,12 @@ private:
         for (const auto& p : sig.ast->params) {
             if (p.is_self) {
                 TypeId self_ty = mod_.types.error_ty();
-                if (!self_struct.empty() &&
-                    struct_name_to_type_.contains(self_struct)) {
-                    self_ty = struct_name_to_type_.at(self_struct);
-                }
+                if (const auto st = struct_name_to_type_.find(self_struct);
+                    st != struct_name_to_type_.end())
+                    self_ty = st->second;
+                else if (const auto en = enum_name_to_type_.find(self_struct);
+                         en != enum_name_to_type_.end())
+                    self_ty = en->second;
                 if (p.is_ptr_self)
                     self_ty = mod_.types.intern_pointer(self_ty, p.is_mut_self);
                 else if (p.type != nullptr)
@@ -624,10 +671,14 @@ private:
                             return struct_name_to_type_.at(self_struct);
                         }
                         if (!self_struct.empty() &&
+                            enum_name_to_type_.contains(self_struct)) {
+                            return enum_name_to_type_.at(self_struct);
+                        }
+                        if (!self_struct.empty() &&
                             interface_name_to_type_.contains(self_struct)) {
                             return interface_name_to_type_.at(self_struct);
                         }
-                        diag_.report_error("S0006", "'Self' used outside struct/interface",
+                        diag_.report_error("S0006", "'Self' used outside struct/enum/interface",
                                            node->span);
                         return mod_.types.error_ty();
                     }
@@ -920,16 +971,8 @@ private:
         for (std::size_t i = 0; i < decl->generics.size(); ++i)
             sub_env[std::string(decl->generics[i].name)] = args[i];
         populate_concrete_struct(mangled, decl, sub_env);
-        if (cur_fn_ != nullptr) {
-            for (const std::string& mname : mod_.structs[sid].methods) {
-                const auto& sig = fn_sigs_.at(mname);
-                if (!sig.is_generic && sig.ast != nullptr &&
-                    sig.ast->body != nullptr) {
-                    pending_mono_funs_.push_back(
-                        PendingMonoFun{mname, sig.ast, mangled, sub_env});
-                }
-            }
-        }
+        queue_method_bodies(mangled, std::vector(mod_.structs[sid].methods),
+                            sub_env);
         return tid;
     }
 
@@ -2784,14 +2827,18 @@ private:
             }
         }
 
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.error_ty(),
-            .span = span,
-            .kind = HirField{.target = std::move(tgt),
-                             .field_name = std::string(f.field),
-                             .field_index = 0,
-                             .auto_deref = auto_deref},
-        });
+        if (base_ty != mod_.types.error_ty()) {
+            // A type or module name lowers to a void global reference.
+            const auto* ref = std::get_if<HirGlobalRef>(&tgt->kind);
+            diag_.report_error(
+                "S0030",
+                std::format("'{}' has no field or method '{}'",
+                            ref != nullptr ? ref->name
+                                           : mod_.types.to_string(base_ty),
+                            f.field),
+                span);
+        }
+        return error_expr(span);
     }
 
     /// @brief Source-level pieces of a call shared by every call syntax.
@@ -3154,14 +3201,15 @@ private:
         });
     }
 
-    /// @brief Resolves `Struct` or `mod.Struct` used as the target of a static call.
-    /// @return Canonical struct name plus its explicit type arguments.
+    /// @brief Resolves `Type` or `mod.Type` used as the target of a static call.
+    /// @return Canonical struct or enum name plus its explicit type arguments.
     std::optional<std::pair<std::string, std::span<const ast::TypeNode*>>>
-    resolve_static_struct(const ast::Expr* target)
+    resolve_static_owner(const ast::Expr* target)
     {
         if (const auto* id = std::get_if<ast::IdentExpr>(&target->kind)) {
             const std::string name = resolve_local_or_qualified(id->name);
-            if (lookup_local(id->name) == nullptr && struct_decls_.contains(name))
+            if (lookup_local(id->name) == nullptr &&
+                (struct_decls_.contains(name) || enum_decls_.contains(name)))
                 return std::pair{name, id->generic_args};
         } else if (const auto* outer =
                        std::get_if<ast::FieldExpr>(&target->kind)) {
@@ -3173,7 +3221,7 @@ private:
                 return std::nullopt;
             const std::string name =
                 std::format("{}.{}", alias->second, outer->field);
-            if (struct_decls_.contains(name))
+            if (struct_decls_.contains(name) || enum_decls_.contains(name))
                 return std::pair{name, outer->generic_args};
         }
         return std::nullopt;
@@ -3410,9 +3458,19 @@ private:
                           .span = span,
                           .is_coro_spawn = is_coro_spawn};
             // Static struct method `Struct.method(...)` / `mod.Struct![T].method(...)`.
-            if (auto st_ref = resolve_static_struct(fld->target)) {
+            if (auto st_ref = resolve_static_owner(fld->target)) {
                 std::string owner = st_ref->first;
-                if (!st_ref->second.empty()) {
+                if (const auto en = enum_decls_.find(owner);
+                    en != enum_decls_.end()) {
+                    if (!st_ref->second.empty()) {
+                        const TypeId ety = instantiate_generic_enum(
+                            owner, en->second, st_ref->second, *cur_type_env_,
+                            cur_owner_struct_, span);
+                        if (const auto* et = std::get_if<EnumType>(
+                                &mod_.types.get(ety).kind))
+                            owner = et->name;
+                    }
+                } else if (!st_ref->second.empty()) {
                     const TypeId sty = instantiate_generic_struct(
                         owner, struct_decls_.at(owner), st_ref->second,
                         *cur_type_env_, cur_owner_struct_, span);
@@ -3577,10 +3635,15 @@ private:
                 });
             }
 
-            if (const auto* st =
-                    std::get_if<StructType>(&mod_.types.get(recv_ty).kind)) {
+            const auto& recv_kind = mod_.types.get(recv_ty).kind;
+            std::string owner;
+            if (const auto* st = std::get_if<StructType>(&recv_kind))
+                owner = st->name;
+            else if (const auto* et = std::get_if<EnumType>(&recv_kind))
+                owner = et->name;
+            if (!owner.empty()) {
                 const std::string mname =
-                    std::format("{}.{}", st->name, fld->field);
+                    std::format("{}.{}", owner, fld->field);
                 if (fn_sigs_.contains(mname)) {
                     if (fld->field == "drop") {
                         // The owner would run the destructor a second time.
