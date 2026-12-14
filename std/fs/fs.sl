@@ -134,15 +134,7 @@ pub struct File {
     }
 
     pub fun write_all(self: *mut Self, data: []u8) -> core.Result![(), io.IoError] {
-        var off: usize = 0;
-        for off < data.len() {
-            const n = self.write(ptr_offset(slice_ptr(data), off), data.len() - off)?;
-            if n == 0 {
-                return core.Result![(), io.IoError].Err(io.IoError.UnexpectedEof);
-            }
-            off += n;
-        }
-        return core.Result![(), io.IoError].Ok(());
+        return io.write_fully(self, data);
     }
 
     pub fun write_str(self: *mut Self, s: str) -> core.Result![(), io.IoError] {

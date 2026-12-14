@@ -23,6 +23,8 @@ region work(capacity: 65_536) {
 
 - Opening `region { ... }` or `region r(capacity: N) { ... }` sets `r` as the active bump arena for that lexical scope.
 - **Inherited Context Register**: Any function whose `.slmod` metadata marks `allocates = true` implicitly receives the caller's active `Region` pointer in a dedicated ABI register—providing seamless arena locality across deep call trees without polluting every helper signature.
+- **Containers**: `Vec`, `List`, `Deque`, `BinaryHeap`, `HashMap`, and `HashSet` remember the region that was active when they were created and keep allocating from it; created outside any region, they use the heap. Their elements are still destroyed normally. Such a container must not outlive its region: using it afterwards traps (`RT0002`). Std code reaches the region through the `active_region()` builtin, usually wrapped in `core.Arena`.
+- **Boundaries**: A spawned coroutine starts without a region unless one is passed with `cor f@(region: r)(...)`, because regions are not thread-safe. Calls through function values do not pass the region on either.
 - **Call-Site Override (`@`)**: When a helper needs to place its returned allocation in a longer-lived arena, callers pass `foo@(region: target_r)(args)`.
 - **First-Class `Region` Handles**: `Region.new()` and `Region.with_capacity(n)` allow storing and passing arenas explicitly across data structures, APIs, and channels.
 

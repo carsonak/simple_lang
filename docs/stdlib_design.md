@@ -215,7 +215,7 @@ pub interface Writer { fun write(self: *mut Self, buf: []u8) -> Result![usize, I
 pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> Result![u64, IoError]; }
 pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 ```
-- `BufReader![R: Reader]` (`read_line()`, `read_exact(...)`), `BufWriter![W: Writer]` (`write_str(...)`, `flush()`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
+- `BufReader![R: Reader]` (`read_line(out)`, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
 - `stdin()`, `stdout()`, `stderr()`.
 - `std.env`: `args() -> []str`, `var(name: str) -> Option![str]`, `cwd() -> Result![str, IoError]`.
 

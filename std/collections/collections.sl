@@ -4,6 +4,10 @@
 /// Containers own their elements. Adding takes ownership, `pop`/`remove` hand it
 /// back, `get`/`peek` lend a pointer that is valid until the container changes,
 /// and whatever is left is destroyed with the container.
+///
+/// Vec, Deque, and HashMap (and the types built on them) allocate from the region
+/// that is active where they are created. Such a container must not outlive the
+/// region; using it afterwards traps. ByteBuf and StringBuilder use the heap.
 
 import std.core;
 
@@ -12,22 +16,22 @@ extern "C" fun slang_rt_mem_realloc(ptr: *mut u8, new_size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_free(ptr: *mut u8);
 extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
 extern "C" fun slang_rt_mem_set(dst: *mut u8, val: i32, n: i64);
-extern "C" fun slang_rt_mem_cmp(a: *u8, b: *u8, n: i64) -> i32;
 extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: *u8, len: i64, spec: *u8);
 
 pub struct Vec![T] {
     data: *mut u8;
     length: usize;
     capacity: usize;
+    arena: core.Arena;
 
     pub fun new(cap: usize = 0) -> Self {
-        if cap == 0 {
-            return Vec![T].{ data: 0 as *mut u8, length: 0, capacity: 0 };
-        }
-        const elem_sz = size_of![T]();
-        const bytes = (cap * elem_sz) as i64;
-        const mem = slang_rt_mem_alloc(if bytes > 0 { yield bytes; } else { yield 1; });
-        return Vec![T].{ data: mem, length: 0, capacity: cap };
+        const arena = core.Arena.current();
+        return Vec![T].{
+            data: if cap == 0 { yield 0 as *mut u8; } else { yield arena.alloc(cap * size_of![T]()); },
+            length: 0,
+            capacity: cap,
+            arena: arena,
+        };
     }
 
     pub fun len(self: *Self) -> usize {
@@ -50,9 +54,12 @@ pub struct Vec![T] {
         for new_cap < min_cap {
             new_cap = new_cap * 2;
         }
-        const elem_sz = size_of![T]();
-        const bytes = (new_cap * elem_sz) as i64;
-        self.data = slang_rt_mem_realloc(self.data, if bytes > 0 { yield bytes; } else { yield 1; });
+        const fresh = self.arena.alloc(new_cap * size_of![T]());
+        if self.length > 0 {
+            slang_rt_mem_copy(fresh, self.data, (self.length * size_of![T]()) as i64);
+        }
+        self.arena.free(self.data);
+        self.data = fresh;
         self.capacity = new_cap;
     }
 
@@ -61,6 +68,7 @@ pub struct Vec![T] {
     }
 
     pub fun push(self: *mut Self, val: T) {
+        self.arena.check();
         if self.length >= self.capacity {
             self.reserve(self.length + 1);
         }
@@ -69,6 +77,7 @@ pub struct Vec![T] {
     }
 
     pub fun pop(self: *mut Self) -> core.Option![T] {
+        self.arena.check();
         if self.length == 0 {
             return core.Option![T].None;
         }
@@ -77,6 +86,7 @@ pub struct Vec![T] {
     }
 
     pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
+        self.arena.check();
         if idx >= self.length {
             return core.Option![*T].None;
         }
@@ -84,6 +94,7 @@ pub struct Vec![T] {
     }
 
     pub fun get_mut(self: *mut Self, idx: usize) -> core.Option![*mut T] {
+        self.arena.check();
         if idx >= self.length {
             return core.Option![*mut T].None;
         }
@@ -97,6 +108,7 @@ pub struct Vec![T] {
 
     /// Replaces element `idx`; does nothing when it is out of range.
     pub fun set(self: *mut Self, idx: usize, val: T) {
+        self.arena.check();
         if idx >= self.length {
             return;
         }
@@ -105,6 +117,7 @@ pub struct Vec![T] {
     }
 
     pub fun swap(self: *mut Self, i: usize, j: usize) {
+        self.arena.check();
         if i == j or i >= self.length or j >= self.length {
             return;
         }
@@ -115,6 +128,7 @@ pub struct Vec![T] {
 
     /// Destroys the elements from `new_len` on.
     pub fun truncate(self: *mut Self, new_len: usize) {
+        self.arena.check();
         for self.length > new_len {
             self.length -= 1;
             drop_in_place![T](self.slot(self.length));
@@ -126,11 +140,13 @@ pub struct Vec![T] {
     }
 
     pub fun as_slice(self: *Self) -> []T {
+        self.arena.check();
         return slice_from_raw![T](self.data as *T, self.length);
     }
 
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
     pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> core.Ordering) {
+        self.arena.check();
         const elem_sz = size_of![T]() as i64;
         for var i: usize = 1; i < self.length; i += 1 {
             const key = ptr_read![T](self.slot(i));
@@ -156,11 +172,12 @@ pub struct Vec![T] {
     }
 
     pub fun drop(self: *mut Self) {
-        self.clear();
-        if (self.data as usize) != 0 {
-            slang_rt_mem_free(self.data);
-            self.data = 0 as *mut u8;
+        // Elements of a region that is gone are gone as well.
+        if self.arena.is_live() {
+            self.clear();
+            self.arena.free(self.data);
         }
+        self.data = 0 as *mut u8;
         self.length = 0;
         self.capacity = 0;
     }
@@ -321,18 +338,16 @@ pub struct Deque![T] {
     head: usize;
     length: usize;
     capacity: usize;
+    arena: core.Arena;
 
     pub fun new(cap: usize = 8) -> Self {
-        if cap == 0 {
-            return Deque![T].{ data: 0 as *mut u8, head: 0, length: 0, capacity: 0 };
-        }
-        const elem_sz = size_of![T]();
-        const bytes = (cap * elem_sz) as i64;
+        const arena = core.Arena.current();
         return Deque![T].{
-            data: slang_rt_mem_alloc(if bytes > 0 { yield bytes; } else { yield 1; }),
+            data: if cap == 0 { yield 0 as *mut u8; } else { yield arena.alloc(cap * size_of![T]()); },
             head: 0,
             length: 0,
             capacity: cap,
+            arena: arena,
         };
     }
 
@@ -348,20 +363,18 @@ pub struct Deque![T] {
     fun grow(self: *mut Self) {
         const new_cap: usize = if self.capacity == 0 { yield 8; } else { yield self.capacity * 2; };
         const elem_sz = size_of![T]();
-        const bytes = (new_cap * elem_sz) as i64;
-        const fresh = slang_rt_mem_alloc(if bytes > 0 { yield bytes; } else { yield 1; });
+        const fresh = self.arena.alloc(new_cap * elem_sz);
         for var i: usize = 0; i < self.length; i += 1 {
             slang_rt_mem_copy(ptr_offset(fresh, i * elem_sz), self.slot(i), elem_sz as i64);
         }
-        if (self.data as usize) != 0 {
-            slang_rt_mem_free(self.data);
-        }
+        self.arena.free(self.data);
         self.data = fresh;
         self.head = 0;
         self.capacity = new_cap;
     }
 
     pub fun push_back(self: *mut Self, val: T) {
+        self.arena.check();
         if self.length >= self.capacity {
             self.grow();
         }
@@ -370,6 +383,7 @@ pub struct Deque![T] {
     }
 
     pub fun push_front(self: *mut Self, val: T) {
+        self.arena.check();
         if self.length >= self.capacity {
             self.grow();
         }
@@ -379,6 +393,7 @@ pub struct Deque![T] {
     }
 
     pub fun pop_front(self: *mut Self) -> core.Option![T] {
+        self.arena.check();
         if self.length == 0 {
             return core.Option![T].None;
         }
@@ -389,6 +404,7 @@ pub struct Deque![T] {
     }
 
     pub fun pop_back(self: *mut Self) -> core.Option![T] {
+        self.arena.check();
         if self.length == 0 {
             return core.Option![T].None;
         }
@@ -398,6 +414,7 @@ pub struct Deque![T] {
 
     /// Lends the element at distance `idx` from the front.
     pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
+        self.arena.check();
         if idx >= self.length {
             return core.Option![*T].None;
         }
@@ -405,6 +422,7 @@ pub struct Deque![T] {
     }
 
     pub fun clear(self: *mut Self) {
+        self.arena.check();
         for self.length > 0 {
             self.length -= 1;
             drop_in_place![T](self.slot(self.length));
@@ -417,11 +435,11 @@ pub struct Deque![T] {
     }
 
     pub fun drop(self: *mut Self) {
-        self.clear();
-        if (self.data as usize) != 0 {
-            slang_rt_mem_free(self.data);
-            self.data = 0 as *mut u8;
+        if self.arena.is_live() {
+            self.clear();
+            self.arena.free(self.data);
         }
+        self.data = 0 as *mut u8;
         self.length = 0;
         self.capacity = 0;
     }
@@ -488,56 +506,7 @@ pub struct BinaryHeap![T] {
     }
 }
 
-fun hash_any_key(a: Any) -> u64 {
-    if const s: str = a {
-        return core.fnv1a_str(s);
-    }
-    if const x: i64 = a {
-        return (x as u64) * 11400714819323198485;
-    }
-    if const u: u64 = a {
-        return u * 11400714819323198485;
-    }
-    if const i: i32 = a {
-        return (i as u64) * 11400714819323198485;
-    }
-    return 0;
-}
-
-fun eq_any_key(a: Any, b: Any) -> bool {
-    if const sa: str = a {
-        if const sb: str = b {
-            if sa.len() != sb.len() {
-                return false;
-            }
-            if sa.len() == 0 {
-                return true;
-            }
-            return slang_rt_mem_cmp(str_ptr(sa), str_ptr(sb), sa.len() as i64) == 0;
-        }
-        return false;
-    }
-    if const xa: i64 = a {
-        if const xb: i64 = b {
-            return xa == xb;
-        }
-        return false;
-    }
-    if const ua: u64 = a {
-        if const ub: u64 = b {
-            return ua == ub;
-        }
-        return false;
-    }
-    if const ia: i32 = a {
-        if const ib: i32 = b {
-            return ia == ib;
-        }
-        return false;
-    }
-    return false;
-}
-
+/// Keys are `str`, `bool`, or fixed-width integers. The iteration order is unspecified.
 pub struct HashMap![K, V] {
     states: *mut u8;
     keys: *mut u8;
@@ -545,20 +514,21 @@ pub struct HashMap![K, V] {
     length: usize;
     tombstones: usize;
     capacity: usize;
+    arena: core.Arena;
 
     pub fun new(cap: usize = 16) -> Self {
         const init_cap: usize = if cap < 8 { yield 8; } else { yield cap; };
-        const ksz = size_of![K]();
-        const vsz = size_of![V]();
-        const states = slang_rt_mem_alloc(init_cap as i64);
+        const arena = core.Arena.current();
+        const states = arena.alloc(init_cap);
         slang_rt_mem_set(states, 0, init_cap as i64);
         return HashMap![K, V].{
             states: states,
-            keys: slang_rt_mem_alloc((init_cap * ksz) as i64),
-            vals: slang_rt_mem_alloc((init_cap * vsz) as i64),
+            keys: arena.alloc(init_cap * size_of![K]()),
+            vals: arena.alloc(init_cap * size_of![V]()),
             length: 0,
             tombstones: 0,
             capacity: init_cap,
+            arena: arena,
         };
     }
 
@@ -580,13 +550,14 @@ pub struct HashMap![K, V] {
 
     /// Returns the slot holding `key`, or `capacity` when it is absent.
     fun find(self: *Self, key: *K) -> usize {
-        var idx = (hash_any_key(key.*) as usize) % self.capacity;
+        self.arena.check();
+        var idx = (hash_value(key.*) as usize) % self.capacity;
         for var step: usize = 0; step < self.capacity; step += 1 {
             const st = self.state(idx);
             if st == 0 {
                 break;
             }
-            if st == 1 and eq_any_key((self.key_slot(idx) as *K).*, key.*) {
+            if st == 1 and (self.key_slot(idx) as *K).* == key.* {
                 return idx;
             }
             idx = (idx + 1) % self.capacity;
@@ -602,10 +573,10 @@ pub struct HashMap![K, V] {
         const old_vals = self.vals;
         const old_cap = self.capacity;
 
-        self.states = slang_rt_mem_alloc(new_cap as i64);
+        self.states = self.arena.alloc(new_cap);
         slang_rt_mem_set(self.states, 0, new_cap as i64);
-        self.keys = slang_rt_mem_alloc((new_cap * ksz) as i64);
-        self.vals = slang_rt_mem_alloc((new_cap * vsz) as i64);
+        self.keys = self.arena.alloc(new_cap * ksz);
+        self.vals = self.arena.alloc(new_cap * vsz);
         self.capacity = new_cap;
         self.length = 0;
         self.tombstones = 0;
@@ -615,9 +586,9 @@ pub struct HashMap![K, V] {
                 self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
             }
         }
-        slang_rt_mem_free(old_states);
-        slang_rt_mem_free(old_keys);
-        slang_rt_mem_free(old_vals);
+        self.arena.free(old_states);
+        self.arena.free(old_keys);
+        self.arena.free(old_vals);
     }
 
     /// Adds or replaces the value of `key` and returns the replaced value.
@@ -632,7 +603,7 @@ pub struct HashMap![K, V] {
         if (self.length + self.tombstones + 1) * 10 >= self.capacity * 7 {
             self.rehash(if self.length * 2 >= self.capacity { yield self.capacity * 2; } else { yield self.capacity; });
         }
-        var idx = (hash_any_key(key) as usize) % self.capacity;
+        var idx = (hash_value(key) as usize) % self.capacity;
         for self.state(idx) == 1 {
             idx = (idx + 1) % self.capacity;
         }
@@ -679,7 +650,28 @@ pub struct HashMap![K, V] {
         return core.Option![V].Some(ptr_read![V](self.val_slot(idx)));
     }
 
+    /// Returns the first occupied slot at or after `from`, or `capacity` when
+    /// there is none. Walks the map together with `key_at` and `val_at`:
+    /// `for var i = m.next_slot(0); i < m.capacity; i = m.next_slot(i + 1) { .. }`
+    pub fun next_slot(self: *Self, from: usize) -> usize {
+        self.arena.check();
+        var i = from;
+        for i < self.capacity and self.state(i) != 1 {
+            i += 1;
+        }
+        return if i < self.capacity { yield i; } else { yield self.capacity; };
+    }
+
+    pub fun key_at(self: *Self, slot: usize) -> *K {
+        return self.key_slot(slot) as *K;
+    }
+
+    pub fun val_at(self: *Self, slot: usize) -> *V {
+        return self.val_slot(slot) as *V;
+    }
+
     pub fun clear(self: *mut Self) {
+        self.arena.check();
         for var i: usize = 0; i < self.capacity; i += 1 {
             if self.state(i) == 1 {
                 drop_in_place![K](self.key_slot(i));
@@ -697,14 +689,11 @@ pub struct HashMap![K, V] {
     }
 
     pub fun drop(self: *mut Self) {
-        if (self.states as usize) != 0 {
+        if self.capacity != 0 and self.arena.is_live() {
             self.clear();
-            slang_rt_mem_free(self.states);
-            slang_rt_mem_free(self.keys);
-            slang_rt_mem_free(self.vals);
-            self.states = 0 as *mut u8;
-            self.keys = 0 as *mut u8;
-            self.vals = 0 as *mut u8;
+            self.arena.free(self.states);
+            self.arena.free(self.keys);
+            self.arena.free(self.vals);
         }
         self.length = 0;
         self.capacity = 0;

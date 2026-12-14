@@ -3,6 +3,9 @@
 
 extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_free(ptr: *mut u8);
+extern "C" fun slang_rt_region_alloc(reg: *mut u8, size: usize, align: usize) -> *mut u8;
+extern "C" fun slang_rt_region_gen(reg: *u8) -> u64;
+extern "C" fun slang_rt_check_gen(reg: *u8, expected_gen: u64);
 
 @[intrinsic("atomic_load_i64")]
 fun __core_atomic_load(p: *i64) -> i64;
@@ -10,6 +13,54 @@ fun __core_atomic_load(p: *i64) -> i64;
 fun __core_atomic_add(p: *mut i64, v: i64) -> i64;
 @[intrinsic("atomic_sub_i64")]
 fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
+
+/// Where a container keeps its memory: the region that was active when the
+/// container was created, or the heap when there was none.
+///
+/// Region memory goes away with its region. The region's generation is recorded
+/// so that using a container afterwards traps instead of reading freed memory.
+pub struct Arena {
+    reg: *mut u8;
+    gen: u64;
+
+    pub fun current() -> Self {
+        const r = active_region();
+        return Arena.{ reg: r, gen: if (r as usize) == 0 { yield 0; } else { yield slang_rt_region_gen(r); } };
+    }
+
+    pub fun is_region(self: *Self) -> bool {
+        return (self.reg as usize) != 0;
+    }
+
+    /// False once the region is gone, along with everything allocated from it.
+    pub fun is_live(self: *Self) -> bool {
+        return not self.is_region() or slang_rt_region_gen(self.reg) == self.gen;
+    }
+
+    /// Traps when the region is gone.
+    pub fun check(self: *Self) {
+        if self.is_region() {
+            slang_rt_check_gen(self.reg, self.gen);
+        }
+    }
+
+    /// Returns at least one byte, aligned for any type.
+    pub fun alloc(self: *Self, bytes: usize) -> *mut u8 {
+        const n = if bytes == 0 { yield 1; } else { yield bytes; };
+        if self.is_region() {
+            self.check();
+            return slang_rt_region_alloc(self.reg, n, 16);
+        }
+        return slang_rt_mem_alloc(n as i64);
+    }
+
+    /// Does nothing for region memory, which is reclaimed all at once.
+    pub fun free(self: *Self, ptr: *mut u8) {
+        if not self.is_region() {
+            slang_rt_mem_free(ptr);
+        }
+    }
+}
 
 pub enum Option![T] {
     None,

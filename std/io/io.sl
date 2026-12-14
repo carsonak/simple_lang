@@ -9,6 +9,7 @@ extern "C" fun slang_rt_os_write(fd: i32, buf: *u8, len: i64) -> i64;
 extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_free(ptr: *mut u8);
 extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
+extern "C" fun slang_rt_mem_move(dst: *mut u8, src: *u8, n: i64);
 
 pub enum SeekFrom {
     Start(u64),
@@ -163,17 +164,45 @@ pub struct Cursor {
     }
 }
 
-pub struct BufReader {
-    fd: i32;
+/// In-memory `Writer` that collects everything written to it.
+pub struct MemWriter {
+    buf: collections.ByteBuf;
+
+    pub fun new(cap: usize = 64) -> Self {
+        return MemWriter.{ buf: collections.ByteBuf(cap) };
+    }
+
+    pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, IoError] {
+        self.buf.push_bytes(slice_from_raw![u8](src, len));
+        return core.Result.Ok(len);
+    }
+
+    pub fun flush(self: *mut Self) -> core.Result![(), IoError] {
+        return core.Result.Ok(());
+    }
+
+    pub fun as_bytes(self: *Self) -> []u8 {
+        return self.buf.as_bytes();
+    }
+
+    pub fun as_str(self: *Self) -> str {
+        return self.buf.as_str();
+    }
+}
+
+/// Buffers reads from another reader, given by value (`BufReader(file)`) or
+/// borrowed (`BufReader(file.&mut)`).
+pub struct BufReader![R: Reader] {
+    inner: R;
     buf: *mut u8;
     cap: usize;
     pos: usize;
     filled: usize;
 
-    pub fun new(fd: i32, cap: usize = 4096) -> Self {
-        const c = if cap == 0 { yield 4096; } else { yield cap; };
-        return BufReader.{
-            fd: fd,
+    pub fun new(inner: R, cap: usize = 4096) -> Self {
+        const c: usize = if cap == 0 { yield 4096; } else { yield cap; };
+        return BufReader![R].{
+            inner: move inner,
             buf: slang_rt_mem_alloc(c as i64),
             cap: c,
             pos: 0,
@@ -181,83 +210,165 @@ pub struct BufReader {
         };
     }
 
-    pub fun read(self: *mut Self, out: *mut u8, len: usize) -> core.Result![usize, IoError] {
+    /// Makes unread bytes available when there are none and returns how many
+    /// there are; `0` means end of input.
+    pub fun fill(self: *mut Self) -> core.Result![usize, IoError] {
         if self.pos >= self.filled {
-            const n = slang_rt_os_read(self.fd, self.buf, self.cap as i64);
-            if n < 0 {
-                return core.Result![usize, IoError].Err(io_error_from_errno(n as i32));
-            }
             self.pos = 0;
-            self.filled = n as usize;
-            if self.filled == 0 {
-                return core.Result![usize, IoError].Ok(0);
-            }
+            self.filled = 0;
+            self.filled = self.inner.read(self.buf, self.cap)?;
         }
-        const avail = self.filled - self.pos;
+        return core.Result.Ok(self.filled - self.pos);
+    }
+
+    /// Returns the next byte without consuming it, or `-1` at end of input.
+    pub fun peek_byte(self: *mut Self) -> core.Result![i32, IoError] {
+        if self.fill()? == 0 {
+            return core.Result.Ok(-1);
+        }
+        return core.Result.Ok(ptr_read![u8](ptr_offset(self.buf, self.pos)) as i32);
+    }
+
+    /// Consumes and returns the next byte, or returns `-1` at end of input.
+    pub fun read_byte(self: *mut Self) -> core.Result![i32, IoError] {
+        const b = self.peek_byte()?;
+        if b >= 0 {
+            self.pos += 1;
+        }
+        return core.Result.Ok(b);
+    }
+
+    pub fun read(self: *mut Self, out: *mut u8, len: usize) -> core.Result![usize, IoError] {
+        const avail = self.fill()?;
         const take = if len < avail { yield len; } else { yield avail; };
-        slang_rt_mem_copy(out, ptr_offset(self.buf as *u8, self.pos), take as i64);
+        slang_rt_mem_copy(out, ptr_offset(self.buf, self.pos), take as i64);
         self.pos += take;
-        return core.Result![usize, IoError].Ok(take);
+        return core.Result.Ok(take);
+    }
+
+    /// Fills `out` completely, or fails with `UnexpectedEof`.
+    pub fun read_exact(self: *mut Self, out: *mut u8, len: usize) -> core.Result![(), IoError] {
+        var off: usize = 0;
+        for off < len {
+            const n = self.read(ptr_offset(out, off), len - off)?;
+            if n == 0 {
+                return core.Result.Err(IoError.UnexpectedEof);
+            }
+            off += n;
+        }
+        return core.Result.Ok(());
+    }
+
+    /// Appends the next line to `out`, without its line ending (`\n` or `\r\n`).
+    /// Returns false when the input was already at its end.
+    pub fun read_line(self: *mut Self, out: *mut collections.ByteBuf) -> core.Result![bool, IoError] {
+        const start = out.len();
+        var b = self.read_byte()?;
+        if b < 0 {
+            return core.Result.Ok(false);
+        }
+        for b >= 0 and b != 10 {
+            out.push_byte(b as u8);
+            b = self.read_byte()?;
+        }
+        if b == 10 and out.len() > start and out.as_bytes()[out.len() - 1] == 13 {
+            out.length -= 1;
+        }
+        return core.Result.Ok(true);
     }
 
     pub fun drop(self: *mut Self) {
-        if (self.buf as usize) != 0 {
-            slang_rt_mem_free(self.buf);
-            self.buf = 0 as *mut u8;
-        }
+        slang_rt_mem_free(self.buf);
     }
 }
 
-pub struct BufWriter {
-    fd: i32;
+/// Buffers writes to another writer, given by value or borrowed.
+///
+/// Dropping flushes but has to ignore errors, so call `flush` to see them.
+pub struct BufWriter![W: Writer] {
+    inner: W;
     buf: *mut u8;
     cap: usize;
     used: usize;
 
-    pub fun new(fd: i32, cap: usize = 4096) -> Self {
-        const c = if cap == 0 { yield 4096; } else { yield cap; };
-        return BufWriter.{
-            fd: fd,
+    pub fun new(inner: W, cap: usize = 4096) -> Self {
+        const c: usize = if cap == 0 { yield 4096; } else { yield cap; };
+        return BufWriter![W].{
+            inner: move inner,
             buf: slang_rt_mem_alloc(c as i64),
             cap: c,
             used: 0,
         };
     }
 
-    pub fun flush(self: *mut Self) -> core.Result![(), IoError] {
+    /// Passes the buffered bytes on. Bytes that were accepted before an error
+    /// are not written a second time by a later flush.
+    fun drain(self: *mut Self) -> core.Result![(), IoError] {
         var off: usize = 0;
+        var failed: core.Option![IoError] = core.Option.None;
         for off < self.used {
-            const n = slang_rt_os_write(self.fd, ptr_offset(self.buf as *u8, off), (self.used - off) as i64);
-            if n <= 0 {
-                return core.Result![(), IoError].Err(io_error_from_errno(n as i32));
+            match self.inner.write(ptr_offset(self.buf, off), self.used - off) {
+                core.Result.Ok(n) => {
+                    if n == 0 {
+                        failed = core.Option.Some(IoError.UnexpectedEof);
+                        break;
+                    }
+                    off += n;
+                }
+                core.Result.Err(e) => {
+                    failed = core.Option.Some(e);
+                    break;
+                }
             }
-            off += n as usize;
         }
-        self.used = 0;
-        return core.Result![(), IoError].Ok(());
+        slang_rt_mem_move(self.buf, ptr_offset(self.buf, off), (self.used - off) as i64);
+        self.used -= off;
+        return match failed {
+            core.Option.Some(e) => core.Result![(), IoError].Err(e),
+            core.Option.None => core.Result![(), IoError].Ok(()),
+        };
+    }
+
+    pub fun flush(self: *mut Self) -> core.Result![(), IoError] {
+        self.drain()?;
+        return self.inner.flush();
     }
 
     pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, IoError] {
         if self.used + len > self.cap {
-            self.flush()?;
+            self.drain()?;
         }
         if len >= self.cap {
-            const n = slang_rt_os_write(self.fd, src, len as i64);
-            if n < 0 {
-                return core.Result![usize, IoError].Err(io_error_from_errno(n as i32));
-            }
-            return core.Result![usize, IoError].Ok(n as usize);
+            return self.inner.write(src, len);
         }
         slang_rt_mem_copy(ptr_offset(self.buf, self.used), src, len as i64);
         self.used += len;
-        return core.Result![usize, IoError].Ok(len);
+        return core.Result.Ok(len);
+    }
+
+    pub fun write_all(self: *mut Self, data: []u8) -> core.Result![(), IoError] {
+        return write_fully(self, data);
+    }
+
+    pub fun write_str(self: *mut Self, s: str) -> core.Result![(), IoError] {
+        return write_fully(self, s.as_bytes());
     }
 
     pub fun drop(self: *mut Self) {
-        if (self.buf as usize) != 0 {
-            self.flush();
-            slang_rt_mem_free(self.buf);
-            self.buf = 0 as *mut u8;
-        }
+        self.flush();
+        slang_rt_mem_free(self.buf);
     }
+}
+
+/// Writes all of `data`, repeating short writes.
+pub fun write_fully![W: Writer](w: *mut W, data: []u8) -> core.Result![(), IoError] {
+    var off: usize = 0;
+    for off < data.len() {
+        const n = w.write(ptr_offset(slice_ptr(data), off), data.len() - off)?;
+        if n == 0 {
+            return core.Result.Err(IoError.UnexpectedEof);
+        }
+        off += n;
+    }
+    return core.Result.Ok(());
 }
