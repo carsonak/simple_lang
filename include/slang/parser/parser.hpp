@@ -93,6 +93,7 @@ private:
                                    std::string_view label = {});
     const ast::Expr* parse_match_expr(ast::BumpArena& arena,
                                       std::string_view label = {});
+    const ast::Expr* parse_select_expr(ast::BumpArena& arena);
     const ast::Pattern* parse_pattern(ast::BumpArena& arena);
 
     const ast::Expr* parse_expr(ast::BumpArena& arena, int min_bp = 1);

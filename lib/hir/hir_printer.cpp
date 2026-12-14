@@ -373,6 +373,14 @@ private:
                     out_ << "match ";
                     write_expr(e.scrutinee.get());
                     out_ << " { ... }";
+                } else if constexpr (std::is_same_v<T, HirSelect>) {
+                    out_ << "select { " << e.arms.size() << " arms }";
+                } else if constexpr (std::is_same_v<T, HirBoxAny>) {
+                    out_ << "box-any ";
+                    write_expr(e.value.get());
+                } else if constexpr (std::is_same_v<T, HirUnionWrap>) {
+                    out_ << "union-wrap[" << e.member_index << "] ";
+                    write_expr(e.value.get());
                 } else if constexpr (std::is_same_v<T, HirBlockExpr>) {
                     out_ << "block ";
                     if (e.body) write_block(*e.body, 2);

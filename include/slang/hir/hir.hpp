@@ -25,6 +25,9 @@ struct HirBlock;
 /// @brief Compact local variable identifier within a single HirFunction.
 using LocalId = std::uint32_t;
 
+/// @brief Sentinel invalid LocalId value.
+inline constexpr LocalId kInvalidLocalId = UINT32_MAX;
+
 /// @brief Compile-time evaluated constant value stored on `const` declarations and folded literals.
 using ConstValue =
     std::variant<std::monostate, BigInt, double, bool, std::uint32_t, std::string>;
@@ -199,7 +202,9 @@ struct HirIf {
 struct HirMatchArm {
     const ast::Pattern* ast_pattern = nullptr; ///< Source pattern metadata (optional).
     bool is_wildcard = false;                  ///< `true` for `_` or catch-all binding.
-    std::optional<std::int64_t> tag_value;     ///< Matched integer/char/bool/enum tag discriminant.
+    bool is_type_match = false;                ///< `true` for `Any`/`Union` type-narrowing pattern.
+    TypeId match_type = kInvalidTypeId;        ///< Target type for `is_type_match` arms.
+    std::optional<std::int64_t> tag_value;     ///< Matched integer/char/bool/enum/union tag discriminant.
     std::vector<LocalId> bound_locals;         ///< Locals bound by payload destructuring.
     std::unique_ptr<HirBlock> body;            ///< Arm body block.
 };
@@ -209,6 +214,42 @@ struct HirMatch {
     std::string label;                  ///< Optional `:label`.
     std::unique_ptr<HirExpr> scrutinee; ///< Scrutinee expression.
     std::vector<HirMatchArm> arms;      ///< Ordered match arms.
+};
+
+/// @brief Channel operation kind for a typed `select` arm.
+enum class HirSelectArmKind {
+    Recv,    ///< Non-blocking receive (`v <- ch` or `v, ok <- ch`).
+    Send,    ///< Non-blocking send (`ch <- val`).
+    Default, ///< Immediate fallback (`_`).
+};
+
+/// @brief Single typed arm inside a HirSelect expression.
+struct HirSelectArm {
+    HirSelectArmKind kind = HirSelectArmKind::Default; ///< Arm operation kind.
+    LocalId recv_local = kInvalidLocalId;    ///< Bound received value local (for `Recv`).
+    LocalId ok_local = kInvalidLocalId;      ///< Optional bound ok-flag local (for `Recv`).
+    TypeId elem_type = kInvalidTypeId;       ///< Channel element TypeId.
+    std::unique_ptr<HirExpr> chan;           ///< Channel expression (for `Recv`/`Send`).
+    std::unique_ptr<HirExpr> send_val;       ///< Value expression (for `Send`).
+    std::unique_ptr<HirBlock> body;          ///< Arm body block.
+};
+
+/// @brief Typed Go-style `select { ... }` expression.
+struct HirSelect {
+    std::vector<HirSelectArm> arms; ///< Ordered `select` arms.
+};
+
+/// @brief Implicit boxing conversion from concrete `T` into `Any`.
+struct HirBoxAny {
+    std::unique_ptr<HirExpr> value;       ///< Boxed value expression.
+    TypeId source_type = kInvalidTypeId;  ///< Concrete source TypeId.
+};
+
+/// @brief Implicit wrapping conversion from member `T` into `Union![...]`.
+struct HirUnionWrap {
+    std::unique_ptr<HirExpr> value;       ///< Member value expression.
+    TypeId source_type = kInvalidTypeId;  ///< Concrete member TypeId.
+    std::uint32_t member_index = 0;       ///< Index of `source_type` in `UnionType::members`.
 };
 
 /// @brief Typed freestanding `{ ... }` block expression.
@@ -233,7 +274,8 @@ struct HirExpr {
         HirLocalRef, HirGlobalRef, HirUnary, HirBinary, HirCast, HirCall,
         HirIndex, HirSlice, HirField, HirDeref, HirAddrOf, HirTry, HirStructLit,
         HirEnumLit, HirArrayLit, HirTupleLit, HirFormatExpr, HirClosure, HirIf,
-        HirMatch, HirBlockExpr, HirRegionExpr>;
+        HirMatch, HirSelect, HirBoxAny, HirUnionWrap, HirBlockExpr,
+        HirRegionExpr>;
 
     TypeId type = kInvalidTypeId; ///< Resolved concrete TypeId.
     source::SourceSpan span;      ///< Originating source span.

@@ -31,6 +31,7 @@ TypeTable::TypeTable()
     rc_region_id_ = push(RcRegionType{});
     arc_region_id_ = push(ArcRegionType{});
     weak_region_id_ = push(WeakRegionType{});
+    any_id_ = push(AnyType{});
 }
 
 TypeId TypeTable::push(Type::Kind kind)
@@ -83,6 +84,7 @@ std::optional<TypeId> TypeTable::resolve_builtin(std::string_view name)
     if (name == "RcRegion") return rc_region_id_;
     if (name == "ArcRegion") return arc_region_id_;
     if (name == "WeakRegion") return weak_region_id_;
+    if (name == "Any") return any_id_;
 
     // Zig-style arbitrary bit-width integers: i1..i65535 and u1..u65535.
     if (name.size() >= 2 && (name[0] == 'i' || name[0] == 'u')) {
@@ -227,6 +229,23 @@ TypeId TypeTable::intern_chan(TypeId elem)
     return push(ChanType{.elem = elem});
 }
 
+TypeId TypeTable::intern_union(std::vector<TypeId> members)
+{
+    std::vector<TypeId> dedup;
+    dedup.reserve(members.size());
+    for (TypeId m : members) {
+        if (std::find(dedup.begin(), dedup.end(), m) == dedup.end())
+            dedup.push_back(m);
+    }
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* u = std::get_if<UnionType>(&types_[id].kind)) {
+            if (u->members == dedup)
+                return id;
+        }
+    }
+    return push(UnionType{.members = std::move(dedup)});
+}
+
 const Type& TypeTable::get(TypeId id) const noexcept
 {
     if (id < types_.size())
@@ -323,6 +342,17 @@ std::string TypeTable::to_string(TypeId id) const
                 return std::format("Task![{}]", to_string(t.result));
             else if constexpr (std::is_same_v<T, ChanType>)
                 return std::format("Chan![{}]", to_string(t.elem));
+            else if constexpr (std::is_same_v<T, AnyType>)
+                return "Any";
+            else if constexpr (std::is_same_v<T, UnionType>) {
+                std::string out = "Union![";
+                for (std::size_t i = 0; i < t.members.size(); ++i) {
+                    if (i > 0) out += ", ";
+                    out += to_string(t.members[i]);
+                }
+                out += "]";
+                return out;
+            }
         },
         get(id).kind);
 }

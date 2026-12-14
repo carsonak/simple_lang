@@ -503,3 +503,85 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
     REQUIRE(bn_res.has_value());
     CHECK(bn_res->starts_with("1/2|1.41421"));
 }
+
+TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics work E2E",
+          "[codegen][jit][e2e][chunk5]")
+{
+    const std::string any_union_src = R"SLANG(
+        enum Val {
+            Num(i64),
+            Text(str),
+        }
+
+        fun main() -> i64 {
+            const a: Any = 42;
+            const m_a = match a {
+                x: i64 => x,
+                s: str => 0,
+                _ => -1,
+            };
+            const u: Union![i64, str] = "hi";
+            const m_u = if const s: str = u {
+                yield s.len();
+            } else {
+                yield 0;
+            };
+            const ev = Val.Num(77);
+            const m_e = if const n: Val.Num = ev {
+                yield n;
+            } else {
+                yield 0;
+            };
+            return m_a + m_u + m_e;
+        }
+    )SLANG";
+    auto au_res = jit_run_i64(any_union_src);
+    REQUIRE(au_res.has_value());
+    CHECK(*au_res == 42 + 2 + 77);
+
+    const std::string select_atomic_src = R"SLANG(
+        @[intrinsic("atomic_load_i64")]
+        fun atomic_load(p: *i64) -> i64;
+        @[intrinsic("atomic_add_i64")]
+        fun atomic_add(p: *mut i64, v: i64) -> i64;
+        @[intrinsic("atomic_cmpxchg_i64")]
+        fun atomic_cas(p: *mut i64, expected: i64, desired: i64) -> bool;
+
+        fun main() -> i64 {
+            var counter: i64 = 10;
+            const prev = atomic_add(counter.&mut, 5);
+            const cas_ok = atomic_cas(counter.&mut, 15, 20);
+            const cur = atomic_load(counter.&);
+
+            const ch1 = Chan![i64](4);
+            const ch2 = Chan![i64](4);
+            ch1 <- 100;
+            var sel_val: i64 = 0;
+            select {
+                v <- ch1 {
+                    sel_val = v;
+                }
+                ch2 <- 9 {
+                    sel_val = 9;
+                }
+                _ {
+                    sel_val = -1;
+                }
+            }
+            var def_val: i64 = 0;
+            select {
+                v <- ch1 {
+                    def_val = v;
+                }
+                _ {
+                    def_val = 3;
+                }
+            }
+            return prev + cur + sel_val + def_val + (if cas_ok { yield 1; } else { yield 0; });
+        }
+    )SLANG";
+    auto sa_res = jit_run_i64(select_atomic_src);
+    if (!sa_res) FAIL(sa_res.error());
+    // prev(10) + cur(20) + sel_val(100) + def_val(3) + cas_ok(1) = 134
+    CHECK(*sa_res == 134);
+}

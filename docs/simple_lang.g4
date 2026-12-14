@@ -266,6 +266,7 @@ primaryExpr
     | closureExpr
     | ifExpr
     | matchExpr
+    | selectExpr
     | anonStructLiteral
     | arrayLiteral
     | IDENT genericArgs? structLiteralSuffix?
@@ -305,8 +306,13 @@ captureItem
     : 'move'? IDENT
     ;
 
+ifBranchCond
+    : ('const' | 'var') pattern '=' expr
+    | expr
+    ;
+
 ifExpr
-    : 'if' expr block ('elif' expr block)* ('else' block)?
+    : 'if' ifBranchCond block ('elif' ifBranchCond block)* ('else' block)?
     ;
 
 matchExpr
@@ -317,13 +323,24 @@ matchArm
     : pattern '=>' (block | expr ',')
     ;
 
+selectExpr
+    : 'select' '{' selectArm* '}'
+    ;
+
+selectArm
+    : IDENT (',' IDENT)? '<-' expr block
+    | expr '<-' expr block
+    | '_' block
+    ;
+
 pattern
     : '_'
     | INT_LITERAL
     | CHAR_LITERAL
     | STRING_LITERAL
     | 'true' | 'false'
-    | IDENT ('.' IDENT)? ('(' pattern (',' pattern)* ')')?
+    | IDENT ':' typeRef
+    | IDENT ('.' IDENT)* ('(' pattern (',' pattern)* ')')?
     ;
 
 // ============================================================================

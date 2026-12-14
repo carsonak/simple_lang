@@ -131,6 +131,14 @@ struct ChanType {
     TypeId elem = kInvalidTypeId; ///< Transferred element type `T`.
 };
 
+/// @brief Dynamically typed value `Any` (`{ *SlangTypeDesc, *void }`).
+struct AnyType {};
+
+/// @brief Tagged union `Union![T1, T2, ...]` (`{ i32 tag, [max_size x i8] payload }`).
+struct UnionType {
+    std::vector<TypeId> members; ///< Ordered deduplicated member types.
+};
+
 /// @brief Tagged variant storing any semantic type in TypeTable.
 struct Type {
     /// @brief Variant type enumerating all interned semantic type kinds.
@@ -140,7 +148,7 @@ struct Type {
         BigFloatType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
         ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
         TypeParamType, RegionType, RcRegionType, ArcRegionType, WeakRegionType,
-        TaskType, ChanType>;
+        TaskType, ChanType, AnyType, UnionType>;
 
     Kind kind; ///< Concrete semantic type variant.
 };
@@ -214,6 +222,9 @@ public:
     /// @brief Returns the built-in `WeakRegion` TypeId.
     /// @return Interned `WeakRegion` TypeId.
     [[nodiscard]] TypeId weak_region_ty() const noexcept { return weak_region_id_; }
+    /// @brief Returns the built-in `Any` TypeId.
+    /// @return Interned `Any` TypeId.
+    [[nodiscard]] TypeId any_ty() const noexcept { return any_id_; }
 
     /// @brief Interns a signed integer type `iN` (`1 <= bits <= 65535`).
     /// @param bits Bit width.
@@ -294,6 +305,11 @@ public:
     /// @return Interned TypeId.
     [[nodiscard]] TypeId intern_chan(TypeId elem);
 
+    /// @brief Interns a `Union![T1, T2, ...]` tagged union type.
+    /// @param members Ordered member TypeIds (deduplicated).
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_union(std::vector<TypeId> members);
+
     /// @brief Retrieves the Type descriptor for @p id.
     /// @param id Interned TypeId.
     /// @return Const reference to Type (returns ErrorType if out of range).
@@ -349,6 +365,7 @@ private:
     TypeId rc_region_id_ = 0;
     TypeId arc_region_id_ = 0;
     TypeId weak_region_id_ = 0;
+    TypeId any_id_ = 0;
 };
 
 } // namespace hir

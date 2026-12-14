@@ -248,7 +248,14 @@ public:
                     for (const auto& br : node.branches) {
                         newline(indent + 1);
                         out_ << "(branch ";
-                        write_expr(br.condition, indent + 2);
+                        if (br.is_pattern_branch) {
+                            out_ << (br.is_mut ? "var " : "const ");
+                            write_pattern(br.pattern);
+                            out_ << " = ";
+                            write_expr(br.scrutinee, indent + 2);
+                        } else {
+                            write_expr(br.condition, indent + 2);
+                        }
                         out_ << ' ';
                         write_block(br.body, indent + 2);
                         out_ << ')';
@@ -274,6 +281,30 @@ public:
                             write_block(arm.block_body, indent + 2);
                         else
                             write_expr(arm.expr_body, indent + 2);
+                        out_ << ')';
+                    }
+                    out_ << ')';
+                } else if constexpr (std::is_same_v<T, SelectExpr>) {
+                    out_ << "(select";
+                    for (const auto& arm : node.arms) {
+                        newline(indent + 1);
+                        out_ << "(select-arm ";
+                        if (arm.kind == SelectArmKind::Default) {
+                            out_ << "_ ";
+                        } else if (arm.kind == SelectArmKind::Recv) {
+                            out_ << arm.recv_name;
+                            if (!arm.ok_name.empty())
+                                out_ << ", " << arm.ok_name;
+                            out_ << " <- ";
+                            write_expr(arm.chan, indent + 2);
+                            out_ << ' ';
+                        } else {
+                            write_expr(arm.chan, indent + 2);
+                            out_ << " <- ";
+                            write_expr(arm.send_val, indent + 2);
+                            out_ << ' ';
+                        }
+                        write_block(arm.body, indent + 2);
                         out_ << ')';
                     }
                     out_ << ')';
@@ -426,6 +457,9 @@ private:
                         }
                         out_ << ')';
                     }
+                } else if constexpr (std::is_same_v<T, TypePattern>) {
+                    out_ << node.binding << ": ";
+                    write_type(node.type, 0);
                 }
             },
             pat->kind);

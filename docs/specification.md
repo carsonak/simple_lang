@@ -156,3 +156,13 @@ There is **no `defer` keyword**. Any type implementing the compiler-recognized `
 - Every `.sl` file in a directory shares the same module namespace; symbols are indexed across a **two-pass frontend** so functions, structs, and constants may reference each other regardless of declaration order inside the module.
 - Imports form an **acyclic module DAG**; circular module imports are rejected cleanly.
 - Each compiled module emits a relocatable object file (`module.o`) alongside a compact binary interface artifact (`.slmod`) storing exported signatures, generic AST/HIR templates, `allocates` flags, and dual-entry coroutine metadata for fast partial and incremental builds.
+
+---
+
+## 7. Dynamic Sums (`Any`, `Union`), Pattern Matching, `select` & Compiler Directives
+
+- **`Any`**: A dynamically typed value represented as `{ *SlangTypeDesc, *void }` carrying a static runtime type descriptor and payload pointer. Any concrete type implicitly converts to `Any`.
+- **`Union![T1, T2, ...]`**: A tagged union over a fixed set of distinct types (`{ i32 tag, [max_size x i8] payload }`). Any member type `Ti` implicitly converts to `Union![T1, ...]`.
+- **Type Patterns & `if const`**: `match` arms and `if const` / `if var` branches accept `x: Type` (narrowing `Any` or `Union![...]`), `x: Enum.Variant` (shorthand for single-payload variant destructuring), and `Enum.Variant(x)`.
+- **Go-style `select`**: `select { v <- ch1 { ... } ch2 <- val { ... } _ { ... } }` polls non-blocking channel receive (`v <- ch` or `v, ok <- ch`) and send (`ch <- val`) arms, executing the first ready arm or `_` default, or yielding cleanly until an arm is ready.
+- **Compiler Directives (`@[...]`)**: Attributes such as `@[inline]`, `@[noinline]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`, and `@[intrinsic("...")]` (lowering atomic loads/stores/RMW/CAS, fences, and region intrinsics directly to LLVM IR).

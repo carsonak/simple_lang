@@ -145,8 +145,11 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_chan_new", &slang_rt_chan_new);
     bind("slang_rt_chan_send", &slang_rt_chan_send);
     bind("slang_rt_chan_recv", &slang_rt_chan_recv);
+    bind("slang_rt_chan_try_recv", &slang_rt_chan_try_recv);
+    bind("slang_rt_chan_try_send", &slang_rt_chan_try_send);
     bind("slang_rt_chan_close", &slang_rt_chan_close);
     bind("slang_rt_chan_drop", &slang_rt_chan_drop);
+    bind("slang_rt_coro_yield", &slang_rt_coro_yield);
 
     if (auto err = jit.getMainJITDylib().define(
             llvm::orc::absoluteSymbols(std::move(syms)))) {

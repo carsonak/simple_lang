@@ -50,6 +50,20 @@ typedef struct SlangTask SlangTask;
 /// @brief Opaque runtime handle to a typed MPMC channel `Chan![T]`.
 typedef struct SlangChan SlangChan;
 
+/// @brief Runtime type descriptor emitted for boxed `Any` values.
+typedef struct SlangTypeDesc {
+    uint64_t type_id; ///< FNV-1a 64-bit hash of the canonical type name.
+    const char* name; ///< NUL-terminated canonical type name.
+    size_t size;      ///< Size in bytes of the concrete type.
+    size_t align;     ///< Alignment in bytes of the concrete type.
+} SlangTypeDesc;
+
+/// @brief Dynamically typed `Any` value (`{ *SlangTypeDesc, *void }` in LLVM IR).
+typedef struct SlangAny {
+    const SlangTypeDesc* desc; ///< Runtime type descriptor.
+    void* data;                ///< Inline-encoded value (`<= 8` bytes) or region-allocated payload pointer.
+} SlangAny;
+
 /// @brief Function pointer signature for test-interceptable runtime trap callbacks.
 typedef void (*SlangTrapCallback)(const char* code, const char* message);
 
@@ -520,6 +534,22 @@ void slang_rt_chan_send(SlangChan* ch, int64_t value);
 /// @param ok Optional status output pointer.
 /// @return Received 64-bit payload (`0` if closed).
 int64_t slang_rt_chan_recv(SlangChan* ch, int32_t* ok);
+
+/// @brief Non-blocking receive from @p ch for `select` polling.
+/// @param ch Channel handle.
+/// @param out_val Output pointer receiving 64-bit payload (`0` if closed).
+/// @param out_ok Output status pointer (`1` = received, `0` = closed & empty).
+/// @return `1` if ready (received or closed), `0` if open and empty.
+int32_t slang_rt_chan_try_recv(SlangChan* ch, int64_t* out_val, int32_t* out_ok);
+
+/// @brief Non-blocking send into @p ch for `select` polling.
+/// @param ch Channel handle.
+/// @param value 64-bit payload or pointer.
+/// @return `1` if sent, `0` if bounded and full.
+int32_t slang_rt_chan_try_send(SlangChan* ch, int64_t value);
+
+/// @brief Yields the current coroutine / worker thread during `select` polling.
+void slang_rt_coro_yield(void);
 
 /// @brief Closes @p ch so receivers observe end-of-stream after draining queued items.
 /// @param ch Channel handle.

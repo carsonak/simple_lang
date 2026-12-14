@@ -159,6 +159,7 @@ bool is_block_like_expr(const ast::Expr* expr) noexcept
         return false;
     return std::holds_alternative<ast::IfExpr>(expr->kind) ||
            std::holds_alternative<ast::MatchExpr>(expr->kind) ||
+           std::holds_alternative<ast::SelectExpr>(expr->kind) ||
            std::holds_alternative<ast::BlockExpr>(expr->kind) ||
            std::holds_alternative<ast::RegionExpr>(expr->kind);
 }
@@ -441,7 +442,14 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     }
 
     if (check(lexer::TokenKind::KwFun)) {
-        auto fn = parse_fun_decl(arena, is_pub, doc, true);
+        bool has_intrinsic = false;
+        for (const auto& a : attrs) {
+            if (a.name == "intrinsic") {
+                has_intrinsic = true;
+                break;
+            }
+        }
+        auto fn = parse_fun_decl(arena, is_pub, doc, !has_intrinsic);
         fn.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, fn.span), .kind = fn});
@@ -1401,25 +1409,39 @@ const ast::Expr* Parser::parse_if_expr(ast::BumpArena& arena,
     const auto start = advance().span.start; // 'if'
     std::vector<ast::IfBranch> branches;
 
-    {
+    auto parse_branch = [&](source::SourceLocation bstart) -> ast::IfBranch {
+        if (check(lexer::TokenKind::KwConst) ||
+            check(lexer::TokenKind::KwVar)) {
+            const bool is_mut = match(lexer::TokenKind::KwVar);
+            if (!is_mut)
+                advance(); // 'const'
+            const ast::Pattern* pat = parse_pattern(arena);
+            expect(lexer::TokenKind::Equal, "'=' after pattern in if binding");
+            const ast::Expr* scrut = parse_expr(arena);
+            const ast::BlockStmt* body = parse_block(arena);
+            return ast::IfBranch{
+                .is_pattern_branch = true,
+                .is_mut = is_mut,
+                .pattern = pat,
+                .scrutinee = scrut,
+                .body = body,
+                .span = merge_span(bstart, body->span),
+            };
+        }
         const ast::Expr* cond = parse_expr(arena);
         const ast::BlockStmt* body = parse_block(arena);
-        branches.push_back(ast::IfBranch{
-            .condition = cond,
-            .body = body,
-            .span = merge_span(start, body->span),
-        });
-    }
-
-    while (match(lexer::TokenKind::KwElif)) {
-        const auto bstart = previous().span.start;
-        const ast::Expr* cond = parse_expr(arena);
-        const ast::BlockStmt* body = parse_block(arena);
-        branches.push_back(ast::IfBranch{
+        return ast::IfBranch{
             .condition = cond,
             .body = body,
             .span = merge_span(bstart, body->span),
-        });
+        };
+    };
+
+    branches.push_back(parse_branch(start));
+
+    while (match(lexer::TokenKind::KwElif)) {
+        const auto bstart = previous().span.start;
+        branches.push_back(parse_branch(bstart));
     }
 
     const ast::BlockStmt* else_blk = nullptr;
@@ -1477,6 +1499,68 @@ const ast::Expr* Parser::parse_match_expr(ast::BumpArena& arena,
     });
 }
 
+const ast::Expr* Parser::parse_select_expr(ast::BumpArena& arena)
+{
+    const auto start = advance().span.start; // 'select'
+    expect(lexer::TokenKind::LBrace, "'{' starting select arms");
+
+    std::vector<ast::SelectArm> arms;
+    while (!at_eof() && !check(lexer::TokenKind::RBrace)) {
+        const auto astart = peek().span.start;
+        if (check(lexer::TokenKind::Identifier) && peek().lexeme == "_" &&
+            check(lexer::TokenKind::LBrace, 1)) {
+            advance(); // '_'
+            const ast::BlockStmt* body = parse_block(arena);
+            arms.push_back(ast::SelectArm{
+                .kind = ast::SelectArmKind::Default,
+                .body = body,
+                .span = merge_span(astart, body->span),
+            });
+        } else if (check(lexer::TokenKind::Identifier) &&
+                   check(lexer::TokenKind::Comma, 1) &&
+                   check(lexer::TokenKind::Identifier, 2) &&
+                   check(lexer::TokenKind::LeftArrow, 3)) {
+            const std::string_view rname = arena.intern(advance().lexeme);
+            advance(); // ','
+            const std::string_view okname = arena.intern(advance().lexeme);
+            advance(); // '<-'
+            const ast::Expr* ch = parse_expr(arena);
+            const ast::BlockStmt* body = parse_block(arena);
+            arms.push_back(ast::SelectArm{
+                .kind = ast::SelectArmKind::Recv,
+                .recv_name = rname,
+                .ok_name = okname,
+                .chan = ch,
+                .body = body,
+                .span = merge_span(astart, body->span),
+            });
+        } else {
+            const ast::Expr* lhs = parse_expr(arena);
+            expect(lexer::TokenKind::LeftArrow, "'<-' in select arm");
+            const ast::Expr* rhs = parse_expr(arena);
+            const ast::BlockStmt* body = parse_block(arena);
+            std::string_view maybe_recv;
+            if (const auto* id = std::get_if<ast::IdentExpr>(&lhs->kind))
+                maybe_recv = id->name;
+            arms.push_back(ast::SelectArm{
+                .kind = ast::SelectArmKind::Send,
+                .recv_name = maybe_recv,
+                .chan = lhs,
+                .send_val = rhs,
+                .body = body,
+                .span = merge_span(astart, body->span),
+            });
+        }
+        match(lexer::TokenKind::Comma);
+    }
+
+    expect(lexer::TokenKind::RBrace, "'}' closing select expression");
+    return arena.make<ast::Expr>(ast::Expr{
+        .span = merge_span(start, previous().span),
+        .kind = ast::SelectExpr{.arms = arena.alloc_span(arms)},
+    });
+}
+
 const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
 {
     const auto& tok = peek();
@@ -1519,9 +1603,18 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
     }
     if (tok.kind == lexer::TokenKind::Identifier) {
         const auto start = tok.span.start;
+        if (check(lexer::TokenKind::Colon, 1)) {
+            const std::string_view binding = arena.intern(advance().lexeme);
+            advance(); // ':'
+            const ast::TypeNode* ty = parse_type(arena);
+            return arena.make<ast::Pattern>(ast::Pattern{
+                .span = merge_span(start, previous().span),
+                .kind = ast::TypePattern{.binding = binding, .type = ty},
+            });
+        }
         std::vector<std::string_view> path;
         path.push_back(arena.intern(advance().lexeme));
-        if (match(lexer::TokenKind::Dot)) {
+        while (match(lexer::TokenKind::Dot)) {
             if (check(lexer::TokenKind::Identifier))
                 path.push_back(arena.intern(advance().lexeme));
             else
@@ -1754,6 +1847,11 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
             .span = blk->span,
             .kind = ast::BlockExpr{.label = {}, .block = blk},
         });
+    }
+
+    if (tok.kind == lexer::TokenKind::Identifier && tok.lexeme == "select" &&
+        check(lexer::TokenKind::LBrace, 1)) {
+        return parse_select_expr(arena);
     }
 
     if (tok.kind == lexer::TokenKind::Identifier) {

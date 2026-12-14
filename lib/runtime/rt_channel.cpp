@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <thread>
 
 /// @cond
 struct SlangChan {
@@ -68,6 +69,51 @@ int64_t slang_rt_chan_recv(SlangChan* ch, int32_t* ok)
     ch->not_full.notify_one();
     return val;
 }
+
+int32_t slang_rt_chan_try_recv(SlangChan* ch, int64_t* out_val, int32_t* out_ok)
+{
+    if (ch == nullptr) {
+        if (out_val != nullptr) *out_val = 0;
+        if (out_ok != nullptr) *out_ok = 0;
+        return 1;
+    }
+    std::unique_lock lock(ch->mu);
+    if (!ch->queue.empty()) {
+        const int64_t val = ch->queue.front();
+        ch->queue.pop_front();
+        if (out_val != nullptr) *out_val = val;
+        if (out_ok != nullptr) *out_ok = 1;
+        lock.unlock();
+        ch->not_full.notify_one();
+        return 1;
+    }
+    if (ch->closed) {
+        if (out_val != nullptr) *out_val = 0;
+        if (out_ok != nullptr) *out_ok = 0;
+        return 1;
+    }
+    return 0;
+}
+
+int32_t slang_rt_chan_try_send(SlangChan* ch, int64_t value)
+{
+    if (ch == nullptr)
+        return 0;
+    std::unique_lock lock(ch->mu);
+    if (ch->closed) {
+        lock.unlock();
+        slang_rt_panic("RT0007", "send on closed channel");
+        return 0;
+    }
+    if (ch->capacity > 0 && ch->queue.size() >= ch->capacity)
+        return 0;
+    ch->queue.push_back(value);
+    lock.unlock();
+    ch->not_empty.notify_one();
+    return 1;
+}
+
+void slang_rt_coro_yield(void) { std::this_thread::yield(); }
 
 void slang_rt_chan_close(SlangChan* ch)
 {

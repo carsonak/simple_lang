@@ -46,6 +46,7 @@ public:
             ctx_, {ptr_ty_, ptr_ty_, i64_ty_}, "SlangRegionPtr");
         closure_ty_ =
             llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangClosure");
+        any_ty_ = llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangAny");
     }
 
     std::expected<void, std::string> emit(bool emit_entry_shim = false)
@@ -88,7 +89,8 @@ public:
 
         // Step 3: Emit function bodies.
         for (const auto& fn : hir_.functions) {
-            if (fn.is_extern || fn.body == nullptr)
+            if (fn.is_extern || !fn.intrinsic_name.empty() ||
+                fn.body == nullptr)
                 continue;
             emit_function_body(fn);
             if (fn.is_suspending)
@@ -154,7 +156,7 @@ private:
     llvm::Type* lower_type(TypeId id)
     {
         return std::visit(
-            [this](const auto& t) -> llvm::Type* {
+            [this, id](const auto& t) -> llvm::Type* {
                 using T = std::decay_t<decltype(t)>;
                 if constexpr (std::is_same_v<T, VoidType> ||
                               std::is_same_v<T, NeverType>) {
@@ -191,6 +193,25 @@ private:
                     return enum_types_[t.enum_id];
                 } else if constexpr (std::is_same_v<T, FunctionType>) {
                     return closure_ty_;
+                } else if constexpr (std::is_same_v<T, AnyType>) {
+                    return any_ty_;
+                } else if constexpr (std::is_same_v<T, UnionType>) {
+                    if (auto it = union_types_.find(id); it != union_types_.end())
+                        return it->second;
+                    const auto& dl = mod_.getDataLayout();
+                    std::uint64_t max_bytes = 8;
+                    for (TypeId m : t.members) {
+                        llvm::Type* mty = lower_type(m);
+                        if (!mty->isVoidTy()) {
+                            const std::uint64_t sz = dl.getTypeAllocSize(mty);
+                            if (sz > max_bytes)
+                                max_bytes = sz;
+                        }
+                    }
+                    auto* sty = llvm::StructType::get(
+                        ctx_, {i32_ty_, llvm::ArrayType::get(i8_ty_, max_bytes)});
+                    union_types_[id] = sty;
+                    return sty;
                 } else {
                     // BigInt, BigRat, BigFloat, Region, Task, Chan
                     return ptr_ty_;
@@ -263,6 +284,9 @@ private:
 
     void declare_function(const HirFunction& fn)
     {
+        fn_meta_[fn.name] = &fn;
+        if (!fn.intrinsic_name.empty())
+            return;
         std::vector<llvm::Type*> param_tys;
         for (LocalId pid : fn.params)
             param_tys.push_back(lower_type(fn.locals[pid].type));
@@ -432,7 +456,8 @@ private:
                 d.drop_fn == "slang_rt_region_drop" ||
                 d.drop_fn == "slang_rt_rcregion_drop" ||
                 d.drop_fn == "slang_rt_arcregion_drop" ||
-                d.drop_fn == "slang_rt_task_drop") {
+                d.drop_fn == "slang_rt_task_drop" ||
+                d.drop_fn == "slang_rt_chan_drop") {
                 llvm::Value* hdl = builder_.CreateLoad(ptr_ty_, slot);
                 builder_.CreateCall(rt_fn(d.drop_fn, void_ty_, {ptr_ty_}),
                                     {hdl});
@@ -1159,6 +1184,12 @@ private:
                     return emit_if(e, expr->type);
                 } else if constexpr (std::is_same_v<T, HirMatch>) {
                     return emit_match(e, expr->type);
+                } else if constexpr (std::is_same_v<T, HirSelect>) {
+                    return emit_select(e, expr->type);
+                } else if constexpr (std::is_same_v<T, HirBoxAny>) {
+                    return emit_box_any(e);
+                } else if constexpr (std::is_same_v<T, HirUnionWrap>) {
+                    return emit_union_wrap(e, expr->type);
                 } else if constexpr (std::is_same_v<T, HirBlockExpr>) {
                     return emit_block_expr(e.label, e.body.get(), expr->type);
                 } else if constexpr (std::is_same_v<T, HirRegionExpr>) {
@@ -1862,6 +1893,15 @@ private:
                 {coerce_to_i64(emit_expr(call.args[0].get()),
                                call.args[0]->type)});
         }
+        if (call.callee_name == "slang_rt_chan_new") {
+            llvm::Value* cap =
+                call.args.empty()
+                    ? llvm::ConstantInt::get(i64_ty_, 0)
+                    : coerce_to_i64(emit_expr(call.args[0].get()),
+                                    call.args[0]->type);
+            return builder_.CreateCall(
+                rt_fn("slang_rt_chan_new", ptr_ty_, {i64_ty_}), {cap});
+        }
         if (call.callee_name == "slang_rt_task_wait" && !call.args.empty()) {
             llvm::Value* w = builder_.CreateCall(
                 rt_fn("slang_rt_task_wait", i64_ty_, {ptr_ty_}),
@@ -1949,6 +1989,12 @@ private:
         std::vector<llvm::Value*> args;
         for (const auto& a : call.args)
             args.push_back(emit_expr(a.get()));
+
+        if (!call.callee_name.empty() && fn_meta_.contains(call.callee_name)) {
+            const auto* meta = fn_meta_.at(call.callee_name);
+            if (!meta->intrinsic_name.empty())
+                return emit_intrinsic_call(meta->intrinsic_name, args, res_ty);
+        }
 
         if (!call.callee_name.empty() && fn_map_.contains(call.callee_name)) {
             llvm::Function* callee = fn_map_.at(call.callee_name);
@@ -2097,16 +2143,308 @@ private:
                                       : nullptr;
     }
 
+    static std::uint64_t fnv1a64(std::string_view s) noexcept
+    {
+        std::uint64_t h = 14695981039346656037ULL;
+        for (unsigned char c : s) {
+            h ^= static_cast<std::uint64_t>(c);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+
+    llvm::Value* get_type_desc(TypeId ty)
+    {
+        const std::string tname = hir_.types.to_string(ty);
+        if (auto it = type_desc_cache_.find(tname); it != type_desc_cache_.end())
+            return it->second;
+        const std::uint64_t tid = fnv1a64(tname);
+        llvm::Type* ll_ty = lower_type(ty);
+        const auto& dl = mod_.getDataLayout();
+        const std::uint64_t sz =
+            ll_ty->isVoidTy() ? 0 : dl.getTypeAllocSize(ll_ty);
+        const std::uint64_t align =
+            ll_ty->isVoidTy() ? 1 : dl.getABITypeAlign(ll_ty).value();
+
+        auto* desc_ty = llvm::StructType::get(
+            ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_});
+        llvm::Value* name_ptr = make_global_cstr(tname);
+        auto* init = llvm::ConstantStruct::get(
+            desc_ty,
+            {llvm::ConstantInt::get(i64_ty_, tid),
+             llvm::cast<llvm::Constant>(name_ptr),
+             llvm::ConstantInt::get(i64_ty_, sz),
+             llvm::ConstantInt::get(i64_ty_, align)});
+        auto* gv = new llvm::GlobalVariable(
+            mod_, desc_ty, true, llvm::GlobalValue::InternalLinkage, init,
+            std::format("__slang_td_{:016x}", tid));
+        type_desc_cache_[tname] = gv;
+        return gv;
+    }
+
+    llvm::Value* emit_box_any(const HirBoxAny& box)
+    {
+        llvm::Value* val = emit_expr(box.value.get());
+        llvm::Value* desc = get_type_desc(box.source_type);
+        const auto& dl = mod_.getDataLayout();
+        const std::uint64_t sz = dl.getTypeAllocSize(val->getType());
+        llvm::Value* data_ptr = nullptr;
+        if (sz <= 8) {
+            llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "any.box");
+            builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0), tmp);
+            builder_.CreateStore(val, tmp);
+            llvm::Value* bits = builder_.CreateLoad(i64_ty_, tmp);
+            data_ptr = builder_.CreateIntToPtr(bits, ptr_ty_);
+        } else {
+            llvm::Value* reg =
+                builder_.CreateLoad(ptr_ty_, active_region_slot_);
+            llvm::Value* has_reg = builder_.CreateICmpNE(
+                reg, llvm::ConstantPointerNull::get(ptr_ty_));
+            auto* reg_bb =
+                llvm::BasicBlock::Create(ctx_, "any.reg", cur_llvm_fn_);
+            auto* stk_bb =
+                llvm::BasicBlock::Create(ctx_, "any.stk", cur_llvm_fn_);
+            auto* done_bb =
+                llvm::BasicBlock::Create(ctx_, "any.done", cur_llvm_fn_);
+            llvm::AllocaInst* ptr_slot =
+                create_entry_alloca(ptr_ty_, "any.ptr");
+            llvm::AllocaInst* stk_slot =
+                create_entry_alloca(val->getType(), "any.stk");
+            builder_.CreateCondBr(has_reg, reg_bb, stk_bb);
+            builder_.SetInsertPoint(reg_bb);
+            const std::uint64_t align =
+                dl.getABITypeAlign(val->getType()).value();
+            llvm::Value* rptr = builder_.CreateCall(
+                rt_fn("slang_rt_region_alloc", ptr_ty_,
+                      {ptr_ty_, i64_ty_, i64_ty_}),
+                {reg, llvm::ConstantInt::get(i64_ty_, sz),
+                 llvm::ConstantInt::get(i64_ty_, align)});
+            builder_.CreateStore(rptr, ptr_slot);
+            builder_.CreateBr(done_bb);
+            builder_.SetInsertPoint(stk_bb);
+            builder_.CreateStore(stk_slot, ptr_slot);
+            builder_.CreateBr(done_bb);
+            builder_.SetInsertPoint(done_bb);
+            data_ptr = builder_.CreateLoad(ptr_ty_, ptr_slot);
+            builder_.CreateStore(val, data_ptr);
+        }
+        llvm::Value* agg = llvm::UndefValue::get(any_ty_);
+        agg = builder_.CreateInsertValue(agg, desc, 0);
+        agg = builder_.CreateInsertValue(agg, data_ptr, 1);
+        return agg;
+    }
+
+    llvm::Value* emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty)
+    {
+        llvm::Type* u_ll = lower_type(union_ty);
+        llvm::AllocaInst* slot = create_entry_alloca(u_ll, "union.wrap");
+        llvm::Value* tag_ptr = builder_.CreateStructGEP(u_ll, slot, 0);
+        builder_.CreateStore(llvm::ConstantInt::get(i32_ty_, uw.member_index),
+                             tag_ptr);
+        llvm::Value* pay_ptr = builder_.CreateStructGEP(u_ll, slot, 1);
+        llvm::Value* val = emit_expr(uw.value.get());
+        builder_.CreateStore(val, pay_ptr);
+        return builder_.CreateLoad(u_ll, slot);
+    }
+
+    llvm::Value* emit_intrinsic_call(std::string_view iname,
+                                     const std::vector<llvm::Value*>& args,
+                                     TypeId res_ty)
+    {
+        if ((iname == "atomic_load_i64" || iname == "atomic_load_u64") &&
+            args.size() == 1) {
+            auto* ld = builder_.CreateLoad(i64_ty_, args[0]);
+            ld->setAlignment(llvm::Align(8));
+            ld->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+            return ld;
+        }
+        if (iname == "atomic_load_bool" && args.size() == 1) {
+            auto* ld = builder_.CreateLoad(i1_ty_, args[0]);
+            ld->setAlignment(llvm::Align(1));
+            ld->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+            return ld;
+        }
+        if ((iname == "atomic_store_i64" || iname == "atomic_store_u64") &&
+            args.size() == 2) {
+            auto* st = builder_.CreateStore(args[1], args[0]);
+            st->setAlignment(llvm::Align(8));
+            st->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+            return nullptr;
+        }
+        if (iname == "atomic_store_bool" && args.size() == 2) {
+            auto* st = builder_.CreateStore(args[1], args[0]);
+            st->setAlignment(llvm::Align(1));
+            st->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+            return nullptr;
+        }
+        if ((iname == "atomic_add_i64" || iname == "atomic_add_u64") &&
+            args.size() == 2) {
+            return builder_.CreateAtomicRMW(
+                llvm::AtomicRMWInst::Add, args[0], args[1], llvm::Align(8),
+                llvm::AtomicOrdering::SequentiallyConsistent);
+        }
+        if ((iname == "atomic_sub_i64" || iname == "atomic_sub_u64") &&
+            args.size() == 2) {
+            return builder_.CreateAtomicRMW(
+                llvm::AtomicRMWInst::Sub, args[0], args[1], llvm::Align(8),
+                llvm::AtomicOrdering::SequentiallyConsistent);
+        }
+        if (iname == "atomic_xchg_bool" && args.size() == 2) {
+            return builder_.CreateAtomicRMW(
+                llvm::AtomicRMWInst::Xchg, args[0], args[1], llvm::Align(1),
+                llvm::AtomicOrdering::SequentiallyConsistent);
+        }
+        if ((iname == "atomic_cmpxchg_i64" || iname == "atomic_cmpxchg_u64") &&
+            args.size() == 3) {
+            llvm::Value* cmpx = builder_.CreateAtomicCmpXchg(
+                args[0], args[1], args[2], llvm::Align(8),
+                llvm::AtomicOrdering::SequentiallyConsistent,
+                llvm::AtomicOrdering::SequentiallyConsistent);
+            if (res_ty == hir_.types.bool_ty())
+                return builder_.CreateExtractValue(cmpx, 1);
+            llvm::Type* rty = lower_type(res_ty);
+            llvm::Value* agg = llvm::UndefValue::get(rty);
+            agg = builder_.CreateInsertValue(
+                agg, builder_.CreateExtractValue(cmpx, 0), 0);
+            agg = builder_.CreateInsertValue(
+                agg, builder_.CreateExtractValue(cmpx, 1), 1);
+            return agg;
+        }
+        if (iname == "memory_fence") {
+            builder_.CreateFence(llvm::AtomicOrdering::SequentiallyConsistent);
+            return nullptr;
+        }
+        if (iname == "region_alloc_bytes" && args.size() == 3) {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_region_alloc", ptr_ty_,
+                      {ptr_ty_, i64_ty_, i64_ty_}),
+                args);
+        }
+        return nullptr;
+    }
+
+    llvm::Value* emit_select(const HirSelect& hs, TypeId res_ty)
+    {
+        llvm::Type* rty = lower_type(res_ty);
+        llvm::AllocaInst* result_slot =
+            !rty->isVoidTy() ? create_entry_alloca(rty, "sel.res") : nullptr;
+        llvm::AllocaInst* val_slot = create_entry_alloca(i64_ty_, "sel.val");
+        llvm::AllocaInst* ok_slot = create_entry_alloca(i32_ty_, "sel.ok");
+
+        auto* loop_bb =
+            llvm::BasicBlock::Create(ctx_, "sel.loop", cur_llvm_fn_);
+        auto* merge_bb =
+            llvm::BasicBlock::Create(ctx_, "sel.end", cur_llvm_fn_);
+
+        control_stack_.push_back(ControlTarget{
+            .label = {},
+            .is_loop = false,
+            .break_bb = nullptr,
+            .continue_bb = nullptr,
+            .yield_bb = merge_bb,
+            .result_slot = result_slot,
+            .result_ty = rty,
+        });
+
+        builder_.CreateBr(loop_bb);
+        builder_.SetInsertPoint(loop_bb);
+
+        const HirSelectArm* default_arm = nullptr;
+        for (const auto& arm : hs.arms) {
+            if (arm.kind == HirSelectArmKind::Default) {
+                default_arm = &arm;
+                continue;
+            }
+            auto* arm_bb =
+                llvm::BasicBlock::Create(ctx_, "sel.arm", cur_llvm_fn_);
+            auto* next_bb =
+                llvm::BasicBlock::Create(ctx_, "sel.next", cur_llvm_fn_);
+
+            llvm::Value* ch = emit_expr(arm.chan.get());
+            llvm::Value* ready = nullptr;
+            if (arm.kind == HirSelectArmKind::Recv) {
+                ready = builder_.CreateCall(
+                    rt_fn("slang_rt_chan_try_recv", i32_ty_,
+                          {ptr_ty_, ptr_ty_, ptr_ty_}),
+                    {ch, val_slot, ok_slot});
+            } else {
+                llvm::Value* sval = coerce_to_i64(
+                    emit_expr(arm.send_val.get()), arm.elem_type);
+                ready = builder_.CreateCall(
+                    rt_fn("slang_rt_chan_try_send", i32_ty_,
+                          {ptr_ty_, i64_ty_}),
+                    {ch, sval});
+            }
+            llvm::Value* cond = builder_.CreateICmpNE(
+                ready, llvm::ConstantInt::get(i32_ty_, 0));
+            builder_.CreateCondBr(cond, arm_bb, next_bb);
+
+            builder_.SetInsertPoint(arm_bb);
+            if (arm.kind == HirSelectArmKind::Recv) {
+                if (arm.recv_local != kInvalidLocalId) {
+                    llvm::Value* raw_v = builder_.CreateLoad(i64_ty_, val_slot);
+                    builder_.CreateStore(coerce_from_i64(raw_v, arm.elem_type),
+                                         local_slots_[arm.recv_local]);
+                }
+                if (arm.ok_local != kInvalidLocalId) {
+                    llvm::Value* raw_ok = builder_.CreateLoad(i32_ty_, ok_slot);
+                    llvm::Value* ok_b = builder_.CreateICmpNE(
+                        raw_ok, llvm::ConstantInt::get(i32_ty_, 0));
+                    builder_.CreateStore(ok_b, local_slots_[arm.ok_local]);
+                }
+            }
+            if (arm.body != nullptr)
+                emit_block(*arm.body);
+            if (builder_.GetInsertBlock()->getTerminator() == nullptr)
+                builder_.CreateBr(merge_bb);
+
+            builder_.SetInsertPoint(next_bb);
+        }
+
+        if (default_arm != nullptr) {
+            if (default_arm->body != nullptr)
+                emit_block(*default_arm->body);
+            if (builder_.GetInsertBlock()->getTerminator() == nullptr)
+                builder_.CreateBr(merge_bb);
+        } else {
+            builder_.CreateCall(rt_fn("slang_rt_coro_yield", void_ty_, {}),
+                                {});
+            builder_.CreateBr(loop_bb);
+        }
+
+        control_stack_.pop_back();
+        builder_.SetInsertPoint(merge_bb);
+        return result_slot != nullptr ? builder_.CreateLoad(rty, result_slot)
+                                      : nullptr;
+    }
+
     llvm::Value* emit_match(const HirMatch& hm, TypeId res_ty)
     {
         llvm::Value* scrut = emit_expr(hm.scrutinee.get());
         llvm::Value* tag_val = nullptr;
-        const bool is_enum =
-            std::holds_alternative<EnumType>(hir_.types.get(hm.scrutinee->type).kind);
-        if (is_enum)
+        const bool is_enum = std::holds_alternative<EnumType>(
+            hir_.types.get(hm.scrutinee->type).kind);
+        const bool is_any = std::holds_alternative<AnyType>(
+            hir_.types.get(hm.scrutinee->type).kind);
+        const bool is_union = std::holds_alternative<UnionType>(
+            hir_.types.get(hm.scrutinee->type).kind);
+
+        llvm::Value* any_data_ptr = nullptr;
+        llvm::AllocaInst* union_slot = nullptr;
+        if (is_enum) {
             tag_val = builder_.CreateExtractValue(scrut, 0, "enum.tag");
-        else
+        } else if (is_any) {
+            llvm::Value* desc_ptr =
+                builder_.CreateExtractValue(scrut, 0, "any.desc");
+            any_data_ptr = builder_.CreateExtractValue(scrut, 1, "any.data");
+            tag_val = builder_.CreateLoad(i64_ty_, desc_ptr, "any.tid");
+        } else if (is_union) {
+            union_slot = create_entry_alloca(scrut->getType(), "union.scrut");
+            builder_.CreateStore(scrut, union_slot);
+            tag_val = builder_.CreateExtractValue(scrut, 0, "union.tag");
+        } else {
             tag_val = coerce_to_i64(scrut, hm.scrutinee->type);
+        }
 
         llvm::Type* rty = lower_type(res_ty);
         llvm::AllocaInst* result_slot =
@@ -2132,7 +2470,8 @@ private:
         bool default_used = false;
         for (const auto& arm : hm.arms) {
             llvm::BasicBlock* arm_bb = nullptr;
-            if (arm.is_wildcard || !arm.tag_value.has_value()) {
+            if (arm.is_wildcard ||
+                (!arm.tag_value.has_value() && !arm.is_type_match)) {
                 arm_bb = default_used ? llvm::BasicBlock::Create(
                                             ctx_, "match.arm", cur_llvm_fn_)
                                       : default_bb;
@@ -2140,15 +2479,19 @@ private:
             } else {
                 arm_bb =
                     llvm::BasicBlock::Create(ctx_, "match.arm", cur_llvm_fn_);
+                const std::uint64_t case_val =
+                    (is_any && arm.is_type_match)
+                        ? fnv1a64(hir_.types.to_string(arm.match_type))
+                        : static_cast<std::uint64_t>(*arm.tag_value);
                 sw->addCase(
                     llvm::ConstantInt::get(
                         llvm::cast<llvm::IntegerType>(tag_val->getType()),
-                        static_cast<uint64_t>(*arm.tag_value), true),
+                        case_val, !is_any),
                     arm_bb);
             }
 
             builder_.SetInsertPoint(arm_bb);
-            // Bind destructured enum payload locals or wildcard binding.
+            // Bind destructured enum/Any/Union payload locals or wildcard binding.
             for (std::uint32_t i = 0; i < arm.bound_locals.size(); ++i) {
                 const LocalId lid = arm.bound_locals[i];
                 if (is_enum) {
@@ -2157,6 +2500,31 @@ private:
                     builder_.CreateStore(
                         coerce_from_i64(word, cur_hir_fn_->locals[lid].type),
                         local_slots_[lid]);
+                } else if (is_any && arm.is_type_match) {
+                    llvm::Type* lty =
+                        lower_type(cur_hir_fn_->locals[lid].type);
+                    const std::uint64_t lsz =
+                        mod_.getDataLayout().getTypeAllocSize(lty);
+                    if (lsz <= 8) {
+                        llvm::Value* bits =
+                            builder_.CreatePtrToInt(any_data_ptr, i64_ty_);
+                        llvm::AllocaInst* tmp =
+                            create_entry_alloca(i64_ty_, "any.unbox");
+                        builder_.CreateStore(bits, tmp);
+                        builder_.CreateStore(builder_.CreateLoad(lty, tmp),
+                                             local_slots_[lid]);
+                    } else {
+                        builder_.CreateStore(
+                            builder_.CreateLoad(lty, any_data_ptr),
+                            local_slots_[lid]);
+                    }
+                } else if (is_union && arm.is_type_match) {
+                    llvm::Type* lty =
+                        lower_type(cur_hir_fn_->locals[lid].type);
+                    llvm::Value* pay_ptr = builder_.CreateStructGEP(
+                        scrut->getType(), union_slot, 1, "union.pay");
+                    builder_.CreateStore(builder_.CreateLoad(lty, pay_ptr),
+                                         local_slots_[lid]);
                 } else {
                     builder_.CreateStore(scrut, local_slots_[lid]);
                 }
@@ -2252,9 +2620,12 @@ private:
     llvm::StructType* str_ty_ = nullptr;
     llvm::StructType* fat_ptr_ty_ = nullptr;
     llvm::StructType* closure_ty_ = nullptr;
+    llvm::StructType* any_ty_ = nullptr;
 
     std::vector<llvm::StructType*> struct_types_;
     std::vector<llvm::StructType*> enum_types_;
+    std::unordered_map<TypeId, llvm::StructType*> union_types_;
+    std::unordered_map<std::string, llvm::Value*> type_desc_cache_;
     std::unordered_map<std::string, const HirConst*> const_map_;
     std::unordered_map<std::string, llvm::Function*> fn_map_;
     std::unordered_map<std::string, const HirFunction*> fn_meta_;

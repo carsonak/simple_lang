@@ -189,11 +189,18 @@ struct PathPattern {
     bool has_parens = false;               ///< Distinguishes `Foo()` from bare `Foo`.
 };
 
+/// @brief Type-narrowing binding pattern (`x: Type` or `x: Enum.Variant`).
+struct TypePattern {
+    std::string_view binding;        ///< Bound variable identifier.
+    const TypeNode* type = nullptr;  ///< Target type or `Enum.Variant` path.
+};
+
 /// @brief Variant wrapper for all `match` arm patterns.
 struct Pattern {
     /// @brief Variant type enumerating all match pattern kinds.
     using Kind = std::variant<WildcardPattern, IntPattern, CharPattern,
-                              StringPattern, BoolPattern, PathPattern>;
+                              StringPattern, BoolPattern, PathPattern,
+                              TypePattern>;
 
     source::SourceSpan span; ///< Source span covering this pattern.
     Kind kind;               ///< Concrete pattern variant.
@@ -247,9 +254,13 @@ struct Param {
 
 /// @brief Single `if` or `elif` branch inside an IfExpr.
 struct IfBranch {
-    const Expr* condition = nullptr; ///< Branch boolean condition.
-    const BlockStmt* body = nullptr; ///< Branch body block.
-    source::SourceSpan span;         ///< Span of this branch.
+    bool is_pattern_branch = false;      ///< `true` for `if const/var pat = expr`.
+    bool is_mut = false;                 ///< `true` for `if var`, `false` for `if const`.
+    const Pattern* pattern = nullptr;    ///< Pattern for `if const/var` branches.
+    const Expr* scrutinee = nullptr;     ///< Scrutinee expression for `if const/var` branches.
+    const Expr* condition = nullptr;     ///< Branch boolean condition (when `!is_pattern_branch`).
+    const BlockStmt* body = nullptr;     ///< Branch body block.
+    source::SourceSpan span;             ///< Span of this branch.
 };
 
 /// @brief Single `pattern => body` arm inside a MatchExpr.
@@ -404,6 +415,29 @@ struct MatchExpr {
     std::span<MatchArm> arms;        ///< Ordered match arms.
 };
 
+/// @brief Channel operation kind for a `select` arm.
+enum class SelectArmKind {
+    Recv,    ///< `v <- ch` or `v, ok <- ch`.
+    Send,    ///< `ch <- val`.
+    Default, ///< `_` fallback arm.
+};
+
+/// @brief Single arm inside a Go-style `select { ... }` expression.
+struct SelectArm {
+    SelectArmKind kind = SelectArmKind::Default; ///< Arm kind.
+    std::string_view recv_name = {}; ///< Bound value identifier for `Recv`.
+    std::string_view ok_name = {};   ///< Optional bound ok-flag identifier for `Recv`.
+    const Expr* chan = nullptr;       ///< Channel expression for `Recv`/`Send`.
+    const Expr* send_val = nullptr;  ///< Value expression for `Send`.
+    const BlockStmt* body = nullptr; ///< Arm body block.
+    source::SourceSpan span;         ///< Span covering this arm.
+};
+
+/// @brief Go-style channel `select { ... }` expression without `=>`.
+struct SelectExpr {
+    std::span<SelectArm> arms; ///< Ordered `select` arms.
+};
+
 /// @brief Freestanding `{ ... }` block expression (may produce a value via `yield`).
 struct BlockExpr {
     std::string_view label;          ///< Optional leading `:label`.
@@ -429,7 +463,7 @@ struct Expr {
         BoolLitExpr, IdentExpr, SelfExpr, UnaryExpr, BinaryExpr, CastExpr,
         CallExpr, IndexExpr, SliceExpr, FieldExpr, DerefExpr, AddrOfExpr,
         TryExpr, StructLitExpr, ArrayLitExpr, TupleLitExpr, ClosureExpr,
-        IfExpr, MatchExpr, BlockExpr, RegionExpr, ErrorExpr>;
+        IfExpr, MatchExpr, SelectExpr, BlockExpr, RegionExpr, ErrorExpr>;
 
     source::SourceSpan span; ///< Source span covering this expression.
     Kind kind;               ///< Concrete expression variant.

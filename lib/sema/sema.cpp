@@ -539,6 +539,15 @@ private:
                         return mod_.types.intern_chan(resolve_type(
                             t.generic_args[0], type_env, self_struct));
                     }
+                    if (name == "Union" && !t.generic_args.empty()) {
+                        std::vector<TypeId> members;
+                        members.reserve(t.generic_args.size());
+                        for (const ast::TypeNode* ga : t.generic_args) {
+                            members.push_back(
+                                resolve_type(ga, type_env, self_struct));
+                        }
+                        return mod_.types.intern_union(std::move(members));
+                    }
 
                     if (auto bi = mod_.types.resolve_builtin(name))
                         return *bi;
@@ -993,6 +1002,8 @@ private:
             return {true, "slang_rt_arcregion_drop"};
         if (std::holds_alternative<TaskType>(k))
             return {true, "slang_rt_task_drop"};
+        if (std::holds_alternative<ChanType>(k))
+            return {true, "slang_rt_chan_drop"};
         if (std::holds_alternative<BigIntType>(k))
             return {true, "slang_rt_bigint_drop"};
         if (std::holds_alternative<BigRatType>(k))
@@ -1041,11 +1052,21 @@ private:
         // Also emit declarations for extern "C" and @[intrinsic] functions.
         for (const auto& [name, sig] : fn_sigs_) {
             if (!sig.is_generic && sig.ast != nullptr &&
-                sig.ast->body == nullptr && sig.ast->is_extern) {
+                sig.ast->body == nullptr) {
+                std::string intr;
+                for (const auto& attr : sig.ast->attrs) {
+                    if (attr.name == "intrinsic") {
+                        intr = std::string(attr.arg);
+                        break;
+                    }
+                }
+                if (!sig.ast->is_extern && intr.empty())
+                    continue;
                 HirFunction fn;
                 fn.name = name;
                 fn.is_pub = sig.ast->is_pub;
-                fn.is_extern = true;
+                fn.is_extern = sig.ast->is_extern;
+                fn.intrinsic_name = std::move(intr);
                 fn.ret_type = sig.ret_type;
                 fn.span = sig.ast->span;
                 for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
@@ -1732,10 +1753,67 @@ private:
                 std::get_if<InterfaceType>(&mod_.types.get(expected).kind)) {
             return satisfies_interface(actual, ei->iface_id);
         }
+        // Any concrete non-void/non-error type coerces to Any.
+        if (expected == mod_.types.any_ty() &&
+            actual != mod_.types.void_ty() &&
+            actual != mod_.types.error_ty()) {
+            return true;
+        }
+        // Any member type coerces to Union![..., T, ...].
+        if (const auto* ut =
+                std::get_if<UnionType>(&mod_.types.get(expected).kind)) {
+            for (TypeId m : ut->members) {
+                if (m == actual)
+                    return true;
+            }
+        }
         return false;
     }
 
+    std::unique_ptr<HirExpr> wrap_implicit_conversion(
+        std::unique_ptr<HirExpr> res, TypeId expected)
+    {
+        if (res == nullptr || expected == kInvalidTypeId ||
+            res->type == expected || res->type == mod_.types.error_ty() ||
+            expected == mod_.types.error_ty()) {
+            return res;
+        }
+        const auto sp = res->span;
+        if (expected == mod_.types.any_ty() &&
+            res->type != mod_.types.void_ty()) {
+            const TypeId src = res->type;
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = expected,
+                .span = sp,
+                .kind = HirBoxAny{.value = std::move(res), .source_type = src},
+            });
+        }
+        if (const auto* ut =
+                std::get_if<UnionType>(&mod_.types.get(expected).kind)) {
+            for (std::uint32_t i = 0; i < ut->members.size(); ++i) {
+                if (ut->members[i] == res->type) {
+                    const TypeId src = res->type;
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = expected,
+                        .span = sp,
+                        .kind = HirUnionWrap{.value = std::move(res),
+                                             .source_type = src,
+                                             .member_index = i},
+                    });
+                }
+            }
+        }
+        return res;
+    }
+
     std::unique_ptr<HirExpr> lower_expr(const ast::Expr* expr, TypeId expected)
+    {
+        auto res = lower_expr_inner(expr, expected);
+        return wrap_implicit_conversion(std::move(res), expected);
+    }
+
+    std::unique_ptr<HirExpr> lower_expr_inner(const ast::Expr* expr,
+                                              TypeId expected)
     {
         if (expr == nullptr) {
             return std::make_unique<HirExpr>(HirExpr{
@@ -2043,6 +2121,16 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::ClosureExpr>) {
                     return lower_closure(e, expr->span);
                 } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
+                    bool has_pat_branch = false;
+                    for (const auto& br : e.branches) {
+                        if (br.is_pattern_branch) {
+                            has_pat_branch = true;
+                            break;
+                        }
+                    }
+                    if (has_pat_branch)
+                        return lower_pattern_if_expr(e, 0, expected, expr->span);
+
                     HirIf hi;
                     hi.label = std::string(e.label);
                     TypeId result_ty = mod_.types.void_ty();
@@ -2073,6 +2161,8 @@ private:
                     });
                 } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                     return lower_match_expr(e, expected, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::SelectExpr>) {
+                    return lower_select_expr(e, expected, expr->span);
                 } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                     auto blk = lower_block(e.block, e.label, false, false,
                                            std::nullopt, expected);
@@ -2435,6 +2525,21 @@ private:
         // Struct constructor call `Type(args...)` / `Type![T](args...)` -> `<CanonicalStruct>.new(args...)`
         if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
             const std::string sname(id->name);
+            if (sname == "Chan" && id->generic_args.size() == 1) {
+                const TypeId elem_ty = resolve_type(
+                    id->generic_args[0], *cur_type_env_, cur_owner_struct_);
+                HirCall hc;
+                hc.callee_name = "slang_rt_chan_new";
+                if (!call.args.empty()) {
+                    hc.args.push_back(
+                        lower_expr(call.args[0], mod_.types.usize_ty()));
+                }
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.intern_chan(elem_ty),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
             if (struct_decls_.contains(sname)) {
                 std::string target_struct = sname;
                 if (!id->generic_args.empty()) {
@@ -3051,6 +3156,306 @@ private:
         });
     }
 
+    void bind_match_pattern(const ast::Pattern* pat, bool is_const,
+                            TypeId scrut_ty, HirMatchArm& ha,
+                            source::SourceSpan span)
+    {
+        if (pat == nullptr)
+            return;
+        std::visit(
+            [this, is_const, scrut_ty, &ha, span](const auto& p) {
+                using P = std::decay_t<decltype(p)>;
+                if constexpr (std::is_same_v<P, ast::WildcardPattern>) {
+                    ha.is_wildcard = true;
+                } else if constexpr (std::is_same_v<P, ast::IntPattern>) {
+                    if (fits_signed_bits(p.value, 64))
+                        ha.tag_value = std::stoll(p.value.to_string());
+                } else if constexpr (std::is_same_v<P, ast::CharPattern>) {
+                    ha.tag_value = static_cast<std::int64_t>(p.codepoint);
+                } else if constexpr (std::is_same_v<P, ast::BoolPattern>) {
+                    ha.tag_value = p.value ? 1 : 0;
+                } else if constexpr (std::is_same_v<P, ast::TypePattern>) {
+                    if (const auto* et = std::get_if<EnumType>(
+                            &mod_.types.get(scrut_ty).kind)) {
+                        const auto& he = mod_.enums[et->enum_id];
+                        std::string_view vname;
+                        if (const auto* nt =
+                                std::get_if<ast::NamedType>(&p.type->kind);
+                            nt != nullptr && !nt->path.empty()) {
+                            vname = nt->path.back();
+                        }
+                        for (const auto& v : he.variants) {
+                            if (v.name == vname) {
+                                ha.tag_value =
+                                    static_cast<std::int64_t>(v.tag);
+                                if (!v.payload.empty()) {
+                                    ha.bound_locals.push_back(declare_local(
+                                        p.binding, v.payload[0], is_const,
+                                        false, span, std::nullopt,
+                                        std::nullopt, std::nullopt));
+                                }
+                                break;
+                            }
+                        }
+                        return;
+                    }
+                    const TypeId target_ty = resolve_type(
+                        p.type, *cur_type_env_, cur_owner_struct_);
+                    ha.is_type_match = true;
+                    ha.match_type = target_ty;
+                    if (const auto* ut = std::get_if<UnionType>(
+                            &mod_.types.get(scrut_ty).kind)) {
+                        for (std::size_t i = 0; i < ut->members.size(); ++i) {
+                            if (ut->members[i] == target_ty) {
+                                ha.tag_value = static_cast<std::int64_t>(i);
+                                break;
+                            }
+                        }
+                    }
+                    ha.bound_locals.push_back(declare_local(
+                        p.binding, target_ty, is_const, false, span,
+                        std::nullopt, std::nullopt, std::nullopt));
+                } else if constexpr (std::is_same_v<P, ast::PathPattern>) {
+                    if (const auto* et = std::get_if<EnumType>(
+                            &mod_.types.get(scrut_ty).kind)) {
+                        const auto& he = mod_.enums[et->enum_id];
+                        const std::string_view vname = p.path.back();
+                        for (const auto& v : he.variants) {
+                            if (v.name == vname) {
+                                ha.tag_value =
+                                    static_cast<std::int64_t>(v.tag);
+                                for (std::size_t i = 0;
+                                     i < p.subpatterns.size() &&
+                                     i < v.payload.size();
+                                     ++i) {
+                                    if (const auto* sub =
+                                            std::get_if<ast::PathPattern>(
+                                                &p.subpatterns[i]->kind)) {
+                                        if (sub->path.size() == 1 &&
+                                            !sub->has_parens) {
+                                            ha.bound_locals.push_back(
+                                                declare_local(
+                                                    sub->path[0],
+                                                    v.payload[i], is_const,
+                                                    false, span, std::nullopt,
+                                                    std::nullopt,
+                                                    std::nullopt));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (p.path.size() == 1 && !p.has_parens) {
+                        ha.is_wildcard = true;
+                        ha.bound_locals.push_back(declare_local(
+                            p.path[0], scrut_ty, is_const, false, span,
+                            std::nullopt, std::nullopt, std::nullopt));
+                    }
+                }
+            },
+            pat->kind);
+    }
+
+    std::unique_ptr<HirExpr> lower_pattern_if_expr(const ast::IfExpr& ie,
+                                                   std::size_t idx,
+                                                   TypeId expected,
+                                                   source::SourceSpan span)
+    {
+        if (idx >= ie.branches.size()) {
+            if (ie.else_block != nullptr) {
+                auto blk = lower_block(ie.else_block, ie.label, false, false,
+                                       std::nullopt, expected);
+                const TypeId ty =
+                    last_block_yield_type_.value_or(mod_.types.void_ty());
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = ty,
+                    .span = span,
+                    .kind = HirBlockExpr{.label = std::string(ie.label),
+                                         .body = std::move(blk)},
+                });
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = mod_.types.void_ty(),
+                .span = span,
+                .kind = HirBlockExpr{.label = std::string(ie.label),
+                                     .body = std::make_unique<HirBlock>()},
+            });
+        }
+
+        const auto& br = ie.branches[idx];
+        if (br.is_pattern_branch) {
+            HirMatch hm;
+            hm.label = std::string(ie.label);
+            hm.scrutinee = lower_expr(br.scrutinee, kInvalidTypeId);
+            TypeId result_ty = mod_.types.void_ty();
+
+            HirMatchArm then_arm;
+            then_arm.ast_pattern = br.pattern;
+            push_scope(ie.label, false, false, std::nullopt);
+            if (expected != kInvalidTypeId)
+                scopes_.back().yield_type = expected;
+            bind_match_pattern(br.pattern, !br.is_mut, hm.scrutinee->type,
+                               then_arm, br.span);
+            then_arm.body = lower_block(br.body, ie.label, false, false,
+                                        std::nullopt, expected);
+            if (last_block_yield_type_.has_value())
+                result_ty = *last_block_yield_type_;
+            pop_scope();
+            hm.arms.push_back(std::move(then_arm));
+
+            HirMatchArm else_arm;
+            else_arm.is_wildcard = true;
+            push_scope(ie.label, false, false, std::nullopt);
+            if (expected != kInvalidTypeId)
+                scopes_.back().yield_type = expected;
+            auto rest = lower_pattern_if_expr(ie, idx + 1, expected, span);
+            if (result_ty == mod_.types.void_ty() &&
+                rest->type != mod_.types.void_ty()) {
+                result_ty = rest->type;
+            }
+            auto else_blk = std::make_unique<HirBlock>();
+            else_blk->span = span;
+            if (rest->type != mod_.types.void_ty()) {
+                else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                    .span = span,
+                    .kind = HirYield{.label = std::string(ie.label),
+                                     .value = std::move(rest)},
+                }));
+            } else {
+                else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                    .span = span,
+                    .kind = HirExprStmt{.expr = std::move(rest)},
+                }));
+            }
+            else_blk->exit_drops = collect_drops_for_frame(scopes_.back());
+            pop_scope();
+            else_arm.body = std::move(else_blk);
+            hm.arms.push_back(std::move(else_arm));
+
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = result_ty,
+                .span = span,
+                .kind = std::move(hm),
+            });
+        }
+
+        HirIf hi;
+        hi.label = std::string(ie.label);
+        auto cond = lower_expr(br.condition, mod_.types.bool_ty());
+        auto body = lower_block(br.body, ie.label, false, false, std::nullopt,
+                                expected);
+        TypeId result_ty =
+            last_block_yield_type_.value_or(mod_.types.void_ty());
+        hi.branches.push_back(HirIfBranch{
+            .condition = std::move(cond),
+            .body = std::move(body),
+        });
+        auto rest = lower_pattern_if_expr(ie, idx + 1, expected, span);
+        if (result_ty == mod_.types.void_ty() &&
+            rest->type != mod_.types.void_ty()) {
+            result_ty = rest->type;
+        }
+        auto else_blk = std::make_unique<HirBlock>();
+        else_blk->span = span;
+        if (rest->type != mod_.types.void_ty()) {
+            else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                .span = span,
+                .kind = HirYield{.label = std::string(ie.label),
+                                 .value = std::move(rest)},
+            }));
+        } else {
+            else_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                .span = span,
+                .kind = HirExprStmt{.expr = std::move(rest)},
+            }));
+        }
+        hi.else_block = std::move(else_blk);
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = result_ty,
+            .span = span,
+            .kind = std::move(hi),
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_select_expr(const ast::SelectExpr& se,
+                                               TypeId expected,
+                                               source::SourceSpan span)
+    {
+        HirSelect hs;
+        TypeId result_ty = mod_.types.void_ty();
+        for (const auto& arm : se.arms) {
+            HirSelectArm hsa;
+            bool is_recv = (arm.kind == ast::SelectArmKind::Recv);
+            const ast::Expr* recv_chan_expr = arm.chan;
+            if (arm.kind == ast::SelectArmKind::Send && arm.chan != nullptr) {
+                if (const auto* id =
+                        std::get_if<ast::IdentExpr>(&arm.chan->kind)) {
+                    const auto* loc = lookup_local(id->name);
+                    const bool lhs_is_chan =
+                        loc != nullptr &&
+                        std::holds_alternative<ChanType>(
+                            mod_.types.get(loc->type).kind);
+                    if (!lhs_is_chan) {
+                        is_recv = true;
+                        recv_chan_expr = arm.send_val;
+                    }
+                }
+            }
+            if (arm.kind == ast::SelectArmKind::Default) {
+                hsa.kind = HirSelectArmKind::Default;
+                hsa.body = lower_block(arm.body, {}, false, false, std::nullopt,
+                                       expected);
+                if (last_block_yield_type_.has_value())
+                    result_ty = *last_block_yield_type_;
+            } else if (is_recv) {
+                hsa.kind = HirSelectArmKind::Recv;
+                hsa.chan = lower_expr(recv_chan_expr, kInvalidTypeId);
+                TypeId elem_ty = mod_.types.i64_ty();
+                if (const auto* ct = std::get_if<ChanType>(
+                        &mod_.types.get(hsa.chan->type).kind)) {
+                    elem_ty = ct->elem;
+                }
+                hsa.elem_type = elem_ty;
+                push_scope({}, false, false, std::nullopt);
+                if (expected != kInvalidTypeId)
+                    scopes_.back().yield_type = expected;
+                hsa.recv_local = declare_local(
+                    arm.recv_name, elem_ty, true, false, arm.span,
+                    std::nullopt, std::nullopt, std::nullopt);
+                if (!arm.ok_name.empty()) {
+                    hsa.ok_local = declare_local(
+                        arm.ok_name, mod_.types.bool_ty(), true, false,
+                        arm.span, std::nullopt, std::nullopt, std::nullopt);
+                }
+                hsa.body = lower_block(arm.body, {}, false, false, std::nullopt,
+                                       expected);
+                if (last_block_yield_type_.has_value())
+                    result_ty = *last_block_yield_type_;
+                pop_scope();
+            } else {
+                hsa.kind = HirSelectArmKind::Send;
+                hsa.chan = lower_expr(arm.chan, kInvalidTypeId);
+                TypeId elem_ty = mod_.types.i64_ty();
+                if (const auto* ct = std::get_if<ChanType>(
+                        &mod_.types.get(hsa.chan->type).kind)) {
+                    elem_ty = ct->elem;
+                }
+                hsa.elem_type = elem_ty;
+                hsa.send_val = lower_expr(arm.send_val, elem_ty);
+                hsa.body = lower_block(arm.body, {}, false, false, std::nullopt,
+                                       expected);
+                if (last_block_yield_type_.has_value())
+                    result_ty = *last_block_yield_type_;
+            }
+            hs.arms.push_back(std::move(hsa));
+        }
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = result_ty,
+            .span = span,
+            .kind = std::move(hs),
+        });
+    }
+
     std::unique_ptr<HirExpr> lower_match_expr(const ast::MatchExpr& me,
                                               TypeId expected,
                                               source::SourceSpan span)
@@ -3067,61 +3472,7 @@ private:
             if (expected != kInvalidTypeId)
                 scopes_.back().yield_type = expected;
 
-            if (arm.pattern != nullptr) {
-                std::visit(
-                    [this, &ha, &hm, span](const auto& p) {
-                        using P = std::decay_t<decltype(p)>;
-                        if constexpr (std::is_same_v<P, ast::WildcardPattern>) {
-                            ha.is_wildcard = true;
-                        } else if constexpr (std::is_same_v<P, ast::IntPattern>) {
-                            if (fits_signed_bits(p.value, 64))
-                                ha.tag_value = std::stoll(p.value.to_string());
-                        } else if constexpr (std::is_same_v<P, ast::CharPattern>) {
-                            ha.tag_value = static_cast<std::int64_t>(p.codepoint);
-                        } else if constexpr (std::is_same_v<P, ast::BoolPattern>) {
-                            ha.tag_value = p.value ? 1 : 0;
-                        } else if constexpr (std::is_same_v<P, ast::PathPattern>) {
-                            if (const auto* et = std::get_if<EnumType>(
-                                    &mod_.types.get(hm.scrutinee->type).kind)) {
-                                const auto& he = mod_.enums[et->enum_id];
-                                const std::string_view vname = p.path.back();
-                                for (const auto& v : he.variants) {
-                                    if (v.name == vname) {
-                                        ha.tag_value =
-                                            static_cast<std::int64_t>(v.tag);
-                                        for (std::size_t i = 0;
-                                             i < p.subpatterns.size() &&
-                                             i < v.payload.size();
-                                             ++i) {
-                                            if (const auto* sub =
-                                                    std::get_if<ast::PathPattern>(
-                                                        &p.subpatterns[i]->kind)) {
-                                                if (sub->path.size() == 1 &&
-                                                    !sub->has_parens) {
-                                                    ha.bound_locals.push_back(
-                                                        declare_local(
-                                                            sub->path[0],
-                                                            v.payload[i], true,
-                                                            false, span,
-                                                            std::nullopt,
-                                                            std::nullopt,
-                                                            std::nullopt));
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if (p.path.size() == 1 && !p.has_parens) {
-                                ha.is_wildcard = true;
-                                ha.bound_locals.push_back(declare_local(
-                                    p.path[0], hm.scrutinee->type, true, false,
-                                    span, std::nullopt, std::nullopt,
-                                    std::nullopt));
-                            }
-                        }
-                    },
-                    arm.pattern->kind);
-            }
+            bind_match_pattern(arm.pattern, true, hm.scrutinee->type, ha, span);
 
             if (arm.block_body != nullptr) {
                 ha.body = lower_block(arm.block_body, me.label, false, false,
