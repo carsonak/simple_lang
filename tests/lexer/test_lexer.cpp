@@ -26,51 +26,62 @@ std::vector<Token> lex_text(std::string text, DiagnosticEngine& diag,
 
 } // namespace
 
-TEST_CASE("Lexer recognizes fun, unified for, and word logic operators",
-          "[lexer]")
+TEST_CASE("Lexer recognizes all 34 keywords and treats let/in/exit/while/fn as identifiers",
+          "[lexer][keywords]")
 {
     DiagnosticEngine diag;
-    auto toks = lex_text(
-        "fun add(a, b) { for i in xs { if not done and ok or err { return break elif else exit true false; } } }\n"
-        "let while fn = 1;",
+    const auto toks = lex_text(
+        "and as break const continue cor elif else enum false finally for fun "
+        "if import interface match move mut not or packed pub region return "
+        "self Self struct then true type var wait yield "
+        "let in exit while fn",
         diag);
     CHECK_FALSE(diag.has_errors());
 
-    REQUIRE(toks.size() >= 30);
-    CHECK(toks[0].kind == TokenKind::KwFun);
-    CHECK(toks[1].kind == TokenKind::Identifier);
-    CHECK(toks[1].lexeme == "add");
-    CHECK(toks[8].kind == TokenKind::KwFor);
-    CHECK(toks[10].kind == TokenKind::KwIn);
-    CHECK(toks[13].kind == TokenKind::KwIf);
-    CHECK(toks[14].kind == TokenKind::KwNot);
-    CHECK(toks[16].kind == TokenKind::KwAnd);
-    CHECK(toks[18].kind == TokenKind::KwOr);
+    const std::vector<TokenKind> expected_keywords = {
+        TokenKind::KwAnd,       TokenKind::KwAs,        TokenKind::KwBreak,
+        TokenKind::KwConst,     TokenKind::KwContinue,  TokenKind::KwCor,
+        TokenKind::KwElif,      TokenKind::KwElse,      TokenKind::KwEnum,
+        TokenKind::KwFalse,     TokenKind::KwFinally,   TokenKind::KwFor,
+        TokenKind::KwFun,       TokenKind::KwIf,        TokenKind::KwImport,
+        TokenKind::KwInterface, TokenKind::KwMatch,     TokenKind::KwMove,
+        TokenKind::KwMut,       TokenKind::KwNot,       TokenKind::KwOr,
+        TokenKind::KwPacked,    TokenKind::KwPub,       TokenKind::KwRegion,
+        TokenKind::KwReturn,    TokenKind::KwSelf,      TokenKind::KwSelfType,
+        TokenKind::KwStruct,    TokenKind::KwThen,      TokenKind::KwTrue,
+        TokenKind::KwType,      TokenKind::KwVar,       TokenKind::KwWait,
+        TokenKind::KwYield,
+    };
 
-    // `while` and legacy `fn` are ordinary identifiers now; `end` is EOF.
-    bool saw_while_as_id = false;
-    bool saw_fn_as_id = false;
-    for (const auto& t : toks) {
-        if (t.kind == TokenKind::Identifier && t.lexeme == "while")
-            saw_while_as_id = true;
-        if (t.kind == TokenKind::Identifier && t.lexeme == "fn")
-            saw_fn_as_id = true;
+    REQUIRE(toks.size() == expected_keywords.size() + 6); // 34 kw + 5 ids + EOF
+    for (std::size_t i = 0; i < expected_keywords.size(); ++i) {
+        CHECK(toks[i].kind == expected_keywords[i]);
+        CHECK(is_keyword(toks[i].kind));
     }
-    CHECK(saw_while_as_id);
-    CHECK(saw_fn_as_id);
+
+    const std::vector<std::string> retired_ids = {"let", "in", "exit", "while",
+                                                  "fn"};
+    for (std::size_t i = 0; i < retired_ids.size(); ++i) {
+        const auto& tok = toks[expected_keywords.size() + i];
+        CHECK(tok.kind == TokenKind::Identifier);
+        CHECK_FALSE(is_keyword(tok.kind));
+        CHECK(tok.lexeme == retired_ids[i]);
+    }
     CHECK(toks.back().kind == TokenKind::EndOfFile);
 }
 
-TEST_CASE("Lexer skips // and nested /* */ comments by default and emits when configured",
+TEST_CASE("Lexer distinguishes regular comments and /// / /** */ doc comments",
           "[lexer][comments]")
 {
     const std::string src =
-        "42 // trailing comment at line\n"
-        "/* outer /* inner */ outer */ 7 // eof comment without newline";
+        "/// doc line\n"
+        "//// plain line\n"
+        "/** doc /* nested */ block */ 42\n"
+        "/* plain /* nested */ block */ 7 // eof comment";
 
     {
         DiagnosticEngine diag;
-        auto toks = lex_text(src, diag, LexerOptions{.emit_comments = false});
+        const auto toks = lex_text(src, diag);
         CHECK_FALSE(diag.has_errors());
         REQUIRE(toks.size() == 3);
         CHECK(toks[0].kind == TokenKind::Integer);
@@ -82,44 +93,225 @@ TEST_CASE("Lexer skips // and nested /* */ comments by default and emits when co
 
     {
         DiagnosticEngine diag;
-        auto toks = lex_text(src, diag, LexerOptions{.emit_comments = true});
+        const auto toks =
+            lex_text(src, diag, LexerOptions{.emit_doc_comments = true});
         CHECK_FALSE(diag.has_errors());
-        REQUIRE(toks.size() == 6);
-        CHECK(toks[0].kind == TokenKind::Integer);
-        CHECK(toks[1].kind == TokenKind::CommentLine);
-        CHECK(toks[2].kind == TokenKind::CommentBlock);
+        REQUIRE(toks.size() == 5);
+        CHECK(toks[0].kind == TokenKind::DocCommentLine);
+        CHECK(toks[0].lexeme == " doc line");
+        CHECK(toks[1].kind == TokenKind::DocCommentBlock);
+        CHECK(toks[1].lexeme == " doc /* nested */ block ");
+        CHECK(toks[2].kind == TokenKind::Integer);
         CHECK(toks[3].kind == TokenKind::Integer);
-        CHECK(toks[4].kind == TokenKind::CommentLine);
-        CHECK(toks[4].lexeme == " eof comment without newline");
-        CHECK(toks[5].kind == TokenKind::EndOfFile);
+        CHECK(toks[4].kind == TokenKind::EndOfFile);
+    }
+
+    {
+        DiagnosticEngine diag;
+        const auto toks =
+            lex_text(src, diag, LexerOptions{.emit_comments = true});
+        CHECK_FALSE(diag.has_errors());
+        REQUIRE(toks.size() == 8);
+        CHECK(toks[0].kind == TokenKind::DocCommentLine);
+        CHECK(toks[1].kind == TokenKind::CommentLine);
+        CHECK(toks[1].lexeme == "// plain line");
+        CHECK(toks[2].kind == TokenKind::DocCommentBlock);
+        CHECK(toks[3].kind == TokenKind::Integer);
+        CHECK(toks[4].kind == TokenKind::CommentBlock);
+        CHECK(toks[5].kind == TokenKind::Integer);
+        CHECK(toks[6].kind == TokenKind::CommentLine);
+        CHECK(toks[6].lexeme == " eof comment");
+        CHECK(toks[7].kind == TokenKind::EndOfFile);
     }
 }
 
-TEST_CASE("Lexer handles 0b/0o/0x/0z numbers, !=, string escapes, and spans",
-          "[lexer]")
+TEST_CASE("Lexer tokenizes all operators, arrows, generic opener, and struct literal opener",
+          "[lexer][operators]")
 {
     DiagnosticEngine diag;
-    auto toks = lex_text(
-        "0b1010_1 0o755 0xDead_BEEF 0zZ9a != \"a\\nb\\t\\\"\\\\\\0\";",
+    const auto toks = lex_text(
+        "+ - * ** / % & | ^ ~ << >> = == != < <= > >= "
+        "+= -= *= **= /= %= &= |= ^= <<= >>= "
+        "-> => <- ![ .{ . : ? @ ( ) { } [ ] , ; \\",
         diag);
     CHECK_FALSE(diag.has_errors());
-    REQUIRE(toks.size() == 8); // 4 nums + != + string + ; + EOF
+
+    const std::vector<TokenKind> expected = {
+        TokenKind::Plus,          TokenKind::Minus,
+        TokenKind::Star,          TokenKind::StarStar,
+        TokenKind::Slash,         TokenKind::Percent,
+        TokenKind::Amp,           TokenKind::Pipe,
+        TokenKind::Caret,         TokenKind::Tilde,
+        TokenKind::LessLess,      TokenKind::GreaterGreater,
+        TokenKind::Equal,         TokenKind::EqualEqual,
+        TokenKind::BangEqual,     TokenKind::Less,
+        TokenKind::LessEqual,     TokenKind::Greater,
+        TokenKind::GreaterEqual,  TokenKind::PlusEqual,
+        TokenKind::MinusEqual,    TokenKind::StarEqual,
+        TokenKind::StarStarEqual, TokenKind::SlashEqual,
+        TokenKind::PercentEqual,  TokenKind::AmpEqual,
+        TokenKind::PipeEqual,     TokenKind::CaretEqual,
+        TokenKind::LessLessEqual, TokenKind::GreaterGreaterEqual,
+        TokenKind::Arrow,         TokenKind::FatArrow,
+        TokenKind::LeftArrow,     TokenKind::GenericOpen,
+        TokenKind::DotLBrace,     TokenKind::Dot,
+        TokenKind::Colon,         TokenKind::Question,
+        TokenKind::At,            TokenKind::LParen,
+        TokenKind::RParen,        TokenKind::LBrace,
+        TokenKind::RBrace,        TokenKind::LBracket,
+        TokenKind::RBracket,      TokenKind::Comma,
+        TokenKind::Semicolon,     TokenKind::Backslash,
+        TokenKind::EndOfFile,
+    };
+
+    REQUIRE(toks.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        CHECK(toks[i].kind == expected[i]);
+
+    CHECK(to_string(TokenKind::Caret) == "OP_BIT_XOR");
+    CHECK(to_string(TokenKind::CaretEqual) == "ASSIGN_BIT_XOR");
+    CHECK(to_string(TokenKind::StarStar) == "OP_POW");
+    CHECK(to_string(TokenKind::StarStarEqual) == "ASSIGN_POW");
+    CHECK(to_string(TokenKind::LeftArrow) == "OP_LEFT_ARROW");
+}
+
+TEST_CASE("Lexer handles untyped radix integers, scientific floats, and method calls on ints",
+          "[lexer][numbers]")
+{
+    DiagnosticEngine diag;
+    const auto toks = lex_text(
+        "0b1010_1 0o755 0xDead_BEEF 0zZ9n 3.14 1_000.5e-3 1e10 2_5E+3 123.abs()",
+        diag);
+    CHECK_FALSE(diag.has_errors());
+    REQUIRE(toks.size() == 14); // 4 ints + 4 floats + 123 . abs ( ) + EOF
 
     CHECK(toks[0].kind == TokenKind::Integer);
     CHECK(toks[0].lexeme == "0b1010_1");
     CHECK(toks[0].span.start == (SourceLocation{1, 1, 0}));
     CHECK(toks[0].span.length == 8);
 
+    CHECK(toks[1].kind == TokenKind::Integer);
     CHECK(toks[1].lexeme == "0o755");
+    CHECK(toks[2].kind == TokenKind::Integer);
     CHECK(toks[2].lexeme == "0xDead_BEEF");
-    CHECK(toks[3].lexeme == "0zZ9a");
-    CHECK(toks[4].kind == TokenKind::BangEqual);
-    CHECK(toks[5].kind == TokenKind::String);
-    CHECK(toks[5].lexeme == std::string("a\nb\t\"\\\0", 7));
-    CHECK(toks[6].kind == TokenKind::Semicolon);
+    // Base-62 'n' is a valid digit (49) because no 'n' suffix exists.
+    CHECK(toks[3].kind == TokenKind::Integer);
+    CHECK(toks[3].lexeme == "0zZ9n");
+
+    CHECK(toks[4].kind == TokenKind::Float);
+    CHECK(toks[4].lexeme == "3.14");
+    CHECK(toks[5].kind == TokenKind::Float);
+    CHECK(toks[5].lexeme == "1_000.5e-3");
+    CHECK(toks[6].kind == TokenKind::Float);
+    CHECK(toks[6].lexeme == "1e10");
+    CHECK(toks[7].kind == TokenKind::Float);
+    CHECK(toks[7].lexeme == "2_5E+3");
+
+    // 123.abs() stays Integer Dot Identifier LParen RParen.
+    CHECK(toks[8].kind == TokenKind::Integer);
+    CHECK(toks[8].lexeme == "123");
+    CHECK(toks[9].kind == TokenKind::Dot);
+    CHECK(toks[10].kind == TokenKind::Identifier);
+    CHECK(toks[10].lexeme == "abs");
+    CHECK(toks[11].kind == TokenKind::LParen);
+    CHECK(toks[12].kind == TokenKind::RParen);
 }
 
-TEST_CASE("Lexer reports structured caret diagnostics and logs phases",
+TEST_CASE("Lexer handles strings with hex/unicode escapes, raw strings, and char literals",
+          "[lexer][literals]")
+{
+    DiagnosticEngine diag;
+    const auto toks = lex_text(
+        "\"a\\nb\\t\\\"\\\\\\0\\x41\\u{1F600}\" "
+        "r\"raw\\npath\" r#\"quote \" here\"# r "
+        "'a' '\\n' '\\x7F' '\\u{03BB}' 'λ'",
+        diag);
+    CHECK_FALSE(diag.has_errors());
+    REQUIRE(toks.size() == 10); // str, raw1, raw2, id(r), 5 chars, EOF
+
+    CHECK(toks[0].kind == TokenKind::String);
+    const std::string expected_str =
+        std::string("a\nb\t\"\\\0A", 8) + "\xF0\x9F\x98\x80";
+    CHECK(toks[0].lexeme == expected_str);
+
+    CHECK(toks[1].kind == TokenKind::String);
+    CHECK(toks[1].lexeme == "raw\\npath");
+
+    CHECK(toks[2].kind == TokenKind::String);
+    CHECK(toks[2].lexeme == "quote \" here");
+
+    // Standalone `r` remains an identifier.
+    CHECK(toks[3].kind == TokenKind::Identifier);
+    CHECK(toks[3].lexeme == "r");
+
+    CHECK(toks[4].kind == TokenKind::Char);
+    CHECK(toks[4].lexeme == "a");
+    CHECK(toks[5].kind == TokenKind::Char);
+    CHECK(toks[5].lexeme == "\n");
+    CHECK(toks[6].kind == TokenKind::Char);
+    CHECK(toks[6].lexeme == "\x7F");
+    CHECK(toks[7].kind == TokenKind::Char);
+    CHECK(toks[7].lexeme == "\xCE\xBB");
+    CHECK(toks[8].kind == TokenKind::Char);
+    CHECK(toks[8].lexeme == "\xCE\xBB");
+}
+
+TEST_CASE("Lexer handles stateful f-strings with expressions, format specs, braces, and nesting",
+          "[lexer][fstring]")
+{
+    DiagnosticEngine diag;
+    const auto toks = lex_text(
+        "f\"val={x + 1:x}, b62={n:z}, {{braces}}, nested={f\"inner={p.{ a: 1 }:>4}\"}\" f",
+        diag);
+    CHECK_FALSE(diag.has_errors());
+
+    const std::vector<TokenKind> expected_kinds = {
+        TokenKind::FStringStart,
+        TokenKind::FStringText,       // "val="
+        TokenKind::FStringExprStart,  // {
+        TokenKind::Identifier,        // x
+        TokenKind::Plus,              // +
+        TokenKind::Integer,           // 1
+        TokenKind::FStringFormatSpec, // x
+        TokenKind::FStringExprEnd,    // }
+        TokenKind::FStringText,       // ", b62="
+        TokenKind::FStringExprStart,  // {
+        TokenKind::Identifier,        // n
+        TokenKind::FStringFormatSpec, // z
+        TokenKind::FStringExprEnd,    // }
+        TokenKind::FStringText,       // ", {braces}, nested="
+        TokenKind::FStringExprStart,  // {
+        TokenKind::FStringStart,      // nested f"
+        TokenKind::FStringText,       // "inner="
+        TokenKind::FStringExprStart,  // {
+        TokenKind::Identifier,        // p
+        TokenKind::DotLBrace,         // .{
+        TokenKind::Identifier,        // a
+        TokenKind::Colon,             // : (inside .{ ... }, NOT a format spec!)
+        TokenKind::Integer,           // 1
+        TokenKind::RBrace,            // } (closes .{ ... })
+        TokenKind::FStringFormatSpec, // >4
+        TokenKind::FStringExprEnd,    // }
+        TokenKind::FStringEnd,        // closing nested "
+        TokenKind::FStringExprEnd,    // }
+        TokenKind::FStringEnd,        // closing outer "
+        TokenKind::Identifier,        // standalone `f`
+        TokenKind::EndOfFile,
+    };
+
+    REQUIRE(toks.size() == expected_kinds.size());
+    for (std::size_t i = 0; i < expected_kinds.size(); ++i)
+        CHECK(toks[i].kind == expected_kinds[i]);
+
+    CHECK(toks[1].lexeme == "val=");
+    CHECK(toks[6].lexeme == "x");
+    CHECK(toks[11].lexeme == "z");
+    CHECK(toks[13].lexeme == ", {braces}, nested=");
+    CHECK(toks[24].lexeme == ">4");
+    CHECK(toks[29].lexeme == "f");
+}
+
+TEST_CASE("Lexer reports structured caret diagnostics for malformed tokens and recovers",
           "[lexer][diag]")
 {
     std::ostringstream log_sink;
@@ -127,13 +319,22 @@ TEST_CASE("Lexer reports structured caret diagnostics and logs phases",
                                .categories = LogCategory::Lexer},
                   &log_sink);
 
-    SourceBuffer buf("bad.sl", "let x = 0b102;\nlet s = \"unclosed\n/* still open");
+    SourceBuffer buf(
+        "bad.sl",
+        "const a = 0b102;\n"
+        "const b = 1.5e;\n"
+        "const c = '';\n"
+        "const d = 'ab';\n"
+        "const e = \"\\u{D800}\";\n"
+        "const s = f\"bad } brace\";\n"
+        "const u = \"unclosed\n"
+        "/* still open");
     DiagnosticEngine diag;
     Lexer lexer(buf, diag, &logger);
     const auto toks = lexer.tokenize_all();
 
     CHECK(diag.has_errors());
-    CHECK(diag.error_count() == 3);
+    CHECK(diag.error_count() == 8);
     CHECK(lexer.has_unclosed_block_comment());
     CHECK(toks.back().kind == TokenKind::EndOfFile);
 

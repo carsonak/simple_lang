@@ -54,7 +54,7 @@ TEST_CASE("Driver executes buffer mode with token output and caret errors",
 
     {
         Driver driver(DriverOptions{});
-        std::istringstream in("let bad = \"unclosed;");
+        std::istringstream in("const bad = \"unclosed;");
         std::ostringstream out;
         std::ostringstream err;
 

@@ -56,8 +56,8 @@ TEST_CASE("Lexer throughput micro-benchmark", "[!benchmark][lexer]")
     source.reserve(256 * 1024);
     for (int i = 0; i < 4000; ++i) {
         source +=
-            "fun step(x) { // iteration comment\n"
-            "  for k in items { if k != 0xFF and k > 0z1A { return k + 1; } }\n"
+            "fun step(x: i64) -> str { // iteration comment\n"
+            "  for k <- items { if k != 0xFF and k > 0z1A { return f\"val={k ** 2:x}\"; } }\n"
             "  return \"ok\\n\";\n"
             "}\n";
     }
