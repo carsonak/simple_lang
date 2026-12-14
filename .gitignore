@@ -15,3 +15,6 @@ CMakeUserPresets.json
 # Generated Doxygen output
 build-docs/
 docs/doxygen/
+
+# ANTLR grammar tool artifacts
+.antlr/
