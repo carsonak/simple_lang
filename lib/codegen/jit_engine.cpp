@@ -151,6 +151,21 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_chan_drop", &slang_rt_chan_drop);
     bind("slang_rt_coro_yield", &slang_rt_coro_yield);
 
+    bind("slang_rt_profile_enable", &slang_rt_profile_enable);
+    bind("slang_rt_profile_record_alloc", &slang_rt_profile_record_alloc);
+    bind("slang_rt_profile_record_region_create",
+         &slang_rt_profile_record_region_create);
+    bind("slang_rt_profile_record_region_drop",
+         &slang_rt_profile_record_region_drop);
+    bind("slang_rt_profile_record_coro_spawn",
+         &slang_rt_profile_record_coro_spawn);
+    bind("slang_rt_profile_record_coro_yield",
+         &slang_rt_profile_record_coro_yield);
+    bind("slang_rt_profile_flush", &slang_rt_profile_flush);
+    bind("slang_rt_trace_enter", &slang_rt_trace_enter);
+    bind("slang_rt_trace_exit", &slang_rt_trace_exit);
+    bind("slang_rt_trace_flush", &slang_rt_trace_flush);
+
     if (auto err = jit.getMainJITDylib().define(
             llvm::orc::absoluteSymbols(std::move(syms)))) {
         return std::unexpected(consume_llvm_error(std::move(err)));

@@ -6,6 +6,7 @@ add_library(
     rt_region.cpp
     rt_coro.cpp
     rt_channel.cpp
+    rt_profile.cpp
 )
 
 target_include_directories(

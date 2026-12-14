@@ -242,3 +242,107 @@ TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build w
 
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions work E2E",
+          "[driver][codegen][profile][dwarf]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_phase2_telemetry_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+
+    const fs::path src_sl = tmp / "telemetry.sl";
+    {
+        std::ofstream f(src_sl);
+        f << "@[no_profile]\n"
+          << "fun secret(x: i64) -> i64 { return x + 1; }\n\n"
+          << "fun work(n: i64) -> i64 {\n"
+          << "    region r[256] {\n"
+          << "        const s = f\"v={n}\";\n"
+          << "        return secret(s.len());\n"
+          << "    }\n"
+          << "}\n\n"
+          << "fun main() -> i64 {\n"
+          << "    var sum: i64 = 0;\n"
+          << "    for var i = 0; i < 3; i += 1 {\n"
+          << "        sum += work(i);\n"
+          << "    }\n"
+          << "    return sum;\n"
+          << "}\n";
+    }
+
+    // 1. Verify -g and --frame-pointers in emitted IR
+    {
+        DriverOptions opts;
+        opts.emit_ir = true;
+        opts.dump_tokens = false;
+        opts.emit_debug_info = true;
+        opts.frame_pointers = true;
+        opts.input_files = {src_sl.string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 0);
+        CHECK(err.str() == "");
+        const std::string ir = out.str();
+        CHECK(ir.find("!DICompileUnit") != std::string::npos);
+        CHECK(ir.find("!DISubprogram") != std::string::npos);
+        CHECK(ir.find("\"frame-pointer\"=\"all\"") != std::string::npos);
+    }
+
+    // 2. Build native AOT binary with -g --frame-pointers --profile --instrument-functions
+    const fs::path exe_out = tmp / "telemetry_bin";
+    const fs::path prof_out = tmp / "prof.json";
+    const fs::path trace_out = tmp / "trace.json";
+    {
+        DriverOptions opts;
+        opts.build_exe = true;
+        opts.dump_tokens = false;
+        opts.emit_debug_info = true;
+        opts.frame_pointers = true;
+        opts.profile_alloc = true;
+        opts.profile_region = true;
+        opts.profile_coro = true;
+        opts.instrument_functions = true;
+        opts.output_path = exe_out.string();
+        opts.input_files = {src_sl.string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 0);
+        CHECK(err.str() == "");
+        REQUIRE(fs::exists(exe_out));
+
+        const std::string cmd =
+            "SLANG_PROFILE_OUT=\"" + prof_out.string() +
+            "\" SLANG_TRACE_OUT=\"" + trace_out.string() + "\" \"" +
+            exe_out.string() + "\"";
+        const int rc = std::system(cmd.c_str());
+        CHECK(WIFEXITED(rc));
+        // "v=0".."v=2" have len 3, secret(3)=4, 3 * 4 = 12
+        CHECK(WEXITSTATUS(rc) == 12);
+
+        REQUIRE(fs::exists(prof_out));
+        REQUIRE(fs::exists(trace_out));
+
+        auto read_all = [](const fs::path& p) {
+            std::ifstream ifs(p);
+            return std::string(std::istreambuf_iterator<char>(ifs),
+                               std::istreambuf_iterator<char>());
+        };
+        const std::string prof_json = read_all(prof_out);
+        CHECK(prof_json.find("\"region_creates\": 3") != std::string::npos);
+        CHECK(prof_json.find("\"region_drops\": 3") != std::string::npos);
+        CHECK(prof_json.find("\"alloc_count\": 0") == std::string::npos);
+
+        const std::string trace_json = read_all(trace_out);
+        CHECK(trace_json.find("\"name\": \"work\", \"calls\": 3") !=
+              std::string::npos);
+        CHECK(trace_json.find("\"secret\"") == std::string::npos);
+    }
+
+    fs::remove_all(tmp, ec);
+}

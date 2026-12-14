@@ -266,6 +266,7 @@ SlangRegion* slang_rt_region_with_capacity(size_t capacity)
             hdr->bump_cap = slab->capacity;
         }
     }
+    slang_rt_profile_record_region_create();
     return hdr;
 }
 
@@ -288,6 +289,7 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
         unsigned char* ptr = slab->payload + aligned_off;
         region->bump_used = aligned_off + size;
         std::memset(ptr, 0, size);
+        slang_rt_profile_record_alloc(size);
         return ptr;
     }
 
@@ -307,6 +309,7 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
     region->bump_used = size;
     region->bump_cap = fresh->capacity;
     std::memset(fresh->payload, 0, size);
+    slang_rt_profile_record_alloc(size);
     return fresh->payload;
 }
 
@@ -351,6 +354,7 @@ void slang_rt_region_drop(SlangRegion* region)
 {
     if (region == nullptr)
         return;
+    slang_rt_profile_record_region_drop(region->bump_used);
     reclaim_region_slabs(region);
     descriptor_registry().retire(region);
 }

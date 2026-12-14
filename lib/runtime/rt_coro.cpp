@@ -184,6 +184,7 @@ SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env)
     auto* task = new SlangTask{};
     task->entry = entry;
     task->env = env;
+    slang_rt_profile_record_coro_spawn();
     scheduler().submit(task);
     return task;
 }

@@ -36,6 +36,12 @@ struct DriverOptions {
     std::string std_path;       ///< Optional `--std-path <dir>` override for `std.*` resolution.
     std::vector<std::string> run_args; ///< Program CLI arguments forwarded after `--`.
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< LLVM optimization level (`-O0..-O3`).
+    bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
+    bool frame_pointers = false;       ///< Preserve frame pointers (`--frame-pointers`).
+    bool profile_alloc = false;        ///< Enable allocation telemetry (`--profile=alloc`).
+    bool profile_region = false;       ///< Enable region telemetry (`--profile=region`).
+    bool profile_coro = false;         ///< Enable coroutine telemetry (`--profile=coro`).
+    bool instrument_functions = false; ///< Emit function entry/exit tracing (`--instrument-functions`).
     bool show_help = false;     ///< Prints usage information and exits with `0` when `true`.
     bool interactive = false;   ///< Runs line-by-line interactive prompt mode when `true`.
     bool run_repl = false;      ///< Runs the persistent LLJIT interactive REPL when `true`.

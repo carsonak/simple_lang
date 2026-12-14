@@ -113,7 +113,11 @@ int32_t slang_rt_chan_try_send(SlangChan* ch, int64_t value)
     return 1;
 }
 
-void slang_rt_coro_yield(void) { std::this_thread::yield(); }
+void slang_rt_coro_yield(void)
+{
+    slang_rt_profile_record_coro_yield();
+    std::this_thread::yield();
+}
 
 void slang_rt_chan_close(SlangChan* ch)
 {

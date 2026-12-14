@@ -350,6 +350,43 @@ parse_cli_args(int argc, const char* const* argv)
             opts.opt_level = codegen::OptLevel::O2;
         } else if (arg == "-O3") {
             opts.opt_level = codegen::OptLevel::O3;
+        } else if (arg == "-g") {
+            opts.emit_debug_info = true;
+        } else if (arg == "--frame-pointers") {
+            opts.frame_pointers = true;
+        } else if (arg == "--instrument-functions") {
+            opts.instrument_functions = true;
+        } else if (arg == "--profile") {
+            opts.profile_alloc = true;
+            opts.profile_region = true;
+            opts.profile_coro = true;
+        } else if (arg.starts_with("--profile=")) {
+            const std::string_view val = arg.substr(10);
+            std::size_t pos = 0;
+            while (pos < val.size()) {
+                const std::size_t comma = val.find(',', pos);
+                const std::string_view item =
+                    comma == std::string_view::npos
+                        ? val.substr(pos)
+                        : val.substr(pos, comma - pos);
+                if (item == "alloc")
+                    opts.profile_alloc = true;
+                else if (item == "region")
+                    opts.profile_region = true;
+                else if (item == "coro")
+                    opts.profile_coro = true;
+                else if (item == "all") {
+                    opts.profile_alloc = true;
+                    opts.profile_region = true;
+                    opts.profile_coro = true;
+                } else {
+                    return std::unexpected(
+                        std::format("unknown --profile category '{}'", item));
+                }
+                if (comma == std::string_view::npos)
+                    break;
+                pos = comma + 1;
+            }
         } else if (arg == "-o" || arg.starts_with("-o=")) {
             auto val = consume_flag_value(argc, argv, i, arg, "-o");
             if (!val)
@@ -397,6 +434,10 @@ void print_usage(std::ostream& out, std::string_view program_name)
         << "  --repl | repl             Start interactive LLJIT REPL session\n"
         << "  --std-path=<dir>          Override standard library root directory\n"
         << "  -O0 | -O1 | -O2 | -O3     LLVM PassBuilder optimization level\n"
+        << "  -g                        Emit DWARF v5 debug info\n"
+        << "  --frame-pointers          Preserve frame pointers on all functions\n"
+        << "  --profile[=alloc,region,coro]  Enable runtime telemetry counters\n"
+        << "  --instrument-functions    Emit function entry/exit tracing hooks\n"
         << "  --log-level=<lvl>         trace|debug|info|warn|error|off\n"
         << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,parser,sema,hir,module,bigint,codegen,runtime,all\n";
 }
@@ -447,8 +488,18 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                 if (options_.emit_ir || options_.emit_obj ||
                     options_.build_exe || options_.run_jit) {
                     codegen::LlvmBackendContext backend(&logger);
+                    codegen::EmitOptions emit_opts{
+                        .emit_entry_shim = options_.build_exe,
+                        .emit_debug_info = options_.emit_debug_info,
+                        .frame_pointers = options_.frame_pointers,
+                        .profile_alloc = options_.profile_alloc,
+                        .profile_region = options_.profile_region,
+                        .profile_coro = options_.profile_coro,
+                        .instrument_functions = options_.instrument_functions,
+                        .source_filename = std::string(buffer.name()),
+                    };
                     auto llvm_mod = codegen::emit_llvm_ir(
-                        backend, hir_mod, &logger, options_.build_exe);
+                        backend, hir_mod, emit_opts, &logger);
                     if (!llvm_mod) {
                         err << "error[codegen]: " << llvm_mod.error() << '\n';
                         return 1;

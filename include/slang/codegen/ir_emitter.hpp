@@ -15,6 +15,28 @@
 
 namespace slang::codegen {
 
+/// @brief Options controlling LLVM IR emission, debug metadata, and instrumentation.
+struct EmitOptions {
+    bool emit_entry_shim = false;      ///< Wrap user `main` in C-ABI `int main(int argc, char** argv)`.
+    bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`) via `llvm::DIBuilder`.
+    bool frame_pointers = false;       ///< Preserve frame pointers (`"frame-pointer"="all"`).
+    bool profile_alloc = false;        ///< Enable allocation counters (`--profile=alloc`).
+    bool profile_region = false;       ///< Enable region telemetry (`--profile=region`).
+    bool profile_coro = false;         ///< Enable coroutine telemetry (`--profile=coro`).
+    bool instrument_functions = false; ///< Emit function entry/exit trace hooks.
+    std::string source_filename = {};  ///< Primary source file path for DWARF metadata.
+};
+
+/// @brief Lowers a verified Typed hir::HirModule into an `llvm::Module` bound to @p backend.
+/// @param backend Owning LLVM 21 backend context.
+/// @param hir_mod Typed HIR module produced by slang::sema::SemanticAnalyzer.
+/// @param opts Emission options controlling entry shim, DWARF, frame pointers, and telemetry.
+/// @param logger Optional logger for codegen phase timings and diagnostics.
+/// @return Verified owning `llvm::Module` on success, or an error string on lowering/verification failure.
+[[nodiscard]] std::expected<std::unique_ptr<llvm::Module>, std::string>
+emit_llvm_ir(LlvmBackendContext& backend, const hir::HirModule& hir_mod,
+             const EmitOptions& opts, support::Logger* logger = nullptr);
+
 /// @brief Lowers a verified Typed hir::HirModule into an `llvm::Module` bound to @p backend.
 /// @param backend Owning LLVM 21 backend context.
 /// @param hir_mod Typed HIR module produced by slang::sema::SemanticAnalyzer.
