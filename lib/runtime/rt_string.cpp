@@ -1,0 +1,361 @@
+/// @file
+/// @brief UTF-8 string I/O and format-string builder (`f"..."`) runtime support.
+
+#include "slang/runtime/runtime_abi.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+
+#include "slang/bigint/bigint.hpp"
+
+/// @cond
+struct SlangFmtBuf {
+    std::string data;
+};
+
+struct SlangBigInt {
+    slang::BigInt value;
+};
+/// @endcond
+
+namespace {
+
+/// @brief Parsed runtime format specification.
+struct RtFmtSpec {
+    char fill = ' ';
+    char align = '\0';
+    char sign = '\0';
+    bool alt = false;
+    bool zero_pad = false;
+    std::optional<std::size_t> width;
+    std::optional<std::size_t> precision;
+    char type = '\0';
+};
+
+/// @brief Parses a validated `f"{expr:spec}"` specification string.
+/// @param raw NUL-terminated spec text (may be empty or `nullptr`).
+/// @return Parsed RtFmtSpec.
+RtFmtSpec parse_rt_spec(const char* raw)
+{
+    RtFmtSpec s;
+    if (raw == nullptr || *raw == '\0')
+        return s;
+    const std::string_view sv(raw);
+    std::size_t i = 0;
+
+    auto is_align = [](char c) { return c == '<' || c == '>' || c == '^'; };
+    if (i + 1 < sv.size() && is_align(sv[i + 1])) {
+        s.fill = sv[i];
+        s.align = sv[i + 1];
+        i += 2;
+    } else if (i < sv.size() && is_align(sv[i])) {
+        s.align = sv[i++];
+    }
+
+    if (i < sv.size() && (sv[i] == '+' || sv[i] == '-' || sv[i] == ' '))
+        s.sign = sv[i++];
+    if (i < sv.size() && sv[i] == '#') {
+        s.alt = true;
+        ++i;
+    }
+    if (i < sv.size() && sv[i] == '0') {
+        s.zero_pad = true;
+        ++i;
+    }
+    if (i < sv.size() && sv[i] >= '0' && sv[i] <= '9') {
+        std::size_t w = 0;
+        while (i < sv.size() && sv[i] >= '0' && sv[i] <= '9') {
+            w = (w * 10U) + static_cast<std::size_t>(sv[i] - '0');
+            ++i;
+        }
+        s.width = w;
+    }
+    if (i < sv.size() && sv[i] == '.') {
+        ++i;
+        std::size_t p = 0;
+        while (i < sv.size() && sv[i] >= '0' && sv[i] <= '9') {
+            p = (p * 10U) + static_cast<std::size_t>(sv[i] - '0');
+            ++i;
+        }
+        s.precision = p;
+    }
+    if (i < sv.size())
+        s.type = sv[i];
+    return s;
+}
+
+/// @brief Applies alignment and width padding to @p body and appends to @p out.
+/// @param out Destination buffer.
+/// @param body Formatted text without padding.
+/// @param spec Parsed format spec.
+/// @param default_right `true` for numeric values (default right-aligned), `false` for text.
+void append_padded(std::string& out, std::string_view body,
+                   const RtFmtSpec& spec, bool default_right)
+{
+    if (!spec.width.has_value() || body.size() >= *spec.width) {
+        out.append(body);
+        return;
+    }
+    const std::size_t pad = *spec.width - body.size();
+    const char fill = (spec.zero_pad && spec.align == '\0') ? '0' : spec.fill;
+    const char align =
+        spec.align != '\0' ? spec.align : (default_right ? '>' : '<');
+
+    if (align == '<') {
+        out.append(body);
+        out.append(pad, fill);
+    } else if (align == '^') {
+        const std::size_t left = pad / 2;
+        const std::size_t right = pad - left;
+        out.append(left, fill);
+        out.append(body);
+        out.append(right, fill);
+    } else {
+        out.append(pad, fill);
+        out.append(body);
+    }
+}
+
+/// @brief Formats any BigInt magnitude and sign according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
+/// @param v BigInt value.
+/// @param spec Parsed format spec.
+/// @return Formatted string prior to outer padding.
+std::string format_bigint_body(const slang::BigInt& v, const RtFmtSpec& spec)
+{
+    int radix = 10;
+    bool lowercase_hex = false;
+    std::string prefix;
+    switch (spec.type) {
+    case 'x':
+        radix = 16;
+        lowercase_hex = true;
+        if (spec.alt) prefix = "0x";
+        break;
+    case 'X':
+        radix = 16;
+        if (spec.alt) prefix = "0X";
+        break;
+    case 'b':
+        radix = 2;
+        if (spec.alt) prefix = "0b";
+        break;
+    case 'o':
+        radix = 8;
+        if (spec.alt) prefix = "0o";
+        break;
+    case 'z':
+        radix = 62;
+        if (spec.alt) prefix = "0z";
+        break;
+    default: radix = 10; break;
+    }
+
+    const bool neg = v.is_negative();
+    auto raw = v.abs().to_string(radix);
+    std::string digits = raw ? std::move(*raw) : std::string("0");
+    if (lowercase_hex) {
+        for (char& c : digits) {
+            if (c >= 'A' && c <= 'F')
+                c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+
+    std::string sign_str;
+    if (neg)
+        sign_str = "-";
+    else if (spec.sign == '+')
+        sign_str = "+";
+    else if (spec.sign == ' ')
+        sign_str = " ";
+
+    return sign_str + prefix + digits;
+}
+
+/// @brief Encodes a Unicode scalar code point as UTF-8.
+/// @param cp Scalar value.
+/// @return UTF-8 string.
+std::string encode_utf8(uint32_t cp)
+{
+    std::string out;
+    if (cp <= 0x7FU) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FFU) {
+        out.push_back(static_cast<char>(0xC0U | (cp >> 6U)));
+        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+    } else if (cp <= 0xFFFFU) {
+        out.push_back(static_cast<char>(0xE0U | (cp >> 12U)));
+        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+    } else {
+        out.push_back(static_cast<char>(0xF0U | (cp >> 18U)));
+        out.push_back(static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+    }
+    return out;
+}
+
+/// @brief Tracks heap-allocated format-string buffers so `slang_rt_str_free` safely ignores static literals.
+struct HeapStrTracker {
+    std::mutex mu;
+    std::unordered_set<const char*> ptrs;
+};
+
+/// @brief Returns the process-wide HeapStrTracker singleton.
+/// @return Reference to HeapStrTracker.
+HeapStrTracker& heap_str_tracker()
+{
+    static HeapStrTracker tracker;
+    return tracker;
+}
+
+} // namespace
+
+/// @cond
+extern "C" {
+
+SlangFmtBuf* slang_rt_fmt_begin(void) { return new SlangFmtBuf{}; }
+
+void slang_rt_fmt_str(SlangFmtBuf* buf, const char* ptr, int64_t len,
+                      const char* spec)
+{
+    if (buf == nullptr)
+        return;
+    const std::string_view sv(
+        ptr != nullptr && len > 0 ? ptr : "",
+        len > 0 ? static_cast<std::size_t>(len) : 0U);
+    append_padded(buf->data, sv, parse_rt_spec(spec), false);
+}
+
+void slang_rt_fmt_i64(SlangFmtBuf* buf, int64_t value, const char* spec)
+{
+    if (buf == nullptr)
+        return;
+    const RtFmtSpec s = parse_rt_spec(spec);
+    const std::string body = format_bigint_body(slang::BigInt(value), s);
+    append_padded(buf->data, body, s, true);
+}
+
+void slang_rt_fmt_u64(SlangFmtBuf* buf, uint64_t value, const char* spec)
+{
+    if (buf == nullptr)
+        return;
+    const RtFmtSpec s = parse_rt_spec(spec);
+    const std::string body =
+        format_bigint_body(slang::BigInt::from_u64(value), s);
+    append_padded(buf->data, body, s, true);
+}
+
+void slang_rt_fmt_f64(SlangFmtBuf* buf, double value, const char* spec)
+{
+    if (buf == nullptr)
+        return;
+    const RtFmtSpec s = parse_rt_spec(spec);
+    const int prec =
+        s.precision.has_value() ? static_cast<int>(*s.precision) : 6;
+    char tmp[128];
+    int n = 0;
+    if (s.type == 'e')
+        n = std::snprintf(tmp, sizeof(tmp), "%.*e", prec, value);
+    else if (s.type == 'E')
+        n = std::snprintf(tmp, sizeof(tmp), "%.*E", prec, value);
+    else if (s.type == 'f' || s.precision.has_value())
+        n = std::snprintf(tmp, sizeof(tmp), "%.*f", prec, value);
+    else
+        n = std::snprintf(tmp, sizeof(tmp), "%g", value);
+
+    std::string body(tmp, n > 0 ? static_cast<std::size_t>(n) : 0U);
+    if (!std::signbit(value)) {
+        if (s.sign == '+') body.insert(body.begin(), '+');
+        else if (s.sign == ' ') body.insert(body.begin(), ' ');
+    }
+    append_padded(buf->data, body, s, true);
+}
+
+void slang_rt_fmt_char(SlangFmtBuf* buf, uint32_t codepoint, const char* spec)
+{
+    if (buf == nullptr)
+        return;
+    const std::string utf8 = encode_utf8(codepoint);
+    append_padded(buf->data, utf8, parse_rt_spec(spec), false);
+}
+
+void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec)
+{
+    if (buf == nullptr)
+        return;
+    append_padded(buf->data, value != 0 ? "true" : "false", parse_rt_spec(spec),
+                  false);
+}
+
+void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
+                         const char* spec)
+{
+    if (buf == nullptr || value == nullptr)
+        return;
+    const RtFmtSpec s = parse_rt_spec(spec);
+    const std::string body = format_bigint_body(value->value, s);
+    append_padded(buf->data, body, s, true);
+}
+
+SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf)
+{
+    if (buf == nullptr)
+        return SlangStr{.ptr = "", .len = 0};
+    const std::size_t len = buf->data.size();
+    char* copy = static_cast<char*>(std::malloc(len + 1));
+    if (copy == nullptr) {
+        delete buf;
+        slang_rt_panic("RT0003", "out of memory finalizing format string");
+        return SlangStr{.ptr = "", .len = 0};
+    }
+    if (len > 0)
+        std::memcpy(copy, buf->data.data(), len);
+    copy[len] = '\0';
+    delete buf;
+    {
+        auto& tr = heap_str_tracker();
+        std::lock_guard lock(tr.mu);
+        tr.ptrs.insert(copy);
+    }
+    return SlangStr{.ptr = copy, .len = static_cast<int64_t>(len)};
+}
+
+void slang_rt_str_free(const char* ptr)
+{
+    if (ptr == nullptr)
+        return;
+    auto& tr = heap_str_tracker();
+    std::lock_guard lock(tr.mu);
+    if (tr.ptrs.erase(ptr) > 0)
+        std::free(const_cast<char*>(ptr));
+}
+
+void slang_rt_print_str(const char* ptr, int64_t len)
+{
+    if (ptr != nullptr && len > 0)
+        std::fwrite(ptr, 1, static_cast<std::size_t>(len), stdout);
+}
+
+void slang_rt_println_str(const char* ptr, int64_t len)
+{
+    slang_rt_print_str(ptr, len);
+    std::fputc('\n', stdout);
+}
+
+void slang_rt_println_i64(int64_t value)
+{
+    std::printf("%lld\n", static_cast<long long>(value));
+}
+
+} // extern "C"
+/// @endcond

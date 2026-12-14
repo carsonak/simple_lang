@@ -1,0 +1,348 @@
+/// @file
+/// @brief Stable `extern "C"` runtime ABI (`slang_rt`) shared by AOT binaries and LLVM ORC LLJIT.
+
+#ifndef SLANG_RUNTIME_RUNTIME_ABI_H
+#define SLANG_RUNTIME_RUNTIME_ABI_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// @brief UTF-8 string slice representation (`{ ptr, i64 }` in LLVM IR).
+typedef struct SlangStr {
+    const char* ptr; ///< Pointer to UTF-8 byte buffer (may be non-NUL-terminated).
+    int64_t len;     ///< Byte length of the slice.
+} SlangStr;
+
+/// @brief Opaque runtime handle to an arbitrary-precision `bigint`.
+typedef struct SlangBigInt SlangBigInt;
+
+/// @brief Opaque runtime handle to a format-string builder (`f"..."`).
+typedef struct SlangFmtBuf SlangFmtBuf;
+
+/// @brief Type-stable generational descriptor header for `Region`, `RcRegion`, and `ArcRegion`.
+/// @note Bits `[63:8]` hold a 56-bit generation counter (`0` is tombstone); bits `[7:0]` hold flags.
+typedef struct SlangRegionHeader {
+    uint64_t gen_flags; ///< Packed `[gen:56 | flags:8]` generation and status word.
+    uint64_t strong_rc; ///< Strong reference count (`1` for exclusive `Region`).
+    uint64_t weak_rc;   ///< Weak reference count for `WeakRegion` descriptors.
+    void* slab_head;    ///< Intrusive linked list of backing slabs.
+    void* active_slab;  ///< Current bump-allocation slab.
+    size_t bump_used;   ///< Bytes consumed in `active_slab`.
+    size_t bump_cap;    ///< Total capacity of `active_slab`.
+} SlangRegionHeader;
+
+/// @brief Opaque runtime handle to an exclusive or shared `Region` arena.
+typedef SlangRegionHeader SlangRegion;
+
+/// @brief Opaque runtime handle to a concurrent coroutine `Task![T]`.
+typedef struct SlangTask SlangTask;
+
+/// @brief Opaque runtime handle to a typed MPMC channel `Chan![T]`.
+typedef struct SlangChan SlangChan;
+
+/// @brief Function pointer signature for test-interceptable runtime trap callbacks.
+typedef void (*SlangTrapCallback)(const char* code, const char* message);
+
+// ============================================================================
+// Panic / Trap Handling
+// ============================================================================
+
+/// @brief Installs a custom trap callback (used by unit tests to intercept runtime traps).
+/// @param cb Callback function, or `NULL` to restore default stderr + abort behavior.
+void slang_rt_set_trap_handler(SlangTrapCallback cb);
+
+/// @brief Reports a fatal runtime panic with code and message.
+/// @param code Short diagnostic code (e.g. `"RT0001"`).
+/// @param message Human-readable error message.
+void slang_rt_panic(const char* code, const char* message);
+
+/// @brief Traps on stale generational region pointer dereference (`expected_gen != actual_gen`).
+/// @param expected_gen Expected 56-bit generation from the fat pointer.
+/// @param actual_gen Current 56-bit generation read from SlangRegionHeader.
+void slang_rt_trap_stale_ref(uint64_t expected_gen, uint64_t actual_gen);
+
+// ============================================================================
+// Strings, I/O & Format-String Builder (`f"..."`)
+// ============================================================================
+
+/// @brief Allocates a new empty format-string builder buffer.
+/// @return Owning pointer to SlangFmtBuf (consumed by slang_rt_fmt_finish()).
+SlangFmtBuf* slang_rt_fmt_begin(void);
+
+/// @brief Appends a literal or dynamic UTF-8 string slice with optional format spec.
+/// @param buf Active format builder.
+/// @param ptr Pointer to UTF-8 bytes.
+/// @param len Byte length.
+/// @param spec NUL-terminated format specifier (empty `""` for default).
+void slang_rt_fmt_str(SlangFmtBuf* buf, const char* ptr, int64_t len,
+                      const char* spec);
+
+/// @brief Appends a signed 64-bit integer formatted according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
+/// @param buf Active format builder.
+/// @param value Signed 64-bit integer value.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_i64(SlangFmtBuf* buf, int64_t value, const char* spec);
+
+/// @brief Appends an unsigned 64-bit integer formatted according to @p spec.
+/// @param buf Active format builder.
+/// @param value Unsigned 64-bit integer value.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_u64(SlangFmtBuf* buf, uint64_t value, const char* spec);
+
+/// @brief Appends an IEEE-754 double formatted according to @p spec (`f`, `e`, `E`, `.precision`).
+/// @param buf Active format builder.
+/// @param value Floating-point value.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_f64(SlangFmtBuf* buf, double value, const char* spec);
+
+/// @brief Appends a Unicode scalar `char` (`i32`) encoded as UTF-8.
+/// @param buf Active format builder.
+/// @param codepoint Unicode scalar value.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_char(SlangFmtBuf* buf, uint32_t codepoint, const char* spec);
+
+/// @brief Appends a boolean (`"true"` / `"false"`).
+/// @param buf Active format builder.
+/// @param value Non-zero for `true`, zero for `false`.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec);
+
+/// @brief Appends an arbitrary-precision `bigint` formatted according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
+/// @param buf Active format builder.
+/// @param value Non-null SlangBigInt handle.
+/// @param spec NUL-terminated format specifier.
+void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
+                         const char* spec);
+
+/// @brief Finalizes @p buf into a heap-allocated NUL-terminated UTF-8 SlangStr and frees @p buf.
+/// @param buf Builder consumed by this call.
+/// @return Resulting UTF-8 SlangStr.
+SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf);
+
+/// @brief Frees a dynamically allocated string buffer produced by runtime formatting.
+/// @param ptr String buffer pointer (may be `NULL`).
+void slang_rt_str_free(const char* ptr);
+
+/// @brief Prints a UTF-8 SlangStr to stdout without trailing newline.
+/// @param ptr Pointer to UTF-8 bytes.
+/// @param len Byte length.
+void slang_rt_print_str(const char* ptr, int64_t len);
+
+/// @brief Prints a UTF-8 SlangStr followed by `\n` to stdout.
+/// @param ptr Pointer to UTF-8 bytes.
+/// @param len Byte length.
+void slang_rt_println_str(const char* ptr, int64_t len);
+
+/// @brief Prints a signed 64-bit integer followed by `\n` to stdout.
+/// @param value Integer to print.
+void slang_rt_println_i64(int64_t value);
+
+// ============================================================================
+// Runtime Arbitrary-Precision `bigint` Hooks
+// ============================================================================
+
+/// @brief Creates a heap-owned SlangBigInt from a signed 64-bit integer.
+/// @param value Initial signed integer.
+/// @return Newly allocated SlangBigInt handle.
+SlangBigInt* slang_rt_bigint_from_i64(int64_t value);
+
+/// @brief Parses a decimal or prefixed (`0b`, `0o`, `0x`, `0z`) integer string into a SlangBigInt.
+/// @param text NUL-terminated literal text.
+/// @return Newly allocated SlangBigInt handle (panics on invalid format).
+SlangBigInt* slang_rt_bigint_from_str(const char* text);
+
+/// @brief Clones an existing SlangBigInt handle.
+/// @param src Source handle.
+/// @return Newly allocated copy.
+SlangBigInt* slang_rt_bigint_clone(const SlangBigInt* src);
+
+/// @brief Destroys and frees a SlangBigInt handle (`NULL`-safe).
+/// @param val Handle to drop.
+void slang_rt_bigint_drop(SlangBigInt* val);
+
+/// @brief Computes `a + b` returning a new SlangBigInt handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Sum handle.
+SlangBigInt* slang_rt_bigint_add(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes `a - b` returning a new SlangBigInt handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Difference handle.
+SlangBigInt* slang_rt_bigint_sub(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes `a * b` returning a new SlangBigInt handle.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return Product handle.
+SlangBigInt* slang_rt_bigint_mul(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes truncated `a / b` (traps on division by zero).
+/// @param a Dividend.
+/// @param b Non-zero divisor.
+/// @return Quotient handle.
+SlangBigInt* slang_rt_bigint_div(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes truncated `a % b` (traps on division by zero).
+/// @param a Dividend.
+/// @param b Non-zero divisor.
+/// @return Remainder handle.
+SlangBigInt* slang_rt_bigint_mod(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Computes `base ** exp` (traps on negative exponent).
+/// @param base Base operand.
+/// @param exp Non-negative 64-bit exponent.
+/// @return Power result handle.
+SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base, int64_t exp);
+
+/// @brief Computes unary `-a`.
+/// @param a Operand.
+/// @return Negated handle.
+SlangBigInt* slang_rt_bigint_neg(const SlangBigInt* a);
+
+/// @brief Three-way compares `a` and `b`.
+/// @param a Left operand.
+/// @param b Right operand.
+/// @return `-1` if `a < b`, `0` if `a == b`, `+1` if `a > b`.
+int32_t slang_rt_bigint_cmp(const SlangBigInt* a, const SlangBigInt* b);
+
+/// @brief Converts a SlangBigInt to signed 64-bit integer (truncating if out of range).
+/// @param a Operand.
+/// @return Signed 64-bit value.
+int64_t slang_rt_bigint_to_i64(const SlangBigInt* a);
+
+/// @brief Computes integer exponentiation `base ** exp` for 64-bit signed integers.
+/// @param base Signed 64-bit base.
+/// @param exp Non-negative exponent (traps if negative).
+/// @return `base ** exp`.
+int64_t slang_rt_i64_pow(int64_t base, int64_t exp);
+
+// ============================================================================
+// Region Slab Arenas & 56-Bit Generational Descriptors
+// ============================================================================
+
+/// @brief Creates a new exclusive Region arena with default initial slab capacity.
+/// @return Pointer to type-stable SlangRegion descriptor.
+SlangRegion* slang_rt_region_new(void);
+
+/// @brief Creates a new exclusive Region arena pre-sized to at least @p capacity bytes.
+/// @param capacity Requested initial byte capacity.
+/// @return Pointer to type-stable SlangRegion descriptor.
+SlangRegion* slang_rt_region_with_capacity(size_t capacity);
+
+/// @brief Bump-allocates @p size bytes aligned to @p align inside @p region.
+/// @param region Active arena handle.
+/// @param size Byte count.
+/// @param align Power-of-two alignment.
+/// @return Zeroed payload pointer inside @p region's slabs.
+void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align);
+
+/// @brief Extracts the current 56-bit generation tag from @p region.
+/// @param region Active arena handle.
+/// @return Packed generation word matching `SlangRegionHeader::gen_flags >> 8`.
+uint64_t slang_rt_region_gen(const SlangRegion* region);
+
+/// @brief Verifies that @p region's current generation matches @p expected_gen; traps on mismatch.
+/// @param region Type-stable descriptor pointer.
+/// @param expected_gen Expected 56-bit generation stored in a fat pointer.
+void slang_rt_check_gen(const SlangRegion* region, uint64_t expected_gen);
+
+/// @brief Splices all slabs owned by @p child into @p parent in O(1) zero-copy time and invalidates @p child.
+/// @param parent Destination arena absorbing slabs.
+/// @param child Consumed child arena.
+void slang_rt_region_absorb(SlangRegion* parent, SlangRegion* child);
+
+/// @brief Drops an exclusive Region: bumps generation (invalidating stale fat pointers) and returns slabs to thread-local LIFO pool.
+/// @param region Arena handle to drop (`NULL`-safe).
+void slang_rt_region_drop(SlangRegion* region);
+
+/// @brief Increments strong reference count for `RcRegion` / `ArcRegion`.
+/// @param region Shared region handle.
+void slang_rt_rcregion_retain(SlangRegion* region);
+
+/// @brief Decrements strong reference count and reclaims slabs in O(1) when count hits zero.
+/// @param region Shared region handle.
+void slang_rt_rcregion_drop(SlangRegion* region);
+
+/// @brief Freezes @p region as deeply immutable (`ArcRegion` flag) for lock-free cross-coroutine sharing.
+/// @param region Arena handle to freeze.
+/// @return Same descriptor marked frozen.
+SlangRegion* slang_rt_region_freeze(SlangRegion* region);
+
+/// @brief Atomically retains an `ArcRegion` across threads.
+/// @param region Frozen shared region handle.
+void slang_rt_arcregion_retain(SlangRegion* region);
+
+/// @brief Atomically releases an `ArcRegion`, reclaiming slabs in O(1) on last lease drop.
+/// @param region Frozen shared region handle.
+void slang_rt_arcregion_drop(SlangRegion* region);
+
+// ============================================================================
+// M:N Work-Stealing Coroutine Scheduler, Tasks & Channels
+// ============================================================================
+
+/// @brief Function signature executed by a spawned `Task` entry thunk.
+typedef int64_t (*SlangTaskEntry)(void* env);
+
+/// @brief Spawns a concurrent task onto the M:N work-stealing scheduler.
+/// @param entry Task entry thunk returning a 64-bit result payload.
+/// @param env Optional heap/arena environment passed to @p entry.
+/// @return Owning SlangTask handle (`Task![T]`).
+SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env);
+
+/// @brief Blocks/awaits completion of @p task and returns its 64-bit result payload.
+/// @param task Active task handle.
+/// @return Task return value.
+int64_t slang_rt_task_wait(SlangTask* task);
+
+/// @brief Polls whether @p task has completed without blocking.
+/// @param task Active task handle.
+/// @return `1` if completed, `0` otherwise.
+int32_t slang_rt_task_is_done(const SlangTask* task);
+
+/// @brief Requests cooperative cancellation of @p task.
+/// @param task Active task handle.
+void slang_rt_task_cancel(SlangTask* task);
+
+/// @brief Detaches @p task so dropping the handle does not cancel or block on it.
+/// @param task Active task handle.
+void slang_rt_task_detach(SlangTask* task);
+
+/// @brief Drops a `Task![T]` handle (implements cancel-on-drop if un-waited and un-detached).
+/// @param task Task handle (`NULL`-safe).
+void slang_rt_task_drop(SlangTask* task);
+
+/// @brief Creates a new bounded/unbounded typed MPMC channel carrying 64-bit words/pointers.
+/// @param capacity Ring capacity (`0` = unbounded queue).
+/// @return Owning SlangChan handle.
+SlangChan* slang_rt_chan_new(size_t capacity);
+
+/// @brief Sends @p value into @p ch, blocking if bounded and full.
+/// @param ch Active channel handle.
+/// @param value 64-bit payload or pointer.
+void slang_rt_chan_send(SlangChan* ch, int64_t value);
+
+/// @brief Receives the next value from @p ch; sets `*ok = 1` on value or `*ok = 0` when closed and empty.
+/// @param ch Active channel handle.
+/// @param ok Optional status output pointer.
+/// @return Received 64-bit payload (`0` if closed).
+int64_t slang_rt_chan_recv(SlangChan* ch, int32_t* ok);
+
+/// @brief Closes @p ch so receivers observe end-of-stream after draining queued items.
+/// @param ch Channel handle.
+void slang_rt_chan_close(SlangChan* ch);
+
+/// @brief Destroys and frees a SlangChan handle (`NULL`-safe).
+/// @param ch Channel handle.
+void slang_rt_chan_drop(SlangChan* ch);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif
+
+#endif // SLANG_RUNTIME_RUNTIME_ABI_H

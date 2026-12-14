@@ -1,0 +1,87 @@
+/// @file
+/// @brief Bounded/unbounded thread-safe MPMC typed channel (`Chan![T]`) runtime.
+
+#include "slang/runtime/runtime_abi.h"
+
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+
+/// @cond
+struct SlangChan {
+    size_t capacity = 0; // 0 = unbounded
+    bool closed = false;
+    std::deque<int64_t> queue;
+    std::mutex mu;
+    std::condition_variable not_empty;
+    std::condition_variable not_full;
+};
+
+extern "C" {
+
+SlangChan* slang_rt_chan_new(size_t capacity)
+{
+    auto* ch = new SlangChan{};
+    ch->capacity = capacity;
+    return ch;
+}
+
+void slang_rt_chan_send(SlangChan* ch, int64_t value)
+{
+    if (ch == nullptr)
+        return;
+    std::unique_lock lock(ch->mu);
+    if (ch->capacity > 0) {
+        ch->not_full.wait(lock, [ch]() {
+            return ch->closed || ch->queue.size() < ch->capacity;
+        });
+    }
+    if (ch->closed) {
+        lock.unlock();
+        slang_rt_panic("RT0007", "send on closed channel");
+        return;
+    }
+    ch->queue.push_back(value);
+    lock.unlock();
+    ch->not_empty.notify_one();
+}
+
+int64_t slang_rt_chan_recv(SlangChan* ch, int32_t* ok)
+{
+    if (ch == nullptr) {
+        if (ok != nullptr) *ok = 0;
+        return 0;
+    }
+    std::unique_lock lock(ch->mu);
+    ch->not_empty.wait(lock, [ch]() {
+        return ch->closed || !ch->queue.empty();
+    });
+    if (ch->queue.empty()) {
+        if (ok != nullptr) *ok = 0;
+        return 0;
+    }
+    const int64_t val = ch->queue.front();
+    ch->queue.pop_front();
+    if (ok != nullptr)
+        *ok = 1;
+    lock.unlock();
+    ch->not_full.notify_one();
+    return val;
+}
+
+void slang_rt_chan_close(SlangChan* ch)
+{
+    if (ch == nullptr)
+        return;
+    {
+        std::lock_guard lock(ch->mu);
+        ch->closed = true;
+    }
+    ch->not_empty.notify_all();
+    ch->not_full.notify_all();
+}
+
+void slang_rt_chan_drop(SlangChan* ch) { delete ch; }
+
+} // extern "C"
+/// @endcond
