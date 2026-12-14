@@ -96,7 +96,7 @@ void print_usage(std::ostream& out, std::string_view program_name)
         << "  --emit-comments           Preserve comment tokens in output\n"
         << "  --no-tokens               Suppress token dump on stdout\n"
         << "  --log-level=<lvl>         trace|debug|info|warn|error|off\n"
-        << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,bigint,codegen,all\n";
+        << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,parser,sema,hir,module,bigint,codegen,runtime,all\n";
 }
 
 Driver::Driver(DriverOptions options) : options_(std::move(options)) {}

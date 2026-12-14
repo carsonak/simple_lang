@@ -48,9 +48,14 @@ TEST_CASE("Logger parses CLI level and filter flags", "[support][logger]")
     CHECK(*lvl == LogLevel::Debug);
     CHECK_FALSE(parse_log_level("verbose").has_value());
 
-    auto filter = parse_log_filter("lexer, codegen");
+    auto filter = parse_log_filter("lexer, parser, sema, hir, module, runtime, codegen");
     REQUIRE(filter.has_value());
     CHECK(has_category(*filter, LogCategory::Lexer));
+    CHECK(has_category(*filter, LogCategory::Parser));
+    CHECK(has_category(*filter, LogCategory::Sema));
+    CHECK(has_category(*filter, LogCategory::Hir));
+    CHECK(has_category(*filter, LogCategory::Module));
+    CHECK(has_category(*filter, LogCategory::Runtime));
     CHECK(has_category(*filter, LogCategory::Codegen));
     CHECK_FALSE(has_category(*filter, LogCategory::Driver));
 
@@ -81,36 +86,36 @@ TEST_CASE("ScopedPhaseTimer emits start and end duration when enabled",
 TEST_CASE("SourceBuffer computes lines and byte offsets accurately",
           "[source][buffer]")
 {
-    SourceBuffer buf("sample.sl", "let x = 1;\r\nlet y = \"abc\";\nreturn x;");
+    SourceBuffer buf("sample.sl", "const x = 1;\r\nconst y = \"abc\";\nreturn x;");
     CHECK(buf.name() == "sample.sl");
     CHECK(buf.line_count() == 3);
-    CHECK(buf.line_text(1) == "let x = 1;");
-    CHECK(buf.line_text(2) == "let y = \"abc\";");
+    CHECK(buf.line_text(1) == "const x = 1;");
+    CHECK(buf.line_text(2) == "const y = \"abc\";");
     CHECK(buf.line_text(3) == "return x;");
     CHECK(buf.line_text(4).empty());
 
-    // Start of line 2 ("let y...") is after "let x = 1;\r\n" -> 12 bytes
-    const SourceLocation loc2 = buf.location_for_offset(12);
+    // Start of line 2 ("const y...") is after "const x = 1;\r\n" -> 14 bytes
+    const SourceLocation loc2 = buf.location_for_offset(14);
     CHECK(loc2.line == 2);
     CHECK(loc2.column == 1);
-    CHECK(loc2.offset == 12);
+    CHECK(loc2.offset == 14);
 
-    const SourceLocation loc3 = buf.location_for_offset(20); // '"' in line 2
+    const SourceLocation loc3 = buf.location_for_offset(24); // '"' in line 2
     CHECK(loc3.line == 2);
-    CHECK(loc3.column == 9);
+    CHECK(loc3.column == 11);
 }
 
 TEST_CASE("DiagnosticEngine and renderer highlight source context with carets",
           "[diag]")
 {
     SourceBuffer buf("example.sl",
-                     "let x = 42;\n"
-                     "\tlet s = \"hello;\n"
+                     "const x = 42;\n"
+                     "\tconst s = \"hello;\n"
                      "return x;\n");
 
     DiagnosticEngine engine;
     engine.report_error("E0001", "unterminated string literal",
-                        SourceSpan{SourceLocation{2, 10, 21}, 6},
+                        SourceSpan{SourceLocation{2, 12, 25}, 6},
                         "add a closing '\"' before the end of the line");
     REQUIRE(engine.has_errors());
     CHECK(engine.error_count() == 1);
@@ -119,11 +124,11 @@ TEST_CASE("DiagnosticEngine and renderer highlight source context with carets",
     render_diagnostic(engine.diagnostics().front(), buf, out, 1);
     CHECK(out.str() ==
           "error[E0001]: unterminated string literal\n"
-          "  --> example.sl:2:10\n"
+          "  --> example.sl:2:12\n"
           "   |\n"
-          " 1 | let x = 42;\n"
-          " 2 | \tlet s = \"hello;\n"
-          "   | \t        ^~~~~~\n"
+          " 1 | const x = 42;\n"
+          " 2 | \tconst s = \"hello;\n"
+          "   | \t          ^~~~~~\n"
           " 3 | return x;\n"
           "   |\n"
           "   = hint: add a closing '\"' before the end of the line\n");

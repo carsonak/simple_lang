@@ -135,6 +135,11 @@ std::string_view to_string(LogCategory category) noexcept
     case LogCategory::Lexer: return "lexer";
     case LogCategory::BigInt: return "bigint";
     case LogCategory::Codegen: return "codegen";
+    case LogCategory::Parser: return "parser";
+    case LogCategory::Sema: return "sema";
+    case LogCategory::Hir: return "hir";
+    case LogCategory::Module: return "module";
+    case LogCategory::Runtime: return "runtime";
     case LogCategory::All: return "all";
     }
     return "mixed";
@@ -182,6 +187,16 @@ std::expected<LogCategory, std::string> parse_log_filter(std::string_view text)
             mask = mask | LogCategory::BigInt;
         else if (lower == "codegen")
             mask = mask | LogCategory::Codegen;
+        else if (lower == "parser")
+            mask = mask | LogCategory::Parser;
+        else if (lower == "sema")
+            mask = mask | LogCategory::Sema;
+        else if (lower == "hir")
+            mask = mask | LogCategory::Hir;
+        else if (lower == "module")
+            mask = mask | LogCategory::Module;
+        else if (lower == "runtime")
+            mask = mask | LogCategory::Runtime;
         else
             return std::unexpected(
                 std::format("unknown log category '{}'", item));

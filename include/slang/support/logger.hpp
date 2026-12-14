@@ -29,13 +29,18 @@ enum class LogLevel : std::uint8_t {
 
 /// @brief Subsystem bitmask used to filter log output by compiler stage.
 enum class LogCategory : std::uint16_t {
-    None = 0,        ///< Matches no compiler subsystem.
+    None = 0,          ///< Matches no compiler subsystem.
     Driver = 1U << 0,  ///< CLI driver and session orchestration.
     Source = 1U << 1,  ///< Source buffers and character readers.
     Lexer = 1U << 2,   ///< Lexical analysis and token scanning.
     BigInt = 1U << 3,  ///< Arbitrary-precision arithmetic operations.
     Codegen = 1U << 4, ///< LLVM IR generation and verification.
-    All = 0xFFFFU,   ///< Matches every compiler subsystem.
+    Parser = 1U << 5,  ///< Syntactic parsing and AST construction.
+    Sema = 1U << 6,    ///< Name resolution, type checking, and ownership analysis.
+    Hir = 1U << 7,     ///< High-level typed IR lowering and serialization.
+    Module = 1U << 8,  ///< Manifest, module graph, and `.slmod` caches.
+    Runtime = 1U << 9, ///< Runtime regions, coroutines, channels, and formatting.
+    All = 0xFFFFU,     ///< Matches every compiler subsystem.
 };
 
 /// @brief Combines two log category bitmasks with bitwise OR.
