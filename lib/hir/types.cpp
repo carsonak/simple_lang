@@ -1,0 +1,309 @@
+/// @file
+/// @brief Implementation of slang::hir::TypeTable.
+
+#include "slang/hir/types.hpp"
+
+#include <charconv>
+#include <format>
+
+namespace slang::hir {
+
+TypeTable::TypeTable()
+{
+    error_id_ = push(ErrorType{});
+    void_id_ = push(VoidType{});
+    never_id_ = push(NeverType{});
+    bool_id_ = push(BoolType{});
+    char_id_ = push(CharType{});
+    i64_id_ = push(SignedIntType{.bits = 64, .is_size = false});
+    u64_id_ = push(UnsignedIntType{.bits = 64, .is_size = false});
+    isize_id_ = push(SignedIntType{.bits = 64, .is_size = true});
+    usize_id_ = push(UnsignedIntType{.bits = 64, .is_size = true});
+    f32_id_ = push(FloatType{.bits = 32});
+    f64_id_ = push(FloatType{.bits = 64});
+    str_id_ = push(StrType{});
+    bigint_id_ = push(BigIntType{});
+    bigrat_id_ = push(BigRatType{});
+    bigfloat_id_ = push(BigFloatType{});
+    untyped_int_id_ = push(UntypedIntType{});
+    untyped_float_id_ = push(UntypedFloatType{});
+    region_id_ = push(RegionType{});
+    rc_region_id_ = push(RcRegionType{});
+    arc_region_id_ = push(ArcRegionType{});
+    weak_region_id_ = push(WeakRegionType{});
+}
+
+TypeId TypeTable::push(Type::Kind kind)
+{
+    const auto id = static_cast<TypeId>(types_.size());
+    types_.push_back(Type{.kind = std::move(kind)});
+    return id;
+}
+
+TypeId TypeTable::intern_signed(std::uint32_t bits)
+{
+    if (bits == 64)
+        return i64_id_;
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* s = std::get_if<SignedIntType>(&types_[id].kind)) {
+            if (!s->is_size && s->bits == bits)
+                return id;
+        }
+    }
+    return push(SignedIntType{.bits = bits, .is_size = false});
+}
+
+TypeId TypeTable::intern_unsigned(std::uint32_t bits)
+{
+    if (bits == 64)
+        return u64_id_;
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* u = std::get_if<UnsignedIntType>(&types_[id].kind)) {
+            if (!u->is_size && u->bits == bits)
+                return id;
+        }
+    }
+    return push(UnsignedIntType{.bits = bits, .is_size = false});
+}
+
+std::optional<TypeId> TypeTable::resolve_builtin(std::string_view name)
+{
+    if (name == "void") return void_id_;
+    if (name == "bool") return bool_id_;
+    if (name == "char") return char_id_;
+    if (name == "isize") return isize_id_;
+    if (name == "usize") return usize_id_;
+    if (name == "f32") return f32_id_;
+    if (name == "f64") return f64_id_;
+    if (name == "str") return str_id_;
+    if (name == "bigint") return bigint_id_;
+    if (name == "bigrat") return bigrat_id_;
+    if (name == "bigfloat") return bigfloat_id_;
+    if (name == "Region") return region_id_;
+    if (name == "RcRegion") return rc_region_id_;
+    if (name == "ArcRegion") return arc_region_id_;
+    if (name == "WeakRegion") return weak_region_id_;
+
+    // Zig-style arbitrary bit-width integers: i1..i65535 and u1..u65535.
+    if (name.size() >= 2 && (name[0] == 'i' || name[0] == 'u')) {
+        std::uint32_t bits = 0;
+        const char* begin = name.data() + 1;
+        const char* end = name.data() + name.size();
+        const auto [ptr, ec] = std::from_chars(begin, end, bits);
+        if (ec == std::errc{} && ptr == end && bits >= 1 && bits <= 65535) {
+            return name[0] == 'i' ? intern_signed(bits) : intern_unsigned(bits);
+        }
+    }
+    return std::nullopt;
+}
+
+TypeId TypeTable::intern_pointer(TypeId pointee, bool is_mut,
+                                 bool is_region_fat)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* p = std::get_if<PointerType>(&types_[id].kind)) {
+            if (p->pointee == pointee && p->is_mut == is_mut &&
+                p->is_region_fat == is_region_fat) {
+                return id;
+            }
+        }
+    }
+    return push(PointerType{
+        .pointee = pointee, .is_mut = is_mut, .is_region_fat = is_region_fat});
+}
+
+TypeId TypeTable::intern_slice(TypeId elem)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* s = std::get_if<SliceType>(&types_[id].kind)) {
+            if (s->elem == elem)
+                return id;
+        }
+    }
+    return push(SliceType{.elem = elem});
+}
+
+TypeId TypeTable::intern_array(TypeId elem, std::uint64_t length)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* a = std::get_if<ArrayType>(&types_[id].kind)) {
+            if (a->elem == elem && a->length == length)
+                return id;
+        }
+    }
+    return push(ArrayType{.elem = elem, .length = length});
+}
+
+TypeId TypeTable::intern_function(FunctionType fn)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* f = std::get_if<FunctionType>(&types_[id].kind)) {
+            if (f->params == fn.params && f->ret == fn.ret &&
+                f->allocates == fn.allocates &&
+                f->is_suspending == fn.is_suspending) {
+                return id;
+            }
+        }
+    }
+    return push(std::move(fn));
+}
+
+TypeId TypeTable::intern_struct(std::uint32_t struct_id, std::string name)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* s = std::get_if<StructType>(&types_[id].kind)) {
+            if (s->struct_id == struct_id)
+                return id;
+        }
+    }
+    return push(StructType{.struct_id = struct_id, .name = std::move(name)});
+}
+
+TypeId TypeTable::intern_enum(std::uint32_t enum_id, std::string name)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* e = std::get_if<EnumType>(&types_[id].kind)) {
+            if (e->enum_id == enum_id)
+                return id;
+        }
+    }
+    return push(EnumType{.enum_id = enum_id, .name = std::move(name)});
+}
+
+TypeId TypeTable::intern_interface(std::uint32_t iface_id, std::string name)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* i = std::get_if<InterfaceType>(&types_[id].kind)) {
+            if (i->iface_id == iface_id)
+                return id;
+        }
+    }
+    return push(InterfaceType{.iface_id = iface_id, .name = std::move(name)});
+}
+
+TypeId TypeTable::intern_type_param(std::string name)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* tp = std::get_if<TypeParamType>(&types_[id].kind)) {
+            if (tp->name == name)
+                return id;
+        }
+    }
+    return push(TypeParamType{.name = std::move(name)});
+}
+
+TypeId TypeTable::intern_task(TypeId result)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* t = std::get_if<TaskType>(&types_[id].kind)) {
+            if (t->result == result)
+                return id;
+        }
+    }
+    return push(TaskType{.result = result});
+}
+
+TypeId TypeTable::intern_chan(TypeId elem)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* c = std::get_if<ChanType>(&types_[id].kind)) {
+            if (c->elem == elem)
+                return id;
+        }
+    }
+    return push(ChanType{.elem = elem});
+}
+
+const Type& TypeTable::get(TypeId id) const noexcept
+{
+    if (id < types_.size())
+        return types_[id];
+    return types_[error_id_];
+}
+
+bool TypeTable::is_fixed_int(TypeId id) const noexcept
+{
+    const auto& k = get(id).kind;
+    return std::holds_alternative<SignedIntType>(k) ||
+           std::holds_alternative<UnsignedIntType>(k);
+}
+
+bool TypeTable::is_integer(TypeId id) const noexcept
+{
+    const auto& k = get(id).kind;
+    return is_fixed_int(id) || std::holds_alternative<BigIntType>(k) ||
+           std::holds_alternative<UntypedIntType>(k);
+}
+
+bool TypeTable::is_float(TypeId id) const noexcept
+{
+    const auto& k = get(id).kind;
+    return std::holds_alternative<FloatType>(k) ||
+           std::holds_alternative<BigFloatType>(k) ||
+           std::holds_alternative<UntypedFloatType>(k);
+}
+
+bool TypeTable::is_numeric(TypeId id) const noexcept
+{
+    const auto& k = get(id).kind;
+    return is_integer(id) || is_float(id) ||
+           std::holds_alternative<BigRatType>(k);
+}
+
+std::string TypeTable::to_string(TypeId id) const
+{
+    return std::visit(
+        [this](const auto& t) -> std::string {
+            using T = std::decay_t<decltype(t)>;
+            if constexpr (std::is_same_v<T, ErrorType>) return "<error>";
+            else if constexpr (std::is_same_v<T, VoidType>) return "void";
+            else if constexpr (std::is_same_v<T, NeverType>) return "never";
+            else if constexpr (std::is_same_v<T, BoolType>) return "bool";
+            else if constexpr (std::is_same_v<T, CharType>) return "char";
+            else if constexpr (std::is_same_v<T, SignedIntType>)
+                return t.is_size ? "isize" : std::format("i{}", t.bits);
+            else if constexpr (std::is_same_v<T, UnsignedIntType>)
+                return t.is_size ? "usize" : std::format("u{}", t.bits);
+            else if constexpr (std::is_same_v<T, FloatType>)
+                return std::format("f{}", t.bits);
+            else if constexpr (std::is_same_v<T, StrType>) return "str";
+            else if constexpr (std::is_same_v<T, BigIntType>) return "bigint";
+            else if constexpr (std::is_same_v<T, BigRatType>) return "bigrat";
+            else if constexpr (std::is_same_v<T, BigFloatType>) return "bigfloat";
+            else if constexpr (std::is_same_v<T, UntypedIntType>) return "{int}";
+            else if constexpr (std::is_same_v<T, UntypedFloatType>) return "{float}";
+            else if constexpr (std::is_same_v<T, PointerType>) {
+                std::string p = t.is_mut ? "*mut " : "*";
+                if (t.is_region_fat) p += "region ";
+                return p + to_string(t.pointee);
+            } else if constexpr (std::is_same_v<T, SliceType>) {
+                return "[]" + to_string(t.elem);
+            } else if constexpr (std::is_same_v<T, ArrayType>) {
+                return std::format("[{}]{}", t.length, to_string(t.elem));
+            } else if constexpr (std::is_same_v<T, FunctionType>) {
+                std::string out = "fun(";
+                for (std::size_t i = 0; i < t.params.size(); ++i) {
+                    if (i > 0) out += ", ";
+                    out += to_string(t.params[i]);
+                }
+                out += ")";
+                if (t.ret != void_id_)
+                    out += " -> " + to_string(t.ret);
+                return out;
+            } else if constexpr (std::is_same_v<T, StructType>) return t.name;
+            else if constexpr (std::is_same_v<T, EnumType>) return t.name;
+            else if constexpr (std::is_same_v<T, InterfaceType>) return t.name;
+            else if constexpr (std::is_same_v<T, TypeParamType>) return t.name;
+            else if constexpr (std::is_same_v<T, RegionType>) return "Region";
+            else if constexpr (std::is_same_v<T, RcRegionType>) return "RcRegion";
+            else if constexpr (std::is_same_v<T, ArcRegionType>) return "ArcRegion";
+            else if constexpr (std::is_same_v<T, WeakRegionType>) return "WeakRegion";
+            else if constexpr (std::is_same_v<T, TaskType>)
+                return std::format("Task![{}]", to_string(t.result));
+            else if constexpr (std::is_same_v<T, ChanType>)
+                return std::format("Chan![{}]", to_string(t.elem));
+        },
+        get(id).kind);
+}
+
+} // namespace slang::hir

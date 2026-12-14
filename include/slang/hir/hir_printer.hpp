@@ -1,0 +1,26 @@
+/// @file
+/// @brief Human-readable Typed HIR dumper (`slangc --emit-hir`).
+
+#ifndef SLANG_HIR_HIR_PRINTER_HPP
+#define SLANG_HIR_HIR_PRINTER_HPP
+
+#include <ostream>
+#include <string>
+
+#include "slang/hir/hir.hpp"
+
+namespace slang::hir {
+
+/// @brief Writes a structured textual dump of @p module (types, flags, drops, expressions) to @p out.
+/// @param module Typed HIR module to render.
+/// @param out Destination output stream.
+void print_hir(const HirModule& module, std::ostream& out);
+
+/// @brief Formats @p module into a multi-line HIR string for `--emit-hir` and tests.
+/// @param module Typed HIR module to render.
+/// @return Formatted HIR text.
+[[nodiscard]] std::string format_hir(const HirModule& module);
+
+} // namespace slang::hir
+
+#endif // SLANG_HIR_HIR_PRINTER_HPP

@@ -1,0 +1,11 @@
+add_library(slang_hir STATIC types.cpp hir_printer.cpp)
+
+target_include_directories(
+    slang_hir PUBLIC "${PROJECT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(
+    slang_hir
+    PUBLIC slang_ast slang_bigint slang_source
+    PRIVATE slang_compiler_options
+)

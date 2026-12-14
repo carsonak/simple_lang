@@ -1,0 +1,2446 @@
+/// @file
+/// @brief Implementation of Pass 1 module symbol indexing and Pass 2 Typed HIR lowering.
+
+#include "slang/sema/sema.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <format>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace slang::sema {
+
+namespace {
+
+using namespace slang::hir;
+
+/// @brief Tests whether @p value fits inside a signed `bits`-bit two's-complement integer.
+/// @param value Exact BigInt literal value.
+/// @param bits Bit width (`1..65535`).
+/// @return `true` if `-2^(bits-1) <= value <= 2^(bits-1) - 1`.
+bool fits_signed_bits(const BigInt& value, std::uint32_t bits)
+{
+    if (bits == 64) {
+        static const BigInt kMin(std::numeric_limits<std::int64_t>::min());
+        static const BigInt kMax(std::numeric_limits<std::int64_t>::max());
+        return value >= kMin && value <= kMax;
+    }
+    const auto half =
+        BigInt(2).checked_pow(static_cast<std::int64_t>(bits - 1));
+    if (!half)
+        return false;
+    const BigInt min_val = -(*half);
+    const BigInt max_val = (*half) - BigInt(1);
+    return value >= min_val && value <= max_val;
+}
+
+/// @brief Tests whether @p value fits inside an unsigned `bits`-bit integer.
+/// @param value Exact BigInt literal value.
+/// @param bits Bit width (`1..65535`).
+/// @return `true` if `0 <= value <= 2^bits - 1`.
+bool fits_unsigned_bits(const BigInt& value, std::uint32_t bits)
+{
+    if (value.is_negative())
+        return false;
+    if (bits == 64) {
+        static const BigInt kMax =
+            BigInt::from_u64(std::numeric_limits<std::uint64_t>::max());
+        return value <= kMax;
+    }
+    const auto limit = BigInt(2).checked_pow(static_cast<std::int64_t>(bits));
+    if (!limit)
+        return false;
+    return value < *limit;
+}
+
+/// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
+class ModuleAnalyzer {
+public:
+    ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEngine& diag,
+                   support::Logger* logger)
+        : diag_(diag), logger_(logger)
+    {
+        mod_.name = std::string(module_name);
+    }
+
+    HirModule run(std::span<const ast::Program* const> programs)
+    {
+        support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema,
+                                        "analyze_module");
+        pass1_index_symbols(programs);
+        pass2_lower_bodies();
+        propagate_call_graph_effects();
+        return std::move(mod_);
+    }
+
+private:
+    struct ScopeLocal {
+        LocalId id = 0;
+        std::string name;
+        TypeId type = kInvalidTypeId;
+        bool is_const = false;
+        bool moved = false;
+        bool needs_drop = false;
+        std::string drop_fn;
+        std::optional<std::size_t> origin_region_depth;
+        std::optional<LocalId> origin_region_local;
+        std::optional<ConstValue> const_val;
+    };
+
+    struct ScopeFrame {
+        std::string label = {};
+        bool is_loop = false;
+        bool is_region = false;
+        std::optional<LocalId> region_local = std::nullopt;
+        std::optional<TypeId> yield_type = std::nullopt;
+        std::vector<LocalId> declared_locals = {};
+    };
+
+    struct FnSig {
+        std::string name = {};
+        const ast::FunDecl* ast = nullptr;
+        std::string owner_struct = {};
+        bool is_generic = false;
+        std::vector<TypeId> param_types = {};
+        TypeId ret_type = kInvalidTypeId;
+        bool allocates = false;
+        bool is_suspending = false;
+    };
+
+    // ========================================================================
+    // Pass 1: Order-Independent Symbol Indexing
+    // ========================================================================
+
+    void pass1_index_symbols(std::span<const ast::Program* const> programs)
+    {
+        // Step 1a: Register all top-level type/const/function names first.
+        for (const ast::Program* prog : programs) {
+            if (prog == nullptr)
+                continue;
+            for (const ast::Item* item : prog->items) {
+                std::visit(
+                    [this](const auto& decl) {
+                        using T = std::decay_t<decltype(decl)>;
+                        if constexpr (std::is_same_v<T, ast::StructDecl>) {
+                            register_struct_decl(&decl);
+                        } else if constexpr (std::is_same_v<T, ast::EnumDecl>) {
+                            register_enum_decl(&decl);
+                        } else if constexpr (std::is_same_v<
+                                                 T, ast::InterfaceDecl>) {
+                            register_interface_decl(&decl);
+                        } else if constexpr (std::is_same_v<
+                                                 T, ast::TypeAliasDecl>) {
+                            register_alias_decl(&decl);
+                        } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
+                            register_const_decl(&decl);
+                        } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
+                            register_fun_decl(&decl);
+                        }
+                    },
+                    item->kind);
+            }
+        }
+
+        // Step 1b: Resolve concrete struct fields, enum payloads, interface methods,
+        // module constants, and non-generic function signatures.
+        for (const auto& [name, decl] : struct_decls_) {
+            if (!decl->generics.empty())
+                continue;
+            populate_concrete_struct(name, decl, {});
+        }
+
+        for (const auto& [name, decl] : enum_decls_) {
+            if (!decl->generics.empty())
+                continue;
+            populate_concrete_enum(name, decl, {});
+        }
+
+        for (const auto& [name, decl] : interface_decls_)
+            populate_interface(name, decl);
+
+        for (const auto& [name, decl] : const_decls_)
+            resolve_top_const(name, decl);
+
+        for (auto& [name, sig] : fn_sigs_) {
+            if (sig.is_generic || sig.ast == nullptr)
+                continue;
+            resolve_fun_signature(sig, {}, sig.owner_struct);
+        }
+    }
+
+    void check_duplicate(std::string_view name, source::SourceSpan span)
+    {
+        const std::string key(name);
+        if (!top_symbols_.insert(key).second) {
+            diag_.report_error(
+                "S0001", std::format("duplicate top-level symbol '{}'", name),
+                span);
+        }
+    }
+
+    void register_struct_decl(const ast::StructDecl* decl)
+    {
+        check_duplicate(decl->name, decl->span);
+        const std::string name(decl->name);
+        struct_decls_[name] = decl;
+        if (decl->generics.empty()) {
+            const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
+            mod_.structs.push_back(HirStruct{
+                .id = sid,
+                .name = name,
+                .is_pub = decl->is_pub,
+                .is_packed = decl->is_packed,
+            });
+            struct_name_to_id_[name] = sid;
+            struct_name_to_type_[name] = mod_.types.intern_struct(sid, name);
+        }
+    }
+
+    void register_enum_decl(const ast::EnumDecl* decl)
+    {
+        check_duplicate(decl->name, decl->span);
+        const std::string name(decl->name);
+        enum_decls_[name] = decl;
+        if (decl->generics.empty()) {
+            const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
+            mod_.enums.push_back(HirEnum{
+                .id = eid,
+                .name = name,
+                .is_pub = decl->is_pub,
+            });
+            enum_name_to_id_[name] = eid;
+            enum_name_to_type_[name] = mod_.types.intern_enum(eid, name);
+        }
+    }
+
+    void register_interface_decl(const ast::InterfaceDecl* decl)
+    {
+        check_duplicate(decl->name, decl->span);
+        const std::string name(decl->name);
+        interface_decls_[name] = decl;
+        const auto iid = static_cast<std::uint32_t>(mod_.interfaces.size());
+        mod_.interfaces.push_back(HirInterface{
+            .id = iid,
+            .name = name,
+            .is_pub = decl->is_pub,
+        });
+        interface_name_to_id_[name] = iid;
+        interface_name_to_type_[name] = mod_.types.intern_interface(iid, name);
+    }
+
+    void register_alias_decl(const ast::TypeAliasDecl* decl)
+    {
+        check_duplicate(decl->name, decl->span);
+        alias_decls_[std::string(decl->name)] = decl;
+    }
+
+    void register_const_decl(const ast::ConstDecl* decl)
+    {
+        check_duplicate(decl->name, decl->span);
+        const_decls_[std::string(decl->name)] = decl;
+    }
+
+    void register_fun_decl(const ast::FunDecl* decl)
+    {
+        check_duplicate(decl->name, decl->span);
+        const std::string name(decl->name);
+        fn_sigs_[name] = FnSig{
+            .name = name,
+            .ast = decl,
+            .owner_struct = {},
+            .is_generic = !decl->generics.empty(),
+        };
+    }
+
+    void populate_concrete_struct(
+        const std::string& canonical_name, const ast::StructDecl* decl,
+        const std::map<std::string, TypeId>& type_env)
+    {
+        const std::uint32_t sid = struct_name_to_id_.at(canonical_name);
+        auto& hs = mod_.structs[sid];
+        hs.fields.clear();
+        hs.methods.clear();
+
+        for (const auto& f : decl->fields) {
+            hs.fields.push_back(HirStructField{
+                .name = std::string(f.name),
+                .type = resolve_type(f.type, type_env, canonical_name),
+                .is_pub = f.is_pub,
+            });
+        }
+
+        for (const ast::FunDecl* m : decl->methods) {
+            const std::string mname = std::format("{}.{}", canonical_name, m->name);
+            hs.methods.push_back(mname);
+            if (m->name == "drop") {
+                hs.implements_drop = true;
+                hs.drop_fn_name = mname;
+            }
+            FnSig sig{
+                .name = mname,
+                .ast = m,
+                .owner_struct = canonical_name,
+                .is_generic = !m->generics.empty(),
+            };
+            if (!sig.is_generic)
+                resolve_fun_signature(sig, type_env, canonical_name);
+            fn_sigs_[mname] = std::move(sig);
+            method_type_envs_[mname] = type_env;
+        }
+    }
+
+    void populate_concrete_enum(const std::string& canonical_name,
+                                const ast::EnumDecl* decl,
+                                const std::map<std::string, TypeId>& type_env)
+    {
+        const std::uint32_t eid = enum_name_to_id_.at(canonical_name);
+        auto& he = mod_.enums[eid];
+        he.variants.clear();
+
+        std::uint32_t tag = 0;
+        for (const auto& v : decl->variants) {
+            HirEnumVariant hv{.name = std::string(v.name), .tag = tag++};
+            for (const ast::TypeNode* fty : v.fields)
+                hv.payload.push_back(resolve_type(fty, type_env, canonical_name));
+            he.variants.push_back(std::move(hv));
+        }
+    }
+
+    void populate_interface(const std::string& name,
+                            const ast::InterfaceDecl* decl)
+    {
+        const std::uint32_t iid = interface_name_to_id_.at(name);
+        auto& hi = mod_.interfaces[iid];
+        for (const ast::FunDecl* m : decl->methods) {
+            HirInterfaceMethod hm{.name = std::string(m->name)};
+            for (const auto& p : m->params) {
+                if (p.is_self)
+                    continue;
+                hm.params.push_back(resolve_type(p.type, {}, {}));
+            }
+            hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, {}, {})
+                                            : mod_.types.void_ty();
+            hi.methods.push_back(std::move(hm));
+        }
+    }
+
+    void resolve_fun_signature(FnSig& sig,
+                               const std::map<std::string, TypeId>& type_env,
+                               const std::string& self_struct)
+    {
+        sig.param_types.clear();
+        for (const auto& p : sig.ast->params) {
+            if (p.is_self) {
+                TypeId self_ty = mod_.types.error_ty();
+                if (!self_struct.empty() &&
+                    struct_name_to_type_.contains(self_struct)) {
+                    self_ty = struct_name_to_type_.at(self_struct);
+                }
+                if (p.is_ptr_self)
+                    self_ty = mod_.types.intern_pointer(self_ty, p.is_mut_self);
+                else if (p.type != nullptr)
+                    self_ty = resolve_type(p.type, type_env, self_struct);
+                sig.param_types.push_back(self_ty);
+            } else {
+                sig.param_types.push_back(
+                    resolve_type(p.type, type_env, self_struct));
+            }
+        }
+        sig.ret_type = sig.ast->ret_type != nullptr
+                           ? resolve_type(sig.ast->ret_type, type_env, self_struct)
+                           : mod_.types.void_ty();
+    }
+
+    void resolve_top_const(const std::string& name, const ast::ConstDecl* decl)
+    {
+        if (resolved_consts_.contains(name))
+            return;
+        if (!resolving_consts_.insert(name).second) {
+            diag_.report_error(
+                "S0002", std::format("cyclic const initializer for '{}'", name),
+                decl->span);
+            return;
+        }
+
+        TypeId expected = decl->type != nullptr ? resolve_type(decl->type, {}, {})
+                                                : kInvalidTypeId;
+        auto val = eval_const_expr(decl->init, expected);
+        resolving_consts_.erase(name);
+
+        if (!val.has_value()) {
+            diag_.report_error(
+                "S0003",
+                std::format("module const '{}' requires a compile-time constant initializer",
+                            name),
+                decl->span);
+            return;
+        }
+
+        TypeId final_ty = expected;
+        if (final_ty == kInvalidTypeId) {
+            if (const auto* bi = std::get_if<BigInt>(&*val))
+                final_ty = default_int_type_for_literal(*bi);
+            else if (std::holds_alternative<double>(*val))
+                final_ty = mod_.types.f64_ty();
+            else if (std::holds_alternative<bool>(*val))
+                final_ty = mod_.types.bool_ty();
+            else if (std::holds_alternative<std::uint32_t>(*val))
+                final_ty = mod_.types.char_ty();
+            else if (std::holds_alternative<std::string>(*val))
+                final_ty = mod_.types.str_ty();
+            else
+                final_ty = mod_.types.error_ty();
+        } else if (const auto* bi = std::get_if<BigInt>(&*val)) {
+            validate_int_fits_type(*bi, final_ty, decl->init->span);
+        }
+
+        resolved_consts_[name] = std::pair<TypeId, ConstValue>{final_ty, *val};
+        mod_.consts.push_back(HirConst{
+            .name = name,
+            .is_pub = decl->is_pub,
+            .type = final_ty,
+            .value = std::move(*val),
+        });
+    }
+
+    // ========================================================================
+    // Type Resolution & Generic Instantiation
+    // ========================================================================
+
+    TypeId resolve_type(const ast::TypeNode* node,
+                        const std::map<std::string, TypeId>& type_env,
+                        const std::string& self_struct)
+    {
+        if (node == nullptr)
+            return mod_.types.void_ty();
+
+        return std::visit(
+            [this, node, &type_env, &self_struct](const auto& t) -> TypeId {
+                using T = std::decay_t<decltype(t)>;
+                if constexpr (std::is_same_v<T, ast::NamedType>) {
+                    if (t.path.empty())
+                        return mod_.types.error_ty();
+                    const std::string name(t.path.back());
+
+                    if (name == "Self") {
+                        if (!self_struct.empty() &&
+                            struct_name_to_type_.contains(self_struct)) {
+                            return struct_name_to_type_.at(self_struct);
+                        }
+                        diag_.report_error("S0006", "'Self' used outside struct/interface",
+                                           node->span);
+                        return mod_.types.error_ty();
+                    }
+
+                    if (type_env.contains(name))
+                        return type_env.at(name);
+
+                    // Built-in generic handles: Task![T], Chan![T]
+                    if (name == "Task" && t.generic_args.size() == 1) {
+                        return mod_.types.intern_task(resolve_type(
+                            t.generic_args[0], type_env, self_struct));
+                    }
+                    if (name == "Chan" && t.generic_args.size() == 1) {
+                        return mod_.types.intern_chan(resolve_type(
+                            t.generic_args[0], type_env, self_struct));
+                    }
+
+                    if (auto bi = mod_.types.resolve_builtin(name))
+                        return *bi;
+
+                    if (alias_decls_.contains(name)) {
+                        if (!resolving_aliases_.insert(name).second) {
+                            diag_.report_error(
+                                "S0002",
+                                std::format("cyclic type alias '{}'", name),
+                                node->span);
+                            return mod_.types.error_ty();
+                        }
+                        const auto* adecl = alias_decls_.at(name);
+                        std::map<std::string, TypeId> sub_env = type_env;
+                        for (std::size_t i = 0;
+                             i < adecl->generics.size() &&
+                             i < t.generic_args.size();
+                             ++i) {
+                            sub_env[std::string(adecl->generics[i].name)] =
+                                resolve_type(t.generic_args[i], type_env,
+                                             self_struct);
+                        }
+                        const TypeId res =
+                            resolve_type(adecl->target, sub_env, self_struct);
+                        resolving_aliases_.erase(name);
+                        return res;
+                    }
+
+                    if (struct_decls_.contains(name)) {
+                        const auto* sdecl = struct_decls_.at(name);
+                        if (!sdecl->generics.empty()) {
+                            return instantiate_generic_struct(
+                                name, sdecl, t.generic_args, type_env,
+                                self_struct, node->span);
+                        }
+                        return struct_name_to_type_.at(name);
+                    }
+
+                    if (enum_decls_.contains(name)) {
+                        const auto* edecl = enum_decls_.at(name);
+                        if (!edecl->generics.empty()) {
+                            return instantiate_generic_enum(
+                                name, edecl, t.generic_args, type_env,
+                                self_struct, node->span);
+                        }
+                        return enum_name_to_type_.at(name);
+                    }
+
+                    if (interface_name_to_type_.contains(name))
+                        return interface_name_to_type_.at(name);
+
+                    diag_.report_error("S0006",
+                                       std::format("unknown type '{}'", name),
+                                       node->span);
+                    return mod_.types.error_ty();
+                } else if constexpr (std::is_same_v<T, ast::PointerType>) {
+                    const TypeId inner =
+                        resolve_type(t.pointee, type_env, self_struct);
+                    return mod_.types.intern_pointer(inner, t.is_mut);
+                } else if constexpr (std::is_same_v<T, ast::SliceType>) {
+                    const TypeId elem =
+                        resolve_type(t.elem, type_env, self_struct);
+                    return mod_.types.intern_slice(elem);
+                } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
+                    const TypeId elem =
+                        resolve_type(t.elem, type_env, self_struct);
+                    std::uint64_t len = 0;
+                    auto cv = eval_const_expr(t.length, mod_.types.usize_ty());
+                    if (cv && std::holds_alternative<BigInt>(*cv)) {
+                        const auto& bi = std::get<BigInt>(*cv);
+                        if (bi.is_negative() || !fits_unsigned_bits(bi, 64)) {
+                            diag_.report_error(
+                                "S0007", "array length must be a non-negative usize",
+                                node->span);
+                        } else {
+                            len = std::stoull(bi.to_string());
+                        }
+                    } else {
+                        diag_.report_error(
+                            "S0007",
+                            "array length must be a compile-time constant integer",
+                            node->span);
+                    }
+                    return mod_.types.intern_array(elem, len);
+                } else if constexpr (std::is_same_v<T, ast::FunType>) {
+                    FunctionType ft;
+                    for (const ast::TypeNode* p : t.params)
+                        ft.params.push_back(resolve_type(p, type_env, self_struct));
+                    ft.ret = t.ret != nullptr
+                                 ? resolve_type(t.ret, type_env, self_struct)
+                                 : mod_.types.void_ty();
+                    return mod_.types.intern_function(std::move(ft));
+                } else {
+                    return mod_.types.error_ty();
+                }
+            },
+            node->kind);
+    }
+
+    std::string mangle_generic(std::string_view base,
+                               const std::vector<TypeId>& args) const
+    {
+        std::string out(base);
+        for (TypeId a : args) {
+            out += "__";
+            for (char c : mod_.types.to_string(a)) {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9')) {
+                    out.push_back(c);
+                } else {
+                    out.push_back('_');
+                }
+            }
+        }
+        return out;
+    }
+
+    bool satisfies_interface(TypeId concrete, std::uint32_t iface_id) const
+    {
+        const auto& iface = mod_.interfaces[iface_id];
+        const auto* st = std::get_if<StructType>(&mod_.types.get(concrete).kind);
+        if (st == nullptr) {
+            // Built-in `Numeric` and `Drop` structural hooks.
+            if (iface.name == "Numeric")
+                return mod_.types.is_numeric(concrete);
+            if (iface.name == "Drop")
+                return type_needs_drop(concrete).first;
+            return false;
+        }
+        const auto& hs = mod_.structs[st->struct_id];
+        for (const auto& req : iface.methods) {
+            const std::string expected_mname =
+                std::format("{}.{}", hs.name, req.name);
+            if (!fn_sigs_.contains(expected_mname))
+                return false;
+            const auto& sig = fn_sigs_.at(expected_mname);
+            if (sig.ret_type != req.ret)
+                return false;
+            // Compare non-self parameters.
+            const std::size_t self_offset =
+                (!sig.ast->params.empty() && sig.ast->params[0].is_self) ? 1 : 0;
+            if (sig.param_types.size() - self_offset != req.params.size())
+                return false;
+            for (std::size_t i = 0; i < req.params.size(); ++i) {
+                if (sig.param_types[self_offset + i] != req.params[i])
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    void check_generic_bounds(std::span<const ast::GenericParam> gparams,
+                              const std::vector<TypeId>& gargs,
+                              source::SourceSpan span)
+    {
+        for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
+            for (const ast::TypeNode* bound : gparams[i].bounds) {
+                const TypeId bty = resolve_type(bound, {}, {});
+                if (const auto* it =
+                        std::get_if<InterfaceType>(&mod_.types.get(bty).kind)) {
+                    if (!satisfies_interface(gargs[i], it->iface_id)) {
+                        diag_.report_error(
+                            "S0008",
+                            std::format("type '{}' does not satisfy interface '{}'",
+                                        mod_.types.to_string(gargs[i]),
+                                        it->name),
+                            span);
+                    }
+                }
+            }
+        }
+    }
+
+    TypeId instantiate_generic_struct(
+        const std::string& base_name, const ast::StructDecl* decl,
+        std::span<const ast::TypeNode*> ast_args,
+        const std::map<std::string, TypeId>& type_env,
+        const std::string& self_struct, source::SourceSpan span)
+    {
+        if (ast_args.size() != decl->generics.size()) {
+            diag_.report_error(
+                "S0009",
+                std::format("struct '{}' expects {} generic arguments, got {}",
+                            base_name, decl->generics.size(), ast_args.size()),
+                span);
+            return mod_.types.error_ty();
+        }
+        std::vector<TypeId> args;
+        for (const ast::TypeNode* a : ast_args)
+            args.push_back(resolve_type(a, type_env, self_struct));
+        check_generic_bounds(decl->generics, args, span);
+
+        const std::string mangled = mangle_generic(base_name, args);
+        if (struct_name_to_type_.contains(mangled))
+            return struct_name_to_type_.at(mangled);
+
+        const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
+        mod_.structs.push_back(HirStruct{
+            .id = sid,
+            .name = mangled,
+            .is_pub = decl->is_pub,
+            .is_packed = decl->is_packed,
+        });
+        struct_name_to_id_[mangled] = sid;
+        const TypeId tid = mod_.types.intern_struct(sid, mangled);
+        struct_name_to_type_[mangled] = tid;
+
+        std::map<std::string, TypeId> sub_env;
+        for (std::size_t i = 0; i < decl->generics.size(); ++i)
+            sub_env[std::string(decl->generics[i].name)] = args[i];
+        populate_concrete_struct(mangled, decl, sub_env);
+        return tid;
+    }
+
+    TypeId instantiate_generic_enum(
+        const std::string& base_name, const ast::EnumDecl* decl,
+        std::span<const ast::TypeNode*> ast_args,
+        const std::map<std::string, TypeId>& type_env,
+        const std::string& self_struct, source::SourceSpan span)
+    {
+        if (ast_args.size() != decl->generics.size()) {
+            diag_.report_error(
+                "S0009",
+                std::format("enum '{}' expects {} generic arguments, got {}",
+                            base_name, decl->generics.size(), ast_args.size()),
+                span);
+            return mod_.types.error_ty();
+        }
+        std::vector<TypeId> args;
+        for (const ast::TypeNode* a : ast_args)
+            args.push_back(resolve_type(a, type_env, self_struct));
+        check_generic_bounds(decl->generics, args, span);
+
+        const std::string mangled = mangle_generic(base_name, args);
+        if (enum_name_to_type_.contains(mangled))
+            return enum_name_to_type_.at(mangled);
+
+        const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
+        mod_.enums.push_back(HirEnum{
+            .id = eid, .name = mangled, .is_pub = decl->is_pub});
+        enum_name_to_id_[mangled] = eid;
+        const TypeId tid = mod_.types.intern_enum(eid, mangled);
+        enum_name_to_type_[mangled] = tid;
+
+        std::map<std::string, TypeId> sub_env;
+        for (std::size_t i = 0; i < decl->generics.size(); ++i)
+            sub_env[std::string(decl->generics[i].name)] = args[i];
+        populate_concrete_enum(mangled, decl, sub_env);
+        return tid;
+    }
+
+    std::string instantiate_generic_fun(
+        const std::string& base_name, const std::vector<TypeId>& gargs,
+        source::SourceSpan span)
+    {
+        const auto& tmpl = fn_sigs_.at(base_name);
+        if (gargs.size() != tmpl.ast->generics.size()) {
+            diag_.report_error(
+                "S0009",
+                std::format("function '{}' expects {} generic arguments, got {}",
+                            base_name, tmpl.ast->generics.size(), gargs.size()),
+                span);
+            return base_name;
+        }
+        check_generic_bounds(tmpl.ast->generics, gargs, span);
+
+        const std::string mangled = mangle_generic(base_name, gargs);
+        if (fn_sigs_.contains(mangled))
+            return mangled;
+
+        std::map<std::string, TypeId> sub_env;
+        for (std::size_t i = 0; i < tmpl.ast->generics.size(); ++i)
+            sub_env[std::string(tmpl.ast->generics[i].name)] = gargs[i];
+
+        FnSig spec{
+            .name = mangled,
+            .ast = tmpl.ast,
+            .owner_struct = tmpl.owner_struct,
+            .is_generic = false,
+        };
+        resolve_fun_signature(spec, sub_env, tmpl.owner_struct);
+        fn_sigs_[mangled] = spec;
+        pending_mono_funs_.push_back(
+            PendingMonoFun{mangled, tmpl.ast, tmpl.owner_struct, std::move(sub_env)});
+        return mangled;
+    }
+
+    // ========================================================================
+    // Compile-Time Constant Evaluation
+    // ========================================================================
+
+    std::optional<ConstValue> eval_const_expr(const ast::Expr* expr,
+                                              TypeId /*expected*/)
+    {
+        if (expr == nullptr)
+            return std::nullopt;
+        return std::visit(
+            [this](const auto& e) -> std::optional<ConstValue> {
+                using T = std::decay_t<decltype(e)>;
+                if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
+                    return ConstValue{e.value};
+                } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
+                    return ConstValue{e.value};
+                } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
+                    return ConstValue{e.value};
+                } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {
+                    return ConstValue{e.codepoint};
+                } else if constexpr (std::is_same_v<T, ast::StringLitExpr>) {
+                    return ConstValue{std::string(e.value)};
+                } else if constexpr (std::is_same_v<T, ast::IdentExpr>) {
+                    const std::string name(e.name);
+                    if (const auto* loc = lookup_local(name)) {
+                        if (loc->is_const && loc->const_val.has_value())
+                            return loc->const_val;
+                    }
+                    if (const_decls_.contains(name)) {
+                        resolve_top_const(name, const_decls_.at(name));
+                        if (resolved_consts_.contains(name))
+                            return resolved_consts_.at(name).second;
+                    }
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
+                    auto inner = eval_const_expr(e.operand, kInvalidTypeId);
+                    if (!inner) return std::nullopt;
+                    if (e.op == ast::UnaryOp::Neg) {
+                        if (auto* bi = std::get_if<BigInt>(&*inner))
+                            return ConstValue{-(*bi)};
+                        if (auto* d = std::get_if<double>(&*inner))
+                            return ConstValue{-(*d)};
+                    } else if (e.op == ast::UnaryOp::Pos) {
+                        return inner;
+                    } else if (e.op == ast::UnaryOp::Not) {
+                        if (auto* b = std::get_if<bool>(&*inner))
+                            return ConstValue{!(*b)};
+                    }
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<T, ast::BinaryExpr>) {
+                    auto lv = eval_const_expr(e.lhs, kInvalidTypeId);
+                    auto rv = eval_const_expr(e.rhs, kInvalidTypeId);
+                    if (!lv || !rv) return std::nullopt;
+                    if (auto* l = std::get_if<BigInt>(&*lv)) {
+                        if (auto* r = std::get_if<BigInt>(&*rv)) {
+                            switch (e.op) {
+                            case ast::BinaryOp::Add: return ConstValue{*l + *r};
+                            case ast::BinaryOp::Sub: return ConstValue{*l - *r};
+                            case ast::BinaryOp::Mul: return ConstValue{*l * *r};
+                            case ast::BinaryOp::Div: {
+                                auto d = l->checked_div(*r);
+                                return d ? std::optional<ConstValue>{*d}
+                                         : std::nullopt;
+                            }
+                            case ast::BinaryOp::Mod: {
+                                auto m = l->checked_mod(*r);
+                                return m ? std::optional<ConstValue>{*m}
+                                         : std::nullopt;
+                            }
+                            case ast::BinaryOp::Pow: {
+                                if (r->is_negative() || !fits_signed_bits(*r, 64))
+                                    return std::nullopt;
+                                auto p = l->checked_pow(std::stoll(r->to_string()));
+                                return p ? std::optional<ConstValue>{*p}
+                                         : std::nullopt;
+                            }
+                            case ast::BinaryOp::Eq: return ConstValue{*l == *r};
+                            case ast::BinaryOp::Ne: return ConstValue{*l != *r};
+                            case ast::BinaryOp::Lt: return ConstValue{*l < *r};
+                            case ast::BinaryOp::Le: return ConstValue{*l <= *r};
+                            case ast::BinaryOp::Gt: return ConstValue{*l > *r};
+                            case ast::BinaryOp::Ge: return ConstValue{*l >= *r};
+                            default: return std::nullopt;
+                            }
+                        }
+                    }
+                    if (auto* l = std::get_if<bool>(&*lv)) {
+                        if (auto* r = std::get_if<bool>(&*rv)) {
+                            if (e.op == ast::BinaryOp::And) return ConstValue{*l && *r};
+                            if (e.op == ast::BinaryOp::Or) return ConstValue{*l || *r};
+                            if (e.op == ast::BinaryOp::Eq) return ConstValue{*l == *r};
+                            if (e.op == ast::BinaryOp::Ne) return ConstValue{*l != *r};
+                        }
+                    }
+                    return std::nullopt;
+                } else {
+                    return std::nullopt;
+                }
+            },
+            expr->kind);
+    }
+
+    // ========================================================================
+    // Untyped Integer Coercion & Drop Queries
+    // ========================================================================
+
+    TypeId default_int_type_for_literal(const BigInt& val) const
+    {
+        if (fits_signed_bits(val, 64))
+            return mod_.types.i64_ty();
+        // Auto-promote unannotated integer literals exceeding i64 to bigint.
+        return mod_.types.bigint_ty();
+    }
+
+    void validate_int_fits_type(const BigInt& val, TypeId target,
+                                source::SourceSpan span)
+    {
+        const auto& tk = mod_.types.get(target).kind;
+        if (const auto* s = std::get_if<SignedIntType>(&tk)) {
+            if (!fits_signed_bits(val, s->bits)) {
+                diag_.report_error(
+                    "S0004",
+                    std::format("integer literal {} overflows signed type '{}'",
+                                val.to_string(), mod_.types.to_string(target)),
+                    span);
+            }
+        } else if (const auto* u = std::get_if<UnsignedIntType>(&tk)) {
+            if (!fits_unsigned_bits(val, u->bits)) {
+                diag_.report_error(
+                    "S0004",
+                    std::format("integer literal {} does not fit unsigned type '{}'",
+                                val.to_string(), mod_.types.to_string(target)),
+                    span);
+            }
+        }
+    }
+
+    std::pair<bool, std::string> type_needs_drop(TypeId id) const
+    {
+        const auto& k = mod_.types.get(id).kind;
+        if (std::holds_alternative<RegionType>(k))
+            return {true, "slang_rt_region_drop"};
+        if (std::holds_alternative<RcRegionType>(k))
+            return {true, "slang_rt_rcregion_drop"};
+        if (std::holds_alternative<ArcRegionType>(k))
+            return {true, "slang_rt_arcregion_drop"};
+        if (std::holds_alternative<TaskType>(k))
+            return {true, "slang_rt_task_drop"};
+        if (std::holds_alternative<BigIntType>(k))
+            return {true, "slang_rt_bigint_drop"};
+        if (std::holds_alternative<BigRatType>(k))
+            return {true, "slang_rt_bigrat_drop"};
+        if (std::holds_alternative<BigFloatType>(k))
+            return {true, "slang_rt_bigfloat_drop"};
+        if (const auto* st = std::get_if<StructType>(&k)) {
+            const auto& hs = mod_.structs[st->struct_id];
+            if (hs.implements_drop)
+                return {true, hs.drop_fn_name};
+        }
+        return {false, {}};
+    }
+
+    // ========================================================================
+    // Pass 2: Function Body Lowering & Monomorphization Queue
+    // ========================================================================
+
+    struct PendingMonoFun {
+        std::string canonical_name;
+        const ast::FunDecl* ast = nullptr;
+        std::string owner_struct;
+        std::map<std::string, TypeId> type_env;
+    };
+
+    void pass2_lower_bodies()
+    {
+        // Snapshot initial concrete functions (monomorphized functions may append).
+        std::vector<std::string> concrete_names;
+        for (const auto& [name, sig] : fn_sigs_) {
+            if (!sig.is_generic && sig.ast != nullptr && sig.ast->body != nullptr)
+                concrete_names.push_back(name);
+        }
+
+        for (const std::string& name : concrete_names) {
+            const auto& sig = fn_sigs_.at(name);
+            const auto env_it = method_type_envs_.find(name);
+            lower_function(name, sig.ast, sig.owner_struct,
+                           env_it != method_type_envs_.end()
+                               ? env_it->second
+                               : std::map<std::string, TypeId>{},
+                           false);
+        }
+
+        // Drain worklist of monomorphized generic functions (may discover transitive instantiations).
+        std::size_t idx = 0;
+        while (idx < pending_mono_funs_.size()) {
+            const auto item = pending_mono_funs_[idx++];
+            if (item.ast != nullptr && item.ast->body != nullptr) {
+                lower_function(item.canonical_name, item.ast, item.owner_struct,
+                               item.type_env, true);
+            }
+        }
+    }
+
+    void lower_function(const std::string& canonical_name,
+                        const ast::FunDecl* decl,
+                        const std::string& owner_struct,
+                        const std::map<std::string, TypeId>& type_env,
+                        bool is_monomorphized)
+    {
+        const auto& sig = fn_sigs_.at(canonical_name);
+        HirFunction fn;
+        fn.name = canonical_name;
+        fn.is_pub = decl->is_pub;
+        fn.is_monomorphized = is_monomorphized;
+        fn.ret_type = sig.ret_type;
+        fn.span = decl->span;
+
+        cur_fn_ = &fn;
+        cur_owner_struct_ = owner_struct;
+        cur_type_env_ = &type_env;
+        scopes_.clear();
+        local_states_.clear();
+        cur_region_depth_ = 0;
+
+        push_scope({}, false, false, std::nullopt);
+        for (std::size_t i = 0; i < decl->params.size(); ++i) {
+            const auto& p = decl->params[i];
+            const TypeId pty = sig.param_types[i];
+            const LocalId lid =
+                declare_local(p.name, pty, true, true, p.span, std::nullopt,
+                              std::nullopt, std::nullopt);
+            fn.params.push_back(lid);
+        }
+
+        fn.body = lower_block(decl->body, {}, false, false, std::nullopt,
+                              kInvalidTypeId);
+        // Append parameter drops at function exit if parameters were move-owned resources.
+        auto param_drops = collect_drops_for_frame(scopes_.back());
+        for (auto& d : param_drops)
+            fn.body->exit_drops.push_back(std::move(d));
+        pop_scope();
+
+        cur_fn_ = nullptr;
+        cur_type_env_ = nullptr;
+        mod_.functions.push_back(std::move(fn));
+    }
+
+    void push_scope(std::string_view label, bool is_loop, bool is_region,
+                    std::optional<LocalId> region_local)
+    {
+        scopes_.push_back(ScopeFrame{
+            .label = std::string(label),
+            .is_loop = is_loop,
+            .is_region = is_region,
+            .region_local = region_local,
+        });
+        if (is_region)
+            ++cur_region_depth_;
+    }
+
+    void pop_scope()
+    {
+        if (scopes_.empty())
+            return;
+        if (scopes_.back().is_region && cur_region_depth_ > 0)
+            --cur_region_depth_;
+        scopes_.pop_back();
+    }
+
+    LocalId declare_local(std::string_view name, TypeId type, bool is_const,
+                          bool is_param, source::SourceSpan span,
+                          std::optional<std::size_t> region_depth,
+                          std::optional<LocalId> region_local,
+                          std::optional<ConstValue> const_val)
+    {
+        const auto id = static_cast<LocalId>(cur_fn_->locals.size());
+        auto [needs_drop, drop_fn] = type_needs_drop(type);
+        cur_fn_->locals.push_back(HirLocal{
+            .id = id,
+            .name = std::string(name),
+            .type = type,
+            .is_const = is_const,
+            .is_param = is_param,
+            .needs_drop = needs_drop,
+            .drop_fn = drop_fn,
+            .span = span,
+        });
+        local_states_.push_back(ScopeLocal{
+            .id = id,
+            .name = std::string(name),
+            .type = type,
+            .is_const = is_const,
+            .moved = false,
+            .needs_drop = needs_drop,
+            .drop_fn = std::move(drop_fn),
+            .origin_region_depth = region_depth,
+            .origin_region_local = region_local,
+            .const_val = std::move(const_val),
+        });
+        if (!scopes_.empty())
+            scopes_.back().declared_locals.push_back(id);
+        return id;
+    }
+
+    ScopeLocal* lookup_local(std::string_view name) noexcept
+    {
+        for (std::size_t s = scopes_.size(); s > 0; --s) {
+            const auto& frame = scopes_[s - 1];
+            for (std::size_t i = frame.declared_locals.size(); i > 0; --i) {
+                auto& loc = local_states_[frame.declared_locals[i - 1]];
+                if (loc.name == name)
+                    return &loc;
+            }
+        }
+        return nullptr;
+    }
+
+    std::vector<HirDropStmt>
+    collect_drops_for_frame(const ScopeFrame& frame) const
+    {
+        std::vector<HirDropStmt> drops;
+        // Reverse lexical declaration order.
+        for (std::size_t i = frame.declared_locals.size(); i > 0; --i) {
+            const auto& loc = local_states_[frame.declared_locals[i - 1]];
+            if (loc.needs_drop && !loc.moved) {
+                drops.push_back(HirDropStmt{
+                    .local_id = loc.id,
+                    .type = loc.type,
+                    .drop_fn = loc.drop_fn,
+                });
+            }
+        }
+        return drops;
+    }
+
+    std::vector<HirDropStmt>
+    collect_drops_down_to(std::size_t target_frame_index) const
+    {
+        std::vector<HirDropStmt> drops;
+        for (std::size_t s = scopes_.size(); s > target_frame_index; --s) {
+            auto frame_drops = collect_drops_for_frame(scopes_[s - 1]);
+            for (auto& d : frame_drops)
+                drops.push_back(std::move(d));
+        }
+        return drops;
+    }
+
+    std::unique_ptr<HirBlock>
+    lower_block(const ast::BlockStmt* blk, std::string_view label, bool is_loop,
+                bool is_region, std::optional<LocalId> region_local,
+                TypeId expected_yield)
+    {
+        auto out = std::make_unique<HirBlock>();
+        out->label = std::string(!label.empty() ? label
+                                                : (blk ? blk->label : ""));
+        out->span = blk != nullptr ? blk->span : source::SourceSpan{};
+
+        push_scope(out->label, is_loop, is_region, region_local);
+        if (expected_yield != kInvalidTypeId)
+            scopes_.back().yield_type = expected_yield;
+
+        if (blk != nullptr) {
+            for (const ast::Stmt* stmt : blk->stmts) {
+                if (auto lowered = lower_stmt(stmt))
+                    out->stmts.push_back(std::move(lowered));
+            }
+        }
+
+        out->exit_drops = collect_drops_for_frame(scopes_.back());
+        last_block_yield_type_ = scopes_.back().yield_type;
+        pop_scope();
+        return out;
+    }
+
+    std::unique_ptr<HirStmt> lower_stmt(const ast::Stmt* stmt)
+    {
+        if (stmt == nullptr)
+            return nullptr;
+        return std::visit(
+            [this, stmt](const auto& s) -> std::unique_ptr<HirStmt> {
+                using T = std::decay_t<decltype(s)>;
+                if constexpr (std::is_same_v<T, ast::VarDeclStmt>) {
+                    TypeId expected = s.type != nullptr
+                                          ? resolve_type(s.type, *cur_type_env_,
+                                                         cur_owner_struct_)
+                                          : kInvalidTypeId;
+                    auto init = lower_expr(s.init, expected);
+                    TypeId final_ty =
+                        expected != kInvalidTypeId ? expected : init->type;
+                    if (final_ty == mod_.types.untyped_float_ty())
+                        final_ty = mod_.types.f64_ty();
+                    if (expected != kInvalidTypeId && init->type != expected &&
+                        init->type != mod_.types.error_ty() &&
+                        expected != mod_.types.error_ty() &&
+                        !is_type_compatible(init->type, expected)) {
+                        diag_.report_error(
+                            "S0010",
+                            std::format(
+                                "cannot initialize '{}' of type '{}' with expression of type '{}'",
+                                s.name, mod_.types.to_string(expected),
+                                mod_.types.to_string(init->type)),
+                            stmt->span);
+                    }
+                    std::optional<ConstValue> cval;
+                    if (s.is_const)
+                        cval = eval_const_expr(s.init, final_ty);
+
+                    std::optional<std::size_t> orig_reg_depth;
+                    std::optional<LocalId> orig_reg_local;
+                    if (const auto* pt = std::get_if<PointerType>(
+                            &mod_.types.get(final_ty).kind)) {
+                        if (pt->is_region_fat && cur_region_depth_ > 0) {
+                            orig_reg_depth = cur_region_depth_;
+                            for (std::size_t i = scopes_.size(); i > 0; --i) {
+                                if (scopes_[i - 1].is_region) {
+                                    orig_reg_local = scopes_[i - 1].region_local;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    const LocalId lid = declare_local(
+                        s.name, final_ty, s.is_const, false, stmt->span,
+                        orig_reg_depth, orig_reg_local, std::move(cval));
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirLocalInit{.local_id = lid,
+                                             .init = std::move(init)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::AssignStmt>) {
+                    auto target = lower_expr(s.target, kInvalidTypeId);
+                    if (const auto* lref =
+                            std::get_if<HirLocalRef>(&target->kind)) {
+                        auto& loc = local_states_[lref->local_id];
+                        if (loc.is_const) {
+                            diag_.report_error(
+                                "S0005",
+                                std::format("cannot assign to immutable const binding '{}'",
+                                            loc.name),
+                                stmt->span,
+                                "declare with 'var' if mutation is intended");
+                        } else if (s.op == ast::AssignOp::Assign) {
+                            loc.moved = false; // Re-initializes moved var.
+                        }
+                    }
+                    auto val = lower_expr(s.value, target->type);
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirAssign{.op = s.op,
+                                          .target = std::move(target),
+                                          .value = std::move(val)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::ChannelSendStmt>) {
+                    cur_fn_->is_suspending = true;
+                    auto ch = lower_expr(s.channel, kInvalidTypeId);
+                    TypeId elem_ty = kInvalidTypeId;
+                    if (const auto* ct = std::get_if<ChanType>(
+                            &mod_.types.get(ch->type).kind)) {
+                        elem_ty = ct->elem;
+                    }
+                    // Region escape safety: reject `ch <- move r` if an outer fat pointer
+                    // still references `r`.
+                    if (const auto* u = std::get_if<ast::UnaryExpr>(&s.value->kind)) {
+                        if (u->op == ast::UnaryOp::Move) {
+                            if (const auto* id =
+                                    std::get_if<ast::IdentExpr>(&u->operand->kind)) {
+                                if (const auto* reg_loc = lookup_local(id->name)) {
+                                    if (reg_loc->type == mod_.types.region_ty())
+                                        check_region_escape(reg_loc->id, stmt->span);
+                                }
+                            }
+                        }
+                    }
+                    auto val = lower_expr(s.value, elem_ty);
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirChanSend{.channel = std::move(ch),
+                                            .value = std::move(val)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::ForStmt>) {
+                    return lower_for_stmt(s, stmt->span);
+                } else if constexpr (std::is_same_v<T, ast::ReturnStmt>) {
+                    std::unique_ptr<HirExpr> val;
+                    if (s.value != nullptr)
+                        val = lower_expr(s.value, cur_fn_->ret_type);
+                    auto drops = collect_drops_down_to(0);
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirReturn{.value = std::move(val),
+                                          .drops = std::move(drops)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::BreakStmt>) {
+                    const auto target_idx =
+                        find_target_scope(s.label, true, stmt->span, "break");
+                    std::unique_ptr<HirExpr> val;
+                    if (s.value != nullptr)
+                        val = lower_expr(s.value, kInvalidTypeId);
+                    auto drops = target_idx ? collect_drops_down_to(*target_idx)
+                                            : std::vector<HirDropStmt>{};
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirBreak{.label = std::string(s.label),
+                                         .value = std::move(val),
+                                         .drops = std::move(drops)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::ContinueStmt>) {
+                    const auto target_idx =
+                        find_target_scope(s.label, true, stmt->span, "continue");
+                    auto drops = target_idx
+                                     ? collect_drops_down_to(*target_idx + 1)
+                                     : std::vector<HirDropStmt>{};
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirContinue{.label = std::string(s.label),
+                                            .drops = std::move(drops)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::YieldStmt>) {
+                    const auto target_idx =
+                        find_target_scope(s.label, false, stmt->span, "yield");
+                    TypeId expected = kInvalidTypeId;
+                    if (target_idx && scopes_[*target_idx].yield_type)
+                        expected = *scopes_[*target_idx].yield_type;
+                    auto val = lower_expr(s.value, expected);
+                    if (target_idx && !scopes_[*target_idx].yield_type)
+                        scopes_[*target_idx].yield_type = val->type;
+                    auto drops = target_idx ? collect_drops_down_to(*target_idx)
+                                            : std::vector<HirDropStmt>{};
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirYield{.label = std::string(s.label),
+                                         .value = std::move(val),
+                                         .drops = std::move(drops)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::ExprStmt>) {
+                    auto e = lower_expr(s.expr, kInvalidTypeId);
+                    return std::make_unique<HirStmt>(HirStmt{
+                        .span = stmt->span,
+                        .kind = HirExprStmt{.expr = std::move(e)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::BlockStmt>) {
+                    auto b = lower_block(&s, s.label, false, false, std::nullopt,
+                                         kInvalidTypeId);
+                    return std::make_unique<HirStmt>(
+                        HirStmt{.span = stmt->span, .kind = std::move(*b)});
+                } else {
+                    return nullptr;
+                }
+            },
+            stmt->kind);
+    }
+
+    std::unique_ptr<HirStmt> lower_for_stmt(const ast::ForStmt& fs,
+                                            source::SourceSpan span)
+    {
+        HirFor hf;
+        hf.label = std::string(fs.label);
+
+        push_scope(fs.label, true, false, std::nullopt);
+
+        std::visit(
+            [this, &hf, span](const auto& cl) {
+                using C = std::decay_t<decltype(cl)>;
+                if constexpr (std::is_same_v<C, ast::ForInfinite>) {
+                    hf.mode = HirFor::Mode::Infinite;
+                } else if constexpr (std::is_same_v<C, ast::ForCondition>) {
+                    hf.mode = HirFor::Mode::Condition;
+                    hf.condition = lower_expr(cl.condition, mod_.types.bool_ty());
+                } else if constexpr (std::is_same_v<C, ast::ForRange>) {
+                    hf.mode = HirFor::Mode::Range;
+                    hf.iterable = lower_expr(cl.iterable, kInvalidTypeId);
+                    TypeId elem_ty = mod_.types.i64_ty();
+                    const auto& ik = mod_.types.get(hf.iterable->type).kind;
+                    if (const auto* sl = std::get_if<SliceType>(&ik)) {
+                        elem_ty = sl->elem;
+                    } else if (const auto* ar = std::get_if<ArrayType>(&ik)) {
+                        elem_ty = ar->elem;
+                    } else if (const auto* ch = std::get_if<ChanType>(&ik)) {
+                        elem_ty = ch->elem;
+                        hf.iterable_is_channel = true;
+                        cur_fn_->is_suspending = true;
+                    }
+                    if (!cl.index_var.empty()) {
+                        hf.index_local = declare_local(
+                            cl.index_var, mod_.types.usize_ty(), true, false,
+                            span, std::nullopt, std::nullopt, std::nullopt);
+                    }
+                    hf.item_local = declare_local(
+                        cl.item_var, elem_ty, true, false, span, std::nullopt,
+                        std::nullopt, std::nullopt);
+                } else if constexpr (std::is_same_v<C, ast::ForThreeClause>) {
+                    hf.mode = HirFor::Mode::ThreeClause;
+                    if (cl.init != nullptr)
+                        hf.init = lower_stmt(cl.init);
+                    if (cl.condition != nullptr) {
+                        hf.condition =
+                            lower_expr(cl.condition, mod_.types.bool_ty());
+                    }
+                    if (cl.post != nullptr)
+                        hf.post = lower_stmt(cl.post);
+                }
+            },
+            fs.clause);
+
+        hf.body = lower_block(fs.body, {}, true, false, std::nullopt,
+                              kInvalidTypeId);
+        if (fs.then_block != nullptr) {
+            hf.then_block = lower_block(fs.then_block, {}, false, false,
+                                        std::nullopt, kInvalidTypeId);
+        }
+        if (fs.finally_block != nullptr) {
+            hf.finally_block = lower_block(fs.finally_block, {}, false, false,
+                                           std::nullopt, kInvalidTypeId);
+        }
+        pop_scope();
+
+        return std::make_unique<HirStmt>(
+            HirStmt{.span = span, .kind = std::move(hf)});
+    }
+
+    std::optional<std::size_t>
+    find_target_scope(std::string_view label, bool must_be_loop,
+                      source::SourceSpan span, std::string_view kw)
+    {
+        for (std::size_t s = scopes_.size(); s > 0; --s) {
+            const auto& f = scopes_[s - 1];
+            if (!label.empty()) {
+                if (f.label == label)
+                    return s - 1;
+            } else if (!must_be_loop || f.is_loop) {
+                return s - 1;
+            }
+        }
+        diag_.report_error(
+            "S0011",
+            label.empty()
+                ? std::format("'{}' used outside enclosing target block/loop", kw)
+                : std::format("'{}' references unknown label ':{}'", kw, label),
+            span);
+        return std::nullopt;
+    }
+
+    void check_region_escape(LocalId reg_local, source::SourceSpan span)
+    {
+        for (const auto& loc : local_states_) {
+            if (!loc.moved && loc.origin_region_local.has_value() &&
+                *loc.origin_region_local == reg_local) {
+                diag_.report_error(
+                    "S0014",
+                    std::format(
+                        "cannot transfer region across channel while reference '{}' still points into it",
+                        loc.name),
+                    span);
+            }
+        }
+    }
+
+    bool is_type_compatible(TypeId actual, TypeId expected) const noexcept
+    {
+        if (actual == expected || actual == mod_.types.never_ty() ||
+            actual == mod_.types.error_ty() || expected == mod_.types.error_ty()) {
+            return true;
+        }
+        // `*mut T` coerces to `*T`.
+        const auto* ap = std::get_if<PointerType>(&mod_.types.get(actual).kind);
+        const auto* ep =
+            std::get_if<PointerType>(&mod_.types.get(expected).kind);
+        if (ap && ep && ap->pointee == ep->pointee && (!ep->is_mut || ap->is_mut))
+            return true;
+        // `[N]T` coerces to `[]T`.
+        const auto* aa = std::get_if<ArrayType>(&mod_.types.get(actual).kind);
+        const auto* es = std::get_if<SliceType>(&mod_.types.get(expected).kind);
+        if (aa && es && aa->elem == es->elem)
+            return true;
+        // Struct satisfying interface coerces to dynamic interface fat pointer.
+        if (const auto* ei =
+                std::get_if<InterfaceType>(&mod_.types.get(expected).kind)) {
+            return satisfies_interface(actual, ei->iface_id);
+        }
+        return false;
+    }
+
+    std::unique_ptr<HirExpr> lower_expr(const ast::Expr* expr, TypeId expected)
+    {
+        if (expr == nullptr) {
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = mod_.types.error_ty(),
+                .span = {},
+                .kind = HirBoolLit{.value = false},
+            });
+        }
+
+        return std::visit(
+            [this, expr, expected](const auto& e) -> std::unique_ptr<HirExpr> {
+                using T = std::decay_t<decltype(e)>;
+                if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
+                    TypeId resolved = default_int_type_for_literal(e.value);
+                    if (expected != kInvalidTypeId &&
+                        (mod_.types.is_fixed_int(expected) ||
+                         expected == mod_.types.bigint_ty() ||
+                         expected == mod_.types.bigrat_ty() ||
+                         expected == mod_.types.bigfloat_ty() ||
+                         mod_.types.is_float(expected))) {
+                        validate_int_fits_type(e.value, expected, expr->span);
+                        resolved = expected;
+                    }
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = resolved,
+                        .span = expr->span,
+                        .kind = HirIntLit{.value = e.value},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
+                    TypeId resolved =
+                        (expected != kInvalidTypeId &&
+                         (mod_.types.is_float(expected) ||
+                          expected == mod_.types.bigfloat_ty()))
+                            ? expected
+                            : mod_.types.f64_ty();
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = resolved,
+                        .span = expr->span,
+                        .kind = HirFloatLit{.value = e.value},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.char_ty(),
+                        .span = expr->span,
+                        .kind = HirCharLit{.codepoint = e.codepoint},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::StringLitExpr>) {
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.str_ty(),
+                        .span = expr->span,
+                        .kind = HirStringLit{.value = std::string(e.value)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::FormatStringExpr>) {
+                    cur_fn_->allocates = true;
+                    HirFormatExpr hf;
+                    for (const auto& part : e.parts) {
+                        if (!part.is_expr) {
+                            hf.parts.push_back(HirFormatPart{
+                                .is_expr = false,
+                                .text = std::string(part.text),
+                                .expr = nullptr,
+                            });
+                        } else {
+                            auto sub = lower_expr(part.expr, kInvalidTypeId);
+                            hf.parts.push_back(HirFormatPart{
+                                .is_expr = true,
+                                .text = {},
+                                .expr = std::move(sub),
+                                .spec = part.spec,
+                                .spec_raw = part.spec
+                                                ? std::string(part.spec->raw)
+                                                : std::string{},
+                            });
+                        }
+                    }
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.str_ty(),
+                        .span = expr->span,
+                        .kind = std::move(hf),
+                    });
+                } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.bool_ty(),
+                        .span = expr->span,
+                        .kind = HirBoolLit{.value = e.value},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::SelfExpr>) {
+                    if (auto* loc = lookup_local("self")) {
+                        return std::make_unique<HirExpr>(HirExpr{
+                            .type = loc->type,
+                            .span = expr->span,
+                            .kind = HirLocalRef{.local_id = loc->id,
+                                                .name = loc->name},
+                        });
+                    }
+                    diag_.report_error("S0006", "'self' not in scope", expr->span);
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.error_ty(),
+                        .span = expr->span,
+                        .kind = HirBoolLit{.value = false},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::IdentExpr>) {
+                    return lower_ident_expr(e, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
+                    return lower_unary_expr(e, expected, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::BinaryExpr>) {
+                    return lower_binary_expr(e, expected, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::CastExpr>) {
+                    const TypeId dst = resolve_type(
+                        e.target_type, *cur_type_env_, cur_owner_struct_);
+                    auto op = lower_expr(e.operand, kInvalidTypeId);
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = dst,
+                        .span = expr->span,
+                        .kind = HirCast{.operand = std::move(op)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::CallExpr>) {
+                    return lower_call_expr(e, expr->span, false);
+                } else if constexpr (std::is_same_v<T, ast::IndexExpr>) {
+                    auto tgt = lower_expr(e.target, kInvalidTypeId);
+                    auto idx = lower_expr(e.index, mod_.types.usize_ty());
+                    TypeId elem_ty = mod_.types.error_ty();
+                    const auto& tk = mod_.types.get(tgt->type).kind;
+                    if (const auto* sl = std::get_if<SliceType>(&tk))
+                        elem_ty = sl->elem;
+                    else if (const auto* ar = std::get_if<ArrayType>(&tk))
+                        elem_ty = ar->elem;
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = elem_ty,
+                        .span = expr->span,
+                        .kind = HirIndex{.target = std::move(tgt),
+                                         .index = std::move(idx)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
+                    return lower_field_expr(e, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::DerefExpr>) {
+                    auto tgt = lower_expr(e.target, kInvalidTypeId);
+                    TypeId elem_ty = mod_.types.error_ty();
+                    bool check_gen = false;
+                    if (const auto* pt = std::get_if<PointerType>(
+                            &mod_.types.get(tgt->type).kind)) {
+                        elem_ty = pt->pointee;
+                        if (pt->is_region_fat) {
+                            // Static dominance elision: elide check iff pointer originates
+                            // from an active enclosing region dominating this dereference.
+                            check_gen = true;
+                            if (const auto* lref =
+                                    std::get_if<HirLocalRef>(&tgt->kind)) {
+                                const auto& loc = local_states_[lref->local_id];
+                                if (loc.origin_region_depth.has_value() &&
+                                    *loc.origin_region_depth <= cur_region_depth_) {
+                                    check_gen = false;
+                                }
+                            }
+                        }
+                    } else if (tgt->type != mod_.types.error_ty()) {
+                        diag_.report_error(
+                            "S0013",
+                            std::format("cannot dereference non-pointer type '{}'",
+                                        mod_.types.to_string(tgt->type)),
+                            expr->span);
+                    }
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = elem_ty,
+                        .span = expr->span,
+                        .kind = HirDeref{.target = std::move(tgt),
+                                         .check_gen_required = check_gen},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::AddrOfExpr>) {
+                    auto tgt = lower_expr(e.target, kInvalidTypeId);
+                    const TypeId pty = mod_.types.intern_pointer(
+                        tgt->type, e.is_mut, cur_region_depth_ > 0);
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = pty,
+                        .span = expr->span,
+                        .kind = HirAddrOf{.target = std::move(tgt),
+                                          .is_mut = e.is_mut},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::TryExpr>) {
+                    auto tgt = lower_expr(e.target, kInvalidTypeId);
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = tgt->type,
+                        .span = expr->span,
+                        .kind = HirTry{.target = std::move(tgt)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::StructLitExpr>) {
+                    return lower_struct_lit(e, expected, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::ArrayLitExpr>) {
+                    TypeId elem_expected = kInvalidTypeId;
+                    if (expected != kInvalidTypeId) {
+                        const auto& ek = mod_.types.get(expected).kind;
+                        if (const auto* ar = std::get_if<ArrayType>(&ek))
+                            elem_expected = ar->elem;
+                        else if (const auto* sl = std::get_if<SliceType>(&ek))
+                            elem_expected = sl->elem;
+                    }
+                    HirArrayLit hal;
+                    TypeId elem_ty = elem_expected != kInvalidTypeId
+                                         ? elem_expected
+                                         : mod_.types.i64_ty();
+                    for (std::size_t i = 0; i < e.elements.size(); ++i) {
+                        auto el = lower_expr(e.elements[i],
+                                             i == 0 ? elem_expected : elem_ty);
+                        if (i == 0 && elem_expected == kInvalidTypeId)
+                            elem_ty = el->type;
+                        hal.elements.push_back(std::move(el));
+                    }
+                    const TypeId arr_ty =
+                        mod_.types.intern_array(elem_ty, hal.elements.size());
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = arr_ty,
+                        .span = expr->span,
+                        .kind = std::move(hal),
+                    });
+                } else if constexpr (std::is_same_v<T, ast::ClosureExpr>) {
+                    return lower_closure(e, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
+                    HirIf hi;
+                    hi.label = std::string(e.label);
+                    TypeId result_ty = mod_.types.void_ty();
+                    for (const auto& br : e.branches) {
+                        auto cond = lower_expr(br.condition, mod_.types.bool_ty());
+                        auto body = lower_block(br.body, e.label, false, false,
+                                                std::nullopt, expected);
+                        if (last_block_yield_type_.has_value())
+                            result_ty = *last_block_yield_type_;
+                        hi.branches.push_back(HirIfBranch{
+                            .condition = std::move(cond),
+                            .body = std::move(body),
+                        });
+                    }
+                    if (e.else_block != nullptr) {
+                        hi.else_block = lower_block(e.else_block, e.label, false,
+                                                    false, std::nullopt,
+                                                    result_ty != mod_.types.void_ty()
+                                                        ? result_ty
+                                                        : expected);
+                        if (last_block_yield_type_.has_value())
+                            result_ty = *last_block_yield_type_;
+                    }
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = result_ty,
+                        .span = expr->span,
+                        .kind = std::move(hi),
+                    });
+                } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
+                    return lower_match_expr(e, expected, expr->span);
+                } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
+                    auto blk = lower_block(e.block, e.label, false, false,
+                                           std::nullopt, expected);
+                    const TypeId ty = last_block_yield_type_.value_or(
+                        mod_.types.void_ty());
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = ty,
+                        .span = expr->span,
+                        .kind = HirBlockExpr{.label = std::string(e.label),
+                                             .body = std::move(blk)},
+                    });
+                } else if constexpr (std::is_same_v<T, ast::RegionExpr>) {
+                    cur_fn_->allocates = true;
+                    HirRegionExpr hre;
+                    hre.label = std::string(e.label);
+                    if (e.capacity != nullptr)
+                        hre.capacity = lower_expr(e.capacity, mod_.types.usize_ty());
+
+                    push_scope(e.label, false, true, std::nullopt);
+                    if (!e.name.empty()) {
+                        const LocalId rloc = declare_local(
+                            e.name, mod_.types.region_ty(), true, false,
+                            expr->span, std::nullopt, std::nullopt, std::nullopt);
+                        scopes_.back().region_local = rloc;
+                        hre.region_local = rloc;
+                    }
+                    hre.body = lower_block(e.body, {}, false, false,
+                                           hre.region_local, expected);
+                    const TypeId ty = last_block_yield_type_.value_or(
+                        mod_.types.void_ty());
+                    auto region_drops = collect_drops_for_frame(scopes_.back());
+                    for (auto& d : region_drops)
+                        hre.body->exit_drops.push_back(std::move(d));
+                    pop_scope();
+
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = ty,
+                        .span = expr->span,
+                        .kind = std::move(hre),
+                    });
+                } else {
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.error_ty(),
+                        .span = expr->span,
+                        .kind = HirBoolLit{.value = false},
+                    });
+                }
+            },
+            expr->kind);
+    }
+
+    std::unique_ptr<HirExpr> lower_ident_expr(const ast::IdentExpr& id,
+                                              source::SourceSpan span)
+    {
+        const std::string name(id.name);
+        if (auto* loc = lookup_local(name)) {
+            if (loc->moved) {
+                diag_.report_error(
+                    "S0012",
+                    std::format("use of moved value '{}'", name), span);
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = loc->type,
+                .span = span,
+                .kind = HirLocalRef{.local_id = loc->id, .name = loc->name},
+            });
+        }
+        if (resolved_consts_.contains(name)) {
+            const auto& [cty, _] = resolved_consts_.at(name);
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = cty,
+                .span = span,
+                .kind = HirGlobalRef{.name = name, .is_const = true},
+            });
+        }
+        if (fn_sigs_.contains(name)) {
+            std::string target_name = name;
+            if (!id.generic_args.empty()) {
+                std::vector<TypeId> gargs;
+                for (const ast::TypeNode* a : id.generic_args) {
+                    gargs.push_back(
+                        resolve_type(a, *cur_type_env_, cur_owner_struct_));
+                }
+                target_name = instantiate_generic_fun(name, gargs, span);
+            }
+            const auto& sig = fn_sigs_.at(target_name);
+            const TypeId fty = mod_.types.intern_function(FunctionType{
+                .params = sig.param_types,
+                .ret = sig.ret_type,
+                .allocates = sig.allocates,
+                .is_suspending = sig.is_suspending,
+            });
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = fty,
+                .span = span,
+                .kind = HirGlobalRef{.name = target_name, .is_const = false},
+            });
+        }
+        // Built-in namespaces (`Region`, `Task`, `Chan`, `File`, `drop`, `guard`, `print`, `println`)
+        if (name == "Region" || name == "Task" || name == "Chan" ||
+            name == "drop" || name == "guard" || name == "print" ||
+            name == "println" || enum_name_to_id_.contains(name)) {
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = mod_.types.void_ty(),
+                .span = span,
+                .kind = HirGlobalRef{.name = name, .is_const = false},
+            });
+        }
+
+        diag_.report_error(
+            "S0006", std::format("unresolved identifier '{}'", name), span);
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = mod_.types.error_ty(),
+            .span = span,
+            .kind = HirGlobalRef{.name = name, .is_const = false},
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_unary_expr(const ast::UnaryExpr& u,
+                                              TypeId expected,
+                                              source::SourceSpan span)
+    {
+        if (u.op == ast::UnaryOp::Cor) {
+            if (const auto* call = std::get_if<ast::CallExpr>(&u.operand->kind))
+                return lower_call_expr(*call, span, true);
+        }
+
+        if (u.op == ast::UnaryOp::Move) {
+            auto inner = lower_expr(u.operand, expected);
+            if (auto* lref = std::get_if<HirLocalRef>(&inner->kind)) {
+                local_states_[lref->local_id].moved = true;
+                lref->is_move = true;
+                return inner;
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = inner->type,
+                .span = span,
+                .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+            });
+        }
+
+        if (u.op == ast::UnaryOp::Wait) {
+            cur_fn_->is_suspending = true;
+            auto inner = lower_expr(u.operand, kInvalidTypeId);
+            TypeId res_ty = inner->type;
+            if (const auto* tt =
+                    std::get_if<TaskType>(&mod_.types.get(inner->type).kind)) {
+                res_ty = tt->result;
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = res_ty,
+                .span = span,
+                .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+            });
+        }
+
+        if (u.op == ast::UnaryOp::ChanRecv) {
+            cur_fn_->is_suspending = true;
+            auto inner = lower_expr(u.operand, kInvalidTypeId);
+            TypeId res_ty = mod_.types.error_ty();
+            if (const auto* ct =
+                    std::get_if<ChanType>(&mod_.types.get(inner->type).kind)) {
+                res_ty = ct->elem;
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = res_ty,
+                .span = span,
+                .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+            });
+        }
+
+        // Fold `-IntLit` directly so `-9223372036854775808` fits `i64` without false overflow!
+        if (u.op == ast::UnaryOp::Neg) {
+            if (const auto* il = std::get_if<ast::IntLitExpr>(&u.operand->kind)) {
+                const BigInt neg_val = -(il->value);
+                TypeId resolved = default_int_type_for_literal(neg_val);
+                if (expected != kInvalidTypeId &&
+                    (mod_.types.is_fixed_int(expected) ||
+                     expected == mod_.types.bigint_ty() ||
+                     expected == mod_.types.bigrat_ty() ||
+                     expected == mod_.types.bigfloat_ty() ||
+                     mod_.types.is_float(expected))) {
+                    validate_int_fits_type(neg_val, expected, span);
+                    resolved = expected;
+                }
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = resolved,
+                    .span = span,
+                    .kind = HirIntLit{.value = neg_val},
+                });
+            }
+        }
+
+        auto inner =
+            lower_expr(u.operand,
+                       u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : expected);
+        const TypeId out_ty =
+            u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : inner->type;
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = out_ty,
+            .span = span,
+            .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_binary_expr(const ast::BinaryExpr& b,
+                                               TypeId expected,
+                                               source::SourceSpan span)
+    {
+        const bool is_logic =
+            (b.op == ast::BinaryOp::And || b.op == ast::BinaryOp::Or);
+        const bool is_cmp =
+            (b.op == ast::BinaryOp::Eq || b.op == ast::BinaryOp::Ne ||
+             b.op == ast::BinaryOp::Lt || b.op == ast::BinaryOp::Le ||
+             b.op == ast::BinaryOp::Gt || b.op == ast::BinaryOp::Ge);
+
+        TypeId op_expected =
+            is_logic ? mod_.types.bool_ty()
+                     : (is_cmp ? kInvalidTypeId : expected);
+
+        // If LHS is an untyped int literal and RHS has a concrete type, infer from RHS.
+        const bool lhs_is_lit = std::holds_alternative<ast::IntLitExpr>(b.lhs->kind);
+        std::unique_ptr<HirExpr> lhs;
+        std::unique_ptr<HirExpr> rhs;
+        if (lhs_is_lit && op_expected == kInvalidTypeId) {
+            rhs = lower_expr(b.rhs, kInvalidTypeId);
+            lhs = lower_expr(b.lhs, rhs->type);
+        } else {
+            lhs = lower_expr(b.lhs, op_expected);
+            rhs = lower_expr(b.rhs, lhs->type);
+        }
+
+        const TypeId out_ty = (is_logic || is_cmp) ? mod_.types.bool_ty()
+                                                   : lhs->type;
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = out_ty,
+            .span = span,
+            .kind = HirBinary{.op = b.op,
+                              .lhs = std::move(lhs),
+                              .rhs = std::move(rhs)},
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_field_expr(const ast::FieldExpr& f,
+                                              source::SourceSpan span)
+    {
+        // Enum variant constructor path `Enum.Variant`.
+        if (const auto* id = std::get_if<ast::IdentExpr>(&f.target->kind)) {
+            const std::string ename(id->name);
+            if (enum_name_to_id_.contains(ename)) {
+                const std::uint32_t eid = enum_name_to_id_.at(ename);
+                const auto& he = mod_.enums[eid];
+                for (const auto& v : he.variants) {
+                    if (v.name == f.field) {
+                        return std::make_unique<HirExpr>(HirExpr{
+                            .type = enum_name_to_type_.at(ename),
+                            .span = span,
+                            .kind = HirEnumLit{.enum_id = eid,
+                                               .variant_index = v.tag,
+                                               .payload = {}},
+                        });
+                    }
+                }
+            }
+        }
+
+        auto tgt = lower_expr(f.target, kInvalidTypeId);
+        TypeId base_ty = tgt->type;
+        bool auto_deref = false;
+        if (const auto* pt =
+                std::get_if<PointerType>(&mod_.types.get(base_ty).kind)) {
+            base_ty = pt->pointee;
+            auto_deref = true;
+        }
+
+        if (const auto* st =
+                std::get_if<StructType>(&mod_.types.get(base_ty).kind)) {
+            const auto& hs = mod_.structs[st->struct_id];
+            for (std::uint32_t i = 0; i < hs.fields.size(); ++i) {
+                if (hs.fields[i].name == f.field) {
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = hs.fields[i].type,
+                        .span = span,
+                        .kind = HirField{.target = std::move(tgt),
+                                         .field_name = std::string(f.field),
+                                         .field_index = i,
+                                         .auto_deref = auto_deref},
+                    });
+                }
+            }
+        }
+
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = mod_.types.error_ty(),
+            .span = span,
+            .kind = HirField{.target = std::move(tgt),
+                             .field_name = std::string(f.field),
+                             .field_index = 0,
+                             .auto_deref = auto_deref},
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_call_expr(const ast::CallExpr& call,
+                                             source::SourceSpan span,
+                                             bool is_coro_spawn)
+    {
+        // Prelude `drop(move val)` compile-time Drop constraint verification.
+        if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
+            if (id->name == "drop" && call.args.size() == 1) {
+                auto arg = lower_expr(call.args[0], kInvalidTypeId);
+                auto [needs_drop, drop_fn] = type_needs_drop(arg->type);
+                if (!needs_drop) {
+                    diag_.report_error(
+                        "S0015",
+                        std::format(
+                            "cannot call drop() on trivial type '{}' (does not implement Drop)",
+                            mod_.types.to_string(arg->type)),
+                        span);
+                }
+                HirCall hc;
+                hc.callee_name = drop_fn.empty() ? "drop" : drop_fn;
+                hc.args.push_back(std::move(arg));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.void_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+        }
+
+        // Method call syntax `recv.method(args...)` & enum variant `Enum.Variant(args...)`.
+        if (const auto* fld = std::get_if<ast::FieldExpr>(&call.callee->kind)) {
+            // Enum variant payload constructor `Enum.Variant(a, b)`
+            if (const auto* id = std::get_if<ast::IdentExpr>(&fld->target->kind)) {
+                const std::string ename(id->name);
+                if (enum_name_to_id_.contains(ename)) {
+                    const std::uint32_t eid = enum_name_to_id_.at(ename);
+                    const auto& he = mod_.enums[eid];
+                    for (const auto& v : he.variants) {
+                        if (v.name == fld->field) {
+                            HirEnumLit hel{.enum_id = eid,
+                                           .variant_index = v.tag,
+                                           .payload = {}};
+                            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                                const TypeId pty = i < v.payload.size()
+                                                       ? v.payload[i]
+                                                       : kInvalidTypeId;
+                                hel.payload.push_back(
+                                    lower_expr(call.args[i], pty));
+                            }
+                            return std::make_unique<HirExpr>(HirExpr{
+                                .type = enum_name_to_type_.at(ename),
+                                .span = span,
+                                .kind = std::move(hel),
+                            });
+                        }
+                    }
+                }
+                // Static Region.new() / Region.with_capacity(n) / Chan.new()
+                if (ename == "Region" &&
+                    (fld->field == "new" || fld->field == "with_capacity")) {
+                    cur_fn_->allocates = true;
+                    HirCall hc;
+                    hc.callee_name =
+                        std::format("slang_rt_region_{}", fld->field);
+                    for (const ast::Expr* a : call.args)
+                        hc.args.push_back(lower_expr(a, mod_.types.usize_ty()));
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = mod_.types.region_ty(),
+                        .span = span,
+                        .kind = std::move(hc),
+                    });
+                }
+            }
+
+            // Receiver method call (`x.norm_sq()`, `t.wait()`, `r.absorb(move c)`)
+            auto recv = lower_expr(fld->target, kInvalidTypeId);
+            TypeId recv_ty = recv->type;
+            if (const auto* pt =
+                    std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
+                recv_ty = pt->pointee;
+            }
+            if (const auto* tt =
+                    std::get_if<TaskType>(&mod_.types.get(recv_ty).kind)) {
+                if (fld->field == "wait" || fld->field == "wait_timeout")
+                    cur_fn_->is_suspending = true;
+                HirCall hc;
+                hc.callee_name = std::format("slang_rt_task_{}", fld->field);
+                hc.args.push_back(std::move(recv));
+                for (const ast::Expr* a : call.args)
+                    hc.args.push_back(lower_expr(a, kInvalidTypeId));
+                TypeId ret = fld->field == "wait"
+                                 ? tt->result
+                                 : (fld->field == "is_done" ? mod_.types.bool_ty()
+                                                            : mod_.types.void_ty());
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = ret,
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (const auto* st =
+                    std::get_if<StructType>(&mod_.types.get(recv_ty).kind)) {
+                const std::string mname =
+                    std::format("{}.{}", st->name, fld->field);
+                if (fn_sigs_.contains(mname)) {
+                    const auto& sig = fn_sigs_.at(mname);
+                    HirCall hc;
+                    hc.callee_name = mname;
+                    hc.is_coro_spawn = is_coro_spawn;
+                    // Auto-address-of if method expects `*Self` / `*mut Self` and receiver is value.
+                    if (!sig.param_types.empty() &&
+                        std::holds_alternative<PointerType>(
+                            mod_.types.get(sig.param_types[0]).kind) &&
+                        !std::holds_alternative<PointerType>(
+                            mod_.types.get(recv->type).kind)) {
+                        const auto& ptr_t =
+                            std::get<PointerType>(mod_.types.get(sig.param_types[0]).kind);
+                        auto addr = std::make_unique<HirExpr>(HirExpr{
+                            .type = sig.param_types[0],
+                            .span = recv->span,
+                            .kind = HirAddrOf{.target = std::move(recv),
+                                              .is_mut = ptr_t.is_mut},
+                        });
+                        hc.args.push_back(std::move(addr));
+                    } else {
+                        hc.args.push_back(std::move(recv));
+                    }
+                    for (std::size_t i = 0; i < call.args.size(); ++i) {
+                        const TypeId pty = (i + 1) < sig.param_types.size()
+                                               ? sig.param_types[i + 1]
+                                               : kInvalidTypeId;
+                        hc.args.push_back(lower_expr(call.args[i], pty));
+                    }
+                    call_edges_[cur_fn_->name].insert(mname);
+                    const TypeId ret = is_coro_spawn
+                                           ? mod_.types.intern_task(sig.ret_type)
+                                           : sig.ret_type;
+                    return std::make_unique<HirExpr>(HirExpr{
+                        .type = ret,
+                        .span = span,
+                        .kind = std::move(hc),
+                    });
+                }
+            }
+        }
+
+        // Direct or indirect function call
+        auto callee = lower_expr(call.callee, kInvalidTypeId);
+        HirCall hc;
+        hc.is_coro_spawn = is_coro_spawn;
+        for (const auto& opt : call.options) {
+            if (opt.name == "region") {
+                hc.region_override =
+                    lower_expr(opt.value, mod_.types.region_ty());
+                cur_fn_->allocates = true;
+            }
+        }
+
+        TypeId ret_ty = mod_.types.void_ty();
+        if (const auto* gref = std::get_if<HirGlobalRef>(&callee->kind)) {
+            hc.callee_name = gref->name;
+            if (fn_sigs_.contains(gref->name)) {
+                const auto& sig = fn_sigs_.at(gref->name);
+                ret_ty = sig.ret_type;
+                call_edges_[cur_fn_->name].insert(gref->name);
+                for (std::size_t i = 0; i < call.args.size(); ++i) {
+                    const TypeId pty = i < sig.param_types.size()
+                                           ? sig.param_types[i]
+                                           : kInvalidTypeId;
+                    hc.args.push_back(lower_expr(call.args[i], pty));
+                }
+            } else {
+                for (const ast::Expr* a : call.args)
+                    hc.args.push_back(lower_expr(a, kInvalidTypeId));
+            }
+        } else {
+            if (const auto* ft =
+                    std::get_if<FunctionType>(&mod_.types.get(callee->type).kind)) {
+                ret_ty = ft->ret;
+                for (std::size_t i = 0; i < call.args.size(); ++i) {
+                    const TypeId pty = i < ft->params.size() ? ft->params[i]
+                                                             : kInvalidTypeId;
+                    hc.args.push_back(lower_expr(call.args[i], pty));
+                }
+            } else {
+                for (const ast::Expr* a : call.args)
+                    hc.args.push_back(lower_expr(a, kInvalidTypeId));
+            }
+            hc.callee_expr = std::move(callee);
+        }
+
+        if (is_coro_spawn)
+            ret_ty = mod_.types.intern_task(ret_ty);
+
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = ret_ty,
+            .span = span,
+            .kind = std::move(hc),
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_struct_lit(const ast::StructLitExpr& sl,
+                                              TypeId expected,
+                                              source::SourceSpan span)
+    {
+        TypeId sty = sl.type != nullptr
+                         ? resolve_type(sl.type, *cur_type_env_, cur_owner_struct_)
+                         : expected;
+        const auto* st = std::get_if<StructType>(&mod_.types.get(sty).kind);
+        if (st == nullptr) {
+            diag_.report_error("S0016", "cannot infer struct type for struct literal",
+                               span);
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = mod_.types.error_ty(),
+                .span = span,
+                .kind = HirBoolLit{.value = false},
+            });
+        }
+
+        const auto& hs = mod_.structs[st->struct_id];
+        HirStructLit hsl{.struct_id = st->struct_id, .fields = {}};
+        hsl.fields.resize(hs.fields.size());
+
+        for (const auto& f : sl.fields) {
+            bool found = false;
+            for (std::size_t i = 0; i < hs.fields.size(); ++i) {
+                if (hs.fields[i].name == f.name) {
+                    hsl.fields[i] = lower_expr(f.value, hs.fields[i].type);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                diag_.report_error(
+                    "S0017",
+                    std::format("struct '{}' has no field '{}'", hs.name, f.name),
+                    f.span);
+            }
+        }
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = sty,
+            .span = span,
+            .kind = std::move(hsl),
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_closure(const ast::ClosureExpr& cl,
+                                           source::SourceSpan span)
+    {
+        HirClosure hc;
+        hc.lifted_fn_name =
+            std::format("{}__closure_{}", cur_fn_->name, closure_counter_++);
+        for (const auto& cap : cl.captures) {
+            if (auto* loc = lookup_local(cap.name)) {
+                if (cap.is_move)
+                    loc->moved = true;
+                hc.capture_locals.push_back(loc->id);
+                hc.capture_is_move.push_back(cap.is_move);
+            } else {
+                diag_.report_error(
+                    "S0006",
+                    std::format("closure captures unresolved identifier '{}'",
+                                cap.name),
+                    cap.span);
+            }
+        }
+        FunctionType ft;
+        for (const auto& p : cl.params)
+            ft.params.push_back(
+                resolve_type(p.type, *cur_type_env_, cur_owner_struct_));
+        ft.ret = cl.ret_type != nullptr
+                     ? resolve_type(cl.ret_type, *cur_type_env_, cur_owner_struct_)
+                     : mod_.types.void_ty();
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = mod_.types.intern_function(std::move(ft)),
+            .span = span,
+            .kind = std::move(hc),
+        });
+    }
+
+    std::unique_ptr<HirExpr> lower_match_expr(const ast::MatchExpr& me,
+                                              TypeId expected,
+                                              source::SourceSpan span)
+    {
+        HirMatch hm;
+        hm.label = std::string(me.label);
+        hm.scrutinee = lower_expr(me.scrutinee, kInvalidTypeId);
+        TypeId result_ty = mod_.types.void_ty();
+
+        for (const auto& arm : me.arms) {
+            HirMatchArm ha;
+            ha.ast_pattern = arm.pattern;
+            push_scope(me.label, false, false, std::nullopt);
+            if (expected != kInvalidTypeId)
+                scopes_.back().yield_type = expected;
+
+            if (arm.pattern != nullptr) {
+                std::visit(
+                    [this, &ha, &hm, span](const auto& p) {
+                        using P = std::decay_t<decltype(p)>;
+                        if constexpr (std::is_same_v<P, ast::WildcardPattern>) {
+                            ha.is_wildcard = true;
+                        } else if constexpr (std::is_same_v<P, ast::IntPattern>) {
+                            if (fits_signed_bits(p.value, 64))
+                                ha.tag_value = std::stoll(p.value.to_string());
+                        } else if constexpr (std::is_same_v<P, ast::CharPattern>) {
+                            ha.tag_value = static_cast<std::int64_t>(p.codepoint);
+                        } else if constexpr (std::is_same_v<P, ast::BoolPattern>) {
+                            ha.tag_value = p.value ? 1 : 0;
+                        } else if constexpr (std::is_same_v<P, ast::PathPattern>) {
+                            if (const auto* et = std::get_if<EnumType>(
+                                    &mod_.types.get(hm.scrutinee->type).kind)) {
+                                const auto& he = mod_.enums[et->enum_id];
+                                const std::string_view vname = p.path.back();
+                                for (const auto& v : he.variants) {
+                                    if (v.name == vname) {
+                                        ha.tag_value =
+                                            static_cast<std::int64_t>(v.tag);
+                                        for (std::size_t i = 0;
+                                             i < p.subpatterns.size() &&
+                                             i < v.payload.size();
+                                             ++i) {
+                                            if (const auto* sub =
+                                                    std::get_if<ast::PathPattern>(
+                                                        &p.subpatterns[i]->kind)) {
+                                                if (sub->path.size() == 1 &&
+                                                    !sub->has_parens) {
+                                                    ha.bound_locals.push_back(
+                                                        declare_local(
+                                                            sub->path[0],
+                                                            v.payload[i], true,
+                                                            false, span,
+                                                            std::nullopt,
+                                                            std::nullopt,
+                                                            std::nullopt));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (p.path.size() == 1 && !p.has_parens) {
+                                ha.is_wildcard = true;
+                                ha.bound_locals.push_back(declare_local(
+                                    p.path[0], hm.scrutinee->type, true, false,
+                                    span, std::nullopt, std::nullopt,
+                                    std::nullopt));
+                            }
+                        }
+                    },
+                    arm.pattern->kind);
+            }
+
+            if (arm.block_body != nullptr) {
+                ha.body = lower_block(arm.block_body, me.label, false, false,
+                                      std::nullopt, expected);
+                if (last_block_yield_type_.has_value())
+                    result_ty = *last_block_yield_type_;
+            } else if (arm.expr_body != nullptr) {
+                auto ex = lower_expr(arm.expr_body, expected);
+                result_ty = ex->type;
+                auto blk = std::make_unique<HirBlock>();
+                blk->span = arm.span;
+                blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                    .span = arm.span,
+                    .kind = HirYield{.label = std::string(me.label),
+                                     .value = std::move(ex)},
+                }));
+                blk->exit_drops = collect_drops_for_frame(scopes_.back());
+                ha.body = std::move(blk);
+            }
+            pop_scope();
+            hm.arms.push_back(std::move(ha));
+        }
+
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = result_ty,
+            .span = span,
+            .kind = std::move(hm),
+        });
+    }
+
+    // ========================================================================
+    // Call-Graph Fixed-Point Propagation (`allocates` & `is_suspending`)
+    // ========================================================================
+
+    void propagate_call_graph_effects()
+    {
+        std::unordered_map<std::string, std::size_t> name_to_idx;
+        for (std::size_t i = 0; i < mod_.functions.size(); ++i)
+            name_to_idx[mod_.functions[i].name] = i;
+
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (auto& fn : mod_.functions) {
+                const auto it = call_edges_.find(fn.name);
+                if (it == call_edges_.end())
+                    continue;
+                for (const std::string& callee : it->second) {
+                    const auto cit = name_to_idx.find(callee);
+                    if (cit == name_to_idx.end())
+                        continue;
+                    const auto& cfn = mod_.functions[cit->second];
+                    if (cfn.allocates && !fn.allocates) {
+                        fn.allocates = true;
+                        changed = true;
+                    }
+                    if (cfn.is_suspending && !fn.is_suspending) {
+                        fn.is_suspending = true;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    diag::DiagnosticEngine& diag_;
+    support::Logger* logger_;
+    HirModule mod_;
+
+    std::set<std::string> top_symbols_;
+    std::map<std::string, const ast::StructDecl*> struct_decls_;
+    std::map<std::string, const ast::EnumDecl*> enum_decls_;
+    std::map<std::string, const ast::InterfaceDecl*> interface_decls_;
+    std::map<std::string, const ast::TypeAliasDecl*> alias_decls_;
+    std::map<std::string, const ast::ConstDecl*> const_decls_;
+    std::map<std::string, FnSig> fn_sigs_;
+    std::map<std::string, std::map<std::string, TypeId>> method_type_envs_;
+
+    std::map<std::string, std::uint32_t> struct_name_to_id_;
+    std::map<std::string, TypeId> struct_name_to_type_;
+    std::map<std::string, std::uint32_t> enum_name_to_id_;
+    std::map<std::string, TypeId> enum_name_to_type_;
+    std::map<std::string, std::uint32_t> interface_name_to_id_;
+    std::map<std::string, TypeId> interface_name_to_type_;
+    std::map<std::string, std::pair<TypeId, ConstValue>> resolved_consts_;
+    std::set<std::string> resolving_consts_;
+    std::set<std::string> resolving_aliases_;
+    std::vector<PendingMonoFun> pending_mono_funs_;
+    std::unordered_map<std::string, std::set<std::string>> call_edges_;
+
+    HirFunction* cur_fn_ = nullptr;
+    std::string cur_owner_struct_;
+    const std::map<std::string, TypeId>* cur_type_env_ = nullptr;
+    std::vector<ScopeFrame> scopes_;
+    std::vector<ScopeLocal> local_states_;
+    std::size_t cur_region_depth_ = 0;
+    std::optional<TypeId> last_block_yield_type_;
+    std::size_t closure_counter_ = 0;
+};
+
+} // namespace
+
+SemanticAnalyzer::SemanticAnalyzer(diag::DiagnosticEngine& diag,
+                                   support::Logger* logger) noexcept
+    : diag_(diag), logger_(logger)
+{
+}
+
+hir::HirModule SemanticAnalyzer::analyze(std::string_view module_name,
+                                         const ast::Program& program)
+{
+    const ast::Program* ptr = &program;
+    return analyze_module(module_name, std::span<const ast::Program* const>(&ptr, 1));
+}
+
+hir::HirModule SemanticAnalyzer::analyze_module(
+    std::string_view module_name,
+    std::span<const ast::Program* const> programs)
+{
+    ModuleAnalyzer analyzer(module_name, diag_, logger_);
+    return analyzer.run(programs);
+}
+
+} // namespace slang::sema

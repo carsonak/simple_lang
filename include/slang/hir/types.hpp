@@ -1,0 +1,347 @@
+/// @file
+/// @brief Interned semantic type system (`TypeId`, `TypeTable`) for `simple_lang`.
+
+#ifndef SLANG_HIR_TYPES_HPP
+#define SLANG_HIR_TYPES_HPP
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace slang {
+/// @brief Typed High-level Intermediate Representation (HIR) and type table.
+namespace hir {
+
+/// @brief Compact index identifying an interned type inside a TypeTable.
+using TypeId = std::uint32_t;
+
+/// @brief Sentinel invalid TypeId.
+inline constexpr TypeId kInvalidTypeId = UINT32_MAX;
+
+/// @brief Error recovery type.
+struct ErrorType {};
+/// @brief Unit `void` type.
+struct VoidType {};
+/// @brief Diverging bottom type (`return`, `break`, `continue`).
+struct NeverType {};
+/// @brief Boolean `bool` type (`i1` in LLVM).
+struct BoolType {};
+/// @brief Unicode scalar `char` type (`i32` in LLVM).
+struct CharType {};
+/// @brief Signed arbitrary bit-width integer `i1..i65535` (or pointer-sized `isize`).
+struct SignedIntType {
+    std::uint32_t bits = 64; ///< Bit width in `[1, 65535]`.
+    bool is_size = false;    ///< `true` for pointer-sized `isize`.
+};
+/// @brief Unsigned arbitrary bit-width integer `u1..u65535` (or pointer-sized `usize`).
+struct UnsignedIntType {
+    std::uint32_t bits = 64; ///< Bit width in `[1, 65535]`.
+    bool is_size = false;    ///< `true` for pointer-sized `usize`.
+};
+/// @brief IEEE-754 floating-point type (`f32` or `f64`).
+struct FloatType {
+    std::uint32_t bits = 64; ///< `32` or `64`.
+};
+/// @brief UTF-8 string slice `str` (`{ ptr, i64 }`).
+struct StrType {};
+/// @brief Arbitrary-precision integer `bigint`.
+struct BigIntType {};
+/// @brief Exact arbitrary-precision rational `bigrat`.
+struct BigRatType {};
+/// @brief Configurable-precision arbitrary floating-point `bigfloat`.
+struct BigFloatType {};
+/// @brief Untyped compile-time arbitrary-precision integer literal type.
+struct UntypedIntType {};
+/// @brief Untyped compile-time floating-point literal type.
+struct UntypedFloatType {};
+
+/// @brief Pointer type (`*T` or `*mut T`), optionally carrying a generational region descriptor.
+struct PointerType {
+    TypeId pointee = kInvalidTypeId; ///< Pointee type.
+    bool is_mut = false;             ///< `true` for `*mut T`.
+    bool is_region_fat = false;      ///< `true` for generational fat pointer into a `Region`.
+};
+
+/// @brief Slice type (`[]T`).
+struct SliceType {
+    TypeId elem = kInvalidTypeId; ///< Element type.
+};
+
+/// @brief Fixed-size array type (`[N]T`).
+struct ArrayType {
+    TypeId elem = kInvalidTypeId; ///< Element type.
+    std::uint64_t length = 0;     ///< Compile-time element count.
+};
+
+/// @brief Function or closure signature type.
+struct FunctionType {
+    std::vector<TypeId> params;      ///< Parameter types.
+    TypeId ret = kInvalidTypeId;     ///< Return type.
+    bool allocates = false;          ///< `true` when receiving an implicit active `Region*`.
+    bool is_suspending = false;      ///< `true` when dual `$sync`/`$coro` lowering applies.
+};
+
+/// @brief Nominal struct type referencing an entry in `HirModule::structs`.
+struct StructType {
+    std::uint32_t struct_id = 0; ///< Index into `HirModule::structs`.
+    std::string name;            ///< Canonical (possibly monomorphized) struct name.
+};
+
+/// @brief Nominal enum type referencing an entry in `HirModule::enums`.
+struct EnumType {
+    std::uint32_t enum_id = 0; ///< Index into `HirModule::enums`.
+    std::string name;          ///< Canonical enum name.
+};
+
+/// @brief Structural interface dynamic-dispatch type referencing `HirModule::interfaces`.
+struct InterfaceType {
+    std::uint32_t iface_id = 0; ///< Index into `HirModule::interfaces`.
+    std::string name;           ///< Canonical interface name.
+};
+
+/// @brief Uninstantiated generic type parameter placeholder.
+struct TypeParamType {
+    std::string name; ///< Generic parameter name (e.g. `"T"`).
+};
+
+/// @brief Exclusive block-arena `Region` handle type.
+struct RegionType {};
+/// @brief Single-threaded reference-counted `RcRegion` handle type.
+struct RcRegionType {};
+/// @brief Thread-safe immutable `ArcRegion` handle type.
+struct ArcRegionType {};
+/// @brief Weak `WeakRegion` handle type.
+struct WeakRegionType {};
+
+/// @brief Concurrent coroutine handle `Task![T]`.
+struct TaskType {
+    TypeId result = kInvalidTypeId; ///< Awaited result type `T`.
+};
+
+/// @brief Typed MPMC channel handle `Chan![T]`.
+struct ChanType {
+    TypeId elem = kInvalidTypeId; ///< Transferred element type `T`.
+};
+
+/// @brief Tagged variant storing any semantic type in TypeTable.
+struct Type {
+    /// @brief Variant type enumerating all interned semantic type kinds.
+    using Kind = std::variant<
+        ErrorType, VoidType, NeverType, BoolType, CharType, SignedIntType,
+        UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
+        BigFloatType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
+        ArrayType, FunctionType, StructType, EnumType, InterfaceType,
+        TypeParamType, RegionType, RcRegionType, ArcRegionType, WeakRegionType,
+        TaskType, ChanType>;
+
+    Kind kind; ///< Concrete semantic type variant.
+};
+
+/// @brief Interned type table providing O(1) TypeId lookup and structural deduplication.
+class TypeTable {
+public:
+    /// @brief Initializes built-in singleton primitive types (`error`, `void`, `i64`, `bigint`, etc.).
+    TypeTable();
+
+    /// @brief Returns the built-in Error TypeId.
+    /// @return Interned Error TypeId.
+    [[nodiscard]] TypeId error_ty() const noexcept { return error_id_; }
+    /// @brief Returns the built-in `void` TypeId.
+    /// @return Interned `void` TypeId.
+    [[nodiscard]] TypeId void_ty() const noexcept { return void_id_; }
+    /// @brief Returns the built-in `never` TypeId.
+    /// @return Interned `never` TypeId.
+    [[nodiscard]] TypeId never_ty() const noexcept { return never_id_; }
+    /// @brief Returns the built-in `bool` TypeId.
+    /// @return Interned `bool` TypeId.
+    [[nodiscard]] TypeId bool_ty() const noexcept { return bool_id_; }
+    /// @brief Returns the built-in `char` TypeId.
+    /// @return Interned `char` TypeId.
+    [[nodiscard]] TypeId char_ty() const noexcept { return char_id_; }
+    /// @brief Returns the built-in `i64` TypeId.
+    /// @return Interned `i64` TypeId.
+    [[nodiscard]] TypeId i64_ty() const noexcept { return i64_id_; }
+    /// @brief Returns the built-in `u64` TypeId.
+    /// @return Interned `u64` TypeId.
+    [[nodiscard]] TypeId u64_ty() const noexcept { return u64_id_; }
+    /// @brief Returns the built-in `isize` TypeId.
+    /// @return Interned `isize` TypeId.
+    [[nodiscard]] TypeId isize_ty() const noexcept { return isize_id_; }
+    /// @brief Returns the built-in `usize` TypeId.
+    /// @return Interned `usize` TypeId.
+    [[nodiscard]] TypeId usize_ty() const noexcept { return usize_id_; }
+    /// @brief Returns the built-in `f32` TypeId.
+    /// @return Interned `f32` TypeId.
+    [[nodiscard]] TypeId f32_ty() const noexcept { return f32_id_; }
+    /// @brief Returns the built-in `f64` TypeId.
+    /// @return Interned `f64` TypeId.
+    [[nodiscard]] TypeId f64_ty() const noexcept { return f64_id_; }
+    /// @brief Returns the built-in `str` TypeId.
+    /// @return Interned `str` TypeId.
+    [[nodiscard]] TypeId str_ty() const noexcept { return str_id_; }
+    /// @brief Returns the built-in `bigint` TypeId.
+    /// @return Interned `bigint` TypeId.
+    [[nodiscard]] TypeId bigint_ty() const noexcept { return bigint_id_; }
+    /// @brief Returns the built-in `bigrat` TypeId.
+    /// @return Interned `bigrat` TypeId.
+    [[nodiscard]] TypeId bigrat_ty() const noexcept { return bigrat_id_; }
+    /// @brief Returns the built-in `bigfloat` TypeId.
+    /// @return Interned `bigfloat` TypeId.
+    [[nodiscard]] TypeId bigfloat_ty() const noexcept { return bigfloat_id_; }
+    /// @brief Returns the built-in `UntypedInt` TypeId.
+    /// @return Interned `UntypedInt` TypeId.
+    [[nodiscard]] TypeId untyped_int_ty() const noexcept { return untyped_int_id_; }
+    /// @brief Returns the built-in `UntypedFloat` TypeId.
+    /// @return Interned `UntypedFloat` TypeId.
+    [[nodiscard]] TypeId untyped_float_ty() const noexcept { return untyped_float_id_; }
+    /// @brief Returns the built-in `Region` TypeId.
+    /// @return Interned `Region` TypeId.
+    [[nodiscard]] TypeId region_ty() const noexcept { return region_id_; }
+    /// @brief Returns the built-in `RcRegion` TypeId.
+    /// @return Interned `RcRegion` TypeId.
+    [[nodiscard]] TypeId rc_region_ty() const noexcept { return rc_region_id_; }
+    /// @brief Returns the built-in `ArcRegion` TypeId.
+    /// @return Interned `ArcRegion` TypeId.
+    [[nodiscard]] TypeId arc_region_ty() const noexcept { return arc_region_id_; }
+    /// @brief Returns the built-in `WeakRegion` TypeId.
+    /// @return Interned `WeakRegion` TypeId.
+    [[nodiscard]] TypeId weak_region_ty() const noexcept { return weak_region_id_; }
+
+    /// @brief Interns a signed integer type `iN` (`1 <= bits <= 65535`).
+    /// @param bits Bit width.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_signed(std::uint32_t bits);
+
+    /// @brief Interns an unsigned integer type `uN` (`1 <= bits <= 65535`).
+    /// @param bits Bit width.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_unsigned(std::uint32_t bits);
+
+    /// @brief Parses a built-in primitive type name (`i24`, `u12`, `f64`, `char`, `bigint`, etc.).
+    /// @param name Type identifier spelling.
+    /// @return Interned TypeId if @p name is a built-in primitive, otherwise `std::nullopt`.
+    [[nodiscard]] std::optional<TypeId> resolve_builtin(std::string_view name);
+
+    /// @brief Interns a pointer type (`*T` or `*mut T`).
+    /// @param pointee Pointee TypeId.
+    /// @param is_mut Mutability flag.
+    /// @param is_region_fat Generational region fat-pointer flag.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_pointer(TypeId pointee, bool is_mut,
+                                        bool is_region_fat = false);
+
+    /// @brief Interns a slice type `[]T`.
+    /// @param elem Element TypeId.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_slice(TypeId elem);
+
+    /// @brief Interns a fixed-size array type `[N]T`.
+    /// @param elem Element TypeId.
+    /// @param length Compile-time element count.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_array(TypeId elem, std::uint64_t length);
+
+    /// @brief Interns a function signature type.
+    /// @param fn FunctionType descriptor.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_function(FunctionType fn);
+
+    /// @brief Interns a nominal struct type.
+    /// @param struct_id Index in `HirModule::structs`.
+    /// @param name Canonical struct name.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_struct(std::uint32_t struct_id,
+                                       std::string name);
+
+    /// @brief Interns a nominal enum type.
+    /// @param enum_id Index in `HirModule::enums`.
+    /// @param name Canonical enum name.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_enum(std::uint32_t enum_id, std::string name);
+
+    /// @brief Interns a structural interface type.
+    /// @param iface_id Index in `HirModule::interfaces`.
+    /// @param name Canonical interface name.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_interface(std::uint32_t iface_id,
+                                          std::string name);
+
+    /// @brief Interns a generic type parameter placeholder.
+    /// @param name Parameter identifier.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_type_param(std::string name);
+
+    /// @brief Interns a `Task![T]` coroutine handle type.
+    /// @param result Awaited result TypeId.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_task(TypeId result);
+
+    /// @brief Interns a `Chan![T]` typed channel type.
+    /// @param elem Transferred element TypeId.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_chan(TypeId elem);
+
+    /// @brief Retrieves the Type descriptor for @p id.
+    /// @param id Interned TypeId.
+    /// @return Const reference to Type (returns ErrorType if out of range).
+    [[nodiscard]] const Type& get(TypeId id) const noexcept;
+
+    /// @brief Tests whether @p id is a fixed-width integer (`iN`, `uN`, `isize`, `usize`).
+    /// @param id TypeId to test.
+    /// @return `true` for fixed-width signed or unsigned integer types.
+    [[nodiscard]] bool is_fixed_int(TypeId id) const noexcept;
+
+    /// @brief Tests whether @p id is any integer type (fixed-width, `bigint`, or `UntypedInt`).
+    /// @param id TypeId to test.
+    /// @return `true` for integer types.
+    [[nodiscard]] bool is_integer(TypeId id) const noexcept;
+
+    /// @brief Tests whether @p id is a floating-point type (`f32`, `f64`, `bigfloat`, `UntypedFloat`).
+    /// @param id TypeId to test.
+    /// @return `true` for floating-point types.
+    [[nodiscard]] bool is_float(TypeId id) const noexcept;
+
+    /// @brief Tests whether @p id is numeric (integer, float, `bigint`, `bigrat`, `bigfloat`).
+    /// @param id TypeId to test.
+    /// @return `true` for numeric types.
+    [[nodiscard]] bool is_numeric(TypeId id) const noexcept;
+
+    /// @brief Formats @p id as a human-readable `simple_lang` type spelling.
+    /// @param id TypeId to format.
+    /// @return Canonical type name (e.g., `"*mut i24"`, `"Task![bigint]"`).
+    [[nodiscard]] std::string to_string(TypeId id) const;
+
+private:
+    TypeId push(Type::Kind kind);
+
+    std::vector<Type> types_;
+    TypeId error_id_ = 0;
+    TypeId void_id_ = 0;
+    TypeId never_id_ = 0;
+    TypeId bool_id_ = 0;
+    TypeId char_id_ = 0;
+    TypeId i64_id_ = 0;
+    TypeId u64_id_ = 0;
+    TypeId isize_id_ = 0;
+    TypeId usize_id_ = 0;
+    TypeId f32_id_ = 0;
+    TypeId f64_id_ = 0;
+    TypeId str_id_ = 0;
+    TypeId bigint_id_ = 0;
+    TypeId bigrat_id_ = 0;
+    TypeId bigfloat_id_ = 0;
+    TypeId untyped_int_id_ = 0;
+    TypeId untyped_float_id_ = 0;
+    TypeId region_id_ = 0;
+    TypeId rc_region_id_ = 0;
+    TypeId arc_region_id_ = 0;
+    TypeId weak_region_id_ = 0;
+};
+
+} // namespace hir
+} // namespace slang
+
+#endif // SLANG_HIR_TYPES_HPP
