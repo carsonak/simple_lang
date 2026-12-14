@@ -24,14 +24,8 @@ fun build_sample_payload(path: str, count: i64) -> Result![(), io.IoError] {
 
     jw.begin_array()?;
     for var i: i64; i < count; i += 1 {
-        jw.begin_object()?;
-        jw.key("id")?;
-        jw.write_i64(i)?;
-        jw.key("score")?;
-        jw.write_i64((i * 37 + 13) % 1000)?;
-        jw.key("tag")?;
-        jw.write_str(if i % 3 == 0 { yield "alpha"; } elif i % 3 == 1 { yield "beta"; } else { yield "gamma"; })?;
-        jw.end_object()?;
+        const tag = if i % 3 == 0 { yield "alpha"; } elif i % 3 == 1 { yield "beta"; } else { yield "gamma"; };
+        jw.write(.{ id: i, score: (i * 37 + 13) % 1000, tag: tag })?;
     }
     jw.end_array()?;
     jw.flush()?;
@@ -51,9 +45,9 @@ fun process_batch(path: str) -> Result![(i64, u64), io.IoError] {
         const doc = json.parse_reader(br.&mut)?;
 
         var unique_tags: col.HashSet![str];
-        if const json.JsonValue.Array(items) = doc {
+        if const items: json.JsonValue.Array = doc {
             for item <- items {
-                if const json.JsonValue.Object(obj) = item {
+                if const obj: json.JsonValue.Object = item {
                     const id = obj.get("id").and_then(fun(v: *json.JsonValue) -> Option![i64] { return v.as_i64(); }).unwrap_or(0) as u64;
                     const score = obj.get("score").and_then(fun(v: *json.JsonValue) -> Option![i64] { return v.as_i64(); }).unwrap_or(0);
                     const tag = obj.get("tag").and_then(fun(v: *json.JsonValue) -> Option![str] { return v.as_str(); }).unwrap_or("none");

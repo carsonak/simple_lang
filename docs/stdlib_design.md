@@ -32,12 +32,15 @@ For native AOT builds (`slangc build`), the compiler emits a C-ABI `int main(int
 
 ---
 
-### 1.3 Tuples & Multiple Return Values
-First-class tuples provide lightweight multiple return values without defining one-off structs:
-- Type syntax: `(A, B)`, `(i64, str, bool)`, and unit `()`.
-- Literal syntax: `(10, "ok")`, `(sum, count)`.
-- Positional field access: `pair.0`, `pair.1`.
-- Destructuring bindings: `const (host, port) = parse_addr(s)?;` and `var (ok, n) = try_read();`.
+### 1.3 Tuples & Standalone Inferred Anonymous Structs
+First-class tuples and standalone anonymous structural structs eliminate boilerplate for multiple return values and ad-hoc bundles:
+- **Tuples**:
+  - Type syntax: `(A, B)`, `(i64, str, bool)`, and unit `()`.
+  - Literal syntax: `(10, "ok")`, `(sum, count)`.
+  - Positional field access: `pair.0`, `pair.1`.
+  - Destructuring bindings: `const (host, port) = parse_addr(s)?;` and `var (ok, n) = try_read();`.
+- **Standalone Anonymous Structural Structs**:
+  - `.{ id: 1, tag: "alpha" }` infers its own structural type `{ id: i64, tag: str }` when no named target type is expected, while still coercing cleanly when a matching named struct type is expected.
 
 ---
 
@@ -54,27 +57,35 @@ Functions are first-class values with unified type `fun(A, B) -> R`, represented
 
 ---
 
-### 1.5 Concise & Anonymous Sized Regions
-Regions support optional names and optional `[capacity]` byte hints directly in the header:
+### 1.5 Concise & Anonymous Sized Regions & Returning Coroutines (`Task![T]`)
+Regions support optional names and optional `[capacity]` runtime byte-hint expressions directly in the header (unlike fixed-size `[N]T` arrays, which require compile-time constants for layout):
 ```slang
 region { ... }                  // anonymous region, default slab capacity
 region [65_536] { ... }         // anonymous region, 64 KiB initial slab
 region scratch { ... }          // named region, default slab capacity
-region scratch[262_144] { ... } // named region, 256 KiB initial slab
+region scratch[n * 1024] { ... } // named region, runtime-computed initial slab
 ```
 Inside a region block, `std.collections` and `std.json` allocate into the active `Region` unless overridden with `@(region: r)` or an explicit `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
 
+**Coroutines Returning Values**: `const t = cor work(x);` returns a `Task![T]`, and `const val = wait t;` (or `t.wait()`) moves `T` directly into the parent coroutine without needing an extra channel. Moving (`move`) in `simple_lang` is always an $O(1)$ shallow handle transfer (e.g., 24-byte `Vec` header or 8-byte `Region` handle), and `parent.absorb(move child)` splices child region slabs in $O(1)$.
+
 ---
 
-### 1.6 Multi-Channel `select`
-Go-style `select` awaits multiple channel operations (receive or send) and optionally falls through to a non-blocking default arm `_`:
+### 1.6 Multi-Channel `select` & Unified `if const`
+Go-style `select` awaits multiple channel operations (without `=>` arrows) and optionally falls through to a non-blocking default arm `_`:
 ```slang
 select {
-    msg <- jobs_ch => { handle(msg); }
-    done_ch <- true => { break; }
-    tick <- timer_ch => { flush(); }
-    _ => { yield; } // optional non-blocking default arm
+    msg <- jobs_ch { handle(msg); }
+    out_ch <- result { count += 1; }
+    tick <- timer_ch { flush(); }
+    _ { yield; } // optional non-blocking default arm
 }
+```
+Conditional pattern matching uses unified `if const <pattern> = expr` (matching `match` arms), plus a single-payload shorthand `x: Enum.Variant` for 1-field enum variants:
+```slang
+if const items: json.JsonValue.Array = doc { ... } // 1-field Enum.Variant shorthand
+if const Msg.Pair(a, b) = msg { ... }              // multi-field enum destructuring
+if const s: str = any_val { ... }                  // Any / Union type narrowing
 ```
 
 ---
@@ -223,15 +234,17 @@ Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of bloc
 - Free helpers: `rename(old: str, new: str)`, `remove(path: str)`, `remove_dir(path: str)`, `create_dir(path: str)`, `set_permissions(path: str, perms: Permissions)`, `read_all(path: str)`, `write_all(path: str, data: []u8)`, `append_all(path: str, data: []u8)`, `edit_atomic(path: str, editor: fun([]u8) -> Result![Vec![u8], IoError])`.
 
 ### 3.6 `std.json`
+- `ToJson` interface (`fun to_json(self: *Self, w: *mut JsonWriter![W]) -> Result![(), IoError]`), implemented automatically for primitives (`i64`, `u64`, `f64`, `bool`, `str`, `bigint`), `Option![T]`, `Vec![T]`, `HashMap![str, V]`, `Union![...]`, anonymous structural structs, and user structs.
 - `JsonValue` enum (`Null`, `Bool(bool)`, `Int(i64)`, `BigInt(bigint)`, `Float(f64)`, `Str(str)`, `Array(Vec![JsonValue])`, `Object(HashMap![str, JsonValue])`) allocated in the active `Region`.
-- DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode(val: *JsonValue) -> str`, `encode_pretty(val: *JsonValue) -> str`, `encode_writer![W: Writer](w: *mut W, val: *JsonValue)`.
-- Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`) and `JsonWriter![W: Writer]` (`begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_bigint()`, `write_bool()`, `write_null()`).
+- DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode![T: ToJson](val: *T) -> str`, `encode_pretty![T: ToJson](val: *T) -> str`, `encode_writer![W: Writer, T: ToJson](w: *mut W, val: *T)`.
+- Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`) and `JsonWriter![W: Writer]` (`write![T: ToJson](val: *T)`, `field![T: ToJson](k: str, val: *T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_bigint()`, `write_bool()`, `write_null()`).
 
 ### 3.7 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
 - `std.net`: `SocketAddr.parse("127.0.0.1:8443")`, `TcpListener.bind(addr)`, `TcpStream.connect(addr)`, `UdpSocket.bind(addr)`.
 - `std.tls`: `TlsConfig` (self-signed/pinned Ed25519 cert + ALPN `["h2"]`), `TlsStream.connect(tcp, cfg)`, `TlsListener.accept(tcp, cfg)`.
 - `std.quic`: `QuicConfig` (ALPN `["h3"]`), `QuicEndpoint.bind(addr, cfg)`, `QuicConn`, `QuicStream` (`Reader`/`Writer`/`Closer`).
 - `std.http`:
+  - `Context![S]` (`state: *S`, `deadline_ns: i64`, `done: Chan![bool]`, `is_cancelled() -> bool`) and `Handler` interface (`fun serve(self: *Self, req: *Request) -> Response`).
   - `Version` (`Http2`, `Http3`), `Status`, `Headers`, `Body`, `Request`, `Response`.
-  - `Server.listen_h2(addr, tls_cfg, handler)`, `Server.listen_h2c(addr, handler)`, `Server.listen_h3(addr, quic_cfg, handler)`.
+  - `Server.listen_h2![S](addr, tls_cfg, state: move S, handler: fun(*Context![S], *Request) -> Response, stop: Chan![bool])`, `Server.listen_h2c![S](...)`, `Server.listen_h3![S](...)`.
   - `Client.new(tls_cfg)` -> `get(url)`, `post(url, headers, body)`, `request(req, version: Version)`.

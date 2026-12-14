@@ -19,7 +19,6 @@ fun main() -> Result![(), io.IoError] {
 
     var jobs_ch: Chan![WorkItem] = Chan![WorkItem](256);
     var results_ch: Chan![(i64, u64)] = Chan![(i64, u64)](256);
-    var done_ch: Chan![bool] = Chan![bool](1);
 
     var sem = sync.Semaphore(concurrency);
     var wg = sync.WaitGroup();
@@ -39,22 +38,24 @@ fun main() -> Result![(), io.IoError] {
     }
 
     // Producer coroutine
-    cor fun[num_tasks, jobs_ch]() {
+    const producer = cor fun[num_tasks, jobs_ch]() {
         for var i: i64; i < num_tasks; i += 1 {
             jobs_ch <- WorkItem.{ id: i, rounds: 16 };
         }
         jobs_ch.close();
     }();
 
-    // Dispatcher coroutine using `select`
-    cor fun[jobs_ch, results_ch, done_ch, wg]() {
+    // Dispatcher coroutine using `select` (without `=>`) and returning a summary tuple via Task![T]
+    const dispatcher = cor fun[jobs_ch, results_ch, wg]() -> i64 {
+        var dispatched: i64;
         for {
             select {
-                item <- jobs_ch => {
+                item <- jobs_ch {
                     wg.add(1);
+                    dispatched += 1;
                     cor run_worker(item, results_ch.&mut);
                 }
-                _ => {
+                _ {
                     if jobs_ch.is_closed() {
                         break;
                     }
@@ -64,7 +65,7 @@ fun main() -> Result![(), io.IoError] {
         }
         wg.wait();
         results_ch.close();
-        done_ch <- true;
+        return dispatched;
     }();
 
     var received: i64;
@@ -75,7 +76,8 @@ fun main() -> Result![(), io.IoError] {
         received += 1;
     }
 
-    wait <-done_ch;
-    println(f"bench_coro tasks={received} checksum={checksum.load():x} xor={xor_fold:x}");
+    wait producer;
+    const dispatched = wait dispatcher;
+    println(f"bench_coro dispatched={dispatched} tasks={received} checksum={checksum.load():x} xor={xor_fold:x}");
     return Result.Ok(());
 }

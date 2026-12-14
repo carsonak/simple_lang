@@ -15,14 +15,19 @@ struct Metrics {
     bytes_out: u64;
 }
 
-fun handle_compute(req: *http.Request, metrics: *sync.Mutex![Metrics], log_mu: *sync.Mutex![fs.File]) -> http.Response {
+struct AppState {
+    metrics: sync.Mutex![Metrics];
+    log_mu: sync.Mutex![fs.File];
+}
+
+fun handle_compute(ctx: *http.Context![AppState], req: *http.Request) -> http.Response {
     // Per-request region: entire request JSON DOM + intermediate strings drop in O(1)
     region [131_072] {
         const body_bytes = req.body.read_all().unwrap_or(&[]);
         const doc = json.parse(str.from_utf8_lossy(body_bytes));
 
         var n: i64 = 128;
-        if const Result.Ok(json.JsonValue.Object(obj)) = doc {
+        if const obj: json.JsonValue.Object = doc.ok() {
             n = obj.get("n").and_then(fun(v: *json.JsonValue) -> Option![i64] { return v.as_i64(); }).unwrap_or(128);
         }
 
@@ -37,13 +42,13 @@ fun handle_compute(req: *http.Request, metrics: *sync.Mutex![Metrics], log_mu: *
 
         const out_json = f"{{\"ok\":true,\"n\":{n},\"fib_mod\":{b % 1_000_000_007}}}";
         {
-            var m = metrics.lock();
+            var m = ctx.state.metrics.lock();
             m.get_mut().requests += 1;
             m.get_mut().bytes_in += body_bytes.len() as u64;
             m.get_mut().bytes_out += out_json.len() as u64;
         }
         {
-            var lf = log_mu.lock();
+            var lf = ctx.state.log_mu.lock();
             _ = lf.get_mut().write(f"{n}\n".as_bytes());
         }
 
@@ -60,30 +65,29 @@ fun main() -> Result![(), io.IoError] {
     const workers = if args.len() > 3 { yield i64.parse(args[3]).unwrap_or(16); } else { yield 16; };
 
     const log_path = "/tmp/slang_service_audit.log";
-    var log_file = fs.File.create(log_path)?;
-    log_file.set_permissions(fs.Permissions(0o600))?;
+    var log_file = fs.File.open_with(log_path, fs.OpenOptions.create().mode(0o600))?;
 
-    var metrics = sync.Arc(sync.Mutex(Metrics.{}));
-    var log_mu = sync.Arc(sync.Mutex(move log_file));
+    var state = AppState.{
+        metrics: sync.Mutex(Metrics.{}),
+        log_mu: sync.Mutex(move log_file),
+    };
     var stop_ch: Chan![bool] = Chan![bool](1);
 
     const h2c_addr = net.SocketAddr.parse("127.0.0.1:18080")?;
     const h3_addr = net.SocketAddr.parse("127.0.0.1:18443")?;
     const tls_cfg = tls.TlsConfig.self_signed_ephemeral(&["h2", "h3"]);
 
-    const handler = fun[metrics, log_mu](req: *http.Request) -> http.Response {
-        return handle_compute(req, metrics.get(), log_mu.get());
-    };
-
-    if proto == "h3" {
-        cor fun[h3_addr, tls_cfg, handler, stop_ch]() {
-            _ = http.Server.listen_h3(h3_addr, quic.QuicConfig(tls_cfg), handler, stop_ch);
+    const server_task = if proto == "h3" {
+        yield cor fun[h3_addr, tls_cfg, state, stop_ch]() -> AppState {
+            _ = http.Server.listen_h3(h3_addr, quic.QuicConfig(tls_cfg), move state, handle_compute, stop_ch);
+            return state;
         }();
     } else {
-        cor fun[h2c_addr, handler, stop_ch]() {
-            _ = http.Server.listen_h2c(h2c_addr, handler, stop_ch);
+        yield cor fun[h2c_addr, state, stop_ch]() -> AppState {
+            _ = http.Server.listen_h2c(h2c_addr, move state, handle_compute, stop_ch);
+            return state;
         }();
-    }
+    };
 
     var wg = sync.WaitGroup();
     const per_worker = total_reqs / workers;
@@ -106,9 +110,10 @@ fun main() -> Result![(), io.IoError] {
 
     wg.wait();
     stop_ch <- true;
+    const final_state = wait server_task;
     fs.remove(log_path)?;
 
-    const snap = metrics.get().lock();
+    const snap = final_state.metrics.lock();
     println(f"bench_service proto={proto} reqs={snap.get().requests} in={snap.get().bytes_in} out={snap.get().bytes_out}");
     return Result.Ok(());
 }
