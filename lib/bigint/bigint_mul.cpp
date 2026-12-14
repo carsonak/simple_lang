@@ -1,5 +1,5 @@
 /// @file
-/// @brief Schoolbook and Karatsuba multiplication for BigInt limbs.
+/// @brief Base-2^64 schoolbook and Karatsuba multiplication for BigInt limbs.
 
 #include "bigint_internal.hpp"
 
@@ -7,54 +7,52 @@
 
 namespace slang::bigint {
 
-std::vector<std::uint32_t> LimbOps::mul_small(std::span<const std::uint32_t> a,
-                                              std::uint32_t rhs)
+std::vector<std::uint64_t> LimbOps::mul_small(std::span<const std::uint64_t> a,
+                                              std::uint64_t rhs)
 {
-    if (rhs == 0U || (a.size() == 1 && a[0] == 0U))
-        return {0U};
+    if (rhs == 0ULL || (a.size() == 1 && a[0] == 0ULL))
+        return {0ULL};
 
-    std::vector<std::uint32_t> out;
+    std::vector<std::uint64_t> out;
     out.reserve(a.size() + 1);
-    std::uint64_t carry = 0;
+    u128 carry = 0;
 
-    for (std::uint32_t limb : a) {
-        const std::uint64_t prod =
-            static_cast<std::uint64_t>(limb) * rhs + carry;
-        out.push_back(static_cast<std::uint32_t>(prod % kBase));
-        carry = prod / kBase;
+    for (std::uint64_t limb : a) {
+        const u128 prod = static_cast<u128>(limb) * rhs + carry;
+        out.push_back(static_cast<std::uint64_t>(prod));
+        carry = prod >> 64U;
     }
     if (carry > 0)
-        out.push_back(static_cast<std::uint32_t>(carry));
+        out.push_back(static_cast<std::uint64_t>(carry));
     trim(out);
     return out;
 }
 
-std::vector<std::uint32_t>
-LimbOps::mul_schoolbook(std::span<const std::uint32_t> a,
-                        std::span<const std::uint32_t> b)
+std::vector<std::uint64_t>
+LimbOps::mul_schoolbook(std::span<const std::uint64_t> a,
+                        std::span<const std::uint64_t> b)
 {
-    std::vector<std::uint32_t> out(a.size() + b.size(), 0U);
+    std::vector<std::uint64_t> out(a.size() + b.size(), 0ULL);
     for (std::size_t i = 0; i < a.size(); ++i) {
-        if (a[i] == 0U)
+        if (a[i] == 0ULL)
             continue;
-        std::uint64_t carry = 0;
+        u128 carry = 0;
         for (std::size_t j = 0; j < b.size(); ++j) {
-            // Maximum intermediate is (kBase - 1)^2 + 2*(kBase - 1) < 10^18 < 2^64.
-            const std::uint64_t cur =
-                static_cast<std::uint64_t>(out[i + j]) +
-                static_cast<std::uint64_t>(a[i]) * b[j] + carry;
-            out[i + j] = static_cast<std::uint32_t>(cur % kBase);
-            carry = cur / kBase;
+            // Maximum intermediate: (2^64-1)^2 + 2*(2^64-1) = 2^128 - 1 (fits u128 exactly).
+            const u128 cur = static_cast<u128>(out[i + j]) +
+                             static_cast<u128>(a[i]) * b[j] + carry;
+            out[i + j] = static_cast<std::uint64_t>(cur);
+            carry = cur >> 64U;
         }
-        out[i + b.size()] += static_cast<std::uint32_t>(carry);
+        out[i + b.size()] += static_cast<std::uint64_t>(carry);
     }
     trim(out);
     return out;
 }
 
-std::vector<std::uint32_t>
-LimbOps::mul_karatsuba(std::span<const std::uint32_t> a,
-                       std::span<const std::uint32_t> b)
+std::vector<std::uint64_t>
+LimbOps::mul_karatsuba(std::span<const std::uint64_t> a,
+                       std::span<const std::uint64_t> b)
 {
     if (a.size() < kKaratsubaThreshold || b.size() < kKaratsubaThreshold)
         return mul_schoolbook(a, b);
@@ -70,30 +68,29 @@ LimbOps::mul_karatsuba(std::span<const std::uint32_t> a,
     const auto b_lo = b.subspan(0, b_split);
     const auto b_hi = b.subspan(b_split);
 
-    std::vector<std::uint32_t> z0 = mul_karatsuba(a_lo, b_lo);
-    std::vector<std::uint32_t> z2 =
-        (a_hi.empty() || b_hi.empty()) ? std::vector<std::uint32_t>{0U}
+    std::vector<std::uint64_t> z0 = mul_karatsuba(a_lo, b_lo);
+    std::vector<std::uint64_t> z2 =
+        (a_hi.empty() || b_hi.empty()) ? std::vector<std::uint64_t>{0ULL}
                                        : mul_karatsuba(a_hi, b_hi);
 
-    std::vector<std::uint32_t> a_sum = add_abs(a_lo, a_hi);
-    std::vector<std::uint32_t> b_sum = add_abs(b_lo, b_hi);
-    std::vector<std::uint32_t> z1 = mul_karatsuba(a_sum, b_sum);
+    std::vector<std::uint64_t> a_sum = add_abs(a_lo, a_hi);
+    std::vector<std::uint64_t> b_sum = add_abs(b_lo, b_hi);
+    std::vector<std::uint64_t> z1 = mul_karatsuba(a_sum, b_sum);
     z1 = sub_abs(z1, z2);
     z1 = sub_abs(z1, z0);
 
-    std::vector<std::uint32_t> out(
+    std::vector<std::uint64_t> out(
         std::max({z0.size(), z1.size() + half, z2.size() + (2 * half)}) + 1,
-        0U);
+        0ULL);
 
-    auto add_shifted = [&out](const std::vector<std::uint32_t>& src,
+    auto add_shifted = [&out](const std::vector<std::uint64_t>& src,
                               std::size_t shift) {
-        std::uint64_t carry = 0;
+        u128 carry = 0;
         for (std::size_t i = 0; i < src.size() || carry > 0; ++i) {
-            const std::uint64_t sv = (i < src.size()) ? src[i] : 0U;
-            const std::uint64_t sum =
-                static_cast<std::uint64_t>(out[shift + i]) + sv + carry;
-            out[shift + i] = static_cast<std::uint32_t>(sum % kBase);
-            carry = sum / kBase;
+            const u128 sv = (i < src.size()) ? src[i] : 0ULL;
+            const u128 sum = static_cast<u128>(out[shift + i]) + sv + carry;
+            out[shift + i] = static_cast<std::uint64_t>(sum);
+            carry = sum >> 64U;
         }
     };
 
@@ -115,7 +112,23 @@ BigInt operator*(const BigInt& lhs, const BigInt& rhs)
     if (lhs.is_zero() || rhs.is_zero())
         return BigInt{};
 
-    auto prod = LimbOps::mul_karatsuba(lhs.limbs_, rhs.limbs_);
+    // Inline 1-limb SVO fast path.
+    if (lhs.is_inline_ && rhs.is_inline_) {
+        const u128 prod =
+            static_cast<u128>(lhs.inline_limb_) * rhs.inline_limb_;
+        const bool neg = lhs.is_negative_ != rhs.is_negative_;
+        if ((prod >> 64U) == 0) {
+            BigInt out = BigInt::from_u64(static_cast<std::uint64_t>(prod));
+            out.is_negative_ = neg;
+            return out;
+        }
+        return BigInt(std::vector<std::uint64_t>{
+                          static_cast<std::uint64_t>(prod),
+                          static_cast<std::uint64_t>(prod >> 64U)},
+                      neg);
+    }
+
+    auto prod = LimbOps::mul_karatsuba(lhs.limbs_span(), rhs.limbs_span());
     return BigInt(std::move(prod), lhs.is_negative_ != rhs.is_negative_);
 }
 

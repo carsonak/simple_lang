@@ -103,10 +103,10 @@ int64_t slang_rt_bigint_to_i64(const SlangBigInt* a)
 {
     if (a == nullptr)
         return 0;
-    const std::string dec = a->value.to_string();
-    int64_t out = 0;
-    std::from_chars(dec.data(), dec.data() + dec.size(), out);
-    return out;
+    if (auto v = a->value.to_i64())
+        return *v;
+    const auto words = a->value.to_twos_complement_words(64);
+    return words.empty() ? 0 : static_cast<int64_t>(words[0]);
 }
 
 int64_t slang_rt_i64_pow(int64_t base, int64_t exp)
