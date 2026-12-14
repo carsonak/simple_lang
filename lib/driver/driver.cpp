@@ -8,8 +8,12 @@
 #include <iterator>
 #include <utility>
 
+#include "slang/ast/ast_printer.hpp"
 #include "slang/diag/diagnostic.hpp"
+#include "slang/hir/hir_printer.hpp"
 #include "slang/lexer/lexer.hpp"
+#include "slang/parser/parser.hpp"
+#include "slang/sema/sema.hpp"
 
 namespace slang::driver {
 
@@ -61,7 +65,15 @@ parse_cli_args(int argc, const char* const* argv)
             opts.show_help = true;
         } else if (arg == "--emit-comments") {
             opts.emit_comments = true;
+        } else if (arg == "--dump-tokens") {
+            opts.dump_tokens = true;
         } else if (arg == "--no-tokens") {
+            opts.dump_tokens = false;
+        } else if (arg == "--dump-ast") {
+            opts.dump_ast = true;
+            opts.dump_tokens = false;
+        } else if (arg == "--emit-hir") {
+            opts.emit_hir = true;
             opts.dump_tokens = false;
         } else if (arg == "--log-level" || arg.starts_with("--log-level=")) {
             auto val = consume_flag_value(argc, argv, i, arg, "--log-level");
@@ -94,7 +106,10 @@ void print_usage(std::ostream& out, std::string_view program_name)
         << "Options:\n"
         << "  -h, --help                Show this help message\n"
         << "  --emit-comments           Preserve comment tokens in output\n"
+        << "  --dump-tokens             Dump lexical tokens to stdout\n"
         << "  --no-tokens               Suppress token dump on stdout\n"
+        << "  --dump-ast                Parse source and print AST\n"
+        << "  --emit-hir                Analyze source and emit Typed HIR\n"
         << "  --log-level=<lvl>         trace|debug|info|warn|error|off\n"
         << "  --log-filter=<cats>       Comma-separated: driver,source,lexer,parser,sema,hir,module,bigint,codegen,runtime,all\n";
 }
@@ -105,6 +120,23 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                        std::ostream& err, support::Logger& logger) const
 {
     diag::DiagnosticEngine diags;
+
+    if (options_.dump_ast || options_.emit_hir) {
+        parser::Parser p(buffer, diags, &logger);
+        auto parsed = p.parse_program();
+        if (options_.dump_ast && !diags.has_errors())
+            ast::print_ast(parsed.program, out);
+        if (options_.emit_hir && !diags.has_errors()) {
+            sema::SemanticAnalyzer analyzer(diags, &logger);
+            auto hir_mod = analyzer.analyze(buffer.name(), parsed.program);
+            if (!diags.has_errors())
+                hir::print_hir(hir_mod, out);
+        }
+        for (const auto& d : diags.diagnostics())
+            diag::render_diagnostic(d, buffer, err, 1);
+        return diags.has_errors() ? 1 : 0;
+    }
+
     lexer::Lexer lex(buffer, diags, &logger,
                      lexer::LexerOptions{.emit_comments = options_.emit_comments});
     const auto tokens = lex.tokenize_all();

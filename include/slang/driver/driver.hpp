@@ -25,6 +25,8 @@ struct DriverOptions {
     support::LogCategory log_categories = support::LogCategory::All; ///< Enabled logging subsystem filter.
     bool emit_comments = false; ///< Preserves comment tokens when `true`.
     bool dump_tokens = true;    ///< Prints formatted tokens to stdout when `true`.
+    bool dump_ast = false;      ///< Parses input and dumps the arena AST when `true`.
+    bool emit_hir = false;      ///< Runs semantic analysis and emits Typed HIR when `true`.
     bool show_help = false;     ///< Prints usage information and exits with `0` when `true`.
     bool interactive = false;   ///< Runs line-by-line interactive prompt mode when `true`.
 };

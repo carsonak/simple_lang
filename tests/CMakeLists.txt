@@ -24,6 +24,18 @@ if(SIMPLE_LANG_ENABLE_TESTING)
                            slang_lexer
     )
 
+    add_executable(test_parser parser/test_parser.cpp)
+    target_link_libraries(
+        test_parser PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                            slang_parser slang_module
+    )
+
+    add_executable(test_sema_hir sema/test_sema_hir.cpp)
+    target_link_libraries(
+        test_sema_hir PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                              slang_parser slang_sema slang_hir
+    )
+
     add_executable(test_logger_and_diag support/test_logger_and_diag.cpp)
     target_link_libraries(
         test_logger_and_diag PRIVATE Catch2::Catch2WithMain
@@ -46,6 +58,8 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     catch_discover_tests(test_bigint)
     catch_discover_tests(test_source_reader)
     catch_discover_tests(test_lexer)
+    catch_discover_tests(test_parser)
+    catch_discover_tests(test_sema_hir)
     catch_discover_tests(test_logger_and_diag)
     catch_discover_tests(test_driver)
     catch_discover_tests(test_llvm_smoke)
@@ -55,6 +69,6 @@ if(SIMPLE_LANG_ENABLE_BENCHMARKS)
     add_executable(slang_benchmarks benchmarks/bench_compiler.cpp)
     target_link_libraries(
         slang_benchmarks PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                                 slang_bigint slang_lexer
+                                 slang_bigint slang_lexer slang_parser
     )
 endif()

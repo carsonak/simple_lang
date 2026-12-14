@@ -84,3 +84,37 @@ TEST_CASE("Driver interactive mode handles multiline nested block comments",
     CHECK(out.str().find("OP_ADD") != std::string::npos);
     CHECK(out.str().find("NUM = 2") != std::string::npos);
 }
+
+TEST_CASE("Driver supports --dump-ast and --emit-hir modes", "[driver]")
+{
+    const std::string src = "fun add(a: i64, b: i64) -> i64 { return a + b; }";
+
+    {
+        DriverOptions opts;
+        opts.dump_ast = true;
+        opts.dump_tokens = false;
+        Driver driver(opts);
+
+        std::istringstream in(src);
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 0);
+        CHECK(err.str().empty());
+        CHECK(out.str().find("(fun add") != std::string::npos);
+    }
+
+    {
+        DriverOptions opts;
+        opts.emit_hir = true;
+        opts.dump_tokens = false;
+        Driver driver(opts);
+
+        std::istringstream in(src);
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 0);
+        CHECK(err.str().empty());
+        CHECK(out.str().find("hir module <stdin>") != std::string::npos);
+        CHECK(out.str().find("fun add(") != std::string::npos);
+    }
+}
