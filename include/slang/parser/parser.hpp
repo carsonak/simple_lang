@@ -1,0 +1,118 @@
+/// @file
+/// @brief Recursive-descent and Pratt expression parser constructing arena ASTs.
+
+#ifndef SLANG_PARSER_PARSER_HPP
+#define SLANG_PARSER_PARSER_HPP
+
+#include <cstddef>
+#include <string_view>
+#include <vector>
+
+#include "slang/ast/arena.hpp"
+#include "slang/ast/ast.hpp"
+#include "slang/diag/diagnostic.hpp"
+#include "slang/lexer/token.hpp"
+#include "slang/source/source_buffer.hpp"
+#include "slang/support/logger.hpp"
+
+namespace slang {
+/// @brief Syntactic analysis converting token streams into span-preserving ASTs.
+namespace parser {
+
+/// @brief Owning result returned by Parser::parse_program(), pairing the root AST with its arena.
+struct ParseResult {
+    ast::BumpArena arena; ///< Monotonic arena owning all AST nodes, spans, and interned strings.
+    ast::Program program; ///< Root program node pointing into `arena`.
+};
+
+/// @brief Hand-written LL(2) recursive-descent + 10-level Pratt expression parser
+///        with panic-mode error recovery and caret diagnostics.
+class Parser {
+public:
+    /// @brief Constructs a parser scanning @p buffer via slang::lexer::Lexer.
+    /// @param buffer Immutable source buffer (must outlive diagnostics rendering).
+    /// @param diag Diagnostic engine receiving lexical and syntax errors.
+    /// @param logger Optional logger for parser phase timings and trace events.
+    Parser(const source::SourceBuffer& buffer, diag::DiagnosticEngine& diag,
+           support::Logger* logger = nullptr);
+
+    /// @brief Parses a complete `.sl` source file into an arena-backed AST Program.
+    /// @return ParseResult owning both the AST arena and the root Program.
+    [[nodiscard]] ParseResult parse_program();
+
+    /// @brief Parses a single standalone expression (used by tests and REPL evaluation).
+    /// @param arena Target arena receiving the allocated expression tree.
+    /// @return Pointer to the parsed Expr (or ErrorExpr on failure).
+    [[nodiscard]] const ast::Expr* parse_single_expr(ast::BumpArena& arena);
+
+private:
+    const lexer::Token& peek(std::size_t offset = 0) const noexcept;
+    const lexer::Token& previous() const noexcept;
+    bool at_eof() const noexcept;
+    bool check(lexer::TokenKind kind, std::size_t offset = 0) const noexcept;
+    const lexer::Token& advance() noexcept;
+    bool match(lexer::TokenKind kind) noexcept;
+    bool expect(lexer::TokenKind kind, std::string_view expected_desc);
+
+    std::string_view take_doc_comments(ast::BumpArena& arena);
+    void skip_trivia() noexcept;
+    void synchronize_top_item() noexcept;
+    void synchronize_stmt() noexcept;
+
+    ast::ImportDecl parse_import(ast::BumpArena& arena);
+    const ast::Item* parse_top_item(ast::BumpArena& arena);
+    ast::FunDecl parse_fun_decl(ast::BumpArena& arena, bool is_pub,
+                                std::string_view doc, bool require_body);
+    ast::StructDecl parse_struct_decl(ast::BumpArena& arena, bool is_pub,
+                                      bool is_packed, std::string_view doc);
+    ast::EnumDecl parse_enum_decl(ast::BumpArena& arena, bool is_pub,
+                                  std::string_view doc);
+    ast::InterfaceDecl parse_interface_decl(ast::BumpArena& arena, bool is_pub,
+                                            std::string_view doc);
+    ast::TypeAliasDecl parse_type_alias(ast::BumpArena& arena, bool is_pub,
+                                        std::string_view doc);
+    ast::ConstDecl parse_const_decl(ast::BumpArena& arena, bool is_pub,
+                                    std::string_view doc);
+
+    std::span<ast::GenericParam> parse_generic_params(ast::BumpArena& arena);
+    std::span<const ast::TypeNode*> parse_generic_args(ast::BumpArena& arena);
+    std::span<ast::Param> parse_param_list(ast::BumpArena& arena);
+    const ast::TypeNode* parse_type(ast::BumpArena& arena);
+
+    const ast::BlockStmt* parse_block(ast::BumpArena& arena,
+                                      std::string_view label = {});
+    const ast::Stmt* parse_stmt(ast::BumpArena& arena);
+    const ast::Stmt* parse_var_decl(ast::BumpArena& arena,
+                                    bool require_semicolon = true);
+    const ast::Stmt* parse_for_stmt(ast::BumpArena& arena,
+                                    std::string_view label = {});
+    const ast::Expr* parse_region_expr(ast::BumpArena& arena,
+                                       std::string_view label = {});
+    const ast::Expr* parse_if_expr(ast::BumpArena& arena,
+                                   std::string_view label = {});
+    const ast::Expr* parse_match_expr(ast::BumpArena& arena,
+                                      std::string_view label = {});
+    const ast::Pattern* parse_pattern(ast::BumpArena& arena);
+
+    const ast::Expr* parse_expr(ast::BumpArena& arena, int min_bp = 1);
+    const ast::Expr* parse_prefix(ast::BumpArena& arena);
+    const ast::Expr* parse_postfix(ast::BumpArena& arena, const ast::Expr* lhs);
+    const ast::Expr* parse_fstring(ast::BumpArena& arena);
+    const ast::Expr* parse_closure(ast::BumpArena& arena,
+                                   source::SourceLocation start);
+    const ast::Expr* parse_struct_literal_tail(ast::BumpArena& arena,
+                                               const ast::TypeNode* type,
+                                               source::SourceLocation start);
+    std::optional<ast::FormatSpec>
+    parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok);
+
+    std::vector<lexer::Token> tokens_;
+    std::size_t pos_ = 0;
+    diag::DiagnosticEngine& diag_;
+    support::Logger* logger_;
+};
+
+} // namespace parser
+} // namespace slang
+
+#endif // SLANG_PARSER_PARSER_HPP

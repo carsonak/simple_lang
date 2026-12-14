@@ -1,0 +1,206 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <map>
+#include <string>
+
+#include "slang/ast/ast_printer.hpp"
+#include "slang/diag/diagnostic.hpp"
+#include "slang/module/manifest.hpp"
+#include "slang/module/module_graph.hpp"
+#include "slang/parser/parser.hpp"
+#include "slang/source/source_buffer.hpp"
+
+using namespace slang::ast;
+using namespace slang::diag;
+using namespace slang::module;
+using namespace slang::parser;
+using namespace slang::source;
+
+namespace {
+
+ParseResult parse_src(std::string src, DiagnosticEngine& diag)
+{
+    SourceBuffer buf("unit.sl", std::move(src));
+    Parser p(buf, diag);
+    return p.parse_program();
+}
+
+} // namespace
+
+TEST_CASE("Parser enforces exact 10-level Pratt precedence and right-associative **",
+          "[parser][expr]")
+{
+    DiagnosticEngine diag;
+    SourceBuffer buf("expr.sl", "1 + 2 * 3 ** 2 ** 3 as i64 - -4");
+    Parser p(buf, diag);
+    BumpArena arena;
+    const Expr* expr = p.parse_single_expr(arena);
+
+    CHECK_FALSE(diag.has_errors());
+    // `**` is right-associative; `as` binds tighter than `**`; unary `-` binds tighter than `as`.
+    const std::string dump = format_expr(expr);
+    CHECK(dump ==
+          "(bin - (bin + (int 1) (bin * (int 2) (bin ** (int 3) (bin ** (int 2) (cast (int 3) as i64))))) (unary - (int 4)))");
+}
+
+TEST_CASE("Parser handles full top-level items, structs, enums, interfaces, generics, and doc comments",
+          "[parser]")
+{
+    const std::string src = R"(
+import std.io as io;
+
+/// 2D vector
+pub packed struct Vec2![T: Numeric] {
+    pub x: T;
+    pub y: T;
+
+    fun norm_sq(self: *Self) -> T {
+        return self.x * self.x + self.y * self.y;
+    }
+}
+
+enum Option![T] {
+    Some(T),
+    None,
+}
+
+interface Drop {
+    fun drop(self: *mut Self);
+}
+
+type Idx = usize;
+const MAX_N: usize = 64;
+)";
+
+    DiagnosticEngine diag;
+    auto parsed = parse_src(src, diag);
+    CHECK_FALSE(diag.has_errors());
+    REQUIRE(parsed.program.imports.size() == 1);
+    CHECK(parsed.program.imports[0].alias == "io");
+    REQUIRE(parsed.program.items.size() == 5);
+
+    const auto* st = std::get_if<StructDecl>(&parsed.program.items[0]->kind);
+    REQUIRE(st != nullptr);
+    CHECK(st->is_pub);
+    CHECK(st->is_packed);
+    CHECK(st->name == "Vec2");
+    CHECK(st->doc_comment == " 2D vector");
+    REQUIRE(st->generics.size() == 1);
+    CHECK(st->generics[0].name == "T");
+    REQUIRE(st->fields.size() == 2);
+    REQUIRE(st->methods.size() == 1);
+
+    const std::string ast_dump = format_ast(parsed.program);
+    CHECK(ast_dump.find("packed struct Vec2![T: Numeric]") != std::string::npos);
+    CHECK(ast_dump.find("enum Option![T]") != std::string::npos);
+    CHECK(ast_dump.find("interface Drop") != std::string::npos);
+}
+
+TEST_CASE("Parser parses for <- loops, 3-clause loops, labels, then/finally, f-strings, regions, cor, and closures",
+          "[parser][control]")
+{
+    const std::string src = R"(
+fun demo(items: []i64, ch: Chan![i64]) -> str {
+    var acc = 0;
+    :outer for idx, item <- items {
+        if item < 0 { continue :outer; }
+        acc += item;
+    } then {
+        acc += 1;
+    } finally {
+        ch <- acc;
+    }
+
+    for var i = 0; i < 10; i += 1 {
+        acc += i;
+    }
+
+    const r = region work(capacity: 4096) {
+        const p = Point.{ x: 1, y: 2 };
+        const t = cor compute@(region: work)(p.&);
+        yield wait t;
+    };
+
+    const f = fun[acc, move ch](a: i64) -> i64 { return a + acc; };
+    return f"acc={acc:x}, r={r:>4}, ch={'a'}";
+}
+)";
+
+    DiagnosticEngine diag;
+    auto parsed = parse_src(src, diag);
+    CHECK_FALSE(diag.has_errors());
+    REQUIRE(parsed.program.items.size() == 1);
+
+    const std::string dump = format_ast(parsed.program);
+    CHECK(dump.find("(range idx, item <- (id items))") != std::string::npos);
+    CHECK(dump.find("(then ") != std::string::npos);
+    CHECK(dump.find("(finally ") != std::string::npos);
+    CHECK(dump.find("(chan-send (id ch) (id acc))") != std::string::npos);
+    CHECK(dump.find("(region work (capacity (int 4096))") != std::string::npos);
+    CHECK(dump.find("(closure [acc move ch]") != std::string::npos);
+    CHECK(dump.find("(fstr ") != std::string::npos);
+    CHECK(dump.find(":x)") != std::string::npos);
+    CHECK(dump.find(":>4)") != std::string::npos);
+}
+
+TEST_CASE("Parser recovers cleanly across multiple syntax errors",
+          "[parser][diag]")
+{
+    const std::string src = R"(
+fun broken() -> i64 {
+    const a = 1 + ;
+    var b = 42;
+    const s = f"bad={b:9q}";
+    return b;
+}
+)";
+    DiagnosticEngine diag;
+    auto parsed = parse_src(src, diag);
+    CHECK(diag.has_errors());
+    CHECK(diag.error_count() >= 2);
+    REQUIRE(parsed.program.items.size() == 1);
+}
+
+TEST_CASE("Module manifest parser and acyclic import DAG detector work accurately",
+          "[module]")
+{
+    const std::string toml = R"(
+# Project manifest
+[package]
+name = "demo_app"
+edition = "2026"
+entry = "src"
+
+[paths]
+roots = ["src", "vendor"]
+
+[dependencies]
+math = "0.1.0"
+)";
+    auto m = parse_manifest(toml);
+    REQUIRE(m.has_value());
+    CHECK(m->package_name == "demo_app");
+    CHECK(m->edition == "2026");
+    REQUIRE(m->search_paths.size() == 2);
+    CHECK(m->deps["math"] == "0.1.0");
+
+    // Acyclic DAG: app -> math -> core
+    std::map<std::string, ModuleNode> dag;
+    dag["core"] = ModuleNode{.name = "core"};
+    dag["math"] = ModuleNode{.name = "math", .imports = {"core"}};
+    dag["app"] = ModuleNode{.name = "app", .imports = {"math", "core"}};
+    auto order = resolve_module_order(dag);
+    REQUIRE(order.has_value());
+    REQUIRE(order->size() == 3);
+    CHECK((*order)[0] == "core");
+    CHECK((*order)[1] == "math");
+    CHECK((*order)[2] == "app");
+
+    // Cycle: a -> b -> a
+    std::map<std::string, ModuleNode> cyclic;
+    cyclic["a"] = ModuleNode{.name = "a", .imports = {"b"}};
+    cyclic["b"] = ModuleNode{.name = "b", .imports = {"a"}};
+    auto bad = resolve_module_order(cyclic);
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error().find("circular module import") != std::string::npos);
+}
