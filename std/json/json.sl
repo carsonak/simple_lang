@@ -253,6 +253,7 @@ pub struct JsonReader![R: io.Reader] {
         return core.Result.Ok(());
     }
 
+    @[unsafe]
     fun read_number(self: *mut Self) -> core.Result![JsonToken, JsonError] {
         self.text.clear();
         var b = self.peek()?;
@@ -315,6 +316,7 @@ pub struct JsonReader![R: io.Reader] {
     }
 
     /// Reads a string, opening quote included, into `text`.
+    @[unsafe]
     fun read_string(self: *mut Self) -> core.Result![(), JsonError] {
         self.text.clear();
         self.skip();
@@ -483,6 +485,7 @@ pub enum JsonValue {
 }
 
 /// Copies a string into the region.
+@[unsafe]
 fun keep(s: str, arena: *core.Arena) -> str {
     const mem = arena.alloc(s.len());
     slang_rt_mem_copy(mem, str_ptr(s), s.len() as i64);
@@ -585,6 +588,7 @@ pub struct JsonWriter![W: io.Writer] {
         };
     }
 
+    @[unsafe]
     fun raw(self: *mut Self, data: []u8) -> Written {
         var off: usize = 0;
         for off < data.len() {
@@ -733,6 +737,7 @@ pub struct JsonWriter![W: io.Writer] {
         return self.raw(buf[at..20]);
     }
 
+    @[unsafe]
     pub fun write_bigint(self: *mut Self, n: bigint) -> Written {
         self.before_value()?;
         var buf = collections.ByteBuf(64);
@@ -747,6 +752,7 @@ pub struct JsonWriter![W: io.Writer] {
 
     /// Writes a number that reads back as the same `f64`. JSON has no NaN or
     /// infinity, so those fail.
+    @[unsafe]
     pub fun write_f64(self: *mut Self, x: f64) -> Written {
         if x - x != 0.0 {
             return Written.Err(io.IoError.InvalidInput);

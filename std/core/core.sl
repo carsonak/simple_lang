@@ -23,6 +23,7 @@ pub struct Arena {
     reg: *mut u8;
     gen: u64;
 
+    @[unsafe]
     pub fun current() -> Self {
         const r = active_region();
         return Arena.{ reg: r, gen: if (r as usize) == 0 { yield 0; } else { yield slang_rt_region_gen(r); } };
@@ -33,11 +34,13 @@ pub struct Arena {
     }
 
     /// False once the region is gone, along with everything allocated from it.
+    @[unsafe]
     pub fun is_live(self: *Self) -> bool {
         return not self.is_region() or slang_rt_region_gen(self.reg) == self.gen;
     }
 
     /// Traps when the region is gone.
+    @[unsafe]
     pub fun check(self: *Self) {
         if self.is_region() {
             slang_rt_check_gen(self.reg, self.gen);
@@ -45,6 +48,7 @@ pub struct Arena {
     }
 
     /// Returns at least one byte, aligned for any type.
+    @[unsafe]
     pub fun alloc(self: *Self, bytes: usize) -> *mut u8 {
         const n = if bytes == 0 { yield 1; } else { yield bytes; };
         if self.is_region() {
@@ -55,6 +59,7 @@ pub struct Arena {
     }
 
     /// Does nothing for region memory, which is reclaimed all at once.
+    @[unsafe]
     pub fun free(self: *Self, ptr: *mut u8) {
         if not self.is_region() {
             slang_rt_mem_free(ptr);
@@ -248,6 +253,7 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard {
 pub struct Rc![T] {
     raw: *mut u8;
 
+    @[unsafe]
     pub fun new(val: T) -> Self {
         const elem_sz = size_of![T]();
         const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
@@ -257,20 +263,24 @@ pub struct Rc![T] {
         return Rc![T].{ raw: mem };
     }
 
+    @[unsafe]
     pub fun clone(self: *Self) -> Self {
         const rc = ptr_read![i64](self.raw);
         ptr_write![i64](self.raw, rc + 1);
         return Rc![T].{ raw: self.raw };
     }
 
+    @[unsafe]
     pub fun get(self: *Self) -> *T {
         return ptr_offset(self.raw, 8) as *T;
     }
 
+    @[unsafe]
     pub fun strong_count(self: *Self) -> i64 {
         return ptr_read![i64](self.raw);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         const rc = ptr_read![i64](self.raw);
         if rc <= 1 {
@@ -285,6 +295,7 @@ pub struct Rc![T] {
 pub struct Arc![T] {
     raw: *mut u8;
 
+    @[unsafe]
     pub fun new(val: T) -> Self {
         const elem_sz = size_of![T]();
         const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
@@ -294,19 +305,23 @@ pub struct Arc![T] {
         return Arc![T].{ raw: mem };
     }
 
+    @[unsafe]
     pub fun clone(self: *Self) -> Self {
         __core_atomic_add(self.raw as *mut i64, 1);
         return Arc![T].{ raw: self.raw };
     }
 
+    @[unsafe]
     pub fun get(self: *Self) -> *T {
         return ptr_offset(self.raw, 8) as *T;
     }
 
+    @[unsafe]
     pub fun strong_count(self: *Self) -> i64 {
         return __core_atomic_load(self.raw as *i64);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         const prev = __core_atomic_sub(self.raw as *mut i64, 1);
         if prev <= 1 {

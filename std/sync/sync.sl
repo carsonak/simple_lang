@@ -131,6 +131,7 @@ pub struct MutexGuard![T] {
         self.data_ptr.* = move val;
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_mutex_unlock(self.handle);
@@ -143,15 +144,18 @@ pub struct Mutex![T] {
     handle: *mut u8;
     value: T;
 
+    @[unsafe]
     pub fun new(val: T) -> Self {
         return Mutex![T].{ handle: slang_rt_mutex_new(), value: move val };
     }
 
+    @[unsafe]
     pub fun lock(self: *mut Self) -> MutexGuard![T] {
         slang_rt_mutex_lock(self.handle);
         return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.&mut };
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_mutex_drop(self.handle);
@@ -163,22 +167,27 @@ pub struct Mutex![T] {
 pub struct Semaphore {
     handle: *mut u8;
 
+    @[unsafe]
     pub fun new(permits: i64 = 1) -> Self {
         return Semaphore.{ handle: slang_rt_sem_new(permits) };
     }
 
+    @[unsafe]
     pub fun acquire(self: *Self) {
         slang_rt_sem_acquire(self.handle);
     }
 
+    @[unsafe]
     pub fun try_acquire(self: *Self) -> bool {
         return slang_rt_sem_try_acquire(self.handle) != 0;
     }
 
+    @[unsafe]
     pub fun release(self: *Self) {
         slang_rt_sem_release(self.handle);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_sem_drop(self.handle);
@@ -190,22 +199,27 @@ pub struct Semaphore {
 pub struct WaitGroup {
     handle: *mut u8;
 
+    @[unsafe]
     pub fun new() -> Self {
         return WaitGroup.{ handle: slang_rt_wg_new() };
     }
 
+    @[unsafe]
     pub fun add(self: *Self, delta: i64) {
         slang_rt_wg_add(self.handle, delta);
     }
 
+    @[unsafe]
     pub fun done(self: *Self) {
         slang_rt_wg_done(self.handle);
     }
 
+    @[unsafe]
     pub fun wait_all(self: *Self) {
         slang_rt_wg_wait(self.handle);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_wg_drop(self.handle);

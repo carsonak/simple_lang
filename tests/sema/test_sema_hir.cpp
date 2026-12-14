@@ -445,3 +445,24 @@ TEST_CASE("An unmet interface lists what is wrong, once", "[sema][diag]")
     CHECK(d.hint.find("'name' is fun() -> i64, not fun() -> str") !=
           std::string::npos);
 }
+
+TEST_CASE("Raw memory and C functions need @[unsafe]", "[sema][diag][unsafe]")
+{
+    const std::string c = "extern \"C\" fun abs(x: i32) -> i32; ";
+    CHECK(error_codes("fun f() { const p = 8 as *i64; }") == "S0038");
+    CHECK(error_codes("fun f(a: i32) { const p = a.& as *i64; }") == "S0038");
+    CHECK(error_codes("fun f(a: i32) { const p = a.& as *mut i32; }") ==
+          "S0038");
+    CHECK(error_codes("fun f(p: *i64) { _ = ptr_read![i64](p); }") == "S0038");
+    CHECK(error_codes("fun f(s: str) { _ = str_ptr(s); }") == "S0038");
+    CHECK(error_codes(c + "fun f() { _ = abs(1); }") == "S0038");
+    CHECK(error_codes(c + "fun f() { const g = abs; }") == "S0038");
+    CHECK(error_codes("struct B![T] { v: T; fun f(self: *Self, p: *T) { "
+                      "_ = ptr_read![T](p); } }") == "S0038");
+    CHECK(error_codes("fun f(a: i32) { var b = a; const p = b.&mut as *i32; "
+                      "const n = p as usize; }") == "");
+    CHECK(error_codes(c + "@[unsafe] fun f() -> i32 { const p = 8 as *i64; "
+                          "const g = fun[]() -> i32 { return abs(1); }; "
+                          "return g(); } "
+                          "fun h() -> i32 { return f(); }") == "");
+}

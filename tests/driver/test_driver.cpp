@@ -604,6 +604,7 @@ fun is(path: str, want: str) -> bool {
     return match fs.read_all(path) { core.Result.Ok(b) => b.as_str() == want, core.Result.Err(_) => false, };
 }
 
+@[unsafe]
 fun run() -> core.Result![i64, io.IoError] {
     fs.create_dir("sub")?;
     const a = "sub/a.txt";
@@ -785,6 +786,7 @@ struct Trickle {
 struct Choppy {
     out: *mut collections.ByteBuf;
     left: i64;
+    @[unsafe]
     pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, io.IoError] {
         if self.left == 0 { return core.Result.Err(io.IoError.BrokenPipe); }
         self.left -= 1;
@@ -795,6 +797,7 @@ struct Choppy {
     pub fun flush(self: *mut Self) -> core.Result![(), io.IoError] { return core.Result.Ok(()); }
 }
 
+@[unsafe]
 fun run() -> core.Result![i64, io.IoError] {
     var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast".as_bytes()) }, 3);
     var line = collections.ByteBuf();
@@ -979,6 +982,7 @@ fun rejects(src: str, want: i64, at: usize) -> bool {
     };
 }
 
+@[unsafe]
 fun raw_string(bytes: []u8) -> i64 {
     return :r region {
         match json.parse(str_from_raw(slice_ptr(bytes), bytes.len())) {

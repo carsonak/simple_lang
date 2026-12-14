@@ -9,6 +9,7 @@
 #include "slang/hir/drop_info.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <format>
 #include <limits>
@@ -1375,17 +1376,25 @@ private:
     ///        checks its methods.
     void check_generic_types()
     {
-        const auto check = [this](const std::string& base, const auto* decl) {
+        struct Template {
+            std::map<std::string, TypeId> env = {};
+            std::map<TypeId, std::vector<Bound>> bounds = {};
+            std::span<const ast::FunDecl* const> methods = {};
+        };
+        std::map<std::string, Template> templates;
+        // Methods are only queued while some function is being lowered.
+        HirFunction nowhere;
+        const auto instantiate = [&](const std::string& base,
+                                     const auto* decl) {
             if (decl->generics.empty())
                 return;
             param_bounds_.clear();
-            std::map<std::string, TypeId> env;
+            Template t;
             const ScopedModulePrefix in_module(*this, module_prefix_of(base));
-            const auto params = declare_params(decl->generics, env);
-            // Methods are only queued while some function is being lowered.
-            HirFunction nowhere;
+            const auto params = declare_params(decl->generics, t.env);
+            t.bounds = param_bounds_;
+            t.methods = decl->methods;
             cur_fn_ = &nowhere;
-            const std::size_t first = pending_mono_funs_.size();
             TypeId self = kInvalidTypeId;
             if constexpr (std::is_same_v<std::decay_t<decltype(*decl)>,
                                          ast::StructDecl>)
@@ -1395,23 +1404,31 @@ private:
                 self = instantiate_generic_enum(base, decl, params,
                                                 decl->span);
             cur_fn_ = nullptr;
-            if (self == mod_.types.error_ty())
-                return;
-            const std::string owner = mangle_generic(base, params);
-            std::vector<PendingMonoFun> bodies;
-            for (std::size_t i = first; i < pending_mono_funs_.size(); ++i) {
-                if (pending_mono_funs_[i].owner_struct == owner)
-                    bodies.push_back(pending_mono_funs_[i]);
-            }
-            for (const PendingMonoFun& body : bodies)
-                check_body(body.canonical_name, body.ast, owner,
-                           body.type_env);
-            check_generic_methods(owner, decl->methods, env);
+            if (self != mod_.types.error_ty())
+                templates.emplace(mangle_generic(base, params), std::move(t));
         };
         for (const auto& [name, decl] : struct_decls_)
-            check(name, decl);
+            instantiate(name, decl);
         for (const auto& [name, decl] : enum_decls_)
-            check(name, decl);
+            instantiate(name, decl);
+
+        // One template may have instantiated another, so all of the queue
+        // belongs to them. Lowering a body can grow it.
+        std::set<std::string> checked;
+        for (std::size_t i = 0; i < pending_mono_funs_.size(); ++i) {
+            const PendingMonoFun body = pending_mono_funs_[i];
+            const auto t = templates.find(body.owner_struct);
+            if (t == templates.end() ||
+                !checked.insert(body.canonical_name).second)
+                continue;
+            param_bounds_ = t->second.bounds;
+            check_body(body.canonical_name, body.ast, body.owner_struct,
+                       body.type_env);
+        }
+        for (const auto& [owner, t] : templates) {
+            param_bounds_ = t.bounds;
+            check_generic_methods(owner, t.methods, t.env);
+        }
     }
 
     /// @brief Checks generic functions and the generic methods of plain types.
@@ -1834,6 +1851,8 @@ private:
         fn.ret_type = sig.ret_type;
         fn.span = decl->span;
 
+        cur_unsafe_ = std::ranges::any_of(
+            decl->attrs, [](const auto& a) { return a.name == "unsafe"; });
         cur_fn_ = &fn;
         cur_declares_return_ = decl->ret_type != nullptr;
         cur_owner_struct_ = owner_struct;
@@ -2449,6 +2468,18 @@ private:
                                std::move(hint));
     }
 
+    /// @brief Reports @p what outside a function marked `@[unsafe]` (`S0038`).
+    void require_unsafe(std::string_view what, source::SourceSpan span)
+    {
+        if (!cur_unsafe_)
+            report_once("S0038",
+                        std::format("{} needs a function marked '@[unsafe]'",
+                                    what),
+                        span,
+                        "the author of such a function, not the compiler, "
+                        "guarantees that it is correct");
+    }
+
     /// @brief Returns the error type when @p type is a `Result`-like enum, that
     ///        is one with `Ok` and `Err` variants.
     [[nodiscard]] std::optional<TypeId> result_error_type(TypeId type) const
@@ -2842,6 +2873,18 @@ private:
                             expr->span);
                         return error_expr(expr->span);
                     }
+                    if (const auto* to = std::get_if<PointerType>(
+                            &mod_.types.get(dst).kind)) {
+                        const auto* from = std::get_if<PointerType>(
+                            &mod_.types.get(op->type).kind);
+                        if (from == nullptr)
+                            require_unsafe("making a pointer from a number",
+                                           expr->span);
+                        else if (from->pointee != to->pointee ||
+                                 (to->is_mut && !from->is_mut))
+                            require_unsafe("changing what a pointer points to",
+                                           expr->span);
+                    }
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = dst,
                         .span = expr->span,
@@ -3152,6 +3195,8 @@ private:
             return error_expr(span);
         }
         const auto& sig = fn_sigs_.at(target);
+        if (sig.ast != nullptr && sig.ast->is_extern)
+            require_unsafe("using an 'extern' function", span);
         const TypeId fty = mod_.types.intern_function(FunctionType{
             .params = sig.param_types,
             .ret = sig.ret_type,
@@ -3870,6 +3915,8 @@ private:
         }
 
         const FnSig& sig = fn_sigs_.at(target); // std::map: stable reference
+        if (sig.ast != nullptr && sig.ast->is_extern)
+            require_unsafe("calling an 'extern' function", site.span);
         HirCall hc;
         hc.callee_name = target;
         hc.is_coro_spawn = site.is_coro_spawn;
@@ -4145,6 +4192,11 @@ private:
 
         // Built-in low-level pointer/slice/size intrinsics for pure-simple_lang std
         if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
+            static constexpr std::array<std::string_view, 8> kRawMemory{
+                "ptr_offset", "ptr_read",       "ptr_write",    "drop_in_place",
+                "slice_from_raw", "str_from_raw", "slice_ptr", "str_ptr"};
+            if (std::ranges::find(kRawMemory, id->name) != kRawMemory.end())
+                require_unsafe(std::format("'{}'", id->name), span);
             if (id->name == "size_of" && id->generic_args.size() == 1 &&
                 call.args.empty()) {
                 const TypeId target_ty = resolve_type(
@@ -5401,6 +5453,8 @@ private:
     HirFunction* cur_fn_ = nullptr;
     /// Whether the function being lowered writes a return type.
     bool cur_declares_return_ = false;
+    /// Whether it is marked `@[unsafe]`; its closures count as part of it.
+    bool cur_unsafe_ = false;
     std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
         reported_;
     std::string cur_owner_struct_;

@@ -394,6 +394,7 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
         }
 
         @[noinline]
+        @[unsafe]
         fun compute_in_region(n: i64) -> i64 {
             const x = region [4096] {
                 var a: i64;

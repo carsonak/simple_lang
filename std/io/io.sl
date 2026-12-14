@@ -63,6 +63,7 @@ pub struct StdIn {
         return StdIn.{ fd: 0 };
     }
 
+    @[unsafe]
     pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, IoError] {
         const n = slang_rt_os_read(self.fd, buf, len as i64);
         if n < 0 {
@@ -79,6 +80,7 @@ pub struct StdOut {
         return StdOut.{ fd: 1 };
     }
 
+    @[unsafe]
     pub fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, IoError] {
         const n = slang_rt_os_write(self.fd, buf, len as i64);
         if n < 0 {
@@ -87,6 +89,7 @@ pub struct StdOut {
         return core.Result![usize, IoError].Ok(n as usize);
     }
 
+    @[unsafe]
     pub fun write_str(self: *mut Self, s: str) -> core.Result![usize, IoError] {
         return self.write(str_ptr(s), s.len());
     }
@@ -103,6 +106,7 @@ pub struct StdErr {
         return StdErr.{ fd: 2 };
     }
 
+    @[unsafe]
     pub fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, IoError] {
         const n = slang_rt_os_write(self.fd, buf, len as i64);
         if n < 0 {
@@ -111,6 +115,7 @@ pub struct StdErr {
         return core.Result![usize, IoError].Ok(n as usize);
     }
 
+    @[unsafe]
     pub fun write_str(self: *mut Self, s: str) -> core.Result![usize, IoError] {
         return self.write(str_ptr(s), s.len());
     }
@@ -136,6 +141,7 @@ pub struct Cursor {
         return self.pos;
     }
 
+    @[unsafe]
     pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, IoError] {
         const total = self.data.len();
         if self.pos >= total {
@@ -172,6 +178,7 @@ pub struct MemWriter {
         return MemWriter.{ buf: collections.ByteBuf(cap) };
     }
 
+    @[unsafe]
     pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, IoError] {
         self.buf.push_bytes(slice_from_raw![u8](src, len));
         return core.Result.Ok(len);
@@ -199,6 +206,7 @@ pub struct BufReader![R: Reader] {
     pos: usize;
     filled: usize;
 
+    @[unsafe]
     pub fun new(inner: R, cap: usize = 4096) -> Self {
         const c: usize = if cap == 0 { yield 4096; } else { yield cap; };
         return BufReader![R].{
@@ -222,6 +230,7 @@ pub struct BufReader![R: Reader] {
     }
 
     /// Returns the next byte without consuming it, or `-1` at end of input.
+    @[unsafe]
     pub fun peek_byte(self: *mut Self) -> core.Result![i32, IoError] {
         if self.fill()? == 0 {
             return core.Result.Ok(-1);
@@ -238,6 +247,7 @@ pub struct BufReader![R: Reader] {
         return core.Result.Ok(b);
     }
 
+    @[unsafe]
     pub fun read(self: *mut Self, out: *mut u8, len: usize) -> core.Result![usize, IoError] {
         const avail = self.fill()?;
         const take = if len < avail { yield len; } else { yield avail; };
@@ -247,6 +257,7 @@ pub struct BufReader![R: Reader] {
     }
 
     /// Fills `out` completely, or fails with `UnexpectedEof`.
+    @[unsafe]
     pub fun read_exact(self: *mut Self, out: *mut u8, len: usize) -> core.Result![(), IoError] {
         var off: usize = 0;
         for off < len {
@@ -277,6 +288,7 @@ pub struct BufReader![R: Reader] {
         return core.Result.Ok(true);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         slang_rt_mem_free(self.buf);
     }
@@ -291,6 +303,7 @@ pub struct BufWriter![W: Writer] {
     cap: usize;
     used: usize;
 
+    @[unsafe]
     pub fun new(inner: W, cap: usize = 4096) -> Self {
         const c: usize = if cap == 0 { yield 4096; } else { yield cap; };
         return BufWriter![W].{
@@ -303,6 +316,7 @@ pub struct BufWriter![W: Writer] {
 
     /// Passes the buffered bytes on. Bytes that were accepted before an error
     /// are not written a second time by a later flush.
+    @[unsafe]
     fun drain(self: *mut Self) -> core.Result![(), IoError] {
         var off: usize = 0;
         var failed: core.Option![IoError] = core.Option.None;
@@ -334,6 +348,7 @@ pub struct BufWriter![W: Writer] {
         return self.inner.flush();
     }
 
+    @[unsafe]
     pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, IoError] {
         if self.used + len > self.cap {
             self.drain()?;
@@ -354,6 +369,7 @@ pub struct BufWriter![W: Writer] {
         return write_fully(self, s.as_bytes());
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         _ = self.flush();
         slang_rt_mem_free(self.buf);
@@ -361,6 +377,7 @@ pub struct BufWriter![W: Writer] {
 }
 
 /// Writes all of `data`, repeating short writes.
+@[unsafe]
 pub fun write_fully![W: Writer](w: *mut W, data: []u8) -> core.Result![(), IoError] {
     var off: usize = 0;
     for off < data.len() {

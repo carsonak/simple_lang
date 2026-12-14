@@ -95,6 +95,7 @@ pub struct OpenOptions {
 pub struct File {
     fd: i32;
 
+    @[unsafe]
     pub fun open_with(path: str, opts: OpenOptions) -> core.Result![Self, io.IoError] {
         const fd = slang_rt_os_open(str_ptr(path), path.len() as i64, opts.flags, opts.mode_bits);
         if fd < 0 {
@@ -124,11 +125,13 @@ pub struct File {
     }
 
     /// Reads at most `len` bytes; `Ok(0)` means end of file.
+    @[unsafe]
     pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, io.IoError] {
         return byte_count(slang_rt_os_read(self.fd, buf, len as i64));
     }
 
     /// Writes at most `len` bytes and returns how many were written.
+    @[unsafe]
     pub fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, io.IoError] {
         return byte_count(slang_rt_os_write(self.fd, buf, len as i64));
     }
@@ -142,6 +145,7 @@ pub struct File {
     }
 
     /// Appends everything from the current position on to `out`.
+    @[unsafe]
     pub fun read_to_end(self: *mut Self, out: *mut collections.ByteBuf) -> core.Result![usize, io.IoError] {
         const before = out.len();
         for {
@@ -156,15 +160,18 @@ pub struct File {
     }
 
     /// Reads at `offset` without moving the file position.
+    @[unsafe]
     pub fun pread(self: *Self, offset: u64, buf: *mut u8, len: usize) -> core.Result![usize, io.IoError] {
         return byte_count(slang_rt_os_pread(self.fd, buf, len as i64, offset as i64));
     }
 
     /// Writes at `offset` without moving the file position.
+    @[unsafe]
     pub fun pwrite(self: *mut Self, offset: u64, buf: *u8, len: usize) -> core.Result![usize, io.IoError] {
         return byte_count(slang_rt_os_pwrite(self.fd, buf, len as i64, offset as i64));
     }
 
+    @[unsafe]
     pub fun seek(self: *mut Self, pos: io.SeekFrom) -> core.Result![u64, io.IoError] {
         const res = match pos {
             io.SeekFrom.Start(off) => slang_rt_os_lseek(self.fd, off as i64, 0),
@@ -177,6 +184,7 @@ pub struct File {
         return core.Result![u64, io.IoError].Ok(res as u64);
     }
 
+    @[unsafe]
     pub fun truncate(self: *mut Self, length: u64) -> core.Result![(), io.IoError] {
         return status(slang_rt_os_ftruncate(self.fd, length as i64));
     }
@@ -187,14 +195,17 @@ pub struct File {
     }
 
     /// Waits until the data and metadata have reached the storage device.
+    @[unsafe]
     pub fun sync(self: *mut Self) -> core.Result![(), io.IoError] {
         return status(slang_rt_os_fsync(self.fd));
     }
 
+    @[unsafe]
     pub fun set_permissions(self: *mut Self, perms: Permissions) -> core.Result![(), io.IoError] {
         return status(slang_rt_os_fchmod(self.fd, perms.mode()));
     }
 
+    @[unsafe]
     pub fun metadata(self: *Self) -> core.Result![Metadata, io.IoError] {
         var size: i64 = 0;
         var mode: u32 = 0;
@@ -205,6 +216,7 @@ pub struct File {
     }
 
     /// Closes the file now, reporting errors that `drop` has to ignore.
+    @[unsafe]
     pub fun close(self: *mut Self) -> core.Result![(), io.IoError] {
         if self.fd < 0 {
             return core.Result![(), io.IoError].Ok(());
@@ -214,6 +226,7 @@ pub struct File {
         return status(rc);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if self.fd >= 0 {
             slang_rt_os_close(self.fd);
@@ -233,28 +246,34 @@ fun make_metadata(size: i64, mode: u32, kind: i32, mtime_ns: i64) -> Metadata {
 }
 
 /// Moves a file, replacing `new_path` when it exists.
+@[unsafe]
 pub fun rename(old_path: str, new_path: str) -> core.Result![(), io.IoError] {
     return status(slang_rt_os_rename(str_ptr(old_path), old_path.len() as i64,
                                      str_ptr(new_path), new_path.len() as i64));
 }
 
+@[unsafe]
 pub fun remove(path: str) -> core.Result![(), io.IoError] {
     return status(slang_rt_os_unlink(str_ptr(path), path.len() as i64));
 }
 
+@[unsafe]
 pub fun create_dir(path: str, mode: u32 = 0o755) -> core.Result![(), io.IoError] {
     return status(slang_rt_os_mkdir(str_ptr(path), path.len() as i64, mode));
 }
 
 /// Removes an empty directory.
+@[unsafe]
 pub fun remove_dir(path: str) -> core.Result![(), io.IoError] {
     return status(slang_rt_os_rmdir(str_ptr(path), path.len() as i64));
 }
 
+@[unsafe]
 pub fun set_permissions(path: str, perms: Permissions) -> core.Result![(), io.IoError] {
     return status(slang_rt_os_chmod(str_ptr(path), path.len() as i64, perms.mode()));
 }
 
+@[unsafe]
 pub fun metadata(path: str) -> core.Result![Metadata, io.IoError] {
     var size: i64 = 0;
     var mode: u32 = 0;
@@ -304,6 +323,7 @@ fun replace_file(f: File, tmp_path: str, path: str, data: []u8, mode: u32) -> co
 /// When anything fails, the original is left as it was. The new file is written
 /// next to the old one, so the directory must be writable, and a symbolic link
 /// at `path` is replaced by a regular file.
+@[unsafe]
 pub fun edit_atomic(path: str, editor: fun([]u8) -> core.Result![collections.Vec![u8], io.IoError]) -> core.Result![(), io.IoError] {
     var mode: u32 = 0o644;
     var old = collections.ByteBuf();

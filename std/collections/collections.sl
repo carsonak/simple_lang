@@ -24,6 +24,7 @@ pub struct Vec![T] {
     capacity: usize;
     arena: core.Arena;
 
+    @[unsafe]
     pub fun new(cap: usize = 0) -> Self {
         const arena = core.Arena.current();
         return Vec![T].{
@@ -46,6 +47,7 @@ pub struct Vec![T] {
         return self.length == 0;
     }
 
+    @[unsafe]
     pub fun reserve(self: *mut Self, min_cap: usize) {
         if min_cap <= self.capacity {
             return;
@@ -63,10 +65,12 @@ pub struct Vec![T] {
         self.capacity = new_cap;
     }
 
+    @[unsafe]
     fun slot(self: *Self, idx: usize) -> *mut u8 {
         return ptr_offset(self.data, idx * size_of![T]());
     }
 
+    @[unsafe]
     pub fun push(self: *mut Self, val: T) {
         self.arena.check();
         if self.length >= self.capacity {
@@ -76,6 +80,7 @@ pub struct Vec![T] {
         self.length += 1;
     }
 
+    @[unsafe]
     pub fun pop(self: *mut Self) -> core.Option![T] {
         self.arena.check();
         if self.length == 0 {
@@ -85,6 +90,7 @@ pub struct Vec![T] {
         return core.Option![T].Some(ptr_read![T](self.slot(self.length)));
     }
 
+    @[unsafe]
     pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
         self.arena.check();
         if idx >= self.length {
@@ -93,6 +99,7 @@ pub struct Vec![T] {
         return core.Option![*T].Some(self.slot(idx) as *T);
     }
 
+    @[unsafe]
     pub fun get_mut(self: *mut Self, idx: usize) -> core.Option![*mut T] {
         self.arena.check();
         if idx >= self.length {
@@ -102,11 +109,13 @@ pub struct Vec![T] {
     }
 
     /// Like `get`, but the caller guarantees `idx < len()`.
+    @[unsafe]
     pub fun get_unchecked(self: *Self, idx: usize) -> *T {
         return self.slot(idx) as *T;
     }
 
     /// Replaces element `idx`; does nothing when it is out of range.
+    @[unsafe]
     pub fun set(self: *mut Self, idx: usize, val: T) {
         self.arena.check();
         if idx >= self.length {
@@ -116,6 +125,7 @@ pub struct Vec![T] {
         ptr_write![T](self.slot(idx), move val);
     }
 
+    @[unsafe]
     pub fun swap(self: *mut Self, i: usize, j: usize) {
         self.arena.check();
         if i == j or i >= self.length or j >= self.length {
@@ -127,6 +137,7 @@ pub struct Vec![T] {
     }
 
     /// Destroys the elements from `new_len` on.
+    @[unsafe]
     pub fun truncate(self: *mut Self, new_len: usize) {
         self.arena.check();
         for self.length > new_len {
@@ -139,12 +150,14 @@ pub struct Vec![T] {
         self.truncate(0);
     }
 
+    @[unsafe]
     pub fun as_slice(self: *Self) -> []T {
         self.arena.check();
         return slice_from_raw![T](self.data as *T, self.length);
     }
 
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
+    @[unsafe]
     pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> core.Ordering) {
         self.arena.check();
         const elem_sz = size_of![T]() as i64;
@@ -166,11 +179,13 @@ pub struct Vec![T] {
         }
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"Vec({self.capacity})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         // Elements of a region that is gone are gone as well.
         if self.arena.is_live() {
@@ -193,6 +208,7 @@ pub struct ByteBuf {
     length: usize;
     capacity: usize;
 
+    @[unsafe]
     pub fun new(cap: usize = 64) -> Self {
         if cap == 0 {
             return ByteBuf.{ data: 0 as *mut u8, length: 0, capacity: 0 };
@@ -208,6 +224,7 @@ pub struct ByteBuf {
         return self.length == 0;
     }
 
+    @[unsafe]
     pub fun reserve(self: *mut Self, extra: usize) {
         const needed = self.length + extra;
         if needed <= self.capacity {
@@ -221,12 +238,14 @@ pub struct ByteBuf {
         self.capacity = new_cap;
     }
 
+    @[unsafe]
     pub fun push_byte(self: *mut Self, b: u8) {
         self.reserve(1);
         ptr_write![u8](ptr_offset(self.data, self.length), b);
         self.length += 1;
     }
 
+    @[unsafe]
     pub fun push_bytes(self: *mut Self, bytes: []u8) {
         const n = bytes.len();
         if n == 0 {
@@ -241,10 +260,12 @@ pub struct ByteBuf {
         self.push_bytes(s.as_bytes());
     }
 
+    @[unsafe]
     pub fun as_bytes(self: *Self) -> []u8 {
         return slice_from_raw![u8](self.data as *u8, self.length);
     }
 
+    @[unsafe]
     pub fun as_str(self: *Self) -> str {
         return str_from_raw(self.data as *u8, self.length);
     }
@@ -253,11 +274,13 @@ pub struct ByteBuf {
         self.length = 0;
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"ByteBuf({self.capacity})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.data as usize) != 0 {
             slang_rt_mem_free(self.data);
@@ -295,6 +318,7 @@ pub struct StringBuilder {
         self.inner.clear();
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = "StringBuilder()";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
@@ -327,6 +351,7 @@ pub struct List {
         self.items.clear();
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"List({self.items.cap()})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
@@ -340,6 +365,7 @@ pub struct Deque![T] {
     capacity: usize;
     arena: core.Arena;
 
+    @[unsafe]
     pub fun new(cap: usize = 8) -> Self {
         const arena = core.Arena.current();
         return Deque![T].{
@@ -355,11 +381,13 @@ pub struct Deque![T] {
         return self.length;
     }
 
+    @[unsafe]
     fun slot(self: *Self, pos: usize) -> *mut u8 {
         const idx = (self.head + pos) % self.capacity;
         return ptr_offset(self.data, idx * size_of![T]());
     }
 
+    @[unsafe]
     fun grow(self: *mut Self) {
         const new_cap: usize = if self.capacity == 0 { yield 8; } else { yield self.capacity * 2; };
         const elem_sz = size_of![T]();
@@ -373,6 +401,7 @@ pub struct Deque![T] {
         self.capacity = new_cap;
     }
 
+    @[unsafe]
     pub fun push_back(self: *mut Self, val: T) {
         self.arena.check();
         if self.length >= self.capacity {
@@ -382,6 +411,7 @@ pub struct Deque![T] {
         self.length += 1;
     }
 
+    @[unsafe]
     pub fun push_front(self: *mut Self, val: T) {
         self.arena.check();
         if self.length >= self.capacity {
@@ -392,6 +422,7 @@ pub struct Deque![T] {
         self.length += 1;
     }
 
+    @[unsafe]
     pub fun pop_front(self: *mut Self) -> core.Option![T] {
         self.arena.check();
         if self.length == 0 {
@@ -403,6 +434,7 @@ pub struct Deque![T] {
         return core.Option![T].Some(v);
     }
 
+    @[unsafe]
     pub fun pop_back(self: *mut Self) -> core.Option![T] {
         self.arena.check();
         if self.length == 0 {
@@ -413,6 +445,7 @@ pub struct Deque![T] {
     }
 
     /// Lends the element at distance `idx` from the front.
+    @[unsafe]
     pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
         self.arena.check();
         if idx >= self.length {
@@ -421,6 +454,7 @@ pub struct Deque![T] {
         return core.Option![*T].Some(self.slot(idx) as *T);
     }
 
+    @[unsafe]
     pub fun clear(self: *mut Self) {
         self.arena.check();
         for self.length > 0 {
@@ -429,11 +463,13 @@ pub struct Deque![T] {
         }
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"Deque({self.capacity})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if self.arena.is_live() {
             self.clear();
@@ -500,6 +536,7 @@ pub struct BinaryHeap![T: Ord] {
         return top;
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"BinaryHeap({self.data.cap()})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
@@ -516,6 +553,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     capacity: usize;
     arena: core.Arena;
 
+    @[unsafe]
     pub fun new(cap: usize = 16) -> Self {
         const init_cap: usize = if cap < 8 { yield 8; } else { yield cap; };
         const arena = core.Arena.current();
@@ -536,19 +574,23 @@ pub struct HashMap![K: Eq + Hash, V] {
         return self.length;
     }
 
+    @[unsafe]
     fun state(self: *Self, idx: usize) -> u8 {
         return ptr_read![u8](ptr_offset(self.states, idx));
     }
 
+    @[unsafe]
     fun key_slot(self: *Self, idx: usize) -> *mut u8 {
         return ptr_offset(self.keys, idx * size_of![K]());
     }
 
+    @[unsafe]
     fun val_slot(self: *Self, idx: usize) -> *mut u8 {
         return ptr_offset(self.vals, idx * size_of![V]());
     }
 
     /// Returns the slot holding `key`, or `capacity` when it is absent.
+    @[unsafe]
     fun find(self: *Self, key: *K) -> usize {
         self.arena.check();
         var idx = (hash_value(key.*) as usize) % self.capacity;
@@ -565,6 +607,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         return self.capacity;
     }
 
+    @[unsafe]
     fun rehash(self: *mut Self, new_cap: usize) {
         const ksz = size_of![K]();
         const vsz = size_of![V]();
@@ -592,6 +635,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     }
 
     /// Adds or replaces the value of `key` and returns the replaced value.
+    @[unsafe]
     pub fun insert(self: *mut Self, key: K, val: V) -> core.Option![V] {
         const found = self.find(key.&);
         if found < self.capacity {
@@ -617,6 +661,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         return core.Option![V].None;
     }
 
+    @[unsafe]
     pub fun get(self: *Self, key: K) -> core.Option![*V] {
         const idx = self.find(key.&);
         if idx == self.capacity {
@@ -625,6 +670,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         return core.Option![*V].Some(self.val_slot(idx) as *V);
     }
 
+    @[unsafe]
     pub fun get_mut(self: *mut Self, key: K) -> core.Option![*mut V] {
         const idx = self.find(key.&);
         if idx == self.capacity {
@@ -638,6 +684,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     }
 
     /// Removes `key` and returns its value.
+    @[unsafe]
     pub fun remove(self: *mut Self, key: K) -> core.Option![V] {
         const idx = self.find(key.&);
         if idx == self.capacity {
@@ -662,14 +709,17 @@ pub struct HashMap![K: Eq + Hash, V] {
         return if i < self.capacity { yield i; } else { yield self.capacity; };
     }
 
+    @[unsafe]
     pub fun key_at(self: *Self, slot: usize) -> *K {
         return self.key_slot(slot) as *K;
     }
 
+    @[unsafe]
     pub fun val_at(self: *Self, slot: usize) -> *V {
         return self.val_slot(slot) as *V;
     }
 
+    @[unsafe]
     pub fun clear(self: *mut Self) {
         self.arena.check();
         for var i: usize = 0; i < self.capacity; i += 1 {
@@ -683,6 +733,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         self.tombstones = 0;
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"HashMap({self.capacity})";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
@@ -729,6 +780,7 @@ pub struct HashSet![T: Eq + Hash] {
         };
     }
 
+    @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = "HashSet()";
         slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);

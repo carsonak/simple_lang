@@ -9,11 +9,13 @@ extern "C" fun slang_rt_arg_at(idx: i32) -> str;
 extern "C" fun slang_rt_os_getenv_buf(name: *u8, name_len: i64, buf: *mut u8, cap: i64) -> i64;
 extern "C" fun slang_rt_os_getcwd(buf: *mut u8, cap: i64) -> i64;
 
+@[unsafe]
 pub fun args_count() -> usize {
     const n = slang_rt_args_count();
     return if n > 0 { yield n as usize; } else { yield 0; };
 }
 
+@[unsafe]
 pub fun arg(idx: usize) -> core.Option![str] {
     if idx >= args_count() {
         return core.Option![str].None;
@@ -21,6 +23,7 @@ pub fun arg(idx: usize) -> core.Option![str] {
     return core.Option![str].Some(slang_rt_arg_at(idx as i32));
 }
 
+@[unsafe]
 pub fun var_into(name: str, out: *mut collections.ByteBuf) -> bool {
     out.clear();
     out.reserve(256);
@@ -36,6 +39,7 @@ pub fun var_into(name: str, out: *mut collections.ByteBuf) -> bool {
     return true;
 }
 
+@[unsafe]
 pub fun cwd_into(out: *mut collections.ByteBuf) -> bool {
     out.clear();
     out.reserve(512);
