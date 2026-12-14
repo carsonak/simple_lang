@@ -842,6 +842,12 @@ void slang_rt_mem_set(void* dst, int32_t val, int64_t n);
 /// @return `< 0`, `0`, or `> 0`.
 int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n);
 
+/// @brief Hashes @p len bytes at @p ptr with 64-bit FNV-1a.
+/// @param ptr Bytes to hash.
+/// @param len Byte count.
+/// @return Hash value.
+uint64_t slang_rt_hash_bytes(const char* ptr, int64_t len);
+
 /// @brief Orders two strings byte by byte; a prefix sorts before the longer string.
 /// @param a Bytes of the first string.
 /// @param a_len Byte length of @p a.

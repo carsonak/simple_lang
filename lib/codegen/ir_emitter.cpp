@@ -2381,6 +2381,9 @@ private:
             return coerce_from_i64(i64_v, dst_ty);
         }
 
+        if (src->getType() == fat_ptr_ty_ && lower_type(dst_ty) != fat_ptr_ty_)
+            src = emit_checked_fat_ptr(src, true);
+
         llvm::Type* ldst = lower_type(dst_ty);
         llvm::Type* lsrc = src->getType();
         if (lsrc->isIntegerTy() && ldst->isIntegerTy()) {
@@ -2840,6 +2843,11 @@ private:
             call.args.size() == 1) {
             return emit_borrow(call.args[0].get());
         }
+        if (call.callee_name == "__slang_active_region")
+            return builder_.CreateLoad(ptr_ty_, active_region_slot_);
+        if (call.callee_name == "__slang_hash_value" && call.args.size() == 1)
+            return emit_hash(emit_borrow(call.args[0].get()),
+                             call.args[0]->type);
         if (call.callee_name == "__slang_size_of" && call.args.size() == 1) {
             llvm::Type* ty = lower_type(call.args[0]->type);
             const std::uint64_t sz =
@@ -2980,6 +2988,40 @@ private:
         return nullptr;
     }
 
+    /// @brief Emits a 64-bit hash whose low bits depend on the whole value.
+    /// @param v String, boolean, or integer value.
+    /// @param type Type of @p v.
+    /// @return `i64` hash.
+    llvm::Value* emit_hash(llvm::Value* v, TypeId type)
+    {
+        if (type == hir_.types.str_ty()) {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_hash_bytes", i64_ty_, {ptr_ty_, i64_ty_}),
+                {builder_.CreateExtractValue(v, 0),
+                 builder_.CreateExtractValue(v, 1)});
+        }
+        if (!v->getType()->isIntegerTy(64))
+            v = is_unsigned_type(type) || v->getType()->isIntegerTy(1)
+                    ? builder_.CreateZExtOrTrunc(v, i64_ty_)
+                    : builder_.CreateSExtOrTrunc(v, i64_ty_);
+        // Multiplying only carries entropy upwards; fold the high half back down
+        // so that keys sharing their low bits do not share a slot.
+        llvm::Value* h = builder_.CreateMul(
+            v, llvm::ConstantInt::get(i64_ty_, 0x9E3779B97F4A7C15ULL));
+        return builder_.CreateXor(h, builder_.CreateLShr(h, 32));
+    }
+
+    /// @brief Returns the region a spawned coroutine starts with.
+    /// @return The explicit `@(region: r)` argument, otherwise null: regions are
+    ///         not thread-safe and may end before the coroutine does, so the
+    ///         spawner's active region must not be inherited.
+    llvm::Value* emit_spawn_region(const HirCall& call)
+    {
+        return call.region_override != nullptr
+                   ? emit_borrow(call.region_override.get())
+                   : llvm::ConstantPointerNull::get(ptr_ty_);
+    }
+
     llvm::Value* emit_coro_spawn(const HirCall& call)
     {
         llvm::Function* target = fn_map_.at(call.callee_name);
@@ -2992,11 +3034,7 @@ private:
             env_fields.push_back(v->getType());
         }
         if (meta->allocates && meta->name != "main") {
-            llvm::Value* reg =
-                call.region_override != nullptr
-                    ? emit_borrow(call.region_override.get())
-                    : builder_.CreateLoad(ptr_ty_, active_region_slot_);
-            arg_vals.push_back(reg);
+            arg_vals.push_back(emit_spawn_region(call));
             env_fields.push_back(ptr_ty_);
         }
 

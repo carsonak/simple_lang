@@ -782,6 +782,13 @@ private:
     bool satisfies_interface(TypeId concrete, std::uint32_t iface_id) const
     {
         const auto& iface = mod_.interfaces[iface_id];
+        // Method calls go through pointers, so `*mut T` can stand in for `T`.
+        if (const auto* ptr =
+                std::get_if<PointerType>(&mod_.types.get(concrete).kind);
+            ptr != nullptr && ptr->is_mut && !iface.methods.empty() &&
+            std::holds_alternative<StructType>(
+                mod_.types.get(ptr->pointee).kind))
+            return satisfies_interface(ptr->pointee, iface_id);
         const auto* st = std::get_if<StructType>(&mod_.types.get(concrete).kind);
         if (st == nullptr) {
             // Built-in `Numeric` and `Drop` structural hooks.
@@ -1545,6 +1552,10 @@ private:
                     std::unique_ptr<HirExpr> init;
                     TypeId final_ty = expected;
                     if (s.init != nullptr) {
+                        track_address_ =
+                            s.type == nullptr && cur_region_depth_ > 0 &&
+                            std::holds_alternative<ast::AddrOfExpr>(
+                                s.init->kind);
                         init = lower_expr(s.init, expected);
                         final_ty =
                             expected != kInvalidTypeId ? expected : init->type;
@@ -1848,6 +1859,24 @@ private:
         return false;
     }
 
+    /// @brief Converts a region-tracked pointer to a plain one.
+    /// @param e Expression of any type.
+    /// @return @p e itself, or a cast that checks that the region is still alive.
+    std::unique_ptr<HirExpr> to_plain_pointer(std::unique_ptr<HirExpr> e)
+    {
+        const auto* pt =
+            std::get_if<PointerType>(&mod_.types.get(e->type).kind);
+        if (pt == nullptr || !pt->is_region_fat)
+            return e;
+        const TypeId plain = mod_.types.intern_pointer(pt->pointee, pt->is_mut);
+        const auto span = e->span;
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = plain,
+            .span = span,
+            .kind = HirCast{.operand = std::move(e)},
+        });
+    }
+
     std::unique_ptr<HirExpr> wrap_implicit_conversion(
         std::unique_ptr<HirExpr> res, TypeId expected)
     {
@@ -1857,6 +1886,10 @@ private:
             return res;
         }
         const auto sp = res->span;
+        if (const auto* ep =
+                std::get_if<PointerType>(&mod_.types.get(expected).kind);
+            ep != nullptr && !ep->is_region_fat)
+            return to_plain_pointer(std::move(res));
         if (expected == mod_.types.any_ty() &&
             res->type != mod_.types.void_ty()) {
             const TypeId src = res->type;
@@ -2091,9 +2124,10 @@ private:
                                          .check_gen_required = check_gen},
                     });
                 } else if constexpr (std::is_same_v<T, ast::AddrOfExpr>) {
+                    const bool tracked = std::exchange(track_address_, false);
                     auto tgt = lower_expr(e.target, kInvalidTypeId);
                     const TypeId pty = mod_.types.intern_pointer(
-                        tgt->type, e.is_mut, cur_region_depth_ > 0);
+                        tgt->type, e.is_mut, tracked);
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = pty,
                         .span = expr->span,
@@ -2903,7 +2937,8 @@ private:
                 literals.push_back(i);
                 continue;
             }
-            site.lowered[i] = lower_expr(site.args[i], kInvalidTypeId);
+            site.lowered[i] =
+                to_plain_pointer(lower_expr(site.args[i], kInvalidTypeId));
             unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
         }
         for (const std::size_t i : literals) {
@@ -3200,6 +3235,40 @@ private:
                 }));
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = mod_.types.usize_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "active_region" && call.args.empty()) {
+                cur_fn_->allocates = true;
+                HirCall hc;
+                hc.callee_name = "__slang_active_region";
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.intern_pointer(
+                        *mod_.types.resolve_builtin("u8"), true),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "hash_value" && call.args.size() == 1) {
+                auto val = lower_expr(call.args[0], kInvalidTypeId);
+                const auto& k = mod_.types.get(val->type).kind;
+                if (val->type != mod_.types.error_ty() &&
+                    val->type != mod_.types.str_ty() &&
+                    val->type != mod_.types.bool_ty() &&
+                    !std::holds_alternative<SignedIntType>(k) &&
+                    !std::holds_alternative<UnsignedIntType>(k)) {
+                    diag_.report_error(
+                        "S0028",
+                        std::format("values of type '{}' cannot be hashed",
+                                    mod_.types.to_string(val->type)),
+                        span, "use str, bool, or a fixed-width integer as key");
+                }
+                HirCall hc;
+                hc.callee_name = "__slang_hash_value";
+                hc.args.push_back(std::move(val));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.u64_ty(),
                     .span = span,
                     .kind = std::move(hc),
                 });
@@ -4197,6 +4266,9 @@ private:
     std::vector<ScopeFrame> scopes_;
     std::vector<ScopeLocal> local_states_;
     std::size_t cur_region_depth_ = 0;
+    /// Set while lowering `const p = x.&` in a region: only such a binding
+    /// remembers the region, every other address is a plain pointer.
+    bool track_address_ = false;
     std::optional<TypeId> last_block_yield_type_;
     std::size_t closure_counter_ = 0;
 };

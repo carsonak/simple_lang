@@ -333,6 +333,14 @@ void slang_rt_mem_set(void* dst, int32_t val, int64_t n)
         std::memset(dst, val, static_cast<size_t>(n));
 }
 
+uint64_t slang_rt_hash_bytes(const char* ptr, int64_t len)
+{
+    uint64_t h = 14695981039346656037ULL;
+    for (int64_t i = 0; i < len; ++i)
+        h = (h ^ static_cast<unsigned char>(ptr[i])) * 1099511628211ULL;
+    return h;
+}
+
 int32_t slang_rt_str_cmp(const char* a, int64_t a_len, const char* b,
                          int64_t b_len)
 {

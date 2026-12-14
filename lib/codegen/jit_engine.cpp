@@ -202,6 +202,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_mem_move", &slang_rt_mem_move);
     bind("slang_rt_mem_set", &slang_rt_mem_set);
     bind("slang_rt_mem_cmp", &slang_rt_mem_cmp);
+    bind("slang_rt_hash_bytes", &slang_rt_hash_bytes);
     bind("slang_rt_str_cmp", &slang_rt_str_cmp);
 
     bind("slang_rt_os_socket", &slang_rt_os_socket);

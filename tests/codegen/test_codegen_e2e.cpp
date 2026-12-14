@@ -972,6 +972,31 @@ fun main() -> i64 {
     }
 }
 
+TEST_CASE("Addresses taken inside a region fit plain pointer parameters and fields",
+          "[codegen][jit][e2e][regions]")
+{
+    auto res = jit_run_i64(R"(
+struct Ref { p: *mut i64; }
+fun bump(p: *mut i64) { p.* += 1; }
+fun same![T](p: T) -> T { return p; }
+fun main() -> i64 {
+    var n: i64 = 0;
+    region {
+        bump(n.&mut);
+        const r = Ref.{ p: n.&mut };
+        bump(r.p);
+        bump(same(n.&mut));
+        const tracked = n.&mut;
+        bump(tracked);
+        tracked.* += 1;
+    }
+    return n;
+}
+)");
+    REQUIRE(res.has_value());
+    CHECK(*res == 5);
+}
+
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
           "[codegen][e2e][enum]")
 {
