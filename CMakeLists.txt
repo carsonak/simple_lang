@@ -50,6 +50,7 @@ option(SIMPLE_LANG_ENABLE_BENCHMARKS "Enable Catch2 micro-benchmarks" OFF)
 
 include(cmake/compiler_options.cmake)
 include(cmake/dependencies.cmake)
+include(cmake/precompiled_headers.cmake)
 
 add_subdirectory(lib)
 add_subdirectory(tools)

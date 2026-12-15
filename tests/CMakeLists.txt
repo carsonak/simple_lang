@@ -5,14 +5,19 @@ target_include_directories(
 )
 target_link_libraries(slang_sanitizer_options PRIVATE slang_compiler_options)
 
-# slang_add_test(<name> SOURCES <file>... LIBRARIES <target>...)
+# slang_add_test(<name> [USES_LLVM] SOURCES <file>... LIBRARIES <target>...)
 function(slang_add_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "USES_LLVM" "" "SOURCES;LIBRARIES")
     add_executable(${name} ${arg_SOURCES})
     target_link_libraries(
         ${name} PRIVATE Catch2::Catch2WithMain slang_compiler_options
                         slang_sanitizer_options ${arg_LIBRARIES}
     )
+    if(arg_USES_LLVM)
+        slang_use_pch(slang_pch_tests_llvm ${name})
+    else()
+        slang_use_pch(slang_pch_tests ${name})
+    endif()
     catch_discover_tests(${name})
 endfunction()
 
@@ -56,17 +61,17 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         LIBRARIES slang_support slang_diag slang_source
     )
     slang_add_test(
-        test_driver
+        test_driver USES_LLVM
         SOURCES driver/test_driver.cpp
         LIBRARIES slang_driver
     )
     slang_add_test(
-        test_llvm_smoke
+        test_llvm_smoke USES_LLVM
         SOURCES codegen/test_llvm_smoke.cpp
         LIBRARIES slang_codegen
     )
     slang_add_test(
-        test_codegen_e2e
+        test_codegen_e2e USES_LLVM
         SOURCES codegen/test_codegen_e2e.cpp
         LIBRARIES slang_parser slang_sema slang_codegen slang_module slang_rt
     )
