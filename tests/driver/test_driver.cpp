@@ -1977,6 +1977,26 @@ fun main() -> i32 {
 )SL") == 134);
 }
 
+TEST_CASE("A container cannot change while a pointer into it is used",
+          "[driver][std][borrow]")
+{
+    const std::string head = "import std.core;\nimport std.collections;\n"
+                             "fun main() -> i64 { var v = collections.Vec![i64](); "
+                             "v.push(1); ";
+    const auto first = [](const std::string& use) {
+        return "match v.get(0) { core.Option.Some(p) => { " + use +
+               " } core.Option.None => {} } return 0; }";
+    };
+    // push may move the elements, so p would point at freed memory.
+    CHECK(std_errors("slang_vec_get_push_test",
+                     head + "const g = v.get(0); v.push(2); " +
+                         "match g { core.Option.Some(p) => { return p.*; } "
+                         "core.Option.None => {} } return 0; }")
+              .find("S0042") != std::string::npos);
+    CHECK(run_std_program("slang_vec_get_ok_test",
+                          head + first("return p.* - 1;")) == 0);
+}
+
 TEST_CASE("A stored Region is reused by every block that activates it",
           "[driver][std][e2e][region]")
 {
