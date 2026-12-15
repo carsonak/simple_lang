@@ -59,9 +59,6 @@ if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_BENCHMARKS)
         get_target_property(_slang_catch2_imported Catch2 IMPORTED)
         if(NOT _slang_catch2_imported)
             target_compile_options(Catch2 PRIVATE -fno-exceptions)
-            target_compile_definitions(
-                Catch2 PUBLIC CATCH_CONFIG_DISABLE_EXCEPTIONS
-            )
         endif()
     endif()
     if(TARGET Catch2WithMain)
