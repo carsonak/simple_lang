@@ -208,8 +208,8 @@ public:
     /// @brief Returns the built-in `bigfloat` TypeId.
     /// @return Interned `bigfloat` TypeId.
     [[nodiscard]] TypeId bigfloat_ty() const noexcept { return bigfloat_id_; }
-    TypeId string_id_ = kInvalidTypeId;
-    /// @brief Returns the owned `String` type.
+    /// @brief Returns the built-in owned `String` TypeId.
+    /// @return Interned `String` TypeId.
     [[nodiscard]] TypeId string_ty() const noexcept { return string_id_; }
     /// @brief Returns the built-in `UntypedInt` TypeId.
     /// @return Interned `UntypedInt` TypeId.
@@ -364,6 +364,7 @@ private:
     TypeId f32_id_ = 0;
     TypeId f64_id_ = 0;
     TypeId str_id_ = 0;
+    TypeId string_id_ = kInvalidTypeId;
     TypeId bigint_id_ = 0;
     TypeId bigrat_id_ = 0;
     TypeId bigfloat_id_ = 0;
