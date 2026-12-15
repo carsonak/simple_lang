@@ -1068,6 +1068,51 @@ private:
         builder_.CreateCall(drop_glue(type), {ptr, region});
     }
 
+    /// @brief Emits `r.alloc(value)`: moves the value into the active region
+    ///        and has the region destroy it when it ends.
+    /// @param call Call of `__slang_region_alloc` with `r` and the value.
+    /// @return Pointer to the value in the region.
+    llvm::Value* emit_region_alloc(const HirCall& call)
+    {
+        const auto vals = emit_operands(call.args);
+        // `r` points at the slot that holds the region's handle.
+        llvm::Value* region = builder_.CreateLoad(ptr_ty_, vals[0]);
+        const TypeId type = call.args[1]->type;
+        llvm::Type* ty = lower_type(type);
+        if (ty->isVoidTy())
+            ty = i8_ty_;
+        const auto& dl = mod_.getDataLayout();
+        llvm::Value* mem = builder_.CreateCall(
+            rt_fn("slang_rt_region_alloc", ptr_ty_, {ptr_ty_, i64_ty_, i64_ty_}),
+            {region,
+             llvm::ConstantInt::get(i64_ty_, dl.getTypeAllocSize(ty)),
+             llvm::ConstantInt::get(i64_ty_, dl.getABITypeAlign(ty).value())});
+        if (vals[1] != nullptr && !vals[1]->getType()->isVoidTy() &&
+            vals[1]->getType() == ty)
+            builder_.CreateStore(vals[1], mem);
+        if (type_needs_drop(hir_, type)) {
+            builder_.CreateCall(rt_fn("slang_rt_region_defer_drop", void_ty_,
+                                      {ptr_ty_, ptr_ty_, ptr_ty_}),
+                                {region, mem, region_dtor(type)});
+        }
+        return mem;
+    }
+
+    /// @brief Returns `void(ptr value)` destroying a value kept in a region.
+    llvm::Function* region_dtor(TypeId type)
+    {
+        const std::string name = std::format("__slang_region_dtor_{}", type);
+        if (llvm::Function* fn = mod_.getFunction(name))
+            return fn;
+        return emit_helper_fn(name, void_ty_, {ptr_ty_},
+                              [&](llvm::Function* fn) {
+                                  emit_drop_at(
+                                      fn->getArg(0), type,
+                                      llvm::ConstantPointerNull::get(ptr_ty_));
+                                  builder_.CreateRetVoid();
+                              });
+    }
+
     /// @brief Returns `void(ptr value, ptr region)` destroying an aggregate.
     ///
     /// A struct's own `drop` runs first, then its members in declaration order.
@@ -3630,6 +3675,10 @@ private:
                          builder_.CreateLoad(ptr_ty_, active_region_slot_));
             return nullptr;
         }
+
+        if (call.callee_name == "__slang_region_alloc" &&
+            call.args.size() == 2)
+            return emit_region_alloc(call);
 
         // Runtime Region / Task helpers
         if (call.callee_name == "slang_rt_region_new") {

@@ -494,6 +494,7 @@ private:
         const auto it = functions_.find(name);
         const bool takes_ownership =
             name.empty() || name == "__slang_drop" || name == "dbg" ||
+            name == "__slang_region_alloc" ||
             (it != functions_.end() && !it->second->is_extern &&
              it->second->intrinsic_name.empty());
         visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow);

@@ -1887,6 +1887,96 @@ fun main() -> i32 {
               .find("S0043") != std::string::npos);
 }
 
+TEST_CASE("Graphs live in a region and may point at each other",
+          "[driver][std][e2e][region][borrow]")
+{
+    CHECK(run_std_program("slang_ring_test", R"SL(import std.core;
+
+struct Node {
+    value: i64;
+    next: core.Cell![core.Option![*Node]];
+}
+
+fun ring(r: *mut Region) -> *Node {
+    const a = r.alloc(Node.{ value: 1, next: core.Cell(core.Option![*Node].None) });
+    const b = r.alloc(Node.{ value: 2, next: core.Cell(core.Option![*Node].Some(a)) });
+    a.next.set(core.Option![*Node].Some(b));
+    return a;
+}
+
+struct Named { name: String; }
+
+fun main() -> i32 {
+    var total: i64 = 0;
+    region r {
+        const a = ring(r);
+        var at = a;
+        for i <- 0..4 {
+            total += at.value;
+            match at.next.get() {
+                core.Option.Some(n) => { at = n; }
+                core.Option.None => { return 1; }
+            }
+        }
+        // Values with destructors are destroyed with the region.
+        const n = r.alloc(Named.{ name: f"node{total}" });
+        if n.name != "node6" { return 2; }
+    }
+    if total != 6 { return 3; }
+    // A stored pool reuses its memory; heap values moved in are freed with
+    // each use (LSan reports them otherwise).
+    var pool = Region.new();
+    for i <- 0..50 {
+        region r(from: pool.&mut) {
+            const s = String("on the heap");
+            const n = r.alloc(Named.{ name: move s });
+            if n.name.len() != 11 { return 4; }
+        }
+    }
+    return 0;
+}
+)SL") == 0);
+}
+
+TEST_CASE("A RefCell lends its value and checks the lending while running",
+          "[driver][std][e2e][borrow]")
+{
+    CHECK(run_std_program("slang_refcell_test", R"SL(import std.core;
+import std.collections;
+
+struct Node {
+    value: i64;
+    near: core.RefCell![collections.Vec![*Node]];
+}
+
+fun main() -> i32 {
+    region r {
+        const a = r.alloc(Node.{ value: 1, near: core.RefCell(collections.Vec![*Node]()) });
+        const b = r.alloc(Node.{ value: 2, near: core.RefCell(collections.Vec![*Node]()) });
+        a.near.borrow_mut().get_mut().push(b);
+        b.near.borrow_mut().get_mut().push(a);
+        var sum: i64 = 0;
+        const g = a.near.borrow();
+        for n <- g.get().as_slice() { sum += n.value; }
+        const h = a.near.borrow();
+        if sum != 2 or h.get().len() != 1 { return 1; }
+    }
+    return 0;
+}
+)SL") == 0);
+    // Writing while a reader still holds its guard stops the program
+    // (RT0013); the shell reports SIGABRT as 134.
+    CHECK(run_std_program("slang_refcell_conflict_test", R"SL(import std.core;
+fun main() -> i32 {
+    const c = core.RefCell(1);
+    const r = c.borrow();
+    var w = c.borrow_mut();
+    w.get_mut().* = 2;
+    return r.get().* as i32;
+}
+)SL") == 134);
+}
+
 TEST_CASE("A stored Region is reused by every block that activates it",
           "[driver][std][e2e][region]")
 {

@@ -194,7 +194,9 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard;
 
 pub struct Owned![T] { ... } // new(val), get, get_mut, replace, relocate, drop
 pub struct Cell![T] { ... }  // new(val), get, set, replace, all through *Self
+pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() -> RefMut![T]
 ```
+- `RefCell(value)` lends its value through a `*RefCell`: any number of `Ref` guards or one `RefMut` guard at a time, checked while running (`RT0013` on a conflict).
 - `Cell(value)` can be changed through any number of `*Cell` at once: it never lends what it holds, and `get` copies it out. It belongs to one coroutine.
 - Fields of type `RawPtr` (a `*mut u8`) hold memory the struct manages itself, in `@[unsafe]` methods. They are not references; what the struct holds is described by its type arguments.
 - `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap. Until operator methods arrive, the value is reached with `get()` and `get_mut()` rather than `o.*`.

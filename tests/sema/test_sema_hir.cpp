@@ -322,6 +322,23 @@ TEST_CASE("A reference cannot outlive its target", "[sema][diag][borrow]")
           "");
 }
 
+TEST_CASE("Values given to a region live as long as the region",
+          "[sema][diag][borrow][regions]")
+{
+    CHECK(error_codes(in_fun("const x = 0; var p = x.&; "
+                             "region r { p = r.alloc(5); } const y = p.*;")) ==
+          "S0041");
+    CHECK(error_codes(in_fun("region r { const a = r.alloc(5); "
+                             "const b = r.alloc(6); const c = a.* + b.*; }")) ==
+          "");
+    CHECK(error_codes(in_fun("const p = Region.new(); const a = p.alloc(1);")) ==
+          "S0039");
+    // A destructor could reach a value the region already destroyed.
+    CHECK(error_codes("struct D { p: *i64; fun drop(self: *mut Self) {} } "
+                      "fun f() { const x = 1; region r { "
+                      "const d = r.alloc(D.{ p: x.& }); } }") == "S0044");
+}
+
 TEST_CASE("A target cannot change while a reference to it is in use",
           "[sema][diag][borrow]")
 {

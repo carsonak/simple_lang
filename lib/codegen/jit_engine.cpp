@@ -155,6 +155,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_region_drop", &slang_rt_region_drop);
     bind("slang_rt_region_free", &slang_rt_region_free);
     bind("slang_rt_region_reset", &slang_rt_region_reset);
+    bind("slang_rt_region_defer_drop", &slang_rt_region_defer_drop);
 
     bind("slang_rt_task_spawn", &slang_rt_task_spawn);
     bind("slang_rt_task_wait", &slang_rt_task_wait);

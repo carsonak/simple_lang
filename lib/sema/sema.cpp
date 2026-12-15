@@ -2981,6 +2981,96 @@ private:
                            span);
     }
 
+    /// @brief Returns whether destroying a value of type @p id runs a `drop`
+    ///        method of a struct whose own fields hold references.
+    ///
+    /// Containers reach their elements only through their type arguments,
+    /// which are checked in turn: `Vec![*Node]` is fine.
+    [[nodiscard]] bool drop_sees_reference(TypeId id,
+                                           std::set<TypeId>& seen) const
+    {
+        if (id == kInvalidTypeId || !seen.insert(id).second)
+            return false;
+        const auto any_of = [&](const std::vector<TypeId>& ids) {
+            return std::ranges::any_of(
+                ids, [&](TypeId t) { return drop_sees_reference(t, seen); });
+        };
+        return std::visit(
+            [&](const auto& k) -> bool {
+                using T = std::decay_t<decltype(k)>;
+                if constexpr (std::is_same_v<T, StructType>) {
+                    const auto& hs = mod_.structs[k.struct_id];
+                    if (hs.implements_drop &&
+                        std::ranges::any_of(hs.fields, [&](const auto& f) {
+                            return !f.is_raw &&
+                                   type_holds_reference(mod_, f.type);
+                        }))
+                        return true;
+                    std::vector<TypeId> parts = hs.type_args;
+                    for (const auto& f : hs.fields)
+                        parts.push_back(f.type);
+                    return any_of(parts);
+                } else if constexpr (std::is_same_v<T, EnumType>) {
+                    const auto& he = mod_.enums[k.enum_id];
+                    std::vector<TypeId> parts = he.type_args;
+                    for (const auto& v : he.variants)
+                        parts.insert(parts.end(), v.payload.begin(),
+                                     v.payload.end());
+                    return any_of(parts);
+                } else if constexpr (std::is_same_v<T, TupleType>) {
+                    return any_of(k.elems);
+                } else if constexpr (std::is_same_v<T, UnionType>) {
+                    return any_of(k.members);
+                } else if constexpr (std::is_same_v<T, ArrayType>) {
+                    return drop_sees_reference(k.elem, seen);
+                } else {
+                    return false;
+                }
+            },
+            mod_.types.get(id).kind);
+    }
+
+    /// @brief Lowers `r.alloc(value)`: moves @p value into the active region
+    ///        @p recv and returns a `*T` valid until the region ends.
+    ///
+    /// The value is destroyed with the region, newest first. A value with a
+    /// destructor that also holds references is refused (`S0044`): its
+    /// destructor might reach a value destroyed before it.
+    std::unique_ptr<HirExpr> lower_region_alloc(std::unique_ptr<HirExpr> recv,
+                                                const ast::Expr* arg,
+                                                source::SourceSpan span)
+    {
+        if (!std::holds_alternative<PointerType>(
+                mod_.types.get(recv->type).kind)) {
+            report_once("S0039",
+                        "a stored Region must be activated before it can take "
+                        "allocations",
+                        span, "write 'region r(from: pool.&mut) { ... }'");
+            return error_expr(span);
+        }
+        auto value = lower_expr(arg, kInvalidTypeId);
+        const TypeId type = value->type;
+        std::set<TypeId> seen;
+        if (drop_sees_reference(type, seen))
+            report_once("S0044",
+                        std::format("'{}' has a destructor and holds "
+                                    "references, so it cannot be kept in a "
+                                    "region",
+                                    mod_.types.to_string(type)),
+                        span,
+                        "a destructor could reach a value the region already "
+                        "destroyed");
+        HirCall hc;
+        hc.callee_name = "__slang_region_alloc";
+        hc.args.push_back(std::move(recv));
+        hc.args.push_back(std::move(value));
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = mod_.types.intern_pointer(type, false),
+            .span = span,
+            .kind = std::move(hc),
+        });
+    }
+
     /// @brief Lowers a method of `String`; those of `str` work on it too.
     /// @param recv The `String` or a pointer to it; taken when handled.
     /// @return The call, or null when `String` has no method of that name.
@@ -5005,6 +5095,9 @@ private:
                                                    span))
                     return out;
             }
+            if (recv_ty == mod_.types.region_ty() && fld->field == "alloc" &&
+                call.args.size() == 1)
+                return lower_region_alloc(std::move(recv), call.args[0], span);
             // Built-in `.len()` on slice / array / str
             if (fld->field == "len" && call.args.empty() &&
                 (std::holds_alternative<SliceType>(mod_.types.get(recv_ty).kind) ||

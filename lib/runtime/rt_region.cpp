@@ -207,6 +207,7 @@ public:
         const uint64_t safe_gen = next_gen == 0 ? 1ULL : next_gen;
         hdr->gen_flags = (safe_gen << kGenShift);
         hdr->spare_slabs = nullptr;
+        hdr->dtors = nullptr;
         std::ranges::fill(hdr->free_lists, nullptr);
         hdr->slab_head = nullptr;
         hdr->active_slab = nullptr;
@@ -289,6 +290,25 @@ Slab* take_slab(SlangRegion* region, size_t min_bytes)
     }
     slang_rt_profile_record_region_slab();
     return tl_slab_pool.acquire(min_bytes);
+}
+
+/// @brief One entry of a region's destructor list, kept in the region.
+struct DeferredDrop {
+    DeferredDrop* next;  ///< Older entry.
+    void* value;         ///< Value to destroy.
+    SlangRegionDtor dtor; ///< Its destructor.
+};
+
+/// @brief Destroys the values registered in @p region, newest first.
+///
+/// A destructor may register more values; they are destroyed as well.
+void run_deferred_drops(SlangRegion* region)
+{
+    while (region->dtors != nullptr) {
+        auto* d = static_cast<DeferredDrop*>(region->dtors);
+        region->dtors = d->next;
+        d->dtor(d->value);
+    }
 }
 
 } // namespace
@@ -390,6 +410,7 @@ void slang_rt_region_reset(SlangRegion* region)
 {
     if (region == nullptr)
         return;
+    run_deferred_drops(region);
     slang_rt_profile_record_region_drop(region->bump_used);
     // Keep the newest slab, which is the largest, as the active one and the
     // others as spares, so the next use allocates nothing from the system.
@@ -430,10 +451,29 @@ void slang_rt_check_gen(const SlangRegion* region, uint64_t expected_gen)
         slang_rt_trap_stale_ref(expected_gen, actual);
 }
 
+void slang_rt_region_defer_drop(SlangRegion* region, void* value,
+                                SlangRegionDtor dtor)
+{
+    if (region == nullptr || dtor == nullptr)
+        return;
+    auto* d = static_cast<DeferredDrop*>(
+        slang_rt_region_alloc(region, sizeof(DeferredDrop),
+                              alignof(DeferredDrop)));
+    if (d == nullptr) {
+        slang_rt_panic("RT0003", "out of memory registering a destructor");
+        return;
+    }
+    *d = DeferredDrop{.next = static_cast<DeferredDrop*>(region->dtors),
+                      .value = value,
+                      .dtor = dtor};
+    region->dtors = d;
+}
+
 void slang_rt_region_drop(SlangRegion* region)
 {
     if (region == nullptr)
         return;
+    run_deferred_drops(region);
     slang_rt_profile_record_region_drop(region->bump_used);
     reclaim_region_slabs(region);
     descriptor_registry().retire(region);

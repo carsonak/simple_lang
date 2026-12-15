@@ -882,7 +882,8 @@ private:
     [[nodiscard]] bool lends_args(const HirCall& call) const
     {
         const std::string& name = call.callee_name;
-        if (name.empty() || name == "__slang_drop" || name == "dbg")
+        if (name.empty() || name == "__slang_drop" || name == "dbg" ||
+            name == "__slang_region_alloc")
             return false;
         const auto it = functions_.find(name);
         return it == functions_.end() || it->second->is_extern ||
@@ -938,8 +939,10 @@ private:
             }
         }
         // Handing on a `*mut` it holds lends the target again: other
-        // references to it end, as for `x.&mut`.
-        for (std::size_t i = 0; i < args.size(); ++i) {
+        // references to it end, as for `x.&mut`. Allocating in a region
+        // leaves what it already holds in place.
+        const bool keeps_targets = call.callee_name == "__slang_region_alloc";
+        for (std::size_t i = 0; i < args.size() && !keeps_targets; ++i) {
             const HirExpr* arg = call.args[i].get();
             if (arg == nullptr || std::holds_alternative<HirAddrOf>(arg->kind))
                 continue;

@@ -44,6 +44,7 @@ typedef struct SlangRegionHeader {
     size_t bump_used;   ///< Bytes consumed in `active_slab`.
     size_t bump_cap;    ///< Total capacity of `active_slab`.
     void* free_lists[SLANG_REGION_FREE_LISTS]; ///< Freed blocks by size class.
+    void* dtors; ///< Destructors of values given to slang_rt_region_defer_drop(), newest first.
 } SlangRegionHeader;
 
 /// @brief Opaque runtime handle to a `Region` arena.
@@ -658,6 +659,18 @@ void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
 ///        generation changes so that anything left from before traps.
 /// @param region Region to empty.
 void slang_rt_region_reset(SlangRegion* region);
+
+/// @brief Destructor of one value kept in a region.
+typedef void (*SlangRegionDtor)(void* value);
+
+/// @brief Has @p dtor destroy @p value when @p region is reset or dropped.
+///
+/// Destructors run newest first, before the region's memory is reused.
+/// @param region Region holding the value.
+/// @param value Value in that region.
+/// @param dtor Its destructor.
+void slang_rt_region_defer_drop(SlangRegion* region, void* value,
+                                SlangRegionDtor dtor);
 
 // ============================================================================
 // M:N Work-Stealing Coroutine Scheduler, Tasks & Channels
