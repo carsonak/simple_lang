@@ -247,7 +247,18 @@ Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - Anything can be written as JSON when it is a number of at most 64 bits, `bigint`, `bool`, `str`, `()`, `JsonValue`, `Option![T]`, `Vec![T]`, `HashMap![str, V]`, `HashMap![String, V]`, `String`, slice, array, tuple, `Union![...]`, or a (named or anonymous) struct of these. The compiler derives this per type. A type with its own `fun to_json![W: io.Writer](self: *Self, w: *mut JsonWriter![W]) -> Result![(), IoError]` uses that instead; other types, such as `Result`, are rejected (`S0031`). An enum of your own is written as an object with its variant and what it holds: `{"type":"Circle","value":2.5}`; `value` is left out for a variant that holds nothing and is an array for several values.
 - `JsonValue` enum (`Null`, `Bool(bool)`, `Int(i64)`, `BigInt(bigint)`, `Float(f64)`, `Str(String)`, `Array(Vec![JsonValue])`, `Object(HashMap![String, JsonValue])`) owns everything it holds; parsed inside a region block, it lives in that region. Accessors (`as_i64`, `as_str`, `get`, `at`, ...) return an `Option`. The last of duplicate keys wins.
 - DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode![T](val: T) -> Result![String, JsonError]`, `encode_pretty![T](val: T)`, `encode_writer![W: Writer, T](w: *mut W, val: T, indent: usize = 0)`. Pass `x.&` to keep `x`. NaN and infinity have no JSON form and fail too.
-- Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`; nesting is limited to `max_depth`, 512 by default, and the text of a token is valid until the next call) and `JsonWriter![W: Writer]` (`write![T](val: T)`, `field![T](k: str, val: T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_u64()`, `write_f64()`, `write_bigint()`, `write_bool()`, `write_null()`, `flush()`). Calls that would produce invalid JSON fail with `InvalidInput`. The writer does not buffer: wrap files and sockets in `io.BufWriter`.
+- Per-request pool: a server keeps one `Region` per connection and activates it for each request, so parsing reuses the same memory instead of calling `malloc`:
+  ```slang
+  struct Conn { pool: Region; }
+  fun serve(c: *mut Conn, body: str) -> i64 {
+      return region r(from: c.pool.&mut) {
+          const doc = json.parse@(region: r)(body).unwrap_or(json.JsonValue.Null);
+          yield doc.get("id").unwrap_or(doc.&).as_i64().unwrap_or(-1);
+      };   // doc is destroyed; the memory stays in c.pool for the next request
+  }
+  ```
+  `std.net` and `std.http` will take the pool the same way.
+- Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`; nesting is limited to `max_depth`, 512 by default, and a token's text points into the reader, so it is used up before the next call: the compiler rejects keeping it across one) and `JsonWriter![W: Writer]` (`write![T](val: T)`, `field![T](k: str, val: T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_u64()`, `write_f64()`, `write_bigint()`, `write_bool()`, `write_null()`, `flush()`). Calls that would produce invalid JSON fail with `InvalidInput`. The writer does not buffer: wrap files and sockets in `io.BufWriter`.
 
 ### 3.7 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
 - `std.net`: `SocketAddr.parse("127.0.0.1:8443")`, `TcpListener.bind(addr)`, `TcpStream.connect(addr)`, `UdpSocket.bind(addr)`.
