@@ -53,6 +53,9 @@ struct BigIntType {};
 struct BigRatType {};
 /// @brief Configurable-precision arbitrary floating-point `bigfloat`.
 struct BigFloatType {};
+
+/// @brief Owned, growable UTF-8 text (`String`), lent as `str`.
+struct StringType {};
 /// @brief Untyped compile-time arbitrary-precision integer literal type.
 struct UntypedIntType {};
 /// @brief Untyped compile-time floating-point literal type.
@@ -146,7 +149,7 @@ struct Type {
     using Kind = std::variant<
         ErrorType, VoidType, NeverType, BoolType, CharType, SignedIntType,
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
-        BigFloatType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
+        BigFloatType, StringType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
         ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
         TypeParamType, RegionType, RcRegionType, ArcRegionType, WeakRegionType,
         TaskType, ChanType, AnyType, UnionType>;
@@ -205,6 +208,9 @@ public:
     /// @brief Returns the built-in `bigfloat` TypeId.
     /// @return Interned `bigfloat` TypeId.
     [[nodiscard]] TypeId bigfloat_ty() const noexcept { return bigfloat_id_; }
+    TypeId string_id_ = kInvalidTypeId;
+    /// @brief Returns the owned `String` type.
+    [[nodiscard]] TypeId string_ty() const noexcept { return string_id_; }
     /// @brief Returns the built-in `UntypedInt` TypeId.
     /// @return Interned `UntypedInt` TypeId.
     [[nodiscard]] TypeId untyped_int_ty() const noexcept { return untyped_int_id_; }

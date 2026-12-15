@@ -624,6 +624,8 @@ private:
                 } else if constexpr (std::is_same_v<T, StrType> ||
                                      std::is_same_v<T, SliceType>) {
                     return str_ty_;
+                } else if constexpr (std::is_same_v<T, StringType>) {
+                    return ptr_ty_;
                 } else if constexpr (std::is_same_v<T, ArrayType>) {
                     return llvm::ArrayType::get(lower_type(t.elem), t.length);
                 } else if constexpr (std::is_same_v<T, TupleType>) {
@@ -1521,6 +1523,9 @@ private:
             block_lived_ = ao->target.get();
         else if (const auto* sl = std::get_if<HirSlice>(&s.init->kind))
             block_lived_ = sl->target.get();
+        // `const s: str = make();` keeps the String as long as `s`.
+        if (const HirExpr* owner = viewed_string(*s.init))
+            block_lived_ = owner;
         llvm::Value* val = emit_expr(s.init.get());
         block_lived_ = saved;
         if (is_terminated())
@@ -2892,6 +2897,10 @@ private:
             spec = "";
         }
         llvm::Value* spec_cstr = make_global_cstr(spec);
+        if (std::holds_alternative<StringType>(hir_.types.get(ty).kind)) {
+            val = emit_string_view(val);
+            ty = hir_.types.str_ty();
+        }
         const auto& kind = hir_.types.get(ty).kind;
 
         if (std::holds_alternative<StrType>(kind)) {
@@ -3125,6 +3134,78 @@ private:
             {buf, coerce_to_i64(val, ty), spec_cstr});
     }
 
+    /// @brief Returns the `String` that a view, or a slice of one, looks into.
+    static const HirExpr* viewed_string(const HirExpr& expr)
+    {
+        if (const auto* slice = std::get_if<HirSlice>(&expr.kind))
+            return viewed_string(*slice->target);
+        const auto* call = std::get_if<HirCall>(&expr.kind);
+        if (call == nullptr || call->args.size() != 1)
+            return nullptr;
+        if (call->callee_name == "__slang_string_view")
+            return call->args.front().get();
+        if (call->callee_name == "__slang_str_as_bytes")
+            return viewed_string(*call->args.front());
+        return nullptr;
+    }
+
+    /// @brief Lends the content of a `String` handle as a `str`.
+    llvm::Value* emit_string_view(llvm::Value* handle)
+    {
+        return builder_.CreateCall(
+            rt_fn("slang_rt_string_view", str_ty_, {ptr_ty_}), {handle});
+    }
+
+    /// @brief Lowers the builtin operations of `String`.
+    llvm::Value* emit_string_call(const HirCall& call)
+    {
+        std::vector<llvm::Value*> args;
+        for (const auto& arg : call.args) {
+            if (arg.get() != block_lived_) {
+                args.push_back(emit_borrow(arg.get()));
+                continue;
+            }
+            // Viewed by a local, so destroyed with its block.
+            llvm::Value* value = emit_expr(arg.get());
+            if (!is_borrowed_value(*arg))
+                hold_temporary(value, arg->type, false);
+            args.push_back(value);
+        }
+        const std::string_view op = std::string_view(call.callee_name)
+                                        .substr(std::string_view("__slang_string_").size());
+        if (op == "view")
+            return emit_string_view(args[0]);
+        if (op == "new") {
+            llvm::Value* region =
+                builder_.CreateLoad(ptr_ty_, active_region_slot_);
+            llvm::Value* ptr = llvm::ConstantPointerNull::get(ptr_ty_);
+            llvm::Value* len = llvm::ConstantInt::get(i64_ty_, 0);
+            if (!args.empty()) {
+                ptr = builder_.CreateExtractValue(args[0], 0);
+                len = builder_.CreateExtractValue(args[0], 1);
+            }
+            return builder_.CreateCall(
+                rt_fn("slang_rt_string_new", ptr_ty_,
+                      {ptr_ty_, i64_ty_, ptr_ty_}),
+                {ptr, len, region});
+        }
+        if (op == "push") {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_string_push", void_ty_,
+                      {ptr_ty_, ptr_ty_, i64_ty_}),
+                {args[0], builder_.CreateExtractValue(args[1], 0),
+                 builder_.CreateExtractValue(args[1], 1)});
+        }
+        if (op == "push_char") {
+            return builder_.CreateCall(
+                rt_fn("slang_rt_string_push_char", void_ty_,
+                      {ptr_ty_, i32_ty_}),
+                {args[0], args[1]});
+        }
+        return builder_.CreateCall(
+            rt_fn("slang_rt_string_clear", void_ty_, {ptr_ty_}), {args[0]});
+    }
+
     llvm::Value* emit_format_expr(const HirFormatExpr& f)
     {
         llvm::Value* buf =
@@ -3343,6 +3424,8 @@ private:
             agg = builder_.CreateInsertValue(agg, len, 1);
             return agg;
         }
+        if (call.callee_name.starts_with("__slang_string_"))
+            return emit_string_call(call);
         if (call.callee_name == "__slang_slice_ptr" && call.args.size() == 1) {
             llvm::Value* s = emit_borrow(call.args[0].get());
             return builder_.CreateExtractValue(s, 0);

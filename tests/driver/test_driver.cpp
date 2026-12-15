@@ -1529,3 +1529,68 @@ fun main() -> i32 {
 }
 )SL") == 0);
 }
+
+TEST_CASE("A String owns its text and is lent as str", "[driver][e2e][string]")
+{
+    CHECK(run_std_program("slang_string_test", R"SL(import std.core;
+import std.collections;
+
+struct Person { name: String; age: i64; }
+
+fun greet(name: str) -> i64 { return name.len() as i64; }
+fun grow(s: *mut String) { s.push_str("!!"); }
+fun make(n: i64) -> String {
+    var out = String("n=");
+    out.push_str("x");
+    for i <- 0..n { out.push_char('é'); }
+    return out;
+}
+
+fun main() -> i32 {
+    var s = String();
+    if s.len() != 0 or s.as_str() != "" { return 1; }
+    s.push_str("hello");
+    s.push_char(' ');
+    s.push_str(s.as_str());
+    if s != "hello hello " or "hello hello " != s { return 2; }
+    grow(s.&mut);
+    if s.len() != 14 or greet(s) != 14 or s.as_bytes()[13] != '!' as u8 { return 3; }
+    const m = make(20);
+    if m.len() != 43 { return 4; }
+    var p = Person.{ name: String("ann"), age: 3 };
+    p.name.push_str("a");
+    if p.name != "anna" { return 5; }
+    match s {
+        "nope" => { return 6; }
+        _ => {}
+    }
+    match p.name {
+        "anna" => {}
+        _ => { return 7; }
+    }
+    var names = collections.Vec![String]();
+    names.push(String("a"));
+    names.push(make(1));
+    const moved = names.pop().unwrap_or(String());
+    if moved.len() != 5 { return 8; }
+    var table = collections.HashMap![str, i64]();
+    _ = table.insert("key", 1);
+    const k = String("key");
+    if not table.contains(k) { return 9; }
+    s.clear();
+    if s.len() != 0 { return 10; }
+    const view: str = make(3);
+    const tail = make(3).as_str()[1..];
+    const bytes = make(3).as_bytes();
+    if view.len() != 9 or tail.len() != 8 or bytes.len() != 9 { return 12; }
+    var r = 0;
+    region tmp {
+        var inner = String("in region");
+        for i <- 0..100 { inner.push_str("0123456789"); }
+        r = inner.len() as i64;
+    }
+    if r != 1009 { return 11; }
+    return 0;
+}
+)SL") == 0);
+}

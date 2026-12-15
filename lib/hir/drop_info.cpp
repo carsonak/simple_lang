@@ -84,6 +84,8 @@ std::string_view handle_drop_fn(const TypeTable& types, TypeId id)
                 return "slang_rt_bigrat_drop";
             else if constexpr (std::is_same_v<T, BigFloatType>)
                 return "slang_rt_bigfloat_drop";
+            else if constexpr (std::is_same_v<T, StringType>)
+                return "slang_rt_string_drop";
             else if constexpr (std::is_same_v<T, FunctionType>)
                 return "slang_rt_shared_drop";
             else if constexpr (std::is_same_v<T, AnyType>)

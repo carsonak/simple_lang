@@ -161,7 +161,7 @@ private:
 std::pair<std::string_view, std::string_view> scalar_method(const TypeTable& types,
                                                             TypeId id)
 {
-    if (id == types.str_ty())
+    if (id == types.str_ty() || id == types.string_ty())
         return {"write_str", ""};
     if (id == types.bool_ty())
         return {"write_bool", ""};

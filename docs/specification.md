@@ -67,7 +67,8 @@
 ### Primitive & Arbitrary Bit-Width Types
 - **Signed/Unsigned Integers**: Zig-style `i1..i65535` and `u1..u65535` lowering directly to LLVM `iN` types (for example, `i24`, `u12`, `i64`), plus pointer-sized `isize` and `usize`.
 - **Arbitrary-Precision Numbers**: `bigint` (exact arbitrary-precision integer with truncated-toward-zero `/` and `%` matching fixed-width `sdiv`/`srem`), `bigrat` (exact reduced rational $p/q$), and `bigfloat` (configurable-precision floating-point with `sqrt`, `exp`, `ln`, `log2`, `log10`, `log`).
-- **Floats, Chars & Text**: `f32`, `f64`, `bool`, Unicode scalar `char` (`i32`), UTF-8 `str` slice.
+- **Floats, Chars & Text**: `f32`, `f64`, `bool`, Unicode scalar `char` (`i32`), UTF-8 `str` slice. A `str` only looks at text; `String` owns it.
+- **`String`**: built in, growable, always UTF-8. `String()` is empty and `String(s)` copies a `str`. It has `push_str`, `push_char`, `clear`, `as_str`, `len`, and `as_bytes`, and is lent wherever a `str` is expected, including comparisons and `match`. It moves like other owned values, and is destroyed with its block.
 - **Compound Prefix Types**:
   - Immutable pointer: `*T`, mutable pointer: `*mut T`
   - Slice: `[]T` (elements can only be read) and `[]mut T`, fixed-size array: `[N]T`. A slice of an array, `a[1..3]`, is `[]mut T` if the array can be changed.

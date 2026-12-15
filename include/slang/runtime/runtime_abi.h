@@ -29,6 +29,9 @@ typedef struct SlangBigFloat SlangBigFloat;
 /// @brief Opaque runtime handle to a format-string builder (`f"..."`).
 typedef struct SlangFmtBuf SlangFmtBuf;
 
+/// @brief Opaque runtime handle to an owned `String`.
+typedef struct SlangString SlangString;
+
 /// @brief Type-stable generational descriptor header for `Region`, `RcRegion`, and `ArcRegion`.
 /// @note Bits `[63:8]` hold a 56-bit generation counter (`0` is tombstone); bits `[7:0]` hold flags.
 typedef struct SlangRegionHeader {
@@ -216,6 +219,38 @@ void slang_rt_any_retain(const SlangTypeDesc* desc, void* data);
 /// @param desc Type descriptor (`NULL`-safe).
 /// @param data Payload word.
 void slang_rt_any_drop(const SlangTypeDesc* desc, void* data);
+
+/// @brief Creates a `String` holding a copy of @p len bytes.
+/// @param ptr UTF-8 bytes; may be null when @p len is 0.
+/// @param len Number of bytes.
+/// @param region Region that owns the string, or null for the heap.
+/// @return New string.
+SlangString* slang_rt_string_new(const char* ptr, int64_t len,
+                                 SlangRegion* region);
+
+/// @brief Appends UTF-8 bytes, which may be part of @p s itself.
+/// @param s String to grow.
+/// @param ptr Bytes to append.
+/// @param len Number of bytes.
+void slang_rt_string_push(SlangString* s, const char* ptr, int64_t len);
+
+/// @brief Appends one Unicode scalar value.
+/// @param s String to grow.
+/// @param codepoint Scalar value.
+void slang_rt_string_push_char(SlangString* s, uint32_t codepoint);
+
+/// @brief Empties the string and keeps its memory.
+/// @param s String to clear.
+void slang_rt_string_clear(SlangString* s);
+
+/// @brief Lends the content as a `str`.
+/// @param s String, or null.
+/// @return Bytes valid until the string changes or is destroyed.
+SlangStr slang_rt_string_view(const SlangString* s);
+
+/// @brief Destroys a string; one in a region is freed with the region.
+/// @param s String, or null.
+void slang_rt_string_drop(SlangString* s);
 
 /// @brief Prints a UTF-8 SlangStr to stdout without trailing newline.
 /// @param ptr Pointer to UTF-8 bytes.

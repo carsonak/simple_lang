@@ -76,6 +76,12 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_fmt_print", &slang_rt_fmt_print);
     bind("slang_rt_fmt_finish_in_region", &slang_rt_fmt_finish_in_region);
     bind("slang_rt_fmt_finish", &slang_rt_fmt_finish);
+    bind("slang_rt_string_new", &slang_rt_string_new);
+    bind("slang_rt_string_push", &slang_rt_string_push);
+    bind("slang_rt_string_push_char", &slang_rt_string_push_char);
+    bind("slang_rt_string_clear", &slang_rt_string_clear);
+    bind("slang_rt_string_view", &slang_rt_string_view);
+    bind("slang_rt_string_drop", &slang_rt_string_drop);
     bind("slang_rt_shared_new", &slang_rt_shared_new);
     bind("slang_rt_shared_retain", &slang_rt_shared_retain);
     bind("slang_rt_shared_drop", &slang_rt_shared_drop);

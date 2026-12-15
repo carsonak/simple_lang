@@ -979,6 +979,8 @@ private:
                         return mod_.types.intern_task(resolve_part(
                             t.generic_args[0], type_env, self_struct));
                     }
+                    if (name == "String")
+                        return mod_.types.string_ty();
                     if (name == "Chan" && t.generic_args.size() == 1) {
                         return mod_.types.intern_chan(resolve_part(
                             t.generic_args[0], type_env, self_struct));
@@ -2244,6 +2246,7 @@ private:
                               std::is_same_v<T, BigIntType> ||
                               std::is_same_v<T, BigRatType> ||
                               std::is_same_v<T, BigFloatType> ||
+                              std::is_same_v<T, StringType> ||
                               std::is_same_v<T, TypeParamType> ||
                               std::is_same_v<T, ErrorType>) {
                     // A type parameter is judged in each instance.
@@ -2799,6 +2802,9 @@ private:
             std::get_if<PointerType>(&mod_.types.get(expected).kind);
         if (ap && ep && ap->pointee == ep->pointee && (!ep->is_mut || ap->is_mut))
             return true;
+        // A `String` is lent as a `str`.
+        if (actual == mod_.types.string_ty() && expected == mod_.types.str_ty())
+            return true;
         // `[]mut T` coerces to `[]T`.
         const auto* as = std::get_if<SliceType>(&mod_.types.get(actual).kind);
         const auto* es = std::get_if<SliceType>(&mod_.types.get(expected).kind);
@@ -2885,6 +2891,95 @@ private:
         });
     }
 
+    /// @brief Builds a call of a `String` builtin.
+    std::unique_ptr<HirExpr> string_call(std::string_view op, TypeId type,
+                                         std::unique_ptr<HirExpr> first,
+                                         source::SourceSpan span)
+    {
+        HirCall hc;
+        hc.callee_name = std::format("__slang_string_{}", op);
+        if (first != nullptr)
+            hc.args.push_back(std::move(first));
+        return std::make_unique<HirExpr>(
+            HirExpr{.type = type, .span = span, .kind = std::move(hc)});
+    }
+
+    /// @brief Views a `String` as a `str`; other values are returned as they are.
+    std::unique_ptr<HirExpr> lend_string(std::unique_ptr<HirExpr> value)
+    {
+        if (value->type != mod_.types.string_ty())
+            return value;
+        const auto span = value->span;
+        return string_call("view", mod_.types.str_ty(), std::move(value),
+                           span);
+    }
+
+    /// @brief Lowers a method of `String`; those of `str` work on it too.
+    /// @param recv The `String` or a pointer to it; taken when handled.
+    /// @return The call, or null when `String` has no method of that name.
+    std::unique_ptr<HirExpr>
+    lower_string_method(std::string_view name,
+                        std::span<const ast::Expr* const> args,
+                        std::unique_ptr<HirExpr>& recv,
+                        source::SourceSpan span)
+    {
+        const bool changes =
+            name == "push_str" || name == "push_char" || name == "clear";
+        const bool reads =
+            name == "as_str" || name == "len" || name == "as_bytes";
+        const std::size_t want = name == "push_str" || name == "push_char";
+        if ((!changes && !reads) || args.size() != want)
+            return nullptr;
+
+        std::unique_ptr<HirExpr> target = std::move(recv);
+        if (const auto* pt = std::get_if<PointerType>(
+                &mod_.types.get(target->type).kind)) {
+            const TypeId pointee = pt->pointee;
+            const auto at = target->span;
+            target = std::make_unique<HirExpr>(HirExpr{
+                .type = pointee,
+                .span = at,
+                .kind = HirDeref{.target = std::move(target)},
+            });
+        }
+        if (changes) {
+            const ReadOnly why =
+                find_read_only(mod_.types, *cur_fn_, target.get());
+            if (!why.writable())
+                report_once("S0005",
+                            std::format("'{}' changes a String that cannot be "
+                                        "changed here", name),
+                            span, "take a 'var' or a '*mut String'");
+        }
+
+        if (name == "clear")
+            return string_call("clear", mod_.types.void_ty(),
+                               std::move(target), span);
+        if (changes) {
+            const bool text = name == "push_str";
+            auto out = string_call(text ? "push" : "push_char",
+                                   mod_.types.void_ty(), std::move(target),
+                                   span);
+            std::get<HirCall>(out->kind).args.push_back(lower_expr(
+                args[0], text ? mod_.types.str_ty() : mod_.types.char_ty()));
+            return out;
+        }
+        auto view = lend_string(std::move(target));
+        if (name == "as_str")
+            return view;
+        HirCall hc;
+        hc.callee_name = name == "len" ? "__slang_slice_len"
+                                       : "__slang_str_as_bytes";
+        hc.args.push_back(std::move(view));
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = name == "len"
+                        ? mod_.types.usize_ty()
+                        : mod_.types.intern_slice(mod_.types.intern_unsigned(8)),
+            .span = span,
+            .kind = std::move(hc),
+        });
+    }
+
     std::unique_ptr<HirExpr> wrap_implicit_conversion(
         std::unique_ptr<HirExpr> res, TypeId expected)
     {
@@ -2900,6 +2995,9 @@ private:
                 std::get_if<PointerType>(&mod_.types.get(expected).kind);
             ep != nullptr && !ep->is_region_fat)
             return to_plain_pointer(std::move(res));
+        if (expected == mod_.types.str_ty() &&
+            res->type == mod_.types.string_ty())
+            return lend_string(std::move(res));
         const auto* arr =
             std::get_if<ArrayType>(&mod_.types.get(res->type).kind);
         const auto* slice =
@@ -3729,6 +3827,10 @@ private:
             rhs = lower_expr(b.rhs, lhs->type);
         }
 
+        if (is_cmp) {
+            lhs = lend_string(std::move(lhs));
+            rhs = lend_string(std::move(rhs));
+        }
         check_operands(b.op, lhs->type, rhs->type, span);
         const TypeId out_ty = (is_logic || is_cmp) ? mod_.types.bool_ty()
                                                    : lhs->type;
@@ -4438,6 +4540,15 @@ private:
                     .kind = std::move(hc),
                 });
             }
+            if (sname == "String" && lookup_local(sname) == nullptr &&
+                call.args.size() <= 1) {
+                return string_call(
+                    "new", mod_.types.string_ty(),
+                    call.args.empty()
+                        ? nullptr
+                        : lower_expr(call.args[0], mod_.types.str_ty()),
+                    span);
+            }
             const std::string q_sname = resolve_local_or_qualified(sname);
             CallSite site{.args = call.args,
                           .generic_args = id->generic_args,
@@ -4765,6 +4876,11 @@ private:
             if (const auto* pt =
                     std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
                 recv_ty = pt->pointee;
+            }
+            if (recv_ty == mod_.types.string_ty()) {
+                if (auto out = lower_string_method(fld->field, call.args, recv,
+                                                   span))
+                    return out;
             }
             // Built-in `.len()` on slice / array / str
             if (fld->field == "len" && call.args.empty() &&
@@ -5441,7 +5557,7 @@ private:
         if (br.is_pattern_branch) {
             HirMatch hm;
             hm.label = std::string(ie.label);
-            hm.scrutinee = lower_expr(br.scrutinee, kInvalidTypeId);
+            hm.scrutinee = lend_string(lower_expr(br.scrutinee, kInvalidTypeId));
 
             HirMatchArm then_arm;
             then_arm.ast_pattern = br.pattern;
@@ -5615,7 +5731,7 @@ private:
     {
         HirMatch hm;
         hm.label = std::string(me.label);
-        hm.scrutinee = lower_expr(me.scrutinee, kInvalidTypeId);
+        hm.scrutinee = lend_string(lower_expr(me.scrutinee, kInvalidTypeId));
         YieldInfo yields{.type = expected};
 
         for (const auto& arm : me.arms) {

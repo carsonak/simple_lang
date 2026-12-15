@@ -25,6 +25,7 @@ TypeTable::TypeTable()
     bigint_id_ = push(BigIntType{});
     bigrat_id_ = push(BigRatType{});
     bigfloat_id_ = push(BigFloatType{});
+    string_id_ = push(StringType{});
     untyped_int_id_ = push(UntypedIntType{});
     untyped_float_id_ = push(UntypedFloatType{});
     region_id_ = push(RegionType{});
@@ -302,6 +303,7 @@ std::string TypeTable::to_string(TypeId id) const
             else if constexpr (std::is_same_v<T, BigIntType>) return "bigint";
             else if constexpr (std::is_same_v<T, BigRatType>) return "bigrat";
             else if constexpr (std::is_same_v<T, BigFloatType>) return "bigfloat";
+            else if constexpr (std::is_same_v<T, StringType>) return "String";
             else if constexpr (std::is_same_v<T, UntypedIntType>) return "{int}";
             else if constexpr (std::is_same_v<T, UntypedFloatType>) return "{float}";
             else if constexpr (std::is_same_v<T, PointerType>) {
