@@ -202,7 +202,7 @@ pub struct MemWriter {
 /// borrowed (`BufReader(file.&mut)`).
 pub struct BufReader![R: Reader] {
     inner: R;
-    buf: *mut u8;
+    buf: RawPtr;
     cap: usize;
     pos: usize;
     filled: usize;
@@ -307,7 +307,7 @@ pub struct BufReader![R: Reader] {
 /// Dropping flushes but has to ignore errors, so call `flush` to see them.
 pub struct BufWriter![W: Writer] {
     inner: W;
-    buf: *mut u8;
+    buf: RawPtr;
     cap: usize;
     used: usize;
 

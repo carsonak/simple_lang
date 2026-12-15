@@ -477,6 +477,16 @@ private:
         };
     }
 
+    /// @brief Returns whether a field type is written as `RawPtr`.
+    /// @param node Field type annotation.
+    [[nodiscard]] static bool is_raw_ptr_name(const ast::TypeNode* node)
+    {
+        const auto* named =
+            node != nullptr ? std::get_if<ast::NamedType>(&node->kind) : nullptr;
+        return named != nullptr && named->path.size() == 1 &&
+               named->path[0] == "RawPtr" && named->generic_args.empty();
+    }
+
     void populate_concrete_struct(
         const std::string& canonical_name, const ast::StructDecl* decl,
         const std::map<std::string, TypeId>& type_env)
@@ -500,6 +510,7 @@ private:
                 .name = std::string(f.name),
                 .type = resolve_part(f.type, type_env, canonical_name),
                 .is_pub = f.is_pub,
+                .is_raw = is_raw_ptr_name(f.type),
             });
         }
         mod_.structs[sid].fields = std::move(fields);
@@ -989,6 +1000,10 @@ private:
                     }
                     if (name == "String")
                         return mod_.types.string_ty();
+                    // Memory a container manages itself (see is_raw_ptr_name).
+                    if (name == "RawPtr" && t.generic_args.empty())
+                        return mod_.types.intern_pointer(
+                            mod_.types.intern_unsigned(8), true);
                     if (name == "Chan" && t.generic_args.size() == 1) {
                         return mod_.types.intern_chan(resolve_part(
                             t.generic_args[0], type_env, self_struct));
@@ -1705,6 +1720,7 @@ private:
         const TypeId tid = mod_.types.intern_struct(sid, mangled);
         struct_name_to_type_[mangled] = tid;
         generic_origins_[tid] = GenericOrigin{base_name, args};
+        mod_.structs[sid].type_args = args;
 
         std::map<std::string, TypeId> sub_env;
         for (std::size_t i = 0; i < decl->generics.size(); ++i)
@@ -1756,6 +1772,7 @@ private:
         const TypeId tid = mod_.types.intern_enum(eid, mangled);
         enum_name_to_type_[mangled] = tid;
         generic_origins_[tid] = GenericOrigin{base_name, args};
+        mod_.enums[eid].type_args = args;
 
         std::map<std::string, TypeId> sub_env;
         for (std::size_t i = 0; i < decl->generics.size(); ++i)

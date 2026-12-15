@@ -22,7 +22,7 @@ fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
 /// Region memory goes away with its region. The region's generation is recorded
 /// so that using a container afterwards traps instead of reading freed memory.
 pub struct Arena {
-    reg: *mut u8;
+    reg: RawPtr;
     gen: u64;
 
     @[unsafe]
@@ -274,7 +274,7 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard {
 /// since they cannot hold themselves by value. Made directly in a region
 /// block, it lives in that region; elsewhere it uses the heap.
 pub struct Owned![T] {
-    raw: *mut u8;
+    raw: RawPtr;
     arena: Arena;
 
     @[unsafe]
@@ -329,7 +329,7 @@ pub struct Owned![T] {
 }
 
 pub struct Rc![T] {
-    raw: *mut u8;
+    raw: RawPtr;
 
     @[unsafe]
     pub fun new(val: T) -> Self {
@@ -371,7 +371,7 @@ pub struct Rc![T] {
 }
 
 pub struct Arc![T] {
-    raw: *mut u8;
+    raw: RawPtr;
 
     @[unsafe]
     pub fun new(val: T) -> Self {

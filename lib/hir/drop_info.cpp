@@ -108,7 +108,70 @@ bool needs_relocate_rec(const HirModule& mod, TypeId id,
     return result;
 }
 
+/// @brief Recursive worker behind type_holds_reference().
+/// @param mod Module that owns the types.
+/// @param id Type to query.
+/// @param path Types being visited; stops on by-value cycles.
+/// @return `true` when a value of @p id may hold a reference.
+bool holds_reference_rec(const HirModule& mod, TypeId id,
+                         std::vector<TypeId>& path)
+{
+    if (id == kInvalidTypeId || std::ranges::find(path, id) != path.end())
+        return false;
+
+    path.push_back(id);
+    const auto any_of = [&](const std::vector<TypeId>& ids) {
+        return std::ranges::any_of(ids, [&](TypeId t) {
+            return holds_reference_rec(mod, t, path);
+        });
+    };
+    const bool result = std::visit(
+        [&](const auto& k) -> bool {
+            using T = std::decay_t<decltype(k)>;
+            if constexpr (std::is_same_v<T, PointerType> ||
+                          std::is_same_v<T, SliceType> ||
+                          std::is_same_v<T, StrType> ||
+                          std::is_same_v<T, FunctionType> ||
+                          std::is_same_v<T, TaskType> ||
+                          std::is_same_v<T, AnyType> ||
+                          std::is_same_v<T, InterfaceType> ||
+                          std::is_same_v<T, TypeParamType>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, StructType>) {
+                const auto& hs = mod.structs[k.struct_id];
+                return any_of(hs.type_args) ||
+                       std::ranges::any_of(hs.fields, [&](const auto& f) {
+                           return !f.is_raw &&
+                                  holds_reference_rec(mod, f.type, path);
+                       });
+            } else if constexpr (std::is_same_v<T, EnumType>) {
+                const auto& he = mod.enums[k.enum_id];
+                return any_of(he.type_args) ||
+                       std::ranges::any_of(he.variants, [&](const auto& v) {
+                           return any_of(v.payload);
+                       });
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return any_of(k.elems);
+            } else if constexpr (std::is_same_v<T, UnionType>) {
+                return any_of(k.members);
+            } else if constexpr (std::is_same_v<T, ArrayType>) {
+                return holds_reference_rec(mod, k.elem, path);
+            } else {
+                return false;
+            }
+        },
+        mod.types.get(id).kind);
+    path.pop_back();
+    return result;
+}
+
 } // namespace
+
+bool type_holds_reference(const HirModule& mod, TypeId id)
+{
+    std::vector<TypeId> path;
+    return holds_reference_rec(mod, id, path);
+}
 
 bool type_needs_relocate(const HirModule& mod, TypeId id)
 {

@@ -47,6 +47,17 @@ namespace hir {
 ///         by value.
 [[nodiscard]] bool type_needs_relocate(const HirModule& mod, TypeId id);
 
+/// @brief Reports whether a value of type @p id may refer to memory it does
+///        not own, so the borrow checker has to follow it.
+///
+/// Raw fields (`RawPtr`) are memory a container manages itself; what it
+/// holds is described by its type arguments instead.
+/// @param mod Module that owns the type table and nominal declarations.
+/// @param id Type to query.
+/// @return `true` for pointers, slices, `str`, function values, tasks,
+///         `Any`, interfaces, and aggregates or instances holding one.
+[[nodiscard]] bool type_holds_reference(const HirModule& mod, TypeId id);
+
 /// @brief Names the destructor of @p id for diagnostics and HIR dumps.
 /// @param mod Module that owns the type table and nominal declarations.
 /// @param id Type to query.

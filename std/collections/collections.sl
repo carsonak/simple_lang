@@ -21,7 +21,7 @@ extern "C" fun slang_rt_mem_set(dst: *mut u8, val: i32, n: i64);
 extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: *u8, len: i64, spec: *u8);
 
 pub struct Vec![T] {
-    data: *mut u8;
+    data: RawPtr;
     length: usize;
     capacity: usize;
     arena: core.Arena;
@@ -227,7 +227,7 @@ pub fun sort![T: Ord](v: *mut Vec![T]) {
 }
 
 pub struct ByteBuf {
-    data: *mut u8;
+    data: RawPtr;
     length: usize;
     capacity: usize;
 
@@ -352,7 +352,7 @@ pub struct List {
 }
 
 pub struct Deque![T] {
-    data: *mut u8;
+    data: RawPtr;
     head: usize;
     length: usize;
     capacity: usize;
@@ -553,9 +553,9 @@ pub struct BinaryHeap![T: Ord] {
 
 /// Keys are `str`, `bool`, or fixed-width integers. The iteration order is unspecified.
 pub struct HashMap![K: Eq + Hash, V] {
-    states: *mut u8;
-    keys: *mut u8;
-    vals: *mut u8;
+    states: RawPtr;
+    keys: RawPtr;
+    vals: RawPtr;
     length: usize;
     tombstones: usize;
     capacity: usize;

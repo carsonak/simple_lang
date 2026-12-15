@@ -115,7 +115,7 @@ pub struct AtomicBool {
 }
 
 pub struct MutexGuard![T] {
-    handle: *mut u8;
+    handle: RawPtr;
     data_ptr: *mut T;
 
     /// Lends the protected value; valid while the guard lives.
@@ -141,7 +141,7 @@ pub struct MutexGuard![T] {
 }
 
 pub struct Mutex![T] {
-    handle: *mut u8;
+    handle: RawPtr;
     value: T;
 
     @[unsafe]
@@ -165,7 +165,7 @@ pub struct Mutex![T] {
 }
 
 pub struct Semaphore {
-    handle: *mut u8;
+    handle: RawPtr;
 
     @[unsafe]
     pub fun new(permits: i64 = 1) -> Self {
@@ -197,7 +197,7 @@ pub struct Semaphore {
 }
 
 pub struct WaitGroup {
-    handle: *mut u8;
+    handle: RawPtr;
 
     @[unsafe]
     pub fun new() -> Self {

@@ -404,6 +404,9 @@ struct HirStructField {
     std::string name;             ///< Field name.
     TypeId type = kInvalidTypeId; ///< Resolved field type.
     bool is_pub = false;          ///< Public visibility flag.
+    /// `true` for a `RawPtr` field: memory the struct manages itself, which
+    /// is not a reference for the borrow checker.
+    bool is_raw = false;
 };
 
 /// @brief Typed struct (or monomorphized generic struct) declaration.
@@ -417,6 +420,7 @@ struct HirStruct {
     std::string relocate_fn_name = {};        ///< Method that moves a container out of a region, or empty.
     std::vector<HirStructField> fields = {};  ///< Ordered fields.
     std::vector<std::string> methods = {};    ///< Canonical method names (`Struct.method`).
+    std::vector<TypeId> type_args = {};       ///< Generic arguments of an instance.
 };
 
 /// @brief Typed enum variant descriptor.
@@ -432,6 +436,7 @@ struct HirEnum {
     std::string name = {};                     ///< Canonical enum name.
     bool is_pub = false;                       ///< Public visibility flag.
     std::vector<HirEnumVariant> variants = {}; ///< Ordered variants.
+    std::vector<TypeId> type_args = {};        ///< Generic arguments of an instance.
 };
 
 /// @brief Required method signature inside a HirInterface.
