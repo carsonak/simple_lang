@@ -55,8 +55,8 @@
 ### Bindings & Safe Zero-Initialization
 - `const x = 10;` declares an **immutable** binding (with optional explicit type `const x: i32 = 10;`). When initialized by a compile-time constant expression it is compile-time folded (and usable in type positions such as `[MAX_SIZE]u8`); module-level `const` declarations require compile-time constant initializers.
 - `var count = 0;` declares a **mutable** binding (never-reassigned `var`s optimize identically to `const` under SSA).
-- **Immutable means all of it**: fields and elements of a `const`, a parameter, or a pattern binding cannot be assigned or borrowed with `.&mut`, and nothing can be changed through a `*T` (`S0005`). Take a `var` or a `*mut T`.
-- **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, `*mut T` is usable as `*T`, `[N]T` as `[]T`, and any member as its `Union![...]` or `Any`.
+- **Immutable means all of it**: fields and elements of a `const`, a parameter, or a pattern binding cannot be assigned or borrowed with `.&mut`, and nothing can be changed through a `*T` or a `[]T` (`S0005`). Take a `var`, a `*mut T`, or a `[]mut T`.
+- **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, `*mut T` is usable as `*T`, `[]mut T` as `[]T`, `[N]T` as `[]T` (or as `[]mut T` if the array can be changed), and any member as its `Union![...]` or `Any`.
 - `_ = expr;` evaluates `expr` and destroys the result at once.
 - **Safe Zero-Initialization**: An uninitialized typed declaration (`var v: Vec![i64];`, `var n: i64;`) invokes `T.new()` if a zero-arg constructor exists, or zero-initializes plain data (primitives, slices, arrays, tuples, and structs with zero-initializable fields). Uninitialized non-null pointers (`*T`, `*mut T`) or resource handles without a 0-arg `new()` are rejected at compile time (`S0020`).
 - **Tuple Destructuring**: `const (q, r) = divmod(17, 5);` unpacks tuple values directly into bindings.
@@ -67,7 +67,7 @@
 - **Floats, Chars & Text**: `f32`, `f64`, `bool`, Unicode scalar `char` (`i32`), UTF-8 `str` slice.
 - **Compound Prefix Types**:
   - Immutable pointer: `*T`, mutable pointer: `*mut T`
-  - Slice: `[]T`, fixed-size array: `[N]T`
+  - Slice: `[]T` (elements can only be read) and `[]mut T`, fixed-size array: `[N]T`. A slice of an array, `a[1..3]`, is `[]mut T` if the array can be changed.
   - Tuple: `(A, B)` (and unit `()`), positional `.0`/`.1`
   - Function type: `fun(A, B) -> R`
 

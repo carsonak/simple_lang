@@ -1382,3 +1382,35 @@ fun main() -> i32 {
 }
 )SL") == 0);
 }
+
+TEST_CASE("Writes through []mut T reach the lent array",
+          "[driver][e2e][language]")
+{
+    CHECK(run_std_program("slang_mut_slice_test", R"SL(import std.collections;
+
+fun fill![T](s: []mut T, value: T) {
+    for i <- 0..s.len() { s[i] = value; }
+}
+
+fun sum(s: []i64) -> i64 {
+    var total = 0;
+    for x <- s { total += x; }
+    return total;
+}
+
+fun main() -> i32 {
+    var a = [1, 2, 3, 4];
+    fill(a[1..3], 10);
+    if sum(a) != 25 { return 1; }
+    fill(a, 2);
+    if sum(a) != 8 { return 2; }
+
+    var v = collections.Vec![i64].new();
+    v.push(1);
+    v.push(2);
+    fill(v.as_mut_slice(), 7);
+    if sum(v.as_slice()) != 14 { return 3; }
+    return 0;
+}
+)SL") == 0);
+}

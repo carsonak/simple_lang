@@ -156,6 +156,12 @@ pub struct Vec![T] {
         return slice_from_raw![T](self.data as *T, self.length);
     }
 
+    @[unsafe]
+    pub fun as_mut_slice(self: *mut Self) -> []mut T {
+        self.arena.check();
+        return slice_from_raw![T](self.data as *mut T, self.length);
+    }
+
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
     @[unsafe]
     pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> core.Ordering) {

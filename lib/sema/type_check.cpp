@@ -2,6 +2,7 @@
 /// @brief Implementation of the `check_types` pass.
 
 #include "type_check.hpp"
+#include "place.hpp"
 
 #include <format>
 #include <set>
@@ -76,8 +77,17 @@ private:
     void require(const HirExpr* value, TypeId want, std::string_view what)
     {
         if (value == nullptr || want == kInvalidTypeId ||
-            value->type == kInvalidTypeId || compatible_(value->type, want))
+            value->type == kInvalidTypeId)
             return;
+        if (compatible_(value->type, want)) {
+            // Lending an array as `[]mut T` lets its elements be changed.
+            const auto* slice =
+                std::get_if<SliceType>(&mod_.types.get(want).kind);
+            if (slice != nullptr && slice->is_mut &&
+                type_as<ArrayType>(value) != nullptr)
+                require_mutable(value, value->span);
+            return;
+        }
         mismatch(std::format("{} must be '{}', not '{}'", what,
                              mod_.types.to_string(want),
                              mod_.types.to_string(value->type)),
@@ -126,34 +136,20 @@ private:
     /// @param span Span of the change.
     void require_mutable(const HirExpr* place, source::SourceSpan span)
     {
-        while (place != nullptr) {
-            const HirExpr* target = nullptr;
-            const HirExpr* pointer = nullptr;
-            if (const auto* ref = std::get_if<HirLocalRef>(&place->kind)) {
-                if (fn_->locals[ref->local_id].is_const)
-                    report("S0005",
-                           std::format("cannot change '{}': it is immutable",
-                                       ref->name),
-                           span, "declare it with 'var'");
-                return;
-            }
-            if (const auto* field = std::get_if<HirField>(&place->kind)) {
-                (field->auto_deref ? pointer : target) = field->target.get();
-            } else if (const auto* deref = std::get_if<HirDeref>(&place->kind)) {
-                pointer = deref->target.get();
-            } else if (const auto* index = std::get_if<HirIndex>(&place->kind)) {
-                // Elements of a slice belong to someone else.
-                if (type_as<ArrayType>(index->target.get()) != nullptr)
-                    target = index->target.get();
-            }
-            if (const auto* ptr = type_as<PointerType>(pointer);
-                ptr != nullptr && !ptr->is_mut) {
-                report("S0005",
-                       std::format("cannot change a value through a '{}'",
-                                   mod_.types.to_string(pointer->type)),
-                       span, "take a '*mut' pointer");
-            }
-            place = target;
+        const ReadOnly why = find_read_only(mod_.types, *fn_, place);
+        if (why.constant != nullptr) {
+            report("S0005",
+                   std::format("cannot change '{}': it is immutable",
+                               why.constant->name),
+                   span, "declare it with 'var'");
+        } else if (why.through != nullptr) {
+            report("S0005",
+                   std::format("cannot change a value through a '{}'",
+                               mod_.types.to_string(why.through->type)),
+                   span,
+                   type_as<SliceType>(why.through) != nullptr
+                       ? "take a '[]mut' slice"
+                       : "take a '*mut' pointer");
         }
     }
 
@@ -403,8 +399,13 @@ private:
             reject(e.target.get(), "index");
     }
 
-    void check(const HirSlice& e, const HirExpr&)
+    void check(const HirSlice& e, const HirExpr& expr)
     {
+        const auto* slice =
+            std::get_if<SliceType>(&mod_.types.get(expr.type).kind);
+        if (slice != nullptr && slice->is_mut &&
+            type_as<ArrayType>(e.target.get()) != nullptr)
+            require_mutable(e.target.get(), expr.span);
         visit(e.target.get());
         visit(e.start.get());
         visit(e.end.get());

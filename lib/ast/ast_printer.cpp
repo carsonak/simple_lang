@@ -400,7 +400,7 @@ private:
                     out_ << (node.is_mut ? "*mut " : "*");
                     write_type(node.pointee, indent);
                 } else if constexpr (std::is_same_v<T, SliceType>) {
-                    out_ << "[]";
+                    out_ << (node.is_mut ? "[]mut " : "[]");
                     write_type(node.elem, indent);
                 } else if constexpr (std::is_same_v<T, ArrayType>) {
                     out_ << '[';

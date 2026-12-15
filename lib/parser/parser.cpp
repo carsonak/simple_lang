@@ -913,10 +913,11 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena)
 
     if (match(lexer::TokenKind::LBracket)) {
         if (match(lexer::TokenKind::RBracket)) {
+            const bool is_mut = match(lexer::TokenKind::KwMut);
             const ast::TypeNode* elem = parse_type(arena);
             return arena.make<ast::TypeNode>(ast::TypeNode{
                 .span = merge_span(start, elem->span),
-                .kind = ast::SliceType{.elem = elem},
+                .kind = ast::SliceType{.elem = elem, .is_mut = is_mut},
             });
         }
         const ast::Expr* length = parse_expr(arena);

@@ -140,9 +140,10 @@ struct PointerType {
     const TypeNode* pointee = nullptr; ///< Referenced pointee type.
 };
 
-/// @brief Dynamically sized slice type (`[]T`).
+/// @brief Dynamically sized slice type (`[]T` or `[]mut T`).
 struct SliceType {
     const TypeNode* elem = nullptr; ///< Element type.
+    bool is_mut = false; ///< `true` for `[]mut T`.
 };
 
 /// @brief Fixed-size array type (`[N]T`).

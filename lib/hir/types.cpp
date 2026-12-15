@@ -114,15 +114,15 @@ TypeId TypeTable::intern_pointer(TypeId pointee, bool is_mut,
         .pointee = pointee, .is_mut = is_mut, .is_region_fat = is_region_fat});
 }
 
-TypeId TypeTable::intern_slice(TypeId elem)
+TypeId TypeTable::intern_slice(TypeId elem, bool is_mut)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
         if (const auto* s = std::get_if<SliceType>(&types_[id].kind)) {
-            if (s->elem == elem)
+            if (s->elem == elem && s->is_mut == is_mut)
                 return id;
         }
     }
-    return push(SliceType{.elem = elem});
+    return push(SliceType{.elem = elem, .is_mut = is_mut});
 }
 
 TypeId TypeTable::intern_array(TypeId elem, std::uint64_t length)
@@ -309,7 +309,7 @@ std::string TypeTable::to_string(TypeId id) const
                 if (t.is_region_fat) p += "region ";
                 return p + to_string(t.pointee);
             } else if constexpr (std::is_same_v<T, SliceType>) {
-                return "[]" + to_string(t.elem);
+                return (t.is_mut ? "[]mut " : "[]") + to_string(t.elem);
             } else if constexpr (std::is_same_v<T, ArrayType>) {
                 return std::format("[{}]{}", t.length, to_string(t.elem));
             } else if constexpr (std::is_same_v<T, TupleType>) {

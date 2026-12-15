@@ -93,7 +93,7 @@ constDecl
 
 typeRef
     : '*' 'mut'? typeRef
-    | '[' ']' typeRef
+    | '[' ']' 'mut'? typeRef
     | '[' expr ']' typeRef
     | '(' (typeRef (',' typeRef)* ','?)? ')'
     | 'fun' '(' (typeRef (',' typeRef)* ','?)? ')' ('->' typeRef)?

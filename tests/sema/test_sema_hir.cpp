@@ -495,3 +495,35 @@ TEST_CASE("A str is always UTF-8", "[sema][diag]")
     CHECK(error_codes(in_fun("const s = \"\\xe2\\x82\\xac\\u{10FFFF}\"; "
                              "const b = b\"\\xff\";")) == "");
 }
+
+TEST_CASE("Elements can be changed only through []mut T", "[sema][diag]")
+{
+    const std::string decls =
+        "struct P { x: i64; fun bump(self: *mut Self) { self.x += 1; } } "
+        "fun fill(s: []mut i64) { s[0] = 1; } fun read(s: []i64) { } ";
+    const auto codes = [&decls](const std::string& body) {
+        return error_codes(decls + in_fun(body));
+    };
+
+    CHECK(codes("var a = [1, 2]; fill(a); fill(a[1..]); const m = a[..]; "
+                "m[1] = 3; fill(m); read(m); read(a); const r: []i64 = m; "
+                "const e = m[0].&mut; e.* = 1;") == "");
+    CHECK(codes("fill([1, 2]);") == "");
+    CHECK(codes("var ps = [P.{x: 1}]; const s = ps[..]; s[0].x = 2; "
+                "s[0].bump();") == "");
+
+    CHECK(error_codes("fun f(s: []i64) { s[0] = 1; }") == "S0005");
+    CHECK(error_codes("fun f(s: []i64) { s[0] += 1; }") == "S0005");
+    CHECK(error_codes("fun f(s: []i64) { const e = s[0].&mut; }") == "S0005");
+    CHECK(codes("var ps = [P.{x: 1}]; const s: []P = ps; s[0].x = 2;") ==
+          "S0005");
+    CHECK(codes("var ps = [P.{x: 1}]; const s: []P = ps; s[0].bump();") ==
+          "S0005");
+    CHECK(codes("const a = [1, 2]; fill(a);") == "S0005");
+    CHECK(codes("const a = [1, 2]; const s: []mut i64 = a;") == "S0005");
+    CHECK(codes("const a = [1, 2]; fill(a[..]);") == "S0010");
+    CHECK(codes("var a = [1, 2]; const r: []i64 = a; fill(r);") == "S0010");
+    CHECK(codes("var a = [1, 2]; const r: []i64 = a; fill(r[1..]);") ==
+          "S0010");
+    CHECK(error_codes("fun f() { const b = b\"ab\"; b[0] = 1; }") == "S0005");
+}

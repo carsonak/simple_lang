@@ -5,6 +5,7 @@
 
 #include "json_derive.hpp"
 #include "ownership.hpp"
+#include "place.hpp"
 #include "type_check.hpp"
 #include "slang/hir/drop_info.hpp"
 
@@ -926,7 +927,7 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::SliceType>) {
                     const TypeId elem =
                         resolve_part(t.elem, type_env, self_struct);
-                    return mod_.types.intern_slice(elem);
+                    return mod_.types.intern_slice(elem, t.is_mut);
                 } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
                     const TypeId elem =
                         resolve_part(t.elem, type_env, self_struct);
@@ -1174,7 +1175,7 @@ private:
         if (const auto* p = std::get_if<PointerType>(&kind))
             return mod_.types.intern_pointer(sub(p->pointee), p->is_mut);
         if (const auto* sl = std::get_if<SliceType>(&kind))
-            return mod_.types.intern_slice(sub(sl->elem));
+            return mod_.types.intern_slice(sub(sl->elem), sl->is_mut);
         if (const auto* a = std::get_if<ArrayType>(&kind))
             return mod_.types.intern_array(sub(a->elem), a->length);
         if (const auto* t = std::get_if<TupleType>(&kind)) {
@@ -2662,9 +2663,14 @@ private:
             std::get_if<PointerType>(&mod_.types.get(expected).kind);
         if (ap && ep && ap->pointee == ep->pointee && (!ep->is_mut || ap->is_mut))
             return true;
-        // `[N]T` coerces to `[]T`.
-        const auto* aa = std::get_if<ArrayType>(&mod_.types.get(actual).kind);
+        // `[]mut T` coerces to `[]T`.
+        const auto* as = std::get_if<SliceType>(&mod_.types.get(actual).kind);
         const auto* es = std::get_if<SliceType>(&mod_.types.get(expected).kind);
+        if (as && es && as->elem == es->elem && (!es->is_mut || as->is_mut))
+            return true;
+        // `[N]T` coerces to `[]T` and `[]mut T`; the type pass checks that
+        // an array lent as `[]mut T` may be changed.
+        const auto* aa = std::get_if<ArrayType>(&mod_.types.get(actual).kind);
         if (aa && es && aa->elem == es->elem)
             return true;
         // Any concrete non-void/non-error type coerces to Any.
@@ -3011,7 +3017,10 @@ private:
                     } else if (std::holds_alternative<SliceType>(tk)) {
                         res_ty = tgt->type;
                     } else if (const auto* ar = std::get_if<ArrayType>(&tk)) {
-                        res_ty = mod_.types.intern_slice(ar->elem);
+                        res_ty = mod_.types.intern_slice(
+                            ar->elem,
+                            find_read_only(mod_.types, *cur_fn_, tgt.get())
+                                .writable());
                     } else {
                         diag_.report_error(
                             "S0013",
@@ -4056,8 +4065,10 @@ private:
             const std::size_t pi = i + self_count;
             const TypeId pty =
                 pi < formal_count ? sig.param_types[pi] : kInvalidTypeId;
+            // Arguments lowered during inference had no expected type yet.
             hc.args.push_back(site.lowered[i] != nullptr
-                                  ? std::move(site.lowered[i])
+                                  ? wrap_implicit_conversion(
+                                        std::move(site.lowered[i]), pty)
                                   : lower_expr(site.args[i], pty));
         }
         std::size_t missing = 0;
@@ -4435,8 +4446,11 @@ private:
                 hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
                 hc.args.push_back(
                     lower_expr(call.args[1], mod_.types.usize_ty()));
+                const auto* from = std::get_if<PointerType>(
+                    &mod_.types.get(hc.args[0]->type).kind);
+                const bool is_mut = from != nullptr && from->is_mut;
                 return std::make_unique<HirExpr>(HirExpr{
-                    .type = mod_.types.intern_slice(elem_ty),
+                    .type = mod_.types.intern_slice(elem_ty, is_mut),
                     .span = span,
                     .kind = std::move(hc),
                 });
@@ -4457,15 +4471,17 @@ private:
                 call.args.size() == 1) {
                 auto s = lower_expr(call.args[0], kInvalidTypeId);
                 TypeId elem_ty = mod_.types.intern_unsigned(8);
+                bool is_mut = false;
                 if (const auto* sl =
                         std::get_if<SliceType>(&mod_.types.get(s->type).kind)) {
                     elem_ty = sl->elem;
+                    is_mut = sl->is_mut;
                 }
                 HirCall hc;
                 hc.callee_name = "__slang_slice_ptr";
                 hc.args.push_back(std::move(s));
                 return std::make_unique<HirExpr>(HirExpr{
-                    .type = mod_.types.intern_pointer(elem_ty, false),
+                    .type = mod_.types.intern_pointer(elem_ty, is_mut),
                     .span = span,
                     .kind = std::move(hc),
                 });

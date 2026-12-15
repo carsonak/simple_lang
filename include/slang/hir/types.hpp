@@ -65,9 +65,10 @@ struct PointerType {
     bool is_region_fat = false;      ///< `true` for generational fat pointer into a `Region`.
 };
 
-/// @brief Slice type (`[]T`).
+/// @brief Slice type (`[]T` or `[]mut T`).
 struct SliceType {
     TypeId elem = kInvalidTypeId; ///< Element type.
+    bool is_mut = false; ///< Whether elements may be written through it.
 };
 
 /// @brief Fixed-size array type (`[N]T`).
@@ -249,10 +250,11 @@ public:
     [[nodiscard]] TypeId intern_pointer(TypeId pointee, bool is_mut,
                                         bool is_region_fat = false);
 
-    /// @brief Interns a slice type `[]T`.
+    /// @brief Interns a slice type `[]T` or `[]mut T`.
     /// @param elem Element TypeId.
+    /// @param is_mut Whether elements may be written through it.
     /// @return Interned TypeId.
-    [[nodiscard]] TypeId intern_slice(TypeId elem);
+    [[nodiscard]] TypeId intern_slice(TypeId elem, bool is_mut = false);
 
     /// @brief Interns a fixed-size array type `[N]T`.
     /// @param elem Element TypeId.
