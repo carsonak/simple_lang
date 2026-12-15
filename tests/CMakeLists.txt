@@ -62,7 +62,12 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     slang_add_test(
         test_driver USES_LLVM
-        SOURCES driver/test_driver.cpp
+        SOURCES
+            driver/std_program.cpp
+            driver/test_driver.cpp
+            driver/test_json.cpp
+            driver/test_language.cpp
+            driver/test_std.cpp
         LIBRARIES slang_driver
     )
     slang_add_test(
@@ -72,7 +77,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     slang_add_test(
         test_codegen_e2e USES_LLVM
-        SOURCES codegen/test_codegen_e2e.cpp
+        SOURCES
+            codegen/jit_support.cpp
+            codegen/test_codegen_e2e.cpp
+            codegen/test_codegen_values.cpp
         LIBRARIES slang_parser slang_sema slang_codegen slang_module slang_rt
     )
     target_compile_definitions(
