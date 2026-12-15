@@ -1,0 +1,462 @@
+/// @file
+/// @brief Text: format strings, printing, and `String`.
+
+#include "ir_emitter_impl.hpp"
+
+#include "slang/hir/drop_info.hpp"
+
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/Instructions.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace slang::codegen {
+
+using namespace slang::hir;
+
+void IrEmitter::emit_append_cstr(llvm::Value* buf, std::string_view text)
+{
+    if (text.empty())
+        return;
+    builder_.CreateCall(
+        rt_fn("slang_rt_fmt_str", void_ty_,
+              {ptr_ty_, ptr_ty_, i64_ty_, ptr_ty_}),
+        {buf, make_global_cstr(text),
+         llvm::ConstantInt::get(i64_ty_, text.size()),
+         make_global_cstr("")});
+}
+
+void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
+                                      TypeId ty, std::string_view spec,
+                                      bool force_repr)
+{
+    if (spec == "r") {
+        force_repr = true;
+        spec = "";
+    }
+    llvm::Value* spec_cstr = make_global_cstr(spec);
+    if (std::holds_alternative<StringType>(hir_.types.get(ty).kind)) {
+        val = emit_string_view(val);
+        ty = hir_.types.str_ty();
+    }
+    const auto& kind = hir_.types.get(ty).kind;
+
+    if (std::holds_alternative<StrType>(kind)) {
+        llvm::Value* p = builder_.CreateExtractValue(val, 0);
+        llvm::Value* l = builder_.CreateExtractValue(val, 1);
+        if (force_repr) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_fmt_str_repr", void_ty_,
+                      {ptr_ty_, ptr_ty_, i64_ty_}),
+                {buf, p, l});
+        } else {
+            builder_.CreateCall(
+                rt_fn("slang_rt_fmt_str", void_ty_,
+                      {ptr_ty_, ptr_ty_, i64_ty_, ptr_ty_}),
+                {buf, p, l, spec_cstr});
+        }
+        return;
+    }
+    if (std::holds_alternative<BoolType>(kind)) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_bool", void_ty_,
+                  {ptr_ty_, i32_ty_, ptr_ty_}),
+            {buf, builder_.CreateZExt(val, i32_ty_), spec_cstr});
+        return;
+    }
+    if (std::holds_alternative<CharType>(kind)) {
+        if (force_repr) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_fmt_char_repr", void_ty_,
+                      {ptr_ty_, i32_ty_}),
+                {buf, val});
+        } else {
+            builder_.CreateCall(
+                rt_fn("slang_rt_fmt_char", void_ty_,
+                      {ptr_ty_, i32_ty_, ptr_ty_}),
+                {buf, val, spec_cstr});
+        }
+        return;
+    }
+    if (std::holds_alternative<FloatType>(kind)) {
+        llvm::Value* dv = val->getType()->isFloatTy()
+                              ? builder_.CreateFPExt(val, f64_ty_)
+                              : val;
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_f64", void_ty_,
+                  {ptr_ty_, f64_ty_, ptr_ty_}),
+            {buf, dv, spec_cstr});
+        return;
+    }
+    if (std::holds_alternative<BigIntType>(kind)) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_bigint", void_ty_,
+                  {ptr_ty_, ptr_ty_, ptr_ty_}),
+            {buf, val, spec_cstr});
+        return;
+    }
+    if (std::holds_alternative<BigRatType>(kind)) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_bigrat", void_ty_,
+                  {ptr_ty_, ptr_ty_, ptr_ty_}),
+            {buf, val, spec_cstr});
+        return;
+    }
+    if (std::holds_alternative<BigFloatType>(kind)) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_bigfloat", void_ty_,
+                  {ptr_ty_, ptr_ty_, ptr_ty_}),
+            {buf, val, spec_cstr});
+        return;
+    }
+    if (std::holds_alternative<UnsignedIntType>(kind)) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_u64", void_ty_,
+                  {ptr_ty_, i64_ty_, ptr_ty_}),
+            {buf, coerce_to_i64(val, ty), spec_cstr});
+        return;
+    }
+    if (std::holds_alternative<SignedIntType>(kind) ||
+        std::holds_alternative<UntypedIntType>(kind)) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_i64", void_ty_,
+                  {ptr_ty_, i64_ty_, ptr_ty_}),
+            {buf, coerce_to_i64(val, ty), spec_cstr});
+        return;
+    }
+    if (const auto* st = std::get_if<StructType>(&kind))
+        return emit_struct_fmt(buf, val, ty, *st, force_repr);
+    if (const auto* et = std::get_if<EnumType>(&kind))
+        return emit_enum_fmt(buf, val, ty, *et, force_repr);
+    if (const auto* at = std::get_if<ArrayType>(&kind)) {
+        emit_append_cstr(buf, "[");
+        for (std::uint64_t i = 0; i < at->length; ++i) {
+            if (i > 0)
+                emit_append_cstr(buf, ", ");
+            llvm::Value* ev =
+                builder_.CreateExtractValue(val, static_cast<unsigned>(i));
+            emit_value_to_fmt_buf(buf, ev, at->elem, "", true);
+        }
+        emit_append_cstr(buf, "]");
+        return;
+    }
+    if (const auto* tt = std::get_if<TupleType>(&kind)) {
+        emit_append_cstr(buf, "(");
+        for (std::size_t i = 0; i < tt->elems.size(); ++i) {
+            if (i > 0)
+                emit_append_cstr(buf, ", ");
+            llvm::Value* ev =
+                builder_.CreateExtractValue(val, static_cast<unsigned>(i));
+            emit_value_to_fmt_buf(buf, ev, tt->elems[i], "", true);
+        }
+        emit_append_cstr(buf, ")");
+        return;
+    }
+    if (std::holds_alternative<PointerType>(kind)) {
+        llvm::Value* raw_ptr =
+            val->getType()->isStructTy()
+                ? builder_.CreateExtractValue(val, 0)
+                : val;
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_ptr", void_ty_, {ptr_ty_, ptr_ty_}),
+            {buf, raw_ptr});
+        return;
+    }
+    if (std::holds_alternative<VoidType>(kind)) {
+        emit_append_cstr(buf, "()");
+        return;
+    }
+    builder_.CreateCall(
+        rt_fn("slang_rt_fmt_i64", void_ty_, {ptr_ty_, i64_ty_, ptr_ty_}),
+        {buf, coerce_to_i64(val, ty), spec_cstr});
+}
+
+void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
+                                const StructType& st, bool force_repr)
+{
+    const std::string fmt_name = std::format("{}.fmt", st.name);
+    const std::string repr_name = std::format("{}.repr", st.name);
+    if (!force_repr && fn_map_.contains(fmt_name)) {
+        llvm::AllocaInst* tmp =
+            create_entry_alloca(lower_type(ty), "fmt_tmp");
+        builder_.CreateStore(val, tmp);
+        std::vector<llvm::Value*> call_args{tmp, buf};
+        if (fn_meta_.contains(fmt_name) &&
+            fn_meta_.at(fmt_name)->allocates) {
+            call_args.push_back(builder_.CreateLoad(
+                ptr_ty_, active_region_slot_, "fmt_reg_arg"));
+        }
+        builder_.CreateCall(fn_map_.at(fmt_name), call_args);
+        return;
+    }
+    if (fn_map_.contains(repr_name)) {
+        llvm::AllocaInst* tmp =
+            create_entry_alloca(lower_type(ty), "repr_tmp");
+        builder_.CreateStore(val, tmp);
+        std::vector<llvm::Value*> call_args{tmp, buf};
+        if (fn_meta_.contains(repr_name) &&
+            fn_meta_.at(repr_name)->allocates) {
+            call_args.push_back(builder_.CreateLoad(
+                ptr_ty_, active_region_slot_, "repr_reg_arg"));
+        }
+        builder_.CreateCall(fn_map_.at(repr_name), call_args);
+        return;
+    }
+    const auto& hs = hir_.structs[st.struct_id];
+    emit_append_cstr(buf, std::format("{}.{{ ", hs.name));
+    for (std::size_t i = 0; i < hs.fields.size(); ++i) {
+        if (i > 0)
+            emit_append_cstr(buf, ", ");
+        emit_append_cstr(buf, std::format("{}: ", hs.fields[i].name));
+        llvm::Value* fv =
+            builder_.CreateExtractValue(val, static_cast<unsigned>(i));
+        emit_value_to_fmt_buf(buf, fv, hs.fields[i].type, "", true);
+    }
+    emit_append_cstr(buf, " }");
+}
+
+void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
+                              const EnumType& et, bool force_repr)
+{
+    const std::string fmt_name = std::format("{}.fmt", et.name);
+    const std::string repr_name = std::format("{}.repr", et.name);
+    if (!force_repr && fn_map_.contains(fmt_name)) {
+        llvm::AllocaInst* tmp =
+            create_entry_alloca(lower_type(ty), "fmt_tmp");
+        builder_.CreateStore(val, tmp);
+        std::vector<llvm::Value*> call_args{tmp, buf};
+        if (fn_meta_.contains(fmt_name) &&
+            fn_meta_.at(fmt_name)->allocates) {
+            call_args.push_back(builder_.CreateLoad(
+                ptr_ty_, active_region_slot_, "fmt_reg_arg"));
+        }
+        builder_.CreateCall(fn_map_.at(fmt_name), call_args);
+        return;
+    }
+    if (fn_map_.contains(repr_name)) {
+        llvm::AllocaInst* tmp =
+            create_entry_alloca(lower_type(ty), "repr_tmp");
+        builder_.CreateStore(val, tmp);
+        std::vector<llvm::Value*> call_args{tmp, buf};
+        if (fn_meta_.contains(repr_name) &&
+            fn_meta_.at(repr_name)->allocates) {
+            call_args.push_back(builder_.CreateLoad(
+                ptr_ty_, active_region_slot_, "repr_reg_arg"));
+        }
+        builder_.CreateCall(fn_map_.at(repr_name), call_args);
+        return;
+    }
+    const auto& he = hir_.enums[et.enum_id];
+    llvm::AllocaInst* val_slot = spill(val, "enum.repr");
+    llvm::Value* tag = builder_.CreateExtractValue(val, 0);
+    auto* merge_bb =
+        llvm::BasicBlock::Create(ctx_, "enum_repr_end", cur_llvm_fn_);
+    auto* def_bb =
+        llvm::BasicBlock::Create(ctx_, "enum_repr_def", cur_llvm_fn_);
+    auto* sw = builder_.CreateSwitch(tag, def_bb,
+                                     static_cast<unsigned>(he.variants.size()));
+    for (const auto& v : he.variants) {
+        auto* vbb = llvm::BasicBlock::Create(
+            ctx_, std::format("enum_repr_{}", v.name), cur_llvm_fn_);
+        sw->addCase(llvm::ConstantInt::get(i32_ty_, v.tag), vbb);
+        builder_.SetInsertPoint(vbb);
+        emit_append_cstr(buf, std::format("{}.{}", he.name, v.name));
+        if (!v.payload.empty()) {
+            emit_append_cstr(buf, "(");
+            for (std::size_t pi = 0; pi < v.payload.size(); ++pi) {
+                if (pi > 0)
+                    emit_append_cstr(buf, ", ");
+                llvm::Value* pv = load_enum_payload(
+                    val_slot, et.enum_id, v.tag,
+                    static_cast<std::uint32_t>(pi));
+                emit_value_to_fmt_buf(buf, pv, v.payload[pi], "", true);
+            }
+            emit_append_cstr(buf, ")");
+        }
+        builder_.CreateBr(merge_bb);
+    }
+    builder_.SetInsertPoint(def_bb);
+    builder_.CreateBr(merge_bb);
+    builder_.SetInsertPoint(merge_bb);
+}
+
+llvm::Value* IrEmitter::emit_format_expr(const HirFormatExpr& f)
+{
+    llvm::Value* buf =
+        builder_.CreateCall(rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+
+    for (const auto& part : f.parts) {
+        if (!part.is_expr) {
+            emit_append_cstr(buf, part.text);
+            continue;
+        }
+        llvm::Value* val = emit_borrow(part.expr.get());
+        emit_value_to_fmt_buf(buf, val, part.expr->type, part.spec_raw,
+                              false);
+    }
+
+    llvm::Value* active_reg =
+        builder_.CreateLoad(ptr_ty_, active_region_slot_, "fmt_reg");
+    return builder_.CreateCall(
+        rt_fn("slang_rt_fmt_finish_string", ptr_ty_, {ptr_ty_, ptr_ty_}),
+        {buf, active_reg});
+}
+
+std::optional<llvm::Value*> IrEmitter::emit_print_call(const HirCall& call)
+{
+    if (call.callee_name == "__slang_fmt_write_str" &&
+        call.args.size() == 2) {
+        llvm::Value* buf = emit_borrow(call.args[0].get());
+        if (const auto* fexpr =
+                std::get_if<HirFormatExpr>(&call.args[1]->kind)) {
+            for (const auto& part : fexpr->parts) {
+                if (!part.is_expr) {
+                    emit_append_cstr(buf, part.text);
+                } else {
+                    llvm::Value* pv = emit_borrow(part.expr.get());
+                    emit_value_to_fmt_buf(buf, pv, part.expr->type,
+                                          part.spec_raw, false);
+                }
+            }
+            return nullptr;
+        }
+        llvm::Value* s = emit_borrow(call.args[1].get());
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_str", void_ty_,
+                  {ptr_ty_, ptr_ty_, i64_ty_, ptr_ty_}),
+            {buf, builder_.CreateExtractValue(s, 0),
+             builder_.CreateExtractValue(s, 1), make_global_cstr("")});
+        return nullptr;
+    }
+
+    // Built-in print / println / eprint / eprintln helpers.
+    if (call.callee_name == "println" || call.callee_name == "print" ||
+        call.callee_name == "eprintln" || call.callee_name == "eprint") {
+        const bool is_ln = (call.callee_name == "println" ||
+                            call.callee_name == "eprintln");
+        const bool is_err = (call.callee_name == "eprintln" ||
+                             call.callee_name == "eprint");
+        llvm::Value* buf = builder_.CreateCall(
+            rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            if (i > 0)
+                emit_append_cstr(buf, " ");
+            const auto& arg = call.args[i];
+            if (const auto* fexpr =
+                    std::get_if<HirFormatExpr>(&arg->kind)) {
+                for (const auto& part : fexpr->parts) {
+                    if (!part.is_expr) {
+                        emit_append_cstr(buf, part.text);
+                    } else {
+                        llvm::Value* pv = emit_borrow(part.expr.get());
+                        emit_value_to_fmt_buf(buf, pv, part.expr->type,
+                                              part.spec_raw, false);
+                    }
+                }
+            } else {
+                llvm::Value* v = emit_borrow(arg.get());
+                emit_value_to_fmt_buf(buf, v, arg->type, "", false);
+            }
+        }
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_print", void_ty_,
+                  {ptr_ty_, i32_ty_, i32_ty_}),
+            {buf, llvm::ConstantInt::get(i32_ty_, is_ln ? 1 : 0),
+             llvm::ConstantInt::get(i32_ty_, is_err ? 1 : 0)});
+        return nullptr;
+    }
+
+    if (call.callee_name == "dbg" && call.args.size() == 1) {
+        llvm::Value* v = emit_expr(call.args[0].get());
+        llvm::Value* buf = builder_.CreateCall(
+            rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+        emit_append_cstr(buf, "[dbg] ");
+        emit_value_to_fmt_buf(buf, v, call.args[0]->type, "", true);
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_print", void_ty_,
+                  {ptr_ty_, i32_ty_, i32_ty_}),
+            {buf, llvm::ConstantInt::get(i32_ty_, 1),
+             llvm::ConstantInt::get(i32_ty_, 1)});
+        return v;
+    }
+    return std::nullopt;
+}
+
+const HirExpr* IrEmitter::viewed_string(const HirExpr& expr)
+{
+    if (const auto* slice = std::get_if<HirSlice>(&expr.kind))
+        return viewed_string(*slice->target);
+    const auto* call = std::get_if<HirCall>(&expr.kind);
+    if (call == nullptr || call->args.size() != 1)
+        return nullptr;
+    if (call->callee_name == "__slang_string_view")
+        return call->args.front().get();
+    if (call->callee_name == "__slang_str_as_bytes")
+        return viewed_string(*call->args.front());
+    return nullptr;
+}
+
+llvm::Value* IrEmitter::emit_string_view(llvm::Value* handle)
+{
+    return builder_.CreateCall(
+        rt_fn("slang_rt_string_view", str_ty_, {ptr_ty_}), {handle});
+}
+
+llvm::Value* IrEmitter::emit_string_call(const HirCall& call)
+{
+    std::vector<llvm::Value*> args;
+    for (const auto& arg : call.args) {
+        if (arg.get() != block_lived_) {
+            args.push_back(emit_borrow(arg.get()));
+            continue;
+        }
+        // Viewed by a local, so destroyed with its block.
+        llvm::Value* value = emit_expr(arg.get());
+        if (!is_borrowed_value(*arg))
+            hold_temporary(value, arg->type, false);
+        args.push_back(value);
+    }
+    const std::string_view op = std::string_view(call.callee_name)
+                                    .substr(std::string_view("__slang_string_").size());
+    if (op == "view")
+        return emit_string_view(args[0]);
+    if (op == "new") {
+        llvm::Value* region =
+            builder_.CreateLoad(ptr_ty_, active_region_slot_);
+        llvm::Value* ptr = llvm::ConstantPointerNull::get(ptr_ty_);
+        llvm::Value* len = llvm::ConstantInt::get(i64_ty_, 0);
+        if (!args.empty()) {
+            ptr = builder_.CreateExtractValue(args[0], 0);
+            len = builder_.CreateExtractValue(args[0], 1);
+        }
+        return builder_.CreateCall(
+            rt_fn("slang_rt_string_new", ptr_ty_,
+                  {ptr_ty_, i64_ty_, ptr_ty_}),
+            {ptr, len, region});
+    }
+    if (op == "push") {
+        return builder_.CreateCall(
+            rt_fn("slang_rt_string_push", void_ty_,
+                  {ptr_ty_, ptr_ty_, i64_ty_}),
+            {args[0], builder_.CreateExtractValue(args[1], 0),
+             builder_.CreateExtractValue(args[1], 1)});
+    }
+    if (op == "push_char") {
+        return builder_.CreateCall(
+            rt_fn("slang_rt_string_push_char", void_ty_,
+                  {ptr_ty_, i32_ty_}),
+            {args[0], args[1]});
+    }
+    return builder_.CreateCall(
+        rt_fn("slang_rt_string_clear", void_ty_, {ptr_ty_}), {args[0]});
+}
+
+} // namespace slang::codegen

@@ -1,0 +1,368 @@
+/// @file
+/// @brief Functions, the entry point, and debug information.
+
+#include "ir_emitter_impl.hpp"
+
+#include <llvm/BinaryFormat/Dwarf.h>
+#include <llvm/IR/Attributes.h>
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DebugInfoMetadata.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
+#include <llvm/IR/Instructions.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace slang::codegen {
+
+using namespace slang::hir;
+
+IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod,
+                     const HirModule& hir, const EmitOptions& opts)
+    : ctx_(ctx), mod_(mod), hir_(hir), opts_(opts), builder_(ctx)
+{
+    ptr_ty_ = llvm::PointerType::getUnqual(ctx_);
+    i1_ty_ = llvm::Type::getInt1Ty(ctx_);
+    i8_ty_ = llvm::Type::getInt8Ty(ctx_);
+    i32_ty_ = llvm::Type::getInt32Ty(ctx_);
+    i64_ty_ = llvm::Type::getInt64Ty(ctx_);
+    f32_ty_ = llvm::Type::getFloatTy(ctx_);
+    f64_ty_ = llvm::Type::getDoubleTy(ctx_);
+    void_ty_ = llvm::Type::getVoidTy(ctx_);
+    str_ty_ = llvm::StructType::create(ctx_, {ptr_ty_, i64_ty_}, "SlangStr");
+    fat_ptr_ty_ = llvm::StructType::create(
+        ctx_, {ptr_ty_, ptr_ty_, i64_ty_}, "SlangRegionPtr");
+    closure_ty_ =
+        llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangClosure");
+    any_ty_ = llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangAny");
+}
+
+std::expected<void, std::string> IrEmitter::emit()
+{
+    if (opts_.emit_debug_info) {
+        mod_.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 5);
+        mod_.addModuleFlag(llvm::Module::Warning, "Debug Info Version",
+                           llvm::DEBUG_METADATA_VERSION);
+        dib_ = std::make_unique<llvm::DIBuilder>(mod_);
+        di_files_.push_back(create_di_file(opts_.source_filename.empty()
+                                               ? hir_.name
+                                               : opts_.source_filename));
+        for (const auto& name : opts_.imported_filenames)
+            di_files_.push_back(create_di_file(name));
+        di_cu_ = dib_->createCompileUnit(llvm::dwarf::DW_LANG_C,
+                                         di_files_.front(),
+                                         "slangc", false, "", 0);
+    }
+
+    // Step 1: Pre-declare nominal struct and enum LLVM types.
+    struct_types_.resize(hir_.structs.size(), nullptr);
+    for (std::size_t i = 0; i < hir_.structs.size(); ++i) {
+        struct_types_[i] =
+            llvm::StructType::create(ctx_, hir_.structs[i].name);
+    }
+
+    enum_types_.resize(hir_.enums.size(), nullptr);
+    for (std::size_t i = 0; i < hir_.enums.size(); ++i) {
+        enum_types_[i] =
+            llvm::StructType::create(ctx_, hir_.enums[i].name);
+    }
+
+    struct_defined_.assign(hir_.structs.size(), false);
+    enum_defined_.assign(hir_.enums.size(), false);
+    for (std::size_t i = 0; i < hir_.structs.size(); ++i)
+        define_struct(i);
+    for (std::size_t i = 0; i < hir_.enums.size(); ++i)
+        define_enum(i);
+
+    // Index module-level folded constants.
+    for (const auto& c : hir_.consts)
+        const_map_[c.name] = &c;
+
+    // Step 2: Declare all functions (and `$coro` dual entries where suspending).
+    for (const auto& fn : hir_.functions)
+        declare_function(fn);
+
+    // Step 3: Emit function bodies.
+    for (const auto& fn : hir_.functions) {
+        if (fn.is_extern || !fn.intrinsic_name.empty() ||
+            fn.body == nullptr)
+            continue;
+        emit_function_body(fn);
+        if (fn.is_suspending)
+            emit_coro_dual_entry(fn);
+    }
+
+    // Step 4: Optional C-ABI `int main(int argc, char** argv)` entry shim for AOT binaries.
+    llvm::Function* run_entry = nullptr;
+    if ((opts_.emit_entry_shim || opts_.emit_run_entry) &&
+        fn_map_.contains("main"))
+        run_entry = emit_run_entry();
+    if (opts_.emit_entry_shim && run_entry != nullptr) {
+        llvm::Function* user_main = fn_map_.at("main");
+        user_main->setName("__slang_main");
+        user_main->setLinkage(llvm::Function::InternalLinkage);
+
+        auto* entry_ft =
+            llvm::FunctionType::get(i32_ty_, {i32_ty_, ptr_ty_}, false);
+        auto* entry_fn = llvm::Function::Create(
+            entry_ft, llvm::Function::ExternalLinkage, "main", mod_);
+        if (opts_.frame_pointers || opts_.emit_debug_info)
+            entry_fn->addFnAttr("frame-pointer", "all");
+        auto* bb = llvm::BasicBlock::Create(ctx_, "entry", entry_fn);
+        builder_.SetInsertPoint(bb);
+
+        builder_.CreateCall(
+            rt_fn("slang_rt_set_args", void_ty_, {i32_ty_, ptr_ty_}),
+            {entry_fn->getArg(0), entry_fn->getArg(1)});
+
+        const uint32_t pflags =
+            (opts_.profile_alloc ? 1U : 0U) |
+            (opts_.profile_region ? 2U : 0U) |
+            (opts_.profile_coro ? 4U : 0U);
+        if (pflags != 0U) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_profile_enable", void_ty_, {i32_ty_}),
+                {llvm::ConstantInt::get(i32_ty_, pflags)});
+        }
+
+        llvm::Value* status = builder_.CreateCall(run_entry, {});
+
+        if (pflags != 0U) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_profile_flush", void_ty_, {}), {});
+        }
+        if (opts_.instrument_functions) {
+            builder_.CreateCall(
+                rt_fn("slang_rt_trace_flush", void_ty_, {}), {});
+        }
+
+        builder_.CreateRet(builder_.CreateTrunc(status, i32_ty_));
+    }
+    if (dib_ != nullptr)
+        dib_->finalize();
+    if (!internal_error_.empty())
+        return std::unexpected(internal_error_);
+    return {};
+}
+
+llvm::Function* IrEmitter::emit_run_entry()
+{
+    const TypeId ret = fn_meta_.at("main")->ret_type;
+    llvm::Function* entry = emit_helper_fn(
+        kRunEntry, i64_ty_, {}, [&](llvm::Function*) {
+            active_region_slot_ =
+                create_entry_alloca(ptr_ty_, "__active_region");
+            llvm::Value* no_region =
+                llvm::ConstantPointerNull::get(ptr_ty_);
+            builder_.CreateStore(no_region, active_region_slot_);
+            llvm::Value* res = builder_.CreateCall(fn_map_.at("main"), {});
+
+            const auto* result =
+                std::get_if<EnumType>(&hir_.types.get(ret).kind);
+            if (result == nullptr) {
+                builder_.CreateRet(
+                    res->getType()->isIntegerTy()
+                        ? builder_.CreateSExtOrTrunc(res, i64_ty_)
+                        : llvm::ConstantInt::get(i64_ty_, 0));
+                return;
+            }
+            emit_error_status(res, ret, result->enum_id);
+        });
+    entry->setLinkage(llvm::Function::ExternalLinkage);
+    return entry;
+}
+
+void IrEmitter::emit_error_status(llvm::Value* res, TypeId type,
+                                  std::uint32_t enum_id)
+{
+    llvm::Value* place = spill(res, "main.res");
+    const auto& variants = hir_.enums[enum_id].variants;
+    const auto err = std::ranges::find(variants, "Err", &HirEnumVariant::name);
+    llvm::Value* is_err =
+        err == variants.end()
+            ? static_cast<llvm::Value*>(builder_.getFalse())
+            : builder_.CreateICmpEQ(
+                  builder_.CreateExtractValue(res, 0),
+                  llvm::ConstantInt::get(i32_ty_, err->tag));
+    auto* err_bb = llvm::BasicBlock::Create(ctx_, "main.err", cur_llvm_fn_);
+    auto* end_bb = llvm::BasicBlock::Create(ctx_, "main.end", cur_llvm_fn_);
+    builder_.CreateCondBr(is_err, err_bb, end_bb);
+
+    builder_.SetInsertPoint(err_bb);
+    if (err != variants.end() && err->payload.size() == 1 &&
+        !lower_type(err->payload[0])->isVoidTy()) {
+        llvm::Value* buf = builder_.CreateCall(
+            rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+        emit_append_cstr(buf, "error: ");
+        llvm::Value* payload = builder_.CreateLoad(
+            lower_type(err->payload[0]),
+            enum_payload_ptr(place, enum_id, err->tag, 0));
+        emit_value_to_fmt_buf(buf, payload, err->payload[0], "", false);
+        builder_.CreateCall(rt_fn("slang_rt_fmt_print", void_ty_,
+                                  {ptr_ty_, i32_ty_, i32_ty_}),
+                            {buf, llvm::ConstantInt::get(i32_ty_, 1),
+                             llvm::ConstantInt::get(i32_ty_, 1)});
+    }
+    builder_.CreateBr(end_bb);
+
+    builder_.SetInsertPoint(end_bb);
+    emit_drop_at(place, type, llvm::ConstantPointerNull::get(ptr_ty_));
+    builder_.CreateRet(builder_.CreateZExt(is_err, i64_ty_));
+}
+
+void IrEmitter::declare_function(const HirFunction& fn)
+{
+    fn_meta_[fn.name] = &fn;
+    if (!fn.intrinsic_name.empty())
+        return;
+    std::vector<llvm::Type*> param_tys;
+    for (LocalId pid : fn.params)
+        param_tys.push_back(storage_type(fn.locals[pid].type));
+    // Functions with `allocates = true` accept an implicit active `Region*`
+    // unless this is the `main` entry point.
+    const bool hidden_region =
+        fn.allocates && fn.name != "main" && !fn.is_extern;
+    if (hidden_region)
+        param_tys.push_back(ptr_ty_);
+
+    llvm::Type* ret_ty = lower_type(fn.ret_type);
+    auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
+    auto* lfn = llvm::Function::Create(
+        ft, llvm::Function::ExternalLinkage, fn.name, mod_);
+    if (fn.is_inline)
+        lfn->addFnAttr(llvm::Attribute::AlwaysInline);
+    if (fn.is_noinline)
+        lfn->addFnAttr(llvm::Attribute::NoInline);
+    if (opts_.frame_pointers || opts_.emit_debug_info)
+        lfn->addFnAttr("frame-pointer", "all");
+    fn_map_[fn.name] = lfn;
+    fn_meta_[fn.name] = &fn;
+}
+
+void IrEmitter::emit_function_body(const HirFunction& fn)
+{
+    llvm::Function* lfn = fn_map_.at(fn.name);
+    cur_hir_fn_ = &fn;
+    cur_llvm_fn_ = lfn;
+    local_slots_.assign(fn.locals.size(), nullptr);
+    local_types_.assign(fn.locals.size(), nullptr);
+    alias_slots_.assign(fn.locals.size(), nullptr);
+    local_flags_.assign(fn.locals.size(), nullptr);
+    local_region_depth_.assign(fn.locals.size(), 0);
+    control_stack_.clear();
+    cleanups_.clear();
+
+    auto* entry = llvm::BasicBlock::Create(ctx_, "entry", lfn);
+    builder_.SetInsertPoint(entry);
+
+    cur_di_sp_ = nullptr;
+    if (dib_ != nullptr && !fn.is_extern) {
+        auto* sub_ty =
+            dib_->createSubroutineType(dib_->getOrCreateTypeArray({}));
+        const unsigned line = fn.span.start.line > 0 ? fn.span.start.line : 1;
+        const unsigned col =
+            fn.span.start.column > 0 ? fn.span.start.column : 1;
+        llvm::DIFile* file = di_files_.at(fn.span.start.file);
+        cur_di_sp_ = dib_->createFunction(
+            file, fn.name, fn.name, file, line, sub_ty, line,
+            llvm::DINode::FlagPrototyped,
+            llvm::DISubprogram::SPFlagDefinition);
+        lfn->setSubprogram(cur_di_sp_);
+        builder_.SetCurrentDebugLocation(
+            llvm::DILocation::get(ctx_, line, col, cur_di_sp_));
+    }
+
+    // Allocate entry-block slots for all locals so LLVM `mem2reg` promotes them to SSA.
+    for (const auto& loc : fn.locals) {
+        llvm::Type* lty = lower_type(loc.type);
+        if (lty->isVoidTy())
+            lty = i8_ty_;
+        local_types_[loc.id] = lty;
+        local_slots_[loc.id] = create_entry_alloca(lty, loc.name);
+    }
+
+    // Active Region* register slot (initialized from hidden param or null).
+    active_region_slot_ = create_entry_alloca(ptr_ty_, "__active_region");
+    const bool hidden_region = fn.allocates && fn.name != "main";
+    if (hidden_region) {
+        builder_.CreateStore(
+            lfn->getArg(static_cast<unsigned>(fn.params.size())),
+            active_region_slot_);
+    } else {
+        builder_.CreateStore(llvm::ConstantPointerNull::get(ptr_ty_),
+                             active_region_slot_);
+    }
+
+    // Store incoming parameters; the callee owns by-value arguments.
+    for (std::size_t i = 0; i < fn.params.size(); ++i) {
+        const LocalId pid = fn.params[i];
+        builder_.CreateStore(lfn->getArg(static_cast<unsigned>(i)),
+                             local_slots_[pid]);
+        own_local(pid);
+    }
+    if (fn.is_closure_lifted && !fn.capture_unpack_locals.empty())
+        emit_capture_unpack(fn);
+
+    if (opts_.instrument_functions && !fn.is_no_profile && !fn.is_extern) {
+        builder_.CreateCall(
+            rt_fn("slang_rt_trace_enter", void_ty_, {ptr_ty_}),
+            {make_global_cstr(fn.name)});
+    }
+
+    if (fn.body != nullptr)
+        emit_block(*fn.body);
+
+    // Ensure every function exits with a valid LLVM terminator.
+    pop_cleanups(0);
+    if (!is_terminated()) {
+        if (lfn->getReturnType()->isVoidTy())
+            builder_.CreateRetVoid();
+        else
+            builder_.CreateRet(llvm::Constant::getNullValue(lfn->getReturnType()));
+    }
+
+    if (opts_.instrument_functions && !fn.is_no_profile && !fn.is_extern) {
+        llvm::Value* fn_cstr = make_global_cstr(fn.name);
+        auto exit_fn = rt_fn("slang_rt_trace_exit", void_ty_, {ptr_ty_});
+        for (auto& bb : *lfn) {
+            if (auto* ret = llvm::dyn_cast<llvm::ReturnInst>(
+                    bb.getTerminator())) {
+                auto* ci = llvm::CallInst::Create(
+                    exit_fn, {fn_cstr}, "", ret->getIterator());
+                ci->setDebugLoc(ret->getDebugLoc());
+            }
+        }
+    }
+    cur_di_sp_ = nullptr;
+    builder_.SetCurrentDebugLocation(llvm::DebugLoc());
+}
+
+llvm::DIFile* IrEmitter::create_di_file(const std::filesystem::path& path)
+{
+    return dib_->createFile(
+        path.has_filename() ? path.filename().string() : "module.sl",
+        path.has_parent_path() ? path.parent_path().string() : ".");
+}
+
+void IrEmitter::report_internal_error(std::string msg)
+{
+    if (internal_error_.empty())
+        internal_error_ = std::move(msg);
+}
+
+bool IrEmitter::is_terminated() const
+{
+    return builder_.GetInsertBlock()->getTerminator() != nullptr;
+}
+
+} // namespace slang::codegen

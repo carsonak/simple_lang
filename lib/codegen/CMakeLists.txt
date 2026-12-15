@@ -1,10 +1,25 @@
 add_library(
     slang_codegen STATIC
-    llvm_context.cpp
+    calls.cpp
+    cleanup.cpp
+    closures.cpp
+    constants.cpp
+    control_flow.cpp
+    coroutines.cpp
+    dynamic_values.cpp
+    expressions.cpp
+    formatting.cpp
     ir_emitter.cpp
-    pass_pipeline.cpp
     jit_engine.cpp
+    layout.cpp
+    llvm_context.cpp
+    module_emitter.cpp
     object_emitter.cpp
+    operators.cpp
+    pass_pipeline.cpp
+    relocation.cpp
+    statements.cpp
+    values.cpp
 )
 target_link_libraries(
     slang_codegen
