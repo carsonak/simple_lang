@@ -269,6 +269,65 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard {
     return ScopeGuard(f);
 }
 
+/// A value behind a pointer that owns it: one owner, moved in O(1), destroyed
+/// with its owner. Recursive types use it (`left: Option![Owned![Node]]`),
+/// since they cannot hold themselves by value. Made directly in a region
+/// block, it lives in that region; elsewhere it uses the heap.
+pub struct Owned![T] {
+    raw: *mut u8;
+    arena: Arena;
+
+    @[unsafe]
+    pub fun new(val: T) -> Self {
+        const arena = Arena.current@(region: active_region())();
+        const mem = arena.alloc(size_of![T]());
+        ptr_write![T](mem, move val);
+        return Owned![T].{ raw: mem, arena: arena };
+    }
+
+    @[unsafe]
+    pub fun get(self: *Self) -> *T {
+        self.arena.check();
+        return self.raw as *T;
+    }
+
+    @[unsafe]
+    pub fun get_mut(self: *mut Self) -> *mut T {
+        self.arena.check();
+        return self.raw as *mut T;
+    }
+
+    /// Puts `val` in place of the value and returns the old one.
+    @[unsafe]
+    pub fun replace(self: *mut Self, val: T) -> T {
+        self.arena.check();
+        const old = ptr_read![T](self.raw);
+        ptr_write![T](self.raw, move val);
+        return old;
+    }
+
+    /// Moves what lives in the region `from`, which is about to end, into `to`.
+    @[unsafe]
+    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+        if self.arena.reg == from {
+            const dest = Arena.of(to);
+            self.raw = dest.copy_in(self.raw, size_of![T]());
+            self.arena = dest;
+        }
+        relocate_in_place![T](self.raw, from, to);
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        // A value in a region that is gone is gone as well.
+        if (self.raw as usize) != 0 and self.arena.is_live() {
+            drop_in_place![T](self.raw);
+            self.arena.free(self.raw, size_of![T]());
+        }
+        self.raw = 0 as *mut u8;
+    }
+}
+
 pub struct Rc![T] {
     raw: *mut u8;
 

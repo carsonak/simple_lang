@@ -1753,6 +1753,55 @@ fun main() -> i32 {
 )SL") == 0);
 }
 
+TEST_CASE("Owned values build recursive types and leave regions",
+          "[driver][std][e2e][region]")
+{
+    // A tree of Owned nodes is freed without leaks (LSan in debug builds),
+    // and one built in a region is relocated when it is yielded out.
+    CHECK(run_std_program("slang_owned_test", R"SL(import std.core;
+
+struct Node {
+    value: i64;
+    name: String;
+    left: core.Option![core.Owned![Node]];
+    right: core.Option![core.Owned![Node]];
+}
+
+fun leaf(v: i64) -> Node {
+    return Node.{ value: v, name: f"n{v}", left: core.Option![core.Owned![Node]].None, right: core.Option![core.Owned![Node]].None };
+}
+
+fun build(depth: i64, v: i64) -> Node {
+    if depth == 0 { return leaf(v); }
+    var n = leaf(v);
+    n.left = core.Option![core.Owned![Node]].Some(core.Owned(build(depth - 1, v * 2)));
+    n.right = core.Option![core.Owned![Node]].Some(core.Owned(build(depth - 1, v * 2 + 1)));
+    return n;
+}
+
+fun sum(n: *Node) -> i64 {
+    var total = n.value;
+    match n.left { core.Option.Some(l) => { total += sum(l.get()); } core.Option.None => {} }
+    match n.right { core.Option.Some(r) => { total += sum(r.get()); } core.Option.None => {} }
+    return total;
+}
+
+fun main() -> i32 {
+    const t = build(6, 1);
+    if sum(t.&) != 8128 { return 1; }
+    // Built in a region, then moved out of it.
+    const kept = region r { const inner = build(4, 1); yield inner; };
+    if sum(kept.&) != 496 { return 2; }
+    var box = core.Owned(leaf(5));
+    const old = box.replace(leaf(9));
+    if old.value != 5 or box.get().value != 9 or box.get().name != "n9" { return 3; }
+    const moved = move box;
+    if moved.get().value != 9 { return 4; }
+    return 0;
+}
+)SL") == 0);
+}
+
 TEST_CASE("A stored Region is reused by every block that activates it",
           "[driver][std][e2e][region]")
 {

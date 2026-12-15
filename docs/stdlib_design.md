@@ -150,7 +150,7 @@ deps = []
 
 | Package | Responsibility |
 | --- | --- |
-| `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `Iterable`, `Rc`, `Arc` |
+| `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `Iterable`, `Owned`, `Rc`, `Arc` |
 | `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `.from(...)`, `sort`/`sort_by` |
 | `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `Cursor`, `copy`, `read_all`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `args()`, `var(name)`, `cwd()` |
@@ -191,7 +191,10 @@ pub interface Iterable![T] {
 
 pub struct ScopeGuard { ... } // implements Drop
 pub fun guard(f: fun() -> ()) -> ScopeGuard;
+
+pub struct Owned![T] { ... } // new(val), get, get_mut, replace, relocate, drop
 ```
+- `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap. Until operator methods arrive, the value is reached with `get()` and `get_mut()` rather than `o.*`.
 - `Any` carries a compiler-generated `*TypeDesc` tag + payload pointer/inline word, unpacked via `match val { x: i64 => ..., s: str => ..., _ => ... }`.
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.
 

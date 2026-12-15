@@ -70,7 +70,7 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 |---|---|---|
 | **Scoped / Nested** | `{ ... }`, `region { ... }`, `for ... finally { ... }` | Deterministic reverse-lexical `Drop` hook (`fun drop(self: *mut Self)`) on every block exit (acts like Python `with`; no `defer` keyword). Zero heap tracking. |
 | **Ad-hoc Cleanup / FFI** | `ScopeGuard` (`guard(...)`) | Stdlib RAII handle running an explicit rollback closure on scope exit. |
-| **Trees** | owned fields, `Vec![T]`, `Option![Owned![T]]` (planned) | One owner per value, so no cycles and nothing to count or trace. |
+| **Trees** | owned fields, `Vec![T]`, `Option![Owned![T]]` | One owner per value, so no cycles and nothing to count or trace. |
 | **Cyclic Graphs** | a `region` block and `*T` links (`r.alloc` and cells, planned) | Nodes point at each other freely; the whole graph is freed when the region ends. No reference counts and no cycle detection. |
 | **Small Shared Objects** | `Rc![T]`, `Arc![T]`, `Arc![Mutex![T]]` | Reference counts only where written, with no cycle collector: a cycle of `Rc` leaks, so cyclic data belongs in a region. |
 

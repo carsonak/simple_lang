@@ -516,7 +516,8 @@ private:
             hs.drop_fn_name = std::format("{}.drop", canonical_name);
         }
         // Only std containers name a method `relocate` for the compiler.
-        if (canonical_name.starts_with("std.collections.") &&
+        if ((canonical_name.starts_with("std.collections.") ||
+             canonical_name.starts_with("std.core.Owned")) &&
             std::ranges::any_of(decl->methods, [](const ast::FunDecl* m) {
                 return m->name == "relocate";
             })) {
