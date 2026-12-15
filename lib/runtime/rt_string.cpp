@@ -1,7 +1,10 @@
 /// @file
 /// @brief UTF-8 string I/O and format-string builder (`f"..."`) runtime support.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_region.h"
+#include "slang/runtime/rt_shared.h"
+#include "slang/runtime/rt_string.h"
 
 #include <algorithm>
 #include <atomic>

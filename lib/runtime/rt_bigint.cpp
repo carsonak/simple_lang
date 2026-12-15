@@ -1,7 +1,9 @@
 /// @file
 /// @brief Runtime `extern "C"` bridge wrapping slang::BigInt for compiled code.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_bigint.h"
+#include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_string.h"
 
 #include <algorithm>
 #include <charconv>

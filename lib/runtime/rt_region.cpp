@@ -3,7 +3,9 @@
 ///        free lists by size class, reset for reuse, and type-stable 56-bit
 ///        generational descriptors.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_profile.h"
+#include "slang/runtime/rt_region.h"
 
 #include <sys/mman.h>
 

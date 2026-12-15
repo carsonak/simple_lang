@@ -1,7 +1,8 @@
 /// @file
 /// @brief Coroutine-aware Mutex, Semaphore, and WaitGroup runtime primitives for `std.sync`.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_coro.h"
+#include "slang/runtime/rt_sync.h"
 
 #include <atomic>
 #include <condition_variable>

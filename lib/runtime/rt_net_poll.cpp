@@ -1,7 +1,7 @@
 /// @file
 /// @brief Non-blocking POSIX socket shims and Linux `epoll` netpoller for `std.net`.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_net_poll.h"
 
 #include <arpa/inet.h>
 #include <cerrno>

@@ -1,7 +1,9 @@
 /// @file
 /// @brief Bounded/unbounded thread-safe MPMC typed channel (`Chan![T]`) runtime.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_coro.h"
+#include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_profile.h"
 
 #include <atomic>
 #include <condition_variable>

@@ -1,7 +1,8 @@
 /// @file
 /// @brief Reference-counted heap boxes behind closure environments and `Any`.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_shared.h"
 
 #include <atomic>
 #include <cstddef>

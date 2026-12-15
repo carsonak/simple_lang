@@ -1,0 +1,83 @@
+/// @file
+/// @brief Types shared by the headers of the runtime.
+
+#ifndef SLANG_RUNTIME_RT_TYPES_H
+#define SLANG_RUNTIME_RT_TYPES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "slang/support/compiler.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// @brief UTF-8 string slice representation (`{ ptr, i64 }` in LLVM IR).
+typedef struct SlangStr {
+    const char* ptr; ///< Pointer to UTF-8 byte buffer (may be non-NUL-terminated).
+    int64_t len;     ///< Byte length of the slice.
+} SlangStr;
+
+/// @brief Opaque runtime handle to an arbitrary-precision `bigint`.
+typedef struct SlangBigInt SlangBigInt;
+
+/// @brief Opaque runtime handle to an exact arbitrary-precision `bigrat`.
+typedef struct SlangBigRat SlangBigRat;
+
+/// @brief Opaque runtime handle to a configurable-precision `bigfloat`.
+typedef struct SlangBigFloat SlangBigFloat;
+
+/// @brief Opaque runtime handle to a format-string builder (`f"..."`).
+typedef struct SlangFmtBuf SlangFmtBuf;
+
+/// @brief Opaque runtime handle to an owned `String`.
+typedef struct SlangString SlangString;
+
+/// @brief Number of free lists in a region: blocks of 16, 32, ..., 2048 bytes.
+#define SLANG_REGION_FREE_LISTS 8
+
+/// @brief Type-stable generational descriptor header of a `Region`.
+typedef struct SlangRegionHeader {
+    uint64_t gen_flags; ///< Packed `[gen:56 | flags:8]` generation and status word.
+    void* slab_head;    ///< Intrusive linked list of backing slabs in use.
+    void* spare_slabs;  ///< Slabs kept by slang_rt_region_reset() for reuse.
+    void* active_slab;  ///< Current bump-allocation slab.
+    size_t bump_used;   ///< Bytes consumed in `active_slab`.
+    size_t bump_cap;    ///< Total capacity of `active_slab`.
+    void* free_lists[SLANG_REGION_FREE_LISTS]; ///< Freed blocks by size class.
+    void* dtors; ///< Destructors of values given to slang_rt_region_defer_drop(), newest first.
+} SlangRegionHeader;
+
+/// @brief Opaque runtime handle to a `Region` arena.
+typedef SlangRegionHeader SlangRegion;
+
+/// @brief Opaque runtime handle to a concurrent coroutine `Task![T]`.
+typedef struct SlangTask SlangTask;
+
+/// @brief Opaque runtime handle to a typed MPMC channel `Chan![T]`.
+typedef struct SlangChan SlangChan;
+
+/// @brief Runtime type descriptor emitted for boxed `Any` values.
+typedef struct SlangTypeDesc {
+    uint64_t type_id; ///< FNV-1a 64-bit hash of the canonical type name.
+    const char* name; ///< NUL-terminated canonical type name.
+    size_t size;      ///< Size in bytes of the concrete type.
+    size_t align;     ///< Alignment in bytes of the concrete type.
+    uint64_t is_boxed; ///< `1` when values live in a slang_rt_shared_new() box.
+} SlangTypeDesc;
+
+/// @brief Dynamically typed `Any` value (`{ *SlangTypeDesc, *void }` in LLVM IR).
+typedef struct SlangAny {
+    const SlangTypeDesc* desc; ///< Runtime type descriptor.
+    void* data;                ///< Plain data up to 8 bytes inline, anything else in a shared box.
+} SlangAny;
+
+/// @brief Function pointer signature for test-interceptable runtime trap callbacks.
+typedef void (*SlangTrapCallback)(const char* code, const char* message);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif
+
+#endif // SLANG_RUNTIME_RT_TYPES_H

@@ -1,7 +1,7 @@
 /// @file
 /// @brief Runtime telemetry counters (`--profile`) and function entry/exit tracing (`--instrument-functions`).
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_profile.h"
 
 #include <atomic>
 #include <chrono>

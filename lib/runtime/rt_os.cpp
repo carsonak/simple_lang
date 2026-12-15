@@ -1,7 +1,9 @@
 /// @file
 /// @brief Thin POSIX OS syscall and raw memory shims for `std.fs`, `std.env`, and `std.collections`.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_bigint.h"
+#include "slang/runtime/rt_os.h"
+#include "slang/runtime/rt_profile.h"
 
 #include <cerrno>
 #include <cstdlib>

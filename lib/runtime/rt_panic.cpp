@@ -1,7 +1,7 @@
 /// @file
 /// @brief Runtime trap and panic handling for `slang_rt`.
 
-#include "slang/runtime/runtime_abi.h"
+#include "slang/runtime/rt_panic.h"
 
 #include <atomic>
 #include <cstdio>
