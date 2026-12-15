@@ -240,6 +240,8 @@ void string_append(SlangString& s, const char* ptr, std::size_t len)
         std::memcpy(grown + s.length, ptr, len);
         if (s.region == nullptr)
             std::free(s.data);
+        else
+            slang_rt_region_free(s.region, s.data, s.capacity);
         s.data = grown;
         s.capacity = capacity;
     } else {

@@ -1,6 +1,7 @@
 /// @file
-/// @brief Geometrically scaled slab arenas, thread-local LIFO pools, `MADV_DONTNEED`,
-///        and type-stable 56-bit generational descriptors (`Region`, `RcRegion`, `ArcRegion`).
+/// @brief `Region` arenas: geometrically scaled slabs from thread-local pools,
+///        free lists by size class, reset for reuse, and type-stable 56-bit
+///        generational descriptors.
 
 #include "slang/runtime/runtime_abi.h"
 
@@ -18,13 +19,33 @@
 namespace {
 
 constexpr uint64_t kFlagTombstone = 1ULL << 0;
-constexpr uint64_t kFlagFrozen = 1ULL << 1;
 constexpr uint64_t kGenShift = 8U;
 
 constexpr size_t kMinSlabBytes = 256;
 constexpr size_t kMaxPooledSlabBytes = 256 * 1024;
 constexpr size_t kMadviseThreshold = 64 * 1024;
 constexpr size_t kNumSizeClasses = 11; // 256, 512, 1K, 2K, 4K, 8K, 16K, 32K, 64K, 128K, 256K
+constexpr size_t kPageBytes = 4096;
+
+/// Blocks of up to this many bytes are recycled through a free list.
+constexpr size_t kMaxListedBlock = size_t{16} << (SLANG_REGION_FREE_LISTS - 1U);
+static_assert(kMaxListedBlock == 2048);
+
+/// @brief A freed block, linked into its region's free list.
+struct FreeBlock {
+    FreeBlock* next;
+};
+
+/// @brief Returns the free list for blocks of @p size bytes.
+/// @param size Block size, at most kMaxListedBlock.
+/// @return Index `i`; the list holds blocks of `16 << i` bytes.
+size_t block_class(size_t size) noexcept
+{
+    size_t cls = 0;
+    while ((size_t{16} << cls) < size)
+        ++cls;
+    return cls;
+}
 
 struct Slab {
     Slab* next = nullptr;
@@ -131,18 +152,20 @@ struct ThreadSlabPool {
     {
         if (s == nullptr)
             return;
-        if (s->size_class < kNumSizeClasses &&
-            counts[s->size_class] < kMaxCachedPerClass) {
-            if (s->is_mmap) {
-                // Return unused physical pages lazily so OS zero-fills on reuse.
+        const size_t cls = s->size_class;
+        if (cls < kNumSizeClasses && counts[cls] < kMaxCachedPerClass) {
+            if (s->is_mmap && s->capacity > kPageBytes) {
+                // Give the payload pages back; the OS zero-fills them on reuse.
+                // The first page holds the header and stays mapped.
+                auto* first = reinterpret_cast<unsigned char*>(s);
                 const size_t total = offsetof(Slab, payload) + s->capacity;
-                ::madvise(s, total, MADV_DONTNEED);
-                s->capacity = kMinSlabBytes << s->size_class;
-                s->is_mmap = true;
+                const size_t keep = kPageBytes;
+                if (total > keep)
+                    ::madvise(first + keep, total - keep, MADV_DONTNEED);
             }
-            s->next = heads[s->size_class];
-            heads[s->size_class] = s;
-            ++counts[s->size_class];
+            s->next = heads[cls];
+            heads[cls] = s;
+            ++counts[cls];
             return;
         }
         free_raw_slab(s);
@@ -183,8 +206,8 @@ public:
         const uint64_t next_gen = ((hdr->gen_flags >> kGenShift) + 1ULL);
         const uint64_t safe_gen = next_gen == 0 ? 1ULL : next_gen;
         hdr->gen_flags = (safe_gen << kGenShift);
-        hdr->strong_rc = 1;
-        hdr->weak_rc = 0;
+        hdr->spare_slabs = nullptr;
+        std::ranges::fill(hdr->free_lists, nullptr);
         hdr->slab_head = nullptr;
         hdr->active_slab = nullptr;
         hdr->bump_used = 0;
@@ -202,10 +225,6 @@ public:
         std::atomic_ref<uint64_t>(hdr->gen_flags)
             .store((bumped << kGenShift) | kFlagTombstone,
                    std::memory_order_release);
-        hdr->slab_head = nullptr;
-        hdr->active_slab = nullptr;
-        hdr->bump_used = 0;
-        hdr->bump_cap = 0;
         std::lock_guard lock(mu_);
         free_list_.push_back(hdr);
     }
@@ -224,20 +243,52 @@ DescriptorRegistry& descriptor_registry()
     return reg;
 }
 
-/// @brief Returns all slabs owned by @p region to the thread-local LIFO pool in O(k_slabs).
-/// @param region Region whose slabs are being reclaimed.
-void reclaim_region_slabs(SlangRegion* region) noexcept
+/// @brief Returns every slab in the list starting at @p head to the
+///        thread-local pool.
+/// @param head First slab, or null.
+void release_slabs(void* head) noexcept
 {
-    auto* cur = static_cast<Slab*>(region->slab_head);
+    auto* cur = static_cast<Slab*>(head);
     while (cur != nullptr) {
         Slab* nxt = cur->next;
         tl_slab_pool.release(cur);
         cur = nxt;
     }
+}
+
+/// @brief Returns all slabs owned by @p region to the thread-local LIFO pool in O(k_slabs).
+/// @param region Region whose slabs are being reclaimed.
+void reclaim_region_slabs(SlangRegion* region) noexcept
+{
+    release_slabs(region->slab_head);
+    release_slabs(region->spare_slabs);
     region->slab_head = nullptr;
+    region->spare_slabs = nullptr;
     region->active_slab = nullptr;
     region->bump_used = 0;
     region->bump_cap = 0;
+    std::ranges::fill(region->free_lists, nullptr);
+}
+
+/// @brief Takes a slab with at least @p min_bytes of payload, preferring the
+///        region's own spare slabs over the thread pool.
+/// @param region Region that will use the slab.
+/// @param min_bytes Payload bytes needed.
+/// @return Slab, or null when out of memory.
+Slab* take_slab(SlangRegion* region, size_t min_bytes)
+{
+    auto** link = reinterpret_cast<Slab**>(&region->spare_slabs);
+    while (*link != nullptr) {
+        Slab* s = *link;
+        if (s->capacity >= min_bytes) {
+            *link = s->next;
+            s->next = nullptr;
+            return s;
+        }
+        link = &s->next;
+    }
+    slang_rt_profile_record_region_slab();
+    return tl_slab_pool.acquire(min_bytes);
 }
 
 } // namespace
@@ -259,6 +310,7 @@ SlangRegion* slang_rt_region_with_capacity(size_t capacity)
     }
     if (capacity > 0) {
         Slab* slab = tl_slab_pool.acquire(capacity);
+        slang_rt_profile_record_region_slab();
         if (slab != nullptr) {
             hdr->slab_head = slab;
             hdr->active_slab = slab;
@@ -274,14 +326,24 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
 {
     if (region == nullptr)
         return nullptr;
-    if ((region->gen_flags & kFlagFrozen) != 0ULL) {
-        slang_rt_panic("RT0006", "cannot allocate into a frozen ArcRegion");
-        return nullptr;
-    }
     if (size == 0)
         size = 1;
     if (align < 8)
         align = 8;
+
+    // A freed block of the same class is reused first. Classes are powers of
+    // two from 16 bytes, so every listed block is aligned to 16.
+    if (size <= kMaxListedBlock && align <= 16) {
+        const size_t cls = block_class(size);
+        if (auto* block = static_cast<FreeBlock*>(region->free_lists[cls])) {
+            region->free_lists[cls] = block->next;
+            std::memset(block, 0, size_t{16} << cls);
+            slang_rt_profile_record_alloc(size);
+            return block;
+        }
+        size = size_t{16} << cls;
+        align = 16;
+    }
 
     const size_t aligned_off = (region->bump_used + (align - 1U)) & ~(align - 1U);
     if (region->active_slab != nullptr && aligned_off + size <= region->bump_cap) {
@@ -298,7 +360,7 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
         std::min(kMaxPooledSlabBytes,
                  std::max(region->bump_cap * 2U, kMinSlabBytes));
     const size_t req = std::max(grown, size + align);
-    Slab* fresh = tl_slab_pool.acquire(req);
+    Slab* fresh = take_slab(region, req);
     if (fresh == nullptr) {
         slang_rt_panic("RT0003", "out of memory growing Region slab");
         return nullptr;
@@ -311,6 +373,45 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
     std::memset(fresh->payload, 0, size);
     slang_rt_profile_record_alloc(size);
     return fresh->payload;
+}
+
+void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size)
+{
+    if (region == nullptr || ptr == nullptr || size == 0 ||
+        size > kMaxListedBlock)
+        return;
+    const size_t cls = block_class(size);
+    auto* block = static_cast<FreeBlock*>(ptr);
+    block->next = static_cast<FreeBlock*>(region->free_lists[cls]);
+    region->free_lists[cls] = block;
+}
+
+void slang_rt_region_reset(SlangRegion* region)
+{
+    if (region == nullptr)
+        return;
+    slang_rt_profile_record_region_drop(region->bump_used);
+    // Keep the newest slab, which is the largest, as the active one and the
+    // others as spares, so the next use allocates nothing from the system.
+    auto* head = static_cast<Slab*>(region->slab_head);
+    if (head != nullptr) {
+        Slab* rest = head->next;
+        while (rest != nullptr) {
+            Slab* nxt = rest->next;
+            rest->next = static_cast<Slab*>(region->spare_slabs);
+            region->spare_slabs = rest;
+            rest = nxt;
+        }
+        head->next = nullptr;
+        region->bump_cap = head->capacity;
+    }
+    region->active_slab = head;
+    region->bump_used = 0;
+    std::ranges::fill(region->free_lists, nullptr);
+    // Containers made in the last use now trap instead of reading reused memory.
+    const uint64_t gen = (region->gen_flags >> kGenShift) + 1ULL;
+    std::atomic_ref<uint64_t>(region->gen_flags)
+        .store((gen == 0 ? 1ULL : gen) << kGenShift, std::memory_order_release);
 }
 
 uint64_t slang_rt_region_gen(const SlangRegion* region)
@@ -329,27 +430,6 @@ void slang_rt_check_gen(const SlangRegion* region, uint64_t expected_gen)
         slang_rt_trap_stale_ref(expected_gen, actual);
 }
 
-void slang_rt_region_absorb(SlangRegion* parent, SlangRegion* child)
-{
-    if (parent == nullptr || child == nullptr || parent == child)
-        return;
-    // O(1) zero-copy slab splice: find tail of child's slab list? Even better,
-    // prepend child's slab chain directly onto parent's slab_head.
-    auto* c_head = static_cast<Slab*>(child->slab_head);
-    if (c_head != nullptr) {
-        Slab* tail = c_head;
-        while (tail->next != nullptr)
-            tail = tail->next;
-        tail->next = static_cast<Slab*>(parent->slab_head);
-        parent->slab_head = c_head;
-        child->slab_head = nullptr;
-        child->active_slab = nullptr;
-        child->bump_used = 0;
-        child->bump_cap = 0;
-    }
-    descriptor_registry().retire(child);
-}
-
 void slang_rt_region_drop(SlangRegion* region)
 {
     if (region == nullptr)
@@ -357,50 +437,6 @@ void slang_rt_region_drop(SlangRegion* region)
     slang_rt_profile_record_region_drop(region->bump_used);
     reclaim_region_slabs(region);
     descriptor_registry().retire(region);
-}
-
-void slang_rt_rcregion_retain(SlangRegion* region)
-{
-    if (region != nullptr)
-        ++region->strong_rc;
-}
-
-void slang_rt_rcregion_drop(SlangRegion* region)
-{
-    if (region == nullptr)
-        return;
-    if (--region->strong_rc == 0) {
-        reclaim_region_slabs(region);
-        descriptor_registry().retire(region);
-    }
-}
-
-SlangRegion* slang_rt_region_freeze(SlangRegion* region)
-{
-    if (region != nullptr) {
-        std::atomic_ref<uint64_t>(region->gen_flags)
-            .fetch_or(kFlagFrozen, std::memory_order_acq_rel);
-    }
-    return region;
-}
-
-void slang_rt_arcregion_retain(SlangRegion* region)
-{
-    if (region != nullptr) {
-        std::atomic_ref<uint64_t>(region->strong_rc)
-            .fetch_add(1, std::memory_order_relaxed);
-    }
-}
-
-void slang_rt_arcregion_drop(SlangRegion* region)
-{
-    if (region == nullptr)
-        return;
-    if (std::atomic_ref<uint64_t>(region->strong_rc)
-            .fetch_sub(1, std::memory_order_acq_rel) == 1) {
-        reclaim_region_slabs(region);
-        descriptor_registry().retire(region);
-    }
 }
 
 } // extern "C"

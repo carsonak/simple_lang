@@ -29,9 +29,6 @@ TypeTable::TypeTable()
     untyped_int_id_ = push(UntypedIntType{});
     untyped_float_id_ = push(UntypedFloatType{});
     region_id_ = push(RegionType{});
-    rc_region_id_ = push(RcRegionType{});
-    arc_region_id_ = push(ArcRegionType{});
-    weak_region_id_ = push(WeakRegionType{});
     any_id_ = push(AnyType{});
 }
 
@@ -82,9 +79,6 @@ std::optional<TypeId> TypeTable::resolve_builtin(std::string_view name)
     if (name == "bigrat") return bigrat_id_;
     if (name == "bigfloat") return bigfloat_id_;
     if (name == "Region") return region_id_;
-    if (name == "RcRegion") return rc_region_id_;
-    if (name == "ArcRegion") return arc_region_id_;
-    if (name == "WeakRegion") return weak_region_id_;
     if (name == "Any") return any_id_;
 
     // Zig-style arbitrary bit-width integers: i1..i65535 and u1..u65535.
@@ -337,9 +331,6 @@ std::string TypeTable::to_string(TypeId id) const
             else if constexpr (std::is_same_v<T, InterfaceType>) return t.name;
             else if constexpr (std::is_same_v<T, TypeParamType>) return t.name;
             else if constexpr (std::is_same_v<T, RegionType>) return "Region";
-            else if constexpr (std::is_same_v<T, RcRegionType>) return "RcRegion";
-            else if constexpr (std::is_same_v<T, ArcRegionType>) return "ArcRegion";
-            else if constexpr (std::is_same_v<T, WeakRegionType>) return "WeakRegion";
             else if constexpr (std::is_same_v<T, TaskType>)
                 return std::format("Task![{}]", to_string(t.result));
             else if constexpr (std::is_same_v<T, ChanType>)

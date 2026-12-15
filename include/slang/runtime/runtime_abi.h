@@ -32,19 +32,21 @@ typedef struct SlangFmtBuf SlangFmtBuf;
 /// @brief Opaque runtime handle to an owned `String`.
 typedef struct SlangString SlangString;
 
-/// @brief Type-stable generational descriptor header for `Region`, `RcRegion`, and `ArcRegion`.
-/// @note Bits `[63:8]` hold a 56-bit generation counter (`0` is tombstone); bits `[7:0]` hold flags.
+/// @brief Number of free lists in a region: blocks of 16, 32, ..., 2048 bytes.
+#define SLANG_REGION_FREE_LISTS 8
+
+/// @brief Type-stable generational descriptor header of a `Region`.
 typedef struct SlangRegionHeader {
     uint64_t gen_flags; ///< Packed `[gen:56 | flags:8]` generation and status word.
-    uint64_t strong_rc; ///< Strong reference count (`1` for exclusive `Region`).
-    uint64_t weak_rc;   ///< Weak reference count for `WeakRegion` descriptors.
-    void* slab_head;    ///< Intrusive linked list of backing slabs.
+    void* slab_head;    ///< Intrusive linked list of backing slabs in use.
+    void* spare_slabs;  ///< Slabs kept by slang_rt_region_reset() for reuse.
     void* active_slab;  ///< Current bump-allocation slab.
     size_t bump_used;   ///< Bytes consumed in `active_slab`.
     size_t bump_cap;    ///< Total capacity of `active_slab`.
+    void* free_lists[SLANG_REGION_FREE_LISTS]; ///< Freed blocks by size class.
 } SlangRegionHeader;
 
-/// @brief Opaque runtime handle to an exclusive or shared `Region` arena.
+/// @brief Opaque runtime handle to a `Region` arena.
 typedef SlangRegionHeader SlangRegion;
 
 /// @brief Opaque runtime handle to a concurrent coroutine `Task![T]`.
@@ -641,35 +643,21 @@ uint64_t slang_rt_region_gen(const SlangRegion* region);
 /// @param expected_gen Expected 56-bit generation stored in a fat pointer.
 void slang_rt_check_gen(const SlangRegion* region, uint64_t expected_gen);
 
-/// @brief Splices all slabs owned by @p child into @p parent in O(1) zero-copy time and invalidates @p child.
-/// @param parent Destination arena absorbing slabs.
-/// @param child Consumed child arena.
-void slang_rt_region_absorb(SlangRegion* parent, SlangRegion* child);
-
 /// @brief Drops an exclusive Region: bumps generation (invalidating stale fat pointers) and returns slabs to thread-local LIFO pool.
 /// @param region Arena handle to drop (`NULL`-safe).
 void slang_rt_region_drop(SlangRegion* region);
 
-/// @brief Increments strong reference count for `RcRegion` / `ArcRegion`.
-/// @param region Shared region handle.
-void slang_rt_rcregion_retain(SlangRegion* region);
+/// @brief Returns a block to @p region for reuse by the next allocation of its
+///        size class. Blocks over 2048 bytes are kept until the region ends.
+/// @param region Region the block came from.
+/// @param ptr Block from slang_rt_region_alloc(), or null.
+/// @param size Size it was allocated with.
+void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
 
-/// @brief Decrements strong reference count and reclaims slabs in O(1) when count hits zero.
-/// @param region Shared region handle.
-void slang_rt_rcregion_drop(SlangRegion* region);
-
-/// @brief Freezes @p region as deeply immutable (`ArcRegion` flag) for lock-free cross-coroutine sharing.
-/// @param region Arena handle to freeze.
-/// @return Same descriptor marked frozen.
-SlangRegion* slang_rt_region_freeze(SlangRegion* region);
-
-/// @brief Atomically retains an `ArcRegion` across threads.
-/// @param region Frozen shared region handle.
-void slang_rt_arcregion_retain(SlangRegion* region);
-
-/// @brief Atomically releases an `ArcRegion`, reclaiming slabs in O(1) on last lease drop.
-/// @param region Frozen shared region handle.
-void slang_rt_arcregion_drop(SlangRegion* region);
+/// @brief Empties @p region for reuse: its memory stays with it, and the
+///        generation changes so that anything left from before traps.
+/// @param region Region to empty.
+void slang_rt_region_reset(SlangRegion* region);
 
 // ============================================================================
 // M:N Work-Stealing Coroutine Scheduler, Tasks & Channels
@@ -801,7 +789,11 @@ void slang_rt_profile_record_alloc(uint64_t bytes);
 /// @brief Records creation of a Region arena when region profiling is active.
 void slang_rt_profile_record_region_create(void);
 
-/// @brief Records destruction of a Region arena with @p peak_bytes used.
+/// @brief Records a slab that a Region takes from the thread pool or the
+///        system, as opposed to one it kept from an earlier use.
+void slang_rt_profile_record_region_slab(void);
+
+/// @brief Records destruction or reset of a Region arena with @p peak_bytes used.
 /// @param peak_bytes Bytes used in the region's active slab.
 void slang_rt_profile_record_region_drop(uint64_t peak_bytes);
 

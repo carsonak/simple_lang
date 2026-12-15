@@ -77,7 +77,7 @@ pub struct Vec![T] {
         if self.length > 0 {
             slang_rt_mem_copy(fresh, self.data, (self.length * size_of![T]()) as i64);
         }
-        self.arena.free(self.data);
+        self.arena.free(self.data, self.capacity * size_of![T]());
         self.data = fresh;
         self.capacity = new_cap;
     }
@@ -213,7 +213,7 @@ pub struct Vec![T] {
         // Elements of a region that is gone are gone as well.
         if self.arena.is_live() {
             self.clear();
-            self.arena.free(self.data);
+            self.arena.free(self.data, self.capacity * size_of![T]());
         }
         self.data = 0 as *mut u8;
         self.length = 0;
@@ -403,7 +403,7 @@ pub struct Deque![T] {
         for var i: usize = 0; i < self.length; i += 1 {
             slang_rt_mem_copy(ptr_offset(fresh, i * elem_sz), self.slot(i), elem_sz as i64);
         }
-        self.arena.free(self.data);
+        self.arena.free(self.data, self.capacity * elem_sz);
         self.data = fresh;
         self.head = 0;
         self.capacity = new_cap;
@@ -481,7 +481,7 @@ pub struct Deque![T] {
     pub fun drop(self: *mut Self) {
         if self.arena.is_live() {
             self.clear();
-            self.arena.free(self.data);
+            self.arena.free(self.data, self.capacity * size_of![T]());
         }
         self.data = 0 as *mut u8;
         self.length = 0;
@@ -655,9 +655,9 @@ pub struct HashMap![K: Eq + Hash, V] {
                 self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
             }
         }
-        self.arena.free(old_states);
-        self.arena.free(old_keys);
-        self.arena.free(old_vals);
+        self.arena.free(old_states, old_cap);
+        self.arena.free(old_keys, old_cap * ksz);
+        self.arena.free(old_vals, old_cap * vsz);
     }
 
     /// Adds or replaces the value of `key` and returns the replaced value.
@@ -768,9 +768,9 @@ pub struct HashMap![K: Eq + Hash, V] {
     pub fun drop(self: *mut Self) {
         if self.capacity != 0 and self.arena.is_live() {
             self.clear();
-            self.arena.free(self.states);
-            self.arena.free(self.keys);
-            self.arena.free(self.vals);
+            self.arena.free(self.states, self.capacity);
+            self.arena.free(self.keys, self.capacity * size_of![K]());
+            self.arena.free(self.vals, self.capacity * size_of![V]());
         }
         self.length = 0;
         self.capacity = 0;

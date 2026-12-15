@@ -123,10 +123,6 @@ std::string_view handle_drop_fn(const TypeTable& types, TypeId id)
             using T = std::decay_t<decltype(k)>;
             if constexpr (std::is_same_v<T, RegionType>)
                 return "slang_rt_region_drop";
-            else if constexpr (std::is_same_v<T, RcRegionType>)
-                return "slang_rt_rcregion_drop";
-            else if constexpr (std::is_same_v<T, ArcRegionType>)
-                return "slang_rt_arcregion_drop";
             else if constexpr (std::is_same_v<T, TaskType>)
                 return "slang_rt_task_drop";
             else if constexpr (std::is_same_v<T, ChanType>)
@@ -154,11 +150,7 @@ std::string_view handle_clone_fn(const TypeTable& types, TypeId id)
     return std::visit(
         [](const auto& k) -> std::string_view {
             using T = std::decay_t<decltype(k)>;
-            if constexpr (std::is_same_v<T, RcRegionType>)
-                return "slang_rt_rcregion_retain";
-            else if constexpr (std::is_same_v<T, ArcRegionType>)
-                return "slang_rt_arcregion_retain";
-            else if constexpr (std::is_same_v<T, ChanType>)
+            if constexpr (std::is_same_v<T, ChanType>)
                 return "slang_rt_chan_retain";
             else if constexpr (std::is_same_v<T, BigIntType>)
                 return "slang_rt_bigint_clone";

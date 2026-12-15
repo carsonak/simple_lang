@@ -118,12 +118,6 @@ struct TypeParamType {
 
 /// @brief Exclusive block-arena `Region` handle type.
 struct RegionType {};
-/// @brief Single-threaded reference-counted `RcRegion` handle type.
-struct RcRegionType {};
-/// @brief Thread-safe immutable `ArcRegion` handle type.
-struct ArcRegionType {};
-/// @brief Weak `WeakRegion` handle type.
-struct WeakRegionType {};
 
 /// @brief Concurrent coroutine handle `Task![T]`.
 struct TaskType {
@@ -151,7 +145,7 @@ struct Type {
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
         BigFloatType, StringType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
         ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
-        TypeParamType, RegionType, RcRegionType, ArcRegionType, WeakRegionType,
+        TypeParamType, RegionType,
         TaskType, ChanType, AnyType, UnionType>;
 
     Kind kind; ///< Concrete semantic type variant.
@@ -220,15 +214,6 @@ public:
     /// @brief Returns the built-in `Region` TypeId.
     /// @return Interned `Region` TypeId.
     [[nodiscard]] TypeId region_ty() const noexcept { return region_id_; }
-    /// @brief Returns the built-in `RcRegion` TypeId.
-    /// @return Interned `RcRegion` TypeId.
-    [[nodiscard]] TypeId rc_region_ty() const noexcept { return rc_region_id_; }
-    /// @brief Returns the built-in `ArcRegion` TypeId.
-    /// @return Interned `ArcRegion` TypeId.
-    [[nodiscard]] TypeId arc_region_ty() const noexcept { return arc_region_id_; }
-    /// @brief Returns the built-in `WeakRegion` TypeId.
-    /// @return Interned `WeakRegion` TypeId.
-    [[nodiscard]] TypeId weak_region_ty() const noexcept { return weak_region_id_; }
     /// @brief Returns the built-in `Any` TypeId.
     /// @return Interned `Any` TypeId.
     [[nodiscard]] TypeId any_ty() const noexcept { return any_id_; }
@@ -371,9 +356,6 @@ private:
     TypeId untyped_int_id_ = 0;
     TypeId untyped_float_id_ = 0;
     TypeId region_id_ = 0;
-    TypeId rc_region_id_ = 0;
-    TypeId arc_region_id_ = 0;
-    TypeId weak_region_id_ = 0;
     TypeId any_id_ = 0;
 };
 

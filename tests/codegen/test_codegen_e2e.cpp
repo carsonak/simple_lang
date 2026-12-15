@@ -190,25 +190,34 @@ fun main() -> i64 {
     REQUIRE(res.has_value());
     CHECK(*res == 116);
 
-    // 2. Runtime Region slab absorb, 56-bit generation check trap, RcRegion, and ArcRegion
-    SlangRegion* parent = slang_rt_region_with_capacity(512);
-    SlangRegion* child = slang_rt_region_with_capacity(512);
-    const uint64_t child_gen = slang_rt_region_gen(child);
-    void* p = slang_rt_region_alloc(child, 64, 16);
-    REQUIRE(p != nullptr);
-    slang_rt_check_gen(child, child_gen); // valid before absorb
+    // 2. Region free lists, reset for reuse, and the generation check trap.
+    SlangRegion* region = slang_rt_region_with_capacity(512);
+    const uint64_t first_gen = slang_rt_region_gen(region);
+    void* a = slang_rt_region_alloc(region, 40, 8);
+    REQUIRE(a != nullptr);
+    slang_rt_region_free(region, a, 40);
+    CHECK(slang_rt_region_alloc(region, 33, 8) == a); // same 64-byte class
+    CHECK(slang_rt_region_alloc(region, 33, 8) != a);
+    for (int i = 0; i < 200; ++i) // spills into more slabs
+        REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
+    void* large = slang_rt_region_alloc(region, 5000, 16);
+    REQUIRE(large != nullptr);
+    slang_rt_region_free(region, large, 5000); // too large to list: ignored
 
-    slang_rt_region_absorb(parent, child);
+    slang_rt_region_reset(region);
+    CHECK(slang_rt_region_gen(region) == first_gen + 1);
     g_stale_traps.store(0);
     slang_rt_set_trap_handler(&test_trap_cb);
-    slang_rt_check_gen(child, child_gen); // stale after absorb/retire -> must trap!
+    slang_rt_check_gen(region, first_gen); // left over from before the reset
     slang_rt_set_trap_handler(nullptr);
     CHECK(g_stale_traps.load() == 1);
-
-    slang_rt_region_freeze(parent);
-    slang_rt_arcregion_retain(parent);
-    slang_rt_arcregion_drop(parent);
-    slang_rt_arcregion_drop(parent); // reclaims all slabs cleanly (0 ASan leaks)
+    // The memory is reused: the first block after a reset is the start of the
+    // largest slab, and refilling it takes no new slabs.
+    void* again = slang_rt_region_alloc(region, 16, 16);
+    REQUIRE(again != nullptr);
+    for (int i = 0; i < 200; ++i)
+        REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
+    slang_rt_region_drop(region); // reclaims every slab (0 ASan leaks)
 
     // 3. Runtime MPMC channel send/recv/close
     SlangChan* ch = slang_rt_chan_new(4);

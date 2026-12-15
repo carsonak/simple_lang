@@ -152,13 +152,9 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_region_alloc", &slang_rt_region_alloc);
     bind("slang_rt_region_gen", &slang_rt_region_gen);
     bind("slang_rt_check_gen", &slang_rt_check_gen);
-    bind("slang_rt_region_absorb", &slang_rt_region_absorb);
     bind("slang_rt_region_drop", &slang_rt_region_drop);
-    bind("slang_rt_rcregion_retain", &slang_rt_rcregion_retain);
-    bind("slang_rt_rcregion_drop", &slang_rt_rcregion_drop);
-    bind("slang_rt_region_freeze", &slang_rt_region_freeze);
-    bind("slang_rt_arcregion_retain", &slang_rt_arcregion_retain);
-    bind("slang_rt_arcregion_drop", &slang_rt_arcregion_drop);
+    bind("slang_rt_region_free", &slang_rt_region_free);
+    bind("slang_rt_region_reset", &slang_rt_region_reset);
 
     bind("slang_rt_task_spawn", &slang_rt_task_spawn);
     bind("slang_rt_task_wait", &slang_rt_task_wait);
@@ -185,6 +181,8 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_profile_record_alloc", &slang_rt_profile_record_alloc);
     bind("slang_rt_profile_record_region_create",
          &slang_rt_profile_record_region_create);
+    bind("slang_rt_profile_record_region_slab",
+         &slang_rt_profile_record_region_slab);
     bind("slang_rt_profile_record_region_drop",
          &slang_rt_profile_record_region_drop);
     bind("slang_rt_profile_record_coro_spawn",

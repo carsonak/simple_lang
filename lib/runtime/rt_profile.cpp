@@ -18,6 +18,7 @@ std::atomic<uint32_t> g_profile_flags{0};
 std::atomic<uint64_t> g_alloc_count{0};
 std::atomic<uint64_t> g_alloc_bytes{0};
 std::atomic<uint64_t> g_region_creates{0};
+std::atomic<uint64_t> g_region_slabs{0};
 std::atomic<uint64_t> g_region_drops{0};
 std::atomic<uint64_t> g_region_peak_bytes{0};
 std::atomic<uint64_t> g_coro_spawns{0};
@@ -103,6 +104,15 @@ void slang_rt_profile_record_region_create(void)
     g_region_creates.fetch_add(1, std::memory_order_relaxed);
 }
 
+void slang_rt_profile_record_region_slab(void)
+{
+    if ((g_profile_flags.load(std::memory_order_relaxed) &
+         SLANG_PROFILE_REGION) == 0U) {
+        return;
+    }
+    g_region_slabs.fetch_add(1, std::memory_order_relaxed);
+}
+
 void slang_rt_profile_record_region_drop(uint64_t peak_bytes)
 {
     if ((g_profile_flags.load(std::memory_order_relaxed) &
@@ -146,6 +156,8 @@ void slang_rt_profile_flush(void)
       << ",\n"
       << "  \"region_creates\": "
       << g_region_creates.load(std::memory_order_relaxed) << ",\n"
+      << "  \"region_slabs\": "
+      << g_region_slabs.load(std::memory_order_relaxed) << ",\n"
       << "  \"region_drops\": "
       << g_region_drops.load(std::memory_order_relaxed) << ",\n"
       << "  \"region_peak_bytes\": "

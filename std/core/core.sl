@@ -6,6 +6,7 @@ extern "C" fun slang_rt_mem_free(ptr: *mut u8);
 extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
 extern "C" fun slang_rt_region_alloc(reg: *mut u8, size: usize, align: usize) -> *mut u8;
 extern "C" fun slang_rt_region_gen(reg: *u8) -> u64;
+extern "C" fun slang_rt_region_free(reg: *mut u8, ptr: *mut u8, size: usize);
 extern "C" fun slang_rt_check_gen(reg: *u8, expected_gen: u64);
 
 @[intrinsic("atomic_load_i64")]
@@ -73,10 +74,13 @@ pub struct Arena {
         return slang_rt_mem_alloc(n as i64);
     }
 
-    /// Does nothing for region memory, which is reclaimed all at once.
+    /// Gives back `bytes` bytes at `ptr` from `alloc`. A region keeps small
+    /// blocks for its next allocations of that size and the rest until it ends.
     @[unsafe]
-    pub fun free(self: *Self, ptr: *mut u8) {
-        if not self.is_region() {
+    pub fun free(self: *Self, ptr: *mut u8, bytes: usize) {
+        if self.is_region() {
+            slang_rt_region_free(self.reg, ptr, bytes);
+        } else {
             slang_rt_mem_free(ptr);
         }
     }

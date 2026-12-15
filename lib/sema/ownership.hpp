@@ -15,8 +15,8 @@ namespace slang::sema {
 /// - Returning or yielding a local moves it, also from inside a returned or
 ///   yielded variant, struct, tuple, or array literal.
 /// - Any other by-value use of a local needs an explicit `move` (`S0023`).
-/// - Numbers (`bigint`, `bigrat`, `bigfloat`) and shared handles (`Chan`,
-///   `RcRegion`, `ArcRegion`) are duplicated instead.
+/// - Numbers (`bigint`, `bigrat`, `bigfloat`) and shared handles (`Chan`
+///   and function values) are duplicated instead.
 /// - Values reached through a field, element, pointer, or borrowed binding
 ///   cannot be moved out (`S0024`), and cannot be boxed in `Any` (`S0025`).
 /// - A binding must not be used after it may have been moved (`S0012`).
