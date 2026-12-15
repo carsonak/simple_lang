@@ -83,7 +83,6 @@ private:
     {
         fn_ = &fn;
         frames_.clear();
-        referring_locals_.clear();
         for (auto& loc : fn.locals)
             loc.needs_drop = type_needs_drop(mod_, loc.type);
         // Captured values belong to the closure environment, not to the call.
@@ -232,8 +231,6 @@ private:
 
     void visit_stmt_kind(HirLocalInit& s)
     {
-        if (auto name = referred_capture(s.init.get()); !name.empty())
-            referring_locals_.insert_or_assign(s.local_id, std::move(name));
         visit(s.init, Use::Consume);
         // The destructuring temporary hands its elements to the new bindings.
         bind_local(s.local_id, true);
@@ -254,88 +251,19 @@ private:
             if (lref->local_id < flow_.moved.size())
                 flow_.moved[lref->local_id] = false;
         } else {
-            if (is_behind_pointer(s.target.get()))
-                check_escape(s.value.get());
             visit(s.target, Use::Borrow);
             visit(s.value, Use::Consume);
         }
     }
 
-    /// @brief Returns whether a place belongs to something other than a local.
-    [[nodiscard]] static bool is_behind_pointer(const HirExpr* place)
-    {
-        while (place != nullptr) {
-            const auto* field = std::get_if<HirField>(&place->kind);
-            if (field == nullptr || field->auto_deref)
-                return !std::holds_alternative<HirLocalRef>(place->kind);
-            place = field->target.get();
-        }
-        return false;
-    }
-
     void visit_stmt_kind(HirChanSend& s)
     {
-        check_escape(s.value.get());
         visit(s.channel, Use::Borrow);
         visit(s.value, Use::Consume);
     }
 
-    /// @brief Finds a closure in @p expr that refers to a variable in place.
-    /// @param expr Value about to be stored somewhere.
-    /// @return Name of the variable, or an empty string.
-    [[nodiscard]] std::string referred_capture(const HirExpr* expr) const
-    {
-        if (expr == nullptr)
-            return {};
-        const auto first_of = [&](const auto& exprs) {
-            for (const auto& e : exprs)
-                if (auto name = referred_capture(e.get()); !name.empty())
-                    return name;
-            return std::string{};
-        };
-        return std::visit(
-            [&](const auto& e) -> std::string {
-                using T = std::decay_t<decltype(e)>;
-                if constexpr (std::is_same_v<T, HirClosure>) {
-                    for (std::size_t i = 0; i < e.capture_locals.size(); ++i)
-                        if (is_capture_by_ref(mod_, e.capture_types[i],
-                                              e.capture_is_move[i]))
-                            return fn_->locals[e.capture_locals[i]].name;
-                } else if constexpr (std::is_same_v<T, HirLocalRef>) {
-                    const auto it = referring_locals_.find(e.local_id);
-                    if (it != referring_locals_.end())
-                        return it->second;
-                } else if constexpr (std::is_same_v<T, HirStructLit>) {
-                    return first_of(e.fields);
-                } else if constexpr (std::is_same_v<T, HirArrayLit> ||
-                                     std::is_same_v<T, HirTupleLit>) {
-                    return first_of(e.elements);
-                } else if constexpr (std::is_same_v<T, HirEnumLit>) {
-                    return first_of(e.payload);
-                } else if constexpr (std::is_same_v<T, HirBoxAny> ||
-                                     std::is_same_v<T, HirUnionWrap>) {
-                    return referred_capture(e.value.get());
-                }
-                return {};
-            },
-            expr->kind);
-    }
-
-    /// @brief Reports a closure that would outlive a variable it refers to.
-    /// @param expr Value that leaves the function.
-    void check_escape(const HirExpr* expr)
-    {
-        if (const std::string name = referred_capture(expr); !name.empty())
-            report("S0035",
-                   std::format("the closure refers to '{}', which ends with "
-                               "this function",
-                               name),
-                   expr->span, std::format("capture it with 'move {}'", name));
-    }
-
     void visit_stmt_kind(HirReturn& s)
     {
-        check_escape(s.value.get());
         visit(s.value, Use::Exit);
         leave_loops_above(0);
         flow_.reachable = false;
@@ -553,12 +481,6 @@ private:
 
     void visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use)
     {
-        if (call.is_coro_spawn) {
-            // The coroutine may still run after this function returned.
-            check_escape(call.callee_expr.get());
-            for (const auto& arg : call.args)
-                check_escape(arg.get());
-        }
         visit(call.callee_expr, Use::Borrow);
         visit(call.region_override, Use::Borrow);
         const std::string& name = call.callee_name;
@@ -815,8 +737,6 @@ private:
                         std::string>>
         reported_;
     HirFunction* fn_ = nullptr;
-    /// Closures kept in locals, with the variable each one refers to in place.
-    std::unordered_map<LocalId, std::string> referring_locals_;
     const HirExpr* discarded_ = nullptr; ///< Last expression statement.
     Flow flow_;
     std::vector<Frame> frames_;

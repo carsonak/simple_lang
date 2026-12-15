@@ -4,6 +4,7 @@
 #include "slang/sema/sema.hpp"
 
 #include "json_derive.hpp"
+#include "borrow_check.hpp"
 #include "ownership.hpp"
 #include "place.hpp"
 #include "type_check.hpp"
@@ -128,6 +129,7 @@ public:
             },
             diag_);
         check_ownership(mod_, diag_);
+        check_borrows(mod_, diag_);
         propagate_call_graph_effects();
         return std::move(mod_);
     }

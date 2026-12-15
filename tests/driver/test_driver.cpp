@@ -500,64 +500,64 @@ TEST_CASE("std containers, Rc, and Mutex own and destroy their elements",
           "[driver][std][e2e][ownership]")
 {
     // Destructors append their id as a digit to `log`; a non-zero result names
-    // the first failed check.
+    // the first failed check. Every D shares `log`, so it is a Cell.
     CHECK(run_std_program("slang_std_ownership_test", R"SL(import std.core;
 import std.collections;
 import std.sync;
 
 struct D {
     id: i64;
-    log: *mut i64;
-    fun drop(self: *mut Self) { self.log.* = self.log.* * 10 + self.id; }
+    log: *core.Cell![i64];
+    fun drop(self: *mut Self) { self.log.set(self.log.get() * 10 + self.id); }
 }
-fun mk(id: i64, log: *mut i64) -> D { return D.{ id: id, log: log }; }
+fun mk(id: i64, log: *core.Cell![i64]) -> D { return D.{ id: id, log: log }; }
 fun by_id(a: *D, b: *D) -> core.Ordering { return core.compare![i64](a.id.&, b.id.&); }
 
 fun main() -> i64 {
-    var log: i64 = 0;
-    const l = log.&mut;
+    const log = core.Cell(0);
+    const l = log.&;
     {
         var v = collections.Vec![D]();
         for var i: i64 = 3; i > 0; i -= 1 { v.push(mk(i, l)); }
         v.sort_by(by_id);
-        if log != 0 { return 1; }
+        if log.get() != 0 { return 1; }
         v.set(1, mk(7, l));
-        if log != 2 { return 2; }
+        if log.get() != 2 { return 2; }
         match v.pop() { core.Option.Some(d) => { if d.id != 3 { return 3; } } core.Option.None => {} }
-        if log != 23 { return 4; }
+        if log.get() != 23 { return 4; }
         match v.get(0) { core.Option.Some(p) => { if p.id != 1 { return 5; } } core.Option.None => { return 6; } }
     }
-    if log != 2371 { return 7; }
+    if log.get() != 2371 { return 7; }
 
-    log = 0;
+    log.set(0);
     {
         var m = collections.HashMap![str, D]();
         for var i: i64 = 0; i < 2; i += 1 { m.insert("a", mk(i + 1, l)); }
         m.insert("b", mk(3, l));
-        if log != 1 { return 8; }
+        if log.get() != 1 { return 8; }
         match m.remove("b") { core.Option.Some(d) => { if d.id != 3 { return 9; } } core.Option.None => { return 10; } }
-        if m.contains("b") or log != 13 { return 11; }
+        if m.contains("b") or log.get() != 13 { return 11; }
     }
-    if log != 132 { return 12; }
+    if log.get() != 132 { return 12; }
 
     var h = collections.HashMap![i64, i64]();
     for var i: i64 = 0; i < 2000; i += 1 { h.insert(i, i * 2); h.remove(i - 3); }
     if h.len() != 3 or h.capacity > 64 { return 13; }
 
-    log = 0;
+    log.set(0);
     {
         var q = collections.Deque![D](2);
         q.push_back(mk(1, l)); q.push_back(mk(2, l)); q.push_front(mk(3, l));
         q.pop_front();
-        if log != 3 { return 14; }
+        if log.get() != 3 { return 14; }
         const r = core.Rc![D](mk(5, l));
         const r2 = r.clone();
         if r2.get().id != 5 { return 15; }
         var mu = sync.Mutex![D](mk(6, l));
         mu.lock().set(mk(8, l));
-        if log != 36 { return 16; }
+        if log.get() != 36 { return 16; }
     }
-    if log != 368521 { return 17; }
+    if log.get() != 368521 { return 17; }
 
     var big = collections.BinaryHeap![bigint]();
     big.push(5); big.push(9); big.push(7);
@@ -886,14 +886,14 @@ fun main() -> i64 {
         var v = collections.Vec![D]();
         v.push(D.{ id: 1, log: l });
         const kept = v.pop().unwrap_or(D.{ id: 2, log: l });
-        if log != 2 or kept.id != 1 { return 7; }
+        if l.* != 2 or kept.id != 1 { return 7; }
         const other = v.pop().unwrap_or(D.{ id: 3, log: l });
-        if log != 2 or other.id != 3 { return 8; }
+        if l.* != 2 or other.id != 3 { return 8; }
         const some = core.Option![D].Some(D.{ id: 4, log: l });
         const r = (move some).ok_or(5);
         if r.is_err() { return 9; }
     }
-    if log != 2431 { return 10; }
+    if l.* != 2431 { return 10; }
     return 0;
 }
 )SL") == 0);
@@ -1562,7 +1562,8 @@ fun main() -> i32 {
     if s.len() != 0 or s.as_str() != "" { return 1; }
     s.push_str("hello");
     s.push_char(' ');
-    s.push_str(s.as_str());
+    const twice = String(s);
+    s.push_str(twice);
     if s != "hello hello " or "hello hello " != s { return 2; }
     grow(s.&mut);
     if s.len() != 14 or greet(s) != 14 or s.as_bytes()[13] != '!' as u8 { return 3; }
@@ -1590,9 +1591,10 @@ fun main() -> i32 {
     if not table.contains(k) { return 9; }
     s.clear();
     if s.len() != 0 { return 10; }
-    const view: str = make(3);
-    const tail = make(3).as_str()[1..];
-    const bytes = make(3).as_bytes();
+    const made = make(3);
+    const view: str = made;
+    const tail = made.as_str()[1..];
+    const bytes = made.as_bytes();
     if view.len() != 9 or tail.len() != 8 or bytes.len() != 9 { return 12; }
     var r = 0;
     region tmp {

@@ -483,17 +483,36 @@ pub enum JsonValue {
     }
 }
 
+/// The start of a value: a whole scalar, or the token that opens a container.
+/// Unlike a `JsonToken` it holds no view of the reader's buffer, so the reader
+/// can go on while it is kept.
+enum Start {
+    Value(JsonValue),
+    Array,
+    Object,
+    Other,
+}
+
+fun start_of(tok: JsonToken) -> Start {
+    return match move tok {
+        JsonToken.Null => Start.Value(JsonValue.Null),
+        JsonToken.Bool(b) => Start.Value(JsonValue.Bool(b)),
+        JsonToken.Int(n) => Start.Value(JsonValue.Int(n)),
+        JsonToken.BigInt(n) => Start.Value(JsonValue.BigInt(move n)),
+        JsonToken.Float(x) => Start.Value(JsonValue.Float(x)),
+        JsonToken.Str(s) => Start.Value(JsonValue.Str(String(s))),
+        JsonToken.BeginArray => Start.Array,
+        JsonToken.BeginObject => Start.Object,
+        _ => Start.Other,
+    };
+}
+
 /// Builds the value that starts with `first`. Recursion is bounded by the
 /// nesting limit of the reader.
-fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Result![JsonValue, JsonError] {
+fun build![R: io.Reader](r: *mut JsonReader![R], first: Start) -> core.Result![JsonValue, JsonError] {
     match move first {
-        JsonToken.Null => { return core.Result.Ok(JsonValue.Null); }
-        JsonToken.Bool(b) => { return core.Result.Ok(JsonValue.Bool(b)); }
-        JsonToken.Int(n) => { return core.Result.Ok(JsonValue.Int(n)); }
-        JsonToken.BigInt(n) => { return core.Result.Ok(JsonValue.BigInt(n)); }
-        JsonToken.Float(x) => { return core.Result.Ok(JsonValue.Float(x)); }
-        JsonToken.Str(s) => { return core.Result.Ok(JsonValue.Str(String(s))); }
-        JsonToken.BeginArray => {
+        Start.Value(v) => { return core.Result.Ok(move v); }
+        Start.Array => {
             var items = collections.Vec![JsonValue]();
             for {
                 const tok = r.next_token()?;
@@ -501,26 +520,27 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Resul
                 if at_end {
                     break;
                 }
-                items.push(build@(region: active_region())(r, move tok)?);
+                const item = start_of(move tok);
+                items.push(build@(region: active_region())(r, move item)?);
             }
             return core.Result.Ok(JsonValue.Array(items));
         }
-        JsonToken.BeginObject => {
+        Start.Object => {
             var members = collections.HashMap![String, JsonValue](8);
             for {
                 match r.next_token()? {
                     JsonToken.Key(k) => {
                         const key = String(k);
-                        const tok = r.next_token()?;
+                        const item = start_of(r.next_token()?);
                         // The last one of duplicate keys wins.
-                        members.insert(move key, build@(region: active_region())(r, move tok)?);
+                        members.insert(move key, build@(region: active_region())(r, move item)?);
                     }
                     _ => { break; }
                 }
             }
             return core.Result.Ok(JsonValue.Object(members));
         }
-        _ => {}
+        Start.Other => {}
     }
     // The reader only yields tokens that can start a value here.
     return core.Result.Err(r.error(JsonErrorKind.UnexpectedChar));
@@ -529,7 +549,7 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Resul
 /// Reads a whole document.
 pub fun parse_reader![R: io.Reader](source: *mut R) -> core.Result![JsonValue, JsonError] {
     var r = JsonReader(source);
-    const first = r.next_token()?;
+    const first = start_of(r.next_token()?);
     const doc = build@(region: active_region())(r.&mut, move first)?;
     r.next_token()?; // Anything but the end is an error.
     return core.Result.Ok(doc);

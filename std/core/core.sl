@@ -269,6 +269,39 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard {
     return ScopeGuard(f);
 }
 
+/// A value that can be changed through a shared pointer (`*Cell![T]`).
+/// It never lends what it holds, so any number of `*Cell` may exist while it
+/// changes. `get` copies the value out; use it for numbers and other values
+/// without a destructor. A Cell belongs to one coroutine.
+pub struct Cell![T] {
+    value: T;
+
+    pub fun new(value: T) -> Self {
+        return Cell![T].{ value: move value };
+    }
+
+    /// Returns a copy of the value.
+    @[unsafe]
+    pub fun get(self: *Self) -> T {
+        return ptr_read![T](self.value.& as *u8);
+    }
+
+    /// Replaces the value; the old one is destroyed.
+    @[unsafe]
+    pub fun set(self: *Self, value: T) {
+        const old = self.replace(move value);
+    }
+
+    /// Puts `value` in place of the value and returns the old one.
+    @[unsafe]
+    pub fun replace(self: *Self, value: T) -> T {
+        const at = self.value.& as *u8 as usize as *mut u8;
+        const old = ptr_read![T](at);
+        ptr_write![T](at, move value);
+        return old;
+    }
+}
+
 /// A value behind a pointer that owns it: one owner, moved in O(1), destroyed
 /// with its owner. Recursive types use it (`left: Option![Owned![Node]]`),
 /// since they cannot hold themselves by value. Made directly in a region

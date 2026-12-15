@@ -738,88 +738,94 @@ TEST_CASE("Owned values are destroyed exactly once on every exit path",
 {
     // Each destructor appends its id as a decimal digit to `log`.
     const std::string src = R"(
+// Destructors note their id in a Log shared by every D.
+struct Log { v: i64; }
+@[unsafe]
+fun note(log: *Log, id: i64) { const p = log as usize as *mut Log; p.v = p.v * 10 + id; }
+@[unsafe]
+fun reset(log: *Log) { const p = log as usize as *mut Log; p.v = 0; }
 struct D {
     id: i64;
-    log: *mut i64;
-    fun drop(self: *mut Self) { self.log.* = self.log.* * 10 + self.id; }
+    log: *Log;
+    fun drop(self: *mut Self) { note(self.log, self.id); }
 }
 struct Two { a: D; b: D; }
 enum RD { Ok(D), Err(i64) }
 enum RI { Ok(i64), Err(i64) }
-fun mk(id: i64, log: *mut i64) -> D { return D.{ id: id, log: log }; }
-fun keep(log: *mut i64) -> D { const a = mk(1, log); const b = mk(2, log); return a; }
-fun get(ok: bool, log: *mut i64) -> RD {
+fun mk(id: i64, log: *Log) -> D { return D.{ id: id, log: log }; }
+fun keep(log: *Log) -> D { const a = mk(1, log); const b = mk(2, log); return a; }
+fun get(ok: bool, log: *Log) -> RD {
     if ok { return RD.Ok(mk(3, log)); }
     return RD.Err(0);
 }
-fun early(ok: bool, log: *mut i64) -> RI {
+fun early(ok: bool, log: *Log) -> RI {
     const a = mk(4, log);
     const t = Two.{ a: mk(5, log), b: get(ok, log)? };
     return RI.Ok(t.b.id);
 }
-fun maybe_drop(flag: bool, log: *mut i64) {
+fun maybe_drop(flag: bool, log: *Log) {
     const c = mk(8, log);
-    if flag { drop(move c); log.* = log.* * 10 + 9; }
+    if flag { drop(move c); note(log, 9); }
 }
-fun with_finally(log: *mut i64) -> i64 {
+fun with_finally(log: *Log) -> i64 {
     const outer = mk(1, log);
     for var i = 2; i < 5; i += 1 {
         const inner = mk(i, log);
         if i == 3 { return 7; }
     } finally {
-        log.* = log.* * 10 + 9;
+        note(log, 9);
     }
     return 0;
 }
 fun main() -> i64 {
-    var log: i64 = 0;
-    const l = log.&mut;
-    { const k = keep(l); if log != 2 { return -1; } }
-    if log != 21 { return -2; }
+    const log = Log.{ v: 0 };
+    const l = log.&;
+    { const k = keep(l); if log.v != 2 { return -1; } }
+    if log.v != 21 { return -2; }
 
-    log = 0; _ = early(true, l);    // t.a, t.b, then a; the result is discarded
-    if log != 534 { return -3; }
-    log = 0; _ = early(false, l);   // `?` drops the finished field and `a`
-    if log != 54 { return -4; }
+    reset(l); _ = early(true, l);    // t.a, t.b, then a; the result is discarded
+    if log.v != 534 { return -3; }
+    reset(l); _ = early(false, l);   // `?` drops the finished field and `a`
+    if log.v != 54 { return -4; }
 
-    log = 0;
-    { var x = mk(5, l); x = mk(6, l); if log != 5 { return -5; } }
-    if log != 56 { return -6; }
+    reset(l);
+    { var x = mk(5, l); x = mk(6, l); if log.v != 5 { return -5; } }
+    if log.v != 56 { return -6; }
 
-    log = 0; const n = mk(7, l).id; // temporary dies with its statement
-    if log != 7 or n != 7 { return -7; }
+    reset(l); const n = mk(7, l).id; // temporary dies with its statement
+    if log.v != 7 or n != 7 { return -7; }
 
-    log = 0;
+    reset(l);
     for var i = 1; i <= 3; i += 1 {
         const v = mk(i, l);
         if i == 1 { continue; }
         if i == 2 { break; }
     }
-    if log != 12 { return -8; }
+    if log.v != 12 { return -8; }
 
-    log = 0;
-    match get(true, l) { RD.Ok(d) => { if log != 0 { return -9; } }, RD.Err(_) => {}, }
-    if log != 3 { return -10; }
-    log = 0;
+    reset(l);
+    match get(true, l) { RD.Ok(d) => { if log.v != 0 { return -9; } }, RD.Err(_) => {}, }
+    if log.v != 3 { return -10; }
+    reset(l);
     {
         const r = get(true, l);
         match r { RD.Ok(d) => { if d.id != 3 { return -11; } }, RD.Err(_) => {}, }
-        if log != 0 { return -12; }
+        if log.v != 0 { return -12; }
     }
-    if log != 3 { return -13; }
+    if log.v != 3 { return -13; }
 
-    log = 0; maybe_drop(true, l); maybe_drop(false, l);
-    if log != 898 { return -14; }
-    log = 0;
-    if with_finally(l) != 7 or log != 2391 { return -15; }
+    reset(l); maybe_drop(true, l); maybe_drop(false, l);
+    if log.v != 898 { return -14; }
+    reset(l);
+    if with_finally(l) != 7 or log.v != 2391 { return -15; }
 
-    log = 0;
+    reset(l);
     {
         const c = mk(4, l);
         const f = fun[move c]() -> i64 { return c.id; };
-        if f() + f() != 8 or log != 0 { return -16; }
+        if f() + f() != 8 or log.v != 0 { return -16; }
     }
-    if log != 4 { return -17; }
+    if log.v != 4 { return -17; }
     return 0;
 }
 )";

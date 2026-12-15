@@ -190,10 +190,21 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 - Using a binding that may have been moved, on any path, is an error (`S0012`). Assigning a new value makes it usable again; the old value, if still owned, is destroyed first.
 - `match` on a fresh value or on `move x` hands the payload to the arm: bound payloads belong to their bindings, unnamed ones are destroyed when the arm ends. `match x` on a variable only borrows: its bindings refer to `x`'s payload and cannot be moved out.
 - Function parameters own their argument. Closures capture with `move x` (the environment owns `x`), copy numbers and shared handles, and refer to other owning values in place.
-- Copies of a function value share one environment, destroyed with the last copy, so a closure may outlive the function that created it. One that refers to a variable in place must not: returning it, sending it, storing it through a pointer, or starting it with `cor` is an error (`S0035`). Functions that receive such a closure as an argument must not keep it.
+- Copies of a function value share one environment, destroyed with the last copy, so a closure may outlive the function that created it. One that refers to a variable in place holds a reference to it, and follows the rules below.
 - Copies of an `Any` share its content in the same way. Values that can only be moved do not fit in it (`S0025`); use `Union![...]`.
 - Moving an owned value out of a `region` block copies what it owns into the destination's memory (`yield`, `return`, `?`, and assignment to an outer variable). `str` never owns its bytes. `f"..."` gives a `String`, which takes its memory from the active region or else the heap and is destroyed with its owner. Formatting straight into `print`, `println`, or `buf.write_str` builds no string.
 - A bare `cor f(...);` statement runs the task detached. A `Task![T]` that is kept and then dropped un-awaited is cancelled.
+
+### References (`*T`, `*mut T`, `[]T`, `str`)
+
+A reference does not own what it points to. The compiler checks each function on its own, and at a call looks only at the callee's signature:
+
+- **A reference cannot outlive its target** (`S0041`). Returning a reference to a local or a temporary, storing one through a pointer the caller gave, or using one after its target's block or statement ended is an error. `const v: str = f"..."` refers to a `String` that ends with the statement; keep the `String` in a variable and lend it instead. Array temporaries without a destructor last until the function returns.
+- **While a reference is still used, its target cannot change** (`S0042`). Assigning, moving, or lending a variable as `*mut` ends every other reference to it; using it in any way ends a `*mut` reference to it. A value has any number of `*T`, or one `*mut T`, at a time. So a `Vec` cannot change while a pointer from `get` is still used, and one call cannot get both `x.&mut` and `x.&` (it may read `x` while computing its other arguments: `v.push(v.len())`). Handing on a `*mut` you hold ends what was derived from it.
+- **Signatures**: a returned reference may point into any argument, the method's object included. A `*mut` argument that can hold references of some type may keep any argument's reference of that type.
+- **Closures** that refer to variables in place hold references to them.
+- **Coroutines** (`S0043`): a task keeps its arguments' references until it is waited for. Changing what one of them points to before that, or lending it `*mut` to a second task, is an error. Several tasks may share a `*T`. A detached coroutine and a value sent on a channel hold no references other than to constants; share through `Arc![Mutex![T]]` or send owned values.
+- Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does.
 
 ---
 
