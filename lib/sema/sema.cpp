@@ -732,12 +732,82 @@ private:
                 decl->span);
             return;
         }
-
-        TypeId expected = decl->type != nullptr ? resolve_type(decl->type, {}, {})
-                                                : kInvalidTypeId;
-        auto val = eval_const_expr(decl->init, expected);
+        // Names in the initializer are looked up in the constant's module.
+        const auto dot = name.rfind('.');
+        const std::string outer = std::exchange(
+            cur_module_prefix_,
+            dot == std::string::npos ? std::string{} : name.substr(0, dot));
+        define_const(name, decl);
+        cur_module_prefix_ = outer;
         resolving_consts_.erase(name);
+    }
 
+    /// @brief Returns the type a constant has when none is written.
+    [[nodiscard]] TypeId const_value_type(const ConstValue& value) const
+    {
+        if (const auto* number = std::get_if<BigInt>(&value))
+            return default_int_type_for_literal(*number);
+        if (std::holds_alternative<double>(value))
+            return mod_.types.f64_ty();
+        if (std::holds_alternative<bool>(value))
+            return mod_.types.bool_ty();
+        if (std::holds_alternative<std::uint32_t>(value))
+            return mod_.types.char_ty();
+        if (std::holds_alternative<std::string>(value))
+            return mod_.types.str_ty();
+        return mod_.types.error_ty();
+    }
+
+    /// @brief Reports a folded value that cannot have type @p type.
+    /// @param what Names the value in the message.
+    void require_const_type(const ConstValue& value, TypeId type,
+                            std::string_view what, source::SourceSpan span)
+    {
+        if (const auto* text = std::get_if<std::string>(&value))
+            require_text(*text, span);
+        if (type == mod_.types.error_ty())
+            return;
+        const TypeTable& types = mod_.types;
+        const bool fits = std::visit(
+            [&](const auto& v) {
+                using V = std::decay_t<decltype(v)>;
+                if constexpr (std::is_same_v<V, BigInt>)
+                    return types.is_numeric(type);
+                else if constexpr (std::is_same_v<V, double>)
+                    return types.is_float(type);
+                else if constexpr (std::is_same_v<V, bool>)
+                    return type == types.bool_ty();
+                else if constexpr (std::is_same_v<V, std::uint32_t>)
+                    return type == types.char_ty();
+                else if constexpr (std::is_same_v<V, std::string>)
+                    return type == types.str_ty();
+                else
+                    return true;
+            },
+            value);
+        if (!fits) {
+            diag_.report_error("S0010",
+                               std::format("{} is not a '{}'", what,
+                                           mod_.types.to_string(type)),
+                               span);
+        } else if (const auto* number = std::get_if<BigInt>(&value)) {
+            validate_int_fits_type(*number, type, span);
+        }
+    }
+
+    /// @brief Folds one module constant and records it.
+    void define_const(const std::string& name, const ast::ConstDecl* decl)
+    {
+        const TypeId expected = decl->type != nullptr
+                                    ? resolve_type(decl->type, {}, {})
+                                    : kInvalidTypeId;
+        if (const auto* list =
+                std::get_if<ast::ArrayLitExpr>(&decl->init->kind)) {
+            define_const_array(name, decl, *list, expected);
+            return;
+        }
+
+        auto val = eval_const_expr(decl->init, expected);
         if (!val.has_value()) {
             diag_.report_error(
                 "S0003",
@@ -747,54 +817,114 @@ private:
             return;
         }
 
-        TypeId final_ty = expected;
-        if (final_ty == kInvalidTypeId) {
-            if (const auto* bi = std::get_if<BigInt>(&*val))
-                final_ty = default_int_type_for_literal(*bi);
-            else if (std::holds_alternative<double>(*val))
-                final_ty = mod_.types.f64_ty();
-            else if (std::holds_alternative<bool>(*val))
-                final_ty = mod_.types.bool_ty();
-            else if (std::holds_alternative<std::uint32_t>(*val))
-                final_ty = mod_.types.char_ty();
-            else if (std::holds_alternative<std::string>(*val))
-                final_ty = mod_.types.str_ty();
-            else
-                final_ty = mod_.types.error_ty();
-        } else if (const auto* bi = std::get_if<BigInt>(&*val)) {
-            validate_int_fits_type(*bi, final_ty, decl->init->span);
-        }
-        const bool fits = std::visit(
-            [&](const auto& v) {
-                using V = std::decay_t<decltype(v)>;
-                const TypeTable& types = mod_.types;
-                if constexpr (std::is_same_v<V, BigInt>)
-                    return types.is_numeric(final_ty);
-                else if constexpr (std::is_same_v<V, double>)
-                    return types.is_float(final_ty);
-                else if constexpr (std::is_same_v<V, bool>)
-                    return final_ty == types.bool_ty();
-                else if constexpr (std::is_same_v<V, std::uint32_t>)
-                    return final_ty == types.char_ty();
-                else if constexpr (std::is_same_v<V, std::string>)
-                    return final_ty == types.str_ty();
-                else
-                    return true;
-            },
-            *val);
-        if (!fits && final_ty != mod_.types.error_ty()) {
-            diag_.report_error("S0010",
-                               std::format("the value of '{}' is not a '{}'",
-                                           name, mod_.types.to_string(final_ty)),
-                               decl->init->span);
-        }
-
-        resolved_consts_[name] = std::pair<TypeId, ConstValue>{final_ty, *val};
+        const TypeId type = expected != kInvalidTypeId ? expected
+                                                       : const_value_type(*val);
+        require_const_type(*val, type,
+                           std::format("the value of '{}'", name),
+                           decl->init->span);
+        resolved_consts_[name] = std::pair<TypeId, ConstValue>{type, *val};
         mod_.consts.push_back(HirConst{
             .name = name,
             .is_pub = decl->is_pub,
-            .type = final_ty,
+            .type = type,
             .value = std::move(*val),
+        });
+    }
+
+    /// @brief Folds a constant array, written as a list or `[value; length]`.
+    /// @param expected Written type, or `kInvalidTypeId`.
+    void define_const_array(const std::string& name,
+                            const ast::ConstDecl* decl,
+                            const ast::ArrayLitExpr& list, TypeId expected)
+    {
+        if (expected == mod_.types.error_ty())
+            return;
+        TypeId elem = kInvalidTypeId;
+        std::optional<std::uint64_t> wanted;
+        if (expected != kInvalidTypeId) {
+            const auto* array =
+                std::get_if<ArrayType>(&mod_.types.get(expected).kind);
+            if (array == nullptr) {
+                diag_.report_error(
+                    "S0010",
+                    std::format("'{}' is given an array, not a '{}'", name,
+                                mod_.types.to_string(expected)),
+                    decl->init->span, "write its type as '[N]T'");
+                return;
+            }
+            elem = array->elem;
+            wanted = array->length;
+        }
+
+        std::vector<ConstValue> values;
+        for (const ast::Expr* item : list.elements) {
+            // `0 as u8` states the element type.
+            const ast::Expr* value = item;
+            if (const auto* cast = std::get_if<ast::CastExpr>(&item->kind)) {
+                const TypeId to = resolve_type(cast->target_type, {}, {});
+                if (elem == kInvalidTypeId)
+                    elem = to;
+                if (to == elem)
+                    value = cast->operand;
+            }
+            auto folded = eval_const_expr(value, elem);
+            if (!folded.has_value()) {
+                diag_.report_error(
+                    "S0003",
+                    std::format("module const '{}' requires a compile-time constant initializer",
+                                name),
+                    item->span);
+                return;
+            }
+            if (elem == kInvalidTypeId)
+                elem = const_value_type(*folded);
+            require_const_type(*folded, elem,
+                               std::format("an element of '{}'", name),
+                               item->span);
+            values.push_back(std::move(*folded));
+        }
+        if (elem == kInvalidTypeId) {
+            diag_.report_error("S0010",
+                               std::format("'{}' needs a type", name),
+                               decl->span, "write its type as '[0]T'");
+            return;
+        }
+        const auto& kind = mod_.types.get(elem).kind;
+        if (!std::holds_alternative<SignedIntType>(kind) &&
+            !std::holds_alternative<UnsignedIntType>(kind) &&
+            !std::holds_alternative<FloatType>(kind) &&
+            elem != mod_.types.bool_ty() && elem != mod_.types.char_ty() &&
+            elem != mod_.types.str_ty()) {
+            if (elem != mod_.types.error_ty())
+                diag_.report_error(
+                    "S0003",
+                    std::format("a constant array cannot hold '{}'",
+                                mod_.types.to_string(elem)),
+                    decl->init->span,
+                    "use numbers, 'bool', 'char', or 'str'");
+            return;
+        }
+
+        const std::uint64_t length = list.repeat != nullptr
+                                         ? array_length(list.repeat)
+                                         : values.size();
+        if (wanted.has_value() && *wanted != length) {
+            diag_.report_error(
+                "S0010",
+                std::format("'{}' has {} element(s), not {}", name, length,
+                            *wanted),
+                decl->init->span);
+            return;
+        }
+        const TypeId type = mod_.types.intern_array(elem, length);
+        resolved_consts_[name] =
+            std::pair<TypeId, ConstValue>{type, std::monostate{}};
+        mod_.consts.push_back(HirConst{
+            .name = name,
+            .is_pub = decl->is_pub,
+            .type = type,
+            .value = std::monostate{},
+            .elements = std::move(values),
         });
     }
 
@@ -1694,6 +1824,8 @@ private:
                 } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {
                     return ConstValue{e.codepoint};
                 } else if constexpr (std::is_same_v<T, ast::StringLitExpr>) {
+                    if (e.is_bytes)
+                        return std::nullopt;
                     return ConstValue{std::string(e.value)};
                 } else if constexpr (std::is_same_v<T, ast::IdentExpr>) {
                     const std::string name(e.name);
@@ -1701,10 +1833,14 @@ private:
                         if (loc->is_const && loc->const_val.has_value())
                             return loc->const_val;
                     }
-                    if (const_decls_.contains(name)) {
-                        resolve_top_const(name, const_decls_.at(name));
-                        if (resolved_consts_.contains(name))
-                            return resolved_consts_.at(name).second;
+                    const std::string full = resolve_local_or_qualified(name);
+                    if (const_decls_.contains(full)) {
+                        resolve_top_const(full, const_decls_.at(full));
+                        // An array has no single value to fold.
+                        if (resolved_consts_.contains(full) &&
+                            !std::holds_alternative<std::monostate>(
+                                resolved_consts_.at(full).second))
+                            return resolved_consts_.at(full).second;
                     }
                     return std::nullopt;
                 } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
@@ -3720,6 +3856,9 @@ private:
                     "{}.{}", import_aliases_.at(raw_id), f.field);
                 if (const_decls_.contains(qname)) {
                     resolve_top_const(qname, const_decls_.at(qname));
+                    // The failure was reported at the declaration.
+                    if (!resolved_consts_.contains(qname))
+                        return error_expr(span);
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = resolved_consts_.at(qname).first,
                         .span = span,

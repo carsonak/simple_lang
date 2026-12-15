@@ -27,7 +27,17 @@ public:
         for (const auto& c : mod_.consts) {
             out_ << "  " << (c.is_pub ? "pub " : "") << "const " << c.name
                  << ": " << mod_.types.to_string(c.type) << " = ";
-            write_const_value(c.value);
+            if (std::holds_alternative<ArrayType>(
+                    mod_.types.get(c.type).kind)) {
+                out_ << '[';
+                for (std::size_t i = 0; i < c.elements.size(); ++i) {
+                    out_ << (i == 0 ? "" : ", ");
+                    write_const_value(c.elements[i]);
+                }
+                out_ << ']';
+            } else {
+                write_const_value(c.value);
+            }
             out_ << ";\n";
         }
 

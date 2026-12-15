@@ -527,3 +527,32 @@ TEST_CASE("Elements can be changed only through []mut T", "[sema][diag]")
           "S0010");
     CHECK(error_codes("fun f() { const b = b\"ab\"; b[0] = 1; }") == "S0005");
 }
+
+TEST_CASE("Module constants can be arrays", "[sema][diag]")
+{
+    const auto codes = [](const std::string& consts, const std::string& body) {
+        return error_codes(consts + " " + in_fun(body));
+    };
+
+    CHECK(codes("const N = 2; const A: [N]u32 = [1, 2]; const B = [0 as u8; 8]; "
+                "const C = [\"a\"]; const D: [0]i64 = [];",
+                "const x = A[0] + 1; const s: []u32 = A; var t = A; t[0] = 9; "
+                "const p = A[0].&;") == "");
+
+    CHECK(codes("const A: [2]i64 = [1];", "") == "S0010");
+    CHECK(codes("const A: i64 = [1];", "") == "S0010");
+    CHECK(codes("const A = [1, \"a\"];", "") == "S0010");
+    CHECK(codes("const A: [2]u8 = [1, 300];", "") == "S0004");
+    CHECK(codes("const A = [];", "") == "S0010");
+    CHECK(codes("const A = [b\"a\"];", "") == "S0003");
+    CHECK(codes("const A = [1]; const B = A;", "") == "S0003");
+    CHECK(codes("const S = \"\\xff\";", "") == "S0040");
+    CHECK(codes("const S = [\"\\xff\"];", "") == "S0040");
+
+    CHECK(codes("const A = [1, 2];", "A[0] = 3;") == "S0005");
+    CHECK(codes("const A = [1, 2];", "const p = A.&mut;") == "S0005");
+    CHECK(codes("const A = [1, 2];", "const s: []mut i64 = A;") == "S0005");
+    CHECK(codes("const A = [1, 2];", "const s: []mut i64 = A[..];") ==
+          "S0010");
+    CHECK(codes("const N = 3;", "const p = N.&mut;") == "S0005");
+}

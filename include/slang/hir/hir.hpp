@@ -453,6 +453,9 @@ struct HirConst {
     bool is_pub = false;          ///< Public visibility flag.
     TypeId type = kInvalidTypeId; ///< Resolved concrete type.
     ConstValue value;             ///< Compile-time folded value.
+    /// For an array, whose `value` is empty: one value per element, or a
+    /// single value that every element has.
+    std::vector<ConstValue> elements = {};
 };
 
 /// @brief Typed function, method, closure helper, or monomorphized generic specialization.

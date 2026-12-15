@@ -114,8 +114,10 @@ build_search_config(const std::filesystem::path& entry_dir,
             break;
         cur = cur.parent_path();
     }
-    if (cfg.project_root.empty())
-        cfg.project_root = entry_dir;
+    if (cfg.project_root.empty()) {
+        // `slangc main.sl` names no directory: look in the current one.
+        cfg.project_root = entry_dir.empty() ? "." : entry_dir;
+    }
 
     if (!std_override.empty()) {
         cfg.std_root = std::filesystem::path(std_override);

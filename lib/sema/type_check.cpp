@@ -140,8 +140,10 @@ private:
         if (why.constant != nullptr) {
             report("S0005",
                    std::format("cannot change '{}': it is immutable",
-                               why.constant->name),
-                   span, "declare it with 'var'");
+                               *why.constant),
+                   span,
+                   why.is_global ? "copy it into a 'var' to change the copy"
+                                 : "declare it with 'var'");
         } else if (why.through != nullptr) {
             report("S0005",
                    std::format("cannot change a value through a '{}'",

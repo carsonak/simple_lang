@@ -1414,3 +1414,77 @@ fun main() -> i32 {
 }
 )SL") == 0);
 }
+
+TEST_CASE("Module constants keep their value and type",
+          "[driver][e2e][language]")
+{
+    CHECK(run_std_program("slang_const_array_test", R"SL(const N = 4;
+const T: [3]u32 = [1, 2, 0xFFFFFFFF];
+const Z = [0 as u8; 4096];
+const F: [N]f32 = [1, 2.5, 3, 4];
+const W: [2]str = ["a", "bc"];
+const E: [0]i64 = [];
+const X: f64 = 1;
+const R: bigrat = 3;
+const G: bigfloat = 1.5;
+const H: bigfloat = 2;
+
+fun sum(s: []u32) -> i64 {
+    var total: i64 = 0;
+    for v <- s { total += v as i64; }
+    return total;
+}
+
+fun first_two() -> []u32 { return T[0..2]; }
+
+fun main() -> i32 {
+    var i: usize = 2;
+    if T[i] != 0xFFFFFFFF or T.len() != 3 { return 1; }
+    if sum(T) != 3 + 0xFFFFFFFF or sum(T[1..]) != 2 + 0xFFFFFFFF { return 2; }
+    if sum(first_two()) != 3 { return 3; }
+    var copy = Z;
+    copy[9] = 9;
+    if copy[9] != 9 or Z[9] != 0 or Z.len() != 4096 { return 4; }
+    if F[1] != 2.5 or F[0] != 1.0 or X != 1.0 { return 5; }
+    if W[1] != "bc" or E.len() != 0 { return 6; }
+    var sum_big = G + H;
+    if sum_big != 3.5 or R != 3 { return 7; }
+    return 0;
+}
+)SL") == 0);
+}
+
+TEST_CASE("An entry file named without a directory finds its modules",
+          "[driver][e2e][modules]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_bare_entry_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "tables", ec);
+    // `B` and `C` name constants of their own module.
+    std::ofstream(tmp / "tables/tables.sl")
+        << "const A = 2;\npub const B = A + 1;\n"
+           "pub const C: [B]u8 = [7 as u8; B];\n";
+    std::ofstream(tmp / "main.sl")
+        << "import tables;\nfun main() -> i32 {\n"
+           "    return (tables.B + tables.C[2] as i64 + "
+           "tables.C.len() as i64) as i32;\n}\n";
+
+    DriverOptions opts;
+    opts.run_jit = true;
+    opts.dump_tokens = false;
+    opts.input_files = {"main.sl"};
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const fs::path before = fs::current_path();
+    fs::current_path(tmp);
+    const int rc = driver.run(in, out, err);
+    fs::current_path(before);
+    CHECK(rc == 0);
+    CHECK(err.str() == "");
+    CHECK(out.str() == "13\n");
+    fs::remove_all(tmp, ec);
+}

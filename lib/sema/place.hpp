@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <string>
 #include <variant>
 
 #include "slang/hir/hir.hpp"
@@ -11,8 +12,10 @@ namespace slang::sema {
 
 /// @brief What makes a place read-only; both members are null if it is not.
 struct ReadOnly {
-    /// The `const` variable the place is part of.
-    const hir::HirLocalRef* constant = nullptr;
+    /// Name of the `const` variable or module symbol the place is part of.
+    const std::string* constant = nullptr;
+    /// Whether `constant` is declared at module level.
+    bool is_global = false;
     /// The `*T` or `[]T` value the place is reached through.
     const hir::HirExpr* through = nullptr;
 
@@ -38,9 +41,12 @@ struct ReadOnly {
         const hir::HirExpr* pointer = nullptr;
         if (const auto* ref = std::get_if<hir::HirLocalRef>(&place->kind)) {
             if (fn.locals[ref->local_id].is_const)
-                return {.constant = ref};
+                return {.constant = &ref->name};
             return {};
         }
+        // Module constants and functions never change.
+        if (const auto* ref = std::get_if<hir::HirGlobalRef>(&place->kind))
+            return {.constant = &ref->name, .is_global = true};
         if (const auto* field = std::get_if<hir::HirField>(&place->kind)) {
             (field->auto_deref ? pointer : owner) = field->target.get();
         } else if (const auto* deref =

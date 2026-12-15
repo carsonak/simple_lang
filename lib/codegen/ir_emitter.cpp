@@ -1505,6 +1505,16 @@ private:
             own_local(s.local_id);
             return;
         }
+        if (const HirConst* array = const_array(*s.init)) {
+            llvm::GlobalVariable* source = const_array_global(*array);
+            const llvm::DataLayout& layout = mod_.getDataLayout();
+            builder_.CreateMemCpy(
+                local_slots_[s.local_id], llvm::MaybeAlign(), source,
+                llvm::MaybeAlign(),
+                layout.getTypeAllocSize(source->getValueType()));
+            own_local(s.local_id);
+            return;
+        }
         // `var p = make().&;` keeps the pointee alive as long as `p`.
         const HirExpr* const saved = block_lived_;
         if (const auto* ao = std::get_if<HirAddrOf>(&s.init->kind))
@@ -1652,6 +1662,9 @@ private:
                 }
             }
         }
+        // Indexed and sliced where it is, without a copy.
+        if (const HirConst* array = const_array(*expr))
+            return const_array_global(*array);
         if (const auto* idx = std::get_if<HirIndex>(&expr->kind)) {
             // Extended by its own type; GEP would read a `u8` as signed.
             llvm::Value* i_val =
@@ -2071,6 +2084,10 @@ private:
                         set_flag(local_flags_[e.local_id], false);
                     return val;
                 } else if constexpr (std::is_same_v<T, HirGlobalRef>) {
+                    if (const HirConst* array = const_array(*expr)) {
+                        return builder_.CreateLoad(lower_type(array->type),
+                                                   const_array_global(*array));
+                    }
                     if (e.is_const && const_map_.contains(e.name))
                         return emit_const_value(*const_map_.at(e.name));
                     if (fn_map_.contains(e.name)) {
@@ -2343,6 +2360,48 @@ private:
         return hold_temporary(val, expr->type, !lives_in_block).first;
     }
 
+    /// @brief Returns the constant array an expression names, if any.
+    const HirConst* const_array(const HirExpr& expr) const
+    {
+        const auto* ref = std::get_if<HirGlobalRef>(&expr.kind);
+        if (ref == nullptr || !ref->is_const)
+            return nullptr;
+        const auto it = const_map_.find(ref->name);
+        if (it == const_map_.end() ||
+            !std::holds_alternative<ArrayType>(
+                hir_.types.get(it->second->type).kind))
+            return nullptr;
+        return it->second;
+    }
+
+    /// @brief Returns the read-only global that holds a constant array.
+    llvm::GlobalVariable* const_array_global(const HirConst& c)
+    {
+        llvm::GlobalVariable*& global = const_arrays_[c.name];
+        if (global != nullptr)
+            return global;
+        const auto& array = std::get<ArrayType>(hir_.types.get(c.type).kind);
+        auto* type = llvm::cast<llvm::ArrayType>(lower_type(c.type));
+        std::vector<llvm::Constant*> values;
+        for (const ConstValue& value : c.elements) {
+            // Folded by the builder, so no instruction is emitted.
+            values.push_back(llvm::cast<llvm::Constant>(emit_const_value(
+                HirConst{.name = {}, .type = array.elem, .value = value})));
+        }
+        llvm::Constant* init = nullptr;
+        if (values.size() == 1 && values.front()->isNullValue())
+            init = llvm::ConstantAggregateZero::get(type);
+        else if (values.size() == 1)
+            init = llvm::ConstantArray::get(
+                type, std::vector<llvm::Constant*>(array.length,
+                                                   values.front()));
+        else
+            init = llvm::ConstantArray::get(type, values);
+        global = new llvm::GlobalVariable(
+            mod_, type, true, llvm::GlobalValue::PrivateLinkage, init, c.name);
+        return global;
+    }
+
     llvm::Value* emit_const_value(const HirConst& c)
     {
         return std::visit(
@@ -2354,6 +2413,18 @@ private:
                             rt_fn("slang_rt_bigint_from_str", ptr_ty_, {ptr_ty_}),
                             {make_global_cstr(v.to_string())});
                     }
+                    if (is_float_type(c.type)) {
+                        return llvm::ConstantFP::get(lower_type(c.type),
+                                                     v.to_double());
+                    }
+                    if (is_bigrat_type(c.type) || is_bigfloat_type(c.type)) {
+                        return emit_from_bigint_temp(
+                            builder_.CreateCall(
+                                rt_fn("slang_rt_bigint_from_str", ptr_ty_,
+                                      {ptr_ty_}),
+                                {make_global_cstr(v.to_string())}),
+                            c.type);
+                    }
                     auto* ity = llvm::cast<llvm::IntegerType>(lower_type(c.type));
                     const std::string dec = v.to_string();
                     const bool neg = !dec.empty() && dec[0] == '-';
@@ -2362,6 +2433,10 @@ private:
                     if (neg) ap.negate();
                     return llvm::ConstantInt::get(ity, ap);
                 } else if constexpr (std::is_same_v<T, double>) {
+                    if (is_bigfloat_type(c.type)) {
+                        return emit_to_bigfloat(
+                            llvm::ConstantFP::get(f64_ty_, v));
+                    }
                     return llvm::ConstantFP::get(lower_type(c.type), v);
                 } else if constexpr (std::is_same_v<T, bool>) {
                     return llvm::ConstantInt::get(i1_ty_, v ? 1 : 0);
@@ -4206,6 +4281,8 @@ private:
     std::unordered_map<TypeId, llvm::StructType*> union_types_;
     std::unordered_map<std::string, llvm::Value*> type_desc_cache_;
     std::unordered_map<std::string, const HirConst*> const_map_;
+    /// Globals made for constant arrays, on first use.
+    std::unordered_map<std::string, llvm::GlobalVariable*> const_arrays_;
     std::unordered_map<std::string, llvm::Function*> fn_map_;
     std::unordered_map<std::string, const HirFunction*> fn_meta_;
 
