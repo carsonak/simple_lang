@@ -24,8 +24,24 @@ description = "Run Catch2 unit tests (Debug preset)"
 depends = ["build"]
 run = "ctest --preset debug --output-on-failure"
 
+[tasks."test:gcc"]
+description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"
+run = """
+cmake --preset debug-gcc
+cmake --build --preset debug-gcc -j
+ctest --preset debug-gcc --output-on-failure
+"""
+
+[tasks."test:release"]
+description = "Build and test the Release preset"
+run = """
+CXX=clang++-21 cmake --preset release
+cmake --build --preset release -j
+ctest --preset release --output-on-failure
+"""
+
 [tasks.bench]
-description = "Build and run Release LTO Catch2 micro-benchmarks"
+description = "Build and run Release Catch2 micro-benchmarks"
 run = """
 CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
 cmake --build --preset release -j

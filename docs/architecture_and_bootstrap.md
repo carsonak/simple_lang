@@ -69,7 +69,19 @@ Every library component is pure, stateless-global-free, and accepts explicit `Lo
 
 ---
 
-## 5. Partial Compilation (`.slmod`), Self-Hosting & REPL Roadmap
+## 5. Compilers and Checks
+
+The code is built and tested with both Clang and GCC, because their warnings, sanitizers, and optimizers find different bugs. Run the Debug suite with both before merging.
+
+- **Ask for features, not compilers.** `cmake/compiler_options.cmake` tries each warning, sanitizer, and hardening flag and keeps those the compiler accepts. To use a new flag, add it to the list; a compiler without it is unaffected. Code does the same through `slang/support/compiler.h`, whose macros (`SLANG_LIFETIMEBOUND`, `SLANG_ACCESS`, ...) expand to an attribute or to nothing. Comparing `__clang__` or version numbers is a last resort.
+- **Debug and RelWithDebInfo** look for bugs: AddressSanitizer, UBSan, checked indexes in the standard library (`_GLIBCXX_ASSERTIONS`), and uninitialized variables filled with a pattern. Every UBSan finding ends the program, so a test cannot pass with one.
+- **Release** keeps `_FORTIFY_SOURCE` and stack protectors. `-DSIMPLE_LANG_ENABLE_LTO=ON` adds link-time optimization, which needs more memory and is off by default.
+- **`slangc build`** links with the compiler that built the runtime, since sanitizer libraries differ between compilers.
+- **Memory.** With Ninja, CMake limits parallel compile and link jobs to what the machine's memory allows; this affects only how long a build takes. An installed Catch2 3.8 is used when CMake finds one, and built from source otherwise.
+
+---
+
+## 6. Partial Compilation (`.slmod`), Self-Hosting & REPL Roadmap
 
 1. **Front-to-Back Pipeline Stages (Planned Next)**:
    - **Pass 1 (Module Indexer)**: Parse directories defined in `slang.toml`, index all top-level `fun`, `struct`, `enum`, `interface`, and `type` declarations in order-independent symbol tables, and resolve imports along an acyclic DAG.

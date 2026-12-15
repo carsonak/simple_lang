@@ -19,6 +19,13 @@
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
         },
         {
+            "name": "debug-gcc",
+            "description": "Debug with GCC, whose checks differ from Clang's",
+            "inherits": ["debug"],
+            "binaryDir": "build/debug-gcc",
+            "cacheVariables": { "CMAKE_CXX_COMPILER": "g++-15" }
+        },
+        {
             "name": "release",
             "inherits": ["configure-base"],
             "binaryDir": "release",
@@ -40,6 +47,11 @@
             "configuration": "Debug"
         },
         {
+            "name": "debug-gcc",
+            "configurePreset": "debug-gcc",
+            "configuration": "Debug"
+        },
+        {
             "name": "release",
             "configurePreset": "release",
             "configuration": "Release"
@@ -56,12 +68,17 @@
             "name": "tests-base",
             "hidden": true,
             "output": { "outputOnFailure": true },
-            "execution": { "stopOnFailure": true, "scheduleRandom": true }
+            "execution": { "scheduleRandom": true }
         },
         {
             "name": "debug",
             "inherits": ["tests-base"],
             "configurePreset": "debug"
+        },
+        {
+            "name": "debug-gcc",
+            "inherits": ["tests-base"],
+            "configurePreset": "debug-gcc"
         },
         {
             "name": "release",

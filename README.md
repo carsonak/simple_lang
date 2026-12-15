@@ -31,7 +31,12 @@ CXX=clang++-21 cmake --preset debug
 cmake --build --preset debug -j
 ctest --preset debug --output-on-failure
 
-# Release build with LTO and Catch2 micro-benchmarks
+# The same with GCC: each compiler finds bugs that the other misses
+cmake --preset debug-gcc
+cmake --build --preset debug-gcc -j
+ctest --preset debug-gcc --output-on-failure
+
+# Release build with Catch2 micro-benchmarks
 CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
 cmake --build --preset release -j
 ctest --preset release --output-on-failure
@@ -41,7 +46,7 @@ ctest --preset release --output-on-failure
 doxygen Doxyfile
 ```
 
-Common workflows are also available as `mise` tasks (`mise run build`, `mise run test`, `mise run bench`, `mise run docs`).
+Common workflows are also available as `mise` tasks (`mise run build`, `test`, `test:gcc`, `test:release`, `bench`, `docs`). See [Compilers and checks](docs/architecture_and_bootstrap.md#5-compilers-and-checks) for how warnings, sanitizers, and attributes are chosen.
 
 ## `slangc` CLI Options
 
