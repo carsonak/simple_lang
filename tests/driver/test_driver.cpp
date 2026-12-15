@@ -494,6 +494,41 @@ int run_std_program(const std::string& name, const std::string& src)
     return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
 }
 
+/// @brief Compiles a program that imports std and should be rejected.
+/// @param name Unique temporary directory name.
+/// @param src Contents of `main.sl`.
+/// @return The diagnostics printed by the driver.
+std::string std_errors(const std::string& name, const std::string& src)
+{
+    namespace fs = std::filesystem;
+    fs::path std_dir;
+    for (const fs::path cand : {"std", "../std", "../../std"}) {
+        if (fs::exists(cand / "core/core.sl")) {
+            std_dir = fs::canonical(cand);
+            break;
+        }
+    }
+    REQUIRE(!std_dir.empty());
+    const fs::path tmp = fs::temp_directory_path() / name;
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+    std::ofstream(tmp / "main.sl") << src;
+    DriverOptions opts;
+    opts.build_exe = true;
+    opts.dump_tokens = false;
+    opts.std_path = std_dir.string();
+    opts.output_path = (tmp / "program").string();
+    opts.input_files = {(tmp / "main.sl").string()};
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(driver.run(in, out, err) != 0);
+    fs::remove_all(tmp, ec);
+    return err.str();
+}
+
 } // namespace
 
 TEST_CASE("std containers, Rc, and Mutex own and destroy their elements",
@@ -1801,6 +1836,55 @@ fun main() -> i32 {
     return 0;
 }
 )SL") == 0);
+}
+
+TEST_CASE("Coroutines share values that change through Mutex and atomics",
+          "[driver][std][e2e][borrow]")
+{
+    // Both share the counter as a *T; lock() and fetch_add take *Self.
+    CHECK(run_std_program("slang_share_test", R"SL(import std.core;
+import std.sync;
+
+fun add_locked(m: *sync.Mutex![i64], n: i64) {
+    for i <- 0..n {
+        var g = m.lock();
+        g.get_mut().* += 1;
+    }
+}
+
+fun add_atomic(a: *sync.AtomicI64, n: i64) {
+    for i <- 0..n { _ = a.fetch_add(1); }
+}
+
+fun main() -> i32 {
+    const m = sync.Mutex![i64](0);
+    const a = cor add_locked(m.&, 100000);
+    const b = cor add_locked(m.&, 100000);
+    wait a;
+    wait b;
+    const total = m.lock().get().*;
+    if total != 200000 { return 1; }
+    const n = sync.AtomicI64(0);
+    const c = cor add_atomic(n.&, 100000);
+    const d = cor add_atomic(n.&, 100000);
+    wait c;
+    wait d;
+    if n.load() != 200000 { return 2; }
+    return 0;
+}
+)SL") == 0);
+
+    // A cell or Rc belongs to the coroutine that made it.
+    const std::string bump = "import std.core;\n"
+                             "fun bump(c: *core.Cell![i64]) { c.set(c.get() + 1); }\n";
+    CHECK(std_errors("slang_cell_cor_test",
+                     bump + "fun main() { const c = core.Cell(0); "
+                            "const t = cor bump(c.&); wait t; }")
+              .find("S0043") != std::string::npos);
+    CHECK(std_errors("slang_rc_chan_test",
+                     "import std.core;\nfun main() { const ch = Chan![core.Rc![i64]](1); "
+                     "ch <- core.Rc![i64](1); }")
+              .find("S0043") != std::string::npos);
 }
 
 TEST_CASE("A stored Region is reused by every block that activates it",

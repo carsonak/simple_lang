@@ -204,7 +204,7 @@ A reference does not own what it points to. The compiler checks each function on
 - **Signatures**: a returned reference may point into any argument, the method's object included. A `*mut` argument that can hold references of some type may keep any argument's reference of that type.
 - **Closures** that refer to variables in place hold references to them.
 - **Coroutines** (`S0043`): a task keeps its arguments' references until it is waited for. Changing what one of them points to before that, or lending it `*mut` to a second task, is an error. Several tasks may share a `*T`. A detached coroutine and a value sent on a channel hold no references other than to constants; share through `Arc![Mutex![T]]` or send owned values.
-- Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does.
+- Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. Cells and `Rc` belong to one coroutine: passing one, or a pointer to one, to `cor` or a channel is an error (`S0043`). `Mutex.lock` and the atomics take `*Self`, so tasks share them as `*T`. Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does.
 
 ---
 

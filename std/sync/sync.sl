@@ -49,6 +49,13 @@ extern "C" fun slang_rt_wg_drop(wg: *mut u8);
 pub struct AtomicI64 {
     val: i64;
 
+    /// The value, writable by every holder of a `*Self`: atomic operations
+    /// are what make sharing it safe.
+    @[unsafe]
+    fun cell(self: *Self) -> *mut i64 {
+        return self.val.& as usize as *mut i64;
+    }
+
     pub fun new(initial: i64 = 0) -> Self {
         return AtomicI64.{ val: initial };
     }
@@ -57,25 +64,36 @@ pub struct AtomicI64 {
         return __sync_load_i64(self.val.&);
     }
 
-    pub fun store(self: *mut Self, v: i64) {
-        __sync_store_i64(self.val.&mut, v);
+    @[unsafe]
+    pub fun store(self: *Self, v: i64) {
+        __sync_store_i64(self.cell(), v);
     }
 
-    pub fun fetch_add(self: *mut Self, delta: i64) -> i64 {
-        return __sync_add_i64(self.val.&mut, delta);
+    @[unsafe]
+    pub fun fetch_add(self: *Self, delta: i64) -> i64 {
+        return __sync_add_i64(self.cell(), delta);
     }
 
-    pub fun fetch_sub(self: *mut Self, delta: i64) -> i64 {
-        return __sync_sub_i64(self.val.&mut, delta);
+    @[unsafe]
+    pub fun fetch_sub(self: *Self, delta: i64) -> i64 {
+        return __sync_sub_i64(self.cell(), delta);
     }
 
-    pub fun compare_exchange(self: *mut Self, expected: i64, desired: i64) -> bool {
-        return __sync_cas_i64(self.val.&mut, expected, desired);
+    @[unsafe]
+    pub fun compare_exchange(self: *Self, expected: i64, desired: i64) -> bool {
+        return __sync_cas_i64(self.cell(), expected, desired);
     }
 }
 
 pub struct AtomicU64 {
     val: u64;
+
+    /// The value, writable by every holder of a `*Self`: atomic operations
+    /// are what make sharing it safe.
+    @[unsafe]
+    fun cell(self: *Self) -> *mut u64 {
+        return self.val.& as usize as *mut u64;
+    }
 
     pub fun new(initial: u64 = 0) -> Self {
         return AtomicU64.{ val: initial };
@@ -85,17 +103,26 @@ pub struct AtomicU64 {
         return __sync_load_u64(self.val.&);
     }
 
-    pub fun store(self: *mut Self, v: u64) {
-        __sync_store_u64(self.val.&mut, v);
+    @[unsafe]
+    pub fun store(self: *Self, v: u64) {
+        __sync_store_u64(self.cell(), v);
     }
 
-    pub fun fetch_add(self: *mut Self, delta: u64) -> u64 {
-        return __sync_add_u64(self.val.&mut, delta);
+    @[unsafe]
+    pub fun fetch_add(self: *Self, delta: u64) -> u64 {
+        return __sync_add_u64(self.cell(), delta);
     }
 }
 
 pub struct AtomicBool {
     val: u8;
+
+    /// The value, writable by every holder of a `*Self`: atomic operations
+    /// are what make sharing it safe.
+    @[unsafe]
+    fun cell(self: *Self) -> *mut u8 {
+        return self.val.& as usize as *mut u8;
+    }
 
     pub fun new(initial: bool = false) -> Self {
         return AtomicBool.{ val: if initial { yield 1; } else { yield 0; } };
@@ -105,12 +132,14 @@ pub struct AtomicBool {
         return __sync_load_bool(self.val.&);
     }
 
-    pub fun store(self: *mut Self, v: bool) {
-        __sync_store_bool(self.val.&mut, v);
+    @[unsafe]
+    pub fun store(self: *Self, v: bool) {
+        __sync_store_bool(self.cell(), v);
     }
 
-    pub fun swap(self: *mut Self, v: bool) -> bool {
-        return __sync_xchg_bool(self.val.&mut, v);
+    @[unsafe]
+    pub fun swap(self: *Self, v: bool) -> bool {
+        return __sync_xchg_bool(self.cell(), v);
     }
 }
 
@@ -149,10 +178,12 @@ pub struct Mutex![T] {
         return Mutex![T].{ handle: slang_rt_mutex_new(), value: move val };
     }
 
+    /// Waits for the lock. Any number of holders of a `*Mutex` may call it;
+    /// the guard is the only way to the value until it is destroyed.
     @[unsafe]
-    pub fun lock(self: *mut Self) -> MutexGuard![T] {
+    pub fun lock(self: *Self) -> MutexGuard![T] {
         slang_rt_mutex_lock(self.handle);
-        return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.&mut };
+        return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as usize as *mut T };
     }
 
     @[unsafe]

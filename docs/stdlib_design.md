@@ -228,8 +228,9 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 
 ### 3.4 `std.sync`
 Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of blocking OS worker threads):
+Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - `AtomicI64`, `AtomicU64`, `AtomicBool`: `load()`, `store(v)`, `fetch_add(d) -> T`, `compare_exchange(expected, desired) -> bool`.
-- `Mutex![T]`: `lock() -> MutexGuard![T]` (guard implements `Drop`, `get() -> *T`, `get_mut() -> *mut T`).
+- `Mutex![T]`: `lock() -> MutexGuard![T]` (guard implements `Drop`, `get() -> *T`, `get_mut() -> *mut T`); the guard is the only way to the value while it lives.
 - `Semaphore`: `new(permits: i64)`, `acquire()`, `release()`.
 - `WaitGroup`: `add(delta: i64)`, `done()`, `wait()`.
 

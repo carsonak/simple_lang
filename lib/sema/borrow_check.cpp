@@ -584,8 +584,78 @@ private:
     {
         (void)eval(s.channel.get());
         const Loans value = eval(s.value.get());
-        if (s.value != nullptr)
+        if (s.value != nullptr) {
             check_sendable(value, s.value->span, "a value sent on a channel");
+            check_one_coroutine(s.value->type, s.value->span);
+        }
+    }
+
+    /// @brief Rejects values that belong to one coroutine, such as cells and
+    ///        `Rc`, in or behind a value another coroutine receives.
+    void check_one_coroutine(TypeId type, source::SourceSpan span)
+    {
+        std::set<TypeId> seen;
+        if (const std::string name = single_coroutine_type(type, seen);
+            !name.empty()) {
+            report("S0043",
+                   std::format("'{}' belongs to one coroutine and cannot reach "
+                               "another",
+                               name),
+                   span, "share a Mutex or atomics through Arc instead");
+        }
+    }
+
+    /// @brief Finds a cell or `Rc` reachable from a value of type @p id,
+    ///        through pointers too; returns its name, or an empty string.
+    [[nodiscard]] std::string single_coroutine_type(TypeId id,
+                                                    std::set<TypeId>& seen) const
+    {
+        if (id == kInvalidTypeId || !seen.insert(id).second)
+            return {};
+        const auto first_of = [&](const std::vector<TypeId>& ids) {
+            for (const TypeId t : ids) {
+                if (auto n = single_coroutine_type(t, seen); !n.empty())
+                    return n;
+            }
+            return std::string{};
+        };
+        return std::visit(
+            [&](const auto& k) -> std::string {
+                using T = std::decay_t<decltype(k)>;
+                if constexpr (std::is_same_v<T, StructType>) {
+                    for (const std::string_view prefix :
+                         {"std.core.Cell", "std.core.RefCell", "std.core.Rc"}) {
+                        if (k.name.starts_with(prefix) &&
+                            (k.name.size() == prefix.size() ||
+                             k.name.substr(prefix.size()).starts_with("__")))
+                            return mod_.types.to_string(id);
+                    }
+                    const auto& hs = mod_.structs[k.struct_id];
+                    std::vector<TypeId> parts = hs.type_args;
+                    for (const auto& f : hs.fields)
+                        parts.push_back(f.type);
+                    return first_of(parts);
+                } else if constexpr (std::is_same_v<T, EnumType>) {
+                    const auto& he = mod_.enums[k.enum_id];
+                    std::vector<TypeId> parts = he.type_args;
+                    for (const auto& v : he.variants)
+                        parts.insert(parts.end(), v.payload.begin(),
+                                     v.payload.end());
+                    return first_of(parts);
+                } else if constexpr (std::is_same_v<T, PointerType>) {
+                    return single_coroutine_type(k.pointee, seen);
+                } else if constexpr (std::is_same_v<T, SliceType> ||
+                                     std::is_same_v<T, ArrayType>) {
+                    return single_coroutine_type(k.elem, seen);
+                } else if constexpr (std::is_same_v<T, TupleType>) {
+                    return first_of(k.elems);
+                } else if constexpr (std::is_same_v<T, UnionType>) {
+                    return first_of(k.members);
+                } else {
+                    return {};
+                }
+            },
+            mod_.types.get(id).kind);
     }
 
     /// @brief Rejects references in a value that another coroutine receives.
@@ -930,6 +1000,12 @@ private:
         // Raw memory (`*mut u8`) comes from an allocator, not from a variable.
         if (is_raw_bytes(expr.type))
             return {};
+        if (call.is_coro_spawn) {
+            for (const auto& arg : call.args) {
+                if (arg != nullptr)
+                    check_one_coroutine(arg->type, arg->span);
+            }
+        }
         Loans out = std::move(callee);
         for (const Loans& a : args)
             add_loans(out, a);
