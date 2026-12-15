@@ -57,9 +57,9 @@ public:
     [[nodiscard]] std::expected<std::int64_t, std::string>
     run_i64(std::string_view symbol_name);
 
-    /// @brief Invokes a nullary JIT-compiled function returning a `SlangStr` (`{ ptr, i64 }`).
+    /// @brief Invokes a nullary JIT-compiled function returning a `String` and releases it.
     /// @param symbol_name Target function name.
-    /// @return Returned UTF-8 string (freeing temporary runtime buffer if needed), or an error string.
+    /// @return Copy of the returned UTF-8 text, or an error string.
     [[nodiscard]] std::expected<std::string, std::string>
     run_str(std::string_view symbol_name);
 

@@ -192,7 +192,7 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 - Function parameters own their argument. Closures capture with `move x` (the environment owns `x`), copy numbers and shared handles, and refer to other owning values in place.
 - Copies of a function value share one environment, destroyed with the last copy, so a closure may outlive the function that created it. One that refers to a variable in place must not: returning it, sending it, storing it through a pointer, or starting it with `cor` is an error (`S0035`). Functions that receive such a closure as an argument must not keep it.
 - Copies of an `Any` share its content in the same way. Values that can only be moved do not fit in it (`S0025`); use `Union![...]`.
-- `str` never owns its bytes. `f"..."` places them in the active region; outside every region they stay valid until the program ends, so a long-running loop that builds strings should do so inside a `region`. Formatting straight into `print`, `println`, or a writer builds no string.
+- `str` never owns its bytes. `f"..."` gives a `String`, which takes its memory from the active region or else the heap and is destroyed with its owner. Formatting straight into `print`, `println`, or `buf.write_str` builds no string.
 - A bare `cor f(...);` statement runs the task detached. A `Task![T]` that is kept and then dropped un-awaited is cancelled.
 
 ---

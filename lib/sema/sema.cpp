@@ -3141,7 +3141,7 @@ private:
                         }
                     }
                     return std::make_unique<HirExpr>(HirExpr{
-                        .type = mod_.types.str_ty(),
+                        .type = mod_.types.string_ty(),
                         .span = expr->span,
                         .kind = std::move(hf),
                     });
@@ -4605,7 +4605,8 @@ private:
             if (id->name == "derive_to_json" && call.args.size() == 2)
                 return lower_derive_to_json(call, span);
             if (id->name == "hash_value" && call.args.size() == 1) {
-                auto val = lower_expr(call.args[0], kInvalidTypeId);
+                auto val =
+                    lend_string(lower_expr(call.args[0], kInvalidTypeId));
                 const auto& k = mod_.types.get(val->type).kind;
                 if (val->type != mod_.types.error_ty() &&
                     !has_bound(val->type, Bound::Hash) &&
@@ -4719,7 +4720,9 @@ private:
             }
             if ((id->name == "slice_ptr" || id->name == "str_ptr") &&
                 call.args.size() == 1) {
-                auto s = lower_expr(call.args[0], kInvalidTypeId);
+                auto s = lower_expr(call.args[0], id->name == "str_ptr"
+                                                      ? mod_.types.str_ty()
+                                                      : kInvalidTypeId);
                 TypeId elem_ty = mod_.types.intern_unsigned(8);
                 bool is_mut = false;
                 if (const auto* sl =

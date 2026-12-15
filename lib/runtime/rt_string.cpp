@@ -212,47 +212,6 @@ std::string encode_utf8(uint32_t cp)
     return out;
 }
 
-/// @brief Allocates bytes that are never freed but stay reachable.
-///
-/// Each thread carves strings out of its own block, so nothing but
-/// a new block is shared. Blocks are linked from a root: they are a deliberate cost of
-/// formatting outside a region, not a leak.
-/// @param size Number of bytes.
-/// @return Memory, or `nullptr` when out of memory.
-char* alloc_permanent(std::size_t size)
-{
-    struct Block {
-        Block* next;
-    };
-    static constinit std::atomic<Block*> blocks{nullptr};
-    static constexpr std::size_t kBlockSize = 16 * 1024;
-    thread_local char* free_space = nullptr;
-    thread_local std::size_t free_size = 0;
-
-    if (size > free_size) {
-        const bool is_large = size > kBlockSize / 4;
-        const std::size_t capacity = is_large ? size : kBlockSize;
-        auto* block =
-            static_cast<Block*>(std::malloc(sizeof(Block) + capacity));
-        if (block == nullptr)
-            return nullptr;
-        block->next = blocks.load(std::memory_order_relaxed);
-        while (!blocks.compare_exchange_weak(block->next, block,
-                                             std::memory_order_release,
-                                             std::memory_order_relaxed)) {
-        }
-        char* const bytes = reinterpret_cast<char*>(block + 1);
-        if (is_large)
-            return bytes;
-        free_space = bytes;
-        free_size = capacity;
-    }
-    char* const result = free_space;
-    free_space += size;
-    free_size -= size;
-    return result;
-}
-
 /// @brief Allocates from the region of a string, or the heap.
 /// @return Memory; the program stops when there is none.
 void* string_alloc(SlangRegion* region, std::size_t size, std::size_t align)
@@ -403,25 +362,12 @@ void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr)
     delete buf;
 }
 
-SlangStr slang_rt_fmt_finish_in_region(SlangFmtBuf* buf, SlangRegion* region)
+SlangString* slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangRegion* region)
 {
-    if (buf == nullptr)
-        return SlangStr{.ptr = "", .len = 0};
-    if (region == nullptr)
-        return slang_rt_fmt_finish(buf);
-    const std::size_t len = buf->data.size();
-    char* copy =
-        static_cast<char*>(slang_rt_region_alloc(region, len + 1U, 1U));
-    if (copy == nullptr) {
-        delete buf;
-        slang_rt_panic("RT0003", "out of memory finalizing region format string");
-        return SlangStr{.ptr = "", .len = 0};
-    }
-    if (len > 0)
-        std::memcpy(copy, buf->data.data(), len);
-    copy[len] = '\0';
+    const std::string data = buf != nullptr ? std::move(buf->data) : std::string{};
     delete buf;
-    return SlangStr{.ptr = copy, .len = static_cast<int64_t>(len)};
+    return slang_rt_string_new(data.data(), static_cast<int64_t>(data.size()),
+                               region);
 }
 
 void slang_rt_fmt_i64(SlangFmtBuf* buf, int64_t value, const char* spec)
@@ -493,24 +439,6 @@ void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
     const RtFmtSpec s = parse_rt_spec(spec);
     const std::string body = format_bigint_body(value->value, s);
     append_padded(buf->data, body, s, true);
-}
-
-SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf)
-{
-    if (buf == nullptr)
-        return SlangStr{.ptr = "", .len = 0};
-    const std::size_t len = buf->data.size();
-    char* copy = alloc_permanent(len + 1);
-    if (copy == nullptr) {
-        delete buf;
-        slang_rt_panic("RT0003", "out of memory finalizing format string");
-        return SlangStr{.ptr = "", .len = 0};
-    }
-    if (len > 0)
-        std::memcpy(copy, buf->data.data(), len);
-    copy[len] = '\0';
-    delete buf;
-    return SlangStr{.ptr = copy, .len = static_cast<int64_t>(len)};
 }
 
 SlangString* slang_rt_string_new(const char* ptr, int64_t len,

@@ -3224,8 +3224,7 @@ private:
         llvm::Value* active_reg =
             builder_.CreateLoad(ptr_ty_, active_region_slot_, "fmt_reg");
         return builder_.CreateCall(
-            rt_fn("slang_rt_fmt_finish_in_region", str_ty_,
-                  {ptr_ty_, ptr_ty_}),
+            rt_fn("slang_rt_fmt_finish_string", ptr_ty_, {ptr_ty_, ptr_ty_}),
             {buf, active_reg});
     }
 

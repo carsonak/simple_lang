@@ -178,19 +178,11 @@ void slang_rt_fmt_ptr(SlangFmtBuf* buf, const void* ptr);
 /// @param to_stderr Non-zero to write to `stderr` instead of `stdout`.
 void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr);
 
-/// @brief Finalizes @p buf into a Region-allocated UTF-8 SlangStr (or heap-allocated if @p region is `NULL`) and frees @p buf.
-/// @param buf Builder consumed by this call.
-/// @param region Active Region arena (may be `NULL`).
-/// @return Resulting UTF-8 SlangStr.
-SlangStr slang_rt_fmt_finish_in_region(SlangFmtBuf* buf, SlangRegion* region);
-
-/// @brief Finalizes @p buf into a string that lives until the process exits.
-///
-/// `str` does not own its bytes, so without a region nothing can tell when the
-/// last copy is gone.
+/// @brief Finalizes @p buf into an owned String and frees @p buf.
 /// @param buf Formatting buffer, consumed.
-/// @return NUL-terminated string.
-SlangStr slang_rt_fmt_finish(SlangFmtBuf* buf);
+/// @param region Region the String's memory comes from, or `NULL` for the heap.
+/// @return New String, released with slang_rt_string_drop().
+SlangString* slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangRegion* region);
 
 // ============================================================================
 // Shared Boxes (closure environments and `Any` payloads)

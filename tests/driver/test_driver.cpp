@@ -1539,6 +1539,7 @@ struct Person { name: String; age: i64; }
 
 fun greet(name: str) -> i64 { return name.len() as i64; }
 fun grow(s: *mut String) { s.push_str("!!"); }
+fun tag(n: i64) -> String { return f"t{n}"; }
 fun make(n: i64) -> String {
     var out = String("n=");
     out.push_str("x");
@@ -1590,6 +1591,9 @@ fun main() -> i32 {
         r = inner.len() as i64;
     }
     if r != 1009 { return 11; }
+    var built = f"a{1}";
+    built.push_str(tag(2));
+    if built != "a1t2" or greet(f"{built}!") != 5 { return 13; }
     return 0;
 }
 )SL") == 0);

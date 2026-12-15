@@ -74,8 +74,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_fmt_bigrat", &slang_rt_fmt_bigrat);
     bind("slang_rt_fmt_bigfloat", &slang_rt_fmt_bigfloat);
     bind("slang_rt_fmt_print", &slang_rt_fmt_print);
-    bind("slang_rt_fmt_finish_in_region", &slang_rt_fmt_finish_in_region);
-    bind("slang_rt_fmt_finish", &slang_rt_fmt_finish);
+    bind("slang_rt_fmt_finish_string", &slang_rt_fmt_finish_string);
     bind("slang_rt_string_new", &slang_rt_string_new);
     bind("slang_rt_string_push", &slang_rt_string_push);
     bind("slang_rt_string_push_char", &slang_rt_string_push_char);
@@ -343,11 +342,13 @@ JitEngine::run_str(std::string_view symbol_name)
     auto addr = lookup_address(symbol_name);
     if (!addr)
         return std::unexpected(addr.error());
-    using FnPtr = SlangStr (*)();
+    using FnPtr = SlangString* (*)();
     auto fn = reinterpret_cast<FnPtr>(*addr);
-    const SlangStr res = fn();
-    std::string out(res.ptr != nullptr && res.len > 0 ? res.ptr : "",
-                    res.len > 0 ? static_cast<std::size_t>(res.len) : 0U);
+    SlangString* res = fn();
+    const SlangStr view = slang_rt_string_view(res);
+    std::string out(view.len > 0 ? view.ptr : "",
+                    view.len > 0 ? static_cast<std::size_t>(view.len) : 0U);
+    slang_rt_string_drop(res);
     return out;
 }
 

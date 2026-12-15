@@ -501,7 +501,7 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
         }
         exec_src += std::format("{};\nreturn 0;\n}}\n", trimmed);
     } else {
-        exec_src += std::format("fun {}() -> str {{\n", fn_name);
+        exec_src += std::format("fun {}() -> String {{\n", fn_name);
         for (const auto& b : bindings_) {
             exec_src += b;
             exec_src.push_back('\n');

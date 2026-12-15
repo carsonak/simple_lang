@@ -157,7 +157,7 @@ TEST_CASE("E2E JIT executes f-strings with :x, :z base-62, alignment, and runtim
           "[codegen][jit][fstring][bigint]")
 {
     const std::string src = R"(
-fun main() -> str {
+fun main() -> String {
     const x: i64 = 255;
     const big: bigint = 100000000000000000000 + 23;
     const b62: i64 = 62;
@@ -297,7 +297,7 @@ TEST_CASE("Synthesized Repr emits valid re-parseable simple_lang code and custom
             label: str;
             ch: char;
         }
-        fun main() -> str {
+        fun main() -> String {
             const b = Boxed.{
                 pt: Point.{ x: 10, y: 20 },
                 col: Color.Rgb(1, 2, 3),
@@ -339,7 +339,7 @@ TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run 
                 buf.write_str(f"Pair.{{ a: {self.a}, b: {self.b} }}");
             }
         }
-        fun main() -> str {
+        fun main() -> String {
             const p = Pair.{ a: 3, b: 4 };
             return f"{p}|{p:r}";
         }
@@ -426,7 +426,7 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
     CHECK(*res == 90);
 
     const std::string tuple_repr_src = R"SLANG(
-        fun main() -> str {
+        fun main() -> String {
             const t = (3, "ok");
             return f"{t:r}";
         }
@@ -473,7 +473,7 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
             return Res.Ok(a + b);
         }
 
-        fun main() -> str {
+        fun main() -> String {
             const r_ok = match run_try(false) {
                 Res.Ok(v) => v,
                 Res.Err(e) => e,
@@ -496,7 +496,7 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
     CHECK(*tsa_res == "42:-99:bcd:3:20:2");
 
     const std::string bignum_src = R"SLANG(
-        fun main() -> str {
+        fun main() -> String {
             const r1 = bigrat.from_i64(1, 3);
             const r2 = bigrat.from_i64(1, 6);
             const rsum = r1 + r2;
@@ -1150,7 +1150,7 @@ TEST_CASE("Closures own their environment and may outlive their creator",
             return fun[f, g](x: i64) -> i64 { return g(f(x)); };
         }
         fun hold(d: D) -> fun() -> i64 { return fun[move d]() -> i64 { return 1; }; }
-        fun text(k: bigint) -> fun() -> str { return fun[k]() -> str { return f"{k}"; }; }
+        fun text(k: bigint) -> fun() -> String { return fun[k]() -> String { return f"{k}"; }; }
         fun main() -> i64 {
             const f = add(5);
             const g = add(9);
@@ -1193,7 +1193,7 @@ TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro]")
         }
         fun main() -> i64 {
             const k = 4;
-            const f = fun[k]() -> str { return f"k{k}"; };
+            const f = fun[k]() -> String { return f"k{k}"; };
             const t = cor f();
             cor f();
             const cancelled = cor f();
