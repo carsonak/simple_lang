@@ -1,5 +1,5 @@
 /// @file std/collections/collections.sl
-/// @brief Pure-simple_lang collections: Vec, List, Deque, BinaryHeap, HashMap, HashSet, ByteBuf, StringBuilder.
+/// @brief Pure-simple_lang collections: Vec, List, Deque, BinaryHeap, HashMap, HashSet, ByteBuf.
 ///
 /// Containers own their elements. Adding takes ownership, `pop`/`remove` hand it
 /// back, `get`/`peek` lend a pointer that is valid until the container changes,
@@ -7,10 +7,12 @@
 ///
 /// Vec, Deque, and HashMap (and the types built on them) allocate from the region
 /// that is active where they are created. Such a container must not outlive the
-/// region; using it afterwards traps. ByteBuf and StringBuilder use the heap.
+/// region; using it afterwards traps. ByteBuf uses the heap.
 
 import std.core;
 
+extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
+extern "C" fun slang_rt_panic(code: *u8, message: *u8);
 extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_realloc(ptr: *mut u8, new_size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_free(ptr: *mut u8);
@@ -271,8 +273,12 @@ pub struct ByteBuf {
         return slice_from_raw![u8](self.data as *u8, self.length);
     }
 
+    /// The bytes as text. Stops the program when they are not UTF-8.
     @[unsafe]
     pub fun as_str(self: *Self) -> str {
+        if slang_rt_utf8_valid(self.data as *u8, self.length as i64) == 0 {
+            slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8"));
+        }
         return str_from_raw(self.data as *u8, self.length);
     }
 
@@ -294,40 +300,6 @@ pub struct ByteBuf {
         }
         self.length = 0;
         self.capacity = 0;
-    }
-}
-
-pub struct StringBuilder {
-    inner: ByteBuf;
-
-    pub fun new(cap: usize = 64) -> Self {
-        return StringBuilder.{ inner: ByteBuf(cap) };
-    }
-
-    pub fun len(self: *Self) -> usize {
-        return self.inner.len();
-    }
-
-    pub fun push_str(self: *mut Self, s: str) {
-        self.inner.push_str(s);
-    }
-
-    pub fun push_byte(self: *mut Self, b: u8) {
-        self.inner.push_byte(b);
-    }
-
-    pub fun as_str(self: *Self) -> str {
-        return self.inner.as_str();
-    }
-
-    pub fun clear(self: *mut Self) {
-        self.inner.clear();
-    }
-
-    @[unsafe]
-    pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = "StringBuilder()";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
     }
 }
 

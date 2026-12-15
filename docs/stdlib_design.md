@@ -150,7 +150,7 @@ deps = []
 | Package | Responsibility |
 | --- | --- |
 | `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `Iterable`, `Rc`, `Arc` |
-| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `StringBuilder`, `.from(...)`, `sort`/`sort_by` |
+| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `.from(...)`, `sort`/`sort_by` |
 | `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `Cursor`, `copy`, `read_all`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `args()`, `var(name)`, `cwd()` |
 | `std.sync` | `AtomicI64`, `AtomicU64`, `AtomicBool`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
@@ -202,7 +202,7 @@ All containers support Region-aware allocation and `new(cap: usize = 0)`. They o
 - **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`, `to_vec() -> Vec![T]`, `HashSet![T].from![I: Iterable![T]](src: *I) -> HashSet![T]`.
 - **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `len() -> usize`, `Deque![T].from(...)`.
 - **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`, `BinaryHeap![T].from![I: Iterable![T]](src: *I) -> BinaryHeap![T]`.
-- **`ByteBuf` & `StringBuilder`**: `push_byte`, `push_bytes`, `push_str`, `as_bytes() -> []u8`, `as_str() -> str`, `to_string() -> str`, `clear()`.
+- **`ByteBuf`** (any bytes; text is built with the built-in `String`): `push_byte`, `push_bytes`, `push_str`, `as_bytes() -> []u8`, `as_str() -> str` (stops the program when the bytes are not UTF-8), `clear()`.
 - **Free sorting functions**: `sort![T](v: *mut Vec![T])` (built-in comparison operators), `sort![T: Ord](s: []mut T)` and `sort_by![T](s: []mut T, cmp: fun(*T, *T) -> Ordering)`.
 
 ### 3.3 `std.io` & `std.env`
@@ -215,9 +215,9 @@ pub interface Writer { fun write(self: *mut Self, buf: []u8) -> Result![usize, I
 pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> Result![u64, IoError]; }
 pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 ```
-- `BufReader![R: Reader]` (`read_line(out)`, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
+- `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
 - `stdin()`, `stdout()`, `stderr()`.
-- `std.env`: `args() -> []str`, `var(name: str) -> Option![str]`, `cwd() -> Result![str, IoError]`.
+- `std.env`: `args() -> []str`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
 
 ### 3.4 `std.sync`
 Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of blocking OS worker threads):
@@ -231,12 +231,12 @@ Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of bloc
   - `File.open(path: str)`, `File.create(path: str)`, `File.open_append(path: str)`, `File.open_rw(path: str)`, `File.open_with(path: str, opts: OpenOptions)`.
   - `read`, `write`, `pread(offset: u64, buf: []mut u8)`, `pwrite(offset: u64, buf: []u8)`, `seek`, `truncate(len: u64)`, `sync()`, `set_permissions(perms: Permissions)`, `metadata() -> Result![Metadata, IoError]`, `close()`.
 - `Permissions(mode: u32)`, `Metadata` (`size: u64`, `mode: u32`, `mtime_ns: i64`, `is_file: bool`, `is_dir: bool`).
-- Free helpers: `rename(old: str, new: str)`, `remove(path: str)`, `remove_dir(path: str)`, `create_dir(path: str)`, `set_permissions(path: str, perms: Permissions)`, `read_all(path: str)`, `write_all(path: str, data: []u8)`, `append_all(path: str, data: []u8)`, `edit_atomic(path: str, editor: fun([]u8) -> Result![Vec![u8], IoError])`.
+- Free helpers: `rename(old: str, new: str)`, `remove(path: str)`, `remove_dir(path: str)`, `create_dir(path: str)`, `set_permissions(path: str, perms: Permissions)`, `read_all(path: str) -> Result![ByteBuf, IoError]`, `read_text(path: str) -> Result![String, IoError]`, `write_all(path: str, data: []u8)`, `append_all(path: str, data: []u8)`, `edit_atomic(path: str, editor: fun([]u8) -> Result![Vec![u8], IoError])`.
 
 ### 3.6 `std.json`
-- Anything can be written as JSON when it is a number of at most 64 bits, `bigint`, `bool`, `str`, `()`, `JsonValue`, `Option![T]`, `Vec![T]`, `HashMap![str, V]`, slice, array, tuple, `Union![...]`, or a (named or anonymous) struct of these. The compiler derives this per type. A type with its own `fun to_json![W: io.Writer](self: *Self, w: *mut JsonWriter![W]) -> Result![(), IoError]` uses that instead; other types, such as `Result`, are rejected (`S0031`). An enum of your own is written as an object with its variant and what it holds: `{"type":"Circle","value":2.5}`; `value` is left out for a variant that holds nothing and is an array for several values.
-- `JsonValue` enum (`Null`, `Bool(bool)`, `Int(i64)`, `BigInt(bigint)`, `Float(f64)`, `Str(str)`, `Array(Vec![JsonValue])`, `Object(HashMap![str, JsonValue])`) allocated in the active `Region`. Accessors (`as_i64`, `as_str`, `get`, `at`, ...) return an `Option`. The last of duplicate keys wins.
-- DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode![T](val: T) -> Result![str, JsonError]`, `encode_pretty![T](val: T)`, `encode_writer![W: Writer, T](w: *mut W, val: T, indent: usize = 0)`. Pass `x.&` to keep `x`. Parsing and encoding to a string need an active region and fail with `NoActiveRegion` without one; NaN and infinity have no JSON form and fail too.
+- Anything can be written as JSON when it is a number of at most 64 bits, `bigint`, `bool`, `str`, `()`, `JsonValue`, `Option![T]`, `Vec![T]`, `HashMap![str, V]`, `HashMap![String, V]`, `String`, slice, array, tuple, `Union![...]`, or a (named or anonymous) struct of these. The compiler derives this per type. A type with its own `fun to_json![W: io.Writer](self: *Self, w: *mut JsonWriter![W]) -> Result![(), IoError]` uses that instead; other types, such as `Result`, are rejected (`S0031`). An enum of your own is written as an object with its variant and what it holds: `{"type":"Circle","value":2.5}`; `value` is left out for a variant that holds nothing and is an array for several values.
+- `JsonValue` enum (`Null`, `Bool(bool)`, `Int(i64)`, `BigInt(bigint)`, `Float(f64)`, `Str(String)`, `Array(Vec![JsonValue])`, `Object(HashMap![String, JsonValue])`) owns everything it holds; parsed inside a region block, it lives in that region. Accessors (`as_i64`, `as_str`, `get`, `at`, ...) return an `Option`. The last of duplicate keys wins.
+- DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode![T](val: T) -> Result![String, JsonError]`, `encode_pretty![T](val: T)`, `encode_writer![W: Writer, T](w: *mut W, val: T, indent: usize = 0)`. Pass `x.&` to keep `x`. NaN and infinity have no JSON form and fail too.
 - Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`; nesting is limited to `max_depth`, 512 by default, and the text of a token is valid until the next call) and `JsonWriter![W: Writer]` (`write![T](val: T)`, `field![T](k: str, val: T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_u64()`, `write_f64()`, `write_bigint()`, `write_bool()`, `write_null()`, `flush()`). Calls that would produce invalid JSON fail with `InvalidInput`. The writer does not buffer: wrap files and sockets in `io.BufWriter`.
 
 ### 3.7 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`

@@ -5,6 +5,7 @@ import std.core;
 import std.collections;
 import std.io;
 
+extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
 extern "C" fun slang_rt_os_open(path: *u8, path_len: i64, flags: i32, mode: u32) -> i32;
 extern "C" fun slang_rt_os_close(fd: i32) -> i32;
 extern "C" fun slang_rt_os_read(fd: i32, buf: *mut u8, len: i64) -> i64;
@@ -291,6 +292,17 @@ pub fun read_all(path: str) -> core.Result![collections.ByteBuf, io.IoError] {
     return core.Result![collections.ByteBuf, io.IoError].Ok(out);
 }
 
+/// Reads a whole file as text; fails with `InvalidInput` when it is not UTF-8.
+@[unsafe]
+pub fun read_text(path: str) -> core.Result![String, io.IoError] {
+    const data = read_all(path)?;
+    const bytes = data.as_bytes();
+    if slang_rt_utf8_valid(slice_ptr(bytes), bytes.len() as i64) == 0 {
+        return core.Result![String, io.IoError].Err(io.IoError.InvalidInput);
+    }
+    return core.Result![String, io.IoError].Ok(String(data.as_str()));
+}
+
 /// Replaces the content of a file, creating it when it is missing. Readers can
 /// see a partial file; use `edit_atomic` when that matters.
 pub fun write_all(path: str, data: []u8) -> core.Result![(), io.IoError] {
@@ -346,12 +358,11 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> core.Result![collections.Vec
     // follow a link somebody else planted there.
     var seed: u64 = 0;
     byte_count(slang_rt_os_getrandom(seed.&mut as *mut u8, 8))?;
-    var tmp = collections.StringBuilder(path.len() + 24);
-    tmp.push_str(path);
+    var tmp = String(path);
     tmp.push_str(".");
     for var i = 0; i < 16; i += 1 {
         const digit = (seed & 15) as u8;
-        tmp.push_byte(if digit < 10 { yield 48 + digit; } else { yield 87 + digit; });
+        tmp.push_char((if digit < 10 { yield 48 + digit; } else { yield 87 + digit; }) as char);
         seed = seed >> 4;
     }
     tmp.push_str(".tmp");

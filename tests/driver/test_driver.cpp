@@ -406,11 +406,10 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "        core.Option.Some(x) => x,\n"
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
-          << "    var sb = collections.StringBuilder(16);\n"
+          << "    var sb = String();\n"
           << "    sb.push_str(\"ok\");\n\n"
           << "    var cur = io.Cursor(sb.as_str().as_bytes());\n"
-          << "    var cwd_buf = collections.ByteBuf(128);\n"
-          << "    const has_cwd = env.cwd_into(cwd_buf.&mut);\n\n"
+          << "    const has_cwd = env.cwd().is_ok();\n\n"
           << "    var mu = sync.Mutex![i64](40);\n"
           << "    {\n"
           << "        var g = mu.lock();\n"
@@ -800,7 +799,7 @@ struct Choppy {
 @[unsafe]
 fun run() -> core.Result![i64, io.IoError] {
     var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast".as_bytes()) }, 3);
-    var line = collections.ByteBuf();
+    var line = String();
     var lines: i64 = 0;
     for r.read_line(line.&mut)? { lines += 1; line.push_str("|"); }
     if lines != 4 or line.as_str() != "one|two||last|" { return core.Result.Ok(1); }
@@ -945,15 +944,14 @@ fun kind_code(k: *json.JsonErrorKind) -> i64 {
         json.JsonErrorKind.InvalidUtf8 => 8,
         json.JsonErrorKind.TooDeep => 9,
         json.JsonErrorKind.TrailingData => 10,
-        json.JsonErrorKind.NoActiveRegion => 11,
         json.JsonErrorKind.Io(_) => 12,
     };
 }
 
-fun encoded(r: core.Result![json.JsonValue, json.JsonError]) -> str {
+fun encoded(r: core.Result![json.JsonValue, json.JsonError]) -> String {
     return match move r {
-        core.Result.Ok(doc) => json.encode(doc.&).unwrap_or("encode failed"),
-        core.Result.Err(_) => "parse failed",
+        core.Result.Ok(doc) => json.encode(doc.&).unwrap_or(String("encode failed")),
+        core.Result.Err(_) => String("parse failed"),
     };
 }
 
@@ -1085,10 +1083,13 @@ fun main() -> i64 {
 
     if nested(512) != 0 or nested(513) != 9 { return 4; }
 
-    // Without a region there is nowhere to put the document.
-    match json.parse("1") {
-        core.Result.Ok(_) => { return 5; }
-        core.Result.Err(e) => { if kind_code(e.kind.&) != 11 { return 6; } }
+    // Without a region the document owns its memory on the heap.
+    const src = "{\"a\":[\"x\",{\"b\":\"y\"}],\"a2\":\"z\",\"a2\":\"w\"}";
+    const doc = encoded(json.parse(src));
+    if doc.len() != 30 { return 5; }
+    match json.parse(src) {
+        core.Result.Ok(d) => { if d.get("a2").is_none() or d.get("nope").is_some() { return 6; } }
+        core.Result.Err(_) => { return 7; }
     }
     return 0;
 }
@@ -1134,7 +1135,7 @@ fun same(got: str, want: str) -> bool {
     return got == want;
 }
 
-fun enc![T](val: T) -> str { return json.encode(move val).unwrap_or("failed"); }
+fun enc![T](val: T) -> String { return json.encode(move val).unwrap_or(String("failed")); }
 
 fun broken(r: core.Result![(), io.IoError]) -> bool {
     return match r {
@@ -1169,12 +1170,13 @@ fun main() -> i64 {
         var root = Node.{ name: "r", kids: collections.Vec![Node]() };
         root.kids.push(Node.{ name: "c", kids: collections.Vec![Node]() });
         ok = same(enc(root.&), "{\"name\":\"r\",\"kids\":[{\"name\":\"c\",\"kids\":[]}]}") and ok;
-        ok = same(json.encode_pretty(root.&).unwrap_or("failed"), "{\n  \"name\": \"r\",\n  \"kids\": [\n    {\n      \"name\": \"c\",\n      \"kids\": []\n    }\n  ]\n}") and ok;
+        ok = same(json.encode_pretty(root.&).unwrap_or(String("failed")), "{\n  \"name\": \"r\",\n  \"kids\": [\n    {\n      \"name\": \"c\",\n      \"kids\": []\n    }\n  ]\n}") and ok;
 
         if json.encode(nan()).is_ok() or json.encode((1.0, nan())).is_ok() { ok = false; }
     }
     if not ok { return 1; }
-    if json.encode(1).is_ok() { return 2; }
+    // Encoding needs no region.
+    if json.encode(1).is_err() { return 2; }
 
     // Calls that cannot lead to valid JSON fail.
     var out = io.MemWriter();
@@ -1594,6 +1596,56 @@ fun main() -> i32 {
     var built = f"a{1}";
     built.push_str(tag(2));
     if built != "a1t2" or greet(f"{built}!") != 5 { return 13; }
+    return 0;
+}
+)SL") == 0);
+}
+
+TEST_CASE("std hands out owned Strings and keys maps by them",
+          "[driver][std][e2e][string]")
+{
+    CHECK(run_std_program("slang_std_string_test", R"SL(import std.core;
+import std.collections;
+import std.env;
+import std.fs;
+import std.io;
+import std.json;
+
+@[unsafe]
+fun main() -> i32 {
+    var table = collections.HashMap![String, i64]();
+    for i <- 0..40 { table.insert(f"key{i}", i); }
+    table.insert(String("key7"), 70);
+    if table.len() != 40 { return 1; }
+    const seven = match table.get(String("key7")) { core.Option.Some(p) => p.*, core.Option.None => -1, };
+    if seven != 70 { return 2; }
+    _ = table.remove(String("key3"));
+    if table.contains(String("key3")) { return 3; }
+    const map_json = match json.encode(table.&) { core.Result.Ok(s) => move s, core.Result.Err(_) => String("x"), };
+    if map_json.len() < 100 { return 12; }
+
+    var names = collections.Vec![String]();
+    names.push(String("b")); names.push(String("a")); names.push(String("c"));
+    collections.sort![String](names.&mut);
+    const first = names.pop().unwrap_or(String());
+    if first != "c" { return 13; }
+
+    if env.get("SLANG_DOES_NOT_EXIST").is_some() { return 4; }
+    if env.get("PATH").is_none() { return 5; }
+    const here = env.cwd().unwrap_or(String());
+    if here.len() == 0 { return 6; }
+
+    const good = "h\u{e9}\n";
+    const bad: [3]u8 = [104, 255, 10];
+    if fs.write_all("probe.txt", good.as_bytes()).is_err() { return 7; }
+    const text = fs.read_text("probe.txt").unwrap_or(String());
+    if text != good { return 8; }
+    if fs.write_all("probe.txt", bad[..]).is_err() { return 9; }
+    if fs.read_text("probe.txt").is_ok() { return 10; }
+    var r = io.BufReader(io.Cursor(bad[..]));
+    var line = String();
+    if r.read_line(line.&mut).is_ok() or line.len() != 0 { return 11; }
+    _ = fs.remove("probe.txt");
     return 0;
 }
 )SL") == 0);

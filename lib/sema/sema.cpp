@@ -1432,22 +1432,24 @@ private:
         case Bound::Ord:
             name = "Ord";
             ok = types.is_numeric(type) || type == types.char_ty() ||
-                 type == types.str_ty();
-            detail = "numbers, 'char', and 'str' can be ordered";
+                 type == types.str_ty() || type == types.string_ty();
+            detail = "numbers, 'char', 'str', and 'String' can be ordered";
             break;
         case Bound::Eq:
             name = "Eq";
             ok = types.is_numeric(type) || type == types.char_ty() ||
-                 type == types.str_ty() || type == types.bool_ty() ||
+                 type == types.str_ty() || type == types.string_ty() ||
+                 type == types.bool_ty() ||
                  std::holds_alternative<PointerType>(kind);
-            detail = "numbers, 'bool', 'char', 'str', and pointers can be "
-                     "compared";
+            detail = "numbers, 'bool', 'char', 'str', 'String', and pointers "
+                     "can be compared";
             break;
         case Bound::Hash:
             name = "Hash";
             ok = types.is_fixed_int(type) || type == types.str_ty() ||
-                 type == types.bool_ty();
-            detail = "fixed-width integers, 'bool', and 'str' can be hashed";
+                 type == types.string_ty() || type == types.bool_ty();
+            detail = "fixed-width integers, 'bool', 'str', and 'String' can be "
+                     "hashed";
             break;
         case Bound::Interface:
             name = types.to_string(bound.iface);

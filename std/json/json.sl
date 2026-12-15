@@ -33,7 +33,6 @@ pub enum JsonErrorKind {
     /// Something follows the top-level value.
     TrailingData,
     /// `parse` and `encode` allocate in the active region, and there is none.
-    NoActiveRegion,
     Io(io.IoError),
 }
 
@@ -413,17 +412,17 @@ pub struct JsonReader![R: io.Reader] {
     }
 }
 
-/// A JSON document or part of one. Strings, arrays, and objects live in the
-/// region that was active during `parse`.
+/// A JSON document or part of one. It owns its strings, arrays, and objects;
+/// parsed inside a region block, they live in that region.
 pub enum JsonValue {
     Null,
     Bool(bool),
     Int(i64),
     BigInt(bigint),
     Float(f64),
-    Str(str),
+    Str(String),
     Array(collections.Vec![JsonValue]),
-    Object(collections.HashMap![str, JsonValue]),
+    Object(collections.HashMap![String, JsonValue]),
 
     pub fun is_null(self: *Self) -> bool {
         return match self.* { JsonValue.Null => true, _ => false, };
@@ -466,16 +465,16 @@ pub enum JsonValue {
         };
     }
 
-    pub fun as_object(self: *Self) -> core.Option![*collections.HashMap![str, JsonValue]] {
+    pub fun as_object(self: *Self) -> core.Option![*collections.HashMap![String, JsonValue]] {
         return match self.* {
-            JsonValue.Object(o) => core.Option![*collections.HashMap![str, JsonValue]].Some(o.&),
-            _ => core.Option![*collections.HashMap![str, JsonValue]].None,
+            JsonValue.Object(o) => core.Option![*collections.HashMap![String, JsonValue]].Some(o.&),
+            _ => core.Option![*collections.HashMap![String, JsonValue]].None,
         };
     }
 
     /// Member `key` of an object; `None` for anything else.
     pub fun get(self: *Self, key: str) -> core.Option![*JsonValue] {
-        return match self.* { JsonValue.Object(o) => o.get(key), _ => core.Option![*JsonValue].None, };
+        return match self.* { JsonValue.Object(o) => o.get(String(key)), _ => core.Option![*JsonValue].None, };
     }
 
     /// Element `idx` of an array; `None` for anything else.
@@ -484,24 +483,16 @@ pub enum JsonValue {
     }
 }
 
-/// Copies a string into the region.
-@[unsafe]
-fun keep(s: str, arena: *core.Arena) -> str {
-    const mem = arena.alloc(s.len());
-    slang_rt_mem_copy(mem, str_ptr(s), s.len() as i64);
-    return str_from_raw(mem, s.len());
-}
-
 /// Builds the value that starts with `first`. Recursion is bounded by the
 /// nesting limit of the reader.
-fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken, arena: *core.Arena) -> core.Result![JsonValue, JsonError] {
+fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Result![JsonValue, JsonError] {
     match move first {
         JsonToken.Null => { return core.Result.Ok(JsonValue.Null); }
         JsonToken.Bool(b) => { return core.Result.Ok(JsonValue.Bool(b)); }
         JsonToken.Int(n) => { return core.Result.Ok(JsonValue.Int(n)); }
         JsonToken.BigInt(n) => { return core.Result.Ok(JsonValue.BigInt(n)); }
         JsonToken.Float(x) => { return core.Result.Ok(JsonValue.Float(x)); }
-        JsonToken.Str(s) => { return core.Result.Ok(JsonValue.Str(keep(s, arena))); }
+        JsonToken.Str(s) => { return core.Result.Ok(JsonValue.Str(String(s))); }
         JsonToken.BeginArray => {
             var items = collections.Vec![JsonValue]();
             for {
@@ -510,19 +501,19 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken, arena: *core.
                 if at_end {
                     break;
                 }
-                items.push(build(r, move tok, arena)?);
+                items.push(build(r, move tok)?);
             }
             return core.Result.Ok(JsonValue.Array(items));
         }
         JsonToken.BeginObject => {
-            var members = collections.HashMap![str, JsonValue](8);
+            var members = collections.HashMap![String, JsonValue](8);
             for {
                 match r.next_token()? {
                     JsonToken.Key(k) => {
-                        const key = keep(k, arena);
+                        const key = String(k);
                         const tok = r.next_token()?;
                         // The last one of duplicate keys wins.
-                        members.insert(key, build(r, move tok, arena)?);
+                        members.insert(move key, build(r, move tok)?);
                     }
                     _ => { break; }
                 }
@@ -535,20 +526,16 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken, arena: *core.
     return core.Result.Err(r.error(JsonErrorKind.UnexpectedChar));
 }
 
-/// Reads a whole document into the active region.
+/// Reads a whole document.
 pub fun parse_reader![R: io.Reader](source: *mut R) -> core.Result![JsonValue, JsonError] {
-    const arena = core.Arena.current();
-    if not arena.is_region() {
-        return core.Result.Err(JsonError.{ kind: JsonErrorKind.NoActiveRegion, pos: 0 });
-    }
     var r = JsonReader(source);
     const first = r.next_token()?;
-    const doc = build(r.&mut, move first, arena.&)?;
+    const doc = build(r.&mut, move first)?;
     r.next_token()?; // Anything but the end is an error.
     return core.Result.Ok(doc);
 }
 
-/// Parses a whole document into the active region.
+/// Parses a whole document.
 pub fun parse(src: str) -> core.Result![JsonValue, JsonError] {
     var cursor = io.Cursor(src.as_bytes());
     return parse_reader(cursor.&mut);
@@ -806,6 +793,14 @@ fun write_vec![W: io.Writer, T](w: *mut JsonWriter![W], items: *collections.Vec!
     return write_slice(w, items.as_slice());
 }
 
+fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![String, V]) -> Written {
+    w.begin_object()?;
+    for var i = map.next_slot(0); i < map.capacity; i = map.next_slot(i + 1) {
+        w.field(map.key_at(i).*.as_str(), map.val_at(i))?;
+    }
+    return w.end_object();
+}
+
 fun write_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![str, V]) -> Written {
     w.begin_object()?;
     for var i = map.next_slot(0); i < map.capacity; i = map.next_slot(i + 1) {
@@ -830,7 +825,7 @@ fun write_value![W: io.Writer](w: *mut JsonWriter![W], v: *JsonValue) -> Written
         JsonValue.Float(x) => w.write_f64(x),
         JsonValue.Str(s) => w.write_str(s),
         JsonValue.Array(items) => write_vec(w, items.&),
-        JsonValue.Object(members) => write_map(w, members.&),
+        JsonValue.Object(members) => write_string_map(w, members.&),
     };
 }
 
@@ -841,25 +836,21 @@ pub fun encode_writer![W: io.Writer, T](out: *mut W, val: T, indent: usize = 0) 
     return w.flush();
 }
 
-fun encode_indented![T](val: T, indent: usize) -> core.Result![str, JsonError] {
-    const arena = core.Arena.current();
-    if not arena.is_region() {
-        return core.Result.Err(JsonError.{ kind: JsonErrorKind.NoActiveRegion, pos: 0 });
-    }
+fun encode_indented![T](val: T, indent: usize) -> core.Result![String, JsonError] {
     var out = io.MemWriter();
     match encode_writer(out.&mut, move val, indent) {
         core.Result.Ok(_) => {}
         core.Result.Err(e) => { return core.Result.Err(JsonError.{ kind: JsonErrorKind.Io(e), pos: 0 }); }
     }
-    return core.Result.Ok(keep(out.as_str(), arena.&));
+    return core.Result.Ok(String(out.as_str()));
 }
 
-/// Encodes `val` on one line, as a string in the active region.
-pub fun encode![T](val: T) -> core.Result![str, JsonError] {
+/// Encodes `val` on one line.
+pub fun encode![T](val: T) -> core.Result![String, JsonError] {
     return encode_indented(move val, 0);
 }
 
-/// Encodes `val` indented by two spaces, as a string in the active region.
-pub fun encode_pretty![T](val: T) -> core.Result![str, JsonError] {
+/// Encodes `val` indented by two spaces.
+pub fun encode_pretty![T](val: T) -> core.Result![String, JsonError] {
     return encode_indented(move val, 2);
 }

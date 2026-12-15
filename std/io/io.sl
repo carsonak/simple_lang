@@ -10,6 +10,7 @@ extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_free(ptr: *mut u8);
 extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
 extern "C" fun slang_rt_mem_move(dst: *mut u8, src: *u8, n: i64);
+extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
 
 pub enum SeekFrom {
     Start(u64),
@@ -271,20 +272,27 @@ pub struct BufReader![R: Reader] {
     }
 
     /// Appends the next line to `out`, without its line ending (`\n` or `\r\n`).
-    /// Returns false when the input was already at its end.
-    pub fun read_line(self: *mut Self, out: *mut collections.ByteBuf) -> core.Result![bool, IoError] {
-        const start = out.len();
+    /// Returns false when the input was already at its end, and fails with
+    /// `InvalidInput` when the line is not UTF-8.
+    @[unsafe]
+    pub fun read_line(self: *mut Self, out: *mut String) -> core.Result![bool, IoError] {
+        var line = collections.ByteBuf();
         var b = self.read_byte()?;
         if b < 0 {
             return core.Result.Ok(false);
         }
         for b >= 0 and b != 10 {
-            out.push_byte(b as u8);
+            line.push_byte(b as u8);
             b = self.read_byte()?;
         }
-        if b == 10 and out.len() > start and out.as_bytes()[out.len() - 1] == 13 {
-            out.length -= 1;
+        if b == 10 and line.len() > 0 and line.as_bytes()[line.len() - 1] == 13 {
+            line.length -= 1;
         }
+        const bytes = line.as_bytes();
+        if slang_rt_utf8_valid(slice_ptr(bytes), bytes.len() as i64) == 0 {
+            return core.Result.Err(IoError.InvalidInput);
+        }
+        out.push_str(line.as_str());
         return core.Result.Ok(true);
     }
 

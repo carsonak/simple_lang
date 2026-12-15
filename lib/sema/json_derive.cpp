@@ -271,6 +271,9 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
     else if (base == "std.collections.HashMap" &&
              queries.first_arg(type) == mod.types.str_ty())
         helper = "write_map";
+    else if (base == "std.collections.HashMap" &&
+             queries.first_arg(type) == mod.types.string_ty())
+        helper = "write_string_map";
     if (!helper.empty()) {
         steps.push_back(
             b.try_call(b.ident(helper), {writer, b.address(place)}));
