@@ -64,6 +64,7 @@ region { ... }                  // anonymous region, default slab capacity
 region [65_536] { ... }         // anonymous region, 64 KiB initial slab
 region scratch { ... }          // named region, default slab capacity
 region scratch[n * 1024] { ... } // named region, runtime-computed initial slab
+region r(from: pool.&mut) { ... } // activates a stored `Region`, keeping its memory afterwards
 ```
 A container or `String` constructed directly in a region block lives in that region. Other calls use the heap unless given one: `json.parse@(region: active_region())(src)`, or `@(region: r)` for a `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
 

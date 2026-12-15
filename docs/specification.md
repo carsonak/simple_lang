@@ -185,7 +185,7 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 | Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. |
 | `x.&`, field access, operators, formatting, `match x` | Borrows; `x` keeps ownership. |
 
-- `bigint`, `bigrat`, and `bigfloat` behave as plain numbers, and `Chan![T]`, `RcRegion`, `ArcRegion`, function values, and `Any` are shared handles: using them by value duplicates them instead of requiring `move`.
+- `bigint`, `bigrat`, and `bigfloat` behave as plain numbers, and `Chan![T]`, function values, and `Any` are shared handles: using them by value duplicates them instead of requiring `move`.
 - A value reached through a field, element, pointer, or borrowed binding cannot be moved out (`S0024`): borrow it with `.&`, or replace the whole value. `ptr_read`/`ptr_write` are the unchecked escape hatch.
 - Using a binding that may have been moved, on any path, is an error (`S0012`). Assigning a new value makes it usable again; the old value, if still owned, is destroyed first.
 - `match` on a fresh value or on `move x` hands the payload to the arm: bound payloads belong to their bindings, unnamed ones are destroyed when the arm ends. `match x` on a variable only borrows: its bindings refer to `x`'s payload and cannot be moved out.

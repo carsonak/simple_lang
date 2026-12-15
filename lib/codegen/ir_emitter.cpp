@@ -187,6 +187,7 @@ private:
         enum class Kind {
             Drop,          ///< Destroy the value at `ptr`.
             RestoreRegion, ///< Make the region in `ptr` the active one again.
+            ResetRegion,   ///< Empty the region in `ptr`, keeping its memory.
             Finally,       ///< Run the `finally` block of `loop`.
         };
         Kind kind = Kind::Drop;
@@ -1403,6 +1404,10 @@ private:
         case Cleanup::Kind::RestoreRegion:
             builder_.CreateStore(builder_.CreateLoad(ptr_ty_, c.ptr),
                                  active_region_slot_);
+            return;
+        case Cleanup::Kind::ResetRegion:
+            builder_.CreateCall(rt_fn("slang_rt_region_reset", void_ty_, {ptr_ty_}),
+                                {builder_.CreateLoad(ptr_ty_, c.ptr)});
             return;
         case Cleanup::Kind::Finally: {
             // The block sees only the control targets outside its loop.
@@ -4529,7 +4534,11 @@ private:
         llvm::AllocaInst* prev_slot = spill(
             builder_.CreateLoad(ptr_ty_, active_region_slot_), "prev_region");
         llvm::Value* reg = nullptr;
-        if (re.capacity != nullptr) {
+        if (re.from != nullptr) {
+            // A stored `Region`: the block borrows it and empties it at the end.
+            reg = builder_.CreateLoad(ptr_ty_, emit_borrow(re.from.get()),
+                                      "pool");
+        } else if (re.capacity != nullptr) {
             reg = builder_.CreateCall(
                 rt_fn("slang_rt_region_with_capacity", ptr_ty_, {i64_ty_}),
                 {coerce_to_i64(emit_expr(re.capacity.get()), re.capacity->type)});
@@ -4538,15 +4547,18 @@ private:
                 rt_fn("slang_rt_region_new", ptr_ty_, {}), {});
         }
         builder_.CreateStore(reg, active_region_slot_);
+        llvm::AllocaInst* reg_slot = spill(reg, "region.own");
         cleanups_.push_back(Cleanup{.kind = Cleanup::Kind::RestoreRegion,
                                     .ptr = prev_slot,
-                                    .region = spill(reg, "region.own")});
-        // A named handle may be moved away, so its binding owns the region.
-        if (re.region_local.has_value()) {
-            builder_.CreateStore(reg, local_slots_[*re.region_local]);
-            own_local(*re.region_local);
+                                    .region = reg_slot});
+        // `r` is a `*mut Region` lending the block's region.
+        if (re.region_local.has_value())
+            builder_.CreateStore(reg_slot, local_slots_[*re.region_local]);
+        if (re.from != nullptr) {
+            cleanups_.push_back(
+                Cleanup{.kind = Cleanup::Kind::ResetRegion, .ptr = reg_slot});
         } else {
-            push_drop(hir_.types.region_ty(), spill(reg, "region"), nullptr);
+            push_drop(hir_.types.region_ty(), reg_slot, nullptr);
         }
 
         llvm::Value* res = emit_block_expr(re.label, re.body.get(), res_ty);

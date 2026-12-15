@@ -1752,3 +1752,84 @@ fun main() -> i32 {
 }
 )SL") == 0);
 }
+
+TEST_CASE("A stored Region is reused by every block that activates it",
+          "[driver][std][e2e][region]")
+{
+    namespace fs = std::filesystem;
+    fs::path std_dir;
+    for (const fs::path cand : {"std", "../std", "../../std"}) {
+        if (fs::exists(cand / "core/core.sl")) {
+            std_dir = fs::canonical(cand);
+            break;
+        }
+    }
+    REQUIRE(!std_dir.empty());
+
+    // Builds and runs the program with `rounds` requests; returns how many
+    // slabs regions took from the pool or the system.
+    const auto slabs_for = [&](int rounds) -> long {
+        const fs::path tmp =
+            fs::temp_directory_path() / std::format("slang_pool_{}", rounds);
+        std::error_code ec;
+        fs::remove_all(tmp, ec);
+        fs::create_directories(tmp, ec);
+        std::ofstream(tmp / "main.sl") << std::format(R"SL(import std.core;
+import std.collections;
+import std.json;
+
+struct Conn {{ pool: Region; served: i64; }}
+
+fun make_pool() -> Region {{ return Region.with_capacity(4096); }}
+
+fun serve(c: *mut Conn, body: str) -> i64 {{
+    return region r(from: c.pool.&mut) {{
+        const doc = json.parse@(region: r)(body).unwrap_or(json.JsonValue.Null);
+        var names = collections.Vec![String]();
+        for i <- 0..50 {{ names.push(f"n{{i}}"); }}
+        c.served += 1;
+        yield doc.get("id").unwrap_or(doc.&).as_i64().unwrap_or(-1) + names.len() as i64;
+    }};
+}}
+
+fun main() -> i32 {{
+    var conn = Conn.{{ pool: make_pool(), served: 0 }};
+    var total: i64 = 0;
+    for i <- 0..{0} {{
+        total += serve(conn.&mut, "{{\"id\": 7, \"tags\": [\"a\", \"b\", \"c\"]}}");
+    }}
+    // The pool leaves this function with the connection.
+    const moved = move conn;
+    if total != {0} * 57 or moved.served != {0} {{ return 1; }}
+    return 0;
+}}
+)SL", rounds);
+        DriverOptions opts;
+        opts.build_exe = true;
+        opts.dump_tokens = false;
+        opts.profile_region = true;
+        opts.std_path = std_dir.string();
+        opts.output_path = (tmp / "program").string();
+        opts.input_files = {(tmp / "main.sl").string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        REQUIRE(driver.run(in, out, err) == 0);
+        const fs::path prof = tmp / "prof.json";
+        const std::string cmd = "SLANG_PROFILE_OUT=\"" + prof.string() +
+                                "\" \"" + (tmp / "program").string() + "\"";
+        const int rc = std::system(cmd.c_str());
+        CHECK(WIFEXITED(rc));
+        CHECK(WEXITSTATUS(rc) == 0);
+        std::ifstream ifs(prof);
+        const std::string json((std::istreambuf_iterator<char>(ifs)),
+                               std::istreambuf_iterator<char>());
+        const auto at = json.find("\"region_slabs\": ");
+        REQUIRE(at != std::string::npos);
+        return std::stol(json.substr(at + 16));
+    };
+    const long few = slabs_for(3);
+    CHECK(few > 0);
+    CHECK(slabs_for(500) == few);
+}

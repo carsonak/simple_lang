@@ -268,6 +268,7 @@ struct HirRegionExpr {
     std::string label;                 ///< Optional `:label`.
     std::optional<LocalId> region_local; ///< Bound region handle local slot, if named.
     std::unique_ptr<HirExpr> capacity; ///< Optional initial capacity expression.
+    std::unique_ptr<HirExpr> from; ///< `*mut Region` activated by the block, or null for a fresh one.
     std::unique_ptr<HirBlock> body;    ///< Scoped region body.
 };
 

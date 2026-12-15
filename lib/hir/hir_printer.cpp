@@ -418,6 +418,11 @@ private:
                     if (e.body) write_block(*e.body, 2);
                 } else if constexpr (std::is_same_v<T, HirRegionExpr>) {
                     out_ << "region ";
+                    if (e.from) {
+                        out_ << "from ";
+                        write_expr(e.from.get());
+                        out_ << ' ';
+                    }
                     if (e.body) write_block(*e.body, 2);
                 }
             },

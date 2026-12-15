@@ -467,24 +467,34 @@ TEST_CASE("Raw memory and C functions need @[unsafe]", "[sema][diag][unsafe]")
                           "fun h() -> i32 { return f(); }") == "");
 }
 
-TEST_CASE("A region stays in the block that declares it", "[sema][diag][regions]")
+TEST_CASE("A Region is an ordinary value until a block activates it",
+          "[sema][diag][regions]")
 {
     const std::string r = "const r = Region.new(); ";
-    CHECK(error_codes("fun f() -> Region { " + r + "return r; }") == "S0039");
-    CHECK(error_codes("struct S { r: Region; }") == "S0039");
-    CHECK(error_codes("fun f(r: Region) {}") == "S0039");
-    CHECK(error_codes("fun f(c: Chan![Region]) {}") == "S0039");
-    CHECK(error_codes("fun f() { var q = Region.new(); { var p = Region.new(); "
-                      "q = move p; } }").find("S0039") != std::string::npos);
-    CHECK(error_codes("fun id![T](x: T) {} fun f() { " + r + "id(move r); }") ==
+    // A stored Region holds no objects, so it moves like any owned value.
+    CHECK(error_codes("fun f() -> Region { " + r + "return r; }") == "");
+    CHECK(error_codes("struct S { r: Region; } "
+                      "fun f() -> S { return S.{ r: Region.new() }; }") == "");
+    CHECK(error_codes("fun f(c: Chan![Region]) { c <- Region.new(); }") == "");
+    CHECK(error_codes("fun id![T](x: T) -> T { return x; } "
+                      "fun f() { " + r + "const q = id(move r); }") == "");
+    // It takes allocations only once a block activates it.
+    CHECK(error_codes("fun g() {} fun f() { " + r + "g@(region: r)(); }") ==
           "S0039");
-    CHECK(error_codes("fun id![T](x: T) {} fun f() { id(Region.new()); }") ==
+    CHECK(error_codes("fun g() {} fun f() { var p = Region.new(); "
+                      "region r(from: p.&mut) { g@(region: r)(); } }") == "");
+    CHECK(error_codes("fun f() { var p = Region.new(); "
+                      "region r(from: p) { } }") == "S0010");
+    // The active region stays in its block.
+    CHECK(error_codes("fun f() { const q = region p { yield p; }; }") ==
           "S0039");
-    CHECK(error_codes("fun f() { const q = region p { yield p; }; }")
+    CHECK(error_codes("fun f() -> *mut Region { region p { return p; } }") ==
+          "S0039");
+    CHECK(error_codes("fun f() { region p { const g = fun[move p]() {}; } }")
               .find("S0039") != std::string::npos);
     CHECK(error_codes("fun use(r: *Region) {} fun g() {} "
-                      "fun f() { " + r + "use(r.&); g@(region: r)(); "
-                      "region s { use(s.&); g@(region: s)(); } }") == "");
+                      "fun f() { " + r + "use(r.&); "
+                      "region s { use(s); g@(region: s)(); } }") == "");
 }
 
 TEST_CASE("A str is always UTF-8", "[sema][diag]")

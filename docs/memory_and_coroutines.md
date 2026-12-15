@@ -6,23 +6,32 @@
 
 ## 1. Isolated-by-Default Ownership & Cache-Local Block Arenas
 
-Values in `simple_lang` are **isolated by default** (there is no `isolated` keyword): structs and primitives move by value (`move` transfers ownership and invalidates the source binding statically), preventing shared-mutable data races without programmer annotations. Returning or yielding a local moves it implicitly; other by-value uses of an owning local need `move`, and numbers (`bigint`, `bigrat`, `bigfloat`) and shared handles (`Chan![T]`, `RcRegion`, `ArcRegion`) are duplicated instead. The full rules are in `specification.md` §5, "Ownership & `move`".
+Values in `simple_lang` are **isolated by default** (there is no `isolated` keyword): structs and primitives move by value (`move` transfers ownership and invalidates the source binding statically), preventing shared-mutable data races without programmer annotations. Returning or yielding a local moves it implicitly; other by-value uses of an owning local need `move`, and numbers (`bigint`, `bigrat`, `bigfloat`) and shared handles (`Chan![T]`, function values, `Any`) are duplicated instead. The full rules are in `specification.md` §5, "Ownership & `move`".
 
 Destructors run through per-scope cleanups: every exit from a block (fallthrough, `return`, `?`, `break`, `continue`, `yield`) destroys the values still owned there, newest first, after running the `finally` blocks of the loops it leaves. A local moved on only some paths carries a runtime ownership flag, so it is destroyed exactly once.
 
 For cyclic structures, variable-length ASTs/graphs, and batch temporary allocations with strong L1/L2 spatial locality, `simple_lang` provides **`Region` arenas**:
 
-### Block Arenas & Inherited Allocator Context
+### Block Arenas & Reusable Pools
 ```text
 region work(capacity: 65_536) {
-    let graph = build_graph(inputs); // inherits `work` automatically!
-    let summary = export_summary@(region: outer_r)(graph); // explicit override
-    yield summary;
-} // `work` and every object inside it drop deterministically in O(1)
+    const graph = build_graph@(region: work)(inputs); // lent explicitly
+    yield summarize(graph.&);                         // copied out of `work`
+} // `work` and every object inside it are gone
+
+struct Conn { pool: Region; }
+fun serve(c: *mut Conn, body: str) -> Reply {
+    return region r(from: c.pool.&mut) {
+        const doc = json.parse@(region: r)(body)?;
+        yield reply_for(doc.&);
+    };  // objects destroyed; the memory stays in `c.pool` for the next request
+}
 ```
 
-- Opening `region { ... }` or `region r(capacity: N) { ... }` sets `r` as the active bump arena for that lexical scope.
-- A region stays in the block that declares it: it cannot be returned, stored, moved, or sent (`S0039`). It is lent to a call with `f@(region: r)(...)` or as a `*Region` argument.
+- Opening `region { ... }` or `region r(capacity: N) { ... }` makes a fresh region, active for that lexical scope, and frees it at the end.
+- **Stored regions**: `Region.new()` and `Region.with_capacity(n)` give a `Region` that holds memory but no objects. It is an ordinary owned value: it can be stored in a struct, returned, or sent, and is freed with its owner. `region r(from: pool.&mut) { ... }` activates it for one block; when the block ends, its objects are destroyed and the memory is kept for the next block, so repeated work (one request, one parse) takes no new memory after the first time.
+- **The active region stays in its block**: inside the block, `r` is a `*mut Region`. It can be lent to calls with `f@(region: r)(...)` or passed as `*Region`, but returning, yielding, moving, or capturing it with `move` is an error (`S0039`). A stored `Region` cannot take allocations before it is activated (`S0039`).
+- **Reuse inside a region**: a region keeps blocks of up to 2048 bytes that are freed (when a `Vec`, `HashMap`, `Deque`, or `String` grows) on free lists by size class, and its next allocations of that size take them first. Larger blocks are kept until the region ends or is reset.
 - **What uses a region**: `Type(...)`, `Type.new(...)`, `f"..."`, and closures written directly in a region block use that region. Inside a function, they use the region the caller passed, or else the heap.
 - **Calls pass nothing by default**: a call hands over a region only when it says `f@(region: r)(...)`. A function hands on its own with `f@(region: active_region())(...)`.
 - **Leaving a region**: a `String`, `Vec`, `Deque`, `HashMap`, or a struct, enum, or tuple holding one is copied out of the region when `yield`, `return`, or `?` takes it out of the block, and when it is assigned to a variable declared outside the block. The copy goes to the region the destination lives in; a place reached through a pointer or slice gets the heap. Values already in the destination's memory are not copied, so such a move stays $O(1)$. References (`str`, `*T`, slices) are never copied: they do not own what they point to.
@@ -30,7 +39,6 @@ region work(capacity: 65_536) {
 - **Containers**: `Vec`, `List`, `Deque`, `BinaryHeap`, `HashMap`, and `HashSet` remember the region that was active when they were created and keep allocating from it; created outside any region, they use the heap. Their elements are still destroyed normally. Such a container must not outlive its region: using it afterwards traps (`RT0002`). Std code reaches the region through the `active_region()` builtin, usually wrapped in `core.Arena`.
 - **Boundaries**: A spawned coroutine starts without a region unless one is passed with `cor f@(region: r)(...)`, because regions are not thread-safe. Calls through function values follow the same rule as other calls.
 - **Call-Site Region (`@`)**: To have a helper place what it returns in a chosen arena, callers write `foo@(region: target_r)(args)`.
-- **First-Class `Region` Handles**: `Region.new()` and `Region.with_capacity(n)` allow storing and passing arenas explicitly across data structures, APIs, and channels.
 
 ---
 
@@ -39,8 +47,8 @@ region work(capacity: 65_536) {
 Under the hood, a `Region` is backed by geometrically scaled power-of-two slab classes (`256 B .. 256 KB`) carved from OS superblocks:
 
 1. **Worker-Thread LIFO Slab Pools**: Coroutine scheduler workers maintain thread-local LIFO free lists per size class, turning almost all region allocations and frees into cache-hot pointer pops without touching global locks.
-2. **Typed Object Pools (`r.pool![T]()`)**: Pack homogeneous objects (`T`) at exact `sizeof(T)` stride with zero per-object headers for maximum cache-line density, plus optional region-local free lists for mutable dynamic collections (trees, hash maps, ring buffers).
-3. **Zero-Cost Bulk Reclamation**: Dropping a `Region` frees all its slabs back to the worker pool in $O(1)$ without running per-node destructors (unless elements opt into tracked `Drop`). Large multi-page superblocks return unused physical pages lazily via `madvise(MADV_DONTNEED)`, ensuring OS zero-fill protection on reuse.
+2. **Free Lists by Size Class**: blocks of 16 to 2048 bytes freed inside a region are reused by its next allocations of the same class; nothing is returned to the system until the region ends.
+3. **Bulk Reclamation and Reset**: Dropping a `Region` returns all its slabs to the worker pool. Resetting one (the end of a `region r(from: pool)` block) keeps its slabs for the next use and changes its generation, so containers left from before trap. Large multi-page slabs give their pages back lazily via `madvise(MADV_DONTNEED)` while pooled, and the OS zero-fills them on reuse.
 
 ---
 
@@ -62,9 +70,9 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 |---|---|---|
 | **Scoped / Nested** | `{ ... }`, `region { ... }`, `for ... finally { ... }` | Deterministic reverse-lexical `Drop` hook (`fun drop(self: *mut Self)`) on every block exit (acts like Python `with`; no `defer` keyword). Zero heap tracking. |
 | **Ad-hoc Cleanup / FFI** | `ScopeGuard` (`guard(...)`) | Stdlib RAII handle running an explicit rollback closure on scope exit. |
-| **Overlapping Cyclic Graphs (Local)** | `RcRegion` / `WeakRegion` | Reference count lives on the **Region Header**, *not* internal nodes. Doubly-linked lists and graphs use `*T` inside the region (zero internal cycles, zero per-node RC atomic/inc ops); the **last `RcRegion` lease to drop** reclaims the entire graph in $O(1)$. |
-| **Overlapping Cyclic Graphs (Multi-Coro)** | `r.freeze() -> ArcRegion` | Freezes a populated `Region` as deeply immutable and shares it lock-free across coroutines; the last `ArcRegion` lease frees the whole graph in $O(1)$. |
-| **Small Shared Objects** | `Rc![T]`, `Arc![T]`, `Arc![Mutex![T]]`, `Weak![T]` | Lightweight stdlib ref-counted handles when a full region isn't needed (`T` immutable by default to rule out object-level cycles). |
+| **Trees** | owned fields, `Vec![T]`, `Option![Owned![T]]` (planned) | One owner per value, so no cycles and nothing to count or trace. |
+| **Cyclic Graphs** | a `region` block and `*T` links (`r.alloc` and cells, planned) | Nodes point at each other freely; the whole graph is freed when the region ends. No reference counts and no cycle detection. |
+| **Small Shared Objects** | `Rc![T]`, `Arc![T]`, `Arc![Mutex![T]]` | Reference counts only where written, with no cycle collector: a cycle of `Rc` leaks, so cyclic data belongs in a region. |
 
 ---
 

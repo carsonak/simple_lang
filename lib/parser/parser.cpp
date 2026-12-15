@@ -1401,20 +1401,23 @@ const ast::Expr* Parser::parse_region_expr(ast::BumpArena& arena,
     const auto start = advance().span.start; // 'region'
     std::string_view name;
     const ast::Expr* capacity = nullptr;
+    const ast::Expr* from = nullptr;
 
     if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
         if (match(lexer::TokenKind::LParen)) {
-            if (check(lexer::TokenKind::Identifier) &&
-                peek().lexeme == "capacity") {
+            const bool is_from =
+                check(lexer::TokenKind::Identifier) && peek().lexeme == "from";
+            if (is_from || (check(lexer::TokenKind::Identifier) &&
+                            peek().lexeme == "capacity")) {
                 advance();
             } else {
-                diag_.report_error("P0006",
-                                   "expected 'capacity' option in region header",
-                                   peek().span);
+                diag_.report_error(
+                    "P0006", "expected 'capacity' or 'from' in region header",
+                    peek().span);
             }
-            expect(lexer::TokenKind::Colon, "':' after 'capacity'");
-            capacity = parse_expr(arena);
+            expect(lexer::TokenKind::Colon, "':' after the region option");
+            (is_from ? from : capacity) = parse_expr(arena);
             expect(lexer::TokenKind::RParen, "')' closing region options");
         } else if (match(lexer::TokenKind::LBracket)) {
             capacity = parse_expr(arena);
@@ -1429,7 +1432,11 @@ const ast::Expr* Parser::parse_region_expr(ast::BumpArena& arena,
     return arena.make<ast::Expr>(ast::Expr{
         .span = merge_span(start, body->span),
         .kind = ast::RegionExpr{
-            .label = label, .name = name, .capacity = capacity, .body = body},
+            .label = label,
+            .name = name,
+            .capacity = capacity,
+            .from = from,
+            .body = body},
     });
 }
 

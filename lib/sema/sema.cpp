@@ -1126,8 +1126,6 @@ private:
                         const std::string& self_struct)
     {
         const TypeId type = resolve_type(node, type_env, self_struct);
-        if (node != nullptr && reject_region(type, node->span))
-            return mod_.types.error_ty();
         return type;
     }
 
@@ -1502,8 +1500,6 @@ private:
         for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i)
             env[std::string(gparams[i].name)] = gargs[i];
         bool ok = true;
-        for (const TypeId arg : gargs)
-            ok = !reject_region(arg, span) && ok;
         for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
             for (const ast::TypeNode* node : gparams[i].bounds) {
                 const auto bound = resolve_bound(node, env);
@@ -2068,6 +2064,7 @@ private:
         scopes_.clear();
         local_states_.clear();
         cur_region_depth_ = 0;
+        active_regions_.clear();
 
         push_scope({}, false, false, std::nullopt);
         for (std::size_t i = 0; i < decl->params.size(); ++i) {
@@ -2472,7 +2469,6 @@ private:
                         });
                     }
                     auto target = lower_expr(s.target, kInvalidTypeId);
-                    reject_region(target->type, stmt->span);
                     if (const auto* lref =
                             std::get_if<HirLocalRef>(&target->kind)) {
                         auto& loc = local_states_[lref->local_id];
@@ -2517,6 +2513,7 @@ private:
                     std::unique_ptr<HirExpr> val;
                     if (s.value != nullptr) {
                         val = lower_expr(s.value, cur_fn_->ret_type);
+                        reject_region(*val);
                         if (!cur_declares_return_) {
                             report_once(
                                 "S0010",
@@ -2557,7 +2554,7 @@ private:
                     auto val = lower_yielded(
                         s.value,
                         target_idx ? *scopes_[*target_idx].yields : nowhere);
-                    reject_region(val->type, val->span);
+                    reject_region(*val);
                     return std::make_unique<HirStmt>(HirStmt{
                         .span = stmt->span,
                         .kind = HirYield{.label = std::string(s.label),
@@ -2689,18 +2686,58 @@ private:
                                std::move(hint));
     }
 
-    /// @brief Reports a use that would let a region leave its block (`S0039`).
-    /// @return Whether @p type is `Region`.
-    bool reject_region(TypeId type, source::SourceSpan span)
+    /// @brief Reports that the active region of a `region` block would leave it.
+    void report_active_region(source::SourceSpan span)
     {
-        if (type != mod_.types.region_ty())
-            return false;
         report_once("S0039",
-                    "a region stays in the block that declares it: it cannot "
-                    "be moved, stored, returned, or sent",
+                    "the region of a 'region' block stays in that block: it "
+                    "cannot be returned, yielded, moved, or stored",
                     span,
-                    "lend it with '@(region: r)' or as a '*Region' argument");
+                    "lend it with '@(region: r)'; to keep memory for reuse, "
+                    "store a 'Region' and write 'region r(from: pool.&mut)'");
+    }
+
+    /// @brief Reports @p value if it is the active region of a `region` block
+    ///        (`S0039`).
+    /// @return Whether it was.
+    bool reject_region(const HirExpr& value)
+    {
+        const auto* ref = std::get_if<HirLocalRef>(&value.kind);
+        if (ref == nullptr || !active_regions_.contains(ref->local_id))
+            return false;
+        report_active_region(value.span);
         return true;
+    }
+
+    /// @brief Lowers the region given to a call with `@(region: r)`.
+    ///
+    /// Only an active region can take allocations: the `r` of a `region`
+    /// block, or `active_region()`. A stored `Region` holds no objects; it
+    /// is activated with `region r(from: pool.&mut)` first.
+    /// @param value Expression after `region:`.
+    /// @return Expression for the region pointer.
+    std::unique_ptr<HirExpr> lower_region_option(const ast::Expr* value)
+    {
+        auto reg = lower_expr(value, kInvalidTypeId);
+        const TypeId region = mod_.types.region_ty();
+        if (const auto* pt =
+                std::get_if<PointerType>(&mod_.types.get(reg->type).kind);
+            pt != nullptr && pt->pointee == region) {
+            const auto span = reg->span;
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = region,
+                .span = span,
+                .kind = HirDeref{.target = std::move(reg)},
+            });
+        }
+        if (reg->type == region) {
+            report_once("S0039",
+                        "a stored 'Region' must be activated before it can "
+                        "take allocations",
+                        reg->span,
+                        "write 'region r(from: pool.&mut) { f@(region: r)(...); }'");
+        }
+        return reg;
     }
 
     /// @brief Reports @p what outside a function marked `@[unsafe]` (`S0038`).
@@ -2999,7 +3036,7 @@ private:
             return res;
         }
         const auto sp = res->span;
-        if (expected == mod_.types.any_ty() && reject_region(res->type, sp))
+        if (expected == mod_.types.any_ty() && reject_region(*res))
             return res;
         if (const auto* ep =
                 std::get_if<PointerType>(&mod_.types.get(expected).kind);
@@ -3387,7 +3424,6 @@ private:
                     for (std::size_t i = 0; i < e.elements.size(); ++i) {
                         auto el = lower_expr(e.elements[i],
                                              i == 0 ? elem_expected : elem_ty);
-                        reject_region(el->type, el->span);
                         if (i == 0 && elem_expected == kInvalidTypeId)
                             elem_ty = el->type;
                         hal.elements.push_back(std::move(el));
@@ -3429,7 +3465,6 @@ private:
                                 ? exp_tt->elems[i]
                                 : kInvalidTypeId;
                         auto el = lower_expr(e.elements[i], el_exp);
-                        reject_region(el->type, el->span);
                         elem_tys.push_back(el->type);
                         htl.elements.push_back(std::move(el));
                     }
@@ -3496,15 +3531,30 @@ private:
                     hre.label = std::string(e.label);
                     if (e.capacity != nullptr)
                         hre.capacity = lower_expr(e.capacity, mod_.types.usize_ty());
+                    const TypeId lent_region =
+                        mod_.types.intern_pointer(mod_.types.region_ty(), true);
+                    if (e.from != nullptr) {
+                        hre.from = lower_expr(e.from, lent_region);
+                        if (hre.from->type != lent_region &&
+                            hre.from->type != mod_.types.error_ty()) {
+                            report_once(
+                                "S0010",
+                                std::format("'from' takes a '*mut Region', not '{}'",
+                                            mod_.types.to_string(hre.from->type)),
+                                hre.from->span, "write 'region r(from: pool.&mut)'");
+                        }
+                    }
 
                     YieldInfo yields{.type = expected};
                     push_scope(e.label, false, true, std::nullopt, &yields);
                     if (!e.name.empty()) {
+                        // `r` lends the block's region; the block itself owns it.
                         const LocalId rloc = declare_local(
-                            e.name, mod_.types.region_ty(), true, false,
-                            expr->span, std::nullopt, std::nullopt, std::nullopt);
+                            e.name, lent_region, true, false, expr->span,
+                            std::nullopt, std::nullopt, std::nullopt);
                         scopes_.back().region_local = rloc;
                         hre.region_local = rloc;
+                        active_regions_.insert(rloc);
                     }
                     hre.body = lower_block(e.body, {}, false, false,
                                            hre.region_local, &yields);
@@ -3633,7 +3683,7 @@ private:
 
         if (u.op == ast::UnaryOp::Move) {
             auto inner = lower_expr(u.operand, expected);
-            reject_region(inner->type, span);
+            reject_region(*inner);
             if (auto* lref = std::get_if<HirLocalRef>(&inner->kind)) {
                 local_states_[lref->local_id].moved = true;
                 lref->is_move = true;
@@ -4225,12 +4275,6 @@ private:
                           names, found);
         }
 
-        // Same place and message as for a 'move', so one mistake, one error.
-        for (std::size_t i = 0; i < site.lowered.size(); ++i) {
-            if (site.lowered[i] != nullptr &&
-                reject_region(site.lowered[i]->type, site.args[i]->span))
-                return std::nullopt;
-        }
 
         std::vector<TypeId> out;
         for (const auto& g : generics) {
@@ -4323,8 +4367,7 @@ private:
                              sig.ast->ret_type == nullptr;
         for (const auto& opt : site.options) {
             if (opt.name == "region") {
-                hc.region_override =
-                    lower_expr(opt.value, mod_.types.region_ty());
+                hc.region_override = lower_region_option(opt.value);
             }
         }
         // A constructor uses the region its call is written in.
@@ -5047,8 +5090,7 @@ private:
         hc.is_coro_spawn = is_coro_spawn;
         for (const auto& opt : call.options) {
             if (opt.name == "region") {
-                hc.region_override =
-                    lower_expr(opt.value, mod_.types.region_ty());
+                hc.region_override = lower_region_option(opt.value);
             }
         }
 
@@ -5193,7 +5235,6 @@ private:
             std::string anon_name = "__anon";
             for (const auto& f : sl.fields) {
                 auto lv = lower_expr(f.value, kInvalidTypeId);
-                reject_region(lv->type, lv->span);
                 if (lv->type == mod_.types.untyped_float_ty())
                     lv->type = mod_.types.f64_ty();
                 anon_name += std::format("__{}_{}", f.name, lv->type);
@@ -5287,7 +5328,8 @@ private:
         for (const auto& cap : cl.captures) {
             if (auto* loc = lookup_local(cap.name)) {
                 if (cap.is_move) {
-                    reject_region(loc->type, cap.span);
+                    if (active_regions_.contains(loc->id))
+                        report_active_region(cap.span);
                     loc->moved = true;
                 }
                 hc.capture_locals.push_back(loc->id);
@@ -5327,6 +5369,7 @@ private:
         const std::size_t saved_reg_depth = cur_region_depth_;
         const bool saved_declares_return = cur_declares_return_;
 
+        auto saved_active_regions = std::exchange(active_regions_, {});
         cur_fn_ = &lifted;
         cur_declares_return_ = cl.ret_type != nullptr;
         scopes_.clear();
@@ -5364,6 +5407,7 @@ private:
         scopes_ = std::move(saved_scopes);
         local_states_ = std::move(saved_locals);
         cur_region_depth_ = saved_reg_depth;
+        active_regions_ = std::move(saved_active_regions);
         cur_declares_return_ = saved_declares_return;
 
         mod_.functions.push_back(std::move(lifted));
@@ -5895,6 +5939,8 @@ private:
     std::set<std::string> resolving_aliases_;
     std::vector<PendingMonoFun> pending_mono_funs_;
     std::unordered_map<std::string, std::set<std::string>> call_edges_;
+    /// Locals naming the region of a `region` block in the current function.
+    std::set<LocalId> active_regions_;
     /// Constructor calls, through which the need for a region spreads.
     std::unordered_map<std::string, std::set<std::string>> ctor_edges_;
 

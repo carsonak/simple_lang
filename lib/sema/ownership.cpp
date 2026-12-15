@@ -754,8 +754,9 @@ private:
     void visit_kind(std::unique_ptr<HirExpr>& expr, HirRegionExpr& e, Use)
     {
         visit(e.capacity, Use::Borrow);
+        visit(e.from, Use::Borrow);
         if (e.region_local.has_value())
-            bind_local(*e.region_local, true);
+            bind_local(*e.region_local, false);
         push_frame(e.label);
         visit_block(e.body.get());
         check_yields(*expr);
