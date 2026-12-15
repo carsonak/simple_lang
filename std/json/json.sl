@@ -501,7 +501,7 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Resul
                 if at_end {
                     break;
                 }
-                items.push(build(r, move tok)?);
+                items.push(build@(region: active_region())(r, move tok)?);
             }
             return core.Result.Ok(JsonValue.Array(items));
         }
@@ -513,7 +513,7 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Resul
                         const key = String(k);
                         const tok = r.next_token()?;
                         // The last one of duplicate keys wins.
-                        members.insert(move key, build(r, move tok)?);
+                        members.insert(move key, build@(region: active_region())(r, move tok)?);
                     }
                     _ => { break; }
                 }
@@ -530,7 +530,7 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: JsonToken) -> core.Resul
 pub fun parse_reader![R: io.Reader](source: *mut R) -> core.Result![JsonValue, JsonError] {
     var r = JsonReader(source);
     const first = r.next_token()?;
-    const doc = build(r.&mut, move first)?;
+    const doc = build@(region: active_region())(r.&mut, move first)?;
     r.next_token()?; // Anything but the end is an error.
     return core.Result.Ok(doc);
 }
@@ -538,7 +538,7 @@ pub fun parse_reader![R: io.Reader](source: *mut R) -> core.Result![JsonValue, J
 /// Parses a whole document.
 pub fun parse(src: str) -> core.Result![JsonValue, JsonError] {
     var cursor = io.Cursor(src.as_bytes());
-    return parse_reader(cursor.&mut);
+    return parse_reader@(region: active_region())(cursor.&mut);
 }
 
 // Where JsonWriter is.
@@ -847,10 +847,10 @@ fun encode_indented![T](val: T, indent: usize) -> core.Result![String, JsonError
 
 /// Encodes `val` on one line.
 pub fun encode![T](val: T) -> core.Result![String, JsonError] {
-    return encode_indented(move val, 0);
+    return encode_indented@(region: active_region())(move val, 0);
 }
 
 /// Encodes `val` indented by two spaces.
 pub fun encode_pretty![T](val: T) -> core.Result![String, JsonError] {
-    return encode_indented(move val, 2);
+    return encode_indented@(region: active_region())(move val, 2);
 }

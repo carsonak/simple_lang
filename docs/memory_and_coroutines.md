@@ -23,10 +23,11 @@ region work(capacity: 65_536) {
 
 - Opening `region { ... }` or `region r(capacity: N) { ... }` sets `r` as the active bump arena for that lexical scope.
 - A region stays in the block that declares it: it cannot be returned, stored, moved, or sent (`S0039`). It is lent to a call with `f@(region: r)(...)` or as a `*Region` argument.
-- **Inherited Context Register**: Any function whose `.slmod` metadata marks `allocates = true` implicitly receives the caller's active `Region` pointer in a dedicated ABI register—providing seamless arena locality across deep call trees without polluting every helper signature.
+- **What uses a region**: `Type(...)`, `Type.new(...)`, `f"..."`, and closures written directly in a region block use that region. Inside a function, they use the region the caller passed, or else the heap.
+- **Calls pass nothing by default**: a call hands over a region only when it says `f@(region: r)(...)`. A function hands on its own with `f@(region: active_region())(...)`.
 - **Containers**: `Vec`, `List`, `Deque`, `BinaryHeap`, `HashMap`, and `HashSet` remember the region that was active when they were created and keep allocating from it; created outside any region, they use the heap. Their elements are still destroyed normally. Such a container must not outlive its region: using it afterwards traps (`RT0002`). Std code reaches the region through the `active_region()` builtin, usually wrapped in `core.Arena`.
-- **Boundaries**: A spawned coroutine starts without a region unless one is passed with `cor f@(region: r)(...)`, because regions are not thread-safe. Calls through function values pass the region on like any other call.
-- **Call-Site Override (`@`)**: When a helper needs to place its returned allocation in a longer-lived arena, callers pass `foo@(region: target_r)(args)`.
+- **Boundaries**: A spawned coroutine starts without a region unless one is passed with `cor f@(region: r)(...)`, because regions are not thread-safe. Calls through function values follow the same rule as other calls.
+- **Call-Site Region (`@`)**: To have a helper place what it returns in a chosen arena, callers write `foo@(region: target_r)(args)`.
 - **First-Class `Region` Handles**: `Region.new()` and `Region.with_capacity(n)` allow storing and passing arenas explicitly across data structures, APIs, and channels.
 
 ---

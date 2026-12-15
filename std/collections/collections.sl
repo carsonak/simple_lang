@@ -28,7 +28,7 @@ pub struct Vec![T] {
 
     @[unsafe]
     pub fun new(cap: usize = 0) -> Self {
-        const arena = core.Arena.current();
+        const arena = core.Arena.current@(region: active_region())();
         return Vec![T].{
             data: if cap == 0 { yield 0 as *mut u8; } else { yield arena.alloc(cap * size_of![T]()); },
             length: 0,
@@ -345,7 +345,7 @@ pub struct Deque![T] {
 
     @[unsafe]
     pub fun new(cap: usize = 8) -> Self {
-        const arena = core.Arena.current();
+        const arena = core.Arena.current@(region: active_region())();
         return Deque![T].{
             data: if cap == 0 { yield 0 as *mut u8; } else { yield arena.alloc(cap * size_of![T]()); },
             head: 0,
@@ -534,7 +534,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     @[unsafe]
     pub fun new(cap: usize = 16) -> Self {
         const init_cap: usize = if cap < 8 { yield 8; } else { yield cap; };
-        const arena = core.Arena.current();
+        const arena = core.Arena.current@(region: active_region())();
         const states = arena.alloc(init_cap);
         slang_rt_mem_set(states, 0, init_cap as i64);
         return HashMap![K, V].{

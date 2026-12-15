@@ -65,7 +65,7 @@ region [65_536] { ... }         // anonymous region, 64 KiB initial slab
 region scratch { ... }          // named region, default slab capacity
 region scratch[n * 1024] { ... } // named region, runtime-computed initial slab
 ```
-Inside a region block, `std.collections` and `std.json` allocate into the active `Region` unless overridden with `@(region: r)` or an explicit `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
+A container or `String` constructed directly in a region block lives in that region. Other calls use the heap unless given one: `json.parse@(region: active_region())(src)`, or `@(region: r)` for a `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
 
 **Coroutines Returning Values**: `const t = cor work(x);` returns a `Task![T]`, and `const val = wait t;` (or `t.wait()`) moves `T` directly into the parent coroutine without needing an extra channel. Moving (`move`) in `simple_lang` is always an $O(1)$ shallow handle transfer (e.g., a 24-byte `Vec` header).
 

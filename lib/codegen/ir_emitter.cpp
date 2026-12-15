@@ -3507,20 +3507,13 @@ private:
             llvm::Function* callee = fn_map_.at(call.callee_name);
             const auto* meta = fn_meta_.at(call.callee_name);
             if (meta->allocates && meta->name != "main" && !meta->is_extern) {
-                llvm::Value* reg =
-                    call.region_override != nullptr
-                        ? emit_borrow(call.region_override.get())
-                        : builder_.CreateLoad(ptr_ty_, active_region_slot_);
-                args.push_back(reg);
+                args.push_back(emit_region_argument(call));
             }
             return builder_.CreateCall(callee, args);
         }
 
         if (call.callee_expr != nullptr) {
-            args.push_back(
-                call.region_override != nullptr
-                    ? emit_borrow(call.region_override.get())
-                    : builder_.CreateLoad(ptr_ty_, active_region_slot_));
+            args.push_back(emit_region_argument(call));
             return emit_indirect_call(clo, args, res_ty);
         }
 
@@ -3570,11 +3563,11 @@ private:
         return builder_.CreateXor(h, builder_.CreateLShr(h, 32));
     }
 
-    /// @brief Returns the region a spawned coroutine starts with.
-    /// @return The explicit `@(region: r)` argument, otherwise null: regions are
-    ///         not thread-safe and may end before the coroutine does, so the
-    ///         spawner's active region must not be inherited.
-    llvm::Value* emit_spawn_region(const HirCall& call)
+    /// @brief Returns the region a call hands to its callee.
+    /// @return The `@(region: r)` argument, or the current region for a
+    ///         constructor, otherwise null: a callee never inherits a region,
+    ///         and a coroutine may outlive the one its spawner is in.
+    llvm::Value* emit_region_argument(const HirCall& call)
     {
         return call.region_override != nullptr
                    ? emit_borrow(call.region_override.get())
@@ -3604,7 +3597,7 @@ private:
             env_fields.push_back(v->getType());
         }
         if (takes_region) {
-            arg_vals.push_back(emit_spawn_region(call));
+            arg_vals.push_back(emit_region_argument(call));
             env_fields.push_back(ptr_ty_);
         }
         if (is_indirect) {

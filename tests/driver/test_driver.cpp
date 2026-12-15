@@ -693,8 +693,10 @@ fun main() -> i64 {
     var log: i64 = 0;
     var outer = collections.Vec![i64]();
     region {
-        // A callee inherits the region, all the way down.
-        const m = build(50);
+        // A callee gets a region only when the call hands it one.
+        const plain = build(2);
+        if plain.arena.is_region() { return 9; }
+        const m = build@(region: active_region())(50);
         if not m.arena.is_region() { return 1; }
         match m.get(40) {
             core.Option.Some(v) => { if not v.arena.is_region() or v.len() != 40 { return 2; } }

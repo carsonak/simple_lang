@@ -2318,6 +2318,7 @@ private:
                             sig.param_types[i]));
                     }
                     call_edges_[cur_fn_->name].insert(ctor);
+                    hc.region_override = region_of_construction(ctor, span);
                     return std::make_unique<HirExpr>(HirExpr{
                         .type = ty,
                         .span = span,
@@ -4246,6 +4247,29 @@ private:
         return out;
     }
 
+    /// @brief The active region, as the region argument of a constructor call.
+    ///
+    /// Constructors are the only calls that receive a region without asking:
+    /// what is written in a region block is built in that region. The caller
+    /// takes a region of its own only if @p ctor turns out to allocate.
+    /// @param ctor Constructor being called.
+    /// @param span Source span of the call.
+    /// @return Expression reading the active region.
+    std::unique_ptr<HirExpr> region_of_construction(const std::string& ctor,
+                                                    source::SourceSpan span)
+    {
+        ctor_edges_[cur_fn_->name].insert(ctor);
+        HirCall region;
+        region.callee_name = "__slang_active_region";
+        return std::make_unique<HirExpr>(HirExpr{
+            // A plain pointer: the argument only borrows the region.
+            .type = mod_.types.intern_pointer(
+                *mod_.types.resolve_builtin("u8"), true),
+            .span = span,
+            .kind = std::move(region),
+        });
+    }
+
     /// @brief Lowers a call to the known function, method, or constructor @p target.
     ///
     /// Every direct call syntax ends here, so generic inference, default
@@ -4294,8 +4318,12 @@ private:
             if (opt.name == "region") {
                 hc.region_override =
                     lower_expr(opt.value, mod_.types.region_ty());
-                cur_fn_->allocates = true;
             }
+        }
+        // A constructor uses the region its call is written in.
+        if (hc.region_override == nullptr && recv == nullptr &&
+            !site.is_coro_spawn && target.ends_with(".new")) {
+            hc.region_override = region_of_construction(target, site.span);
         }
 
         const std::size_t self_count = recv != nullptr ? 1 : 0;
@@ -4994,7 +5022,6 @@ private:
             if (opt.name == "region") {
                 hc.region_override =
                     lower_expr(opt.value, mod_.types.region_ty());
-                cur_fn_->allocates = true;
             }
         }
 
@@ -5039,8 +5066,6 @@ private:
                 hc.returns_nothing = !is_coro_spawn &&
                                      ret_ty == mod_.types.void_ty() &&
                                      !cur_fn_->is_monomorphized;
-                // The callee is unknown, so it is handed the active region.
-                cur_fn_->allocates = true;
                 for (std::size_t i = 0; i < call.args.size(); ++i) {
                     const TypeId pty = i < ft->params.size() ? ft->params[i]
                                                              : kInvalidTypeId;
@@ -5786,29 +5811,28 @@ private:
         for (std::size_t i = 0; i < mod_.functions.size(); ++i)
             name_to_idx[mod_.functions[i].name] = i;
 
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            for (auto& fn : mod_.functions) {
-                const auto it = call_edges_.find(fn.name);
-                if (it == call_edges_.end())
-                    continue;
-                for (const std::string& callee : it->second) {
-                    const auto cit = name_to_idx.find(callee);
-                    if (cit == name_to_idx.end())
+        const auto spread = [&](const auto& edges, bool HirFunction::*effect) {
+            bool changed = true;
+            while (changed) {
+                changed = false;
+                for (auto& fn : mod_.functions) {
+                    const auto it = edges.find(fn.name);
+                    if (fn.*effect || it == edges.end())
                         continue;
-                    const auto& cfn = mod_.functions[cit->second];
-                    if (cfn.allocates && !fn.allocates) {
-                        fn.allocates = true;
-                        changed = true;
-                    }
-                    if (cfn.is_suspending && !fn.is_suspending) {
-                        fn.is_suspending = true;
-                        changed = true;
+                    for (const std::string& callee : it->second) {
+                        const auto cit = name_to_idx.find(callee);
+                        if (cit != name_to_idx.end() &&
+                            mod_.functions[cit->second].*effect) {
+                            fn.*effect = true;
+                            changed = true;
+                            break;
+                        }
                     }
                 }
             }
-        }
+        };
+        spread(ctor_edges_, &HirFunction::allocates);
+        spread(call_edges_, &HirFunction::is_suspending);
     }
 
     diag::DiagnosticEngine& diag_;
@@ -5844,6 +5868,8 @@ private:
     std::set<std::string> resolving_aliases_;
     std::vector<PendingMonoFun> pending_mono_funs_;
     std::unordered_map<std::string, std::set<std::string>> call_edges_;
+    /// Constructor calls, through which the need for a region spreads.
+    std::unordered_map<std::string, std::set<std::string>> ctor_edges_;
 
     HirFunction* cur_fn_ = nullptr;
     /// Whether the function being lowered writes a return type.
