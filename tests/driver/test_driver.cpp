@@ -720,9 +720,8 @@ fun main() -> i64 {
 }
 )SL") == 0);
 
-    // A container moved into one that lives longer is not copied out yet, and
-    // using it after its region is gone traps (RT0002). The shell reports
-    // SIGABRT as 134.
+    // A container moved into one that lives longer is copied out of the
+    // region, since the callee may keep it.
     CHECK(run_std_program("slang_std_region_stale_test", R"SL(import std.core;
 import std.collections;
 fun main() -> i64 {
@@ -733,7 +732,7 @@ fun main() -> i64 {
         core.Option.None => { return 0; }
     }
 }
-)SL") == 134);
+)SL") == 1);
 }
 
 TEST_CASE("Invalid indexes, slices, and divisors stop the program",

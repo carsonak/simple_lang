@@ -1256,26 +1256,7 @@ private:
     {
         if (!type_needs_relocate(hir_, type))
             return val;
-        const HirExpr* place = &target;
-        std::optional<std::size_t> depth;
-        for (;;) {
-            if (const auto* ref = std::get_if<HirLocalRef>(&place->kind)) {
-                depth = local_region_depth_[ref->local_id];
-                break;
-            }
-            const HirExpr* base = nullptr;
-            if (const auto* field = std::get_if<HirField>(&place->kind))
-                base = field->target.get();
-            else if (const auto* index = std::get_if<HirIndex>(&place->kind))
-                base = index->target.get();
-            if (base == nullptr)
-                break;
-            const auto& kind = hir_.types.get(base->type).kind;
-            if (std::holds_alternative<PointerType>(kind) ||
-                std::holds_alternative<SliceType>(kind))
-                break;
-            place = base;
-        }
+        const std::optional<std::size_t> depth = place_region_depth(target);
 
         // Region blocks, outermost first.
         std::vector<const Cleanup*> open;
@@ -1301,6 +1282,99 @@ private:
                 return val;
             to = llvm::ConstantPointerNull::get(ptr_ty_);
         }
+        return relocate_value(val, type, leaving, to);
+    }
+
+    /// @brief Copies owned arguments out of this function's region blocks when
+    ///        the callee may store them through a `*mut` argument.
+    ///
+    /// The callee's body is not looked at (rule 9): any value it takes may end
+    /// up in any place it can change. A place lent with `x.&mut` keeps the
+    /// region of `x`; one behind another pointer gets the heap.
+    /// @param exprs Argument expressions.
+    /// @param vals Their values, replaced where memory moves.
+    void relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
+                            std::vector<llvm::Value*>& vals)
+    {
+        const std::size_t open = open_region_count();
+        if (open == 0)
+            return;
+        // Outermost region depth among the places the callee may write to.
+        std::optional<std::size_t> dest = open;
+        bool any_place = false;
+        for (const auto& e : exprs) {
+            if (e == nullptr)
+                continue;
+            const auto* ptr = std::get_if<PointerType>(&hir_.types.get(e->type).kind);
+            if (ptr == nullptr || !ptr->is_mut)
+                continue;
+            any_place = true;
+            const auto* addr = std::get_if<HirAddrOf>(&e->kind);
+            const std::optional<std::size_t> d =
+                addr != nullptr && addr->target != nullptr
+                    ? place_region_depth(*addr->target)
+                    : std::nullopt;
+            if (!d.has_value() || !dest.has_value())
+                dest = std::nullopt;
+            else
+                dest = std::min(*dest, *d);
+        }
+        if (!any_place || dest == open)
+            return;
+        for (std::size_t i = 0; i < exprs.size() && i < vals.size(); ++i) {
+            if (exprs[i] == nullptr || vals[i] == nullptr ||
+                !type_needs_relocate(hir_, exprs[i]->type))
+                continue;
+            vals[i] = relocate_out_of_open(vals[i], exprs[i]->type, dest);
+        }
+    }
+
+    /// @brief Returns the number of region blocks open where the place's
+    ///        storage was declared, or nothing when it is behind a pointer.
+    [[nodiscard]] std::optional<std::size_t>
+    place_region_depth(const HirExpr& target) const
+    {
+        const HirExpr* place = &target;
+        for (;;) {
+            if (const auto* ref = std::get_if<HirLocalRef>(&place->kind))
+                return local_region_depth_[ref->local_id];
+            const HirExpr* base = nullptr;
+            if (const auto* field = std::get_if<HirField>(&place->kind))
+                base = field->target.get();
+            else if (const auto* index = std::get_if<HirIndex>(&place->kind))
+                base = index->target.get();
+            if (base == nullptr)
+                return std::nullopt;
+            const auto& kind = hir_.types.get(base->type).kind;
+            if (std::holds_alternative<PointerType>(kind) ||
+                std::holds_alternative<SliceType>(kind))
+                return std::nullopt;
+            place = base;
+        }
+    }
+
+    /// @brief Moves a value out of the region blocks opened after @p depth.
+    /// @param val Value being moved.
+    /// @param type Its type.
+    /// @param depth Open blocks that outlive the destination; nothing means
+    ///        the destination may outlive all of them, so it gets the heap.
+    /// @return The value, with its memory in the destination's region.
+    llvm::Value* relocate_out_of_open(llvm::Value* val, TypeId type,
+                                      std::optional<std::size_t> depth)
+    {
+        std::vector<const Cleanup*> open;
+        for (const Cleanup& c : cleanups_) {
+            if (c.kind == Cleanup::Kind::RestoreRegion)
+                open.push_back(&c);
+        }
+        std::vector<llvm::Value*> leaving;
+        for (std::size_t i = open.size(); i > depth.value_or(0); --i)
+            leaving.push_back(open[i - 1]->region);
+        if (leaving.empty())
+            return val;
+        llvm::Value* to = llvm::ConstantPointerNull::get(ptr_ty_);
+        if (depth.has_value())
+            to = builder_.CreateLoad(ptr_ty_, open[*depth]->ptr);
         return relocate_value(val, type, leaving, to);
     }
 
@@ -3729,6 +3803,7 @@ private:
                 args.push_back(emit_borrow(a.get()));
         } else {
             args = emit_operands(call.args);
+            relocate_call_args(call.args, args);
         }
 
         if (!call.callee_name.empty() && fn_meta_.contains(call.callee_name)) {
