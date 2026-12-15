@@ -1,4 +1,28 @@
-add_library(slang_sema STATIC sema.cpp ownership.cpp borrow_check.cpp json_derive.cpp type_check.cpp)
+add_library(
+    slang_sema STATIC
+    borrow_check.cpp
+    bounds.cpp
+    builtins.cpp
+    calls.cpp
+    constants.cpp
+    conversions.cpp
+    declarations.cpp
+    expressions.cpp
+    generics.cpp
+    json_derive.cpp
+    literals.cpp
+    module_analyzer.cpp
+    names.cpp
+    operators.cpp
+    ownership.cpp
+    patterns.cpp
+    scopes.cpp
+    sema.cpp
+    statements.cpp
+    syntax_queries.cpp
+    type_check.cpp
+    type_resolution.cpp
+)
 
 target_include_directories(
     slang_sema PUBLIC "${PROJECT_SOURCE_DIR}/include"

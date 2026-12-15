@@ -1,0 +1,225 @@
+/// @file
+/// @brief Unary and binary operators.
+
+#include "module_analyzer.hpp"
+
+#include "syntax_queries.hpp"
+
+#include <format>
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+std::unique_ptr<HirExpr>
+ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
+                                 source::SourceSpan span)
+{
+    if (u.op == ast::UnaryOp::Cor) {
+        if (const auto* call = std::get_if<ast::CallExpr>(&u.operand->kind))
+            return lower_call_expr(*call, expected, span, true);
+    }
+
+    if (u.op == ast::UnaryOp::Move) {
+        auto inner = lower_expr(u.operand, expected);
+        reject_region(*inner);
+        if (auto* lref = std::get_if<HirLocalRef>(&inner->kind)) {
+            local_states_[lref->local_id].moved = true;
+            lref->is_move = true;
+            return inner;
+        }
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = inner->type,
+            .span = span,
+            .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+        });
+    }
+
+    if (u.op == ast::UnaryOp::Wait) {
+        cur_fn_->is_suspending = true;
+        auto inner = lower_expr(u.operand, kInvalidTypeId);
+        TypeId res_ty = inner->type;
+        if (const auto* tt =
+                std::get_if<TaskType>(&mod_.types.get(inner->type).kind)) {
+            res_ty = tt->result;
+        }
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = res_ty,
+            .span = span,
+            .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+        });
+    }
+
+    if (u.op == ast::UnaryOp::ChanRecv) {
+        cur_fn_->is_suspending = true;
+        auto inner = lower_expr(u.operand, kInvalidTypeId);
+        TypeId res_ty = mod_.types.error_ty();
+        if (const auto* ct =
+                std::get_if<ChanType>(&mod_.types.get(inner->type).kind)) {
+            res_ty = ct->elem;
+        }
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = res_ty,
+            .span = span,
+            .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+        });
+    }
+
+    // Fold `-IntLit` directly so `-9223372036854775808` fits `i64` without false overflow!
+    if (u.op == ast::UnaryOp::Neg) {
+        if (const auto* il = std::get_if<ast::IntLitExpr>(&u.operand->kind)) {
+            const BigInt neg_val = -(il->value);
+            TypeId resolved = default_int_type_for_literal(neg_val);
+            if (expected != kInvalidTypeId &&
+                (mod_.types.is_fixed_int(expected) ||
+                 expected == mod_.types.bigint_ty() ||
+                 expected == mod_.types.bigrat_ty() ||
+                 expected == mod_.types.bigfloat_ty() ||
+                 mod_.types.is_float(expected))) {
+                validate_int_fits_type(neg_val, expected, span);
+                resolved = expected;
+            }
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = resolved,
+                .span = span,
+                .kind = HirIntLit{.value = neg_val},
+            });
+        }
+    }
+
+    auto inner =
+        lower_expr(u.operand,
+                   u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : expected);
+    const TypeId out_ty =
+        u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : inner->type;
+    if ((u.op == ast::UnaryOp::Neg || u.op == ast::UnaryOp::Pos) &&
+        is_type_param(inner->type) &&
+        !has_bound(inner->type, Bound::Numeric)) {
+        report_once("S0013",
+                    std::format("cannot negate a value of type '{}'",
+                                mod_.types.to_string(inner->type)),
+                    span,
+                    std::format("declare '{}: Numeric'",
+                                mod_.types.to_string(inner->type)));
+    }
+    return std::make_unique<HirExpr>(HirExpr{
+        .type = out_ty,
+        .span = span,
+        .kind = HirUnary{.op = u.op, .operand = std::move(inner)},
+    });
+}
+
+void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
+                                    source::SourceSpan span)
+{
+    using enum ast::BinaryOp;
+    const TypeId error = mod_.types.error_ty();
+    if (lhs == error || rhs == error || op == And || op == Or)
+        return;
+    const auto is_pointer = [this](TypeId ty) {
+        return std::holds_alternative<PointerType>(mod_.types.get(ty).kind);
+    };
+    const bool is_bit = op == BitAnd || op == BitOr || op == BitXor ||
+                        op == Shl || op == Shr;
+    const bool is_big = lhs == mod_.types.bigint_ty() ||
+                        lhs == mod_.types.bigrat_ty() ||
+                        lhs == mod_.types.bigfloat_ty();
+    if (lhs == rhs && is_type_param(lhs)) {
+        const Bound::Kind need = op == Eq || op == Ne ? Bound::Eq
+                                 : op == Lt || op == Le || op == Gt ||
+                                         op == Ge
+                                     ? Bound::Ord
+                                     : Bound::Numeric;
+        if (is_bit || !has_bound(lhs, need)) {
+            const std::string_view name = need == Bound::Eq    ? "Eq"
+                                          : need == Bound::Ord ? "Ord"
+                                                               : "Numeric";
+            report_once(
+                "S0028",
+                std::format("operator is not defined for '{}'",
+                            mod_.types.to_string(lhs)),
+                span,
+                is_bit ? "no bound promises bit operators"
+                       : std::format("declare '{}: {}'",
+                                     mod_.types.to_string(lhs), name));
+        }
+        return;
+    }
+    bool ok = false;
+    if (op == Eq || op == Ne || op == Lt || op == Le || op == Gt || op == Ge)
+        ok = lhs == rhs ? !is_compound(lhs)
+                        : is_pointer(lhs) && is_pointer(rhs);
+    else if (is_bit)
+        ok = lhs == rhs &&
+             (mod_.types.is_fixed_int(lhs) ||
+              lhs == mod_.types.bigint_ty() ||
+              (lhs == mod_.types.bool_ty() && op != Shl && op != Shr));
+    else if (op == Pow && lhs == mod_.types.bigint_ty())
+        ok = mod_.types.is_integer(rhs);
+    else if ((op == Pow || op == Mod) && is_big)
+        ok = op == Mod && lhs == rhs && lhs == mod_.types.bigint_ty();
+    else
+        ok = lhs == rhs && mod_.types.is_numeric(lhs);
+    if (ok)
+        return;
+    const bool both_numbers =
+        mod_.types.is_numeric(lhs) && mod_.types.is_numeric(rhs);
+    diag_.report_error(
+        "S0028",
+        std::format("operator is not defined for '{}' and '{}'",
+                    mod_.types.to_string(lhs), mod_.types.to_string(rhs)),
+        span,
+        both_numbers       ? "convert one side with 'as'"
+        : is_compound(lhs) ? "compare the parts, or use 'match'"
+                           : "");
+}
+
+std::unique_ptr<HirExpr>
+ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
+                                  source::SourceSpan span)
+{
+    const bool is_logic =
+        (b.op == ast::BinaryOp::And || b.op == ast::BinaryOp::Or);
+    const bool is_cmp =
+        (b.op == ast::BinaryOp::Eq || b.op == ast::BinaryOp::Ne ||
+         b.op == ast::BinaryOp::Lt || b.op == ast::BinaryOp::Le ||
+         b.op == ast::BinaryOp::Gt || b.op == ast::BinaryOp::Ge);
+
+    TypeId op_expected =
+        is_logic ? mod_.types.bool_ty()
+                 : (is_cmp ? kInvalidTypeId : expected);
+
+    // A literal on the left takes the type of the right side.
+    const bool lhs_is_lit =
+        is_number_literal(b.lhs) && !is_number_literal(b.rhs);
+    std::unique_ptr<HirExpr> lhs;
+    std::unique_ptr<HirExpr> rhs;
+    if (lhs_is_lit) {
+        rhs = lower_expr(b.rhs, op_expected);
+        lhs = lower_expr(b.lhs, rhs->type);
+    } else {
+        lhs = lower_expr(b.lhs, op_expected);
+        rhs = lower_expr(b.rhs, lhs->type);
+    }
+
+    if (is_cmp) {
+        lhs = lend_string(std::move(lhs));
+        rhs = lend_string(std::move(rhs));
+    }
+    check_operands(b.op, lhs->type, rhs->type, span);
+    const TypeId out_ty = (is_logic || is_cmp) ? mod_.types.bool_ty()
+                                               : lhs->type;
+    return std::make_unique<HirExpr>(HirExpr{
+        .type = out_ty,
+        .span = span,
+        .kind = HirBinary{.op = b.op,
+                          .lhs = std::move(lhs),
+                          .rhs = std::move(rhs)},
+    });
+}
+
+} // namespace slang::sema

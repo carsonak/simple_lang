@@ -1,0 +1,471 @@
+/// @file
+/// @brief Constants and the literals they are made of.
+
+#include "module_analyzer.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+namespace {
+
+/// @brief Tests whether @p value fits inside a signed `bits`-bit two's-complement integer.
+/// @param value Exact BigInt literal value.
+/// @param bits Bit width (`1..65535`).
+/// @return `true` if `-2^(bits-1) <= value <= 2^(bits-1) - 1`.
+bool fits_signed_bits(const BigInt& value, std::uint32_t bits)
+{
+    if (bits == 64) {
+        static const BigInt kMin(std::numeric_limits<std::int64_t>::min());
+        static const BigInt kMax(std::numeric_limits<std::int64_t>::max());
+        return value >= kMin && value <= kMax;
+    }
+    const auto half =
+        BigInt(2).checked_pow(static_cast<std::int64_t>(bits - 1));
+    if (!half)
+        return false;
+    const BigInt min_val = -(*half);
+    const BigInt max_val = (*half) - BigInt(1);
+    return value >= min_val && value <= max_val;
+}
+
+/// @brief Tests whether @p value fits inside an unsigned `bits`-bit integer.
+/// @param value Exact BigInt literal value.
+/// @param bits Bit width (`1..65535`).
+/// @return `true` if `0 <= value <= 2^bits - 1`.
+bool fits_unsigned_bits(const BigInt& value, std::uint32_t bits)
+{
+    if (value.is_negative())
+        return false;
+    if (bits == 64) {
+        static const BigInt kMax =
+            BigInt::from_u64(std::numeric_limits<std::uint64_t>::max());
+        return value <= kMax;
+    }
+    const auto limit = BigInt(2).checked_pow(static_cast<std::int64_t>(bits));
+    if (!limit)
+        return false;
+    return value < *limit;
+}
+
+/// @brief Tests whether @p text is well-formed UTF-8, without overlong forms,
+///        surrogates, or code points past U+10FFFF.
+bool is_utf8(std::string_view text)
+{
+    for (std::size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        std::size_t length = 1;
+        std::uint32_t low = 0;
+        std::uint32_t code = lead;
+        if (lead >= 0x80) {
+            if (lead >= 0xC2 && lead <= 0xDF) {
+                length = 2;
+                low = 0x80;
+                code = lead & 0x1FU;
+            } else if (lead >= 0xE0 && lead <= 0xEF) {
+                length = 3;
+                low = 0x800;
+                code = lead & 0x0FU;
+            } else if (lead >= 0xF0 && lead <= 0xF4) {
+                length = 4;
+                low = 0x10000;
+                code = lead & 0x07U;
+            } else {
+                return false;
+            }
+        }
+        if (text.size() - i < length)
+            return false;
+        for (std::size_t k = 1; k < length; ++k) {
+            const auto next = static_cast<unsigned char>(text[i + k]);
+            if ((next & 0xC0U) != 0x80U)
+                return false;
+            code = (code << 6U) | (next & 0x3FU);
+        }
+        if (code < low || code > 0x10FFFF ||
+            (code >= 0xD800 && code <= 0xDFFF))
+            return false;
+        i += length;
+    }
+    return true;
+}
+
+} // namespace
+
+void ModuleAnalyzer::resolve_top_const(const std::string& name,
+                                       const ast::ConstDecl* decl)
+{
+    if (resolved_consts_.contains(name))
+        return;
+    if (!resolving_consts_.insert(name).second) {
+        diag_.report_error(
+            "S0002", std::format("cyclic const initializer for '{}'", name),
+            decl->span);
+        return;
+    }
+    // Names in the initializer are looked up in the constant's module.
+    const auto dot = name.rfind('.');
+    const std::string outer = std::exchange(
+        cur_module_prefix_,
+        dot == std::string::npos ? std::string{} : name.substr(0, dot));
+    define_const(name, decl);
+    cur_module_prefix_ = outer;
+    resolving_consts_.erase(name);
+}
+
+TypeId ModuleAnalyzer::const_value_type(const ConstValue& value) const
+{
+    if (const auto* number = std::get_if<BigInt>(&value))
+        return default_int_type_for_literal(*number);
+    if (std::holds_alternative<double>(value))
+        return mod_.types.f64_ty();
+    if (std::holds_alternative<bool>(value))
+        return mod_.types.bool_ty();
+    if (std::holds_alternative<std::uint32_t>(value))
+        return mod_.types.char_ty();
+    if (std::holds_alternative<std::string>(value))
+        return mod_.types.str_ty();
+    return mod_.types.error_ty();
+}
+
+void ModuleAnalyzer::require_const_type(const ConstValue& value, TypeId type,
+                                        std::string_view what,
+                                        source::SourceSpan span)
+{
+    if (const auto* text = std::get_if<std::string>(&value))
+        require_text(*text, span);
+    if (type == mod_.types.error_ty())
+        return;
+    const TypeTable& types = mod_.types;
+    const bool fits = std::visit(
+        [&](const auto& v) {
+            using V = std::decay_t<decltype(v)>;
+            if constexpr (std::is_same_v<V, BigInt>)
+                return types.is_numeric(type);
+            else if constexpr (std::is_same_v<V, double>)
+                return types.is_float(type);
+            else if constexpr (std::is_same_v<V, bool>)
+                return type == types.bool_ty();
+            else if constexpr (std::is_same_v<V, std::uint32_t>)
+                return type == types.char_ty();
+            else if constexpr (std::is_same_v<V, std::string>)
+                return type == types.str_ty();
+            else
+                return true;
+        },
+        value);
+    if (!fits) {
+        diag_.report_error("S0010",
+                           std::format("{} is not a '{}'", what,
+                                       mod_.types.to_string(type)),
+                           span);
+    } else if (const auto* number = std::get_if<BigInt>(&value)) {
+        validate_int_fits_type(*number, type, span);
+    }
+}
+
+void ModuleAnalyzer::define_const(const std::string& name,
+                                  const ast::ConstDecl* decl)
+{
+    const TypeId expected = decl->type != nullptr
+                                ? resolve_type(decl->type, {}, {})
+                                : kInvalidTypeId;
+    if (const auto* list =
+            std::get_if<ast::ArrayLitExpr>(&decl->init->kind)) {
+        define_const_array(name, decl, *list, expected);
+        return;
+    }
+
+    auto val = eval_const_expr(decl->init, expected);
+    if (!val.has_value()) {
+        diag_.report_error(
+            "S0003",
+            std::format("module const '{}' requires a compile-time constant initializer",
+                        name),
+            decl->span);
+        return;
+    }
+
+    const TypeId type = expected != kInvalidTypeId ? expected
+                                                   : const_value_type(*val);
+    require_const_type(*val, type,
+                       std::format("the value of '{}'", name),
+                       decl->init->span);
+    resolved_consts_[name] = std::pair<TypeId, ConstValue>{type, *val};
+    mod_.consts.push_back(HirConst{
+        .name = name,
+        .is_pub = decl->is_pub,
+        .type = type,
+        .value = std::move(*val),
+    });
+}
+
+void ModuleAnalyzer::define_const_array(const std::string& name,
+                                        const ast::ConstDecl* decl,
+                                        const ast::ArrayLitExpr& list,
+                                        TypeId expected)
+{
+    if (expected == mod_.types.error_ty())
+        return;
+    TypeId elem = kInvalidTypeId;
+    std::optional<std::uint64_t> wanted;
+    if (expected != kInvalidTypeId) {
+        const auto* array =
+            std::get_if<ArrayType>(&mod_.types.get(expected).kind);
+        if (array == nullptr) {
+            diag_.report_error(
+                "S0010",
+                std::format("'{}' is given an array, not a '{}'", name,
+                            mod_.types.to_string(expected)),
+                decl->init->span, "write its type as '[N]T'");
+            return;
+        }
+        elem = array->elem;
+        wanted = array->length;
+    }
+
+    std::vector<ConstValue> values;
+    for (const ast::Expr* item : list.elements) {
+        // `0 as u8` states the element type.
+        const ast::Expr* value = item;
+        if (const auto* cast = std::get_if<ast::CastExpr>(&item->kind)) {
+            const TypeId to = resolve_type(cast->target_type, {}, {});
+            if (elem == kInvalidTypeId)
+                elem = to;
+            if (to == elem)
+                value = cast->operand;
+        }
+        auto folded = eval_const_expr(value, elem);
+        if (!folded.has_value()) {
+            diag_.report_error(
+                "S0003",
+                std::format("module const '{}' requires a compile-time constant initializer",
+                            name),
+                item->span);
+            return;
+        }
+        if (elem == kInvalidTypeId)
+            elem = const_value_type(*folded);
+        require_const_type(*folded, elem,
+                           std::format("an element of '{}'", name),
+                           item->span);
+        values.push_back(std::move(*folded));
+    }
+    if (elem == kInvalidTypeId) {
+        diag_.report_error("S0010",
+                           std::format("'{}' needs a type", name),
+                           decl->span, "write its type as '[0]T'");
+        return;
+    }
+    const auto& kind = mod_.types.get(elem).kind;
+    if (!std::holds_alternative<SignedIntType>(kind) &&
+        !std::holds_alternative<UnsignedIntType>(kind) &&
+        !std::holds_alternative<FloatType>(kind) &&
+        elem != mod_.types.bool_ty() && elem != mod_.types.char_ty() &&
+        elem != mod_.types.str_ty()) {
+        if (elem != mod_.types.error_ty())
+            diag_.report_error(
+                "S0003",
+                std::format("a constant array cannot hold '{}'",
+                            mod_.types.to_string(elem)),
+                decl->init->span,
+                "use numbers, 'bool', 'char', or 'str'");
+        return;
+    }
+
+    const std::uint64_t length = list.repeat != nullptr
+                                     ? array_length(list.repeat)
+                                     : values.size();
+    if (wanted.has_value() && *wanted != length) {
+        diag_.report_error(
+            "S0010",
+            std::format("'{}' has {} element(s), not {}", name, length,
+                        *wanted),
+            decl->init->span);
+        return;
+    }
+    const TypeId type = mod_.types.intern_array(elem, length);
+    resolved_consts_[name] =
+        std::pair<TypeId, ConstValue>{type, std::monostate{}};
+    mod_.consts.push_back(HirConst{
+        .name = name,
+        .is_pub = decl->is_pub,
+        .type = type,
+        .value = std::monostate{},
+        .elements = std::move(values),
+    });
+}
+
+std::uint64_t ModuleAnalyzer::array_length(const ast::Expr* expr)
+{
+    const auto value = eval_const_expr(expr, mod_.types.usize_ty());
+    if (value && std::holds_alternative<BigInt>(*value)) {
+        const auto& number = std::get<BigInt>(*value);
+        if (!number.is_negative() && fits_unsigned_bits(number, 32))
+            return std::stoull(number.to_string());
+        report_once("S0007", "array length must be a non-negative u32",
+                    expr->span);
+        return 0;
+    }
+    report_once("S0007",
+                "array length must be a compile-time constant integer",
+                expr->span);
+    return 0;
+}
+
+std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
+                                                          TypeId /*expected*/)
+{
+    if (expr == nullptr)
+        return std::nullopt;
+    return std::visit(
+        [this](const auto& e) -> std::optional<ConstValue> {
+            using T = std::decay_t<decltype(e)>;
+            if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
+                return ConstValue{e.value};
+            } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
+                return ConstValue{e.value};
+            } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
+                return ConstValue{e.value};
+            } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {
+                return ConstValue{e.codepoint};
+            } else if constexpr (std::is_same_v<T, ast::StringLitExpr>) {
+                if (e.is_bytes)
+                    return std::nullopt;
+                return ConstValue{std::string(e.value)};
+            } else if constexpr (std::is_same_v<T, ast::IdentExpr>) {
+                const std::string name(e.name);
+                if (const auto* loc = lookup_local(name)) {
+                    if (loc->is_const && loc->const_val.has_value())
+                        return loc->const_val;
+                }
+                const std::string full = resolve_local_or_qualified(name);
+                if (const_decls_.contains(full)) {
+                    resolve_top_const(full, const_decls_.at(full));
+                    // An array has no single value to fold.
+                    if (resolved_consts_.contains(full) &&
+                        !std::holds_alternative<std::monostate>(
+                            resolved_consts_.at(full).second))
+                        return resolved_consts_.at(full).second;
+                }
+                return std::nullopt;
+            } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
+                auto inner = eval_const_expr(e.operand, kInvalidTypeId);
+                if (!inner) return std::nullopt;
+                if (e.op == ast::UnaryOp::Neg) {
+                    if (auto* bi = std::get_if<BigInt>(&*inner))
+                        return ConstValue{-(*bi)};
+                    if (auto* d = std::get_if<double>(&*inner))
+                        return ConstValue{-(*d)};
+                } else if (e.op == ast::UnaryOp::Pos) {
+                    return inner;
+                } else if (e.op == ast::UnaryOp::Not) {
+                    if (auto* b = std::get_if<bool>(&*inner))
+                        return ConstValue{!(*b)};
+                }
+                return std::nullopt;
+            } else if constexpr (std::is_same_v<T, ast::BinaryExpr>) {
+                auto lv = eval_const_expr(e.lhs, kInvalidTypeId);
+                auto rv = eval_const_expr(e.rhs, kInvalidTypeId);
+                if (!lv || !rv) return std::nullopt;
+                if (auto* l = std::get_if<BigInt>(&*lv)) {
+                    if (auto* r = std::get_if<BigInt>(&*rv)) {
+                        switch (e.op) {
+                        case ast::BinaryOp::Add: return ConstValue{*l + *r};
+                        case ast::BinaryOp::Sub: return ConstValue{*l - *r};
+                        case ast::BinaryOp::Mul: return ConstValue{*l * *r};
+                        case ast::BinaryOp::Div: {
+                            auto d = l->checked_div(*r);
+                            return d ? std::optional<ConstValue>{*d}
+                                     : std::nullopt;
+                        }
+                        case ast::BinaryOp::Mod: {
+                            auto m = l->checked_mod(*r);
+                            return m ? std::optional<ConstValue>{*m}
+                                     : std::nullopt;
+                        }
+                        case ast::BinaryOp::Pow: {
+                            if (r->is_negative() || !fits_signed_bits(*r, 64))
+                                return std::nullopt;
+                            auto p = l->checked_pow(std::stoll(r->to_string()));
+                            return p ? std::optional<ConstValue>{*p}
+                                     : std::nullopt;
+                        }
+                        case ast::BinaryOp::Eq: return ConstValue{*l == *r};
+                        case ast::BinaryOp::Ne: return ConstValue{*l != *r};
+                        case ast::BinaryOp::Lt: return ConstValue{*l < *r};
+                        case ast::BinaryOp::Le: return ConstValue{*l <= *r};
+                        case ast::BinaryOp::Gt: return ConstValue{*l > *r};
+                        case ast::BinaryOp::Ge: return ConstValue{*l >= *r};
+                        default: return std::nullopt;
+                        }
+                    }
+                }
+                if (auto* l = std::get_if<bool>(&*lv)) {
+                    if (auto* r = std::get_if<bool>(&*rv)) {
+                        if (e.op == ast::BinaryOp::And) return ConstValue{*l && *r};
+                        if (e.op == ast::BinaryOp::Or) return ConstValue{*l || *r};
+                        if (e.op == ast::BinaryOp::Eq) return ConstValue{*l == *r};
+                        if (e.op == ast::BinaryOp::Ne) return ConstValue{*l != *r};
+                    }
+                }
+                return std::nullopt;
+            } else {
+                return std::nullopt;
+            }
+        },
+        expr->kind);
+}
+
+TypeId ModuleAnalyzer::default_int_type_for_literal(const BigInt& val) const
+{
+    if (fits_signed_bits(val, 64))
+        return mod_.types.i64_ty();
+    // Auto-promote unannotated integer literals exceeding i64 to bigint.
+    return mod_.types.bigint_ty();
+}
+
+void ModuleAnalyzer::validate_int_fits_type(const BigInt& val, TypeId target,
+                                            source::SourceSpan span)
+{
+    const auto& tk = mod_.types.get(target).kind;
+    if (const auto* s = std::get_if<SignedIntType>(&tk)) {
+        if (!fits_signed_bits(val, s->bits)) {
+            diag_.report_error(
+                "S0004",
+                std::format("integer literal {} overflows signed type '{}'",
+                            val.to_string(), mod_.types.to_string(target)),
+                span);
+        }
+    } else if (const auto* u = std::get_if<UnsignedIntType>(&tk)) {
+        if (!fits_unsigned_bits(val, u->bits)) {
+            diag_.report_error(
+                "S0004",
+                std::format("integer literal {} does not fit unsigned type '{}'",
+                            val.to_string(), mod_.types.to_string(target)),
+                span);
+        }
+    }
+}
+
+void ModuleAnalyzer::require_text(std::string_view text,
+                                  source::SourceSpan span)
+{
+    if (!is_utf8(text))
+        report_once("S0040", "a 'str' holds text, and these bytes are not "
+                    "UTF-8", span, "write 'b\"...\"' for arbitrary bytes");
+}
+
+} // namespace slang::sema

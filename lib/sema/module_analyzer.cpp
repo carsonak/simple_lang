@@ -1,0 +1,287 @@
+/// @file
+/// @brief The passes over one module.
+
+#include "module_analyzer.hpp"
+
+#include "borrow_check.hpp"
+#include "ownership.hpp"
+#include "type_check.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name,
+                               diag::DiagnosticEngine& diag,
+                               support::Logger* logger)
+    : diag_(diag), logger_(logger)
+{
+    mod_.name = std::string(module_name);
+}
+
+HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
+                              std::span<const ImportedModule> imports)
+{
+    support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema,
+                                    "analyze_module");
+    pass1_index_symbols(programs, imports);
+    pass2_lower_bodies();
+    check_finite_layouts();
+    check_types(
+        mod_,
+        [this](TypeId actual, TypeId expected) {
+            return is_type_compatible(actual, expected);
+        },
+        diag_);
+    check_ownership(mod_, diag_);
+    check_borrows(mod_, diag_);
+    propagate_call_graph_effects();
+    return std::move(mod_);
+}
+
+void
+ModuleAnalyzer::check_generics(std::span<const ast::Program* const> programs,
+                               std::span<const ImportedModule> imports)
+{
+    pass1_index_symbols(programs, imports);
+    const std::size_t signature_work = pending_mono_funs_.size();
+    check_generic_types();
+    check_generic_functions();
+    check_types(
+        mod_,
+        [this](TypeId actual, TypeId expected) {
+            return is_type_compatible(actual, expected);
+        },
+        diag_);
+    pending_mono_funs_.resize(signature_work);
+}
+
+void ModuleAnalyzer::pass2_lower_bodies()
+{
+    // Snapshot initial concrete functions (monomorphized functions may append).
+    std::vector<std::string> concrete_names;
+    for (const auto& [name, sig] : fn_sigs_) {
+        if (!sig.is_generic && sig.ast != nullptr && sig.ast->body != nullptr)
+            concrete_names.push_back(name);
+    }
+
+    for (const std::string& name : concrete_names) {
+        const auto& sig = fn_sigs_.at(name);
+        const auto env_it = method_type_envs_.find(name);
+        lower_function(name, sig.ast, sig.owner_struct,
+                       env_it != method_type_envs_.end()
+                           ? env_it->second
+                           : std::map<std::string, TypeId>{},
+                       false);
+    }
+
+    // Also emit declarations for extern "C" and @[intrinsic] functions.
+    for (const auto& [name, sig] : fn_sigs_) {
+        if (!sig.is_generic && sig.ast != nullptr &&
+            sig.ast->body == nullptr) {
+            std::string intr;
+            for (const auto& attr : sig.ast->attrs) {
+                if (attr.name == "intrinsic") {
+                    intr = std::string(attr.arg);
+                    break;
+                }
+            }
+            if (!sig.ast->is_extern && intr.empty())
+                continue;
+            HirFunction fn;
+            fn.name = name;
+            fn.is_pub = sig.ast->is_pub;
+            fn.is_extern = sig.ast->is_extern;
+            fn.intrinsic_name = std::move(intr);
+            fn.ret_type = sig.ret_type;
+            fn.span = sig.ast->span;
+            for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
+                fn.locals.push_back(HirLocal{
+                    .id = static_cast<LocalId>(i),
+                    .name = std::string(sig.ast->params[i].name),
+                    .type = sig.param_types[i],
+                    .is_const = true,
+                    .is_param = true,
+                    .span = sig.ast->params[i].span,
+                });
+                fn.params.push_back(static_cast<LocalId>(i));
+            }
+            mod_.functions.push_back(std::move(fn));
+        }
+    }
+
+    // Drain worklist of monomorphized generic functions (may discover transitive instantiations).
+    std::size_t idx = 0;
+    while (idx < pending_mono_funs_.size()) {
+        const auto item = pending_mono_funs_[idx++];
+        if (item.ast != nullptr && item.ast->body != nullptr) {
+            lower_function(item.canonical_name, item.ast, item.owner_struct,
+                           item.type_env, true);
+        }
+    }
+}
+
+void
+ModuleAnalyzer::lower_function(const std::string& canonical_name,
+                               const ast::FunDecl* decl,
+                               const std::string& owner_struct,
+                               const std::map<std::string, TypeId>& type_env,
+                               bool is_monomorphized)
+{
+    const auto& sig = fn_sigs_.at(canonical_name);
+    HirFunction fn;
+    fn.name = canonical_name;
+    fn.is_pub = decl->is_pub;
+    fn.is_extern = decl->is_extern;
+    for (const auto& attr : decl->attrs) {
+        if (attr.name == "inline")
+            fn.is_inline = true;
+        else if (attr.name == "noinline")
+            fn.is_noinline = true;
+        else if (attr.name == "no_profile")
+            fn.is_no_profile = true;
+        else if (attr.name == "intrinsic")
+            fn.intrinsic_name = std::string(attr.arg);
+    }
+    fn.is_monomorphized = is_monomorphized;
+    fn.ret_type = sig.ret_type;
+    fn.span = decl->span;
+
+    cur_unsafe_ = std::ranges::any_of(
+        decl->attrs, [](const auto& a) { return a.name == "unsafe"; });
+    cur_fn_ = &fn;
+    cur_declares_return_ = decl->ret_type != nullptr;
+    cur_owner_struct_ = owner_struct;
+    cur_module_prefix_ = sig.module_prefix;
+    cur_type_env_ = &type_env;
+    scopes_.clear();
+    local_states_.clear();
+    cur_region_depth_ = 0;
+    active_regions_.clear();
+
+    push_scope({}, false, false, std::nullopt);
+    for (std::size_t i = 0; i < decl->params.size(); ++i) {
+        const auto& p = decl->params[i];
+        const TypeId pty = sig.param_types[i];
+        const LocalId lid =
+            declare_local(p.name, pty, true, true, p.span, std::nullopt,
+                          std::nullopt, std::nullopt);
+        fn.params.push_back(lid);
+    }
+
+    fn.body = lower_block(decl->body, {}, false, false, std::nullopt,
+                          nullptr);
+    pop_scope();
+
+    cur_fn_ = nullptr;
+    cur_module_prefix_.clear();
+    cur_type_env_ = nullptr;
+    mod_.functions.push_back(std::move(fn));
+}
+
+void ModuleAnalyzer::check_finite_layouts()
+{
+    enum class Mark : std::uint8_t { White, Grey, Black };
+    std::unordered_map<TypeId, Mark> marks;
+    auto visit = [this, &marks](auto&& self, TypeId id) -> void {
+        const auto kind = mod_.types.get(id).kind;
+        const bool nominal = std::holds_alternative<StructType>(kind) ||
+                             std::holds_alternative<EnumType>(kind);
+        if (nominal) {
+            Mark& mark = marks[id];
+            if (mark == Mark::Black)
+                return;
+            if (mark == Mark::Grey) {
+                diag_.report_error(
+                    "S0021",
+                    std::format("type '{}' contains itself by value and has infinite size",
+                                mod_.types.to_string(id)),
+                    type_decl_span(mod_.types.to_string(id)),
+                    "store the recursive part behind a pointer or a collection such as Vec");
+                mark = Mark::Black;
+                return;
+            }
+            mark = Mark::Grey;
+        }
+        if (const auto* st = std::get_if<StructType>(&kind)) {
+            for (const auto& f : mod_.structs[st->struct_id].fields)
+                self(self, f.type);
+        } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+            for (const auto& v : mod_.enums[et->enum_id].variants) {
+                for (const TypeId p : v.payload)
+                    self(self, p);
+            }
+        } else if (const auto* ar = std::get_if<ArrayType>(&kind)) {
+            self(self, ar->elem);
+        } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+            for (const TypeId el : tt->elems)
+                self(self, el);
+        } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+            for (const TypeId m : ut->members)
+                self(self, m);
+        }
+        if (nominal)
+            marks[id] = Mark::Black;
+    };
+    for (const auto& [name, id] : struct_name_to_type_)
+        visit(visit, id);
+    for (const auto& [name, id] : enum_name_to_type_)
+        visit(visit, id);
+}
+
+void ModuleAnalyzer::propagate_call_graph_effects()
+{
+    std::unordered_map<std::string, std::size_t> name_to_idx;
+    for (std::size_t i = 0; i < mod_.functions.size(); ++i)
+        name_to_idx[mod_.functions[i].name] = i;
+
+    const auto spread = [&](const auto& edges, bool HirFunction::*effect) {
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (auto& fn : mod_.functions) {
+                const auto it = edges.find(fn.name);
+                if (fn.*effect || it == edges.end())
+                    continue;
+                for (const std::string& callee : it->second) {
+                    const auto cit = name_to_idx.find(callee);
+                    if (cit != name_to_idx.end() &&
+                        mod_.functions[cit->second].*effect) {
+                        fn.*effect = true;
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+    };
+    spread(ctor_edges_, &HirFunction::allocates);
+    spread(call_edges_, &HirFunction::is_suspending);
+}
+
+void ModuleAnalyzer::report_once(std::string code, std::string message,
+                                 source::SourceSpan span, std::string hint)
+{
+    if (reported_
+            .emplace(span.start.file, span.start.offset, span.length,
+                     message)
+            .second)
+        diag_.report_error(std::move(code), std::move(message), span,
+                           std::move(hint));
+}
+
+} // namespace slang::sema

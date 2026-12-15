@@ -1,0 +1,468 @@
+/// @file
+/// @brief Module symbol indexing: declarations, signatures, and methods.
+
+#include "module_analyzer.hpp"
+
+#include "syntax_queries.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+std::string ModuleAnalyzer::qualify_name(std::string_view prefix,
+                                         std::string_view name) const
+{
+    if (prefix.empty())
+        return std::string(name);
+    return std::format("{}.{}", prefix, name);
+}
+
+std::string
+ModuleAnalyzer::resolve_local_or_qualified(std::string_view name) const
+{
+    if (!cur_module_prefix_.empty()) {
+        const std::string q = std::format("{}.{}", cur_module_prefix_, name);
+        if (fn_sigs_.contains(q) || struct_decls_.contains(q) ||
+            enum_decls_.contains(q) || const_decls_.contains(q) ||
+            alias_decls_.contains(q) || interface_decls_.contains(q)) {
+            return q;
+        }
+    }
+    return std::string(name);
+}
+
+void ModuleAnalyzer::index_program_items(const ast::Program* prog,
+                                         std::string_view prefix)
+{
+    if (prog == nullptr)
+        return;
+    for (const ast::Item* item : prog->items) {
+        std::visit(
+            [this, prefix](const auto& decl) {
+                using T = std::decay_t<decltype(decl)>;
+                if constexpr (std::is_same_v<T, ast::StructDecl>) {
+                    register_struct_decl(&decl, prefix);
+                } else if constexpr (std::is_same_v<T, ast::EnumDecl>) {
+                    register_enum_decl(&decl, prefix);
+                } else if constexpr (std::is_same_v<
+                                         T, ast::InterfaceDecl>) {
+                    register_interface_decl(&decl, prefix);
+                } else if constexpr (std::is_same_v<
+                                         T, ast::TypeAliasDecl>) {
+                    register_alias_decl(&decl, prefix);
+                } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
+                    register_const_decl(&decl, prefix);
+                } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
+                    register_fun_decl(&decl, prefix);
+                }
+            },
+            item->kind);
+    }
+}
+
+void
+ModuleAnalyzer::pass1_index_symbols(
+    std::span<const ast::Program* const> programs,
+    std::span<const ImportedModule> imports)
+{
+    // Step 1a: Register imported modules under `<canonical_name>.<sym>` and aliases.
+    for (const auto& imp : imports) {
+        import_aliases_[imp.alias] = imp.canonical_name;
+        import_aliases_[imp.canonical_name] = imp.canonical_name;
+        for (const ast::Program* prog : imp.programs)
+            index_program_items(prog, imp.canonical_name);
+    }
+
+    // Step 1b: Register current module's top-level names and import aliases.
+    for (const ast::Program* prog : programs) {
+        if (prog == nullptr)
+            continue;
+        for (const auto& imp : prog->imports) {
+            if (!imp.path.empty()) {
+                std::string canon;
+                for (std::size_t i = 0; i < imp.path.size(); ++i) {
+                    if (i > 0) canon.push_back('.');
+                    canon += imp.path[i];
+                }
+                const std::string alias =
+                    imp.alias.empty() ? std::string(imp.path.back())
+                                      : std::string(imp.alias);
+                import_aliases_[alias] = canon;
+            }
+        }
+        index_program_items(prog, {});
+    }
+
+    // Step 1c: Resolve concrete struct fields, enum payloads, interface methods,
+    // module constants, and non-generic function signatures.
+    auto prefix_of = [](std::string_view cname) -> std::string {
+        const auto dot = cname.rfind('.');
+        return dot == std::string_view::npos
+                   ? std::string{}
+                   : std::string(cname.substr(0, dot));
+    };
+    for (const auto& [name, decl] : struct_decls_) {
+        if (!decl->generics.empty())
+            continue;
+        cur_module_prefix_ = prefix_of(name);
+        populate_concrete_struct(name, decl, {});
+        cur_module_prefix_.clear();
+    }
+
+    for (const auto& [name, decl] : enum_decls_) {
+        if (!decl->generics.empty())
+            continue;
+        cur_module_prefix_ = prefix_of(name);
+        populate_concrete_enum(name, decl, {});
+        cur_module_prefix_.clear();
+    }
+
+    for (const auto& [name, decl] : interface_decls_) {
+        cur_module_prefix_ = prefix_of(name);
+        populate_interface(name, decl);
+        cur_module_prefix_.clear();
+    }
+
+    for (const auto& [name, decl] : const_decls_) {
+        cur_module_prefix_ = prefix_of(name);
+        resolve_top_const(name, decl);
+        cur_module_prefix_.clear();
+    }
+
+    for (auto& [name, sig] : fn_sigs_) {
+        if (sig.is_generic || sig.ast == nullptr ||
+            !sig.owner_struct.empty())
+            continue;
+        cur_module_prefix_ = sig.module_prefix;
+        resolve_fun_signature(sig, {}, sig.owner_struct);
+        cur_module_prefix_.clear();
+    }
+}
+
+void ModuleAnalyzer::check_duplicate(std::string_view name,
+                                     source::SourceSpan span)
+{
+    const std::string key(name);
+    if (!top_symbols_.insert(key).second) {
+        diag_.report_error(
+            "S0001", std::format("duplicate top-level symbol '{}'", name),
+            span);
+    }
+}
+
+void ModuleAnalyzer::check_signature_names(const ast::FunDecl& decl)
+{
+    check_unique(decl.generics, "type parameter");
+    check_unique(decl.params, "parameter");
+}
+
+void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
+                                          std::string_view prefix)
+{
+    const std::string name = qualify_name(prefix, decl->name);
+    check_duplicate(name, decl->span);
+    check_unique(decl->generics, "type parameter");
+    check_unique(decl->fields, "field");
+    check_unique(decl->methods, "method");
+    for (const ast::FunDecl* m : decl->methods)
+        check_signature_names(*m);
+    struct_decls_[name] = decl;
+    if (decl->generics.empty()) {
+        const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
+        mod_.structs.push_back(HirStruct{
+            .id = sid,
+            .name = name,
+            .is_pub = decl->is_pub,
+            .is_packed = decl->is_packed,
+        });
+        struct_name_to_id_[name] = sid;
+        struct_name_to_type_[name] = mod_.types.intern_struct(sid, name);
+    }
+}
+
+void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
+                                        std::string_view prefix)
+{
+    const std::string name = qualify_name(prefix, decl->name);
+    check_duplicate(name, decl->span);
+    check_unique(decl->generics, "type parameter");
+    check_unique(decl->variants, "variant");
+    check_unique(decl->methods, "method");
+    for (const ast::FunDecl* m : decl->methods)
+        check_signature_names(*m);
+    enum_decls_[name] = decl;
+    if (decl->generics.empty()) {
+        const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
+        mod_.enums.push_back(HirEnum{
+            .id = eid,
+            .name = name,
+            .is_pub = decl->is_pub,
+        });
+        enum_name_to_id_[name] = eid;
+        enum_name_to_type_[name] = mod_.types.intern_enum(eid, name);
+    }
+}
+
+void ModuleAnalyzer::register_interface_decl(const ast::InterfaceDecl* decl,
+                                             std::string_view prefix)
+{
+    const std::string name = qualify_name(prefix, decl->name);
+    check_duplicate(name, decl->span);
+    check_unique(decl->generics, "type parameter");
+    check_unique(decl->methods, "method");
+    for (const ast::FunDecl* m : decl->methods)
+        check_signature_names(*m);
+    interface_decls_[name] = decl;
+    const auto iid = static_cast<std::uint32_t>(mod_.interfaces.size());
+    mod_.interfaces.push_back(HirInterface{
+        .id = iid,
+        .name = name,
+        .is_pub = decl->is_pub,
+    });
+    interface_name_to_id_[name] = iid;
+    interface_name_to_type_[name] = mod_.types.intern_interface(iid, name);
+}
+
+void ModuleAnalyzer::register_alias_decl(const ast::TypeAliasDecl* decl,
+                                         std::string_view prefix)
+{
+    const std::string name = qualify_name(prefix, decl->name);
+    check_duplicate(name, decl->span);
+    alias_decls_[name] = decl;
+}
+
+void ModuleAnalyzer::register_const_decl(const ast::ConstDecl* decl,
+                                         std::string_view prefix)
+{
+    const std::string name = qualify_name(prefix, decl->name);
+    check_duplicate(name, decl->span);
+    const_decls_[name] = decl;
+}
+
+void ModuleAnalyzer::register_fun_decl(const ast::FunDecl* decl,
+                                       std::string_view prefix)
+{
+    const std::string name =
+        decl->is_extern ? std::string(decl->name)
+                        : qualify_name(prefix, decl->name);
+    if (decl->is_extern && fn_sigs_.contains(name))
+        return;
+    check_duplicate(name, decl->span);
+    check_signature_names(*decl);
+    fn_sigs_[name] = FnSig{
+        .name = name,
+        .ast = decl,
+        .owner_struct = {},
+        .module_prefix = std::string(prefix),
+        .is_generic = !decl->generics.empty(),
+    };
+}
+
+void
+ModuleAnalyzer::populate_concrete_struct(
+    const std::string& canonical_name, const ast::StructDecl* decl,
+    const std::map<std::string, TypeId>& type_env)
+{
+    const auto dot_pos = canonical_name.rfind('.');
+    const std::string mod_pref =
+        dot_pos == std::string::npos
+            ? std::string{}
+            : canonical_name.substr(0, dot_pos);
+    const std::string prev_pref = cur_module_prefix_;
+    cur_module_prefix_ = mod_pref;
+
+    const std::uint32_t sid = struct_name_to_id_.at(canonical_name);
+    mod_.structs[sid].fields.clear();
+    mod_.structs[sid].methods.clear();
+
+    std::vector<HirStructField> fields;
+    fields.reserve(decl->fields.size());
+    for (const auto& f : decl->fields) {
+        fields.push_back(HirStructField{
+            .name = std::string(f.name),
+            .type = resolve_part(f.type, type_env, canonical_name),
+            .is_pub = f.is_pub,
+            .is_raw = is_raw_ptr_name(f.type),
+        });
+    }
+    mod_.structs[sid].fields = std::move(fields);
+
+    auto methods =
+        register_methods(canonical_name, mod_pref, decl->methods, type_env);
+    auto& hs = mod_.structs[sid];
+    hs.methods = std::move(methods);
+    const bool has_drop = std::ranges::any_of(
+        decl->methods,
+        [](const ast::FunDecl* m) { return m->name == "drop"; });
+    if (has_drop) {
+        hs.implements_drop = true;
+        hs.drop_fn_name = std::format("{}.drop", canonical_name);
+    }
+    // Only std containers name a method `relocate` for the compiler.
+    if ((canonical_name.starts_with("std.collections.") ||
+         canonical_name.starts_with("std.core.Owned")) &&
+        std::ranges::any_of(decl->methods, [](const ast::FunDecl* m) {
+            return m->name == "relocate";
+        })) {
+        hs.relocate_fn_name = std::format("{}.relocate", canonical_name);
+    }
+    cur_module_prefix_ = prev_pref;
+}
+
+std::vector<std::string>
+ModuleAnalyzer::register_methods(const std::string& owner,
+                                 const std::string& mod_pref,
+                                 std::span<const ast::FunDecl* const> decls,
+                                 const std::map<std::string, TypeId>& type_env)
+{
+    std::vector<std::string> names;
+    for (const ast::FunDecl* m : decls) {
+        const std::string mname = std::format("{}.{}", owner, m->name);
+        names.push_back(mname);
+        FnSig sig{
+            .name = mname,
+            .ast = m,
+            .owner_struct = owner,
+            .module_prefix = mod_pref,
+            .is_generic = !m->generics.empty(),
+        };
+        if (!sig.is_generic)
+            resolve_fun_signature(sig, type_env, owner);
+        fn_sigs_[mname] = std::move(sig);
+        method_type_envs_[mname] = type_env;
+    }
+    return names;
+}
+
+void
+ModuleAnalyzer::queue_method_bodies(
+    const std::string& owner, const std::vector<std::string>& methods,
+    const std::map<std::string, TypeId>& type_env)
+{
+    if (cur_fn_ == nullptr)
+        return;
+    for (const std::string& mname : methods) {
+        const auto& sig = fn_sigs_.at(mname);
+        if (!sig.is_generic && sig.ast != nullptr &&
+            sig.ast->body != nullptr) {
+            pending_mono_funs_.push_back(
+                PendingMonoFun{mname, sig.ast, owner, type_env});
+        }
+    }
+}
+
+source::SourceSpan ModuleAnalyzer::type_decl_span(const std::string& name) const
+{
+    if (auto it = struct_decls_.find(name); it != struct_decls_.end())
+        return it->second->span;
+    if (auto it = enum_decls_.find(name); it != enum_decls_.end())
+        return it->second->span;
+    return {};
+}
+
+void
+ModuleAnalyzer::populate_concrete_enum(
+    const std::string& canonical_name, const ast::EnumDecl* decl,
+    const std::map<std::string, TypeId>& type_env)
+{
+    const auto dot_pos = canonical_name.rfind('.');
+    const std::string prev_pref = cur_module_prefix_;
+    cur_module_prefix_ =
+        dot_pos == std::string::npos
+            ? std::string{}
+            : canonical_name.substr(0, dot_pos);
+    const std::uint32_t eid = enum_name_to_id_.at(canonical_name);
+    mod_.enums[eid].variants.clear();
+
+    std::vector<HirEnumVariant> variants;
+    std::uint32_t tag = 0;
+    for (const auto& v : decl->variants) {
+        HirEnumVariant hv{.name = std::string(v.name), .tag = tag++};
+        for (const ast::TypeNode* fty : v.fields)
+            hv.payload.push_back(resolve_part(fty, type_env, canonical_name));
+        variants.push_back(std::move(hv));
+    }
+    mod_.enums[eid].variants = std::move(variants);
+    const std::string mod_pref = cur_module_prefix_;
+    const auto methods =
+        register_methods(canonical_name, mod_pref, decl->methods, type_env);
+    for (const ast::FunDecl* m : decl->methods) {
+        if (m->name == "drop") {
+            diag_.report_error(
+                "S0029", "an enum cannot define its own destructor", m->span,
+                "payloads are destroyed automatically; put the destructor on a payload type");
+        }
+    }
+    queue_method_bodies(canonical_name, methods, type_env);
+    cur_module_prefix_ = prev_pref;
+}
+
+void ModuleAnalyzer::populate_interface(const std::string& name,
+                                        const ast::InterfaceDecl* decl)
+{
+    const std::uint32_t iid = interface_name_to_id_.at(name);
+    std::map<std::string, TypeId> base_env;
+    for (const auto& g : decl->generics)
+        base_env[std::string(g.name)] = mod_.types.intern_type_param(std::string(g.name));
+    std::vector<HirInterfaceMethod> methods;
+    for (const ast::FunDecl* m : decl->methods) {
+        std::map<std::string, TypeId> m_env = base_env;
+        for (const auto& g : m->generics)
+            m_env[std::string(g.name)] = mod_.types.intern_type_param(std::string(g.name));
+        HirInterfaceMethod hm{.name = std::string(m->name)};
+        for (const auto& p : m->params) {
+            if (p.is_self)
+                continue;
+            hm.params.push_back(resolve_type(p.type, m_env, name));
+        }
+        hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, m_env, name)
+                                        : mod_.types.void_ty();
+        methods.push_back(std::move(hm));
+    }
+    mod_.interfaces[iid].methods = std::move(methods);
+}
+
+void
+ModuleAnalyzer::resolve_fun_signature(
+    FnSig& sig, const std::map<std::string, TypeId>& type_env,
+    const std::string& self_struct)
+{
+    sig.param_types.clear();
+    for (const auto& p : sig.ast->params) {
+        if (p.is_self) {
+            TypeId self_ty = mod_.types.error_ty();
+            if (const auto st = struct_name_to_type_.find(self_struct);
+                st != struct_name_to_type_.end())
+                self_ty = st->second;
+            else if (const auto en = enum_name_to_type_.find(self_struct);
+                     en != enum_name_to_type_.end())
+                self_ty = en->second;
+            if (p.is_ptr_self)
+                self_ty = mod_.types.intern_pointer(self_ty, p.is_mut_self);
+            else if (p.type != nullptr)
+                self_ty = resolve_type(p.type, type_env, self_struct);
+            sig.param_types.push_back(self_ty);
+        } else {
+            sig.param_types.push_back(
+                resolve_part(p.type, type_env, self_struct));
+        }
+    }
+    sig.ret_type = sig.ast->ret_type != nullptr
+                       ? resolve_part(sig.ast->ret_type, type_env, self_struct)
+                       : mod_.types.void_ty();
+}
+
+} // namespace slang::sema
