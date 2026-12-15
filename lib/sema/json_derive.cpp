@@ -111,6 +111,45 @@ public:
                                    .arms = arena_.alloc_span(arms)});
     }
 
+    /// @brief Builds `"text"`.
+    const ast::Expr* text(std::string_view value)
+    {
+        return expr(ast::StringLitExpr{.value = arena_.intern(value)});
+    }
+
+    /// @brief Builds `match scrutinee { names[0](bindings[0]...) => blocks[0] ... }`.
+    const ast::Expr*
+    match_variants(const ast::Expr* scrutinee,
+                   const std::vector<std::string_view>& names,
+                   const std::vector<std::vector<std::string_view>>& bindings,
+                   const std::vector<const ast::BlockStmt*>& blocks)
+    {
+        const auto path_pattern = [this](std::string_view name,
+                                         std::vector<const ast::Pattern*> subs) {
+            std::vector<std::string_view> path{arena_.intern(name)};
+            const bool has_parens = !subs.empty();
+            return arena_.make<ast::Pattern>(ast::Pattern{
+                .span = span_,
+                .kind = ast::PathPattern{.path = arena_.alloc_span(path),
+                                         .subpatterns = arena_.alloc_span(subs),
+                                         .has_parens = has_parens}});
+        };
+        std::vector<ast::MatchArm> arms;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            std::vector<const ast::Pattern*> subs;
+            for (const std::string_view binding : bindings[i])
+                subs.push_back(path_pattern(binding, {}));
+            arms.push_back(
+                ast::MatchArm{.pattern = path_pattern(names[i], std::move(subs)),
+                              .block_body = blocks[i],
+                              .expr_body = nullptr,
+                              .span = span_});
+        }
+        return expr(ast::MatchExpr{.label = {},
+                                   .scrutinee = scrutinee,
+                                   .arms = arena_.alloc_span(arms)});
+    }
+
 private:
     ast::BumpArena& arena_;
     source::SourceSpan span_;
@@ -239,8 +278,48 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
     }
 
     // Fields of other std types are internals such as raw buffers.
-    if (st == nullptr || name.starts_with("std."))
+    if (name.starts_with("std."))
         return out;
+    if (st == nullptr) {
+        // `{"type": "Variant", "value": ...}`: the value is left out for a
+        // variant that holds nothing, and is an array for several values.
+        const auto& variants =
+            mod.enums[std::get<EnumType>(kind).enum_id].variants;
+        std::vector<std::string_view> names;
+        std::vector<std::vector<std::string_view>> bindings;
+        std::vector<const ast::BlockStmt*> arms;
+        for (const auto& variant : variants) {
+            std::vector<std::string_view> held;
+            for (std::size_t i = 0; i < variant.payload.size(); ++i) {
+                // `$` cannot appear in source, so these hide nothing.
+                held.push_back(arena.intern(std::format("$held{}", i)));
+            }
+            std::vector<const ast::Expr*> calls;
+            const auto call = [&](std::string_view method,
+                                  std::vector<const ast::Expr*> args) {
+                calls.push_back(
+                    b.try_call(b.field(writer, method), std::move(args)));
+            };
+            call("begin_object", {});
+            call("field", {b.text("type"), b.text(variant.name)});
+            if (held.size() == 1) {
+                call("field",
+                     {b.text("value"), b.address(b.ident(held.front()))});
+            } else if (held.size() > 1) {
+                call("key", {b.text("value")});
+                call("begin_array", {});
+                for (const std::string_view binding : held)
+                    call("write", {b.address(b.ident(binding))});
+                call("end_array", {});
+            }
+            call("end_object", {});
+            names.push_back(variant.name);
+            bindings.push_back(std::move(held));
+            arms.push_back(b.block(calls));
+        }
+        steps.push_back(b.match_variants(place, names, bindings, arms));
+        return finish();
+    }
     on_writer("begin_object", {});
     for (const auto& f : mod.structs[st->struct_id].fields) {
         on_writer("field", {b.expr(ast::StringLitExpr{

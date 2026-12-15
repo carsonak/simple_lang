@@ -1488,3 +1488,44 @@ TEST_CASE("An entry file named without a directory finds its modules",
     CHECK(out.str() == "13\n");
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("Enums are written as JSON with their variant and value",
+          "[driver][std][e2e][json]")
+{
+    CHECK(run_std_program("slang_enum_json_test", R"SL(import std.core;
+import std.collections;
+import std.io;
+import std.json;
+
+enum Shape {
+    Dot,
+    Circle(f64),
+    Rect(i64, i64),
+    Group(str, collections.Vec![Shape]),
+}
+
+enum Tagged![T] { One(T), Nothing }
+
+fun written![T](val: T, want: str) -> bool {
+    var out = io.MemWriter();
+    match json.encode_writer(out.&mut, move val) {
+        core.Result.Ok(_) => { return out.as_str() == want; }
+        core.Result.Err(_) => { return false; }
+    }
+}
+
+fun main() -> i32 {
+    if not written(Shape.Dot, "{\"type\":\"Dot\"}") { return 1; }
+    if not written(Shape.Circle(2.5), "{\"type\":\"Circle\",\"value\":2.5}") { return 2; }
+    if not written(Shape.Rect(3, 4), "{\"type\":\"Rect\",\"value\":[3,4]}") { return 3; }
+    var members = collections.Vec![Shape]();
+    members.push(Shape.Dot);
+    const group = Shape.Group("g", move members);
+    const want = "{\"type\":\"Group\",\"value\":[\"g\",[{\"type\":\"Dot\"}]]}";
+    if not written(group.&, want) or not written(group.&, want) { return 4; }
+    if not written(Tagged![i64].One(7), "{\"type\":\"One\",\"value\":7}") { return 5; }
+    if not written(Tagged![str].Nothing, "{\"type\":\"Nothing\"}") { return 6; }
+    return 0;
+}
+)SL") == 0);
+}
