@@ -515,6 +515,13 @@ private:
             hs.implements_drop = true;
             hs.drop_fn_name = std::format("{}.drop", canonical_name);
         }
+        // Only std containers name a method `relocate` for the compiler.
+        if (canonical_name.starts_with("std.collections.") &&
+            std::ranges::any_of(decl->methods, [](const ast::FunDecl* m) {
+                return m->name == "relocate";
+            })) {
+            hs.relocate_fn_name = std::format("{}.relocate", canonical_name);
+        }
         cur_module_prefix_ = prev_pref;
     }
 
@@ -4599,9 +4606,10 @@ private:
 
         // Built-in low-level pointer/slice/size intrinsics for pure-simple_lang std
         if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
-            static constexpr std::array<std::string_view, 8> kRawMemory{
+            static constexpr std::array<std::string_view, 9> kRawMemory{
                 "ptr_offset", "ptr_read",       "ptr_write",    "drop_in_place",
-                "slice_from_raw", "str_from_raw", "slice_ptr", "str_ptr"};
+                "slice_from_raw", "str_from_raw", "slice_ptr", "str_ptr",
+                "relocate_in_place"};
             if (std::ranges::find(kRawMemory, id->name) != kRawMemory.end())
                 require_unsafe(std::format("'{}'", id->name), span);
             if (id->name == "size_of" && id->generic_args.size() == 1 &&
@@ -4706,6 +4714,25 @@ private:
                 HirCall hc;
                 hc.callee_name = "__slang_drop_in_place";
                 hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+                hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
+                    .type = resolve_type(id->generic_args[0], *cur_type_env_,
+                                         cur_owner_struct_),
+                    .span = span,
+                    .kind = HirIntLit{.value = BigInt(0)},
+                }));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = mod_.types.void_ty(),
+                    .span = span,
+                    .kind = std::move(hc),
+                });
+            }
+            if (id->name == "relocate_in_place" &&
+                id->generic_args.size() == 1 && call.args.size() == 3) {
+                HirCall hc;
+                hc.callee_name = "__slang_relocate_in_place";
+                for (const ast::Expr* a : call.args)
+                    hc.args.push_back(lower_expr(a, kInvalidTypeId));
+                // The last operand only carries the type; it is never evaluated.
                 hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
                     .type = resolve_type(id->generic_args[0], *cur_type_env_,
                                          cur_owner_struct_),

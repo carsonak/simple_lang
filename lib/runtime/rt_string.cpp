@@ -480,6 +480,16 @@ SlangStr slang_rt_string_view(const SlangString* s)
     return SlangStr{.ptr = s->data, .len = static_cast<int64_t>(s->length)};
 }
 
+void slang_rt_string_relocate(SlangString** s, SlangRegion* from,
+                              SlangRegion* to)
+{
+    if (s == nullptr || *s == nullptr || from == nullptr ||
+        (*s)->region != from)
+        return;
+    *s = slang_rt_string_new((*s)->data, static_cast<int64_t>((*s)->length),
+                             to);
+}
+
 void slang_rt_string_drop(SlangString* s)
 {
     if (s == nullptr || s->region != nullptr)

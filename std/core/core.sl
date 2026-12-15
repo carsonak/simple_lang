@@ -3,6 +3,7 @@
 
 extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
 extern "C" fun slang_rt_mem_free(ptr: *mut u8);
+extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
 extern "C" fun slang_rt_region_alloc(reg: *mut u8, size: usize, align: usize) -> *mut u8;
 extern "C" fun slang_rt_region_gen(reg: *u8) -> u64;
 extern "C" fun slang_rt_check_gen(reg: *u8, expected_gen: u64);
@@ -27,6 +28,20 @@ pub struct Arena {
     pub fun current() -> Self {
         const r = active_region();
         return Arena.{ reg: r, gen: if (r as usize) == 0 { yield 0; } else { yield slang_rt_region_gen(r); } };
+    }
+
+    /// The arena of the region `r`; the heap when `r` is null.
+    @[unsafe]
+    pub fun of(r: *mut u8) -> Self {
+        return Arena.{ reg: r, gen: if (r as usize) == 0 { yield 0; } else { yield slang_rt_region_gen(r); } };
+    }
+
+    /// Returns a copy, in this arena, of `bytes` bytes at `src`.
+    @[unsafe]
+    pub fun copy_in(self: *Self, src: *u8, bytes: usize) -> *mut u8 {
+        const fresh = self.alloc(bytes);
+        slang_rt_mem_copy(fresh, src, bytes as i64);
+        return fresh;
     }
 
     pub fun is_region(self: *Self) -> bool {

@@ -37,6 +37,21 @@ pub struct Vec![T] {
         };
     }
 
+    /// Moves what lives in the region `from`, which is about to end, into `to`.
+    @[unsafe]
+    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+        if self.arena.reg == from {
+            const dest = core.Arena.of(to);
+            if self.capacity > 0 {
+                self.data = dest.copy_in(self.data, self.capacity * size_of![T]());
+            }
+            self.arena = dest;
+        }
+        for var i: usize = 0; i < self.length; i += 1 {
+            relocate_in_place![T](self.slot(i), from, to);
+        }
+    }
+
     pub fun len(self: *Self) -> usize {
         return self.length;
     }
@@ -355,6 +370,21 @@ pub struct Deque![T] {
         };
     }
 
+    /// Moves what lives in the region `from`, which is about to end, into `to`.
+    @[unsafe]
+    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+        if self.arena.reg == from {
+            const dest = core.Arena.of(to);
+            if self.capacity > 0 {
+                self.data = dest.copy_in(self.data, self.capacity * size_of![T]());
+            }
+            self.arena = dest;
+        }
+        for var i: usize = 0; i < self.length; i += 1 {
+            relocate_in_place![T](self.slot(i), from, to);
+        }
+    }
+
     pub fun len(self: *Self) -> usize {
         return self.length;
     }
@@ -546,6 +576,24 @@ pub struct HashMap![K: Eq + Hash, V] {
             capacity: init_cap,
             arena: arena,
         };
+    }
+
+    /// Moves what lives in the region `from`, which is about to end, into `to`.
+    @[unsafe]
+    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+        if self.arena.reg == from {
+            const dest = core.Arena.of(to);
+            self.states = dest.copy_in(self.states, self.capacity);
+            self.keys = dest.copy_in(self.keys, self.capacity * size_of![K]());
+            self.vals = dest.copy_in(self.vals, self.capacity * size_of![V]());
+            self.arena = dest;
+        }
+        for var i: usize = 0; i < self.capacity; i += 1 {
+            if self.state(i) == 1 {
+                relocate_in_place![K](ptr_offset(self.keys, i * size_of![K]()), from, to);
+                relocate_in_place![V](ptr_offset(self.vals, i * size_of![V]()), from, to);
+            }
+        }
     }
 
     pub fun len(self: *Self) -> usize {

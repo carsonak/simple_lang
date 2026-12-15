@@ -413,6 +413,7 @@ struct HirStruct {
     bool is_packed = false;                   ///< Bit-packed layout flag.
     bool implements_drop = false;             ///< `true` when `fun drop(self: *mut Self)` is defined.
     std::string drop_fn_name = {};            ///< Canonical drop method name when `implements_drop == true`.
+    std::string relocate_fn_name = {};        ///< Method that moves a container out of a region, or empty.
     std::vector<HirStructField> fields = {};  ///< Ordered fields.
     std::vector<std::string> methods = {};    ///< Canonical method names (`Struct.method`).
 };

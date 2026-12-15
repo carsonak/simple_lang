@@ -36,6 +36,17 @@ namespace hir {
 ///         aggregates that contain one by value.
 [[nodiscard]] bool type_needs_drop(const HirModule& mod, TypeId id);
 
+/// @brief Reports whether a value of type @p id may own memory in a region,
+///        which has to be copied out when the value outlives that region.
+///
+/// References and shared boxes are not followed: they do not own what they
+/// point to.
+/// @param mod Module that owns the type table and nominal declarations.
+/// @param id Type to query.
+/// @return `true` for `String`, the std containers, and aggregates that hold one
+///         by value.
+[[nodiscard]] bool type_needs_relocate(const HirModule& mod, TypeId id);
+
 /// @brief Names the destructor of @p id for diagnostics and HIR dumps.
 /// @param mod Module that owns the type table and nominal declarations.
 /// @param id Type to query.

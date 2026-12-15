@@ -240,6 +240,13 @@ void slang_rt_string_clear(SlangString* s);
 /// @return Bytes valid until the string changes or is destroyed.
 SlangStr slang_rt_string_view(const SlangString* s);
 
+/// @brief Copies a String out of a region that is about to end.
+/// @param s Handle, replaced when its String lives in @p from.
+/// @param from Region being left.
+/// @param to Region that receives the copy, or `NULL` for the heap.
+void slang_rt_string_relocate(SlangString** s, SlangRegion* from,
+                              SlangRegion* to);
+
 /// @brief Destroys a string; one in a region is freed with the region.
 /// @param s String, or null.
 void slang_rt_string_drop(SlangString* s);

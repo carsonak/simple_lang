@@ -720,11 +720,18 @@ fun main() -> i64 {
 }
 )SL") == 0);
 
-    // Using a container after its region is gone traps (RT0002); the shell reports SIGABRT as 134.
-    CHECK(run_std_program("slang_std_region_stale_test", R"SL(import std.collections;
+    // A container moved into one that lives longer is not copied out yet, and
+    // using it after its region is gone traps (RT0002). The shell reports
+    // SIGABRT as 134.
+    CHECK(run_std_program("slang_std_region_stale_test", R"SL(import std.core;
+import std.collections;
 fun main() -> i64 {
-    const v = region { var t = collections.Vec![i64](); t.push(7); yield move t; };
-    return v.len() as i64 + (v.as_slice().len() as i64);
+    var outer = collections.Vec![collections.Vec![i64]]();
+    region { var t = collections.Vec![i64](); t.push(7); outer.push(move t); }
+    match outer.get(0) {
+        core.Option.Some(v) => { return v.as_slice().len() as i64; }
+        core.Option.None => { return 0; }
+    }
 }
 )SL") == 134);
 }
@@ -1648,6 +1655,99 @@ fun main() -> i32 {
     var line = String();
     if r.read_line(line.&mut).is_ok() or line.len() != 0 { return 11; }
     _ = fs.remove("probe.txt");
+    return 0;
+}
+)SL") == 0);
+}
+
+TEST_CASE("Values moved out of a region block are copied out of it",
+          "[driver][std][e2e][region]")
+{
+    CHECK(run_std_program("slang_relocate_test", R"SL(import std.core;
+import std.collections;
+
+struct Person { name: String; tags: collections.Vec![String]; }
+
+fun person(i: i64) -> Person {
+    region r {
+        var tags = collections.Vec![String]();
+        tags.push(f"tag{i}");
+        return Person.{ name: f"p{i}", tags: move tags };
+    }
+}
+fun check(p: *Person) -> bool {
+    return p.name == "p7" and p.tags.len() == 1 and p.tags.as_slice()[0] == "tag7";
+}
+fun maybe(ok: bool) -> core.Result![i64, String] {
+    if ok { return core.Result.Ok(1); }
+    return core.Result.Err(String("bad thing"));
+}
+fun inner(out: *mut String) -> core.Result![i64, String] {
+    region r {
+        out.* = f"stored {1}";
+        _ = maybe(false)?;
+    }
+    return core.Result.Ok(0);
+}
+
+fun main() -> i32 {
+    var out = String();
+    region r {
+        const t = f"hello{5}";
+        out = move t;
+    }
+    if out != "hello5" { return 1; }
+
+    const s = region r { const t = f"hi{5}"; yield t; };
+    if s != "hi5" { return 2; }
+
+    const v = region r {
+        var names = collections.Vec![String]();
+        for i <- 0..20 { names.push(f"n{i}"); }
+        var table = collections.HashMap![String, String]();
+        for i <- 0..20 { table.insert(f"k{i}", f"v{i}"); }
+        var q = collections.Deque![String]();
+        q.push_back(f"q");
+        yield (move names, move table, move q);
+    };
+    if v.0.len() != 20 or v.0.as_slice()[19] != "n19" { return 3; }
+    const hit = v.1.get(String("k13")).unwrap_or(s.&);
+    if hit.* != "v13" { return 4; }
+    if v.2.len() != 1 { return 5; }
+
+    const p = person(7);
+    if not check(p.&) { return 6; }
+
+    var held = String();
+    match inner(held.&mut) {
+        core.Result.Ok(_) => { return 7; }
+        core.Result.Err(e) => { if e != "bad thing" { return 8; } }
+    }
+    if held != "stored 1" { return 9; }
+
+    // Two levels out, and into the middle one.
+    var top = String();
+    region a {
+        var middle = String();
+        region b {
+            middle = f"m{1}";
+            top = f"t{2}";
+        }
+        if middle != "m1" { return 10; }
+    }
+    if top != "t2" { return 11; }
+
+    // Heap containers holding region strings are walked too.
+    const held_list = region r {
+        var list = collections.Vec![String]@(region: active_region())();
+        list.push(f"x{1}");
+        const opt = core.Option![collections.Vec![String]].Some(move list);
+        yield opt;
+    };
+    match held_list {
+        core.Option.Some(l) => { if l.as_slice()[0] != "x1" { return 12; } }
+        core.Option.None => { return 13; }
+    }
     return 0;
 }
 )SL") == 0);

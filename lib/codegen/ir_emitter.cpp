@@ -193,6 +193,7 @@ private:
         bool is_temporary = false; ///< Ends with its statement, not its block.
         TypeId type = kInvalidTypeId; ///< Type destroyed by `Drop`.
         llvm::Value* ptr = nullptr;   ///< Slot that holds the value or region.
+        llvm::Value* region = nullptr; ///< Slot of the region a `RestoreRegion` leaves.
         llvm::AllocaInst* flag = nullptr; ///< `i1` set while the value is owned; `nullptr` = always.
         const HirFor* loop = nullptr;     ///< Loop of a `Finally` entry.
         std::size_t control_depth = 0;    ///< Control targets outside `loop`.
@@ -782,6 +783,7 @@ private:
         local_types_.assign(fn.locals.size(), nullptr);
         alias_slots_.assign(fn.locals.size(), nullptr);
         local_flags_.assign(fn.locals.size(), nullptr);
+        local_region_depth_.assign(fn.locals.size(), 0);
         control_stack_.clear();
         cleanups_.clear();
 
@@ -1187,6 +1189,213 @@ private:
         builder_.SetInsertPoint(done);
     }
 
+    /// @brief Returns how many region blocks of this function are open.
+    [[nodiscard]] std::size_t open_region_count() const
+    {
+        return static_cast<std::size_t>(
+            std::ranges::count(cleanups_, Cleanup::Kind::RestoreRegion,
+                               &Cleanup::kind));
+    }
+
+    /// @brief Copies what @p val owns out of the given regions into @p to.
+    /// @param val Value being moved.
+    /// @param type Its type.
+    /// @param leaving Slots holding the regions it is moving out of.
+    /// @param to Region that receives it, or null for the heap.
+    /// @return The value, with its region memory replaced.
+    llvm::Value* relocate_value(llvm::Value* val, TypeId type,
+                                const std::vector<llvm::Value*>& leaving,
+                                llvm::Value* to)
+    {
+        llvm::AllocaInst* slot = spill(val, "reloc");
+        for (llvm::Value* region : leaving) {
+            emit_relocate_at(slot, type, builder_.CreateLoad(ptr_ty_, region),
+                             to);
+        }
+        return builder_.CreateLoad(val->getType(), slot);
+    }
+
+    /// @brief Prepares a value carried by a jump out of region blocks.
+    /// @param val Value being carried.
+    /// @param type Its type.
+    /// @param depth Cleanup depth of the jump's target.
+    /// @return The value, safe to use after the regions have ended.
+    llvm::Value* relocate_for_exit(llvm::Value* val, TypeId type,
+                                   std::size_t depth)
+    {
+        if (!type_needs_relocate(hir_, type))
+            return val;
+        std::vector<llvm::Value*> leaving;
+        llvm::Value* target = nullptr;
+        for (std::size_t i = cleanups_.size(); i > depth; --i) {
+            const Cleanup& c = cleanups_[i - 1];
+            if (c.kind == Cleanup::Kind::RestoreRegion) {
+                leaving.push_back(c.region);
+                target = c.ptr;
+            }
+        }
+        if (leaving.empty())
+            return val;
+        return relocate_value(val, type, leaving,
+                              builder_.CreateLoad(ptr_ty_, target));
+    }
+
+    /// @brief Prepares a value assigned to a place that may outlive the region
+    ///        it was built in.
+    ///
+    /// A variable declared outside some region blocks gets the value in its own
+    /// region. A place reached through a pointer or slice has an unknown
+    /// lifetime, so the value goes to the heap, which outlives everything.
+    /// @param val Value being stored.
+    /// @param type Its type.
+    /// @param target Place it is stored in.
+    /// @return The value, safe to keep in @p target.
+    llvm::Value* relocate_for_store(llvm::Value* val, TypeId type,
+                                    const HirExpr& target)
+    {
+        if (!type_needs_relocate(hir_, type))
+            return val;
+        const HirExpr* place = &target;
+        std::optional<std::size_t> depth;
+        for (;;) {
+            if (const auto* ref = std::get_if<HirLocalRef>(&place->kind)) {
+                depth = local_region_depth_[ref->local_id];
+                break;
+            }
+            const HirExpr* base = nullptr;
+            if (const auto* field = std::get_if<HirField>(&place->kind))
+                base = field->target.get();
+            else if (const auto* index = std::get_if<HirIndex>(&place->kind))
+                base = index->target.get();
+            if (base == nullptr)
+                break;
+            const auto& kind = hir_.types.get(base->type).kind;
+            if (std::holds_alternative<PointerType>(kind) ||
+                std::holds_alternative<SliceType>(kind))
+                break;
+            place = base;
+        }
+
+        // Region blocks, outermost first.
+        std::vector<const Cleanup*> open;
+        for (const Cleanup& c : cleanups_) {
+            if (c.kind == Cleanup::Kind::RestoreRegion)
+                open.push_back(&c);
+        }
+        std::vector<llvm::Value*> leaving;
+        for (std::size_t i = open.size(); i > depth.value_or(0); --i)
+            leaving.push_back(open[i - 1]->region);
+        llvm::Value* to = nullptr;
+        if (depth.has_value()) {
+            if (leaving.empty())
+                return val;
+            to = builder_.CreateLoad(ptr_ty_, open[*depth]->ptr);
+        } else {
+            // The region the caller handed in may end before the place does.
+            if (cur_hir_fn_->allocates && cur_hir_fn_->name != "main") {
+                leaving.push_back(open.empty() ? active_region_slot_
+                                               : open.front()->ptr);
+            }
+            if (leaving.empty())
+                return val;
+            to = llvm::ConstantPointerNull::get(ptr_ty_);
+        }
+        return relocate_value(val, type, leaving, to);
+    }
+
+    /// @brief Moves what the value at @p ptr owns out of the region @p from.
+    void emit_relocate_at(llvm::Value* ptr, TypeId type, llvm::Value* from,
+                          llvm::Value* to)
+    {
+        if (std::holds_alternative<StringType>(hir_.types.get(type).kind)) {
+            builder_.CreateCall(rt_fn("slang_rt_string_relocate", void_ty_,
+                                      {ptr_ty_, ptr_ty_, ptr_ty_}),
+                                {ptr, from, to});
+            return;
+        }
+        builder_.CreateCall(relocate_glue(type), {ptr, from, to});
+    }
+
+    /// @brief Returns `void(ptr value, ptr from, ptr to)` relocating an
+    ///        aggregate or container.
+    llvm::Function* relocate_glue(TypeId type)
+    {
+        if (const auto it = relocate_glue_.find(type);
+            it != relocate_glue_.end())
+            return it->second;
+        return emit_helper_fn(
+            std::format("__slang_relocate_glue_{}", type), void_ty_,
+            {ptr_ty_, ptr_ty_, ptr_ty_}, [&](llvm::Function* fn) {
+                relocate_glue_[type] = fn;
+                emit_relocate_members(type, fn->getArg(0), fn->getArg(1),
+                                      fn->getArg(2));
+                builder_.CreateRetVoid();
+            });
+    }
+
+    /// @brief Emits the body of relocate_glue() for @p type at @p ptr.
+    void emit_relocate_members(TypeId type, llvm::Value* ptr,
+                               llvm::Value* from, llvm::Value* to)
+    {
+        const auto member = [&](llvm::Value* at, TypeId t) {
+            if (type_needs_relocate(hir_, t))
+                emit_relocate_at(at, t, from, to);
+        };
+        const auto& kind = hir_.types.get(type).kind;
+        if (const auto* st = std::get_if<StructType>(&kind)) {
+            const auto& hs = hir_.structs[st->struct_id];
+            if (!hs.relocate_fn_name.empty()) {
+                const auto it = fn_map_.find(hs.relocate_fn_name);
+                if (it == fn_map_.end()) {
+                    report_internal_error(std::format(
+                        "internal error: method '{}' was not lowered",
+                        hs.relocate_fn_name));
+                    return;
+                }
+                std::vector<llvm::Value*> args{ptr, from, to};
+                if (fn_meta_.at(hs.relocate_fn_name)->allocates)
+                    args.push_back(llvm::ConstantPointerNull::get(ptr_ty_));
+                builder_.CreateCall(it->second, args);
+                return;
+            }
+            for (unsigned i = 0; i < hs.fields.size(); ++i) {
+                member(builder_.CreateStructGEP(struct_types_[st->struct_id],
+                                                ptr, i),
+                       hs.fields[i].type);
+            }
+        } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+            for (unsigned i = 0; i < tt->elems.size(); ++i) {
+                member(builder_.CreateStructGEP(lower_type(type), ptr, i),
+                       tt->elems[i]);
+            }
+        } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
+            for (std::uint64_t i = 0; i < at->length; ++i) {
+                member(builder_.CreateGEP(
+                           lower_type(at->elem), ptr,
+                           {llvm::ConstantInt::get(i64_ty_, i)}),
+                       at->elem);
+            }
+        } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+            const auto& variants = hir_.enums[et->enum_id].variants;
+            emit_drop_variants(
+                ptr, lower_type(type), variants.size(), [&](std::size_t v) {
+                    const auto& payload = variants[v].payload;
+                    for (std::uint32_t i = 0; i < payload.size(); ++i) {
+                        member(enum_payload_ptr(ptr, et->enum_id,
+                                                static_cast<std::uint32_t>(v),
+                                                i),
+                               payload[i]);
+                    }
+                });
+        } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+            emit_drop_variants(
+                ptr, lower_type(type), ut->members.size(), [&](std::size_t m) {
+                    member(builder_.CreateStructGEP(lower_type(type), ptr, 1),
+                           ut->members[m]);
+                });
+        }
+    }
+
     /// @brief Emits the work of one cleanup entry at the current position.
     void emit_cleanup(const Cleanup& c)
     {
@@ -1490,6 +1699,7 @@ private:
 
     void emit_stmt_kind(const HirLocalInit& s)
     {
+        local_region_depth_[s.local_id] = open_region_count();
         if (s.init == nullptr) {
             if (!lower_type(cur_hir_fn_->locals[s.local_id].type)->isVoidTy()) {
                 builder_.CreateStore(
@@ -1552,6 +1762,8 @@ private:
     void emit_stmt_kind(const HirReturn& s)
     {
         llvm::Value* val = s.value ? emit_expr(s.value.get()) : nullptr;
+        if (s.value != nullptr && val != nullptr && !is_terminated())
+            val = relocate_for_exit(val, s.value->type, 0);
         emit_return(val);
     }
 
@@ -1601,8 +1813,11 @@ private:
         if (tgt == nullptr || is_terminated())
             return;
         if (tgt->result_slot != nullptr && val != nullptr &&
-            !val->getType()->isVoidTy())
-            builder_.CreateStore(val, tgt->result_slot);
+            !val->getType()->isVoidTy()) {
+            builder_.CreateStore(
+                relocate_for_exit(val, s.value->type, tgt->cleanup_depth),
+                tgt->result_slot);
+        }
         emit_jump(tgt->yield_bb, tgt->cleanup_depth);
     }
 
@@ -1717,6 +1932,7 @@ private:
             llvm::Value* val = emit_expr(a.value.get());
             if (ptr == nullptr || val == nullptr)
                 return;
+            val = relocate_for_store(val, a.value->type, *a.target);
             emit_replace(*a.target, ptr, val);
             return;
         }
@@ -2276,7 +2492,10 @@ private:
                             load_enum_payload(val_slot, et->enum_id, e.err_tag,
                                               0));
                     }
-                    emit_return(builder_.CreateLoad(fn_ret_ty, err_slot));
+                    // The error leaves every region block of this function.
+                    emit_return(relocate_for_exit(
+                        builder_.CreateLoad(fn_ret_ty, err_slot),
+                        cur_hir_fn_->ret_type, 0));
 
                     builder_.SetInsertPoint(ok_bb);
                     if (expr->type == hir_.types.void_ty())
@@ -3316,6 +3535,16 @@ private:
             }
             return nullptr;
         }
+        if (call.callee_name == "__slang_relocate_in_place" &&
+            call.args.size() == 4) {
+            llvm::Value* ptr = emit_borrow(call.args[0].get());
+            llvm::Value* from = emit_borrow(call.args[1].get());
+            llvm::Value* to = emit_borrow(call.args[2].get());
+            const TypeId type = call.args[3]->type;
+            if (type_needs_relocate(hir_, type))
+                emit_relocate_at(ptr, type, from, to);
+            return nullptr;
+        }
         if (call.callee_name == "__slang_drop_in_place" &&
             call.args.size() == 2) {
             emit_drop_at(emit_borrow(call.args[0].get()), call.args[1]->type,
@@ -4310,7 +4539,8 @@ private:
         }
         builder_.CreateStore(reg, active_region_slot_);
         cleanups_.push_back(Cleanup{.kind = Cleanup::Kind::RestoreRegion,
-                                    .ptr = prev_slot});
+                                    .ptr = prev_slot,
+                                    .region = spill(reg, "region.own")});
         // A named handle may be moved away, so its binding owns the region.
         if (re.region_local.has_value()) {
             builder_.CreateStore(reg, local_slots_[*re.region_local]);
@@ -4320,6 +4550,12 @@ private:
         }
 
         llvm::Value* res = emit_block_expr(re.label, re.body.get(), res_ty);
+        // The block's own value leaves this region too.
+        if (res != nullptr && !is_terminated() &&
+            type_needs_relocate(hir_, res_ty)) {
+            res = relocate_value(res, res_ty, {cleanups_[depth].region},
+                                 builder_.CreateLoad(ptr_ty_, prev_slot));
+        }
 
         pop_cleanups(depth);
         return res;
@@ -4369,6 +4605,9 @@ private:
     std::vector<Cleanup> cleanups_;              ///< Pending scope-exit work.
     const HirExpr* block_lived_ = nullptr; ///< Temporary extended to its block.
     std::unordered_map<TypeId, llvm::Function*> drop_glue_;
+    std::unordered_map<TypeId, llvm::Function*> relocate_glue_;
+    /// Region blocks around each local's declaration.
+    std::vector<std::size_t> local_region_depth_;
     std::vector<llvm::Type*> local_types_;
     llvm::AllocaInst* active_region_slot_ = nullptr;
     std::vector<ControlTarget> control_stack_;

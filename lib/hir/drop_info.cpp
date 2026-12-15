@@ -61,7 +61,60 @@ bool needs_drop_rec(const HirModule& mod, TypeId id, std::vector<TypeId>& path)
     return result;
 }
 
+/// @brief Recursive worker behind type_needs_relocate().
+/// @param mod Module that owns the types.
+/// @param id Type to query.
+/// @param path Types being visited; stops on by-value cycles.
+/// @return `true` when @p id may own region memory.
+bool needs_relocate_rec(const HirModule& mod, TypeId id,
+                        std::vector<TypeId>& path)
+{
+    if (id == kInvalidTypeId || std::ranges::find(path, id) != path.end())
+        return false;
+
+    path.push_back(id);
+    const auto any_of = [&](const std::vector<TypeId>& ids) {
+        return std::ranges::any_of(ids, [&](TypeId t) {
+            return needs_relocate_rec(mod, t, path);
+        });
+    };
+    const bool result = std::visit(
+        [&](const auto& k) -> bool {
+            using T = std::decay_t<decltype(k)>;
+            if constexpr (std::is_same_v<T, StringType>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, StructType>) {
+                const auto& hs = mod.structs[k.struct_id];
+                return !hs.relocate_fn_name.empty() ||
+                       std::ranges::any_of(hs.fields, [&](const auto& f) {
+                           return needs_relocate_rec(mod, f.type, path);
+                       });
+            } else if constexpr (std::is_same_v<T, EnumType>) {
+                return std::ranges::any_of(
+                    mod.enums[k.enum_id].variants,
+                    [&](const auto& v) { return any_of(v.payload); });
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return any_of(k.elems);
+            } else if constexpr (std::is_same_v<T, UnionType>) {
+                return any_of(k.members);
+            } else if constexpr (std::is_same_v<T, ArrayType>) {
+                return needs_relocate_rec(mod, k.elem, path);
+            } else {
+                return false;
+            }
+        },
+        mod.types.get(id).kind);
+    path.pop_back();
+    return result;
+}
+
 } // namespace
+
+bool type_needs_relocate(const HirModule& mod, TypeId id)
+{
+    std::vector<TypeId> path;
+    return needs_relocate_rec(mod, id, path);
+}
 
 std::string_view handle_drop_fn(const TypeTable& types, TypeId id)
 {
