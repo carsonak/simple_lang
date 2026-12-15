@@ -22,3 +22,6 @@ target_link_libraries(
     PUBLIC slang_bigint
     PRIVATE slang_compiler_options
 )
+
+# Linked into compiled programs too, which must not depend on LTO of this build
+set_target_properties(slang_rt PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)

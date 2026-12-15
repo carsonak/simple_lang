@@ -1,0 +1,4 @@
+# Clang only. Conversions that are well defined but often a mistake are checked
+# in this project's code; the standard library relies on them.
+[{implicit-unsigned-integer-truncation,implicit-signed-integer-truncation,implicit-integer-sign-change}]
+src:*/include/c++/*

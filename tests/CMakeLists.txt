@@ -1,79 +1,78 @@
+# Compiled once and linked into every test program
+add_library(slang_sanitizer_options OBJECT support/sanitizer_options.cpp)
+target_include_directories(
+    slang_sanitizer_options PRIVATE ${PROJECT_SOURCE_DIR}/include
+)
+target_link_libraries(slang_sanitizer_options PRIVATE slang_compiler_options)
+
+# slang_add_test(<name> SOURCES <file>... LIBRARIES <target>...)
+function(slang_add_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    add_executable(${name} ${arg_SOURCES})
+    target_link_libraries(
+        ${name} PRIVATE Catch2::Catch2WithMain slang_compiler_options
+                        slang_sanitizer_options ${arg_LIBRARIES}
+    )
+    catch_discover_tests(${name})
+endfunction()
+
 if(SIMPLE_LANG_ENABLE_TESTING)
-    add_executable(
+    slang_add_test(
         test_bigint
-        bigint/test_bigint_parse.cpp
-        bigint/test_bigint_compare_shift.cpp
-        bigint/test_bigint_add_sub.cpp
-        bigint/test_bigint_mul.cpp
-        bigint/test_bigint_div_pow.cpp
-        bigint/test_bigint_bitwise_nt.cpp
-        bigint/test_bigrat.cpp
-        bigint/test_bigfloat.cpp
+        SOURCES
+            bigint/test_bigint_parse.cpp
+            bigint/test_bigint_compare_shift.cpp
+            bigint/test_bigint_add_sub.cpp
+            bigint/test_bigint_mul.cpp
+            bigint/test_bigint_div_pow.cpp
+            bigint/test_bigint_bitwise_nt.cpp
+            bigint/test_bigrat.cpp
+            bigint/test_bigfloat.cpp
+        LIBRARIES slang_bigint
     )
-    target_link_libraries(
-        test_bigint PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                            slang_bigint
+    slang_add_test(
+        test_source_reader
+        SOURCES source/test_source_reader.cpp
+        LIBRARIES slang_source
     )
-
-    add_executable(test_source_reader source/test_source_reader.cpp)
-    target_link_libraries(
-        test_source_reader PRIVATE Catch2::Catch2WithMain
-                                   slang_compiler_options slang_source
+    slang_add_test(
+        test_lexer
+        SOURCES lexer/test_lexer.cpp
+        LIBRARIES slang_lexer
     )
-
-    add_executable(test_lexer lexer/test_lexer.cpp)
-    target_link_libraries(
-        test_lexer PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                           slang_lexer
+    slang_add_test(
+        test_parser
+        SOURCES parser/test_parser.cpp
+        LIBRARIES slang_parser slang_module
     )
-
-    add_executable(test_parser parser/test_parser.cpp)
-    target_link_libraries(
-        test_parser PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                            slang_parser slang_module
+    slang_add_test(
+        test_sema_hir
+        SOURCES sema/test_sema_hir.cpp
+        LIBRARIES slang_parser slang_sema slang_hir
     )
-
-    add_executable(test_sema_hir sema/test_sema_hir.cpp)
-    target_link_libraries(
-        test_sema_hir PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                              slang_parser slang_sema slang_hir
+    slang_add_test(
+        test_logger_and_diag
+        SOURCES support/test_logger_and_diag.cpp
+        LIBRARIES slang_support slang_diag slang_source
     )
-
-    add_executable(test_logger_and_diag support/test_logger_and_diag.cpp)
-    target_link_libraries(
-        test_logger_and_diag PRIVATE Catch2::Catch2WithMain
-                                     slang_compiler_options slang_support
-                                     slang_diag slang_source
+    slang_add_test(
+        test_driver
+        SOURCES driver/test_driver.cpp
+        LIBRARIES slang_driver
     )
-
-    add_executable(test_driver driver/test_driver.cpp)
-    target_link_libraries(
-        test_driver PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                            slang_driver
+    slang_add_test(
+        test_llvm_smoke
+        SOURCES codegen/test_llvm_smoke.cpp
+        LIBRARIES slang_codegen
     )
-
-    add_executable(test_llvm_smoke codegen/test_llvm_smoke.cpp)
-    target_link_libraries(
-        test_llvm_smoke PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                                slang_codegen
+    slang_add_test(
+        test_codegen_e2e
+        SOURCES codegen/test_codegen_e2e.cpp
+        LIBRARIES slang_parser slang_sema slang_codegen slang_module slang_rt
     )
-
-    add_executable(test_codegen_e2e codegen/test_codegen_e2e.cpp)
-    target_link_libraries(
-        test_codegen_e2e PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                                 slang_parser slang_sema slang_codegen
-                                 slang_module slang_rt
+    target_compile_definitions(
+        test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
     )
-
-    catch_discover_tests(test_bigint)
-    catch_discover_tests(test_source_reader)
-    catch_discover_tests(test_lexer)
-    catch_discover_tests(test_parser)
-    catch_discover_tests(test_sema_hir)
-    catch_discover_tests(test_logger_and_diag)
-    catch_discover_tests(test_driver)
-    catch_discover_tests(test_llvm_smoke)
-    catch_discover_tests(test_codegen_e2e)
 endif()
 
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)

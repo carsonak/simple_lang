@@ -11,6 +11,8 @@
 #include <variant>
 #include <vector>
 
+#include "slang/support/compiler.h"
+
 namespace slang {
 /// @brief Typed High-level Intermediate Representation (HIR) and type table.
 namespace hir {
@@ -306,7 +308,7 @@ public:
     /// @brief Retrieves the Type descriptor for @p id.
     /// @param id Interned TypeId.
     /// @return Const reference to Type (returns ErrorType if out of range).
-    [[nodiscard]] const Type& get(TypeId id) const noexcept;
+    [[nodiscard]] const Type& get(TypeId id) const noexcept SLANG_LIFETIMEBOUND;
 
     /// @brief Tests whether @p id is a fixed-width integer (`iN`, `uN`, `isize`, `usize`).
     /// @param id TypeId to test.

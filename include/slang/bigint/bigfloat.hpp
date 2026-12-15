@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "slang/bigint/bigint.hpp"
+#include "slang/support/compiler.h"
 
 namespace slang::bigint {
 
@@ -81,7 +82,10 @@ public:
 
     /// @brief Returns the underlying signed significand `m`.
     /// @return Const reference to significand BigInt.
-    [[nodiscard]] const BigInt& mantissa() const noexcept { return mantissa_; }
+    [[nodiscard]] const BigInt& mantissa() const noexcept SLANG_LIFETIMEBOUND
+    {
+        return mantissa_;
+    }
 
     /// @brief Returns the binary exponent `e` (`value == mantissa * 2^e`).
     /// @return Base-2 exponent.

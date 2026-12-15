@@ -15,11 +15,17 @@
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
 
-#include <cstdlib>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstring>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace slang::codegen {
 
@@ -34,6 +40,50 @@ void init_target_once()
         llvm::InitializeNativeTargetAsmPrinter();
         llvm::InitializeNativeTargetAsmParser();
     });
+}
+
+/// @brief Names the compiler that links executables.
+/// @return The one that built the runtime, because sanitizer libraries differ
+///         between compilers; `c++` when it is not on this machine.
+std::string native_linker_driver()
+{
+    const std::string built_with = SLANG_HOST_CXX;
+    return ::access(built_with.c_str(), X_OK) == 0 ? built_with : "c++";
+}
+
+/// @brief Runs a program without a shell, so any character in a path is safe.
+/// @param args Program, searched in `PATH`, and its arguments.
+/// @return Empty expected when it exits with status 0, or what went wrong.
+std::expected<void, std::string> run_program(std::vector<std::string>& args)
+{
+    std::vector<char*> argv;
+    for (std::string& arg : args)
+        argv.push_back(arg.data());
+    argv.push_back(nullptr);
+
+    pid_t pid = 0;
+    const int rc =
+        ::posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ);
+    if (rc != 0) {
+        return std::unexpected(
+            std::format("cannot run '{}': {}", args[0], std::strerror(rc)));
+    }
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return std::unexpected(std::format("cannot wait for '{}': {}",
+                                               args[0], std::strerror(errno)));
+        }
+    }
+    if (WIFSIGNALED(status)) {
+        return std::unexpected(std::format("'{}' was stopped by signal {}",
+                                           args[0], WTERMSIG(status)));
+    }
+    if (WEXITSTATUS(status) != 0) {
+        return std::unexpected(std::format("'{}' failed with exit code {}",
+                                           args[0], WEXITSTATUS(status)));
+    }
+    return {};
 }
 
 } // namespace
@@ -99,22 +149,24 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "link_native_executable");
-    std::string cmd = "c++ -pthread";
+    std::vector<std::string> args{native_linker_driver()};
     for (const auto& obj : object_files)
-        cmd += " '" + obj.string() + "'";
+        args.push_back(obj.string());
     for (const auto& lib : runtime_libs)
-        cmd += " '" + lib.string() + "'";
-    cmd += " -o '" + output_exe.string() + "'";
+        args.push_back(lib.string());
+    args.insert(args.end(), {"-o", output_exe.string()});
+    // The runtime calls into the sanitizers when it was built with them.
+    if (const std::string flags = SLANG_RUNTIME_LINK_FLAGS; !flags.empty())
+        args.push_back(flags);
+    args.insert(args.end(), {"-pthread", "-lm", "-ldl"});
 
-    if (logger != nullptr)
-        logger->debug(support::LogCategory::Codegen, cmd);
-
-    const int rc = std::system(cmd.c_str());
-    if (rc != 0) {
-        return std::unexpected(
-            std::format("native linker command failed with exit code {}", rc));
+    if (logger != nullptr) {
+        std::string trace;
+        for (const std::string& arg : args)
+            trace += arg + ' ';
+        logger->debug(support::LogCategory::Codegen, trace);
     }
-    return {};
+    return run_program(args);
 }
 
 } // namespace slang::codegen

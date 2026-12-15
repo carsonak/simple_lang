@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "slang/support/compiler.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -106,7 +108,8 @@ SlangFmtBuf* slang_rt_fmt_begin(void);
 /// @param len Byte length.
 /// @param spec NUL-terminated format specifier (empty `""` for default).
 void slang_rt_fmt_str(SlangFmtBuf* buf, const char* ptr, int64_t len,
-                      const char* spec);
+                      const char* spec)
+    SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Appends a signed 64-bit integer formatted according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
 /// @param buf Active format builder.
@@ -163,7 +166,8 @@ void slang_rt_fmt_bigfloat(SlangFmtBuf* buf, const SlangBigFloat* value,
 /// @param buf Active format builder.
 /// @param ptr Pointer to UTF-8 bytes.
 /// @param len Byte length.
-void slang_rt_fmt_str_repr(SlangFmtBuf* buf, const char* ptr, int64_t len);
+void slang_rt_fmt_str_repr(SlangFmtBuf* buf, const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Appends a valid `simple_lang` single-quoted escaped char literal to @p buf.
 /// @param buf Active format builder.
@@ -195,7 +199,8 @@ SlangString* slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangRegion* region);
 /// @param size Payload size in bytes.
 /// @param destroy Destructor of the payload, or `NULL`.
 /// @return Payload address, aligned for every type.
-void* slang_rt_shared_new(int64_t size, void (*destroy)(void*));
+void* slang_rt_shared_new(int64_t size, void (*destroy)(void*))
+    SLANG_ALLOC_SIZE(1);
 
 /// @brief Adds an owner to a box.
 /// @param payload Address from slang_rt_shared_new() (`NULL`-safe).
@@ -221,13 +226,15 @@ void slang_rt_any_drop(const SlangTypeDesc* desc, void* data);
 /// @param region Region that owns the string, or null for the heap.
 /// @return New string.
 SlangString* slang_rt_string_new(const char* ptr, int64_t len,
-                                 SlangRegion* region);
+                                 SlangRegion* region)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Appends UTF-8 bytes, which may be part of @p s itself.
 /// @param s String to grow.
 /// @param ptr Bytes to append.
 /// @param len Number of bytes.
-void slang_rt_string_push(SlangString* s, const char* ptr, int64_t len);
+void slang_rt_string_push(SlangString* s, const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Appends one Unicode scalar value.
 /// @param s String to grow.
@@ -257,22 +264,26 @@ void slang_rt_string_drop(SlangString* s);
 /// @brief Prints a UTF-8 SlangStr to stdout without trailing newline.
 /// @param ptr Pointer to UTF-8 bytes.
 /// @param len Byte length.
-void slang_rt_print_str(const char* ptr, int64_t len);
+void slang_rt_print_str(const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Prints a UTF-8 SlangStr followed by `\n` to stdout.
 /// @param ptr Pointer to UTF-8 bytes.
 /// @param len Byte length.
-void slang_rt_println_str(const char* ptr, int64_t len);
+void slang_rt_println_str(const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Prints a UTF-8 SlangStr to stderr without trailing newline.
 /// @param ptr Pointer to UTF-8 bytes.
 /// @param len Byte length.
-void slang_rt_eprint_str(const char* ptr, int64_t len);
+void slang_rt_eprint_str(const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Prints a UTF-8 SlangStr followed by `\n` to stderr.
 /// @param ptr Pointer to UTF-8 bytes.
 /// @param len Byte length.
-void slang_rt_eprintln_str(const char* ptr, int64_t len);
+void slang_rt_eprintln_str(const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Prints a signed 64-bit integer followed by `\n` to stdout.
 /// @param value Integer to print.
@@ -310,7 +321,8 @@ SlangBigInt* slang_rt_bigint_from_str(const char* text);
 /// @param text Digits with an optional minus sign.
 /// @param len Byte length of @p text.
 /// @return Newly allocated SlangBigInt handle (panics on invalid format).
-SlangBigInt* slang_rt_bigint_from_decimal(const char* text, int64_t len);
+SlangBigInt* slang_rt_bigint_from_decimal(const char* text, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Writes @p value in decimal.
 /// @param value Number to format.
@@ -318,7 +330,8 @@ SlangBigInt* slang_rt_bigint_from_decimal(const char* text, int64_t len);
 /// @param cap Capacity of @p buf in bytes.
 /// @return Length of the decimal form in bytes.
 int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
-                                   int64_t cap);
+                                   int64_t cap)
+    SLANG_ACCESS(write_only, 2, 3);
 
 /// @brief Parses a JSON number with correct rounding.
 /// @param text Number in JSON syntax.
@@ -326,7 +339,8 @@ int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
 /// @param out Receives the result; values too small to represent become zero
 ///        or a subnormal number.
 /// @return `1` on success, `0` when the magnitude is too large.
-int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out);
+int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Writes the shortest decimal form that reads back as @p value, always
 ///        with a fraction or an exponent.
@@ -339,7 +353,8 @@ int64_t slang_rt_format_f64(double value, uint8_t* buf);
 /// @param ptr Bytes to check.
 /// @param len Byte count.
 /// @return `1` when well-formed, `0` otherwise.
-int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len);
+int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Clones an existing SlangBigInt handle.
 /// @param src Source handle.
@@ -632,7 +647,8 @@ SlangRegion* slang_rt_region_with_capacity(size_t capacity);
 /// @param size Byte count.
 /// @param align Power-of-two alignment.
 /// @return Zeroed payload pointer inside @p region's slabs.
-void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align);
+void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
+    SLANG_ALLOC_SIZE(2);
 
 /// @brief Extracts the current 56-bit generation tag from @p region.
 /// @param region Active arena handle.
@@ -853,14 +869,16 @@ int32_t slang_rt_os_close(int32_t fd);
 /// @param buf Destination buffer.
 /// @param len Maximum bytes to read.
 /// @return Non-negative byte count on success (`0` = EOF), or `-errno` on failure.
-int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len);
+int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len)
+    SLANG_ACCESS(write_only, 2, 3);
 
 /// @brief Writes up to @p len bytes from @p buf to @p fd.
 /// @param fd File descriptor.
 /// @param buf Source buffer.
 /// @param len Byte count to write.
 /// @return Non-negative byte count written on success, or `-errno` on failure.
-int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len);
+int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len)
+    SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Positional read at @p offset without changing the file offset.
 /// @param fd File descriptor.
@@ -869,7 +887,8 @@ int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len);
 /// @param offset Byte offset in file.
 /// @return Non-negative byte count on success, or `-errno` on failure.
 int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len,
-                          int64_t offset);
+                          int64_t offset)
+    SLANG_ACCESS(write_only, 2, 3);
 
 /// @brief Positional write at @p offset without changing the file offset.
 /// @param fd File descriptor.
@@ -878,7 +897,8 @@ int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len,
 /// @param offset Byte offset in file.
 /// @return Non-negative byte count written on success, or `-errno` on failure.
 int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
-                           int64_t offset);
+                           int64_t offset)
+    SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Repositions the file offset of @p fd.
 /// @param fd File descriptor.
@@ -976,13 +996,15 @@ int64_t slang_rt_os_getenv_buf(const char* name, int64_t name_len, uint8_t* buf,
 /// @param buf Destination buffer.
 /// @param cap Capacity of @p buf in bytes.
 /// @return Byte length of path on success, or `-errno` on failure.
-int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap);
+int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap)
+    SLANG_ACCESS(write_only, 1, 2);
 
 /// @brief Fills @p buf with @p len cryptographically secure random bytes.
 /// @param buf Destination buffer.
 /// @param len Byte count.
 /// @return Bytes written on success, or `-errno` on failure.
-int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len);
+int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len)
+    SLANG_ACCESS(write_only, 1, 2);
 
 /// @brief Returns monotonic clock timestamp in nanoseconds.
 /// @return Monotonic nanoseconds since an arbitrary epoch.
@@ -991,13 +1013,15 @@ int64_t slang_rt_os_clock_ns(void);
 /// @brief Allocates @p size bytes on the C heap (profile-tracked when `--profile=alloc`).
 /// @param size Byte count (`>= 1`).
 /// @return Newly allocated pointer, or `NULL` on OOM.
-void* slang_rt_mem_alloc(int64_t size);
+void* slang_rt_mem_alloc(int64_t size)
+    SLANG_ALLOC_SIZE(1);
 
 /// @brief Reallocates @p ptr to @p new_size bytes.
 /// @param ptr Existing heap pointer (or `NULL`).
 /// @param new_size Target byte size.
 /// @return Reallocated pointer.
-void* slang_rt_mem_realloc(void* ptr, int64_t new_size);
+void* slang_rt_mem_realloc(void* ptr, int64_t new_size)
+    SLANG_ALLOC_SIZE(2);
 
 /// @brief Frees a pointer previously returned by slang_rt_mem_alloc() / slang_rt_mem_realloc().
 /// @param ptr Heap pointer (`NULL`-safe).
@@ -1007,32 +1031,37 @@ void slang_rt_mem_free(void* ptr);
 /// @param dst Destination pointer.
 /// @param src Source pointer.
 /// @param n Byte count.
-void slang_rt_mem_copy(void* dst, const void* src, int64_t n);
+void slang_rt_mem_copy(void* dst, const void* src, int64_t n)
+    SLANG_ACCESS(write_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Copies @p n potentially overlapping bytes from @p src to @p dst.
 /// @param dst Destination pointer.
 /// @param src Source pointer.
 /// @param n Byte count.
-void slang_rt_mem_move(void* dst, const void* src, int64_t n);
+void slang_rt_mem_move(void* dst, const void* src, int64_t n)
+    SLANG_ACCESS(write_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Fills @p n bytes at @p dst with byte value @p val.
 /// @param dst Destination pointer.
 /// @param val Fill byte value.
 /// @param n Byte count.
-void slang_rt_mem_set(void* dst, int32_t val, int64_t n);
+void slang_rt_mem_set(void* dst, int32_t val, int64_t n)
+    SLANG_ACCESS(write_only, 1, 3);
 
 /// @brief Compares @p n bytes at @p a and @p b lexicographically.
 /// @param a First buffer.
 /// @param b Second buffer.
 /// @param n Byte count.
 /// @return `< 0`, `0`, or `> 0`.
-int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n);
+int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n)
+    SLANG_ACCESS(read_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Hashes @p len bytes at @p ptr with 64-bit FNV-1a.
 /// @param ptr Bytes to hash.
 /// @param len Byte count.
 /// @return Hash value.
-uint64_t slang_rt_hash_bytes(const char* ptr, int64_t len);
+uint64_t slang_rt_hash_bytes(const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Orders two strings byte by byte; a prefix sorts before the longer string.
 /// @param a Bytes of the first string.

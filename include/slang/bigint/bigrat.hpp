@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "slang/bigint/bigint.hpp"
+#include "slang/support/compiler.h"
 
 namespace slang::bigint {
 
@@ -44,11 +45,17 @@ public:
 
     /// @brief Returns the normalized numerator.
     /// @return Const reference to numerator BigInt.
-    [[nodiscard]] const BigInt& numerator() const noexcept { return num_; }
+    [[nodiscard]] const BigInt& numerator() const noexcept SLANG_LIFETIMEBOUND
+    {
+        return num_;
+    }
 
     /// @brief Returns the strictly positive normalized denominator.
     /// @return Const reference to denominator BigInt.
-    [[nodiscard]] const BigInt& denominator() const noexcept { return den_; }
+    [[nodiscard]] const BigInt& denominator() const noexcept SLANG_LIFETIMEBOUND
+    {
+        return den_;
+    }
 
     /// @brief Reports whether this rational equals zero.
     /// @return `true` if `numerator == 0`.

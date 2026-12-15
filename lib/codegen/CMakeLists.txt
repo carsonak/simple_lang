@@ -14,3 +14,11 @@ target_link_libraries(
 target_include_directories(
     slang_codegen PUBLIC ${PROJECT_SOURCE_DIR}/include
 )
+
+# `slangc build` links with the compiler and sanitizers that built the runtime
+target_compile_definitions(
+    slang_codegen
+    PRIVATE
+        SLANG_HOST_CXX="${CMAKE_CXX_COMPILER}"
+        "SLANG_RUNTIME_LINK_FLAGS=\"$<$<CONFIG:Debug,RelWithDebInfo>:${SLANG_SANITIZE_FLAG}>\""
+)

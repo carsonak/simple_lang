@@ -79,14 +79,21 @@ bool is_utf8(std::string_view text)
         std::uint32_t low = 0;
         std::uint32_t code = lead;
         if (lead >= 0x80) {
-            if (lead >= 0xC2 && lead <= 0xDF)
-                length = 2, low = 0x80, code = lead & 0x1FU;
-            else if (lead >= 0xE0 && lead <= 0xEF)
-                length = 3, low = 0x800, code = lead & 0x0FU;
-            else if (lead >= 0xF0 && lead <= 0xF4)
-                length = 4, low = 0x10000, code = lead & 0x07U;
-            else
+            if (lead >= 0xC2 && lead <= 0xDF) {
+                length = 2;
+                low = 0x80;
+                code = lead & 0x1FU;
+            } else if (lead >= 0xE0 && lead <= 0xEF) {
+                length = 3;
+                low = 0x800;
+                code = lead & 0x0FU;
+            } else if (lead >= 0xF0 && lead <= 0xF4) {
+                length = 4;
+                low = 0x10000;
+                code = lead & 0x07U;
+            } else {
                 return false;
+            }
         }
         if (text.size() - i < length)
             return false;

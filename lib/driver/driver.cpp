@@ -132,6 +132,9 @@ build_search_config(const std::filesystem::path& entry_dir,
         } else if (!cfg.project_root.empty() &&
                    std::filesystem::exists(cfg.project_root / "std", ec)) {
             cfg.std_root = cfg.project_root / "std";
+        } else if (std::filesystem::exists(SLANG_SOURCE_STD_DIR, ec)) {
+            // Running from a build directory, wherever it is.
+            cfg.std_root = SLANG_SOURCE_STD_DIR;
         }
     }
     return cfg;
@@ -601,19 +604,14 @@ int Driver::run_buffer(const source::SourceBuffer& buffer, std::ostream& out,
                             err << "error[link]: could not locate libslang_rt.a and libslang_bigint.a (set SLANG_LIB_DIR)\n";
                             return 1;
                         }
-                        std::string san_flags;
-#if defined(__SANITIZE_ADDRESS__)
-                        san_flags = " -fsanitize=address,undefined";
-#endif
-                        const std::string cmd = std::format(
-                            "c++ \"{}\" \"{}\" \"{}\" -o \"{}\"{} -pthread -lm -ldl",
-                            tmp_obj.string(), rt_a.string(), bi_a.string(),
-                            exe_path.string(), san_flags);
-                        const int link_rc = std::system(cmd.c_str());
+                        const std::vector objects{tmp_obj};
+                        const std::vector libs{rt_a, bi_a};
+                        auto link_res = codegen::link_native_executable(
+                            objects, libs, exe_path, &logger);
                         std::error_code ec;
                         std::filesystem::remove(tmp_obj, ec);
-                        if (link_rc != 0) {
-                            err << "error[link]: native linker command failed\n";
+                        if (!link_res) {
+                            err << "error[link]: " << link_res.error() << '\n';
                             return 1;
                         }
                     }

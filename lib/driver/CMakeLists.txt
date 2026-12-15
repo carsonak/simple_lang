@@ -6,3 +6,6 @@ target_link_libraries(
     PRIVATE slang_compiler_options
 )
 target_include_directories(slang_driver PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(
+    slang_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
+)

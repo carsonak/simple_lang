@@ -244,6 +244,53 @@ TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build w
     fs::remove_all(tmp, ec);
 }
 
+TEST_CASE("Executables are linked without a shell, so any path works",
+          "[driver][link]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_link_path_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    const fs::path dir = tmp / "it's \"$(exit 1)\" `x` & co";
+    fs::create_directories(dir);
+    {
+        std::ofstream ofs(dir / "main.sl");
+        ofs << "fun main() -> i32 { return 7; }\n";
+    }
+
+    const auto build_to = [&](const fs::path& exe_path, std::string& errors) {
+        DriverOptions opts;
+        opts.build_exe = true;
+        opts.dump_tokens = false;
+        opts.output_path = exe_path.string();
+        opts.input_files = {(dir / "main.sl").string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const int status = driver.run(in, out, err);
+        errors = err.str();
+        return status;
+    };
+
+    std::string errors;
+    CHECK(build_to(dir / "program", errors) == 0);
+    CHECK(errors == "");
+    REQUIRE(fs::exists(dir / "program"));
+    // Run under a plain name: this check is about the linker, not the shell.
+    fs::rename(dir / "program", tmp / "program");
+    const int rc = std::system((tmp / "program").string().c_str());
+    CHECK(WIFEXITED(rc));
+    CHECK(WEXITSTATUS(rc) == 7);
+
+    // The output is an existing directory, so the linker itself fails.
+    fs::create_directory(dir / "taken");
+    CHECK(build_to(dir / "taken", errors) == 1);
+    CHECK(errors.contains("error[link]"));
+
+    fs::remove_all(tmp, ec);
+}
+
 TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions work E2E",
           "[driver][codegen][profile][dwarf]")
 {
@@ -352,14 +399,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           "[driver][std][e2e]")
 {
     namespace fs = std::filesystem;
-    fs::path std_dir;
-    for (const fs::path cand : {"std", "../std", "../../std"}) {
-        if (fs::exists(cand / "core/core.sl")) {
-            std_dir = fs::canonical(cand);
-            break;
-        }
-    }
-    REQUIRE(!std_dir.empty());
+    const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
     const fs::path tmp = fs::temp_directory_path() / "slang_std_phase3_test";
     std::error_code ec;
@@ -457,14 +497,7 @@ namespace {
 int run_std_program(const std::string& name, const std::string& src)
 {
     namespace fs = std::filesystem;
-    fs::path std_dir;
-    for (const fs::path cand : {"std", "../std", "../../std"}) {
-        if (fs::exists(cand / "core/core.sl")) {
-            std_dir = fs::canonical(cand);
-            break;
-        }
-    }
-    REQUIRE(!std_dir.empty());
+    const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
     const fs::path tmp = fs::temp_directory_path() / name;
     std::error_code ec;
@@ -501,14 +534,7 @@ int run_std_program(const std::string& name, const std::string& src)
 std::string std_errors(const std::string& name, const std::string& src)
 {
     namespace fs = std::filesystem;
-    fs::path std_dir;
-    for (const fs::path cand : {"std", "../std", "../../std"}) {
-        if (fs::exists(cand / "core/core.sl")) {
-            std_dir = fs::canonical(cand);
-            break;
-        }
-    }
-    REQUIRE(!std_dir.empty());
+    const fs::path std_dir = SLANG_SOURCE_STD_DIR;
     const fs::path tmp = fs::temp_directory_path() / name;
     std::error_code ec;
     fs::remove_all(tmp, ec);
@@ -2001,14 +2027,7 @@ TEST_CASE("A stored Region is reused by every block that activates it",
           "[driver][std][e2e][region]")
 {
     namespace fs = std::filesystem;
-    fs::path std_dir;
-    for (const fs::path cand : {"std", "../std", "../../std"}) {
-        if (fs::exists(cand / "core/core.sl")) {
-            std_dir = fs::canonical(cand);
-            break;
-        }
-    }
-    REQUIRE(!std_dir.empty());
+    const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
     // Builds and runs the program with `rounds` requests; returns how many
     // slabs regions took from the pool or the system.

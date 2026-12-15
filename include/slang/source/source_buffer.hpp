@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "slang/support/compiler.h"
+
 namespace slang {
 /// @brief Source file storage, line indexing, and character streaming utilities.
 namespace source {
@@ -54,11 +56,14 @@ public:
 
     /// @brief Returns the buffer's display name.
     /// @return View of the filename or virtual source name.
-    [[nodiscard]] std::string_view name() const noexcept { return name_; }
+    [[nodiscard]] std::string_view name() const noexcept SLANG_LIFETIMEBOUND
+    {
+        return name_;
+    }
 
     /// @brief Returns the full raw source text.
     /// @return View of the entire buffer content.
-    [[nodiscard]] std::string_view content() const noexcept
+    [[nodiscard]] std::string_view content() const noexcept SLANG_LIFETIMEBOUND
     {
         return content_;
     }
@@ -82,7 +87,7 @@ public:
     /// @param one_based_line 1-based line number to slice.
     /// @return View of the line text, or an empty view if out of range.
     [[nodiscard]] std::string_view
-    line_text(std::size_t one_based_line) const noexcept;
+    line_text(std::size_t one_based_line) const noexcept SLANG_LIFETIMEBOUND;
 
     /// @brief Maps a 0-based byte offset to its 1-based line and column in O(log N).
     /// @param offset Byte offset into content() (clamped to size() if past EOF).
