@@ -1,0 +1,372 @@
+/// @file
+/// @brief The reference checks of one module, implemented in the files `borrow_*.cpp`.
+
+#ifndef SLANG_LIB_SEMA_BORROW_PASS_HPP
+#define SLANG_LIB_SEMA_BORROW_PASS_HPP
+
+#include "slang/diag/diagnostic.hpp"
+#include "slang/hir/hir.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
+#include <vector>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+/// @brief What a reference points into.
+enum class OriginKind : std::uint8_t {
+    Local,   ///< The storage of a variable of this function.
+    Temp,    ///< A temporary, which ends with its statement.
+    Outside, ///< What a parameter refers to; outlives the function.
+    Region,  ///< The memory of a region block, named by its LocalId.
+    Frame,   ///< A temporary with nothing to destroy: its stack slot lasts
+             ///< until the function returns.
+};
+
+/// @brief Why a loan ended.
+enum class Ended : std::uint8_t {
+    No,      ///< Still valid.
+    Changed, ///< The target was assigned, moved, or lent `*mut`.
+    Used,    ///< The target was used while lent `*mut`.
+    Gone,    ///< The target went out of scope.
+};
+
+/// @brief One reference a value may hold.
+struct Loan {
+    OriginKind kind = OriginKind::Outside;
+    std::uint32_t id = 0;   ///< LocalId (of the parameter, for Outside) or
+                            ///< temporary number.
+    bool is_mut = false;    ///< Lent as `*mut`.
+    /// For Outside: reached through a pointer stored in what the parameter
+    /// points to, rather than in it directly.
+    bool deep = false;
+    std::uint32_t stamp = 0; ///< Creation order, for the two-phase rule.
+    Ended ended = Ended::No;
+    source::SourceSpan ended_at{}; ///< Where it ended.
+
+    [[nodiscard]] bool same_target(const Loan& o) const
+    {
+        return kind == o.kind && id == o.id && is_mut == o.is_mut &&
+               deep == o.deep;
+    }
+    [[nodiscard]] bool is_local() const
+    {
+        return kind != OriginKind::Outside;
+    }
+};
+
+using Loans = std::vector<Loan>;
+
+/// @brief Adds @p loan to @p set; a loan that may have ended stays ended.
+inline void add_loan(Loans& set, const Loan& loan)
+{
+    for (Loan& l : set) {
+        if (l.same_target(loan)) {
+            if (l.ended == Ended::No && loan.ended != Ended::No) {
+                l.ended = loan.ended;
+                l.ended_at = loan.ended_at;
+            }
+            return;
+        }
+    }
+    set.push_back(loan);
+}
+
+/// @brief Adds every loan of @p from to @p to.
+inline void add_loans(Loans& to, const Loans& from)
+{
+    for (const Loan& l : from)
+        add_loan(to, l);
+}
+
+/// @brief Loans of every variable at one program point.
+struct Flow {
+    std::vector<Loans> loans; ///< Indexed by LocalId.
+    bool reachable = false;   ///< `false` when no path gets here.
+
+    /// @brief Joins the state of another path into this one.
+    void merge(const Flow& other)
+    {
+        if (!other.reachable)
+            return;
+        if (!reachable) {
+            *this = other;
+            return;
+        }
+        for (std::size_t i = 0; i < loans.size(); ++i)
+            add_loans(loans[i], other.loans[i]);
+    }
+};
+
+/// @brief Construct that `yield`, `break`, or `continue` may target.
+struct Frame {
+    std::string label;
+    bool is_loop = false;
+    std::size_t declared_mark = 0; ///< Locals declared inside start here.
+    Flow exits;     ///< Joined states of `yield`/`break` paths.
+    Flow continues; ///< Joined states of `continue` paths.
+    Loans result;   ///< Loans of the yielded values.
+};
+
+/// @brief Where a place lives: in a variable of this function, or behind
+///        the given pointer loans.
+struct Place {
+    std::optional<LocalId> local; ///< Root variable, when not behind a pointer.
+    Loans behind;                 ///< Pointer loans otherwise.
+    bool is_temp = false;         ///< An rvalue held in a temporary.
+    Loans temp;                   ///< Loan on that temporary.
+};
+
+/// @brief Reference types a value may contain.
+struct RefTypes {
+    std::set<TypeId> types; ///< Pointer, slice, and `str` types.
+    bool any = false;       ///< Holds a value whose type is not known.
+    std::set<TypeId> seen;  ///< Aggregates already visited.
+};
+
+/// @brief Checks the functions of one module.
+class BorrowPass {
+public:
+    BorrowPass(const HirModule& mod, diag::DiagnosticEngine& diag);
+    void run();
+
+private:
+    template <typename T>
+    Loans eval_kind(const HirExpr&, const T&)
+    {
+        static_assert(std::is_same_v<T, HirIntLit> ||
+                      std::is_same_v<T, HirFloatLit> ||
+                      std::is_same_v<T, HirCharLit> ||
+                      std::is_same_v<T, HirStringLit> ||
+                      std::is_same_v<T, HirBoolLit> ||
+                      std::is_same_v<T, HirGlobalRef>);
+        return {};
+    }
+
+    // borrow_check.cpp
+
+    void visit_function(const HirFunction& fn);
+    [[nodiscard]] bool holds_reference(TypeId type) const;
+    [[nodiscard]] bool holds_ref_local(LocalId id) const;
+
+    /// @brief Reports an error once, however often its code is revisited.
+    void report(std::string code, std::string message, source::SourceSpan span,
+                std::string hint = {});
+
+    /// @brief Names what a loan points into, for messages.
+    [[nodiscard]] std::string target_name(const Loan& l) const;
+
+    [[nodiscard]] static std::string line_of(source::SourceSpan span);
+
+    /// @brief Reports the loans of @p loans that have ended, then forgets them
+    ///        so that each is reported once.
+    /// @param loans Loans of the value being used.
+    /// @param what Name of the value, for the message.
+    /// @param span Where it is used.
+    void check_use(Loans& loans, std::string_view what, source::SourceSpan span);
+
+    void report_ended(const Loan& l, std::string_view what,
+                      source::SourceSpan span);
+
+    /// @brief Reports local loans in a value that leaves for a place that
+    ///        outlives this function.
+    void check_escape(const Loans& loans, source::SourceSpan span,
+                      std::string_view where);
+
+    /// @brief Ends the loans on @p origin that an access ends.
+    /// @param kind Local or temporary.
+    /// @param id Its number.
+    /// @param write `true` for a change, move, `*mut` loan, or end of scope:
+    ///        every loan ends. `false` for a read: only `*mut` loans end.
+    /// @param why Reason recorded in the loans.
+    /// @param span Where it happens.
+    /// @param skip Loans that are not ended, or null.
+    /// @param deep_only Only end loans reached through stored pointers.
+    void end_loans(OriginKind kind, std::uint32_t id, bool write, Ended why,
+                   source::SourceSpan span, const Loans* skip = nullptr,
+                   bool deep_only = false);
+
+    void report_task_conflict(const Loan& l, std::size_t task,
+                              source::SourceSpan span);
+
+    /// @brief Records a read of local @p id.
+    void read_local(LocalId id, source::SourceSpan span);
+
+    /// @brief Records a change of local @p id.
+    void write_local(LocalId id, source::SourceSpan span);
+
+    [[nodiscard]] Loan new_loan(OriginKind kind, std::uint32_t id, bool is_mut);
+    [[nodiscard]] Loan new_temp();
+
+    /// @brief Returns what a value read through a pointer with @p ptr may
+    ///        refer to: what the pointed-to variables refer to.
+    [[nodiscard]] Loans through(const Loans& ptr) const;
+
+    /// @brief Ends every loan on the locals declared since @p mark.
+    void end_scope(std::size_t mark, source::SourceSpan span);
+
+    /// @brief Ends the temporaries created since @p mark.
+    void end_temps(std::uint32_t mark, source::SourceSpan span);
+
+    void declare(LocalId id);
+    [[nodiscard]] std::size_t find_frame(std::string_view label,
+                                         bool must_be_loop) const;
+
+    /// @brief Ends the current path with a jump out of @p label's construct.
+    /// @param value Loans of the carried value, for `yield`.
+    void jump(std::string_view label, bool must_be_loop, bool is_continue,
+              Loans value, source::SourceSpan span);
+
+    void push_frame(std::string_view label, bool is_loop = false);
+
+    /// @brief Closes the innermost construct; returns its yielded loans.
+    Loans pop_frame(source::SourceSpan span);
+
+    /// @brief Adds @p value's loans to what the place may refer to.
+    void store_into(const Place& place, const Loans& value,
+                    source::SourceSpan span);
+
+    /// @brief Finds a cell or `Rc` reachable from a value of type @p id,
+    ///        through pointers too; returns its name, or an empty string.
+    [[nodiscard]] std::string single_coroutine_type(TypeId id,
+                                                    std::set<TypeId>& seen) const;
+
+    /// @brief Rejects references in a value that another coroutine receives.
+    void check_sendable(const Loans& loans, source::SourceSpan span,
+                        std::string_view what);
+
+    /// @brief Returns the type of parameter @p i of the called function.
+    /// @param fallback Type of the argument, used when it is not known.
+    [[nodiscard]] TypeId param_type(const HirCall& call, std::size_t i,
+                                    TypeId fallback) const;
+
+    /// @brief Reports a variable lent `*mut` and also lent otherwise to one call.
+    void check_call_conflicts(const std::vector<Loans>& args,
+                              source::SourceSpan span);
+
+    // borrow_statements.cpp
+
+    void visit_block(const HirBlock* blk);
+    void visit_stmt(const HirStmt& stmt);
+    [[nodiscard]] static source::SourceSpan stmt_span(const HirStmt& stmt);
+    void visit_stmt_kind(const HirLocalInit& s);
+    void visit_stmt_kind(const HirAssign& s);
+    void visit_stmt_kind(const HirChanSend& s);
+
+    /// @brief Rejects values that belong to one coroutine, such as cells and
+    ///        `Rc`, in or behind a value another coroutine receives.
+    void check_one_coroutine(TypeId type, source::SourceSpan span);
+
+    void visit_stmt_kind(const HirReturn& s);
+    void visit_stmt_kind(const HirBreak& s);
+    void visit_stmt_kind(const HirContinue& s);
+    void visit_stmt_kind(const HirYield& s);
+    void visit_stmt_kind(const HirExprStmt& s);
+    void visit_stmt_kind(const HirBlock& s);
+    void visit_stmt_kind(const HirFor& f);
+    [[nodiscard]] bool is_array(TypeId type) const;
+
+    // borrow_expressions.cpp
+
+    /// @brief Returns whether @p type is `*u8` or `*mut u8`: raw memory.
+    [[nodiscard]] bool is_raw_bytes(TypeId type) const;
+
+    /// @brief Evaluates @p expr and returns the loans its value holds.
+    Loans eval(const HirExpr* expr);
+
+    Loans eval_kind(const HirExpr& expr, const HirUnary& u);
+    Loans eval_kind(const HirExpr&, const HirBinary& b);
+    Loans eval_kind(const HirExpr&, const HirCast& c);
+    Loans eval_kind(const HirExpr& expr, const HirTry& e);
+    Loans eval_all(const std::vector<std::unique_ptr<HirExpr>>& exprs);
+    Loans eval_kind(const HirExpr&, const HirStructLit& e);
+    Loans eval_kind(const HirExpr&, const HirEnumLit& e);
+    Loans eval_kind(const HirExpr&, const HirArrayLit& e);
+    Loans eval_kind(const HirExpr&, const HirTupleLit& e);
+    Loans eval_kind(const HirExpr&, const HirFormatExpr& e);
+    Loans eval_kind(const HirExpr& expr, const HirClosure& e);
+    Loans eval_kind(const HirExpr& expr, const HirIf& e);
+    Loans eval_kind(const HirExpr& expr, const HirMatch& e);
+    Loans eval_kind(const HirExpr& expr, const HirSelect& e);
+    Loans eval_kind(const HirExpr&, const HirBoxAny& e);
+    Loans eval_kind(const HirExpr&, const HirUnionWrap& e);
+    Loans eval_kind(const HirExpr& expr, const HirBlockExpr& e);
+    Loans eval_kind(const HirExpr& expr, const HirRegionExpr& e);
+
+    // borrow_places.cpp
+
+    Loans eval_kind(const HirExpr& expr, const HirLocalRef& ref);
+    Loans eval_kind(const HirExpr&, const HirIndex& e);
+    Loans eval_kind(const HirExpr&, const HirField& e);
+    Loans eval_kind(const HirExpr&, const HirDeref& e);
+    Loans eval_kind(const HirExpr&, const HirSlice& e);
+    Loans eval_kind(const HirExpr&, const HirAddrOf& e);
+
+    /// @brief Evaluates a place and returns where it lives.
+    /// @param expr The place.
+    /// @param write `true` when it is changed or lent `*mut`.
+    Place eval_place(const HirExpr& expr, bool write);
+
+    /// @brief Returns the loans held by the value stored in @p place.
+    [[nodiscard]] Loans place_value(const Place& place) const;
+
+    /// @brief Returns the loans of a reference to @p place, without creating
+    ///        one when it is a variable.
+    [[nodiscard]] Loans place_as_loans(const Place& place);
+
+    [[nodiscard]] static Place behind(Loans ptr);
+
+    /// @brief Lends a place: returns the loans of a reference to it.
+    Loans place_loans(const HirExpr& expr, bool is_mut);
+
+    // borrow_calls.cpp
+
+    /// @brief Returns whether a call lends its arguments instead of taking
+    ///        them, like the ownership pass decides.
+    [[nodiscard]] bool lends_args(const HirCall& call) const;
+
+    /// @brief Returns whether a builtin changes the `String` it is given first.
+    [[nodiscard]] static bool changes_first_arg(std::string_view name);
+
+    Loans eval_kind(const HirExpr& expr, const HirCall& call);
+
+    /// @brief Returns whether a value of type @p place can keep a reference
+    ///        taken from a value of type @p value: whether they have a
+    ///        reference type in common, or @p place can hold any.
+    [[nodiscard]] bool may_store(TypeId place, TypeId value) const;
+
+    void collect_ref_types(TypeId id, RefTypes& out) const;
+    const HirModule& mod_;
+    diag::DiagnosticEngine& diag_;
+    std::unordered_map<std::string_view, const HirFunction*> functions_;
+    std::set<std::tuple<std::string, std::uint32_t, std::size_t, std::size_t,
+                        std::string>>
+        reported_;
+    const HirFunction* fn_ = nullptr;
+    std::vector<char> holds_ref_; ///< Per local: its type holds a reference.
+    std::vector<char> is_task_;   ///< Per local: it is a Task.
+    std::vector<char> is_region_; ///< Per local: it names an active region.
+    /// Per local: where a binding that names a place in the matched value or
+    /// iterated array lives.
+    std::vector<std::optional<Loans>> alias_;
+    Flow flow_;
+    std::vector<Frame> frames_;
+    std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.
+    std::vector<Loans*> pending_;   ///< Loans not yet stored in a variable.
+    std::uint32_t next_temp_ = 0;
+    std::uint32_t stamp_ = 0;
+};
+
+} // namespace slang::sema
+
+#endif // SLANG_LIB_SEMA_BORROW_PASS_HPP

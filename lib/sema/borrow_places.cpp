@@ -1,0 +1,149 @@
+/// @file
+/// @brief Reference checks of places: variables, fields, elements, and what pointers lead to.
+
+#include "borrow_pass.hpp"
+
+#include "slang/hir/drop_info.hpp"
+
+#include <format>
+#include <optional>
+#include <utility>
+#include <variant>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref)
+{
+    const LocalId id = ref.local_id;
+    if (id >= flow_.loans.size())
+        return {};
+    if (holds_ref_local(id))
+        check_use(flow_.loans[id], std::format("'{}'", ref.name), expr.span);
+    if (ref.is_move)
+        write_local(id, expr.span);
+    else
+        read_local(id, expr.span);
+    return flow_.loans[id];
+}
+
+Loans BorrowPass::eval_kind(const HirExpr&, const HirIndex& e)
+{
+    Loans target = eval(e.target.get());
+    (void)eval(e.index.get());
+    if (e.target != nullptr && !is_array(e.target->type))
+        return through(target);
+    return target;
+}
+
+Loans BorrowPass::eval_kind(const HirExpr&, const HirField& e)
+{
+    Loans target = eval(e.target.get());
+    return e.auto_deref ? through(target) : target;
+}
+
+Loans BorrowPass::eval_kind(const HirExpr&, const HirDeref& e)
+{
+    return through(eval(e.target.get()));
+}
+
+Loans BorrowPass::eval_kind(const HirExpr&, const HirSlice& e)
+{
+    Loans out;
+    if (e.target != nullptr && is_array(e.target->type))
+        out = place_loans(*e.target, false);
+    else
+        out = eval(e.target.get());
+    (void)eval(e.start.get());
+    (void)eval(e.end.get());
+    return out;
+}
+
+Loans BorrowPass::eval_kind(const HirExpr&, const HirAddrOf& e)
+{
+    if (e.target == nullptr)
+        return {};
+    return place_loans(*e.target, e.is_mut);
+}
+
+Place BorrowPass::eval_place(const HirExpr& expr, bool write)
+{
+    if (const auto* lref = std::get_if<HirLocalRef>(&expr.kind)) {
+        const LocalId id = lref->local_id;
+        if (id >= flow_.loans.size())
+            return {};
+        if (holds_ref_local(id))
+            check_use(flow_.loans[id], std::format("'{}'", lref->name),
+                      expr.span);
+        if (alias_[id].has_value())
+            return behind(*alias_[id]);
+        if (write)
+            write_local(id, expr.span);
+        else
+            read_local(id, expr.span);
+        return Place{.local = id, .behind = {}, .is_temp = false, .temp = {}};
+    }
+    if (const auto* field = std::get_if<HirField>(&expr.kind);
+        field != nullptr && field->target != nullptr) {
+        if (field->auto_deref)
+            return behind(eval(field->target.get()));
+        return eval_place(*field->target, write);
+    }
+    if (const auto* index = std::get_if<HirIndex>(&expr.kind);
+        index != nullptr && index->target != nullptr) {
+        (void)eval(index->index.get());
+        if (is_array(index->target->type))
+            return eval_place(*index->target, write);
+        return behind(eval(index->target.get()));
+    }
+    if (const auto* deref = std::get_if<HirDeref>(&expr.kind))
+        return behind(eval(deref->target.get()));
+    // Constants live as long as the program.
+    if (std::holds_alternative<HirGlobalRef>(expr.kind) ||
+        std::holds_alternative<HirStringLit>(expr.kind))
+        return behind({});
+    (void)eval(&expr);
+    const bool ends = type_needs_drop(mod_, expr.type);
+    return Place{.local = std::nullopt,
+                 .behind = {},
+                 .is_temp = true,
+                 .temp = {ends ? new_temp()
+                               : new_loan(OriginKind::Frame, 0, false)}};
+}
+
+Loans BorrowPass::place_value(const Place& place) const
+{
+    if (place.local.has_value())
+        return flow_.loans[*place.local];
+    return through(place.behind);
+}
+
+Loans BorrowPass::place_as_loans(const Place& place)
+{
+    if (place.local.has_value())
+        return {new_loan(OriginKind::Local, *place.local, false)};
+    if (place.is_temp)
+        return place.temp;
+    return place.behind;
+}
+
+Place BorrowPass::behind(Loans ptr)
+{
+    return Place{.local = std::nullopt,
+                 .behind = std::move(ptr),
+                 .is_temp = false,
+                 .temp = {}};
+}
+
+Loans BorrowPass::place_loans(const HirExpr& expr, bool is_mut)
+{
+    Place place = eval_place(expr, is_mut);
+    if (place.local.has_value())
+        return {new_loan(OriginKind::Local, *place.local, is_mut)};
+    if (place.is_temp)
+        return place.temp;
+    return place.behind;
+}
+
+} // namespace slang::sema

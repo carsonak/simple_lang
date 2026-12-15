@@ -1,6 +1,10 @@
 add_library(
     slang_sema STATIC
+    borrow_calls.cpp
     borrow_check.cpp
+    borrow_expressions.cpp
+    borrow_places.cpp
+    borrow_statements.cpp
     bounds.cpp
     builtins.cpp
     calls.cpp
