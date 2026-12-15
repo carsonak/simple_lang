@@ -20,6 +20,7 @@ struct ReadOnly {
     const hir::HirExpr* through = nullptr;
 
     /// @brief Returns whether the place may be written to.
+    /// @return `true` if nothing is in the way.
     [[nodiscard]] bool writable() const
     {
         return constant == nullptr && through == nullptr;
