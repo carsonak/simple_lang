@@ -42,6 +42,7 @@
 - **Characters, Strings, Raw Strings & Format Strings**:
   - Single-quoted `char` literals (`'a'`, `'\n'`, `'\x7F'`, `'\u{1F600}'`) represent a single validated Unicode scalar value (`0..0x10FFFF`, excluding UTF-16 surrogates).
   - Double-quoted strings `"..."` support escape sequences for double-quote, single-quote, backslash (`\\`), newline (`\n`), tab (`\t`), carriage return (`\r`), NUL (`\0`), hex byte (`\xNN`), and Unicode scalar (`\u{H...}`, 1–6 hex digits encoded as UTF-8).
+  - A `str` is always UTF-8, so a literal whose escapes spell other bytes is an error (`S0040`). Byte strings `b"..."` have the same escapes, hold any bytes, and are `[]u8`.
   - Raw strings `r"..."` and hash-delimited `r#"..."#` (any matching count of `#`) disable escape processing.
   - Format strings `f"..."` support arbitrary interpolated expressions inside `{...}`, literal braces via `{{` and `}}`, nested strings/format strings, and optional `:spec` format specifiers (e.g., `f"val={x + 1:x}, b62={n:z}, pi={p:.2f}"`).
 - **Operators & Punctuation**:
@@ -59,6 +60,8 @@
 - **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, `*mut T` is usable as `*T`, `[]mut T` as `[]T`, `[N]T` as `[]T` (or as `[]mut T` if the array can be changed), and any member as its `Union![...]` or `Any`.
 - `_ = expr;` evaluates `expr` and destroys the result at once.
 - **Safe Zero-Initialization**: An uninitialized typed declaration (`var v: Vec![i64];`, `var n: i64;`) invokes `T.new()` if a zero-arg constructor exists, or zero-initializes plain data (primitives, slices, arrays, tuples, and structs with zero-initializable fields). Uninitialized non-null pointers (`*T`, `*mut T`) or resource handles without a 0-arg `new()` are rejected at compile time (`S0020`).
+- **Arrays**: `[a, b, c]` lists the elements and `[value; length]` repeats one value that can be copied, with a length known at compile time (`[0 as u8; 4096]`).
+- **One name once**: two fields, variants, parameters, or bindings of the same scope cannot share a name (`S0001`). A binding in an inner block may shadow one outside it.
 - **Tuple Destructuring**: `const (q, r) = divmod(17, 5);` unpacks tuple values directly into bindings.
 
 ### Primitive & Arbitrary Bit-Width Types
@@ -87,9 +90,11 @@ struct Vec2 {
 - Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values).
 - Enums take methods too, written after the variants: `enum Shape { Dot, Box(i64, i64), fun area(self: *Self) -> i64 { ... } }`. They cannot define `drop` (`S0029`); their payloads are destroyed automatically. `self: Self` takes the receiver by value. Using a field or method that does not exist is reported as `S0030`.
 - Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`), and FFI declarations use `extern "C" fun name(...) -> R;`.
+- `@[unsafe]` marks a function whose author, not the compiler, guarantees that it is correct. Only such a function may call an `extern "C"` function, use the raw memory builtins (`ptr_offset`, `ptr_read`, `ptr_write`, `drop_in_place`, `slice_from_raw`, `str_from_raw`, `slice_ptr`, `str_ptr`), or cast a number to a pointer or a pointer to another pointee or to `*mut` (`S0038`). Any code may call it.
 - `packed struct` specifies bit-packed layout with no padding.
 - Structs and enums have finite size: a type that contains itself by value is rejected (`S0021`). Put the recursive part behind a pointer or a collection such as `Vec`.
 - Go-style structural `interface`s constrain generic parameters (`fun sum![T: Numeric](xs: []T)`) and support explicit dynamic dispatch fat pointers where requested.
+- **Bounds**: the body of a generic function or type is checked where it is written, whether or not anything uses it, so it can only do with a `T` what the bounds of `T` promise. The built-in bounds are `Numeric` (arithmetic), `Ord` (`<` and the other orderings; numbers, `char`, `str`), `Eq` (`==`; also `bool` and pointers), and `Hash` (fixed-width integers, `str`, `bool`); combine them with `+`. Any other bound names an interface. An argument that does not meet a bound is reported with each missing or different method (`S0008`).
 
 ---
 
@@ -113,7 +118,8 @@ struct Vec2 {
   9. Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`
   10. Logical `and`, then `or`
 - **Conversions (`as`)**: Between fixed-width integers, `f32`, and `f64`, and between integers, `bool`, and `char`; narrowing drops the high bits, and a float out of range becomes the closest integer (NaN becomes `0`). Any fixed-width integer or float converts to `bigint` or `bigfloat`, integers and `bigint` also to `bigrat`, `bigint` to every integer and to `bigfloat`, and all three to `f32`/`f64`. Pointers convert to other pointers and integers. Anything else is an error (`S0034`).
-- **Operand types**: Both sides of an operator have the same type; convert one with `as` (`a as i64 + b`). Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool`, and pointers. Structs, enums, tuples, arrays, slices, unions, and `Any` have no built-in operators (`S0028`).
+- **Operand types**: Both sides of an operator have the same type; convert one with `as` (`a as i64 + b`). Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool`, and pointers. Structs, enums, tuples, arrays, slices, unions, and `Any` have no built-in operators (`S0028`). `bigint` also has `&`, `|`, `^`, `~`, `<<`, and `>>`.
+- **What stops the program**: fixed-width arithmetic wraps on overflow. Dividing by zero (`RT0001`), an index outside an array or slice (`RT0010`), and slice bounds that are outside it or out of order (`RT0011`) stop the program with a message. Shifting by the width or more, or by a negative amount, leaves `0`, or the sign when a signed number is shifted right.
 - **Generic enum variants**: `Result.Ok(v)` takes its type arguments from the expected type (a `return`, an annotated binding, a parameter). Without one, write them out: `Result![i64, str].Ok(v)` (`S0022`). Variants are also reachable through a type alias: `type Res = Result![i64, str];` then `Res.Ok(v)`.
 
 ---
@@ -136,14 +142,17 @@ The language has no exceptions, so a declared type is a promise that every way o
 - A function with a return type ends every path in a `return` of a value of that type. Reaching the closing `}` is an error (`S0032`), as is `return;` or a value of another type (`S0010`). A path that never ends (`for { ... }` without `break`) needs no `return`.
 - A block, `if`, or `match` used as a value yields on every path (`S0032`), always the same type (`S0010`). An `if` used as a value therefore needs an `else`.
 - `yield` outside such a block is an error (`S0011`).
+- A function without a return type returns no value: `return;` is allowed and optional at the end, `return expression;` is an error, and so is using a call to it as a value (`S0010`).
 - `main` takes no parameters and returns nothing, `i32`, `i64`, or `Result![(), E]`; anything else is an error (`S0036`). An `Err` is printed to `stderr` and ends the program with status 1.
 - An error that a function can meet belongs in its type: `Result![T, E]` or `Option![T]`.
+- `?` returns the failure from the current function, which must fail the same way: an `Option`, or a `Result` with the same error type (`S0018`). Convert a different error first: `read().map_err(...)?`.
+- A `Result` cannot be left unused (`S0037`). Write `_ = f();` to discard it on purpose.
 
 ### Unified `for` Loops (`then` / `finally`)
 All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):
 1. Infinite: `for { ... }`
 2. Condition: `for cond { ... }`
-3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`)
+3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`). `for i <- a..b` counts from `a` up to, but not including, `b`, both of the same fixed-width integer type.
 4. C-style 3-clause: `for var i = 0; i < n; i += 1 { ... }`
 
 Optional post-loop clauses execute cleanly in deterministic order:

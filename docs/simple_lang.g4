@@ -162,7 +162,7 @@ forStmt
     ;
 
 forClause
-    : IDENT (',' IDENT)? '<-' expr
+    : IDENT (',' IDENT)? '<-' expr ('..' expr)?
     | varDecl expr? ';' ((expr assignOp expr) | expr)?
     | expr ';' expr? ';' ((expr assignOp expr) | expr)?
     | expr
@@ -258,6 +258,7 @@ primaryExpr
     | CHAR_LITERAL
     | STRING_LITERAL
     | RAW_STRING_LITERAL
+    | BYTE_STRING_LITERAL
     | formatStringExpr
     | 'true'
     | 'false'
@@ -292,6 +293,7 @@ fieldInit
 
 arrayLiteral
     : '[' (expr (',' expr)* ','?)? ']'
+    | '[' expr ';' expr ']'
     ;
 
 closureExpr
@@ -371,6 +373,11 @@ CHAR_LITERAL
 
 STRING_LITERAL
     : '"' ( ~["\\\r\n] | '\\' (["'\\ntr0] | 'x' [0-9a-fA-F][0-9a-fA-F] | 'u{' [0-9a-fA-F]+ '}') )* '"'
+    ;
+
+// Bytes, of type `[]u8`; unlike a string they need not be UTF-8.
+BYTE_STRING_LITERAL
+    : 'b' STRING_LITERAL
     ;
 
 // Note: The hand-written lexer supports arbitrary matching N >= 0 '#' delimiters (r"...", r#"..."#, r##"..."##, etc.).

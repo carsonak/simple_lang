@@ -67,7 +67,7 @@ region scratch[n * 1024] { ... } // named region, runtime-computed initial slab
 ```
 Inside a region block, `std.collections` and `std.json` allocate into the active `Region` unless overridden with `@(region: r)` or an explicit `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
 
-**Coroutines Returning Values**: `const t = cor work(x);` returns a `Task![T]`, and `const val = wait t;` (or `t.wait()`) moves `T` directly into the parent coroutine without needing an extra channel. Moving (`move`) in `simple_lang` is always an $O(1)$ shallow handle transfer (e.g., 24-byte `Vec` header or 8-byte `Region` handle), and `parent.absorb(move child)` splices child region slabs in $O(1)$.
+**Coroutines Returning Values**: `const t = cor work(x);` returns a `Task![T]`, and `const val = wait t;` (or `t.wait()`) moves `T` directly into the parent coroutine without needing an extra channel. Moving (`move`) in `simple_lang` is always an $O(1)$ shallow handle transfer (e.g., a 24-byte `Vec` header).
 
 ---
 
@@ -94,7 +94,7 @@ if const s: str = any_val { ... }                  // Any / Union type narrowing
 Compiler directives use `@[...]` (leaving bare `@` and `@(...)` free for call options and future syntax):
 - `@[inline]` / `@[noinline]` — optimization hint on `fun`.
 - `@[intrinsic("name")]` — binds a `std` declaration to a compiler/LLVM intrinsic (e.g., `region_alloc_bytes`, `atomic_load`, `atomic_cas`).
-- `@[unsafe]` — marks a function or block permitted to dereference raw `*T`/`*mut T` pointers or invoke `extern "C" fun`.
+- `@[unsafe]` — marks a function permitted to use the raw memory builtins, cast to pointers, or call `extern "C"` functions (`S0038`). Its author guarantees that it is correct; any code may call it.
 - `@[no_profile]` — excludes a hot runtime/helper function from `--instrument-functions` entry/exit tracing.
 - `@[repr(C)]` — guarantees C ABI struct layout for FFI structs.
 

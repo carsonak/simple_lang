@@ -22,6 +22,7 @@ region work(capacity: 65_536) {
 ```
 
 - Opening `region { ... }` or `region r(capacity: N) { ... }` sets `r` as the active bump arena for that lexical scope.
+- A region stays in the block that declares it: it cannot be returned, stored, moved, or sent (`S0039`). It is lent to a call with `f@(region: r)(...)` or as a `*Region` argument.
 - **Inherited Context Register**: Any function whose `.slmod` metadata marks `allocates = true` implicitly receives the caller's active `Region` pointer in a dedicated ABI register—providing seamless arena locality across deep call trees without polluting every helper signature.
 - **Containers**: `Vec`, `List`, `Deque`, `BinaryHeap`, `HashMap`, and `HashSet` remember the region that was active when they were created and keep allocating from it; created outside any region, they use the heap. Their elements are still destroyed normally. Such a container must not outlive its region: using it afterwards traps (`RT0002`). Std code reaches the region through the `active_region()` builtin, usually wrapped in `core.Arena`.
 - **Boundaries**: A spawned coroutine starts without a region unless one is passed with `cor f@(region: r)(...)`, because regions are not thread-safe. Calls through function values pass the region on like any other call.
@@ -57,10 +58,7 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 | Lifetime Pattern | Construct | Mechanism & Complexity |
 |---|---|---|
 | **Scoped / Nested** | `{ ... }`, `region { ... }`, `for ... finally { ... }` | Deterministic reverse-lexical `Drop` hook (`fun drop(self: *mut Self)`) on every block exit (acts like Python `with`; no `defer` keyword). Zero heap tracking. |
-| **Early Exclusive Drop** | `drop(move r);` | Stdlib prelude `fun drop![T: Drop](val: move T) {}` consumes ownership and bumps `RegionHeader.gen` immediately; stale `*T` fat pointers trap cleanly. |
 | **Ad-hoc Cleanup / FFI** | `ScopeGuard` (`guard(...)`) | Stdlib RAII handle running an explicit rollback closure on scope exit. |
-| **Fork-Join Sub-Arenas** | `parent.absorb(move child)` | Splices `child`'s slab list into `parent` in $O(1)$ zero-copy time after parallel work finishes. |
-| **Cross-Coroutine Transfer** | `ch <- move r;` | Moves an exclusive `Region` across channels in $O(1)$ zero-copy time while compile-time checks reject outer-pointer leaks. |
 | **Overlapping Cyclic Graphs (Local)** | `RcRegion` / `WeakRegion` | Reference count lives on the **Region Header**, *not* internal nodes. Doubly-linked lists and graphs use `*T` inside the region (zero internal cycles, zero per-node RC atomic/inc ops); the **last `RcRegion` lease to drop** reclaims the entire graph in $O(1)$. |
 | **Overlapping Cyclic Graphs (Multi-Coro)** | `r.freeze() -> ArcRegion` | Freezes a populated `Region` as deeply immutable and shares it lock-free across coroutines; the last `ArcRegion` lease frees the whole graph in $O(1)$. |
 | **Small Shared Objects** | `Rc![T]`, `Arc![T]`, `Arc![Mutex![T]]`, `Weak![T]` | Lightweight stdlib ref-counted handles when a full region isn't needed (`T` immutable by default to rule out object-level cycles). |
