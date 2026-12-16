@@ -92,6 +92,11 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         LIBRARIES slang_parser slang_sema slang_codegen slang_module slang_rt
     )
     slang_add_test(
+        test_runtime
+        SOURCES runtime/test_utf8.cpp
+        LIBRARIES slang_rt
+    )
+    slang_add_test(
         test_process
         SOURCES support/test_process.cpp
         LIBRARIES slang_support
@@ -100,6 +105,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     target_compile_definitions(
         test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
     )
+endif()
+
+if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_FUZZING)
+    add_subdirectory(fuzz)
 endif()
 
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)

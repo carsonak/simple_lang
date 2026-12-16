@@ -139,7 +139,8 @@ find_test_modules(std::span<const std::string> paths,
     return selection;
 }
 
-int run_test_cases(const fs::path& exe, std::span<const TestCase> tests,
+int run_test_cases(const std::filesystem::path& exe,
+                   std::span<const TestCase> tests,
                    std::chrono::seconds timeout, std::ostream& out)
 {
     struct Outcome {

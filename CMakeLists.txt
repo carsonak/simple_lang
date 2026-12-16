@@ -16,6 +16,7 @@ include(cmake/job_pools.cmake)
 option(SIMPLE_LANG_ENABLE_TESTING "Enable Catch2 test suites for simple_lang"
        ${PROJECT_IS_TOP_LEVEL}
 )
+option(SIMPLE_LANG_ENABLE_FUZZING "Build the fuzzers of tests/fuzz (Clang only)" OFF)
 option(SIMPLE_LANG_ENABLE_BENCHMARKS "Enable Catch2 micro-benchmarks" OFF)
 
 include(cmake/compiler_options.cmake)
@@ -25,7 +26,9 @@ include(cmake/precompiled_headers.cmake)
 add_subdirectory(lib)
 add_subdirectory(tools)
 
-if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_BENCHMARKS)
+if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_BENCHMARKS
+   OR SIMPLE_LANG_ENABLE_FUZZING
+)
     enable_testing()
     add_subdirectory(tests)
 endif()

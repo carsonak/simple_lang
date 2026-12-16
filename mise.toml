@@ -77,6 +77,14 @@ description = "Run every check a change must pass before it is merged (QUICK=1 w
 raw = true
 run = "scripts/verify.sh"
 
+[tasks.fuzz]
+description = "Fuzz the compiler with 'programs' or 'frontend' (Clang only): mise run fuzz frontend 300"
+usage = """
+arg "<target>" help="programs or frontend"
+arg "[seconds]" help="how long" default="300"
+"""
+run = "scripts/fuzz.sh ${usage_target?} ${usage_seconds?}"
+
 [tasks.bench]
 description = "Build and run Release Catch2 micro-benchmarks"
 run = """

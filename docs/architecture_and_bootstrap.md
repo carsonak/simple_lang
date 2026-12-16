@@ -118,9 +118,18 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 
 `slang_lang_tests --asan` (or `--race`) runs the same programs built with that flag of `slangc build`; `mise run verify` does both, also for `std`.
 
-**Examples in documents are tests too.** `slang_lang_tests --examples <paths>` compiles every ```` ```slang ```` block of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A ```` ```text output ```` block after it is the expected output.
+**Examples in documents are tests too.** `slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A block marked `text output` after it is the expected output.
 
 **`std` is tested in its own language**: `*_test.sl` files beside the code, run by `slangc test std`.
+
+### Generated programs and fuzzing
+
+`tests/fuzz` checks programs that nobody wrote, in two ways:
+
+- `programs`: a generator makes valid programs, which must be accepted, print the same at `-O0` and `-O3`, and run clean with `--asan`. A change that adds a feature to the language adds it to `generator.cpp`.
+- `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR.
+
+The ordinary suite checks the stored inputs and a few random ones with `slang_fuzz_replay`, which needs no fuzzer and names the `--seed` that fails. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
 
 **Codes, rules, and pages stay together.** A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
 
