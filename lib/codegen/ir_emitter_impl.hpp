@@ -813,10 +813,6 @@ private:
 
     // closures.cpp
 
-    /// @brief Returns the LLVM layout of a closure environment.
-    llvm::StructType* capture_env_type(const std::vector<TypeId>& types,
-                                       const std::vector<bool>& is_move);
-
     /// @brief Binds the captured variables of a closure from its environment.
     void emit_capture_unpack(const HirFunction& fn);
 

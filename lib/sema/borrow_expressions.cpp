@@ -109,25 +109,17 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirFormatExpr& e)
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e)
 {
+    std::vector<PassedValue> captured;
+    for (const auto& capture : e.captures)
+        captured.push_back({.expr = capture.get(),
+                            .type = capture->type,
+                            .loans = eval(capture.get())});
+    // Its body may store one captured reference behind another.
+    check_call_conflicts(captured, expr.span);
+    store_passed(captured);
     Loans out;
-    for (std::size_t i = 0; i < e.capture_locals.size(); ++i) {
-        const LocalId id = e.capture_locals[i];
-        if (id >= flow_.loans.size())
-            continue;
-        if (is_capture_by_ref(mod_, e.capture_types[i],
-                              e.capture_is_move[i])) {
-            read_local(id, expr.span);
-            add_loan(out, new_loan(OriginKind::Local, id, false));
-            continue;
-        }
-        if (holds_ref_local(id)) {
-            check_use(flow_.loans[id],
-                      support::format("'{}'", fn_->locals[id].name), expr.span);
-            add_loans(out, flow_.loans[id]);
-        }
-        if (e.capture_is_move[i])
-            write_local(id, expr.span);
-    }
+    for (const PassedValue& c : captured)
+        add_loans(out, c.loans);
     return out;
 }
 
@@ -153,11 +145,11 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirMatch& e)
 {
     // A matched place is not copied: the bindings name its payload.
     Loans payload;
-    std::optional<Loans> alias;
+    std::optional<Loans> place;
     if (e.scrutinee != nullptr && is_borrowed_value(*e.scrutinee)) {
-        const Place place = eval_place(*e.scrutinee, false);
-        payload = place_value(place);
-        alias = place_as_loans(place);
+        const Place matched = eval_place(*e.scrutinee, false);
+        payload = place_value(matched);
+        place = place_as_loans(matched);
     } else {
         payload = eval(e.scrutinee.get());
     }
@@ -171,8 +163,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirMatch& e)
             if (id >= flow_.loans.size())
                 continue;
             declare(id);
-            alias_[id] = alias;
-            flow_.loans[id] = holds_ref_local(id) ? payload : Loans{};
+            bind_in_place(id, place, payload);
         }
         visit_block(arm.body.get());
         if (flow_.reachable)

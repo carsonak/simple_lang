@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -78,46 +79,56 @@ using Loans = std::vector<Loan>;
 /// @brief Adds @p loan to @p set; a loan that may have ended stays ended.
 /// @param set Set to extend.
 /// @param loan Loan to add.
-inline void add_loan(Loans& set, const Loan& loan)
+/// @return Whether the set says more than before.
+inline bool add_loan(Loans& set, const Loan& loan)
 {
     for (Loan& l : set) {
         if (l.same_target(loan)) {
-            if (l.ended == Ended::No && loan.ended != Ended::No) {
+            const bool ends = l.ended == Ended::No && loan.ended != Ended::No;
+            if (ends) {
                 l.ended = loan.ended;
                 l.ended_at = loan.ended_at;
             }
-            return;
+            return ends;
         }
     }
     set.push_back(loan);
+    return true;
 }
 
 /// @brief Adds every loan of @p from to @p to.
 /// @param to Set to extend.
 /// @param from Loans to add.
-inline void add_loans(Loans& to, const Loans& from)
+/// @return Whether the set says more than before.
+inline bool add_loans(Loans& to, const Loans& from)
 {
+    bool more = false;
     for (const Loan& l : from)
-        add_loan(to, l);
+        more = add_loan(to, l) || more;
+    return more;
 }
 
 /// @brief Loans of every variable at one program point.
 struct Flow {
-    std::vector<Loans> loans; ///< Indexed by LocalId.
+    /// Indexed by LocalId; after those, by `BorrowPass::place_slot`.
+    std::vector<Loans> loans;
     bool reachable = false;   ///< `false` when no path gets here.
 
     /// @brief Joins the state of another path into this one.
     /// @param other State at the end of the other path.
-    void merge(const Flow& other)
+    /// @return Whether this state says more than before.
+    bool merge(const Flow& other)
     {
         if (!other.reachable)
-            return;
+            return false;
         if (!reachable) {
             *this = other;
-            return;
+            return true;
         }
+        bool more = false;
         for (std::size_t i = 0; i < loans.size(); ++i)
-            add_loans(loans[i], other.loans[i]);
+            more = add_loans(loans[i], other.loans[i]) || more;
+        return more;
     }
 };
 
@@ -207,10 +218,10 @@ private:
     ///        every loan ends. `false` for a read: only `*mut` loans end.
     /// @param why Reason recorded in the loans.
     /// @param span Where it happens.
-    /// @param skip Loans that are not ended, or null.
+    /// @param keep Variables whose loans do not end.
     /// @param deep_only Only end loans reached through stored pointers.
     void end_loans(OriginKind kind, std::uint32_t id, bool write, Ended why,
-                   source::SourceSpan span, const Loans* skip = nullptr,
+                   source::SourceSpan span, std::span<const LocalId> keep = {},
                    bool deep_only = false);
 
     void report_task_conflict(const Loan& l, std::size_t task,
@@ -249,6 +260,14 @@ private:
     /// @brief Closes the innermost construct; returns its yielded loans.
     Loans pop_frame(source::SourceSpan span);
 
+    /// @brief Reports references stored behind a parameter that the caller
+    ///        does not expect there, going by the types of the parameters.
+    /// @param place Loan on what the parameter points to.
+    /// @param value Loans of the stored value.
+    /// @param span Where it is stored.
+    void check_kept(const Loan& place, const Loans& value,
+                    source::SourceSpan span);
+
     /// @brief Adds @p value's loans to what the place may refer to.
     void store_into(const Place& place, const Loans& value,
                     source::SourceSpan span);
@@ -267,8 +286,15 @@ private:
     [[nodiscard]] TypeId param_type(const HirCall& call, std::size_t i,
                                     TypeId fallback) const;
 
+    /// @brief An argument of a call, or the function value that is called.
+    struct PassedValue {
+        const HirExpr* expr = nullptr; ///< The value; null for none.
+        TypeId type = kInvalidTypeId;  ///< Type of the parameter.
+        Loans loans = {};              ///< Loans it holds.
+    };
+
     /// @brief Reports a variable lent `*mut` and also lent otherwise to one call.
-    void check_call_conflicts(const std::vector<Loans>& args,
+    void check_call_conflicts(const std::vector<PassedValue>& values,
                               source::SourceSpan span);
 
     // borrow_statements.cpp
@@ -323,13 +349,33 @@ private:
     Loans eval_kind(const HirExpr&, const HirIndex& e);
     Loans eval_kind(const HirExpr&, const HirField& e);
     Loans eval_kind(const HirExpr&, const HirDeref& e);
-    Loans eval_kind(const HirExpr&, const HirSlice& e);
+    Loans eval_kind(const HirExpr& expr, const HirSlice& e);
     Loans eval_kind(const HirExpr&, const HirAddrOf& e);
 
     /// @brief Evaluates a place and returns where it lives.
     /// @param expr The place.
     /// @param write `true` when it is changed or lent `*mut`.
     Place eval_place(const HirExpr& expr, bool write);
+
+    /// @brief Binds a name to a value found in a place, without moving it.
+    ///
+    /// A value with a destructor stays where it is, and the name leads there.
+    /// Any other is copied into the variable.
+    /// @param id Variable of the name.
+    /// @param place Loans of a reference to the place; none when the value was
+    ///        moved, so that the variable owns its part.
+    /// @param value Loans of the values that are there.
+    void bind_in_place(LocalId id, const std::optional<Loans>& place,
+                       const Loans& value);
+
+    /// @brief Index in `Flow::loans` of the place that @p id names.
+    [[nodiscard]] std::size_t place_slot(LocalId id) const
+    {
+        return fn_->locals.size() + id;
+    }
+
+    /// @brief Checks that a name still leads to what it was bound to.
+    void check_named_place(LocalId id, source::SourceSpan span);
 
     /// @brief Returns the loans held by the value stored in @p place.
     [[nodiscard]] Loans place_value(const Place& place) const;
@@ -354,10 +400,67 @@ private:
 
     Loans eval_kind(const HirExpr& expr, const HirCall& call);
 
-    /// @brief Returns whether a value of type @p place can keep a reference
-    ///        taken from a value of type @p value: whether they have a
-    ///        reference type in common, or @p place can hold any.
-    [[nodiscard]] bool may_store(TypeId place, TypeId value) const;
+    /// @brief What a reference type leads to.
+    struct Target {
+        TypeId type = kInvalidTypeId; ///< Pointee or element; invalid for others.
+        bool is_mut = false;          ///< `*mut` or `[]mut`.
+        bool is_slice = false;        ///< A slice rather than a pointer.
+    };
+
+    /// @brief The references found after following a number of references.
+    struct Level {
+        RefTypes refs; ///< Their types.
+        Loans loans;   ///< What they may point into.
+    };
+
+    /// @brief Ends what a call ends by passing on something it can change
+    ///        with: other references to the targets, as for `x.&mut`.
+    /// @param values Arguments and called function value.
+    void hand_on_mut(std::vector<PassedValue>& values);
+
+    /// @brief Records what a callee may store in the targets it can change.
+    ///
+    /// It may keep whatever has the type of a reference that fits there.
+    /// @param values Arguments and called function value.
+    void store_passed(const std::vector<PassedValue>& values);
+
+    /// @brief Finds the variables that hold the loans of a value read there.
+    /// @param expr Expression that gives the value.
+    [[nodiscard]] std::vector<LocalId> holders(const HirExpr& expr) const;
+
+    /// @brief Returns whether something can be changed with a value of a type,
+    ///        as far as that is known: a function value may change anything.
+    [[nodiscard]] bool may_change(TypeId type) const;
+
+    [[nodiscard]] Target target_of(TypeId type) const;
+
+    /// @brief Follows the references of a value, and those that they lead to.
+    /// @param type Type of the value.
+    /// @param loans Loans of the value.
+    /// @param only_mut Only follow references that can change their target.
+    [[nodiscard]] std::vector<Level>
+    levels_of(TypeId type, const Loans& loans, bool only_mut) const;
+
+    /// @brief Returns the types of the references that can be stored in what
+    ///        @p refs lead to.
+    [[nodiscard]] RefTypes storable_types(const RefTypes& refs) const;
+
+    /// @brief Returns whether a place for references of some types can keep
+    ///        one of @p value.
+    [[nodiscard]] bool fits(const RefTypes& place, const RefTypes& value) const;
+
+    /// @brief Returns the loans that a place could get from a value: those of
+    ///        the references that fit, at any distance from the value.
+    /// @param place Types of the references it holds.
+    /// @param type Type of the value.
+    /// @param loans Loans of the value.
+    [[nodiscard]] Loans fitting_loans(const RefTypes& place, TypeId type,
+                                      const Loans& loans) const;
+
+    /// @brief Returns whether a caller expects that @p value is stored in
+    ///        @p place, both of which belong to parameters.
+    [[nodiscard]] bool signature_shows(const Loan& place,
+                                       const Loan& value) const;
 
     void collect_ref_types(TypeId id, RefTypes& out) const;
     const HirModule& mod_;
@@ -370,9 +473,9 @@ private:
     std::vector<char> holds_ref_; ///< Per local: its type holds a reference.
     std::vector<char> is_task_;   ///< Per local: it is a Task.
     std::vector<char> is_region_; ///< Per local: it names an active region.
-    /// Per local: where a binding that names a place in the matched value or
-    /// iterated array lives.
-    std::vector<std::optional<Loans>> alias_;
+    /// Per local: it names a place in the matched value or iterated array.
+    /// What that place is in, `Flow::loans` has at `place_slot`.
+    std::vector<char> is_alias_;
     Flow flow_;
     std::vector<Frame> frames_;
     std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.

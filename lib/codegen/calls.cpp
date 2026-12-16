@@ -57,8 +57,11 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
     const bool lends_args =
         target != nullptr &&
         (target->is_extern || !target->intrinsic_name.empty());
-    // A closure's temporaries must outlive the evaluation of its arguments.
-    llvm::Value* clo = call.callee_expr != nullptr
+    // A closure made for the call comes first, as written. One in a variable is
+    // read last, since the arguments may put another there.
+    const bool in_place = call.callee_expr != nullptr &&
+                          is_borrowed_value(*call.callee_expr);
+    llvm::Value* clo = call.callee_expr != nullptr && !in_place
                            ? emit_borrow(call.callee_expr.get())
                            : nullptr;
     std::vector<llvm::Value*> args;
@@ -69,6 +72,8 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
         args = emit_operands(call.args);
         relocate_call_args(call.args, args);
     }
+    if (in_place)
+        clo = emit_borrow(call.callee_expr.get());
 
     if (!call.callee_name.empty() && fn_meta_.contains(call.callee_name)) {
         const auto* meta = fn_meta_.at(call.callee_name);

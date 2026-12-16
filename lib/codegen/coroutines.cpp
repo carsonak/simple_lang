@@ -92,13 +92,20 @@ llvm::Value* IrEmitter::emit_coro_spawn(const HirCall& call, TypeId ret)
     std::vector<llvm::Value*> arg_vals;
     std::vector<llvm::Type*> env_fields;
     llvm::Value* callee = nullptr;
-    if (is_indirect)
+    const auto emit_callee = [&] {
         callee = emit_clone(emit_borrow(call.callee_expr.get()),
                             call.callee_expr->type);
+    };
+    // The same order as in an ordinary call.
+    const bool in_place = is_indirect && is_borrowed_value(*call.callee_expr);
+    if (is_indirect && !in_place)
+        emit_callee();
     for (llvm::Value* v : emit_operands(call.args)) {
         arg_vals.push_back(v);
         env_fields.push_back(v->getType());
     }
+    if (in_place)
+        emit_callee();
     if (takes_region) {
         arg_vals.push_back(emit_region_argument(call));
         env_fields.push_back(ptr_ty_);

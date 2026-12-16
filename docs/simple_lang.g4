@@ -323,7 +323,13 @@ captureList
     ;
 
 captureItem
-    : 'move'? IDENT
+    : 'move' captureName
+    | captureName ('.&' 'mut'?)?
+    ;
+
+captureName
+    : IDENT
+    | 'self'
     ;
 
 ifBranchCond

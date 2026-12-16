@@ -256,9 +256,9 @@ struct FieldInit {
     source::SourceSpan span; ///< Source span.
 };
 
-/// @brief Explicit closure capture item (`x` or `move y`).
+/// @brief Explicit closure capture item (`x`, `x.&`, `x.&mut`, or `move x`).
 struct CaptureItem {
-    bool is_move = false;    ///< `true` when prefixed by `move`.
+    const Expr* value = nullptr; ///< What the closure gets, as written.
     std::string_view name;   ///< Captured outer binding name.
     source::SourceSpan span; ///< Source span.
 };

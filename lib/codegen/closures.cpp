@@ -9,6 +9,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -17,37 +18,22 @@ namespace slang::codegen {
 
 using namespace slang::hir;
 
-llvm::StructType* IrEmitter::capture_env_type(const std::vector<TypeId>& types,
-                                              const std::vector<bool>& is_move)
-{
-    std::vector<llvm::Type*> fields;
-    fields.reserve(types.size());
-    for (std::size_t i = 0; i < types.size(); ++i) {
-        fields.push_back(is_capture_by_ref(hir_, types[i], is_move[i])
-                             ? ptr_ty_
-                             : storage_type(types[i]));
-    }
-    return llvm::StructType::get(ctx_, fields);
-}
-
 void IrEmitter::emit_capture_unpack(const HirFunction& fn)
 {
-    auto* env_ty =
-        capture_env_type(fn.capture_unpack_types, fn.capture_is_move);
+    std::vector<llvm::Type*> fields;
+    for (const LocalId id : fn.capture_unpack_locals)
+        fields.push_back(storage_type(fn.locals[id].type));
+    auto* env_ty = llvm::StructType::get(ctx_, fields);
     llvm::Value* env_ptr = cur_llvm_fn_->getArg(0);
-    for (std::size_t i = 0; i < fn.capture_unpack_locals.size(); ++i) {
+    for (std::size_t i = 0; i < fields.size(); ++i) {
         llvm::Value* field = builder_.CreateStructGEP(
             env_ty, env_ptr, static_cast<unsigned>(i));
-        const LocalId id = fn.capture_unpack_locals[i];
-        if (is_capture_by_ref(hir_, fn.capture_unpack_types[i],
-                              fn.capture_is_move[i])) {
-            alias_local(id, builder_.CreateLoad(ptr_ty_, field));
-        } else {
-            bind_borrowed(id, field,
-                          mod_.getDataLayout().getABITypeAlign(
-                              env_ty->getElementType(
-                                  static_cast<unsigned>(i))));
-        }
+        // A `Cell` changes although its name is `const`: name it in place.
+        if (fields[i]->isAggregateType())
+            alias_local(fn.capture_unpack_locals[i], field);
+        else
+            bind_borrowed(fn.capture_unpack_locals[i], field,
+                          mod_.getDataLayout().getABITypeAlign(fields[i]));
     }
 }
 
@@ -67,26 +53,21 @@ llvm::Value* IrEmitter::emit_shared_new(llvm::Type* type,
 llvm::Function* IrEmitter::capture_env_dtor(const HirClosure& e,
                                             llvm::StructType* env_ty)
 {
-    const auto is_owned = [&](std::size_t i) {
-        return type_needs_drop(hir_, e.capture_types[i]) &&
-               !is_capture_by_ref(hir_, e.capture_types[i],
-                                  e.capture_is_move[i]);
+    const auto is_owned = [&](const auto& capture) {
+        return type_needs_drop(hir_, capture->type);
     };
-    bool owns_any = false;
-    for (std::size_t i = 0; i < e.capture_types.size(); ++i)
-        owns_any = owns_any || is_owned(i);
-    if (!owns_any)
+    if (std::ranges::none_of(e.captures, is_owned))
         return nullptr;
     const std::string name = e.lifted_fn_name + ".env.drop";
     if (llvm::Function* existing = mod_.getFunction(name))
         return existing;
     return emit_helper_fn(name, void_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
-        for (std::size_t i = 0; i < e.capture_types.size(); ++i) {
-            if (is_owned(i)) {
+        for (std::size_t i = 0; i < e.captures.size(); ++i) {
+            if (is_owned(e.captures[i])) {
                 emit_drop_at(
                     builder_.CreateStructGEP(env_ty, fn->getArg(0),
                                              static_cast<unsigned>(i)),
-                    e.capture_types[i],
+                    e.captures[i]->type,
                     llvm::ConstantPointerNull::get(ptr_ty_));
             }
         }
@@ -97,29 +78,18 @@ llvm::Function* IrEmitter::capture_env_dtor(const HirClosure& e,
 llvm::Value* IrEmitter::emit_closure(const HirClosure& e)
 {
     llvm::Value* env_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
-    if (!e.capture_locals.empty()) {
-        auto* env_ty = capture_env_type(e.capture_types, e.capture_is_move);
+    if (!e.captures.empty()) {
+        const auto values = emit_operands(e.captures);
+        std::vector<llvm::Type*> fields;
+        for (const auto& capture : e.captures)
+            fields.push_back(storage_type(capture->type));
+        auto* env_ty = llvm::StructType::get(ctx_, fields);
         env_ptr = emit_shared_new(env_ty, capture_env_dtor(e, env_ty));
-        for (std::size_t i = 0; i < e.capture_locals.size(); ++i) {
-            const LocalId lid = e.capture_locals[i];
-            const TypeId type = e.capture_types[i];
-            llvm::Value* field = builder_.CreateStructGEP(
-                env_ty, env_ptr, static_cast<unsigned>(i));
-            if (is_capture_by_ref(hir_, type, e.capture_is_move[i])) {
-                builder_.CreateStore(local_ptr(lid), field);
-                continue;
-            }
-            if (lower_type(type)->isVoidTy())
-                continue;
-            llvm::Value* val =
-                builder_.CreateLoad(local_types_[lid], local_ptr(lid));
-            if (type_needs_drop(hir_, type)) {
-                if (e.capture_is_move[i])
-                    set_flag(local_flags_[lid], false);
-                else
-                    val = emit_clone(val, type);
-            }
-            builder_.CreateStore(val, field);
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (values[i] != nullptr)
+                builder_.CreateStore(
+                    values[i], builder_.CreateStructGEP(
+                                   env_ty, env_ptr, static_cast<unsigned>(i)));
         }
     }
     llvm::Value* agg = llvm::Constant::getNullValue(closure_ty_);

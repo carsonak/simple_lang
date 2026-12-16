@@ -81,14 +81,6 @@ namespace hir {
 /// @return `true` for unmoved locals, fields, elements, and dereferences.
 [[nodiscard]] bool is_borrowed_value(const HirExpr& expr);
 
-/// @brief Reports whether a closure captures a value of type @p id by reference.
-/// @param mod Module that owns the type table and nominal declarations.
-/// @param id Captured type.
-/// @param is_move `true` for a `move x` capture.
-/// @return `true` when the closure environment stores a pointer to the binding.
-[[nodiscard]] bool is_capture_by_ref(const HirModule& mod, TypeId id,
-                                     bool is_move);
-
 } // namespace hir
 } // namespace slang
 

@@ -46,7 +46,7 @@ void BorrowPass::visit_function(const HirFunction& fn)
     next_temp_ = 0;
     stamp_ = 0;
     holds_ref_.assign(fn.locals.size(), 0);
-    alias_.assign(fn.locals.size(), std::nullopt);
+    is_alias_.assign(fn.locals.size(), 0);
     is_region_.assign(fn.locals.size(), 0);
     is_task_.assign(fn.locals.size(), 0);
     for (std::size_t i = 0; i < fn.locals.size(); ++i) {
@@ -56,13 +56,15 @@ void BorrowPass::visit_function(const HirFunction& fn)
                           ? 1
                           : 0;
     }
-    flow_ = Flow{.loans = std::vector<Loans>(fn.locals.size()),
+    flow_ = Flow{.loans = std::vector<Loans>(fn.locals.size() * 2),
                  .reachable = true};
     // What the caller passes in lives longer than this call.
     const auto outside = [&](LocalId id) {
         if (id < fn.locals.size() && holds_ref_[id] != 0)
             flow_.loans[id].push_back(
-                Loan{.kind = OriginKind::Outside, .id = id});
+                Loan{.kind = OriginKind::Outside,
+                     .id = id,
+                     .is_mut = may_change(fn.locals[id].type)});
     };
     for (const LocalId id : fn.params)
         outside(id);
@@ -181,14 +183,16 @@ void BorrowPass::check_escape(const Loans& loans, source::SourceSpan span,
 
 void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
                            Ended why, source::SourceSpan span,
-                           const Loans* skip, bool deep_only)
+                           std::span<const LocalId> keep, bool deep_only)
 {
     const auto end_in = [&](Loans& set, std::size_t holder) {
-        if (&set == skip)
+        if (std::ranges::contains(keep, holder))
             return;
         for (Loan& l : set) {
             if (l.kind != kind || l.id != id || l.ended != Ended::No ||
-                (!write && !l.is_mut) || (deep_only && !l.deep))
+                (!write && !l.is_mut) || (deep_only && !l.deep) ||
+                // A parameter never changes, so it still points there.
+                (kind == OriginKind::Outside && holder == id && !l.deep))
                 continue;
             // A running task uses its loans all along: the conflict is
             // reported here, once, rather than at `wait`.
@@ -333,6 +337,25 @@ Loans BorrowPass::pop_frame(source::SourceSpan span)
     return std::move(f.result);
 }
 
+void BorrowPass::check_kept(const Loan& place, const Loans& value,
+                            source::SourceSpan span)
+{
+    for (const Loan& l : value) {
+        if (l.kind != OriginKind::Outside || signature_shows(place, l))
+            continue;
+        const bool is_self = place.id == l.id;
+        report(Code::S0041,
+               support::format("{} may keep a reference into {} after the "
+                               "call, which its caller cannot know",
+                               target_name(place),
+                               is_self ? "itself" : target_name(l)),
+               span,
+               "store an owned value, or take a parameter of the type that is "
+               "stored");
+        return;
+    }
+}
+
 void BorrowPass::store_into(const Place& place, const Loans& value,
                             source::SourceSpan span)
 {
@@ -343,8 +366,10 @@ void BorrowPass::store_into(const Place& place, const Loans& value,
     for (const Loan& l : place.behind) {
         if (l.kind == OriginKind::Local && l.id < flow_.loans.size())
             add_loans(flow_.loans[l.id], value);
-        else if (l.kind == OriginKind::Outside)
+        else if (l.kind == OriginKind::Outside) {
             check_escape(value, span, "the stored value");
+            check_kept(l, value, span);
+        }
     }
 }
 
@@ -428,18 +453,18 @@ TypeId BorrowPass::param_type(const HirCall& call, std::size_t i,
                                           : fallback;
 }
 
-void BorrowPass::check_call_conflicts(const std::vector<Loans>& args,
+void BorrowPass::check_call_conflicts(const std::vector<PassedValue>& values,
                                       source::SourceSpan span)
 {
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        for (const Loan& a : args[i]) {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        for (const Loan& a : values[i].loans) {
             if (a.kind != OriginKind::Local || !a.is_mut ||
                 a.ended != Ended::No)
                 continue;
-            for (std::size_t j = 0; j < args.size(); ++j) {
+            for (std::size_t j = 0; j < values.size(); ++j) {
                 if (j == i)
                     continue;
-                for (const Loan& b : args[j]) {
+                for (const Loan& b : values[j].loans) {
                     if (b.kind == OriginKind::Local && b.id == a.id) {
                         report(Code::S0042,
                                support::format("{} is lent as '*mut' and also "

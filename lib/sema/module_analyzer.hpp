@@ -752,6 +752,14 @@ private:
     std::unique_ptr<HirExpr> region_of_construction(const std::string& ctor,
                                                     source::SourceSpan span);
 
+    /// @brief Lowers the default value of a parameter for a call that leaves it
+    ///        out, with the names that its function sees, not its caller.
+    /// @param value The default value.
+    /// @param callee Signature of the function.
+    /// @param type Type of the parameter.
+    std::unique_ptr<HirExpr> lower_default(const ast::Expr* value,
+                                           const FnSig& callee, TypeId type);
+
     /// @brief Lowers a call to the known function, method, or constructor @p target.
     ///
     /// Every direct call syntax ends here, so generic inference, default

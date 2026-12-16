@@ -143,8 +143,8 @@ fun is_empty_follows_len() {
 }
 
 struct Dropped {
-    log: *mut i64;
-    fun drop(self: *mut Self) { self.log.* += 1; }
+    log: *core.Cell![i64];
+    fun drop(self: *mut Self) { self.log.set(self.log.get() + 1); }
 }
 
 fun table(n: i64) -> HashMap![i64, Vec![i64]] {
@@ -164,7 +164,7 @@ fun report_len(out: Chan![i64]) {
 
 @[test]
 fun containers_allocate_from_the_active_region() {
-    var log: i64 = 0;
+    const log = core.Cell(0);
     var outer = Vec![i64]();
     region {
         // A callee gets a region only when the call hands it one.
@@ -178,7 +178,7 @@ fun containers_allocate_from_the_active_region() {
         }
         // Elements are still destroyed, and a container from outside stays there.
         var d = Vec![Dropped]();
-        for i <- 0..20 { d.push(Dropped.{ log: log.&mut }); outer.push(i); }
+        for i <- 0..20 { d.push(Dropped.{ log: log.& }); outer.push(i); }
         assert(not outer.arena.is_region());
         var q = Deque![i64](2);
         for i <- 0..9 { q.push_front(i); }
@@ -188,5 +188,5 @@ fun containers_allocate_from_the_active_region() {
         cor report_len(ch);
         assert(<-ch == 1000);
     }
-    assert(log == 20 and outer.len() == 20);
+    assert(log.get() == 20 and outer.len() == 20);
 }

@@ -388,7 +388,12 @@ private:
                     }
                     out_ << ')';
                 } else if constexpr (std::is_same_v<T, HirClosure>) {
-                    out_ << "closure @" << e.lifted_fn_name;
+                    out_ << "closure @" << e.lifted_fn_name << '[';
+                    for (std::size_t i = 0; i < e.captures.size(); ++i) {
+                        if (i > 0) out_ << ", ";
+                        write_expr(e.captures[i].get());
+                    }
+                    out_ << ']';
                 } else if constexpr (std::is_same_v<T, HirIf>) {
                     out_ << "if ";
                     for (std::size_t i = 0; i < e.branches.size(); ++i) {

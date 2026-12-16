@@ -6,6 +6,7 @@
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
 
+#include <array>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -21,6 +22,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref)
         return {};
     if (holds_ref_local(id))
         check_use(flow_.loans[id], support::format("'{}'", ref.name), expr.span);
+    check_named_place(id, expr.span);
     if (ref.is_move)
         write_local(id, expr.span);
     else
@@ -48,11 +50,11 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirDeref& e)
     return through(eval(e.target.get()));
 }
 
-Loans BorrowPass::eval_kind(const HirExpr&, const HirSlice& e)
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirSlice& e)
 {
     Loans out;
     if (e.target != nullptr && is_array(e.target->type))
-        out = place_loans(*e.target, false);
+        out = place_loans(*e.target, target_of(expr.type).is_mut);
     else
         out = eval(e.target.get());
     (void)eval(e.start.get());
@@ -67,6 +69,25 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirAddrOf& e)
     return place_loans(*e.target, e.is_mut);
 }
 
+void BorrowPass::bind_in_place(LocalId id, const std::optional<Loans>& place,
+                               const Loans& value)
+{
+    if (id >= is_alias_.size())
+        return;
+    const bool stays =
+        place.has_value() && type_needs_drop(mod_, fn_->locals[id].type);
+    is_alias_[id] = stays ? 1 : 0;
+    flow_.loans[place_slot(id)] = stays ? *place : Loans{};
+    flow_.loans[id] = holds_ref_local(id) ? value : Loans{};
+}
+
+void BorrowPass::check_named_place(LocalId id, source::SourceSpan span)
+{
+    if (is_alias_[id] != 0)
+        check_use(flow_.loans[place_slot(id)],
+                  support::format("'{}'", fn_->locals[id].name), span);
+}
+
 Place BorrowPass::eval_place(const HirExpr& expr, bool write)
 {
     if (const auto* lref = std::get_if<HirLocalRef>(&expr.kind)) {
@@ -76,8 +97,17 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write)
         if (holds_ref_local(id))
             check_use(flow_.loans[id], support::format("'{}'", lref->name),
                       expr.span);
-        if (alias_[id].has_value())
-            return behind(*alias_[id]);
+        check_named_place(id, expr.span);
+        if (is_alias_[id] != 0) {
+            const auto slot = static_cast<LocalId>(place_slot(id));
+            Loans place = flow_.loans[slot];
+            if (write) {
+                for (const Loan& l : place)
+                    end_loans(l.kind, l.id, true, Ended::Changed, expr.span,
+                              std::array{slot}, l.deep);
+            }
+            return behind(std::move(place));
+        }
         if (write)
             write_local(id, expr.span);
         else

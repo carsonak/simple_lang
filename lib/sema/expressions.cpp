@@ -468,23 +468,16 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
         support::format("{}__closure_{}", cur_fn_->name, closure_counter_++);
     std::vector<std::string> cap_names;
     for (const auto& cap : cl.captures) {
-        if (auto* loc = lookup_local(cap.name)) {
-            if (cap.is_move) {
-                if (active_regions_.contains(loc->id))
-                    report_active_region(cap.span);
-                loc->moved = true;
-            }
-            hc.capture_locals.push_back(loc->id);
-            hc.capture_is_move.push_back(cap.is_move);
-            hc.capture_types.push_back(loc->type);
-            cap_names.emplace_back(cap.name);
-        } else {
+        if (lookup_local(cap.name) == nullptr) {
             diag_.report(
                 Code::S0006,
                 support::format("closure captures unresolved identifier '{}'",
                             cap.name),
                 cap.span);
+            continue;
         }
+        hc.captures.push_back(lower_expr(cap.value, kInvalidTypeId));
+        cap_names.emplace_back(cap.name);
     }
     FunctionType ft;
     for (const auto& p : cl.params)
@@ -502,8 +495,6 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
     lifted.is_closure_lifted = true;
     // Callers of a function value pass the region unconditionally.
     lifted.allocates = true;
-    lifted.capture_unpack_types = hc.capture_types;
-    lifted.capture_is_move = hc.capture_is_move;
 
     HirFunction* saved_fn = cur_fn_;
     auto saved_scopes = std::move(scopes_);
@@ -533,9 +524,11 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
     }
 
     for (std::size_t i = 0; i < cap_names.size(); ++i) {
+        // All copies of the closure share what it captured, and other
+        // coroutines may hold one, so its body cannot change it.
         const LocalId clid =
-            declare_local(cap_names[i], hc.capture_types[i], false, false,
-                          span, std::nullopt, std::nullopt, std::nullopt);
+            declare_local(cap_names[i], hc.captures[i]->type, true, false,
+                          hc.captures[i]->span, std::nullopt, std::nullopt, std::nullopt);
         lifted.capture_unpack_locals.push_back(clid);
     }
 

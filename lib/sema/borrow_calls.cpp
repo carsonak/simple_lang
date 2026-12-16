@@ -41,108 +41,76 @@ bool BorrowPass::changes_first_arg(std::string_view name)
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
 {
     const std::uint32_t start = stamp_;
-    Loans callee = eval(call.callee_expr.get());
+    // The arguments, and last the function value that is called.
+    std::vector<PassedValue> values(call.args.size() + 1);
+    for (PassedValue& v : values)
+        pending_.push_back(&v.loans);
+    PassedValue& callee = values.back();
+    const auto eval_callee = [&] {
+        callee.expr = call.callee_expr.get();
+        callee.type = call.callee_expr->type;
+        callee.loans = eval(call.callee_expr.get());
+    };
+    // A function value in a variable is read after the arguments.
+    const bool in_place =
+        call.callee_expr != nullptr && is_borrowed_value(*call.callee_expr);
+    if (call.callee_expr != nullptr && !in_place)
+        eval_callee();
     (void)eval(call.region_override.get());
-    if (call.callee_name == "__slang_size_of")
+    if (call.callee_name == "__slang_size_of") {
+        pending_.resize(pending_.size() - values.size());
         return {};
+    }
 
     const bool lends = lends_args(call);
-    std::vector<Loans> args(call.args.size());
-    for (Loans& a : args)
-        pending_.push_back(&a);
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const HirExpr* arg = call.args[i].get();
         if (arg == nullptr)
             continue;
+        values[i].expr = arg;
+        values[i].type = param_type(call, i, arg->type);
+        Loans& loans = values[i].loans;
         // A builtin may hand back a view of an owned value it was lent.
         if (lends && type_needs_drop(mod_, arg->type) &&
             !holds_reference(arg->type)) {
             const bool changes =
                 i == 0 && changes_first_arg(call.callee_name);
-            args[i] = place_loans(*arg, changes);
+            loans = place_loans(*arg, changes);
             if (changes) {
-                for (Loan& l : args[i])
+                for (Loan& l : loans)
                     l.is_mut = true;
             }
         } else {
-            args[i] = eval(arg);
+            loans = eval(arg);
         }
     }
-    pending_.resize(pending_.size() - args.size());
+    if (in_place)
+        eval_callee();
+    pending_.resize(pending_.size() - values.size());
 
     // Two-phase: what one argument reads does not end what another,
     // made in this same call, borrowed.
-    for (Loans& a : args) {
-        for (Loan& l : a) {
+    for (PassedValue& v : values) {
+        for (Loan& l : v.loans) {
             if (l.stamp >= start && l.ended == Ended::Used)
                 l.ended = Ended::No;
         }
     }
-    // Handing on a `*mut` it holds lends the target again: other
-    // references to it end, as for `x.&mut`. Allocating in a region
-    // leaves what it already holds in place.
-    const bool keeps_targets = call.callee_name == "__slang_region_alloc";
-    for (std::size_t i = 0; i < args.size() && !keeps_targets; ++i) {
-        const HirExpr* arg = call.args[i].get();
-        if (arg == nullptr || std::holds_alternative<HirAddrOf>(arg->kind))
-            continue;
-        const auto* pt = std::get_if<PointerType>(
-            &mod_.types.get(param_type(call, i, arg->type)).kind);
-        if (pt == nullptr || !pt->is_mut)
-            continue;
-        const HirExpr* base = arg;
-        while (const auto* cast = std::get_if<HirCast>(&base->kind)) {
-            if (cast->operand == nullptr)
-                break;
-            base = cast->operand.get();
-        }
-        const auto* lref = std::get_if<HirLocalRef>(&base->kind);
-        const Loans* own = lref != nullptr && lref->local_id < flow_.loans.size()
-                               ? &flow_.loans[lref->local_id]
-                               : nullptr;
-        // The other arguments see the change; this one keeps its loan.
-        for (std::size_t j = 0; j < args.size(); ++j) {
-            if (j != i)
-                pending_.push_back(&args[j]);
-        }
-        for (const Loan& l : args[i]) {
-            if (l.kind == OriginKind::Local || l.kind == OriginKind::Outside)
-                end_loans(l.kind, l.id, true, Ended::Changed, arg->span,
-                          own, l.deep);
-        }
-        pending_.resize(pending_.size() - (args.size() - 1));
-    }
-    check_call_conflicts(args, expr.span);
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        if (call.args[i] != nullptr)
-            check_use(args[i], "this argument", call.args[i]->span);
+    // Allocating in a region leaves what it already holds in place.
+    if (call.callee_name != "__slang_region_alloc")
+        hand_on_mut(values);
+    check_call_conflicts(values, expr.span);
+    for (PassedValue& v : values) {
+        if (v.expr != nullptr)
+            check_use(v.loans,
+                      &v == &callee ? "this function" : "this argument",
+                      v.expr->span);
     }
     if (call.callee_name == "__slang_panic") {
         flow_.reachable = false;
         return {};
     }
-
-    // A `*mut` parameter may keep the references passed with it.
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        const HirExpr* arg = call.args[i].get();
-        if (arg == nullptr)
-            continue;
-        const auto* pt = std::get_if<PointerType>(
-            &mod_.types.get(param_type(call, i, arg->type)).kind);
-        if (pt == nullptr || !pt->is_mut || !holds_reference(pt->pointee))
-            continue;
-        Loans others;
-        for (std::size_t j = 0; j < args.size(); ++j) {
-            if (j != i && call.args[j] != nullptr &&
-                may_store(pt->pointee, call.args[j]->type))
-                add_loans(others, args[j]);
-        }
-        const Place place{.local = std::nullopt,
-                          .behind = args[i],
-                          .is_temp = false,
-                          .temp = {}};
-        store_into(place, others, arg->span);
-    }
+    store_passed(values);
 
     if (call.is_coro_spawn) {
         for (const auto& arg : call.args) {
@@ -150,22 +118,224 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
                 check_one_coroutine(arg->type, arg->span);
         }
     }
-    Loans out = std::move(callee);
-    for (const Loans& a : args)
-        add_loans(out, a);
+    Loans out;
+    if (!holds_reference(expr.type))
+        return out;
+    RefTypes returned;
+    collect_ref_types(expr.type, returned);
+    for (const PassedValue& v : values) {
+        add_loans(out, v.loans);
+        // What an argument refers to may itself hold what is returned.
+        add_loans(out, fitting_loans(returned, v.type, v.loans));
+    }
     return out;
 }
 
-bool BorrowPass::may_store(TypeId place, TypeId value) const
+bool BorrowPass::may_change(TypeId type) const
 {
-    RefTypes in_place;
-    RefTypes in_value;
-    collect_ref_types(place, in_place);
-    collect_ref_types(value, in_value);
-    if (in_place.any || in_value.any)
-        return !in_place.types.empty() || in_place.any;
-    return std::ranges::any_of(in_value.types, [&](TypeId t) {
-        return in_place.types.contains(t);
+    RefTypes refs;
+    collect_ref_types(type, refs);
+    return refs.any || std::ranges::any_of(refs.types, [this](TypeId t) {
+               return target_of(t).is_mut;
+           });
+}
+
+void BorrowPass::hand_on_mut(std::vector<PassedValue>& values)
+{
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const PassedValue& value = values[i];
+        if (value.expr == nullptr ||
+            std::holds_alternative<HirAddrOf>(value.expr->kind))
+            continue;
+        const bool is_pointer = target_of(value.type).is_mut;
+        if (!is_pointer && !may_change(value.type))
+            continue;
+        // The other values see the change; this one keeps its loans, and so do
+        // the variables that it was read from.
+        for (std::size_t j = 0; j < values.size(); ++j) {
+            if (j != i)
+                pending_.push_back(&values[j].loans);
+        }
+        const std::vector<LocalId> owners = holders(*value.expr);
+        for (const Loan& l : value.loans) {
+            if ((l.kind == OriginKind::Local ||
+                 l.kind == OriginKind::Outside) &&
+                (is_pointer || l.is_mut))
+                end_loans(l.kind, l.id, true, Ended::Changed,
+                          value.expr->span, owners, l.deep);
+        }
+        pending_.resize(pending_.size() - (values.size() - 1));
+    }
+}
+
+std::vector<LocalId> BorrowPass::holders(const HirExpr& expr) const
+{
+    const auto behind_pointer = [this](const std::vector<LocalId>& pointers) {
+        std::vector<LocalId> out;
+        for (const LocalId p : pointers) {
+            for (const Loan& l : flow_.loans[p]) {
+                if (l.kind == OriginKind::Local && l.id < flow_.loans.size())
+                    out.push_back(l.id);
+            }
+        }
+        return out;
+    };
+    if (const auto* local = std::get_if<HirLocalRef>(&expr.kind))
+        return local->local_id < flow_.loans.size()
+                   ? std::vector{local->local_id}
+                   : std::vector<LocalId>{};
+    if (const auto* cast = std::get_if<HirCast>(&expr.kind);
+        cast != nullptr && cast->operand != nullptr)
+        return holders(*cast->operand);
+    if (const auto* field = std::get_if<HirField>(&expr.kind);
+        field != nullptr && field->target != nullptr) {
+        auto out = holders(*field->target);
+        return field->auto_deref ? behind_pointer(out) : out;
+    }
+    if (const auto* index = std::get_if<HirIndex>(&expr.kind);
+        index != nullptr && index->target != nullptr) {
+        auto out = holders(*index->target);
+        return is_array(index->target->type) ? out : behind_pointer(out);
+    }
+    const auto of_all = [this](const auto& parts) {
+        std::vector<LocalId> out;
+        for (const auto& part : parts) {
+            if (part != nullptr)
+                out.append_range(holders(*part));
+        }
+        return out;
+    };
+    if (const auto* made = std::get_if<HirStructLit>(&expr.kind))
+        return of_all(made->fields);
+    if (const auto* made = std::get_if<HirEnumLit>(&expr.kind))
+        return of_all(made->payload);
+    if (const auto* made = std::get_if<HirArrayLit>(&expr.kind))
+        return of_all(made->elements);
+    if (const auto* made = std::get_if<HirTupleLit>(&expr.kind))
+        return of_all(made->elements);
+    if (const auto* deref = std::get_if<HirDeref>(&expr.kind);
+        deref != nullptr && deref->target != nullptr)
+        return behind_pointer(holders(*deref->target));
+    return {};
+}
+
+void BorrowPass::store_passed(const std::vector<PassedValue>& values)
+{
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const PassedValue& into = values[i];
+        if (into.expr == nullptr)
+            continue;
+        for (const auto& level : levels_of(into.type, into.loans, true)) {
+            const RefTypes storable = storable_types(level.refs);
+            if (storable.types.empty() && !storable.any)
+                continue;
+            Loans others;
+            for (std::size_t j = 0; j < values.size(); ++j) {
+                if (j != i && values[j].expr != nullptr)
+                    add_loans(others,
+                              fitting_loans(storable, values[j].type,
+                                            values[j].loans));
+            }
+            store_into(behind(level.loans), others, into.expr->span);
+        }
+    }
+}
+
+BorrowPass::Target BorrowPass::target_of(TypeId type) const
+{
+    if (type == kInvalidTypeId)
+        return {};
+    const auto& kind = mod_.types.get(type).kind;
+    if (const auto* pointer = std::get_if<PointerType>(&kind))
+        return {.type = pointer->pointee, .is_mut = pointer->is_mut};
+    if (const auto* slice = std::get_if<SliceType>(&kind))
+        return {.type = slice->elem, .is_mut = slice->is_mut, .is_slice = true};
+    return {};
+}
+
+std::vector<BorrowPass::Level>
+BorrowPass::levels_of(TypeId type, const Loans& loans, bool only_mut) const
+{
+    std::vector<Level> levels;
+    std::set<TypeId> seen;
+    Level level{.refs = {}, .loans = loans};
+    collect_ref_types(type, level.refs);
+    while (!level.refs.types.empty() || level.refs.any) {
+        Level next{.refs = {}, .loans = through(level.loans)};
+        for (const TypeId ref : level.refs.types) {
+            const Target target = target_of(ref);
+            if (target.type != kInvalidTypeId &&
+                (target.is_mut || !only_mut) &&
+                seen.insert(target.type).second)
+                collect_ref_types(target.type, next.refs);
+        }
+        levels.push_back(std::move(level));
+        level = std::move(next);
+    }
+    return levels;
+}
+
+RefTypes BorrowPass::storable_types(const RefTypes& refs) const
+{
+    RefTypes out;
+    for (const TypeId ref : refs.types) {
+        if (const Target target = target_of(ref); target.is_mut)
+            collect_ref_types(target.type, out);
+    }
+    return out;
+}
+
+bool BorrowPass::fits(const RefTypes& place, const RefTypes& value) const
+{
+    if (place.any || value.any)
+        return (place.any || !place.types.empty()) &&
+               (value.any || !value.types.empty());
+    return std::ranges::any_of(value.types, [&](TypeId v) {
+        const Target from = target_of(v);
+        return std::ranges::any_of(place.types, [&](TypeId p) {
+            const Target to = target_of(p);
+            // `*mut T` also goes where a `*T` is wanted.
+            return p == v || (from.is_mut && from.type == to.type &&
+                              from.is_slice == to.is_slice);
+        });
+    });
+}
+
+Loans BorrowPass::fitting_loans(const RefTypes& place, TypeId type,
+                                const Loans& loans) const
+{
+    Loans out;
+    for (const Level& level : levels_of(type, loans, false)) {
+        if (fits(place, level.refs))
+            add_loans(out, level.loans);
+    }
+    return out;
+}
+
+bool BorrowPass::signature_shows(const Loan& place, const Loan& value) const
+{
+    const auto is_captured = [this](const Loan& l) {
+        return std::ranges::contains(fn_->capture_unpack_locals, l.id);
+    };
+    // Who calls a closure does not see what it captured.
+    if (is_captured(place) && !is_captured(value))
+        return false;
+    if (place.id == value.id)
+        return value.deep;
+    const auto levels = [this](const Loan& l, bool only_mut) {
+        auto all = levels_of(fn_->locals[l.id].type, {}, only_mut);
+        if (l.deep && !all.empty())
+            all.erase(all.begin());
+        else
+            all.resize(std::min<std::size_t>(all.size(), 1));
+        return all;
+    };
+    const auto from = levels(value, false);
+    return std::ranges::any_of(levels(place, true), [&](const Level& to) {
+        const RefTypes storable = storable_types(to.refs);
+        return std::ranges::any_of(from, [&](const Level& level) {
+            return fits(storable, level.refs);
+        });
     });
 }
 

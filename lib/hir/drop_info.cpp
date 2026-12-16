@@ -308,11 +308,5 @@ bool is_borrowed_value(const HirExpr& expr)
            std::holds_alternative<HirDeref>(expr.kind);
 }
 
-bool is_capture_by_ref(const HirModule& mod, TypeId id, bool is_move)
-{
-    return !is_move && handle_clone_fn(mod.types, id).empty() &&
-           type_needs_drop(mod, id);
-}
-
 } // namespace hir
 } // namespace slang

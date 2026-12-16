@@ -176,6 +176,7 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
         resolve_fun_signature(spec, sub_env, tmpl.owner_struct);
     }
     fn_sigs_[mangled] = spec;
+    method_type_envs_[mangled] = sub_env;
     pending_mono_funs_.push_back(
         PendingMonoFun{mangled, tmpl.ast, tmpl.owner_struct,
                        std::move(sub_env), requested_at_.value_or(span)});

@@ -54,6 +54,26 @@ ModuleAnalyzer::region_of_construction(const std::string& ctor,
 }
 
 std::unique_ptr<HirExpr>
+ModuleAnalyzer::lower_default(const ast::Expr* value, const FnSig& callee,
+                              TypeId type)
+{
+    const ScopedModulePrefix in_module(cur_module_prefix_,
+                                       callee.module_prefix);
+    static const std::map<std::string, TypeId> kNoParams;
+    const auto env = method_type_envs_.find(callee.name);
+    const auto* outer_env = std::exchange(
+        cur_type_env_, env != method_type_envs_.end() ? &env->second
+                                                      : &kNoParams);
+    auto outer_owner = std::exchange(cur_owner_struct_, callee.owner_struct);
+    auto outer_scopes = std::exchange(scopes_, {});
+    auto lowered = lower_expr(value, type);
+    scopes_ = std::move(outer_scopes);
+    cur_owner_struct_ = std::move(outer_owner);
+    cur_type_env_ = outer_env;
+    return lowered;
+}
+
+std::unique_ptr<HirExpr>
 ModuleAnalyzer::build_direct_call(std::string target,
                                   std::unique_ptr<HirExpr> recv, CallSite site)
 {
@@ -129,7 +149,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
                 ? sig.ast->params[pi].default_value
                 : nullptr;
         if (dflt != nullptr)
-            hc.args.push_back(lower_expr(dflt, sig.param_types[pi]));
+            hc.args.push_back(lower_default(dflt, sig, sig.param_types[pi]));
         else
             ++missing;
     }

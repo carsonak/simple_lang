@@ -32,6 +32,7 @@ SLANG_CODE(P0009, Error, "an expression was expected")
 SLANG_CODE(P0012, Error, "malformed format specifier")
 SLANG_CODE(P0013, Error, "misplaced 'self'")
 SLANG_CODE(P0014, Error, "parameter without a default after one that has one")
+SLANG_CODE(P0015, Error, "capture that is not a variable")
 
 // Modules
 SLANG_CODE(M0001, Error, "imported module not found")

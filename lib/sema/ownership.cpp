@@ -483,7 +483,11 @@ private:
 
     void visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use)
     {
-        visit(call.callee_expr, Use::Borrow);
+        // A function value in a variable is read after the arguments.
+        const bool in_place = call.callee_expr != nullptr &&
+                              is_borrowed_value(*call.callee_expr);
+        if (!in_place)
+            visit(call.callee_expr, Use::Borrow);
         visit(call.region_override, Use::Borrow);
         const std::string& name = call.callee_name;
         if (name == "__slang_size_of")
@@ -500,6 +504,8 @@ private:
             (it != functions_.end() && !it->second->is_extern &&
              it->second->intrinsic_name.empty());
         visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow);
+        if (in_place)
+            visit(call.callee_expr, Use::Borrow);
         if (name == "__slang_panic")
             flow_.reachable = false;
     }
@@ -573,22 +579,10 @@ private:
             visit(part.expr, Use::Borrow);
     }
 
-    void visit_kind(std::unique_ptr<HirExpr>& expr, HirClosure& e, Use)
+    void visit_kind(std::unique_ptr<HirExpr>&, HirClosure& e, Use)
     {
-        for (std::size_t i = 0; i < e.capture_locals.size(); ++i) {
-            const LocalId id = e.capture_locals[i];
-            if (id >= fn_->locals.size())
-                continue;
-            const HirLocal& loc = fn_->locals[id];
-            check_not_moved(id, loc.name, expr->span);
-            if (!e.capture_is_move[i])
-                continue;
-            if (type_needs_drop(mod_, loc.type) && !loc.needs_drop) {
-                report_borrowed_move(loc.name, expr->span);
-                continue;
-            }
-            flow_.moved[id] = true;
-        }
+        // Also in `return fun[x]...`: the list says how each is captured.
+        visit_all(e.captures, Use::Consume);
     }
 
     void visit_kind(std::unique_ptr<HirExpr>& expr, HirIf& e, Use)

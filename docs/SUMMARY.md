@@ -40,6 +40,7 @@
     - [P0012: malformed format specifier](errors/P0012.md)
     - [P0013: misplaced 'self'](errors/P0013.md)
     - [P0014: parameter without a default after one that has one](errors/P0014.md)
+    - [P0015: capture that is not a variable](errors/P0015.md)
     - [M0001: imported module not found](errors/M0001.md)
     - [M0002: modules that import each other](errors/M0002.md)
     - [S0001: name declared twice](errors/S0001.md)

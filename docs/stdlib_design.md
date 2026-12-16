@@ -46,7 +46,7 @@ Functions are first-class values with unified type `fun(A, B) -> R`, represented
 - **Top-level functions** can be passed directly as `fun(A) -> R` values.
 - **Nested named functions** inside any block may optionally capture enclosing locals using `[captureList]` before `(`:
   - Non-capturing nested helper: `fun clamp(x: i64) -> i64 { ... }`
-  - Capturing nested helper: `fun add_scaled[scale, move bias](x: i64) -> i64 { return x * scale + bias; }`
+  - Capturing nested helper: `fun add_scaled[scale, bias](x: i64) -> i64 { return x * scale + bias; }`
   - Generic parameters use `![T]` *after* the identifier (`fun id![T](x: T) -> T`), so `fun name[...]` vs `fun name![...]` vs `fun[...](...)` are completely LL(1) unambiguous.
 - **Anonymous closures**: Empty `[]` is optional for non-capturing closures:
   - Capturing: `fun[x, move y](a: i32) -> i32 { return a + x; }`

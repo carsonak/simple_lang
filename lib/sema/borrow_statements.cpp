@@ -5,8 +5,10 @@
 
 #include "slang/support/format.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -178,6 +180,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
     if (f.init != nullptr)
         visit_stmt(*f.init);
     Loans items;
+    std::optional<Loans> items_place;
     const bool in_place = f.item_local.has_value() &&
                           !f.iterable_is_channel && f.range_end == nullptr &&
                           f.iterable != nullptr;
@@ -187,7 +190,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
                                 ? eval_place(*f.iterable, false)
                                 : behind(eval(f.iterable.get()));
         items = place_value(place);
-        alias_[*f.item_local] = place_as_loans(place);
+        items_place = place_as_loans(place);
     } else {
         (void)eval(f.iterable.get());
     }
@@ -198,25 +201,33 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
         declare(*f.item_local);
 
     push_frame(f.label, true);
-    const Flow entry = flow_;
-    Flow back_edge;
+    // Each round starts with what any earlier one may have left behind, until
+    // a round adds nothing: a reference may take several to get somewhere.
+    Flow head = flow_;
     Flow normal_exit;
-    for (int round = 0; round < 2; ++round) {
-        flow_ = entry;
-        flow_.merge(back_edge);
+    const std::uint32_t first_temp = next_temp_;
+    std::uint32_t last_temp = next_temp_;
+    for (bool more = true; more;) {
+        flow_ = head;
+        next_temp_ = first_temp;
         (void)eval(f.condition.get());
         if (f.mode != HirFor::Mode::Infinite &&
             (f.condition != nullptr || f.mode == HirFor::Mode::Range))
             normal_exit.merge(flow_);
-        if (f.item_local.has_value() && flow_.reachable &&
-            holds_ref_local(*f.item_local))
-            flow_.loans[*f.item_local] = items;
+        if (f.item_local.has_value() && flow_.reachable)
+            bind_in_place(*f.item_local, items_place, items);
         visit_block(f.body.get());
         flow_.merge(frames_.back().continues);
+        // The next iteration puts another item in the variable.
+        if (f.item_local.has_value())
+            end_loans(OriginKind::Local, *f.item_local, true, Ended::Gone,
+                      f.body != nullptr ? f.body->span : source::SourceSpan{});
         if (f.post != nullptr)
             visit_stmt(*f.post);
-        back_edge = flow_;
+        more = head.merge(flow_);
+        last_temp = std::max(last_temp, next_temp_);
     }
+    next_temp_ = last_temp;
     Frame frame = std::move(frames_.back());
     frames_.pop_back();
 

@@ -234,8 +234,7 @@ public:
                     out_ << "(closure [";
                     for (std::size_t i = 0; i < node.captures.size(); ++i) {
                         if (i > 0) out_ << ' ';
-                        if (node.captures[i].is_move) out_ << "move ";
-                        out_ << node.captures[i].name;
+                        write_expr(node.captures[i].value, indent + 1);
                     }
                     out_ << "] ";
                     write_params(node.params, indent + 1);

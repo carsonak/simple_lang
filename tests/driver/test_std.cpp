@@ -355,7 +355,7 @@ TEST_CASE("Enum methods and the Option and Result helpers move their payloads",
     CHECK(run_std_program("slang_std_enum_methods_test", R"SL(import std.core;
 import std.collections;
 
-struct D { id: i64; log: *mut i64; fun drop(self: *mut Self) { self.log.* = self.log.* * 10 + self.id; } }
+struct D { id: i64; log: *core.Cell![i64]; fun drop(self: *mut Self) { self.log.set(self.log.get() * 10 + self.id); } }
 
 enum Shape {
     Dot,
@@ -377,20 +377,20 @@ fun main() -> i64 {
     if opt(-1).ok_or("none").is_ok() or res(4).ok().unwrap_or(0) != 4 or res(-4).ok().is_some() { return 5; }
     if res(-4).map_err(fun(e: str) -> i64 { return e.len() as i64; }).is_ok() { return 6; }
 
-    var log: i64 = 0;
-    const l = log.&mut;
+    const log = core.Cell(0);
+    const l = log.&;
     {
         var v = collections.Vec![D]();
         v.push(D.{ id: 1, log: l });
         const kept = v.pop().unwrap_or(D.{ id: 2, log: l });
-        if l.* != 2 or kept.id != 1 { return 7; }
+        if l.get() != 2 or kept.id != 1 { return 7; }
         const other = v.pop().unwrap_or(D.{ id: 3, log: l });
-        if l.* != 2 or other.id != 3 { return 8; }
+        if l.get() != 2 or other.id != 3 { return 8; }
         const some = core.Option![D].Some(D.{ id: 4, log: l });
         const r = (move some).ok_or(5);
         if r.is_err() { return 9; }
     }
-    if l.* != 2431 { return 10; }
+    if l.get() != 2431 { return 10; }
     return 0;
 }
 )SL") == 0);

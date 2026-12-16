@@ -146,26 +146,47 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
     return out;
 }
 
+namespace {
+
+/// @brief Finds the variable that an item of a capture list names.
+/// @param value Item as parsed.
+/// @return Name of the variable; empty when the item has another form.
+std::string_view captured_name(const ast::Expr* value)
+{
+    const auto* prefix = std::get_if<ast::UnaryExpr>(&value->kind);
+    if (const auto* lent = std::get_if<ast::AddrOfExpr>(&value->kind))
+        value = lent->target;
+    else if (prefix != nullptr && prefix->op == ast::UnaryOp::Move)
+        value = prefix->operand;
+    if (const auto* self = std::get_if<ast::SelfExpr>(&value->kind))
+        return self->is_type ? "" : "self";
+    const auto* name = std::get_if<ast::IdentExpr>(&value->kind);
+    return name != nullptr && name->generic_args.empty() ? name->name : "";
+}
+
+} // namespace
+
 const ast::Expr* Parser::parse_closure(ast::BumpArena& arena,
                                        source::SourceLocation start)
 {
     std::vector<ast::CaptureItem> captures;
     if (match(lexer::TokenKind::LBracket)) {
         while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
-            const auto cstart = peek().span.start;
-            const bool is_move = match(lexer::TokenKind::KwMove);
-            std::string_view cname;
-            if (check(lexer::TokenKind::Identifier))
-                cname = arena.intern(advance().lexeme);
-            else {
-                expect(lexer::TokenKind::Identifier, "captured variable name");
-                break;
+            const ast::Expr* value = parse_expr(arena);
+            const std::string_view cname = captured_name(value);
+            if (cname.empty()) {
+                // An expression that could not be read has had its error.
+                if (!std::holds_alternative<ast::ErrorExpr>(value->kind))
+                    diag_.report(Code::P0015,
+                                 "a closure captures variables, not other "
+                                 "expressions",
+                                 value->span,
+                                 "write 'x', 'x.&', 'x.&mut', or 'move x'; "
+                                 "give anything else a name first");
+            } else {
+                captures.push_back(ast::CaptureItem{
+                    .value = value, .name = cname, .span = value->span});
             }
-            captures.push_back(ast::CaptureItem{
-                .is_move = is_move,
-                .name = cname,
-                .span = merge_span(cstart, previous().span),
-            });
             if (!match(lexer::TokenKind::Comma))
                 break;
         }

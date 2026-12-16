@@ -183,12 +183,10 @@ struct HirFormatExpr {
     std::vector<HirFormatPart> parts; ///< Ordered literal and typed expression parts.
 };
 
-/// @brief Typed closure expression with captured local IDs and lifted helper function name.
+/// @brief Typed closure expression: the values it captures and its lifted function.
 struct HirClosure {
     std::string lifted_fn_name;          ///< Synthesized top-level closure helper function name.
-    std::vector<LocalId> capture_locals; ///< Captured outer local IDs.
-    std::vector<bool> capture_is_move;   ///< Parallel move-capture flags.
-    std::vector<TypeId> capture_types;   ///< Captured value TypeIds (for env struct layout).
+    std::vector<std::unique_ptr<HirExpr>> captures; ///< Values the environment owns.
 };
 
 /// @brief Single branch of a typed HirIf expression.
@@ -481,9 +479,7 @@ struct HirFunction {
     bool is_suspending = false;    ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
     std::vector<LocalId> params;   ///< Formal parameter local IDs.
     bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
-    std::vector<TypeId> capture_unpack_types;   ///< Captured field types in `__env`.
     std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.
-    std::vector<bool> capture_is_move; ///< Parallel move-capture flags.
     TypeId ret_type = kInvalidTypeId; ///< Resolved return type.
     std::vector<HirLocal> locals;  ///< All parameter and local variable slots.
     std::unique_ptr<HirBlock> body; ///< Lowered typed function body.

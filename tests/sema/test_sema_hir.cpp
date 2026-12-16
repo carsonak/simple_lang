@@ -399,7 +399,7 @@ TEST_CASE("Closures that refer to a local cannot outlive it",
     const auto with = [&](const std::string& ret, const std::string& body) {
         return error_codes(d + "fun f(d: D)" + ret + " { " + body + " }");
     };
-    const std::string refers = "fun[d]() -> i64 { return d.id; }";
+    const std::string refers = "fun[d.&]() -> i64 { return d.id; }";
     const std::string owns = "fun[move d]() -> i64 { return d.id; }";
     CHECK(with(" -> fun() -> i64", "return " + refers + ";") == "S0041");
     CHECK(with(" -> fun() -> i64", "const c = " + refers + "; return c;") ==
@@ -617,8 +617,10 @@ TEST_CASE("Elements can be changed only through []mut T", "[sema][diag]")
     };
 
     CHECK(codes("var a = [1, 2]; fill(a); fill(a[1..]); const m = a[..]; "
-                "m[1] = 3; fill(m); read(m); read(a); const r: []i64 = m; "
-                "const e = m[0].&mut; e.* = 1;") == "");
+                "m[1] = 3; fill(m); read(m); const r: []i64 = m; "
+                "const e = m[0].&mut; e.* = 1; read(a);") == "");
+    CHECK(codes("var a = [1, 2]; const m = a[..]; read(a); fill(m);") ==
+          "S0042");
     CHECK(codes("fill([1, 2]);") == "");
     CHECK(codes("var ps = [P.{x: 1}]; const s = ps[..]; s[0].x = 2; "
                 "s[0].bump();") == "");
