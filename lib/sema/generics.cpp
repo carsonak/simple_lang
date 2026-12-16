@@ -174,7 +174,8 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
     }
     fn_sigs_[mangled] = spec;
     pending_mono_funs_.push_back(
-        PendingMonoFun{mangled, tmpl.ast, tmpl.owner_struct, std::move(sub_env)});
+        PendingMonoFun{mangled, tmpl.ast, tmpl.owner_struct,
+                       std::move(sub_env), requested_at_.value_or(span)});
     return mangled;
 }
 

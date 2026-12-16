@@ -189,6 +189,12 @@ private:
     /// @brief Returns the type a constant has when none is written.
     [[nodiscard]] TypeId const_value_type(const ConstValue& value) const;
 
+    /// @brief Reports an initializer that cannot be evaluated (`S0003`), unless
+    ///        it uses a constant that has an error of its own.
+    /// @param name Constant being defined.
+    /// @param span Initializer.
+    void report_not_constant(std::string_view name, source::SourceSpan span);
+
     /// @brief Reports a folded value that cannot have type @p type.
     /// @param what Names the value in the message.
     void require_const_type(const ConstValue& value, TypeId type,
@@ -204,8 +210,8 @@ private:
                             const ast::ArrayLitExpr& list, TypeId expected);
 
     /// @brief Evaluates the length of an array type or `[value; length]`.
-    /// @return The length, or 0 after a diagnostic (`S0007`).
-    std::uint64_t array_length(const ast::Expr* expr);
+    /// @return The length, or nothing after a diagnostic (`S0007`).
+    std::optional<std::uint64_t> array_length(const ast::Expr* expr);
 
     std::optional<ConstValue> eval_const_expr(const ast::Expr* expr,
                                               TypeId /*expected*/);
@@ -869,8 +875,12 @@ private:
     std::map<std::string, TypeId> interface_name_to_type_;
     std::map<std::string, std::pair<TypeId, ConstValue>> resolved_consts_;
     std::set<std::string> resolving_consts_;
+    /// The constant being evaluated uses one that has an error of its own.
+    bool const_failed_ = false;
     std::set<std::string> resolving_aliases_;
     std::vector<PendingMonoFun> pending_mono_funs_;
+    /// Where the program asked for the instance being lowered.
+    std::optional<source::SourceSpan> requested_at_;
     std::unordered_map<std::string, std::set<std::string>> call_edges_;
     /// Locals naming the region of a `region` block in the current function.
     std::set<LocalId> active_regions_;

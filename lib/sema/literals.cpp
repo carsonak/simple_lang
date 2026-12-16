@@ -144,7 +144,10 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
     }
     std::uint64_t length = hal.elements.size();
     if (e.repeat != nullptr) {
-        length = array_length(e.repeat);
+        const auto repeat = array_length(e.repeat);
+        if (!repeat)
+            return error_expr(span);
+        length = *repeat;
         hal.repeat = length;
         if (type_needs_drop(mod_, elem_ty)) {
             report_once(Code::S0025,

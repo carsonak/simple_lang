@@ -531,7 +531,7 @@ ModuleAnalyzer::lower_derive_to_json(const ast::CallExpr& call,
             Code::S0031,
             support::format("type '{}' cannot be written as JSON",
                         mod_.types.to_string(type)),
-            span,
+            requested_at_.value_or(span),
             "give it a method 'fun to_json![W: io.Writer](self: *Self, w: *mut json.JsonWriter![W]) -> Result![(), io.IoError]'");
         return error_expr(span);
     }

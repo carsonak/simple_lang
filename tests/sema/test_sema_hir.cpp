@@ -509,8 +509,8 @@ TEST_CASE("Generic bodies are checked where they are written",
           "S0028");
     CHECK(error_codes("struct B { fun f![T](self: *Self, x: T) -> T { "
                       "return x * x; } }") == "S0028");
-    CHECK(error_codes("enum E![T] { V(T); fun f(self: *Self) { missing(); } }")
-              .find("S0006") != std::string::npos);
+    CHECK(error_codes("enum E![T] { V(T), fun f(self: *Self) { missing(); } }") ==
+          "S0006");
 
     CHECK(error_codes(
               "fun top![T: Ord](x: T, y: T) -> bool { return x > y or x == y; } "

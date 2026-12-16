@@ -131,8 +131,10 @@ void ModuleAnalyzer::pass2_lower_bodies()
     while (idx < pending_mono_funs_.size()) {
         const auto item = pending_mono_funs_[idx++];
         if (item.ast != nullptr && item.ast->body != nullptr) {
+            requested_at_ = item.requested_at;
             lower_function(item.canonical_name, item.ast, item.owner_struct,
                            item.type_env, true);
+            requested_at_.reset();
         }
     }
 }

@@ -114,6 +114,7 @@ void ModuleAnalyzer::resolve_top_const(const std::string& name,
         diag_.report(
             Code::S0002, support::format("cyclic const initializer for '{}'", name),
             decl->span);
+        resolved_consts_[name] = {mod_.types.error_ty(), std::monostate{}};
         return;
     }
     // Names in the initializer are looked up in the constant's module.
@@ -121,9 +122,25 @@ void ModuleAnalyzer::resolve_top_const(const std::string& name,
     const std::string outer = std::exchange(
         cur_module_prefix_,
         dot == std::string::npos ? std::string{} : name.substr(0, dot));
+    const bool outer_failed = std::exchange(const_failed_, false);
     define_const(name, decl);
+    const_failed_ = outer_failed;
+    // The error has been reported; using the constant is not another one.
+    resolved_consts_.try_emplace(name, mod_.types.error_ty(), std::monostate{});
     cur_module_prefix_ = outer;
     resolving_consts_.erase(name);
+}
+
+void ModuleAnalyzer::report_not_constant(std::string_view name,
+                                         source::SourceSpan span)
+{
+    if (const_failed_)
+        return;
+    diag_.report(Code::S0003,
+                 support::format("module const '{}' requires a compile-time "
+                                 "constant initializer",
+                                 name),
+                 span);
 }
 
 TypeId ModuleAnalyzer::const_value_type(const ConstValue& value) const
@@ -191,11 +208,7 @@ void ModuleAnalyzer::define_const(const std::string& name,
 
     auto val = eval_const_expr(decl->init, expected);
     if (!val.has_value()) {
-        diag_.report(
-            Code::S0003,
-            support::format("module const '{}' requires a compile-time constant initializer",
-                        name),
-            decl->span);
+        report_not_constant(name, decl->span);
         return;
     }
 
@@ -250,11 +263,7 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         }
         auto folded = eval_const_expr(value, elem);
         if (!folded.has_value()) {
-            diag_.report(
-                Code::S0003,
-                support::format("module const '{}' requires a compile-time constant initializer",
-                            name),
-                item->span);
+            report_not_constant(name, item->span);
             return;
         }
         if (elem == kInvalidTypeId)
@@ -286,9 +295,13 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         return;
     }
 
-    const std::uint64_t length = list.repeat != nullptr
-                                     ? array_length(list.repeat)
-                                     : values.size();
+    std::uint64_t length = values.size();
+    if (list.repeat != nullptr) {
+        const auto repeat = array_length(list.repeat);
+        if (!repeat)
+            return;
+        length = *repeat;
+    }
     if (wanted.has_value() && *wanted != length) {
         diag_.report(
             Code::S0010,
@@ -309,21 +322,28 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
     });
 }
 
-std::uint64_t ModuleAnalyzer::array_length(const ast::Expr* expr)
+std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
 {
+    const bool outer_failed = std::exchange(const_failed_, false);
     const auto value = eval_const_expr(expr, mod_.types.usize_ty());
-    if (value && std::holds_alternative<BigInt>(*value)) {
-        const auto& number = std::get<BigInt>(*value);
-        if (!number.is_negative() && fits_unsigned_bits(number, 32))
-            return std::stoull(number.to_string());
+    const bool reported = std::exchange(const_failed_, outer_failed);
+    if (reported) {
+        const_failed_ = true;
+        return std::nullopt;
+    }
+    const auto* number = value ? std::get_if<BigInt>(&*value) : nullptr;
+    if (number == nullptr) {
+        report_once(Code::S0007,
+                    "array length must be a compile-time constant integer",
+                    expr->span);
+        return std::nullopt;
+    }
+    if (number->is_negative() || !fits_unsigned_bits(*number, 32)) {
         report_once(Code::S0007, "array length must be a non-negative u32",
                     expr->span);
-        return 0;
+        return std::nullopt;
     }
-    report_once(Code::S0007,
-                "array length must be a compile-time constant integer",
-                expr->span);
-    return 0;
+    return std::stoull(number->to_string());
 }
 
 std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
@@ -349,17 +369,18 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
             } else if constexpr (std::is_same_v<T, ast::IdentExpr>) {
                 const std::string name(e.name);
                 if (const auto* loc = lookup_local(name)) {
-                    if (loc->is_const && loc->const_val.has_value())
-                        return loc->const_val;
+                    // Also without a value: it hides a constant of that name.
+                    return loc->is_const ? loc->const_val : std::nullopt;
                 }
                 const std::string full = resolve_local_or_qualified(name);
                 if (const_decls_.contains(full)) {
                     resolve_top_const(full, const_decls_.at(full));
+                    const auto& [type, value] = resolved_consts_.at(full);
+                    if (type == mod_.types.error_ty())
+                        const_failed_ = true;
                     // An array has no single value to fold.
-                    if (resolved_consts_.contains(full) &&
-                        !std::holds_alternative<std::monostate>(
-                            resolved_consts_.at(full).second))
-                        return resolved_consts_.at(full).second;
+                    else if (!std::holds_alternative<std::monostate>(value))
+                        return value;
                 }
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {

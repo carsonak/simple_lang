@@ -359,7 +359,8 @@ ModuleAnalyzer::queue_method_bodies(
         if (!sig.is_generic && sig.ast != nullptr &&
             sig.ast->body != nullptr) {
             pending_mono_funs_.push_back(
-                PendingMonoFun{mname, sig.ast, owner, type_env});
+                PendingMonoFun{mname, sig.ast, owner, type_env,
+                               requested_at_});
         }
     }
 }

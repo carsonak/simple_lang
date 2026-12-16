@@ -83,6 +83,8 @@ struct PendingMonoFun {
     const ast::FunDecl* ast = nullptr; ///< Generic declaration.
     std::string owner_struct;          ///< Canonical type of a method, or empty.
     std::map<std::string, TypeId> type_env; ///< Type parameters to arguments.
+    /// Where the program asked for it, through any number of other instances.
+    std::optional<source::SourceSpan> requested_at = std::nullopt;
 };
 
 /// @brief Source-level pieces of a call shared by every call syntax.

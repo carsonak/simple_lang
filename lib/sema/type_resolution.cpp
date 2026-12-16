@@ -154,7 +154,9 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
                 const TypeId elem =
                     resolve_part(t.elem, type_env, self_struct);
-                return mod_.types.intern_array(elem, array_length(t.length));
+                const auto length = array_length(t.length);
+                return length ? mod_.types.intern_array(elem, *length)
+                              : mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::FunType>) {
                 FunctionType ft;
                 for (const ast::TypeNode* p : t.params)
