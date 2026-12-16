@@ -21,10 +21,9 @@ namespace slang {
 /// @brief Name resolution, type checking, monomorphization, ownership, region, and HIR lowering.
 namespace sema {
 
-/// @brief Parsed AST files belonging to an imported module and its local alias.
+/// @brief Parsed AST files of an imported module.
 struct ImportedModule {
     std::string canonical_name;                 ///< Full dot-separated module name (e.g. `"app.math"`).
-    std::string alias;                          ///< Local qualifier name in the importing module.
     std::vector<const ast::Program*> programs;  ///< Parsed AST programs of the imported module.
 };
 

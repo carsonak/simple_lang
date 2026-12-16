@@ -73,40 +73,48 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
     }
 }
 
+void ModuleAnalyzer::index_imports(const ast::Program* prog)
+{
+    if (prog == nullptr)
+        return;
+    for (const auto& import : prog->imports) {
+        if (import.path.empty())
+            continue;
+        std::string module;
+        for (const std::string_view part : import.path) {
+            if (!module.empty())
+                module += '.';
+            module += part;
+        }
+        const std::string name(import.alias.empty() ? import.path.back()
+                                                    : import.alias);
+        const auto [known, is_new] =
+            import_aliases_[import.span.start.file].try_emplace(name, module);
+        if (!is_new && known->second != module)
+            diag_.report(Code::S0001,
+                         support::format("'{}' already names the module '{}'",
+                                         name, known->second),
+                         import.span, "give one of them a name: 'import ... as ...'");
+    }
+}
+
 void
 ModuleAnalyzer::pass1_index_symbols(
     std::span<const ast::Program* const> programs,
     std::span<const ImportedModule> imports)
 {
-    // Step 1a: Register imported modules under `<canonical_name>.<sym>` and aliases.
     for (const auto& imp : imports) {
-        import_aliases_[imp.alias] = imp.canonical_name;
-        import_aliases_[imp.canonical_name] = imp.canonical_name;
-        for (const ast::Program* prog : imp.programs)
+        for (const ast::Program* prog : imp.programs) {
+            index_imports(prog);
             index_program_items(prog, imp.canonical_name);
-    }
-
-    // Step 1b: Register current module's top-level names and import aliases.
-    for (const ast::Program* prog : programs) {
-        if (prog == nullptr)
-            continue;
-        for (const auto& imp : prog->imports) {
-            if (!imp.path.empty()) {
-                std::string canon;
-                for (std::size_t i = 0; i < imp.path.size(); ++i) {
-                    if (i > 0) canon.push_back('.');
-                    canon += imp.path[i];
-                }
-                const std::string alias =
-                    imp.alias.empty() ? std::string(imp.path.back())
-                                      : std::string(imp.alias);
-                import_aliases_[alias] = canon;
-            }
         }
+    }
+    for (const ast::Program* prog : programs) {
+        index_imports(prog);
         index_program_items(prog, {});
     }
 
-    // Step 1c: Resolve concrete struct fields, enum payloads, interface methods,
+    // Resolve concrete struct fields, enum payloads, interface methods,
     // module constants, and non-generic function signatures.
     auto prefix_of = [](std::string_view cname) -> std::string {
         const auto dot = cname.rfind('.');

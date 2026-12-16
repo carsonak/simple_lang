@@ -59,6 +59,16 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
     });
 }
 
+const std::string* ModuleAnalyzer::find_import(std::string_view name,
+                                               source::SourceSpan span) const
+{
+    const auto file = import_aliases_.find(span.start.file);
+    if (file == import_aliases_.end())
+        return nullptr;
+    const auto module = file->second.find(std::string(name));
+    return module != file->second.end() ? &module->second : nullptr;
+}
+
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
                                  source::SourceSpan span)
@@ -71,11 +81,11 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
             .kind = HirLocalRef{.local_id = loc->id, .name = loc->name},
         });
     }
-    if (import_aliases_.contains(raw_name)) {
+    if (const std::string* imported = find_import(raw_name, span)) {
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
             .span = span,
-            .kind = HirGlobalRef{.name = import_aliases_.at(raw_name),
+            .kind = HirGlobalRef{.name = *imported,
                                  .is_const = false},
         });
     }
@@ -103,7 +113,7 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
         });
     }
 
-    diag_.report(
+    report_once(
         Code::S0006, support::format("unresolved identifier '{}'", name), span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),
@@ -131,11 +141,11 @@ ModuleAnalyzer::resolve_enum_target_type(const ast::Expr* target,
     const auto* mod = std::get_if<ast::IdentExpr>(&outer->target->kind);
     if (mod == nullptr || lookup_local(mod->name) != nullptr)
         return std::nullopt;
-    const auto alias = import_aliases_.find(std::string(mod->name));
-    if (alias == import_aliases_.end())
+    const std::string* imported = find_import(mod->name, target->span);
+    if (imported == nullptr)
         return std::nullopt;
     return resolve_enum_name(
-        support::format("{}.{}", alias->second, outer->field),
+        support::format("{}.{}", *imported, outer->field),
         outer->generic_args, expected, span);
 }
 
@@ -207,10 +217,9 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
     }
     // Enum variant constructor path `Enum.Variant` or `mod.CONST`.
     if (const auto* id = std::get_if<ast::IdentExpr>(&f.target->kind)) {
-        const std::string raw_id(id->name);
-        if (import_aliases_.contains(raw_id)) {
-            const std::string qname = support::format(
-                "{}.{}", import_aliases_.at(raw_id), f.field);
+        if (const std::string* imported = find_import(id->name, span)) {
+            const std::string qname =
+                support::format("{}.{}", *imported, f.field);
             if (const_decls_.contains(qname)) {
                 resolve_top_const(qname, const_decls_.at(qname));
                 // The failure was reported at the declaration.
@@ -328,11 +337,11 @@ ModuleAnalyzer::resolve_static_owner(const ast::Expr* target)
         const auto* mod = std::get_if<ast::IdentExpr>(&outer->target->kind);
         if (mod == nullptr)
             return std::nullopt;
-        const auto alias = import_aliases_.find(std::string(mod->name));
-        if (alias == import_aliases_.end())
+        const std::string* imported = find_import(mod->name, target->span);
+        if (imported == nullptr)
             return std::nullopt;
         const std::string name =
-            support::format("{}.{}", alias->second, outer->field);
+            support::format("{}.{}", *imported, outer->field);
         if (struct_decls_.contains(name) || enum_decls_.contains(name))
             return std::pair{name, outer->generic_args};
     }

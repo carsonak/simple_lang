@@ -33,11 +33,10 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 if (t.path.empty())
                     return mod_.types.error_ty();
                 std::string name = resolve_local_or_qualified(t.path.back());
-                if (t.path.size() >= 2 &&
-                    import_aliases_.contains(std::string(t.path[0]))) {
-                    name = support::format(
-                        "{}.{}", import_aliases_.at(std::string(t.path[0])),
-                        t.path[1]);
+                if (t.path.size() >= 2) {
+                    if (const std::string* imported =
+                            find_import(t.path[0], node->span))
+                        name = support::format("{}.{}", *imported, t.path[1]);
                 }
 
                 if (name == "Self") {

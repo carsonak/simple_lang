@@ -148,9 +148,6 @@ private:
                     name += '.';
                 name += part;
             }
-            aliases_.try_emplace(name, import.alias.empty()
-                                           ? import.path.back()
-                                           : import.alias);
             node.imports.push_back(name);
             queue_.push_back(Import{
                 .from = node.name, .to = std::move(name), .span = import.span});
@@ -213,7 +210,6 @@ private:
                 continue;
             out_.imports.push_back(sema::ImportedModule{
                 .canonical_name = name,
-                .alias = aliases_.at(name),
                 .programs = std::move(programs_[name]),
             });
         }
@@ -225,7 +221,6 @@ private:
     LoadedModules& out_;
     std::vector<Import> queue_; ///< Every import, in the order it was found.
     std::map<std::string, module::ModuleNode> graph_;
-    std::map<std::string, std::string> aliases_; ///< By canonical name.
     std::map<std::string, std::vector<const ast::Program*>> programs_;
 };
 

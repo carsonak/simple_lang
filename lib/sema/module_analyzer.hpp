@@ -114,6 +114,20 @@ private:
 
     void propagate_call_graph_effects();
 
+    /// @brief Records the modules that a file imports.
+    ///
+    /// They are visible in that file only, so two files can give one module
+    /// different names.
+    /// @param prog Parsed file; may be null.
+    void index_imports(const ast::Program* prog);
+
+    /// @brief Finds the module that a name stands for.
+    /// @param name Name as written.
+    /// @param span Where it is written, which decides whose imports count.
+    /// @return Full module name, or null when the file imports no such name.
+    [[nodiscard]] const std::string* find_import(std::string_view name,
+                                                 source::SourceSpan span) const;
+
     /// @brief Reports an error once, however often a generic body is lowered.
     void report_once(Code code, std::string message,
                      source::SourceSpan span, std::string hint = {});
@@ -904,7 +918,9 @@ private:
         reported_;
     std::string cur_owner_struct_;
     std::string cur_module_prefix_;
-    std::map<std::string, std::string> import_aliases_;
+    /// Module that each imported name stands for, by file (`SourceLocation::file`).
+    std::map<std::uint32_t, std::map<std::string, std::string>>
+        import_aliases_;
     const std::map<std::string, TypeId>* cur_type_env_ = nullptr;
     std::vector<ScopeFrame> scopes_;
     std::vector<ScopeLocal> local_states_;

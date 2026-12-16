@@ -252,6 +252,7 @@ A reference does not own what it points to. The compiler checks each function on
 - A `slang.toml` manifest at the workspace root defines package name, toolchain edition, module search paths, and dependencies.
 - Every `.sl` file in a directory shares the same module namespace; symbols are indexed across a **two-pass frontend** so functions, structs, and constants may reference each other regardless of declaration order inside the module. <!-- rule: module.order accept-only -->
 - Imports form an **acyclic module DAG**; circular module imports are rejected (`M0002`). <!-- rule: module.cycle -->
+- A name from `import` counts in its own file only: each file imports what it uses, and may call a module something else with `import a.b as c;`. Two imports of one file cannot share a name (`S0001`). <!-- rule: module.alias -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->
 - Each compiled module emits a relocatable object file (`module.o`) alongside a compact binary interface artifact (`.slmod`) storing exported signatures, generic AST/HIR templates, `allocates` flags, and dual-entry coroutine metadata for fast partial and incremental builds.
 

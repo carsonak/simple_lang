@@ -339,10 +339,9 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     }
     // `mod.fn(args...)` / `mod.Struct(args...)`
     if (const auto* id = std::get_if<ast::IdentExpr>(&fld.target->kind)) {
-        const std::string raw_id(id->name);
-        if (import_aliases_.contains(raw_id)) {
-            const std::string qname = support::format(
-                "{}.{}", import_aliases_.at(raw_id), fld.field);
+        if (const std::string* imported = find_import(id->name, span)) {
+            const std::string qname =
+                support::format("{}.{}", *imported, fld.field);
             if (struct_decls_.contains(qname)) {
                 if (auto ctor =
                         lower_constructor_call(qname, std::move(site)))
