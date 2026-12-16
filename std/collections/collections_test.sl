@@ -125,3 +125,19 @@ fun bytebuf_with_half_a_character_is_no_text() {
     b.push_byte(0xC3);
     println(b.as_str());
 }
+
+@[test]
+fun is_empty_follows_len() {
+    var list = List();
+    var deque = Deque![i64]();
+    var heap = BinaryHeap![i64]();
+    var map = HashMap![i64, i64]();
+    var set = HashSet![i64]();
+    assert(list.is_empty() and deque.is_empty() and heap.is_empty() and map.is_empty() and set.is_empty());
+    list.push(1 as Any);
+    deque.push_back(1);
+    heap.push(1);
+    _ = map.insert(1, 1);
+    _ = set.insert(1);
+    assert(not list.is_empty() and not deque.is_empty() and not heap.is_empty() and not map.is_empty() and not set.is_empty());
+}

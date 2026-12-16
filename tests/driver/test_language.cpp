@@ -149,7 +149,7 @@ fun main() -> i32 {
     var v = collections.Vec![i64]();
     v.push(1);
     v.push(2);
-    fill(v.as_mut_slice(), 7);
+    fill(v.as_slice_mut(), 7);
     if sum(v.as_slice()) != 14 { return 3; }
     return 0;
 }

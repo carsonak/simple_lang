@@ -174,7 +174,7 @@ pub struct Vec![T] {
     }
 
     @[unsafe]
-    pub fun as_mut_slice(self: *mut Self) -> []mut T {
+    pub fun as_slice_mut(self: *mut Self) -> []mut T {
         self.arena.check();
         return slice_from_raw![T](self.data as *mut T, self.length);
     }
@@ -329,6 +329,10 @@ pub struct List {
         return self.items.len();
     }
 
+    pub fun is_empty(self: *Self) -> bool {
+        return self.len() == 0;
+    }
+
     pub fun push(self: *mut Self, val: Any) {
         self.items.push(val);
     }
@@ -387,6 +391,10 @@ pub struct Deque![T] {
 
     pub fun len(self: *Self) -> usize {
         return self.length;
+    }
+
+    pub fun is_empty(self: *Self) -> bool {
+        return self.len() == 0;
     }
 
     @[unsafe]
@@ -500,6 +508,10 @@ pub struct BinaryHeap![T: Ord] {
         return self.data.len();
     }
 
+    pub fun is_empty(self: *Self) -> bool {
+        return self.len() == 0;
+    }
+
     pub fun push(self: *mut Self, val: T) {
         self.data.push(move val);
         var idx = self.data.len() - 1;
@@ -598,6 +610,10 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     pub fun len(self: *Self) -> usize {
         return self.length;
+    }
+
+    pub fun is_empty(self: *Self) -> bool {
+        return self.len() == 0;
     }
 
     @[unsafe]
@@ -786,6 +802,10 @@ pub struct HashSet![T: Eq + Hash] {
 
     pub fun len(self: *Self) -> usize {
         return self.inner.len();
+    }
+
+    pub fun is_empty(self: *Self) -> bool {
+        return self.len() == 0;
     }
 
     pub fun insert(self: *mut Self, val: T) -> bool {

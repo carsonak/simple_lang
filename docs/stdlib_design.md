@@ -215,8 +215,8 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.
 
 ### 3.2 `std.collections`
-All containers support Region-aware allocation and `new(cap: usize = 0)`. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
-- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)`, `swap(i, j)`, `truncate(n)`, `len() -> usize`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_mut_slice() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`, `to_list() -> List`, `Vec![T].from![I: Iterable![T]](src: *I) -> Vec![T]`.
+All containers have `len()`, `is_empty()`, and room for `cap` elements from the start with `Vec![T](cap: n)`, and allocate from the active region. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
+- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)`, `swap(i, j)`, `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`, `to_list() -> List`, `Vec![T].from![I: Iterable![T]](src: *I) -> Vec![T]`.
 - **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`, `List.from![T, I: Iterable![T]](src: *I) -> List`.
 - **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: K) -> Option![*V]`, `get_mut(k: K) -> Option![*mut V]`, `remove(k: K) -> Option![V]`, `contains(k: K) -> bool`, `len() -> usize`, `HashMap![K, V].from(...)`.
 - **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`, `to_vec() -> Vec![T]`, `HashSet![T].from![I: Iterable![T]](src: *I) -> HashSet![T]`.
@@ -248,7 +248,7 @@ Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - `AtomicI64`, `AtomicU64`, `AtomicBool`: `load()`, `store(v)`, `fetch_add(d) -> T`, `compare_exchange(expected, desired) -> bool`.
 - `Mutex![T]`: `lock() -> MutexGuard![T]` (guard implements `Drop`, `get() -> *T`, `get_mut() -> *mut T`); the guard is the only way to the value while it lives.
 - `Semaphore`: `new(permits: i64)`, `acquire()`, `release()`.
-- `WaitGroup`: `add(delta: i64)`, `done()`, `wait()`.
+- `WaitGroup`: `add(delta: i64)`, `done()`, `wait_all()`.
 
 ### 3.5 `std.fs`
 - `File` (implements `Reader`, `Writer`, `Seeker`, `Closer`, `Drop`):
