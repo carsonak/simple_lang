@@ -76,11 +76,11 @@ Under the hood, a `Region` is backed by geometrically scaled power-of-two slab c
 
 Non-owning references allocated inside a `Region` use **fat pointers** pairing a raw payload pointer with a 64-bit descriptor metadata word:
 
-- **Descriptor Layout**: Bits `[63:8]` hold a **56-bit generation counter** (`0` is permanently reserved as the tombstone generation); bits `[7:0]` encode flags (tombstone, frozen/immutable bit, inline/heap origin).
+- **Descriptor Layout**: Bits `[63:8]` hold a **56-bit generation counter** (`0` is permanently reserved as the tombstone generation); bits `[7:0]` hold flags, of which one is used: the region is gone.
 - **Type-Stable Descriptor Slabs**: Region Header / Descriptor metadata live in type-stable pages separate from mutable payloads so stale pointers always read valid descriptor memory without wild segfaults.
 - **2-Instruction Runtime Fallback & LLVM Elision**:
   - At use time, checking a region pointer requires comparing the pointer's stored generation against the `RegionHeader` generation (two non-atomic instructions on single-coroutine arenas).
-  - The compiler's **static lifetime and dominance verification pass** proves when a `Region` dominates a dereference, eliding the runtime check completely and attaching LLVM `noalias` and `dereferenceable` attributes so LLVM optimizes loops as raw C pointers.
+  - The compiler's **static lifetime and dominance verification pass** proves when a `Region` dominates a dereference, and leaves out the runtime check there.
 
 ---
 

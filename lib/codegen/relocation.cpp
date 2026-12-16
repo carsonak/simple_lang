@@ -110,7 +110,9 @@ IrEmitter::relocate_call_args(
         if (e == nullptr)
             continue;
         const auto* ptr = std::get_if<PointerType>(&hir_.types.get(e->type).kind);
-        if (ptr == nullptr || !ptr->is_mut)
+        // A RawPtr may lead anywhere.
+        if (e->type != hir_.types.raw_ptr_ty() &&
+            (ptr == nullptr || !ptr->is_mut))
             continue;
         any_place = true;
         const auto* addr = std::get_if<HirAddrOf>(&e->kind);

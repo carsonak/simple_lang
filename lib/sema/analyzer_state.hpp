@@ -102,6 +102,9 @@ struct AnalyzerState {
     /// Place and message of each error that `report_once` has reported.
     std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
         reported_;
+    /// Places where `require_unsafe` has reported an error.
+    std::set<std::tuple<std::uint32_t, std::size_t, std::size_t>>
+        unsafe_reported_;
     /// Type whose method is being lowered, which `Self` names; empty in a function.
     std::string cur_owner_struct_;
     /// Name of the module of the declaration being looked at; empty for none.

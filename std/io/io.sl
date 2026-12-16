@@ -3,13 +3,13 @@
 
 import std.collections;
 
-extern "C" fun slang_rt_os_read(fd: i32, buf: *mut u8, len: i64) -> i64;
-extern "C" fun slang_rt_os_write(fd: i32, buf: *u8, len: i64) -> i64;
-extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
-extern "C" fun slang_rt_mem_free(ptr: *mut u8);
-extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
-extern "C" fun slang_rt_mem_move(dst: *mut u8, src: *u8, n: i64);
-extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
+extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_free(ptr: RawPtr);
+extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
+extern "C" fun slang_rt_mem_move(dst: RawPtr, src: RawPtr, n: i64);
+extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 
 pub enum SeekFrom {
     Start(u64),
@@ -40,11 +40,11 @@ pub fun io_error_from_errno(neg_err: i32) -> IoError {
 }
 
 pub interface Reader {
-    fun read(self: *mut Self, buf: *mut u8, len: usize) -> Result![usize, IoError];
+    fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError];
 }
 
 pub interface Writer {
-    fun write(self: *mut Self, buf: *u8, len: usize) -> Result![usize, IoError];
+    fun write(self: *mut Self, buf: []u8) -> Result![usize, IoError];
     fun flush(self: *mut Self) -> Result![(), IoError];
 }
 
@@ -64,8 +64,8 @@ pub struct StdIn {
     }
 
     @[unsafe]
-    pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> Result![usize, IoError] {
-        const n = slang_rt_os_read(self.fd, buf, len as i64);
+    pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError] {
+        const n = slang_rt_os_read(self.fd, slice_ptr(buf), buf.len() as i64);
         if n < 0 {
             return Result![usize, IoError].Err(io_error_from_errno(n as i32));
         }
@@ -81,17 +81,16 @@ pub struct StdOut {
     }
 
     @[unsafe]
-    pub fun write(self: *mut Self, buf: *u8, len: usize) -> Result![usize, IoError] {
-        const n = slang_rt_os_write(self.fd, buf, len as i64);
+    pub fun write(self: *mut Self, buf: []u8) -> Result![usize, IoError] {
+        const n = slang_rt_os_write(self.fd, slice_ptr(buf), buf.len() as i64);
         if n < 0 {
             return Result![usize, IoError].Err(io_error_from_errno(n as i32));
         }
         return Result![usize, IoError].Ok(n as usize);
     }
 
-    @[unsafe]
     pub fun write_str(self: *mut Self, s: str) -> Result![usize, IoError] {
-        return self.write(str_ptr(s), s.len());
+        return self.write(s.as_bytes());
     }
 
     pub fun flush(self: *mut Self) -> Result![(), IoError] {
@@ -107,17 +106,16 @@ pub struct StdErr {
     }
 
     @[unsafe]
-    pub fun write(self: *mut Self, buf: *u8, len: usize) -> Result![usize, IoError] {
-        const n = slang_rt_os_write(self.fd, buf, len as i64);
+    pub fun write(self: *mut Self, buf: []u8) -> Result![usize, IoError] {
+        const n = slang_rt_os_write(self.fd, slice_ptr(buf), buf.len() as i64);
         if n < 0 {
             return Result![usize, IoError].Err(io_error_from_errno(n as i32));
         }
         return Result![usize, IoError].Ok(n as usize);
     }
 
-    @[unsafe]
     pub fun write_str(self: *mut Self, s: str) -> Result![usize, IoError] {
-        return self.write(str_ptr(s), s.len());
+        return self.write(s.as_bytes());
     }
 
     pub fun flush(self: *mut Self) -> Result![(), IoError] {
@@ -142,14 +140,14 @@ pub struct Cursor {
     }
 
     @[unsafe]
-    pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> Result![usize, IoError] {
+    pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError] {
         const total = self.data.len();
         if self.pos >= total {
             return Result![usize, IoError].Ok(0);
         }
         const avail = total - self.pos;
-        const n = if len < avail { yield len; } else { yield avail; };
-        slang_rt_mem_copy(buf, ptr_offset(slice_ptr(self.data), self.pos), n as i64);
+        const n = if buf.len() < avail { yield buf.len(); } else { yield avail; };
+        slang_rt_mem_copy(slice_ptr(buf), ptr_offset(slice_ptr(self.data), self.pos), n as i64);
         self.pos += n;
         return Result![usize, IoError].Ok(n);
     }
@@ -178,10 +176,9 @@ pub struct MemWriter {
         return MemWriter.{ buf: collections.ByteBuf(cap) };
     }
 
-    @[unsafe]
-    pub fun write(self: *mut Self, src: *u8, len: usize) -> Result![usize, IoError] {
-        self.buf.push_bytes(slice_from_raw![u8](src, len));
-        return Result.Ok(len);
+    pub fun write(self: *mut Self, src: []u8) -> Result![usize, IoError] {
+        self.buf.push_bytes(src);
+        return Result.Ok(src.len());
     }
 
     pub fun flush(self: *mut Self) -> Result![(), IoError] {
@@ -220,11 +217,17 @@ pub struct BufReader![R: Reader] {
 
     /// Makes unread bytes available when there are none and returns how many
     /// there are; `0` means end of input.
+    @[unsafe]
     pub fun fill(self: *mut Self) -> Result![usize, IoError] {
         if self.pos >= self.filled {
             self.pos = 0;
             self.filled = 0;
-            self.filled = self.inner.read(self.buf, self.cap)?;
+            const n = self.inner.read(slice_from_raw![u8](self.buf, self.cap))?;
+            // A reader of the program's own may claim more than there is room for.
+            if n > self.cap {
+                return Result.Err(IoError.InvalidInput);
+            }
+            self.filled = n;
         }
         return Result.Ok(self.filled - self.pos);
     }
@@ -248,20 +251,19 @@ pub struct BufReader![R: Reader] {
     }
 
     @[unsafe]
-    pub fun read(self: *mut Self, out: *mut u8, len: usize) -> Result![usize, IoError] {
+    pub fun read(self: *mut Self, out: []mut u8) -> Result![usize, IoError] {
         const avail = self.fill()?;
-        const take = if len < avail { yield len; } else { yield avail; };
-        slang_rt_mem_copy(out, ptr_offset(self.buf, self.pos), take as i64);
+        const take = if out.len() < avail { yield out.len(); } else { yield avail; };
+        slang_rt_mem_copy(slice_ptr(out), ptr_offset(self.buf, self.pos), take as i64);
         self.pos += take;
         return Result.Ok(take);
     }
 
     /// Fills `out` completely, or fails with `UnexpectedEof`.
-    @[unsafe]
-    pub fun read_exact(self: *mut Self, out: *mut u8, len: usize) -> Result![(), IoError] {
+    pub fun read_exact(self: *mut Self, out: []mut u8) -> Result![(), IoError] {
         var off: usize = 0;
-        for off < len {
-            const n = self.read(ptr_offset(out, off), len - off)?;
+        for off < out.len() {
+            const n = self.read(out[off..])?;
             if n == 0 {
                 return Result.Err(IoError.UnexpectedEof);
             }
@@ -328,10 +330,14 @@ pub struct BufWriter![W: Writer] {
         var off: usize = 0;
         var failed: Option![IoError] = Option.None;
         for off < self.used {
-            match self.inner.write(ptr_offset(self.buf, off), self.used - off) {
+            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, off), self.used - off)) {
                 Result.Ok(n) => {
                     if n == 0 {
                         failed = Option.Some(IoError.UnexpectedEof);
+                        break;
+                    }
+                    if n > self.used - off {
+                        failed = Option.Some(IoError.InvalidInput);
                         break;
                     }
                     off += n;
@@ -356,16 +362,16 @@ pub struct BufWriter![W: Writer] {
     }
 
     @[unsafe]
-    pub fun write(self: *mut Self, src: *u8, len: usize) -> Result![usize, IoError] {
-        if self.used + len > self.cap {
+    pub fun write(self: *mut Self, src: []u8) -> Result![usize, IoError] {
+        if self.used + src.len() > self.cap {
             self.drain()?;
         }
-        if len >= self.cap {
-            return self.inner.write(src, len);
+        if src.len() >= self.cap {
+            return self.inner.write(src);
         }
-        slang_rt_mem_copy(ptr_offset(self.buf, self.used), src, len as i64);
-        self.used += len;
-        return Result.Ok(len);
+        slang_rt_mem_copy(ptr_offset(self.buf, self.used), slice_ptr(src), src.len() as i64);
+        self.used += src.len();
+        return Result.Ok(src.len());
     }
 
     pub fun write_all(self: *mut Self, data: []u8) -> Result![(), IoError] {
@@ -384,11 +390,10 @@ pub struct BufWriter![W: Writer] {
 }
 
 /// Writes all of `data`, repeating short writes.
-@[unsafe]
 pub fun write_fully![W: Writer](w: *mut W, data: []u8) -> Result![(), IoError] {
     var off: usize = 0;
     for off < data.len() {
-        const n = w.write(ptr_offset(slice_ptr(data), off), data.len() - off)?;
+        const n = w.write(data[off..])?;
         if n == 0 {
             return Result.Err(IoError.UnexpectedEof);
         }

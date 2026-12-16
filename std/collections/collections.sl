@@ -11,14 +11,14 @@
 
 import std.core;
 
-extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
-extern "C" fun slang_rt_panic(code: *u8, message: *u8);
-extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
-extern "C" fun slang_rt_mem_realloc(ptr: *mut u8, new_size: i64) -> *mut u8;
-extern "C" fun slang_rt_mem_free(ptr: *mut u8);
-extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
-extern "C" fun slang_rt_mem_set(dst: *mut u8, val: i32, n: i64);
-extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: *u8, len: i64, spec: *u8);
+extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
+extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
+extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, new_size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_free(ptr: RawPtr);
+extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
+extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
+extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: RawPtr, len: i64, spec: RawPtr);
 
 pub struct Vec![T] {
     data: RawPtr;
@@ -30,7 +30,7 @@ pub struct Vec![T] {
     pub fun new(cap: usize = 0) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Vec![T].{
-            data: if cap == 0 { yield 0 as *mut u8; } else { yield arena.alloc(cap * size_of![T]()); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap * size_of![T]()); },
             length: 0,
             cap: cap,
             arena: arena,
@@ -39,7 +39,7 @@ pub struct Vec![T] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.reg == from {
             const dest = core.Arena.of(to);
             if self.cap > 0 {
@@ -83,7 +83,7 @@ pub struct Vec![T] {
     }
 
     @[unsafe]
-    fun slot(self: *Self, idx: usize) -> *mut u8 {
+    fun slot(self: *Self, idx: usize) -> RawPtr {
         return ptr_offset(self.data, idx * size_of![T]());
     }
 
@@ -170,13 +170,13 @@ pub struct Vec![T] {
     @[unsafe]
     pub fun as_slice(self: *Self) -> []T {
         self.arena.check();
-        return slice_from_raw![T](self.data as *T, self.length);
+        return slice_from_raw![T](self.data, self.length);
     }
 
     @[unsafe]
     pub fun as_slice_mut(self: *mut Self) -> []mut T {
         self.arena.check();
-        return slice_from_raw![T](self.data as *mut T, self.length);
+        return slice_from_raw![T](self.data, self.length);
     }
 
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
@@ -205,7 +205,7 @@ pub struct Vec![T] {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"Vec({self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 
     @[unsafe]
@@ -215,7 +215,7 @@ pub struct Vec![T] {
             self.clear();
             self.arena.free(self.data, self.cap * size_of![T]());
         }
-        self.data = 0 as *mut u8;
+        self.data = 0 as RawPtr;
         self.length = 0;
         self.cap = 0;
     }
@@ -234,7 +234,7 @@ pub struct ByteBuf {
     @[unsafe]
     pub fun new(cap: usize = 64) -> Self {
         if cap == 0 {
-            return ByteBuf.{ data: 0 as *mut u8, length: 0, cap: 0 };
+            return ByteBuf.{ data: 0 as RawPtr, length: 0, cap: 0 };
         }
         return ByteBuf.{ data: slang_rt_mem_alloc(cap as i64), length: 0, cap: cap };
     }
@@ -285,16 +285,16 @@ pub struct ByteBuf {
 
     @[unsafe]
     pub fun as_bytes(self: *Self) -> []u8 {
-        return slice_from_raw![u8](self.data as *u8, self.length);
+        return slice_from_raw![u8](self.data, self.length);
     }
 
     /// The bytes as text. Stops the program when they are not UTF-8.
     @[unsafe]
     pub fun as_str(self: *Self) -> str {
-        if slang_rt_utf8_valid(self.data as *u8, self.length as i64) == 0 {
+        if slang_rt_utf8_valid(self.data, self.length as i64) == 0 {
             slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8"));
         }
-        return str_from_raw(self.data as *u8, self.length);
+        return str_from_raw(self.data, self.length);
     }
 
     pub fun clear(self: *mut Self) {
@@ -304,14 +304,14 @@ pub struct ByteBuf {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"ByteBuf({self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 
     @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.data as usize) != 0 {
             slang_rt_mem_free(self.data);
-            self.data = 0 as *mut u8;
+            self.data = 0 as RawPtr;
         }
         self.length = 0;
         self.cap = 0;
@@ -351,7 +351,7 @@ pub struct List {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"List({self.items.cap()})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 }
 
@@ -366,7 +366,7 @@ pub struct Deque![T] {
     pub fun new(cap: usize = 8) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Deque![T].{
-            data: if cap == 0 { yield 0 as *mut u8; } else { yield arena.alloc(cap * size_of![T]()); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap * size_of![T]()); },
             head: 0,
             length: 0,
             cap: cap,
@@ -376,7 +376,7 @@ pub struct Deque![T] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.reg == from {
             const dest = core.Arena.of(to);
             if self.cap > 0 {
@@ -398,7 +398,7 @@ pub struct Deque![T] {
     }
 
     @[unsafe]
-    fun slot(self: *Self, pos: usize) -> *mut u8 {
+    fun slot(self: *Self, pos: usize) -> RawPtr {
         const idx = (self.head + pos) % self.cap;
         return ptr_offset(self.data, idx * size_of![T]());
     }
@@ -482,7 +482,7 @@ pub struct Deque![T] {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"Deque({self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 
     @[unsafe]
@@ -491,7 +491,7 @@ pub struct Deque![T] {
             self.clear();
             self.arena.free(self.data, self.cap * size_of![T]());
         }
-        self.data = 0 as *mut u8;
+        self.data = 0 as RawPtr;
         self.length = 0;
         self.cap = 0;
     }
@@ -559,7 +559,7 @@ pub struct BinaryHeap![T: Ord] {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"BinaryHeap({self.data.cap()})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 }
 
@@ -592,7 +592,7 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.reg == from {
             const dest = core.Arena.of(to);
             self.states = dest.copy_in(self.states, self.cap);
@@ -622,12 +622,12 @@ pub struct HashMap![K: Eq + Hash, V] {
     }
 
     @[unsafe]
-    fun key_slot(self: *Self, idx: usize) -> *mut u8 {
+    fun key_slot(self: *Self, idx: usize) -> RawPtr {
         return ptr_offset(self.keys, idx * size_of![K]());
     }
 
     @[unsafe]
-    fun val_slot(self: *Self, idx: usize) -> *mut u8 {
+    fun val_slot(self: *Self, idx: usize) -> RawPtr {
         return ptr_offset(self.vals, idx * size_of![V]());
     }
 
@@ -778,9 +778,10 @@ pub struct HashMap![K: Eq + Hash, V] {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = f"HashMap({self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 
+    @[unsafe]
     pub fun drop(self: *mut Self) {
         if self.cap != 0 and self.arena.is_live() {
             self.clear();
@@ -829,6 +830,6 @@ pub struct HashSet![T: Eq + Hash] {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         const s = "HashSet()";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as *u8);
+        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
     }
 }

@@ -4,12 +4,12 @@
 import std.collections;
 import std.io;
 
-extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
-extern "C" fun slang_rt_bigint_from_decimal(text: *u8, len: i64) -> bigint;
-extern "C" fun slang_rt_bigint_to_decimal(value: bigint, buf: *mut u8, cap: i64) -> i64;
-extern "C" fun slang_rt_parse_f64(text: *u8, len: i64, out: *mut f64) -> i32;
-extern "C" fun slang_rt_format_f64(value: f64, buf: *mut u8) -> i64;
-extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
+extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
+extern "C" fun slang_rt_bigint_from_decimal(text: RawPtr, len: i64) -> bigint;
+extern "C" fun slang_rt_bigint_to_decimal(value: bigint, buf: RawPtr, cap: i64) -> i64;
+extern "C" fun slang_rt_parse_f64(text: RawPtr, len: i64, out: *mut f64) -> i32;
+extern "C" fun slang_rt_format_f64(value: f64, buf: RawPtr) -> i64;
+extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 
 pub enum JsonErrorKind {
     /// A character that does not fit the grammar at this point.
@@ -594,11 +594,11 @@ pub struct JsonWriter![W: io.Writer] {
         };
     }
 
-    @[unsafe]
     fun raw(self: *mut Self, data: []u8) -> Written {
+        // `out` may be a pointer itself, so `io.write_fully` cannot take it.
         var off: usize = 0;
         for off < data.len() {
-            const n = self.out.write(ptr_offset(slice_ptr(data), off), data.len() - off)?;
+            const n = self.out.write(data[off..])?;
             if n == 0 {
                 return Written.Err(io.IoError.UnexpectedEof);
             }
@@ -765,7 +765,7 @@ pub struct JsonWriter![W: io.Writer] {
         }
         self.before_value()?;
         var buf: [32]u8;
-        const len = slang_rt_format_f64(x, slice_ptr(buf[..]) as *mut u8) as usize;
+        const len = slang_rt_format_f64(x, slice_ptr(buf[..])) as usize;
         return self.raw(buf[0..len]);
     }
 

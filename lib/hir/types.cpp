@@ -31,6 +31,7 @@ TypeTable::TypeTable()
     untyped_float_id_ = push(UntypedFloatType{});
     region_id_ = push(RegionType{});
     any_id_ = push(AnyType{});
+    raw_ptr_id_ = push(RawPtrType{});
 }
 
 TypeId TypeTable::push(Type::Kind kind)
@@ -81,6 +82,7 @@ std::optional<TypeId> TypeTable::resolve_builtin(std::string_view name)
     if (name == "bigfloat") return bigfloat_id_;
     if (name == "Region") return region_id_;
     if (name == "Any") return any_id_;
+    if (name == "RawPtr") return raw_ptr_id_;
 
     // Zig-style arbitrary bit-width integers: i1..i65535 and u1..u65535.
     if (name.size() >= 2 && (name[0] == 'i' || name[0] == 'u')) {
@@ -305,6 +307,8 @@ std::string TypeTable::to_string(TypeId id) const
                 std::string p = t.is_mut ? "*mut " : "*";
                 if (t.is_region_fat) p += "region ";
                 return p + to_string(t.pointee);
+            } else if constexpr (std::is_same_v<T, RawPtrType>) {
+                return "RawPtr";
             } else if constexpr (std::is_same_v<T, SliceType>) {
                 return (t.is_mut ? "[]mut " : "[]") + to_string(t.elem);
             } else if constexpr (std::is_same_v<T, ArrayType>) {

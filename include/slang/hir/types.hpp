@@ -71,6 +71,11 @@ struct PointerType {
     bool is_region_fat = false;      ///< `true` for generational fat pointer into a `Region`.
 };
 
+/// @brief `RawPtr`: an address without an element type, like `void*` in C. It is
+///        not a reference, so the borrow checker does not follow it, and only
+///        `@[unsafe]` functions use one.
+struct RawPtrType {};
+
 /// @brief Slice type (`[]T` or `[]mut T`).
 struct SliceType {
     TypeId elem = kInvalidTypeId; ///< Element type.
@@ -146,8 +151,8 @@ struct Type {
     using Kind = std::variant<
         ErrorType, VoidType, NeverType, BoolType, CharType, SignedIntType,
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
-        BigFloatType, StringType, UntypedIntType, UntypedFloatType, PointerType, SliceType,
-        ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
+        BigFloatType, StringType, UntypedIntType, UntypedFloatType, PointerType,
+        RawPtrType, SliceType, ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
         TypeParamType, RegionType,
         TaskType, ChanType, AnyType, UnionType>;
 
@@ -217,6 +222,9 @@ public:
     /// @brief Returns the built-in `Region` TypeId.
     /// @return Interned `Region` TypeId.
     [[nodiscard]] TypeId region_ty() const noexcept { return region_id_; }
+    /// @brief Returns the built-in `RawPtr` TypeId.
+    /// @return Interned `RawPtr` TypeId.
+    [[nodiscard]] TypeId raw_ptr_ty() const noexcept { return raw_ptr_id_; }
     /// @brief Returns the built-in `Any` TypeId.
     /// @return Interned `Any` TypeId.
     [[nodiscard]] TypeId any_ty() const noexcept { return any_id_; }
@@ -360,6 +368,7 @@ private:
     TypeId untyped_float_id_ = 0;
     TypeId region_id_ = 0;
     TypeId any_id_ = 0;
+    TypeId raw_ptr_id_ = 0;
 };
 
 } // namespace hir

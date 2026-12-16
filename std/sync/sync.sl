@@ -28,23 +28,23 @@ fun __sync_store_bool(p: *mut u8, v: bool);
 @[intrinsic("atomic_xchg_bool")]
 fun __sync_xchg_bool(p: *mut u8, v: bool) -> bool;
 
-extern "C" fun slang_rt_mutex_new() -> *mut u8;
-extern "C" fun slang_rt_mutex_lock(m: *mut u8);
-extern "C" fun slang_rt_mutex_try_lock(m: *mut u8) -> i32;
-extern "C" fun slang_rt_mutex_unlock(m: *mut u8);
-extern "C" fun slang_rt_mutex_drop(m: *mut u8);
+extern "C" fun slang_rt_mutex_new() -> RawPtr;
+extern "C" fun slang_rt_mutex_lock(m: RawPtr);
+extern "C" fun slang_rt_mutex_try_lock(m: RawPtr) -> i32;
+extern "C" fun slang_rt_mutex_unlock(m: RawPtr);
+extern "C" fun slang_rt_mutex_drop(m: RawPtr);
 
-extern "C" fun slang_rt_sem_new(permits: i64) -> *mut u8;
-extern "C" fun slang_rt_sem_acquire(s: *mut u8);
-extern "C" fun slang_rt_sem_try_acquire(s: *mut u8) -> i32;
-extern "C" fun slang_rt_sem_release(s: *mut u8);
-extern "C" fun slang_rt_sem_drop(s: *mut u8);
+extern "C" fun slang_rt_sem_new(permits: i64) -> RawPtr;
+extern "C" fun slang_rt_sem_acquire(s: RawPtr);
+extern "C" fun slang_rt_sem_try_acquire(s: RawPtr) -> i32;
+extern "C" fun slang_rt_sem_release(s: RawPtr);
+extern "C" fun slang_rt_sem_drop(s: RawPtr);
 
-extern "C" fun slang_rt_wg_new() -> *mut u8;
-extern "C" fun slang_rt_wg_add(wg: *mut u8, delta: i64);
-extern "C" fun slang_rt_wg_done(wg: *mut u8);
-extern "C" fun slang_rt_wg_wait(wg: *mut u8);
-extern "C" fun slang_rt_wg_drop(wg: *mut u8);
+extern "C" fun slang_rt_wg_new() -> RawPtr;
+extern "C" fun slang_rt_wg_add(wg: RawPtr, delta: i64);
+extern "C" fun slang_rt_wg_done(wg: RawPtr);
+extern "C" fun slang_rt_wg_wait(wg: RawPtr);
+extern "C" fun slang_rt_wg_drop(wg: RawPtr);
 
 pub struct AtomicI64 {
     val: i64;
@@ -53,7 +53,7 @@ pub struct AtomicI64 {
     /// are what make sharing it safe.
     @[unsafe]
     fun cell(self: *Self) -> *mut i64 {
-        return self.val.& as usize as *mut i64;
+        return self.val.& as RawPtr as *mut i64;
     }
 
     pub fun new(initial: i64 = 0) -> Self {
@@ -92,7 +92,7 @@ pub struct AtomicU64 {
     /// are what make sharing it safe.
     @[unsafe]
     fun cell(self: *Self) -> *mut u64 {
-        return self.val.& as usize as *mut u64;
+        return self.val.& as RawPtr as *mut u64;
     }
 
     pub fun new(initial: u64 = 0) -> Self {
@@ -121,7 +121,7 @@ pub struct AtomicBool {
     /// are what make sharing it safe.
     @[unsafe]
     fun cell(self: *Self) -> *mut u8 {
-        return self.val.& as usize as *mut u8;
+        return self.val.& as RawPtr as *mut u8;
     }
 
     pub fun new(initial: bool = false) -> Self {
@@ -164,7 +164,7 @@ pub struct MutexGuard![T] {
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_mutex_unlock(self.handle);
-            self.handle = 0 as *mut u8;
+            self.handle = 0 as RawPtr;
         }
     }
 }
@@ -183,14 +183,14 @@ pub struct Mutex![T] {
     @[unsafe]
     pub fun lock(self: *Self) -> MutexGuard![T] {
         slang_rt_mutex_lock(self.handle);
-        return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as usize as *mut T };
+        return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T };
     }
 
     @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_mutex_drop(self.handle);
-            self.handle = 0 as *mut u8;
+            self.handle = 0 as RawPtr;
         }
     }
 }
@@ -222,7 +222,7 @@ pub struct Semaphore {
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_sem_drop(self.handle);
-            self.handle = 0 as *mut u8;
+            self.handle = 0 as RawPtr;
         }
     }
 }
@@ -254,7 +254,7 @@ pub struct WaitGroup {
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_wg_drop(self.handle);
-            self.handle = 0 as *mut u8;
+            self.handle = 0 as RawPtr;
         }
     }
 }

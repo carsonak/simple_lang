@@ -4,25 +4,25 @@
 import std.collections;
 import std.io;
 
-extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
-extern "C" fun slang_rt_os_open(path: *u8, path_len: i64, flags: i32, mode: u32) -> i32;
+extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
+extern "C" fun slang_rt_os_open(path: RawPtr, path_len: i64, flags: i32, mode: u32) -> i32;
 extern "C" fun slang_rt_os_close(fd: i32) -> i32;
-extern "C" fun slang_rt_os_read(fd: i32, buf: *mut u8, len: i64) -> i64;
-extern "C" fun slang_rt_os_write(fd: i32, buf: *u8, len: i64) -> i64;
-extern "C" fun slang_rt_os_pread(fd: i32, buf: *mut u8, len: i64, offset: i64) -> i64;
-extern "C" fun slang_rt_os_pwrite(fd: i32, buf: *u8, len: i64, offset: i64) -> i64;
+extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_os_pread(fd: i32, buf: RawPtr, len: i64, offset: i64) -> i64;
+extern "C" fun slang_rt_os_pwrite(fd: i32, buf: RawPtr, len: i64, offset: i64) -> i64;
 extern "C" fun slang_rt_os_lseek(fd: i32, offset: i64, whence: i32) -> i64;
 extern "C" fun slang_rt_os_ftruncate(fd: i32, length: i64) -> i32;
 extern "C" fun slang_rt_os_fsync(fd: i32) -> i32;
-extern "C" fun slang_rt_os_rename(old_p: *u8, old_len: i64, new_p: *u8, new_len: i64) -> i32;
-extern "C" fun slang_rt_os_unlink(path: *u8, path_len: i64) -> i32;
-extern "C" fun slang_rt_os_mkdir(path: *u8, path_len: i64, mode: u32) -> i32;
-extern "C" fun slang_rt_os_rmdir(path: *u8, path_len: i64) -> i32;
-extern "C" fun slang_rt_os_chmod(path: *u8, path_len: i64, mode: u32) -> i32;
+extern "C" fun slang_rt_os_rename(old_p: RawPtr, old_len: i64, new_p: RawPtr, new_len: i64) -> i32;
+extern "C" fun slang_rt_os_unlink(path: RawPtr, path_len: i64) -> i32;
+extern "C" fun slang_rt_os_mkdir(path: RawPtr, path_len: i64, mode: u32) -> i32;
+extern "C" fun slang_rt_os_rmdir(path: RawPtr, path_len: i64) -> i32;
+extern "C" fun slang_rt_os_chmod(path: RawPtr, path_len: i64, mode: u32) -> i32;
 extern "C" fun slang_rt_os_fchmod(fd: i32, mode: u32) -> i32;
-extern "C" fun slang_rt_os_stat(path: *u8, path_len: i64, out_size: *mut i64, out_mode: *mut u32, out_kind: *mut i32, out_mtime_ns: *mut i64) -> i32;
+extern "C" fun slang_rt_os_stat(path: RawPtr, path_len: i64, out_size: *mut i64, out_mode: *mut u32, out_kind: *mut i32, out_mtime_ns: *mut i64) -> i32;
 extern "C" fun slang_rt_os_fstat(fd: i32, out_size: *mut i64, out_mode: *mut u32, out_kind: *mut i32, out_mtime_ns: *mut i64) -> i32;
-extern "C" fun slang_rt_os_getrandom(buf: *mut u8, len: i64) -> i64;
+extern "C" fun slang_rt_os_getrandom(buf: RawPtr, len: i64) -> i64;
 
 /// Turns a runtime status code (`0` or `-errno`) into a `Result`.
 fun status(rc: i32) -> Result![(), io.IoError] {
@@ -124,16 +124,16 @@ pub struct File {
         return self.fd;
     }
 
-    /// Reads at most `len` bytes; `Ok(0)` means end of file.
+    /// Reads at most as many bytes as `buf` has room for; `Ok(0)` means end of file.
     @[unsafe]
-    pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> Result![usize, io.IoError] {
-        return byte_count(slang_rt_os_read(self.fd, buf, len as i64));
+    pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, io.IoError] {
+        return byte_count(slang_rt_os_read(self.fd, slice_ptr(buf), buf.len() as i64));
     }
 
-    /// Writes at most `len` bytes and returns how many were written.
+    /// Writes bytes from the start of `buf` and returns how many were written.
     @[unsafe]
-    pub fun write(self: *mut Self, buf: *u8, len: usize) -> Result![usize, io.IoError] {
-        return byte_count(slang_rt_os_write(self.fd, buf, len as i64));
+    pub fun write(self: *mut Self, buf: []u8) -> Result![usize, io.IoError] {
+        return byte_count(slang_rt_os_write(self.fd, slice_ptr(buf), buf.len() as i64));
     }
 
     pub fun write_all(self: *mut Self, data: []u8) -> Result![(), io.IoError] {
@@ -150,7 +150,7 @@ pub struct File {
         const before = out.len();
         for {
             out.reserve(4096);
-            const n = self.read(ptr_offset(out.data, out.length), 4096)?;
+            const n = self.read(slice_from_raw![u8](ptr_offset(out.data, out.length), 4096))?;
             if n == 0 {
                 break;
             }
@@ -161,14 +161,14 @@ pub struct File {
 
     /// Reads at `offset` without moving the file position.
     @[unsafe]
-    pub fun pread(self: *Self, offset: u64, buf: *mut u8, len: usize) -> Result![usize, io.IoError] {
-        return byte_count(slang_rt_os_pread(self.fd, buf, len as i64, offset as i64));
+    pub fun pread(self: *Self, offset: u64, buf: []mut u8) -> Result![usize, io.IoError] {
+        return byte_count(slang_rt_os_pread(self.fd, slice_ptr(buf), buf.len() as i64, offset as i64));
     }
 
     /// Writes at `offset` without moving the file position.
     @[unsafe]
-    pub fun pwrite(self: *mut Self, offset: u64, buf: *u8, len: usize) -> Result![usize, io.IoError] {
-        return byte_count(slang_rt_os_pwrite(self.fd, buf, len as i64, offset as i64));
+    pub fun pwrite(self: *mut Self, offset: u64, buf: []u8) -> Result![usize, io.IoError] {
+        return byte_count(slang_rt_os_pwrite(self.fd, slice_ptr(buf), buf.len() as i64, offset as i64));
     }
 
     @[unsafe]
@@ -356,7 +356,7 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> Result![collections.Vec![u8]
     // A random name keeps concurrent edits apart, and `exclusive` refuses to
     // follow a link somebody else planted there.
     var seed: u64 = 0;
-    byte_count(slang_rt_os_getrandom(seed.&mut as *mut u8, 8))?;
+    byte_count(slang_rt_os_getrandom(seed.&mut as RawPtr, 8))?;
     var tmp = String(path);
     tmp.push_str(".");
     for var i = 0; i < 16; i += 1 {

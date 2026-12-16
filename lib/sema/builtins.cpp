@@ -50,8 +50,7 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
         HirCall hc;
         hc.callee_name = "__slang_active_region";
         return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.intern_pointer(
-                *mod_.types.resolve_builtin("u8"), true),
+            .type = mod_.types.raw_ptr_ty(),
             .span = span,
             .kind = std::move(hc),
         });
@@ -134,18 +133,30 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         "ptr_offset", "ptr_read",       "ptr_write",    "drop_in_place",
         "slice_from_raw", "str_from_raw", "slice_ptr", "str_ptr",
         "relocate_in_place"};
-    if (std::ranges::find(kRawMemory, id.name) != kRawMemory.end())
-        require_unsafe(support::format("'{}'", id.name), span);
+    if (std::ranges::find(kRawMemory, id.name) == kRawMemory.end())
+        return nullptr;
+    if (!require_unsafe(support::format("'{}'", id.name), span))
+        return error_expr(span);
+    const auto address = [&](const ast::Expr* arg) {
+        const TypeId want = mod_.types.raw_ptr_ty();
+        auto value = lower_expr(arg, want);
+        if (value->type == want || value->type == mod_.types.error_ty())
+            return value;
+        report_once(Code::S0010,
+                    support::format("'{}' takes a 'RawPtr', not '{}'", id.name,
+                                    mod_.types.to_string(value->type)),
+                    value->span, "convert it with 'as RawPtr'");
+        return error_expr(value->span);
+    };
     if (id.name == "ptr_offset" && call.args.size() == 2) {
-        auto p = lower_expr(call.args[0], kInvalidTypeId);
+        auto p = address(call.args[0]);
         auto off = lower_expr(call.args[1], mod_.types.usize_ty());
-        const TypeId res_ty = p->type;
         HirCall hc;
         hc.callee_name = "__slang_ptr_offset";
         hc.args.push_back(std::move(p));
         hc.args.push_back(std::move(off));
         return std::make_unique<HirExpr>(HirExpr{
-            .type = res_ty,
+            .type = mod_.types.raw_ptr_ty(),
             .span = span,
             .kind = std::move(hc),
         });
@@ -156,7 +167,7 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
             id.generic_args[0], *cur_type_env_, cur_owner_struct_);
         HirCall hc;
         hc.callee_name = "__slang_ptr_read";
-        hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+        hc.args.push_back(address(call.args[0]));
         return std::make_unique<HirExpr>(HirExpr{
             .type = target_ty,
             .span = span,
@@ -169,7 +180,7 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
             id.generic_args[0], *cur_type_env_, cur_owner_struct_);
         HirCall hc;
         hc.callee_name = "__slang_ptr_write";
-        hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+        hc.args.push_back(address(call.args[0]));
         hc.args.push_back(lower_expr(call.args[1], target_ty));
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
@@ -182,7 +193,7 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         // The second operand only carries the type; it is never evaluated.
         HirCall hc;
         hc.callee_name = "__slang_drop_in_place";
-        hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+        hc.args.push_back(address(call.args[0]));
         hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
             .type = resolve_type(id.generic_args[0], *cur_type_env_,
                                  cur_owner_struct_),
@@ -200,7 +211,7 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         HirCall hc;
         hc.callee_name = "__slang_relocate_in_place";
         for (const ast::Expr* a : call.args)
-            hc.args.push_back(lower_expr(a, kInvalidTypeId));
+            hc.args.push_back(address(a));
         // The last operand only carries the type; it is never evaluated.
         hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
             .type = resolve_type(id.generic_args[0], *cur_type_env_,
@@ -220,14 +231,11 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
             id.generic_args[0], *cur_type_env_, cur_owner_struct_);
         HirCall hc;
         hc.callee_name = "__slang_slice_from_raw";
-        hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+        hc.args.push_back(address(call.args[0]));
         hc.args.push_back(
             lower_expr(call.args[1], mod_.types.usize_ty()));
-        const auto* from = std::get_if<PointerType>(
-            &mod_.types.get(hc.args[0]->type).kind);
-        const bool is_mut = from != nullptr && from->is_mut;
         return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.intern_slice(elem_ty, is_mut),
+            .type = mod_.types.intern_slice(elem_ty, true),
             .span = span,
             .kind = std::move(hc),
         });
@@ -235,7 +243,7 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
     if (id.name == "str_from_raw" && call.args.size() == 2) {
         HirCall hc;
         hc.callee_name = "__slang_slice_from_raw";
-        hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+        hc.args.push_back(address(call.args[0]));
         hc.args.push_back(
             lower_expr(call.args[1], mod_.types.usize_ty()));
         return std::make_unique<HirExpr>(HirExpr{
@@ -249,18 +257,11 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         auto s = lower_expr(call.args[0], id.name == "str_ptr"
                                               ? mod_.types.str_ty()
                                               : kInvalidTypeId);
-        TypeId elem_ty = mod_.types.intern_unsigned(8);
-        bool is_mut = false;
-        if (const auto* sl =
-                std::get_if<SliceType>(&mod_.types.get(s->type).kind)) {
-            elem_ty = sl->elem;
-            is_mut = sl->is_mut;
-        }
         HirCall hc;
         hc.callee_name = "__slang_slice_ptr";
         hc.args.push_back(std::move(s));
         return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.intern_pointer(elem_ty, is_mut),
+            .type = mod_.types.raw_ptr_ty(),
             .span = span,
             .kind = std::move(hc),
         });

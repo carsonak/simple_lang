@@ -407,9 +407,6 @@ struct HirStructField {
     std::string name;             ///< Field name.
     TypeId type = kInvalidTypeId; ///< Resolved field type.
     bool is_pub = false;          ///< Public visibility flag.
-    /// `true` for a `RawPtr` field: memory the struct manages itself, which
-    /// is not a reference for the borrow checker.
-    bool is_raw = false;
 };
 
 /// @brief Typed struct (or monomorphized generic struct) declaration.

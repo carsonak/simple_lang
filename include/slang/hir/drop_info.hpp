@@ -57,8 +57,8 @@ namespace hir {
 /// @brief Reports whether a value of type @p id may refer to memory it does
 ///        not own, so the borrow checker has to follow it.
 ///
-/// Raw fields (`RawPtr`) are memory a container manages itself; what it
-/// holds is described by its type arguments instead.
+/// A `RawPtr` is memory that a container manages itself, not a reference; what
+/// the container holds is described by its type arguments.
 /// @param mod Module that owns the type table and nominal declarations.
 /// @param id Type to query.
 /// @return `true` for pointers, slices, `str`, function values, tasks,

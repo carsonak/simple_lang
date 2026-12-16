@@ -17,28 +17,13 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-bool BorrowPass::is_raw_bytes(TypeId type) const
-{
-    if (type == kInvalidTypeId)
-        return false;
-    const auto* pt = std::get_if<PointerType>(&mod_.types.get(type).kind);
-    if (pt == nullptr)
-        return false;
-    const auto* u =
-        std::get_if<UnsignedIntType>(&mod_.types.get(pt->pointee).kind);
-    return u != nullptr && u->bits == 8;
-}
-
 Loans BorrowPass::eval(const HirExpr* expr)
 {
     if (expr == nullptr || !flow_.reachable)
         return {};
     Loans out = std::visit(
         [&](const auto& e) { return eval_kind(*expr, e); }, expr->kind);
-    // Raw memory (`*mut u8`) is managed by hand, not by these rules.
-    if (!holds_reference(expr->type) ||
-        (is_raw_bytes(expr->type) &&
-         !std::holds_alternative<HirAddrOf>(expr->kind)))
+    if (!holds_reference(expr->type))
         out.clear();
     return out;
 }

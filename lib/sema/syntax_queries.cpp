@@ -12,14 +12,6 @@
 
 namespace slang::sema {
 
-bool is_raw_ptr_name(const ast::TypeNode* node)
-{
-    const auto* named =
-        node != nullptr ? std::get_if<ast::NamedType>(&node->kind) : nullptr;
-    return named != nullptr && named->path.size() == 1 &&
-           named->path[0] == "RawPtr" && named->generic_args.empty();
-}
-
 std::string module_prefix_of(std::string_view canonical)
 {
     const auto dot = canonical.rfind('.');
@@ -48,7 +40,7 @@ std::optional<Bound::Kind> builtin_bound(std::string_view name)
 bool is_builtin_type_name(std::string_view name)
 {
     return name == "Task" || name == "Chan" || name == "String" ||
-           name == "RawPtr" || name == "Union" ||
+           name == "Union" ||
            hir::TypeTable().resolve_builtin(name).has_value();
 }
 

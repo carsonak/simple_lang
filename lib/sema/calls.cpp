@@ -22,6 +22,23 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
+namespace {
+
+/// @brief Finds the first option of a call, in `f@(name: value)(...)`, that
+///        calls do not have or that is written twice.
+/// @param options Options in the order written.
+/// @return The option, or null when all are right.
+const ast::CallOption* wrong_option(std::span<const ast::CallOption> options)
+{
+    for (std::size_t i = 0; i < options.size(); ++i) {
+        if (options[i].name != "region" || i > 0)
+            return &options[i];
+    }
+    return nullptr;
+}
+
+} // namespace
+
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::region_of_construction(const std::string& ctor,
                                        source::SourceSpan span)
@@ -30,9 +47,7 @@ ModuleAnalyzer::region_of_construction(const std::string& ctor,
     HirCall region;
     region.callee_name = "__slang_active_region";
     return std::make_unique<HirExpr>(HirExpr{
-        // A plain pointer: the argument only borrows the region.
-        .type = mod_.types.intern_pointer(
-            *mod_.types.resolve_builtin("u8"), true),
+        .type = mod_.types.raw_ptr_ty(),
         .span = span,
         .kind = std::move(region),
     });
@@ -72,7 +87,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
 
     const FnSig& sig = fn_sigs_.at(target); // std::map: stable reference
     if (sig.ast != nullptr && sig.ast->is_extern)
-        require_unsafe("calling an 'extern' function", site.span);
+        (void)require_unsafe("calling an 'extern' function", site.span);
     HirCall hc;
     hc.callee_name = target;
     hc.is_coro_spawn = site.is_coro_spawn;
@@ -315,6 +330,14 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_call_expr(const ast::CallExpr& call, TypeId expected,
                                 source::SourceSpan span, bool is_coro_spawn)
 {
+    if (const ast::CallOption* opt = wrong_option(call.options))
+        report_once(Code::S0050,
+                    opt->name == "region"
+                        ? std::string("the option 'region' is given twice")
+                        : support::format("a call has no option '{}'",
+                                          opt->name),
+                    opt->span, "the only one is 'region', as in "
+                               "'f@(region: r)(...)'");
     if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
         if (auto e = lower_named_call(*id, call, span, is_coro_spawn))
             return e;

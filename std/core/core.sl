@@ -1,14 +1,14 @@
 /// @file std/core/core.sl
 /// @brief Core interfaces, Option/Result, ScopeGuard, Hasher, and Rc/Arc.
 
-extern "C" fun slang_rt_mem_alloc(size: i64) -> *mut u8;
-extern "C" fun slang_rt_mem_free(ptr: *mut u8);
-extern "C" fun slang_rt_mem_copy(dst: *mut u8, src: *u8, n: i64);
-extern "C" fun slang_rt_region_alloc(reg: *mut u8, size: usize, align: usize) -> *mut u8;
-extern "C" fun slang_rt_region_gen(reg: *u8) -> u64;
-extern "C" fun slang_rt_region_free(reg: *mut u8, ptr: *mut u8, size: usize);
-extern "C" fun slang_rt_check_gen(reg: *u8, expected_gen: u64);
-extern "C" fun slang_rt_panic(code: *u8, message: *u8);
+extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_free(ptr: RawPtr);
+extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
+extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: usize, align: usize) -> RawPtr;
+extern "C" fun slang_rt_region_gen(reg: RawPtr) -> u64;
+extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
+extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
+extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
 
 @[intrinsic("atomic_load_i64")]
 fun __core_atomic_load(p: *i64) -> i64;
@@ -34,18 +34,19 @@ pub struct Arena {
 
     /// The arena of the region `r`; the heap when `r` is null.
     @[unsafe]
-    pub fun of(r: *mut u8) -> Self {
+    pub fun of(r: RawPtr) -> Self {
         return Arena.{ reg: r, gen: if (r as usize) == 0 { yield 0; } else { yield slang_rt_region_gen(r); } };
     }
 
     /// Returns a copy, in this arena, of `bytes` bytes at `src`.
     @[unsafe]
-    pub fun copy_in(self: *Self, src: *u8, bytes: usize) -> *mut u8 {
+    pub fun copy_in(self: *Self, src: RawPtr, bytes: usize) -> RawPtr {
         const fresh = self.alloc(bytes);
         slang_rt_mem_copy(fresh, src, bytes as i64);
         return fresh;
     }
 
+    @[unsafe]
     pub fun is_region(self: *Self) -> bool {
         return (self.reg as usize) != 0;
     }
@@ -66,7 +67,7 @@ pub struct Arena {
 
     /// Returns at least one byte, aligned for any type.
     @[unsafe]
-    pub fun alloc(self: *Self, bytes: usize) -> *mut u8 {
+    pub fun alloc(self: *Self, bytes: usize) -> RawPtr {
         const n = if bytes == 0 { yield 1; } else { yield bytes; };
         if self.is_region() {
             self.check();
@@ -78,7 +79,7 @@ pub struct Arena {
     /// Gives back `bytes` bytes at `ptr` from `alloc`. A region keeps small
     /// blocks for its next allocations of that size and the rest until it ends.
     @[unsafe]
-    pub fun free(self: *Self, ptr: *mut u8, bytes: usize) {
+    pub fun free(self: *Self, ptr: RawPtr, bytes: usize) {
         if self.is_region() {
             slang_rt_region_free(self.reg, ptr, bytes);
         } else {
@@ -290,7 +291,7 @@ pub struct Cell![T] {
     /// Puts `value` in place of the value and returns the old one.
     @[unsafe]
     pub fun replace(self: *Self, value: T) -> T {
-        const at = self.value.& as *u8 as usize as *mut u8;
+        const at = self.value.& as RawPtr;
         const old = ptr_read![T](at);
         ptr_write![T](at, move value);
         return old;
@@ -332,7 +333,7 @@ pub struct RefCell![T] {
             slang_rt_panic(slice_ptr("RT0013"), slice_ptr("RefCell lent for writing while already lent"));
         }
         self.state.set(-1);
-        return RefMut![T].{ value: self.value.& as usize as *mut T, state: self.state.& };
+        return RefMut![T].{ value: self.value.& as RawPtr as *mut T, state: self.state.& };
     }
 }
 
@@ -409,7 +410,7 @@ pub struct Owned![T] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: *mut u8, to: *mut u8) {
+    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.reg == from {
             const dest = Arena.of(to);
             self.raw = dest.copy_in(self.raw, size_of![T]());
@@ -425,7 +426,7 @@ pub struct Owned![T] {
             drop_in_place![T](self.raw);
             self.arena.free(self.raw, size_of![T]());
         }
-        self.raw = 0 as *mut u8;
+        self.raw = 0 as RawPtr;
     }
 }
 

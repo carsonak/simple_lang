@@ -200,7 +200,15 @@ bool ModuleAnalyzer::reject_region(const HirExpr& value)
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_region_option(const ast::Expr* value)
 {
+    // Lending the active region to a call is safe in every function.
+    const auto* call = std::get_if<ast::CallExpr>(&value->kind);
+    const auto* name =
+        call != nullptr ? std::get_if<ast::IdentExpr>(&call->callee->kind)
+                        : nullptr;
+    const bool is_lent = name != nullptr && name->name == "active_region";
+    const bool was_unsafe = std::exchange(cur_unsafe_, cur_unsafe_ || is_lent);
     auto reg = lower_expr(value, kInvalidTypeId);
+    cur_unsafe_ = was_unsafe;
     const TypeId region = mod_.types.region_ty();
     if (const auto* pt =
             std::get_if<PointerType>(&mod_.types.get(reg->type).kind);
@@ -218,20 +226,33 @@ ModuleAnalyzer::lower_region_option(const ast::Expr* value)
                     "take allocations",
                     reg->span,
                     "write 'region r(from: pool.&mut) { f@(region: r)(...); }'");
+    } else if (reg->type != mod_.types.raw_ptr_ty() &&
+               reg->type != mod_.types.error_ty()) {
+        report_once(Code::S0010,
+                    support::format("the option 'region' takes a region, not "
+                                    "'{}'",
+                                    mod_.types.to_string(reg->type)),
+                    reg->span);
     }
     return reg;
 }
 
-void ModuleAnalyzer::require_unsafe(std::string_view what,
+bool ModuleAnalyzer::require_unsafe(std::string_view what,
                                     source::SourceSpan span)
 {
-    if (!cur_unsafe_)
+    if (cur_unsafe_)
+        return true;
+    // One report for each place: a call and its result may both ask.
+    if (unsafe_reported_
+            .emplace(span.start.file, span.start.offset, span.length)
+            .second)
         report_once(Code::S0038,
                     support::format("{} needs a function marked '@[unsafe]'",
                                 what),
                     span,
                     "the author of such a function, not the compiler, "
                     "guarantees that it is correct");
+    return false;
 }
 
 } // namespace slang::sema

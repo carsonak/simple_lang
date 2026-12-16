@@ -68,11 +68,11 @@ slang::support::ProcessResult run_checked(const std::string& src,
 std::string region_program(const std::string& before_read)
 {
     return R"(
-extern "C" fun slang_rt_region_new() -> *mut u8;
-extern "C" fun slang_rt_region_alloc(r: *mut u8, size: usize, align: usize) -> *mut u8;
-extern "C" fun slang_rt_region_free(r: *mut u8, ptr: *mut u8, size: usize);
-extern "C" fun slang_rt_region_reset(r: *mut u8);
-extern "C" fun slang_rt_region_drop(r: *mut u8);
+extern "C" fun slang_rt_region_new() -> RawPtr;
+extern "C" fun slang_rt_region_alloc(r: RawPtr, size: usize, align: usize) -> RawPtr;
+extern "C" fun slang_rt_region_free(r: RawPtr, ptr: RawPtr, size: usize);
+extern "C" fun slang_rt_region_reset(r: RawPtr);
+extern "C" fun slang_rt_region_drop(r: RawPtr);
 
 @[unsafe]
 fun use_block() -> i64 {
@@ -80,7 +80,7 @@ fun use_block() -> i64 {
     const size: usize = 24;
     const align: usize = 8;
     const block = slang_rt_region_alloc(r, size, align);
-    const last = ptr_offset(block, 16) as *mut i64;
+    const last = ptr_offset(block, 16);
     ptr_write![i64](last, 41);
 )" + before_read +
            R"(
@@ -106,7 +106,7 @@ struct Count {
 
     @[unsafe]
     fun add(self: *Self) {
-        const at = self.at.& as usize as *mut i64;
+        const at = self.at.& as RawPtr;
 )" + body +
            R"(
     }
@@ -129,7 +129,7 @@ fun main() {
 
 TEST_CASE("build --asan reports the use of region memory that is gone", "[driver][asan]")
 {
-    const std::string read = "    const value = ptr_read![i64](last as *i64);\n";
+    const std::string read = "    const value = ptr_read![i64](last);\n";
     const std::string drop = "    slang_rt_region_drop(r);\n";
     for (const OptLevel level : {OptLevel::O0, OptLevel::O3}) {
         const auto good =
@@ -154,7 +154,7 @@ TEST_CASE("build --asan reports the use of region memory that is gone", "[driver
 TEST_CASE("build --race reports a data race, and no race in a program with a lock",
           "[driver][race]")
 {
-    const std::string add = "        ptr_write![i64](at, ptr_read![i64](at as *i64) + 1);\n";
+    const std::string add = "        ptr_write![i64](at, ptr_read![i64](at) + 1);\n";
     for (const OptLevel level : {OptLevel::O0, OptLevel::O3}) {
         const auto good = run_checked(
             counter_program("        const guard = self.lock.lock();\n" + add),

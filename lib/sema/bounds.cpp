@@ -310,7 +310,7 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         name = "Eq";
         ok = types.is_numeric(type) || type == types.char_ty() ||
              type == types.str_ty() || type == types.string_ty() ||
-             type == types.bool_ty() ||
+             type == types.bool_ty() || type == types.raw_ptr_ty() ||
              std::holds_alternative<PointerType>(kind);
         detail = "numbers, 'bool', 'char', 'str', 'String', and pointers "
                  "can be compared";

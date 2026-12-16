@@ -143,7 +143,8 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
             {buf, coerce_to_i64(val, ty), spec_cstr});
         return;
     }
-    if (std::holds_alternative<PointerType>(kind)) {
+    if (std::holds_alternative<PointerType>(kind) ||
+        std::holds_alternative<RawPtrType>(kind)) {
         llvm::Value* raw_ptr =
             val->getType()->isStructTy()
                 ? builder_.CreateExtractValue(val, 0)

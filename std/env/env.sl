@@ -5,10 +5,10 @@ import std.collections;
 import std.io;
 
 extern "C" fun slang_rt_args_count() -> i64;
-extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
+extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 extern "C" fun slang_rt_arg_at(idx: i64) -> str;
-extern "C" fun slang_rt_os_getenv_buf(name: *u8, name_len: i64, buf: *mut u8, cap: i64) -> i64;
-extern "C" fun slang_rt_os_getcwd(buf: *mut u8, cap: i64) -> i64;
+extern "C" fun slang_rt_os_getenv_buf(name: RawPtr, name_len: i64, buf: RawPtr, cap: i64) -> i64;
+extern "C" fun slang_rt_os_getcwd(buf: RawPtr, cap: i64) -> i64;
 
 @[unsafe]
 pub fun args_count() -> usize {
@@ -33,7 +33,7 @@ pub fun get(name: str) -> Option![String] {
         buf.reserve(n as usize);
         n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
     }
-    if n < 0 or slang_rt_utf8_valid(buf.data as *u8, n) == 0 {
+    if n < 0 or slang_rt_utf8_valid(buf.data, n) == 0 {
         return Option![String].None;
     }
     buf.length = n as usize;
@@ -47,7 +47,7 @@ pub fun cwd() -> Result![String, io.IoError] {
     for {
         const n = slang_rt_os_getcwd(buf.data, buf.cap as i64);
         if n >= 0 {
-            if slang_rt_utf8_valid(buf.data as *u8, n) == 0 {
+            if slang_rt_utf8_valid(buf.data, n) == 0 {
                 break;
             }
             buf.length = n as usize;

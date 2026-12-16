@@ -242,7 +242,7 @@ fun run() -> core.Result![i64, io.IoError] {
     {
         var f = fs.File.open_rw(b)?;
         f.truncate(5)?;
-        if f.pwrite(1, str_ptr("AB"), 2)? != 2 { return Res.Ok(9); }
+        if f.pwrite(1, "AB".as_bytes())? != 2 { return Res.Ok(9); }
         if f.seek(io.SeekFrom.End(-2))? != 3 { return Res.Ok(10); }
         var rest = collections.ByteBuf();
         if f.read_to_end(rest.&mut)? != 2 or rest.as_str() != "lo" { return Res.Ok(11); }
@@ -355,24 +355,22 @@ import std.io;
 /// Hands out one byte per read.
 struct Trickle {
     src: io.Cursor;
-    pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, io.IoError] { return self.src.read(buf, 1); }
+    pub fun read(self: *mut Self, buf: []mut u8) -> core.Result![usize, io.IoError] { return self.src.read(buf[0..1]); }
 }
 /// Accepts two bytes per write and fails once `left` runs out.
 struct Choppy {
     out: *mut collections.ByteBuf;
     left: i64;
-    @[unsafe]
-    pub fun write(self: *mut Self, src: *u8, len: usize) -> core.Result![usize, io.IoError] {
+    pub fun write(self: *mut Self, src: []u8) -> core.Result![usize, io.IoError] {
         if self.left == 0 { return core.Result.Err(io.IoError.BrokenPipe); }
         self.left -= 1;
-        const n: usize = if len < 2 { yield len; } else { yield 2; };
-        self.out.push_bytes(slice_from_raw![u8](src, n));
+        const n: usize = if src.len() < 2 { yield src.len(); } else { yield 2; };
+        self.out.push_bytes(src[0..n]);
         return core.Result.Ok(n);
     }
     pub fun flush(self: *mut Self) -> core.Result![(), io.IoError] { return core.Result.Ok(()); }
 }
 
-@[unsafe]
 fun run() -> core.Result![i64, io.IoError] {
     var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast".as_bytes()) }, 3);
     var line = String();
@@ -382,10 +380,10 @@ fun run() -> core.Result![i64, io.IoError] {
 
     var cur = io.Cursor("abcdef".as_bytes());
     var br = io.BufReader(cur.&mut, 4);
-    var got: i64 = 0;
-    br.read_exact(got.&mut as *mut u8, 5)?;
-    if got != 0x6564636261 or br.peek_byte()? != 102 or br.read_byte()? != 102 or br.read_byte()? != -1 { return core.Result.Ok(2); }
-    match br.read_exact(got.&mut as *mut u8, 1) { core.Result.Ok(_) => { return core.Result.Ok(3); } core.Result.Err(_) => {} }
+    var got: [5]u8;
+    br.read_exact(got[..])?;
+    if got[0] != 97 or got[4] != 101 or br.peek_byte()? != 102 or br.read_byte()? != 102 or br.read_byte()? != -1 { return core.Result.Ok(2); }
+    match br.read_exact(got[0..1]) { core.Result.Ok(_) => { return core.Result.Ok(3); } core.Result.Err(_) => {} }
 
     var sink = collections.ByteBuf();
     {

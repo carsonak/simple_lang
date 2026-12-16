@@ -17,9 +17,9 @@ import std.json;
 struct Trickle {
     data: []u8;
     pos: usize;
-    pub fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, io.IoError] {
-        if self.pos == self.data.len() or len == 0 { return core.Result.Ok(0); }
-        buf.* = self.data[self.pos];
+    pub fun read(self: *mut Self, buf: []mut u8) -> core.Result![usize, io.IoError] {
+        if self.pos == self.data.len() or buf.len() == 0 { return core.Result.Ok(0); }
+        buf[0] = self.data[self.pos];
         self.pos += 1;
         return core.Result.Ok(1);
     }
@@ -215,10 +215,10 @@ struct All {
 /// Accepts two bytes per write and fails after `room` bytes.
 struct Full {
     room: usize;
-    pub fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, io.IoError] {
+    pub fun write(self: *mut Self, buf: []u8) -> core.Result![usize, io.IoError] {
         if self.room == 0 { return core.Result.Err(io.IoError.BrokenPipe); }
         self.room -= 1;
-        return core.Result.Ok(if len > 1 { yield 2; } else { yield len; });
+        return core.Result.Ok(if buf.len() > 1 { yield 2; } else { yield buf.len(); });
     }
     pub fun flush(self: *mut Self) -> core.Result![(), io.IoError] { return core.Result.Ok(()); }
 }

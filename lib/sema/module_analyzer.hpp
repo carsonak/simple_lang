@@ -548,7 +548,8 @@ private:
     std::unique_ptr<HirExpr> lower_region_option(const ast::Expr* value);
 
     /// @brief Reports @p what outside a function marked `@[unsafe]` (`S0038`).
-    void require_unsafe(std::string_view what, source::SourceSpan span);
+    /// @return Whether the current function is marked.
+    bool require_unsafe(std::string_view what, source::SourceSpan span);
 
     // statements.cpp
 

@@ -80,10 +80,6 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 }
                 if (name == "String")
                     return mod_.types.string_ty();
-                // Memory a container manages itself (see is_raw_ptr_name).
-                if (name == "RawPtr" && t.generic_args.empty())
-                    return mod_.types.intern_pointer(
-                        mod_.types.intern_unsigned(8), true);
                 if (name == "Chan" && t.generic_args.size() == 1) {
                     return whole(mod_.types.intern_chan(part(t.generic_args[0])));
                 }

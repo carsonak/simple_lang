@@ -26,7 +26,8 @@ std::string ModuleAnalyzer::missing_zero(TypeId ty) const
     return std::visit(
         [&](const auto& k) -> std::string {
             using T = std::decay_t<decltype(k)>;
-            if constexpr (std::is_same_v<T, PointerType>) {
+            if constexpr (std::is_same_v<T, PointerType> ||
+                          std::is_same_v<T, RawPtrType>) {
                 return support::format("a '{}' must point to something",
                                        mod_.types.to_string(ty));
             } else if constexpr (std::is_same_v<T, ArrayType>) {

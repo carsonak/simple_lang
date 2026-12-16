@@ -186,8 +186,7 @@ bool holds_reference_rec(const HirModule& mod, TypeId id,
                 const auto& hs = mod.structs[k.struct_id];
                 return any_of(hs.type_args) ||
                        std::ranges::any_of(hs.fields, [&](const auto& f) {
-                           return !f.is_raw &&
-                                  holds_reference_rec(mod, f.type, path);
+                           return holds_reference_rec(mod, f.type, path);
                        });
             } else if constexpr (std::is_same_v<T, EnumType>) {
                 const auto& he = mod.enums[k.enum_id];

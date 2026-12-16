@@ -34,6 +34,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr(const ast::Expr* expr,
                     expr->span);
         return error_expr(expr->span);
     }
+    if (res->type == mod_.types.raw_ptr_ty() &&
+        !require_unsafe("using a 'RawPtr'", expr->span))
+        return error_expr(expr->span);
     return wrap_implicit_conversion(std::move(res), expected);
 }
 
@@ -180,12 +183,10 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
         const auto* from = std::get_if<PointerType>(
             &mod_.types.get(op->type).kind);
         if (from == nullptr)
-            require_unsafe("making a pointer from a number",
-                           span);
+            (void)require_unsafe("making a pointer from an address", span);
         else if (from->pointee != to->pointee ||
                  (to->is_mut && !from->is_mut))
-            require_unsafe("changing what a pointer points to",
-                           span);
+            (void)require_unsafe("changing what a pointer points to", span);
     }
     return std::make_unique<HirExpr>(HirExpr{
         .type = dst,
@@ -518,10 +519,8 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
     cur_region_depth_ = 0;
 
     push_scope({}, false, false, std::nullopt);
-    const TypeId env_ptr_ty =
-        mod_.types.intern_pointer(mod_.types.intern_unsigned(8), true);
     const LocalId env_lid =
-        declare_local("__env", env_ptr_ty, true, true, span, std::nullopt,
+        declare_local("__env", mod_.types.raw_ptr_ty(), true, true, span, std::nullopt,
                       std::nullopt, std::nullopt);
     lifted.params.push_back(env_lid);
 

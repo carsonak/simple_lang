@@ -36,3 +36,20 @@ fun a_cursor_seeks_inside_its_data() -> Result![(), IoError] {
     assert(c.seek(SeekFrom.Current(-5)).is_err());
     return Result.Ok(());
 }
+
+/// Claims to have read or written more than it was asked to.
+struct Liar {
+    pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError] { return Result.Ok(buf.len() + 1); }
+    pub fun write(self: *mut Self, buf: []u8) -> Result![usize, IoError] { return Result.Ok(buf.len() + 1); }
+    pub fun flush(self: *mut Self) -> Result![(), IoError] { return Result.Ok(()); }
+}
+
+@[test]
+fun a_wrong_byte_count_is_an_error() -> Result![(), IoError] {
+    var r = BufReader(Liar.{}, 4);
+    assert(r.read_byte().is_err());
+    var w = BufWriter(Liar.{}, 4);
+    w.write_str("ab")?;
+    assert(w.flush().is_err());
+    return Result.Ok(());
+}

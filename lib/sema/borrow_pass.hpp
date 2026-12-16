@@ -295,9 +295,6 @@ private:
 
     // borrow_expressions.cpp
 
-    /// @brief Returns whether @p type is `*u8` or `*mut u8`: raw memory.
-    [[nodiscard]] bool is_raw_bytes(TypeId type) const;
-
     /// @brief Evaluates @p expr and returns the loans its value holds.
     Loans eval(const HirExpr* expr);
 

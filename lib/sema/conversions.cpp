@@ -75,7 +75,8 @@ bool ModuleAnalyzer::is_castable(TypeId src, TypeId dst) const
         return (src_param || t.is_numeric(src)) &&
                (dst_param || t.is_numeric(dst));
     const auto is_pointer = [&t](TypeId ty) {
-        return std::holds_alternative<PointerType>(t.get(ty).kind);
+        return ty == t.raw_ptr_ty() ||
+               std::holds_alternative<PointerType>(t.get(ty).kind);
     };
     const auto is_int_like = [&t](TypeId ty) {
         return t.is_fixed_int(ty) || ty == t.bool_ty() || ty == t.char_ty();
@@ -282,8 +283,7 @@ bool ModuleAnalyzer::drop_sees_reference(TypeId id,
                 const auto& hs = mod_.structs[k.struct_id];
                 if (hs.implements_drop &&
                     std::ranges::any_of(hs.fields, [&](const auto& f) {
-                        return !f.is_raw &&
-                               type_holds_reference(mod_, f.type);
+                        return type_holds_reference(mod_, f.type);
                     }))
                     return true;
                 std::vector<TypeId> parts = hs.type_args;

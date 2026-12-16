@@ -106,7 +106,7 @@ fun show(doc: *json.JsonValue, msg: Msg, value: Any) {
 Compiler directives use `@[...]` (leaving bare `@` and `@(...)` free for call options and future syntax):
 - `@[inline]` / `@[noinline]` — optimization hint on `fun`.
 - `@[intrinsic("name")]` — binds a `std` declaration to a compiler/LLVM intrinsic (e.g., `region_alloc_bytes`, `atomic_load`, `atomic_cas`).
-- `@[unsafe]` — marks a function permitted to use the raw memory builtins, cast to pointers, or call `extern "C"` functions (`S0038`). Its author guarantees that it is correct; any code may call it.
+- `@[unsafe]` — marks a function permitted to use the raw memory builtins, use a `RawPtr`, cast to pointers, or call `extern "C"` functions (`S0038`). Its author guarantees that it is correct; any code may call it.
 - `@[no_profile]` — excludes a hot runtime/helper function from `--instrument-functions` entry/exit tracing.
 - `@[repr(C)]` — guarantees C ABI struct layout for FFI structs.
 
@@ -162,17 +162,17 @@ deps = []
 | Package | Responsibility |
 | --- | --- |
 | `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `Iterable`, `Owned`, `Cell`, `Rc`, `Arc` |
-| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `.from(...)`, `sort`/`sort_by` |
-| `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `Cursor`, `copy`, `read_all`, `stdin`/`stdout`/`stderr` |
-| `std.env` | `args()`, `var(name)`, `cwd()` |
+| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort` |
+| `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `stdin`/`stdout`/`stderr` |
+| `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
 | `std.sync` | `AtomicI64`, `AtomicU64`, `AtomicBool`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.json` | Region-backed `JsonValue` DOM (`parse`, `parse_reader`, `encode`, `encode_pretty`, `encode_writer`) + streaming `JsonReader![R]` / `JsonWriter![W]` |
-| `std.net` | `SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket` (non-blocking `epoll`-integrated) |
-| `std.crypto` | Pure-`simple_lang` SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, X25519, Ed25519 |
-| `std.tls` | Pure-`simple_lang` TLS 1.3 record layer + handshake + ALPN (`h2`/`h3`) + pinned/self-signed certs |
-| `std.quic` | Pure-`simple_lang` QUIC v1 transport over UDP (`QuicConn`, `QuicStream`, flow control, ACK/loss recovery) |
-| `std.http` | Unified HTTP/2 (`h2` + `h2c`, HPACK) & HTTP/3 (`h3`, QPACK) `Client`, `Server`, `Request`, `Response`, `Headers`, `Status`, `Body` |
+| `std.net` (not yet available) | `SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket` (non-blocking `epoll`-integrated) |
+| `std.crypto` (not yet available) | Pure-`simple_lang` SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, X25519, Ed25519 |
+| `std.tls` (not yet available) | Pure-`simple_lang` TLS 1.3 record layer + handshake + ALPN (`h2`/`h3`) + pinned/self-signed certs |
+| `std.quic` (not yet available) | Pure-`simple_lang` QUIC v1 transport over UDP (`QuicConn`, `QuicStream`, flow control, ACK/loss recovery) |
+| `std.http` (not yet available) | Unified HTTP/2 (`h2` + `h2c`, HPACK) & HTTP/3 (`h3`, QPACK) `Client`, `Server`, `Request`, `Response`, `Headers`, `Status`, `Body` |
 
 ---
 
@@ -185,6 +185,8 @@ pub enum Result![T, E] { Ok(T), Err(E) }
 pub enum Ordering { Less, Equal, Greater }
 
 pub interface Drop { fun drop(self: *mut Self); }
+// `Eq`, `Ord`, `Hash` and `Copy` as bounds (`T: Ord`) are built in: the types that the
+// operators, or `hash_value`, work on. A type's own `eq`, `cmp` or `hash` does not count yet.
 pub interface Eq { fun eq(self: *Self, other: *Self) -> bool; }
 pub interface Ord { fun cmp(self: *Self, other: *Self) -> Ordering; }
 
@@ -209,38 +211,39 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 ```
 - `RefCell(value)` lends its value through a `*RefCell`: any number of `Ref` guards or one `RefMut` guard at a time, checked while running (`RT0013` on a conflict).
 - `Cell(value)` can be changed through any number of `*Cell` at once: it never lends what it holds, and `get` copies it out. It belongs to one coroutine.
-- Fields of type `RawPtr` (a `*mut u8`) hold memory the struct manages itself, in `@[unsafe]` methods. They are not references; what the struct holds is described by its type arguments.
+- Fields of type `RawPtr` hold memory the struct manages itself, in `@[unsafe]` methods. They are not references; what the struct holds is described by its type arguments.
 - `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap. Until operator methods arrive, the value is reached with `get()` and `get_mut()` rather than `o.*`.
 - `Any` carries a compiler-generated `*TypeDesc` tag + payload pointer/inline word, unpacked via `match val { x: i64 => ..., s: str => ..., _ => ... }`.
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.
 
 ### 3.2 `std.collections`
 All containers have `len()`, `is_empty()`, and room for `cap` elements from the start with `Vec![T](cap: n)`, and allocate from the active region. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
-- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)`, `swap(i, j)`, `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`, `to_list() -> List`, `Vec![T].from![I: Iterable![T]](src: *I) -> Vec![T]`.
-- **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`, `List.from![T, I: Iterable![T]](src: *I) -> List`.
-- **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: K) -> Option![*V]`, `get_mut(k: K) -> Option![*mut V]`, `remove(k: K) -> Option![V]`, `contains(k: K) -> bool`, `len() -> usize`, `HashMap![K, V].from(...)`.
-- **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`, `to_vec() -> Vec![T]`, `HashSet![T].from![I: Iterable![T]](src: *I) -> HashSet![T]`.
-- **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `len() -> usize`, `Deque![T].from(...)`.
-- **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`, `BinaryHeap![T].from![I: Iterable![T]](src: *I) -> BinaryHeap![T]`.
+- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)`, `swap(i, j)`, `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
+- **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`.
+- **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: K) -> Option![*V]`, `get_mut(k: K) -> Option![*mut V]`, `remove(k: K) -> Option![V]`, `contains(k: K) -> bool`, `len() -> usize`.
+- **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`.
+- **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `len() -> usize`.
+- **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`.
 - **`ByteBuf`** (any bytes; text is built with the built-in `String`): `push_byte`, `push_bytes`, `push_str`, `as_bytes() -> []u8`, `as_str() -> str` (stops the program when the bytes are not UTF-8), `clear()`.
-- **Free sorting functions**: `sort![T](v: *mut Vec![T])` (built-in comparison operators), `sort![T: Ord](s: []mut T)` and `sort_by![T](s: []mut T, cmp: fun(*T, *T) -> Ordering)`.
+- **Sorting**: `sort![T: Ord](v: *mut Vec![T])` uses the built-in comparison operators, `v.sort_by(...)` a function.
 
 ### 3.3 `std.io` & `std.env`
 ```slang
 pub enum SeekFrom { Start(u64), Current(i64), End(i64) }
 pub enum IoError { NotFound, PermissionDenied, AlreadyExists, WouldBlock, BrokenPipe, UnexpectedEof, InvalidInput, OsError(i32) }
 
-pub interface Reader { fun read(self: *mut Self, buf: *mut u8, len: usize) -> Result![usize, IoError]; }
+pub interface Reader { fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError]; }
 pub interface Writer {
-    fun write(self: *mut Self, buf: *u8, len: usize) -> Result![usize, IoError];
+    fun write(self: *mut Self, buf: []u8) -> Result![usize, IoError];
     fun flush(self: *mut Self) -> Result![(), IoError];
 }
 pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> Result![u64, IoError]; }
 pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 ```
-- `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
+- `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Seeker`), `write_fully(w, data)`.
+- `read` fills `buf` from its start and returns how many bytes it read; `Ok(0)` means the end of the input. `write` may write fewer bytes than it was given; `write_fully` repeats it. Reading or writing more than `buf` holds cannot be claimed: `BufReader` and `BufWriter` fail with `InvalidInput`.
 - `stdin()`, `stdout()`, `stderr()`.
-- `std.env`: `args() -> []str`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
+- `std.env`: `args_count() -> usize`, `arg(i: usize) -> Option![str]`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
 
 ### 3.4 `std.sync`
 Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of blocking OS worker threads):
@@ -277,6 +280,7 @@ Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`; nesting is limited to `max_depth`, 512 by default, and a token's text points into the reader, so it is used up before the next call: the compiler rejects keeping it across one) and `JsonWriter![W: Writer]` (`write![T](val: T)`, `field![T](k: str, val: T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_u64()`, `write_f64()`, `write_bigint()`, `write_bool()`, `write_null()`, `flush()`). Calls that would produce invalid JSON fail with `InvalidInput`. The writer does not buffer: wrap files and sockets in `io.BufWriter`.
 
 ### 3.7 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
+None of these packages exists yet; this is their planned shape.
 - `std.net`: `SocketAddr.parse("127.0.0.1:8443")`, `TcpListener.bind(addr)`, `TcpStream.connect(addr)`, `UdpSocket.bind(addr)`.
 - `std.tls`: `TlsConfig` (self-signed/pinned Ed25519 cert + ALPN `["h2"]`), `TlsStream.connect(tcp, cfg)`, `TlsListener.accept(tcp, cfg)`.
 - `std.quic`: `QuicConfig` (ALPN `["h3"]`), `QuicEndpoint.bind(addr, cfg)`, `QuicConn`, `QuicStream` (`Reader`/`Writer`/`Closer`).

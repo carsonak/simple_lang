@@ -91,6 +91,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0047](S0047.md) | name that is not a value |
 | [S0048](S0048.md) | yielded value that nothing uses |
 | [S0049](S0049.md) | method that cannot stand outside its type |
+| [S0050](S0050.md) | unknown or repeated call option |
 
 ## Programs that were stopped
 

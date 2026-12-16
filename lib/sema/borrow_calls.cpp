@@ -144,9 +144,6 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         store_into(place, others, arg->span);
     }
 
-    // Raw memory (`*mut u8`) comes from an allocator, not from a variable.
-    if (is_raw_bytes(expr.type))
-        return {};
     if (call.is_coro_spawn) {
         for (const auto& arg : call.args) {
             if (arg != nullptr)
@@ -193,10 +190,8 @@ void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const
                 const auto& hs = mod_.structs[k.struct_id];
                 for (const TypeId a : hs.type_args)
                     collect_ref_types(a, out);
-                for (const auto& f : hs.fields) {
-                    if (!f.is_raw)
-                        collect_ref_types(f.type, out);
-                }
+                for (const auto& f : hs.fields)
+                    collect_ref_types(f.type, out);
             } else if constexpr (std::is_same_v<T, EnumType>) {
                 const auto& he = mod_.enums[k.enum_id];
                 for (const TypeId a : he.type_args)

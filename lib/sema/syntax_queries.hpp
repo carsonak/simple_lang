@@ -14,11 +14,6 @@
 
 namespace slang::sema {
 
-/// @brief Returns whether a field type is written as `RawPtr`.
-/// @param node Field type annotation.
-/// @return `true` for a bare `RawPtr`, without module or type arguments.
-[[nodiscard]] bool is_raw_ptr_name(const ast::TypeNode* node);
-
 /// @brief Returns the module part of a canonical name (`a.b.T` -> `a.b`).
 /// @param canonical Canonical name of a declaration.
 /// @return The module, or an empty string for a name without one.
