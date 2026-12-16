@@ -1,7 +1,6 @@
 /// @file std/env/env.sl
 /// @brief Process CLI arguments, environment variables, and working directory.
 
-import std.core;
 import std.collections;
 import std.io;
 
@@ -18,16 +17,16 @@ pub fun args_count() -> usize {
 }
 
 @[unsafe]
-pub fun arg(idx: usize) -> core.Option![str] {
+pub fun arg(idx: usize) -> Option![str] {
     if idx >= args_count() {
-        return core.Option![str].None;
+        return Option![str].None;
     }
-    return core.Option![str].Some(slang_rt_arg_at(idx as i64));
+    return Option![str].Some(slang_rt_arg_at(idx as i64));
 }
 
 /// The environment variable `name`; `None` when it is unset or not UTF-8.
 @[unsafe]
-pub fun get(name: str) -> core.Option![String] {
+pub fun get(name: str) -> Option![String] {
     var buf = collections.ByteBuf(256);
     var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
     if n >= 0 and (n as usize) > buf.cap {
@@ -35,15 +34,15 @@ pub fun get(name: str) -> core.Option![String] {
         n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
     }
     if n < 0 or slang_rt_utf8_valid(buf.data as *u8, n) == 0 {
-        return core.Option![String].None;
+        return Option![String].None;
     }
     buf.length = n as usize;
-    return core.Option![String].Some(String(buf.as_str()));
+    return Option![String].Some(String(buf.as_str()));
 }
 
 /// The current working directory.
 @[unsafe]
-pub fun cwd() -> core.Result![String, io.IoError] {
+pub fun cwd() -> Result![String, io.IoError] {
     var buf = collections.ByteBuf(512);
     for {
         const n = slang_rt_os_getcwd(buf.data, buf.cap as i64);
@@ -52,13 +51,13 @@ pub fun cwd() -> core.Result![String, io.IoError] {
                 break;
             }
             buf.length = n as usize;
-            return core.Result![String, io.IoError].Ok(String(buf.as_str()));
+            return Result![String, io.IoError].Ok(String(buf.as_str()));
         }
         // ERANGE: the path is longer than the buffer.
         if n != -34 {
-            return core.Result![String, io.IoError].Err(io.io_error_from_errno(n as i32));
+            return Result![String, io.IoError].Err(io.io_error_from_errno(n as i32));
         }
         buf.reserve(buf.cap * 2);
     }
-    return core.Result![String, io.IoError].Err(io.IoError.InvalidInput);
+    return Result![String, io.IoError].Err(io.IoError.InvalidInput);
 }

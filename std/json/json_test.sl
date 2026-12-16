@@ -1,13 +1,12 @@
 /// @file std/json/json_test.sl
 /// @brief Tests of reading, writing, and deriving JSON.
 
-import std.core;
 import std.collections;
 
 fun again(src: str) -> String {
     return match parse(src) {
-        core.Result.Ok(doc) => encode(doc.&).unwrap_or(String("not written")),
-        core.Result.Err(e) => f"error at {e.pos}",
+        Result.Ok(doc) => encode(doc.&).unwrap_or(String("not written")),
+        Result.Err(e) => f"error at {e.pos}",
     };
 }
 
@@ -34,8 +33,8 @@ fun values_of_many_types_are_written() {
     // Structs of std are never derived; those of programs are tested elsewhere.
     var names = collections.Vec![String]();
     names.push(String("a \"b\""));
-    const some: core.Option![f64] = core.Option.Some(0.5);
-    const none: core.Option![f64] = core.Option.None;
+    const some: Option![f64] = Option.Some(0.5);
+    const none: Option![f64] = Option.None;
     assert(encode((1, move names, some, none, [true, false], ())).unwrap_or(String()) ==
            "[1,[\"a \\\"b\\\"\"],0.5,null,[true,false],null]");
 }
@@ -43,11 +42,11 @@ fun values_of_many_types_are_written() {
 @[test]
 fun values_are_reached_by_key_and_index() {
     const doc = match parse("{\"list\":[10,20.5,\"x\"]}") {
-        core.Result.Ok(d) => move d,
-        core.Result.Err(_) => panic("not parsed"),
+        Result.Ok(d) => move d,
+        Result.Err(_) => panic("not parsed"),
     };
-    const list = match doc.get("list") { core.Option.Some(l) => l, core.Option.None => panic("no list") };
-    const number = match list.at(0) { core.Option.Some(v) => v.as_i64().unwrap_or(-1), core.Option.None => -2 };
+    const list = match doc.get("list") { Option.Some(l) => l, Option.None => panic("no list") };
+    const number = match list.at(0) { Option.Some(v) => v.as_i64().unwrap_or(-1), Option.None => -2 };
     assert(number == 10);
     assert(list.at(3).is_none() and doc.get("other").is_none() and doc.at(0).is_none());
 }

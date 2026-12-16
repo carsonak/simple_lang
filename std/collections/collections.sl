@@ -98,31 +98,31 @@ pub struct Vec![T] {
     }
 
     @[unsafe]
-    pub fun pop(self: *mut Self) -> core.Option![T] {
+    pub fun pop(self: *mut Self) -> Option![T] {
         self.arena.check();
         if self.length == 0 {
-            return core.Option![T].None;
+            return Option![T].None;
         }
         self.length -= 1;
-        return core.Option![T].Some(ptr_read![T](self.slot(self.length)));
+        return Option![T].Some(ptr_read![T](self.slot(self.length)));
     }
 
     @[unsafe]
-    pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
+    pub fun get(self: *Self, idx: usize) -> Option![*T] {
         self.arena.check();
         if idx >= self.length {
-            return core.Option![*T].None;
+            return Option![*T].None;
         }
-        return core.Option![*T].Some(self.slot(idx) as *T);
+        return Option![*T].Some(self.slot(idx) as *T);
     }
 
     @[unsafe]
-    pub fun get_mut(self: *mut Self, idx: usize) -> core.Option![*mut T] {
+    pub fun get_mut(self: *mut Self, idx: usize) -> Option![*mut T] {
         self.arena.check();
         if idx >= self.length {
-            return core.Option![*mut T].None;
+            return Option![*mut T].None;
         }
-        return core.Option![*mut T].Some(self.slot(idx) as *mut T);
+        return Option![*mut T].Some(self.slot(idx) as *mut T);
     }
 
     /// Like `get`, but the caller guarantees `idx < len()`.
@@ -181,7 +181,7 @@ pub struct Vec![T] {
 
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
     @[unsafe]
-    pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> core.Ordering) {
+    pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> Ordering) {
         self.arena.check();
         const elem_sz = size_of![T]() as i64;
         for var i: usize = 1; i < self.length; i += 1 {
@@ -189,7 +189,7 @@ pub struct Vec![T] {
             var j = i;
             for j > 0 {
                 const in_order = match cmp(self.get_unchecked(j - 1), key.&) {
-                    core.Ordering.Greater => false,
+                    Ordering.Greater => false,
                     _ => true,
                 };
                 if in_order {
@@ -333,10 +333,10 @@ pub struct List {
         self.items.push(val);
     }
 
-    pub fun get(self: *Self, idx: usize) -> core.Option![Any] {
+    pub fun get(self: *Self, idx: usize) -> Option![Any] {
         return match self.items.get(idx) {
-            core.Option.Some(item) => core.Option![Any].Some(item.*),
-            core.Option.None => core.Option![Any].None,
+            Option.Some(item) => Option![Any].Some(item.*),
+            Option.None => Option![Any].None,
         };
     }
 
@@ -431,35 +431,35 @@ pub struct Deque![T] {
     }
 
     @[unsafe]
-    pub fun pop_front(self: *mut Self) -> core.Option![T] {
+    pub fun pop_front(self: *mut Self) -> Option![T] {
         self.arena.check();
         if self.length == 0 {
-            return core.Option![T].None;
+            return Option![T].None;
         }
         const v = ptr_read![T](self.slot(0));
         self.head = (self.head + 1) % self.cap;
         self.length -= 1;
-        return core.Option![T].Some(v);
+        return Option![T].Some(v);
     }
 
     @[unsafe]
-    pub fun pop_back(self: *mut Self) -> core.Option![T] {
+    pub fun pop_back(self: *mut Self) -> Option![T] {
         self.arena.check();
         if self.length == 0 {
-            return core.Option![T].None;
+            return Option![T].None;
         }
         self.length -= 1;
-        return core.Option![T].Some(ptr_read![T](self.slot(self.length)));
+        return Option![T].Some(ptr_read![T](self.slot(self.length)));
     }
 
     /// Lends the element at distance `idx` from the front.
     @[unsafe]
-    pub fun get(self: *Self, idx: usize) -> core.Option![*T] {
+    pub fun get(self: *Self, idx: usize) -> Option![*T] {
         self.arena.check();
         if idx >= self.length {
-            return core.Option![*T].None;
+            return Option![*T].None;
         }
-        return core.Option![*T].Some(self.slot(idx) as *T);
+        return Option![*T].Some(self.slot(idx) as *T);
     }
 
     @[unsafe]
@@ -513,14 +513,14 @@ pub struct BinaryHeap![T: Ord] {
         }
     }
 
-    pub fun peek(self: *Self) -> core.Option![*T] {
+    pub fun peek(self: *Self) -> Option![*T] {
         return self.data.get(0);
     }
 
-    pub fun pop(self: *mut Self) -> core.Option![T] {
+    pub fun pop(self: *mut Self) -> Option![T] {
         const n = self.data.len();
         if n == 0 {
-            return core.Option![T].None;
+            return Option![T].None;
         }
         self.data.swap(0, n - 1);
         const top = self.data.pop();
@@ -662,12 +662,12 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     /// Adds or replaces the value of `key` and returns the replaced value.
     @[unsafe]
-    pub fun insert(self: *mut Self, key: K, val: V) -> core.Option![V] {
+    pub fun insert(self: *mut Self, key: K, val: V) -> Option![V] {
         const found = self.find(key.&);
         if found < self.cap {
             const old = ptr_read![V](self.val_slot(found));
             ptr_write![V](self.val_slot(found), move val);
-            return core.Option![V].Some(old);
+            return Option![V].Some(old);
         }
         // Tombstones count too: lookups only stop at a never-used slot.
         if (self.length + self.tombstones + 1) * 10 >= self.cap * 7 {
@@ -684,25 +684,25 @@ pub struct HashMap![K: Eq + Hash, V] {
         ptr_write![K](self.key_slot(idx), move key);
         ptr_write![V](self.val_slot(idx), move val);
         self.length += 1;
-        return core.Option![V].None;
+        return Option![V].None;
     }
 
     @[unsafe]
-    pub fun get(self: *Self, key: K) -> core.Option![*V] {
+    pub fun get(self: *Self, key: K) -> Option![*V] {
         const idx = self.find(key.&);
         if idx == self.cap {
-            return core.Option![*V].None;
+            return Option![*V].None;
         }
-        return core.Option![*V].Some(self.val_slot(idx) as *V);
+        return Option![*V].Some(self.val_slot(idx) as *V);
     }
 
     @[unsafe]
-    pub fun get_mut(self: *mut Self, key: K) -> core.Option![*mut V] {
+    pub fun get_mut(self: *mut Self, key: K) -> Option![*mut V] {
         const idx = self.find(key.&);
         if idx == self.cap {
-            return core.Option![*mut V].None;
+            return Option![*mut V].None;
         }
-        return core.Option![*mut V].Some(self.val_slot(idx) as *mut V);
+        return Option![*mut V].Some(self.val_slot(idx) as *mut V);
     }
 
     pub fun contains(self: *Self, key: K) -> bool {
@@ -711,16 +711,16 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     /// Removes `key` and returns its value.
     @[unsafe]
-    pub fun remove(self: *mut Self, key: K) -> core.Option![V] {
+    pub fun remove(self: *mut Self, key: K) -> Option![V] {
         const idx = self.find(key.&);
         if idx == self.cap {
-            return core.Option![V].None;
+            return Option![V].None;
         }
         ptr_write![u8](ptr_offset(self.states, idx), 2);
         self.length -= 1;
         self.tombstones += 1;
         drop_in_place![K](self.key_slot(idx));
-        return core.Option![V].Some(ptr_read![V](self.val_slot(idx)));
+        return Option![V].Some(ptr_read![V](self.val_slot(idx)));
     }
 
     /// Returns the first occupied slot at or after `from`, or `cap` when
@@ -790,8 +790,8 @@ pub struct HashSet![T: Eq + Hash] {
 
     pub fun insert(self: *mut Self, val: T) -> bool {
         return match self.inner.insert(move val, 1) {
-            core.Option.Some(_) => false,
-            core.Option.None => true,
+            Option.Some(_) => false,
+            Option.None => true,
         };
     }
 
@@ -801,8 +801,8 @@ pub struct HashSet![T: Eq + Hash] {
 
     pub fun remove(self: *mut Self, val: T) -> bool {
         return match self.inner.remove(move val) {
-            core.Option.Some(_) => true,
-            core.Option.None => false,
+            Option.Some(_) => true,
+            Option.None => false,
         };
     }
 

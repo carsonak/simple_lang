@@ -10,7 +10,7 @@ fun numbers(count: i64) -> Vec![i64] {
 }
 
 fun at(v: *Vec![i64], i: usize) -> i64 {
-    return match v.get(i) { core.Option.Some(x) => x.*, core.Option.None => -1 };
+    return match v.get(i) { Option.Some(x) => x.*, Option.None => -1 };
 }
 
 @[test]
@@ -40,7 +40,7 @@ fun vec_sorts_numbers_and_texts() {
 
     var names = Vec![str]();
     names.push("pear"); names.push("apple"); names.push("fig"); names.push("");
-    names.sort_by(fun(a: *str, b: *str) -> core.Ordering { return core.compare(a, b); });
+    names.sort_by(fun(a: *str, b: *str) -> Ordering { return core.compare(a, b); });
     const sorted = ["", "apple", "fig", "pear"];
     for i, name <- names.as_slice() { assert(name == sorted[i]); }
 }
@@ -53,7 +53,7 @@ fun deque_works_at_both_ends() {
     assert(d.pop_front().unwrap_or(0) == -19);
     assert(d.pop_back().unwrap_or(0) == 19);
     var sum = 0;
-    for { match d.pop_front() { core.Option.Some(x) => { sum += x; } core.Option.None => { break; } } }
+    for { match d.pop_front() { Option.Some(x) => { sum += x; } Option.None => { break; } } }
     assert(sum == 0 and d.len() == 0);
 }
 
@@ -71,7 +71,7 @@ fun map_keeps_the_last_value_of_a_key() {
     assert(m.insert("a", 1).is_none());
     assert(m.insert("a", 2).unwrap_or(0) == 1);
     assert(m.len() == 1 and m.contains("a") and not m.contains("b"));
-    match m.get_mut("a") { core.Option.Some(x) => { x.* += 5; } core.Option.None => {} }
+    match m.get_mut("a") { Option.Some(x) => { x.* += 5; } Option.None => {} }
     assert(m.remove("a").unwrap_or(0) == 7);
     assert(m.remove("a").is_none() and m.len() == 0);
 }
@@ -83,7 +83,7 @@ fun map_finds_its_keys_after_growing_and_removing() {
     for i <- 0..1000 { if i % 3 == 0 { m.remove(i); } }
     assert(m.len() == 666);
     for i <- 0..1000 {
-        const found = match m.get(i) { core.Option.Some(x) => x.*, core.Option.None => -1 };
+        const found = match m.get(i) { Option.Some(x) => x.*, Option.None => -1 };
         assert(found == if i % 3 == 0 { yield -1; } else { yield i * i; });
     }
 }

@@ -1,6 +1,5 @@
 //@ rule: trap.region
 import std.collections;
-import std.core;
 fun main() {
     var outer: collections.Vec![collections.Vec![i64]];
     region {
@@ -9,7 +8,7 @@ fun main() {
         outer.push(move inner); // copies its memory out of the region
     }
     match outer.get_mut(0) {
-        core.Option.Some(v) => { v.push(2); println(f"{v.len()}"); }
-        core.Option.None => {}
+        Option.Some(v) => { v.push(2); println(f"{v.len()}"); }
+        Option.None => {}
     }
 }

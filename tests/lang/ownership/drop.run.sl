@@ -3,7 +3,6 @@
 //@ rule: drop.temporary
 //@ rule: move.parameter
 //@ rule: move.match
-import std.core;
 struct D { id: i64; fun drop(self: *mut Self) { print(f"-{self.id} "); } }
 struct Pair { a: D; b: D; fun drop(self: *mut Self) { print("pair "); } }
 fun make(n: i64) -> D { return D.{ id: n }; }
@@ -19,8 +18,8 @@ fun main() {
     _ = make(5); print("next "); make(6); print("next ");
     println("");
     const m = make(7); take(move m); println("after");
-    const o = core.Option![D].Some(make(8));
-    match move o { core.Option.Some(d) => { print(f"got {d.id} "); } core.Option.None => {} }
+    const o = Option![D].Some(make(8));
+    match move o { Option.Some(d) => { print(f"got {d.id} "); } Option.None => {} }
     println("");
     for i <- 0..3 { const d = make(i); if i == 1 { break; } }
     println("");

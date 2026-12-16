@@ -227,18 +227,16 @@ All containers support Region-aware allocation and `new(cap: usize = 0)`. They o
 
 ### 3.3 `std.io` & `std.env`
 ```slang
-import std.core;
-
 pub enum SeekFrom { Start(u64), Current(i64), End(i64) }
 pub enum IoError { NotFound, PermissionDenied, AlreadyExists, WouldBlock, BrokenPipe, UnexpectedEof, InvalidInput, OsError(i32) }
 
-pub interface Reader { fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, IoError]; }
+pub interface Reader { fun read(self: *mut Self, buf: *mut u8, len: usize) -> Result![usize, IoError]; }
 pub interface Writer {
-    fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, IoError];
-    fun flush(self: *mut Self) -> core.Result![(), IoError];
+    fun write(self: *mut Self, buf: *u8, len: usize) -> Result![usize, IoError];
+    fun flush(self: *mut Self) -> Result![(), IoError];
 }
-pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> core.Result![u64, IoError]; }
-pub interface Closer { fun close(self: *mut Self) -> core.Result![(), IoError]; }
+pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> Result![u64, IoError]; }
+pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 ```
 - `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
 - `stdin()`, `stdout()`, `stderr()`.

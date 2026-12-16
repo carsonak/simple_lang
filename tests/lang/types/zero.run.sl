@@ -1,9 +1,8 @@
 //@ rule: type.zero
 import std.collections;
-import std.core;
 struct P { x: i64; name: str; }
 struct C { v: i64; fun new(v: i64 = 5) -> Self { return C.{ v: v }; } }
-struct Holder { c: C; counts: collections.HashMap![str, i64]; text: String; next: core.Option![*Holder]; }
+struct Holder { c: C; counts: collections.HashMap![str, i64]; text: String; next: Option![*Holder]; }
 struct Pair![A, B] { a: A; b: B; }
 enum Color { Red, Mixed(i64), }
 enum Nested { First, Deep(Color), }
@@ -26,7 +25,7 @@ fun main() {
     const pair = Pair![i64, C]();
     println(f"{pair.a} {pair.b.v} {zero![i64]()} {zero![C]().v}");
     var color: Color; var nested: Nested;
-    println(f"{color} {Color()} {nested} {core.Option![i64]()}");
+    println(f"{color} {Color()} {nested} {Option![i64]()}");
     var big: bigint; var ratio: bigrat; var real: bigfloat; var text: String;
     println(f"{big + 1} {ratio} {real} '{text}'");
     var channel: Chan![i64]; channel <- 3;
