@@ -71,12 +71,21 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena)
 {
     const auto start = peek().span.start;
 
-    if (match(lexer::TokenKind::Star)) {
+    // `**T` is a pointer to a pointer, though the lexer reads a power.
+    const bool is_double = match(lexer::TokenKind::StarStar);
+    if (is_double || match(lexer::TokenKind::Star)) {
         const bool is_mut = match(lexer::TokenKind::KwMut);
         const ast::TypeNode* pointee = parse_type(arena);
-        return arena.make<ast::TypeNode>(ast::TypeNode{
-            .span = merge_span(start, pointee->span),
+        const auto span = merge_span(start, pointee->span);
+        const auto* pointer = arena.make<ast::TypeNode>(ast::TypeNode{
+            .span = span,
             .kind = ast::PointerType{.is_mut = is_mut, .pointee = pointee},
+        });
+        if (!is_double)
+            return pointer;
+        return arena.make<ast::TypeNode>(ast::TypeNode{
+            .span = span,
+            .kind = ast::PointerType{.is_mut = false, .pointee = pointer},
         });
     }
 
