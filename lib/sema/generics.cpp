@@ -172,7 +172,7 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
         .is_generic = false,
     };
     {
-        const ScopedModulePrefix in_module(*this, tmpl.module_prefix);
+        const ScopedModulePrefix in_module(cur_module_prefix_, tmpl.module_prefix);
         resolve_fun_signature(spec, sub_env, tmpl.owner_struct);
     }
     fn_sigs_[mangled] = spec;

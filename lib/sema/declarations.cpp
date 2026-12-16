@@ -499,8 +499,8 @@ void ModuleAnalyzer::populate_interface(const std::string& name,
     std::vector<HirInterfaceMethod> methods;
     for (const ast::FunDecl* m : decl->methods) {
         std::map<std::string, TypeId> m_env = base_env;
-        for (const auto& g : m->generics)
-            m_env[std::string(g.name)] = mod_.types.intern_type_param(std::string(g.name));
+        const auto outer_bounds = param_bounds_;
+        declare_params(m->generics, m_env);
         HirInterfaceMethod hm{.name = std::string(m->name)};
         for (const auto& p : m->params) {
             if (p.is_self)
@@ -509,6 +509,7 @@ void ModuleAnalyzer::populate_interface(const std::string& name,
         }
         hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, m_env, name)
                                         : mod_.types.void_ty();
+        param_bounds_ = outer_bounds;
         methods.push_back(std::move(hm));
     }
     mod_.interfaces[iid].methods = std::move(methods);

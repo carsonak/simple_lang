@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace slang::sema {
@@ -27,6 +28,25 @@ struct Bound {
     Kind kind = Interface;          ///< What is required.
     TypeId iface = kInvalidTypeId;  ///< For `Interface`.
     std::vector<TypeId> args = {};  ///< Type arguments of the interface.
+};
+
+/// @brief Looks names up in another module until the end of a scope.
+class ScopedModulePrefix {
+public:
+    /// @brief Switches to @p prefix.
+    /// @param current Name of the module in use; put back at the end.
+    /// @param prefix Name of the module to use.
+    ScopedModulePrefix(std::string& current, std::string prefix)
+        : current_(current), saved_(std::exchange(current, std::move(prefix)))
+    {
+    }
+    ~ScopedModulePrefix() { current_ = std::move(saved_); }
+    ScopedModulePrefix(const ScopedModulePrefix&) = delete;
+    ScopedModulePrefix& operator=(const ScopedModulePrefix&) = delete;
+
+private:
+    std::string& current_;
+    std::string saved_;
 };
 
 /// @brief What the analyzer knows about one variable of the current function.

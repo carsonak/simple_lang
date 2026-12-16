@@ -58,22 +58,6 @@ public:
                         std::span<const ImportedModule> imports);
 
 private:
-    /// @brief Resolves names relative to another module for the guard's lifetime.
-    class ScopedModulePrefix {
-    public:
-        ScopedModulePrefix(ModuleAnalyzer& owner, std::string prefix)
-            : owner_(owner), saved_(std::move(owner.cur_module_prefix_))
-        {
-            owner_.cur_module_prefix_ = std::move(prefix);
-        }
-        ~ScopedModulePrefix() { owner_.cur_module_prefix_ = std::move(saved_); }
-        ScopedModulePrefix(const ScopedModulePrefix&) = delete;
-        ScopedModulePrefix& operator=(const ScopedModulePrefix&) = delete;
-    private:
-        ModuleAnalyzer& owner_;
-        std::string saved_;
-    };
-
     /// @brief Reports names that occur twice in @p items (`S0001`).
     /// @param items Declarations with a `name` and a `span`.
     /// @param what Kind of declaration, for the message.
@@ -394,6 +378,15 @@ private:
     /// @brief Spells a method signature for a diagnostic.
     [[nodiscard]] std::string signature_text(std::span<const TypeId> params,
                                              TypeId ret) const;
+
+    /// @brief Gives the type parameters of a method the names and bounds that
+    ///        an interface declares for them, so that signatures compare.
+    ///        Replaces those bounds in `param_bounds_`.
+    /// @param problem Set to why the parameters do not fit, if they do not.
+    /// @return The signature in terms of the interface.
+    FnSig as_interface_declares(FnSig sig, std::uint32_t iface_id,
+                                const std::string& method,
+                                std::string& problem);
 
     /// @brief Lists what @p concrete lacks to satisfy the interface in
     ///        @p bound; empty when nothing.

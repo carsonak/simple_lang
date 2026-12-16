@@ -137,7 +137,7 @@ std::string ModuleAnalyzer::make_bounded_method(const std::string& method,
     sig.is_generic = false;
     const auto& env = method_type_envs_.at(method);
     {
-        const ScopedModulePrefix in_module(*this, sig.module_prefix);
+        const ScopedModulePrefix in_module(cur_module_prefix_, sig.module_prefix);
         resolve_fun_signature(sig, env, sig.owner_struct);
     }
     pending_mono_funs_.push_back(

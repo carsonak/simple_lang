@@ -173,6 +173,44 @@ std::string ModuleAnalyzer::signature_text(std::span<const TypeId> params,
     return out;
 }
 
+FnSig ModuleAnalyzer::as_interface_declares(FnSig sig, std::uint32_t iface_id,
+                                            const std::string& method,
+                                            std::string& problem)
+{
+    const std::string& iface = mod_.interfaces[iface_id].name;
+    const auto& declared = interface_decls_.at(iface)->methods;
+    const auto generics =
+        (*std::ranges::find(declared, method, &ast::FunDecl::name))->generics;
+    if (generics.size() != sig.ast->generics.size()) {
+        problem = support::format("'{}' has {} type parameter(s), not {}",
+                                  method, sig.ast->generics.size(),
+                                  generics.size());
+        return sig;
+    }
+    if (generics.empty())
+        return sig;
+    std::map<std::string, TypeId> names;
+    std::vector<TypeId> params;
+    {
+        const ScopedModulePrefix in_module(
+            cur_module_prefix_, module_prefix_of(iface));
+        params = declare_params(generics, names);
+    }
+    if (!check_generic_bounds(sig.ast->generics, params, sig.module_prefix,
+                              std::nullopt)) {
+        problem = support::format("'{}' asks more of its type parameters than "
+                                  "the interface promises",
+                                  method);
+        return sig;
+    }
+    auto env = method_type_envs_.at(sig.name);
+    for (std::size_t i = 0; i < params.size(); ++i)
+        env[std::string(sig.ast->generics[i].name)] = params[i];
+    const ScopedModulePrefix in_module(cur_module_prefix_, sig.module_prefix);
+    resolve_fun_signature(sig, env, sig.owner_struct);
+    return sig;
+}
+
 std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
                                                             const Bound& bound)
 {
@@ -217,9 +255,15 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
                                            signature_text(want, ret)));
             continue;
         }
-        const FnSig& sig = found->second;
-        if (sig.is_generic) // Checked where the instance calls it.
+        const auto outer_bounds = param_bounds_;
+        std::string problem;
+        const FnSig sig = as_interface_declares(found->second, iface_id,
+                                                req.name, problem);
+        param_bounds_ = outer_bounds;
+        if (!problem.empty()) {
+            problems.push_back(std::move(problem));
             continue;
+        }
         const std::size_t self_count =
             !sig.ast->params.empty() && sig.ast->params[0].is_self ? 1 : 0;
         const std::vector<TypeId> have(
@@ -321,7 +365,7 @@ ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
                                      std::optional<source::SourceSpan> span)
 {
     // Bounds name interfaces from the declaring module, not the caller's.
-    const ScopedModulePrefix in_module(*this, module_prefix);
+    const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix);
     std::map<std::string, TypeId> env;
     for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i)
         env[std::string(gparams[i].name)] = gargs[i];
@@ -378,7 +422,7 @@ ModuleAnalyzer::check_generic_methods(
         auto env = m->owner.empty() ? outer : method_type_envs_.at(name);
         param_bounds_ = outer_bounds;
         add_owner_bounds(*m, env);
-        const ScopedModulePrefix in_module(*this, module_prefix_of(owner));
+        const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(owner));
         declare_params(m->generics, env);
         FnSig sig = fn_sigs_.at(name);
         resolve_fun_signature(sig, env, owner);
@@ -404,7 +448,7 @@ void ModuleAnalyzer::check_generic_types()
             return;
         param_bounds_.clear();
         Template t;
-        const ScopedModulePrefix in_module(*this, module_prefix_of(base));
+        const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(base));
         const auto params = declare_params(decl->generics, t.env);
         t.bounds = param_bounds_;
         t.methods = methods_of(base, decl->methods);
@@ -458,7 +502,7 @@ void ModuleAnalyzer::check_generic_functions()
         param_bounds_.clear();
         std::map<std::string, TypeId> env;
         FnSig sig = fn_sigs_.at(name);
-        const ScopedModulePrefix in_module(*this, sig.module_prefix);
+        const ScopedModulePrefix in_module(cur_module_prefix_, sig.module_prefix);
         declare_params(sig.ast->generics, env);
         resolve_fun_signature(sig, env, {});
         sig.is_generic = false;
