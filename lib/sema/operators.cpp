@@ -211,6 +211,14 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
         rhs = lend_string(std::move(rhs));
     }
     check_operands(b.op, lhs->type, rhs->type, span);
+    if (b.op == ast::BinaryOp::Pow && lhs->type == mod_.types.bigint_ty() &&
+        mod_.types.is_fixed_int(rhs->type)) {
+        rhs = std::make_unique<HirExpr>(HirExpr{
+            .type = mod_.types.bigint_ty(),
+            .span = rhs->span,
+            .kind = HirCast{.operand = std::move(rhs)},
+        });
+    }
     const TypeId out_ty = (is_logic || is_cmp) ? mod_.types.bool_ty()
                                                : lhs->type;
     return std::make_unique<HirExpr>(HirExpr{

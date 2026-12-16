@@ -145,6 +145,14 @@ private:
     /// @param enum_id Enum of @p res.
     void emit_error_status(llvm::Value* res, TypeId type, std::uint32_t enum_id);
 
+    /// @brief Names the symbol of a function in object files.
+    ///
+    /// C names have no dot, so a function of the program called `pow` or
+    /// `malloc` never replaces the one that the runtime or LLVM calls.
+    /// @param fn Function; `extern` ones keep their name.
+    /// @return For example `_.pow`, or `std.core.compare`.
+    [[nodiscard]] static std::string symbol_name(const HirFunction& fn);
+
     void declare_function(const HirFunction& fn);
     void emit_function_body(const HirFunction& fn);
 
@@ -560,6 +568,13 @@ private:
     ///        value divided by -1 wraps, like the other operators.
     llvm::Value* emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
                                  bool is_unsigned, bool remainder);
+
+    /// @brief Integer `**`, which wraps. A negative exponent stops the program.
+    /// @param base Value of any width.
+    /// @param exp Exponent of the same type.
+    /// @param is_unsigned Whether the type has no negative values.
+    llvm::Value* emit_int_power(llvm::Value* base, llvm::Value* exp,
+                                bool is_unsigned);
 
     /// @brief Shift by any amount. Amounts of the width or more (negative ones
     ///        count as huge) shift everything out, leaving 0 or the sign.

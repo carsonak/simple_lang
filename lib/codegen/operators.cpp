@@ -3,6 +3,8 @@
 
 #include "ir_emitter_impl.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Instructions.h>
@@ -127,17 +129,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
         case ast::BinaryOp::BitXor: return bin_call("slang_rt_bigint_xor");
         case ast::BinaryOp::Shl: return bin_call("slang_rt_bigint_shl");
         case ast::BinaryOp::Shr: return bin_call("slang_rt_bigint_shr");
-        case ast::BinaryOp::Pow: {
-            llvm::Value* exp =
-                rhs->getType()->isPointerTy()
-                    ? builder_.CreateCall(
-                          rt_fn("slang_rt_bigint_to_i64", i64_ty_, {ptr_ty_}),
-                          {rhs})
-                    : coerce_to_i64(rhs, hir_.types.i64_ty());
-            return builder_.CreateCall(
-                rt_fn("slang_rt_bigint_pow", ptr_ty_, {ptr_ty_, i64_ty_}),
-                {lhs, exp});
-        }
+        case ast::BinaryOp::Pow: return bin_call("slang_rt_bigint_pow");
         default: {
             llvm::Value* cmp = builder_.CreateCall(
                 rt_fn("slang_rt_bigint_cmp", i32_ty_, {ptr_ty_, ptr_ty_}),
@@ -223,14 +215,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
     case ast::BinaryOp::Mul: return builder_.CreateMul(lhs, rhs);
     case ast::BinaryOp::Div: return emit_int_divide(lhs, rhs, is_u, false);
     case ast::BinaryOp::Mod: return emit_int_divide(lhs, rhs, is_u, true);
-    case ast::BinaryOp::Pow: {
-        llvm::Value* b64 = coerce_to_i64(lhs, operand_ty);
-        llvm::Value* e64 = coerce_to_i64(rhs, operand_ty);
-        llvm::Value* res = builder_.CreateCall(
-            rt_fn("slang_rt_i64_pow", i64_ty_, {i64_ty_, i64_ty_}),
-            {b64, e64});
-        return coerce_from_i64(res, operand_ty);
-    }
+    case ast::BinaryOp::Pow: return emit_int_power(lhs, rhs, is_u);
     case ast::BinaryOp::BitAnd: return builder_.CreateAnd(lhs, rhs);
     case ast::BinaryOp::BitOr: return builder_.CreateOr(lhs, rhs);
     case ast::BinaryOp::BitXor: return builder_.CreateXor(lhs, rhs);
@@ -276,6 +261,50 @@ llvm::Value* IrEmitter::emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
     }
     return builder_.CreateSelect(negates, builder_.CreateNeg(lhs),
                                  builder_.CreateSDiv(lhs, safe));
+}
+
+llvm::Value* IrEmitter::emit_int_power(llvm::Value* base, llvm::Value* exp,
+                                       bool is_unsigned)
+{
+    llvm::Type* type = base->getType();
+    const std::string name =
+        support::format("__slang_pow_{}{}", is_unsigned ? 'u' : 'i',
+                        type->getIntegerBitWidth());
+    llvm::Function* power = mod_.getFunction(name);
+    if (power == nullptr) {
+        power = emit_helper_fn(name, type, {type, type}, [&](llvm::Function* fn) {
+            llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+            llvm::Value* one = llvm::ConstantInt::get(type, 1);
+            if (!is_unsigned)
+                emit_trap_if(builder_.CreateICmpSLT(fn->getArg(1), zero),
+                             diag::Code::RT0005, "negative integer exponent");
+            // Square and multiply, one bit of the exponent at a time.
+            auto* entry = builder_.GetInsertBlock();
+            auto* loop = llvm::BasicBlock::Create(ctx_, "pow.loop", fn);
+            auto* body = llvm::BasicBlock::Create(ctx_, "pow.body", fn);
+            auto* done = llvm::BasicBlock::Create(ctx_, "pow.done", fn);
+            builder_.CreateBr(loop);
+            builder_.SetInsertPoint(loop);
+            auto* result = builder_.CreatePHI(type, 2, "result");
+            auto* square = builder_.CreatePHI(type, 2, "square");
+            auto* left = builder_.CreatePHI(type, 2, "left");
+            builder_.CreateCondBr(builder_.CreateICmpEQ(left, zero), done, body);
+            builder_.SetInsertPoint(body);
+            llvm::Value* odd = builder_.CreateTrunc(left, builder_.getInt1Ty());
+            llvm::Value* next = builder_.CreateSelect(
+                odd, builder_.CreateMul(result, square), result);
+            result->addIncoming(one, entry);
+            result->addIncoming(next, body);
+            square->addIncoming(fn->getArg(0), entry);
+            square->addIncoming(builder_.CreateMul(square, square), body);
+            left->addIncoming(fn->getArg(1), entry);
+            left->addIncoming(builder_.CreateLShr(left, one), body);
+            builder_.CreateBr(loop);
+            builder_.SetInsertPoint(done);
+            builder_.CreateRet(result);
+        });
+    }
+    return builder_.CreateCall(power, {base, exp});
 }
 
 llvm::Value* IrEmitter::emit_shift(llvm::Value* lhs, llvm::Value* rhs,

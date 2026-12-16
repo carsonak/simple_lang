@@ -166,7 +166,7 @@ TEST_CASE("Tests of generated code go through FileCheck", "[lang-runner]")
 {
     const TestDir dir("slang_runner_ir");
     const std::string add = "fun add(a: i64, b: i64) -> i64 { return a + b; }\n";
-    CHECK(dir.run("a.ir.sl", "// CHECK: define{{.*}} i64 @add\n" + add) == "");
+    CHECK(dir.run("a.ir.sl", "// CHECK: define{{.*}} i64 @_.add\n" + add) == "");
     CHECK(dir.run("b.ir.sl", "// CHECK: fmul\n" + add).contains("FileCheck"));
 }
 

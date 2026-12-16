@@ -27,7 +27,7 @@ void IrEmitter::emit_coro_dual_entry(const HirFunction& fn)
 {
     auto* ft = llvm::FunctionType::get(ptr_ty_, {}, false);
     auto* coro_fn = llvm::Function::Create(
-        ft, llvm::Function::ExternalLinkage, fn.name + "$coro", mod_);
+        ft, llvm::Function::ExternalLinkage, symbol_name(fn) + "$coro", mod_);
     coro_fn->addFnAttr(llvm::Attribute::PresplitCoroutine);
 
     auto* entry = llvm::BasicBlock::Create(ctx_, "entry", coro_fn);

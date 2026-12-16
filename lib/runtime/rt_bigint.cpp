@@ -44,7 +44,7 @@ SlangBigInt* slang_rt_bigint_from_str(const char* text)
         return new SlangBigInt{.value = slang::BigInt{}};
     auto parsed = slang::BigInt::parse(text);
     if (!parsed) {
-        slang_rt_panic("RT0004", "invalid bigint literal at runtime");
+        slang_rt_panic("RT0000", "malformed bigint literal");
         return new SlangBigInt{.value = slang::BigInt{}};
     }
     return new SlangBigInt{.value = std::move(*parsed)};
@@ -183,11 +183,15 @@ SlangBigInt* slang_rt_bigint_mod(const SlangBigInt* a, const SlangBigInt* b)
     return new SlangBigInt{.value = std::move(*res)};
 }
 
-SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base, int64_t exp)
+SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base,
+                                 const SlangBigInt* exp)
 {
-    auto res = base->value.checked_pow(exp);
+    // 2^30 bits is 128 MiB; more is a mistake rather than a number.
+    auto res = base->value.checked_pow(exp->value, std::int64_t{1} << 30);
     if (!res) {
-        slang_rt_panic("RT0005", "negative exponent in bigint exponentiation");
+        slang_rt_panic("RT0005", exp->value.is_negative()
+                                     ? "negative exponent of a bigint"
+                                     : "bigint exponent out of range");
         return new SlangBigInt{.value = slang::BigInt{}};
     }
     return new SlangBigInt{.value = std::move(*res)};
@@ -255,25 +259,6 @@ SlangBigInt* slang_rt_bigint_from_f64(double value)
 double slang_rt_bigint_to_f64(const SlangBigInt* a)
 {
     return a->value.to_double();
-}
-
-int64_t slang_rt_i64_pow(int64_t base, int64_t exp)
-{
-    if (exp < 0) {
-        slang_rt_panic("RT0005", "negative integer exponent");
-        return 0;
-    }
-    int64_t acc = 1;
-    int64_t b = base;
-    uint64_t e = static_cast<uint64_t>(exp);
-    while (e > 0) {
-        if ((e & 1ULL) != 0ULL)
-            acc *= b;
-        e >>= 1U;
-        if (e > 0)
-            b *= b;
-    }
-    return acc;
 }
 
 SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den)

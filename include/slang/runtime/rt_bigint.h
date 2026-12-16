@@ -102,11 +102,13 @@ SlangBigInt* slang_rt_bigint_div(const SlangBigInt* a, const SlangBigInt* b);
 /// @return Remainder handle.
 SlangBigInt* slang_rt_bigint_mod(const SlangBigInt* a, const SlangBigInt* b);
 
-/// @brief Computes `base ** exp` (traps on negative exponent).
-/// @param base Base operand.
-/// @param exp Non-negative 64-bit exponent.
-/// @return Power result handle.
-SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base, int64_t exp);
+/// @brief Computes `base ** exp`.
+/// @param base Any value.
+/// @param exp Exponent. A negative one, or one that gives more than 2^30 bits,
+///            stops the program (`RT0005`).
+/// @return New value.
+SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base,
+                                 const SlangBigInt* exp);
 
 /// @brief Computes `a & b` on the two's-complement values.
 /// @param a Left operand.
@@ -188,12 +190,6 @@ SlangBigInt* slang_rt_bigint_from_f64(double value);
 /// @param a Operand.
 /// @return Converted value, infinite when out of range.
 double slang_rt_bigint_to_f64(const SlangBigInt* a);
-
-/// @brief Computes integer exponentiation `base ** exp` for 64-bit signed integers.
-/// @param base Signed 64-bit base.
-/// @param exp Non-negative exponent (traps if negative).
-/// @return `base ** exp`.
-int64_t slang_rt_i64_pow(int64_t base, int64_t exp);
 
 // ============================================================================
 // Runtime Arbitrary-Precision `bigrat` & `bigfloat` Hooks

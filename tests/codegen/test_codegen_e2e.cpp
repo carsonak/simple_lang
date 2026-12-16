@@ -175,6 +175,25 @@ fun main() -> i64 {
     slang_rt_chan_drop(ch);
 }
 
+TEST_CASE("Traps that no program can cause yet", "[codegen][runtime]")
+{
+    static std::string seen;
+    slang_rt_set_trap_handler(
+        [](const char* code, const char*) { seen += code; });
+
+    slang_rt_bigint_drop(slang_rt_bigint_from_str("1x"));
+    CHECK(seen == "RT0000");
+
+    seen.clear();
+    SlangChan* ch = slang_rt_chan_new(1);
+    slang_rt_chan_close(ch);
+    slang_rt_chan_send(ch, 1);
+    slang_rt_chan_try_send(ch, 1);
+    CHECK(seen == "RT0007RT0007");
+    slang_rt_chan_drop(ch);
+    slang_rt_set_trap_handler(nullptr);
+}
+
 TEST_CASE("AOT object emission (.o) and .slmod binary interface cache round-trip cleanly",
           "[codegen][aot][slmod]")
 {
@@ -319,7 +338,7 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
           "[codegen][constructors][tuples][directives]")
 {
     const std::string src = R"SLANG(
-        extern "C" fun slang_rt_i64_pow(base: i64, exp: i64) -> i64;
+        extern "C" fun labs(value: i64) -> i64;
 
         struct Counter {
             val: i64;
@@ -358,7 +377,7 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
                 const tup = (q, r);
                 yield tup.0 * 10 + tup.1;
             };
-            const p = slang_rt_i64_pow(2, 4);
+            const p = labs(-16);
             return x + y + p;
         }
 
@@ -369,7 +388,7 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
 
     // x = 0 + 10 + 5 + 7 + 20 = 42
     // y = 3 * 10 + 2 = 32
-    // p = 2 ** 4 = 16
+    // p = |-16| = 16
     // total = 90
     auto res = jit_run_i64(src);
     REQUIRE(res.has_value());

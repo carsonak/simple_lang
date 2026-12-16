@@ -23,13 +23,11 @@ void slang_rt_set_trap_handler(SlangTrapCallback cb)
 
 void slang_rt_panic(const char* code, const char* message)
 {
-    const char* safe_code = code != nullptr ? code : "RT0000";
-    const char* safe_msg = message != nullptr ? message : "runtime panic";
     if (auto cb = g_trap_handler.load(std::memory_order_acquire)) {
-        cb(safe_code, safe_msg);
+        cb(code, message);
         return;
     }
-    std::fprintf(stderr, "panic[%s]: %s\n", safe_code, safe_msg);
+    std::fprintf(stderr, "panic[%s]: %s\n", code, message);
     std::abort();
 }
 

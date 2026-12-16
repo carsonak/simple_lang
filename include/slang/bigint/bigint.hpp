@@ -250,6 +250,14 @@ public:
     [[nodiscard]] std::expected<BigInt, BigIntError>
     checked_pow(std::int64_t exponent) const;
 
+    /// @brief Raises this value to a power of any size.
+    /// @param exponent Exponent.
+    /// @param max_bits Largest result to compute, so that a mistake cannot use
+    ///                 up the memory. 0, 1, and -1 take any exponent.
+    /// @return The power, BigIntError::NegativeExponent, or BigIntError::Overflow.
+    [[nodiscard]] std::expected<BigInt, BigIntError>
+    checked_pow(const BigInt& exponent, std::int64_t max_bits) const;
+
     /// @brief Computes exact floor integer square root `floor(sqrt(*this))` via Newton's method.
     /// @return Floor square root, or BigIntError::DomainError if negative.
     [[nodiscard]] std::expected<BigInt, BigIntError> checked_isqrt() const;

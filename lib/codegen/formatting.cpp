@@ -117,6 +117,17 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
             {buf, val, spec_cstr});
         return;
     }
+    if (val->getType()->isIntegerTy() &&
+        val->getType()->getIntegerBitWidth() > 64) {
+        llvm::Value* big = emit_big_cast(val, ty, hir_.types.bigint_ty());
+        builder_.CreateCall(
+            rt_fn("slang_rt_fmt_bigint", void_ty_,
+                  {ptr_ty_, ptr_ty_, ptr_ty_}),
+            {buf, big, spec_cstr});
+        builder_.CreateCall(
+            rt_fn("slang_rt_bigint_drop", void_ty_, {ptr_ty_}), {big});
+        return;
+    }
     if (std::holds_alternative<UnsignedIntType>(kind)) {
         builder_.CreateCall(
             rt_fn("slang_rt_fmt_u64", void_ty_,

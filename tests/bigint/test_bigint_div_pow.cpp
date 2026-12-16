@@ -19,6 +19,19 @@ TEST_CASE("BigInt exponentiation edge cases and errors", "[bigint][pow]")
     auto neg_exp = BigInt(2).checked_pow(-1);
     REQUIRE_FALSE(neg_exp.has_value());
     CHECK(neg_exp.error() == BigIntError::NegativeExponent);
+
+    const BigInt huge = BigInt(2).checked_pow(70).value();
+    CHECK(BigInt(2).checked_pow(BigInt(10), 10).value() == 1024);
+    CHECK(BigInt(2).checked_pow(BigInt(11), 10).error() ==
+          BigIntError::Overflow);
+    CHECK(BigInt(2).checked_pow(huge, 1000).error() == BigIntError::Overflow);
+    CHECK(BigInt(2).checked_pow(-huge, 1000).error() ==
+          BigIntError::NegativeExponent);
+    CHECK(BigInt(0).checked_pow(huge, 10).value() == 0);
+    CHECK(BigInt(0).checked_pow(BigInt(0), 10).value() == 1);
+    CHECK(BigInt(1).checked_pow(huge, 10).value() == 1);
+    CHECK(BigInt(-1).checked_pow(huge, 10).value() == 1);
+    CHECK(BigInt(-1).checked_pow(huge + BigInt(1), 10).value() == -1);
 }
 
 TEST_CASE("BigInt truncated vs floored division and remainder", "[bigint][div]")

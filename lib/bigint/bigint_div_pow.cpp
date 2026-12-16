@@ -382,4 +382,22 @@ BigInt::checked_pow(std::int64_t exponent) const
     return acc;
 }
 
+std::expected<BigInt, BigIntError>
+BigInt::checked_pow(const BigInt& exponent, std::int64_t max_bits) const
+{
+    if (exponent.is_negative())
+        return std::unexpected(BigIntError::NegativeExponent);
+    if (bit_length() <= 1) {
+        const bool is_base =
+            !exponent.is_zero() && (!is_negative() || exponent.is_odd());
+        return is_base ? *this : BigInt(1);
+    }
+    // The result has more than `exponent * (bit_length() - 1)` bits.
+    const BigInt bits =
+        exponent * BigInt(static_cast<std::int64_t>(bit_length() - 1));
+    if (bits > BigInt(max_bits))
+        return std::unexpected(BigIntError::Overflow);
+    return checked_pow(exponent.to_i64().value_or(0));
+}
+
 } // namespace slang::bigint

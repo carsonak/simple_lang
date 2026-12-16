@@ -22,6 +22,10 @@ using namespace slang::hir;
 
 namespace {
 
+/// Largest power worked out while compiling: far past the widest type, and
+/// small enough that a mistake does not stall the compiler.
+constexpr std::int64_t kMaxConstBits = std::int64_t{1} << 20;
+
 /// @brief Tests whether @p value fits inside a signed `bits`-bit two's-complement integer.
 /// @param value Exact BigInt literal value.
 /// @param bits Bit width (`1..65535`).
@@ -419,9 +423,7 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                                      : std::nullopt;
                         }
                         case ast::BinaryOp::Pow: {
-                            if (r->is_negative() || !fits_signed_bits(*r, 64))
-                                return std::nullopt;
-                            auto p = l->checked_pow(std::stoll(r->to_string()));
+                            auto p = l->checked_pow(*r, kMaxConstBits);
                             return p ? std::optional<ConstValue>{*p}
                                      : std::nullopt;
                         }

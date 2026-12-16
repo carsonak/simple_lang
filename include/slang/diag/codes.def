@@ -79,10 +79,10 @@ SLANG_CODE(S0043, Error, "value shared between coroutines")
 SLANG_CODE(S0044, Error, "destructor that could see a destroyed value")
 
 // Traps
+SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")
 SLANG_CODE(RT0001, Trap, "division by zero")
 SLANG_CODE(RT0002, Trap, "reference into a region that was reset")
 SLANG_CODE(RT0003, Trap, "out of memory")
-SLANG_CODE(RT0004, Trap, "malformed number at run time")
 SLANG_CODE(RT0005, Trap, "shift amount or exponent out of range")
 SLANG_CODE(RT0006, Trap, "number without a result in its type")
 SLANG_CODE(RT0007, Trap, "send on a closed channel")

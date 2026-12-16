@@ -220,6 +220,13 @@ void IrEmitter::emit_error_status(llvm::Value* res, TypeId type,
     builder_.CreateRet(builder_.CreateZExt(is_err, i64_ty_));
 }
 
+std::string IrEmitter::symbol_name(const HirFunction& fn)
+{
+    if (fn.is_extern || fn.name == "main" || fn.name.contains('.'))
+        return fn.name;
+    return "_." + fn.name;
+}
+
 void IrEmitter::declare_function(const HirFunction& fn)
 {
     fn_meta_[fn.name] = &fn;
@@ -237,8 +244,8 @@ void IrEmitter::declare_function(const HirFunction& fn)
 
     llvm::Type* ret_ty = lower_type(fn.ret_type);
     auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
-    auto* lfn = llvm::Function::Create(
-        ft, llvm::Function::ExternalLinkage, fn.name, mod_);
+    auto* lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
+                                       symbol_name(fn), mod_);
     if (fn.is_inline)
         lfn->addFnAttr(llvm::Attribute::AlwaysInline);
     if (fn.is_noinline)
