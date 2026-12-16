@@ -490,8 +490,6 @@ private:
             visit(call.callee_expr, Use::Borrow);
         visit(call.region_override, Use::Borrow);
         const std::string& name = call.callee_name;
-        if (name == "__slang_size_of")
-            return; // Only the operand's type matters; it is never evaluated.
         if (name == "__slang_ptr_write" && call.args.size() == 2) {
             visit(call.args[0], Use::Borrow);
             visit(call.args[1], Use::Consume);

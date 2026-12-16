@@ -57,11 +57,6 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     if (call.callee_expr != nullptr && !in_place)
         eval_callee();
     (void)eval(call.region_override.get());
-    if (call.callee_name == "__slang_size_of") {
-        pending_.resize(pending_.size() - values.size());
-        return {};
-    }
-
     const bool lends = lends_args(call);
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const HirExpr* arg = call.args[i].get();

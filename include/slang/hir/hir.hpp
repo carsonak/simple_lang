@@ -103,6 +103,8 @@ struct HirCall {
     std::string callee_name;                 ///< Resolved canonical function/method name (empty for indirect calls).
     std::unique_ptr<HirExpr> callee_expr;    ///< Indirect callee expression (closure/fn ptr) when `callee_name` is empty.
     std::vector<std::unique_ptr<HirExpr>> args; ///< Evaluated argument expressions.
+    /// Type that an operation such as `__slang_size_of` is about.
+    TypeId type_arg = kInvalidTypeId;
     std::unique_ptr<HirExpr> region_override; ///< Optional `@(region: r)` arena override expression.
     bool is_coro_spawn = false;              ///< `true` when launched via `cor f(...)`.
     bool callee_allocates = false;           ///< `true` when callee expects implicit `Region*`.

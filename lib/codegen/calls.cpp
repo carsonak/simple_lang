@@ -112,18 +112,18 @@ IrEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
         return nullptr;
     }
     if (call.callee_name == "__slang_relocate_in_place" &&
-        call.args.size() == 4) {
+        call.args.size() == 3) {
         llvm::Value* ptr = emit_borrow(call.args[0].get());
         llvm::Value* from = emit_borrow(call.args[1].get());
         llvm::Value* to = emit_borrow(call.args[2].get());
-        const TypeId type = call.args[3]->type;
+        const TypeId type = call.type_arg;
         if (type_needs_relocate(hir_, type))
             emit_relocate_at(ptr, type, from, to);
         return nullptr;
     }
     if (call.callee_name == "__slang_drop_in_place" &&
-        call.args.size() == 2) {
-        emit_drop_at(emit_borrow(call.args[0].get()), call.args[1]->type,
+        call.args.size() == 1) {
+        emit_drop_at(emit_borrow(call.args[0].get()), call.type_arg,
                      builder_.CreateLoad(ptr_ty_, active_region_slot_));
         return nullptr;
     }
@@ -206,8 +206,8 @@ std::optional<llvm::Value*> IrEmitter::emit_memory_builtin(const HirCall& call,
     if (call.callee_name == "__slang_hash_value" && call.args.size() == 1)
         return emit_hash(emit_borrow(call.args[0].get()),
                          call.args[0]->type);
-    if (call.callee_name == "__slang_size_of" && call.args.size() == 1) {
-        llvm::Type* ty = lower_type(call.args[0]->type);
+    if (call.callee_name == "__slang_size_of") {
+        llvm::Type* ty = lower_type(call.type_arg);
         const std::uint64_t sz =
             ty->isVoidTy() ? 0 : mod_.getDataLayout().getTypeAllocSize(ty);
         return llvm::ConstantInt::get(i64_ty_, sz);

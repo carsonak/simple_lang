@@ -34,11 +34,7 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
             id.generic_args[0], *cur_type_env_, cur_owner_struct_);
         HirCall hc;
         hc.callee_name = "__slang_size_of";
-        hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
-            .type = target_ty,
-            .span = span,
-            .kind = HirIntLit{.value = BigInt(0)},
-        }));
+        hc.type_arg = target_ty;
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.usize_ty(),
             .span = span,
@@ -190,16 +186,11 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
     }
     if (id.name == "drop_in_place" && id.generic_args.size() == 1 &&
         call.args.size() == 1) {
-        // The second operand only carries the type; it is never evaluated.
         HirCall hc;
         hc.callee_name = "__slang_drop_in_place";
         hc.args.push_back(address(call.args[0]));
-        hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
-            .type = resolve_type(id.generic_args[0], *cur_type_env_,
-                                 cur_owner_struct_),
-            .span = span,
-            .kind = HirIntLit{.value = BigInt(0)},
-        }));
+        hc.type_arg = resolve_type(id.generic_args[0], *cur_type_env_,
+                                   cur_owner_struct_);
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
             .span = span,
@@ -212,13 +203,8 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         hc.callee_name = "__slang_relocate_in_place";
         for (const ast::Expr* a : call.args)
             hc.args.push_back(address(a));
-        // The last operand only carries the type; it is never evaluated.
-        hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
-            .type = resolve_type(id.generic_args[0], *cur_type_env_,
-                                 cur_owner_struct_),
-            .span = span,
-            .kind = HirIntLit{.value = BigInt(0)},
-        }));
+        hc.type_arg = resolve_type(id.generic_args[0], *cur_type_env_,
+                                   cur_owner_struct_);
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
             .span = span,
