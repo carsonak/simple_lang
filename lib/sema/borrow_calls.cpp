@@ -88,10 +88,15 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         hand_on_mut(values);
     check_call_conflicts(values, expr.span);
     for (PassedValue& v : values) {
-        if (v.expr != nullptr)
-            check_use(v.loans,
+        if (v.expr == nullptr)
+            continue;
+        if (check_use(v.loans,
                       &v == &callee ? "this function" : "this argument",
-                      v.expr->span);
+                      v.expr->span))
+            continue;
+        // The callee can also read what the target holds.
+        Loans held = held_behind(v.type, v.loans);
+        check_use(held, "what this leads to", v.expr->span);
     }
     if (call.callee_name == "__slang_panic") {
         flow_.reachable = false;
@@ -115,8 +120,21 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     for (const PassedValue& v : values) {
         add_loans(out, v.loans);
         // What an argument refers to may itself hold what is returned.
-        add_loans(out, fitting_loans(returned, v.type, v.loans));
+        add_loans(out, fitting_loans(returned, v.type, v.loans,
+                                     Handing::Returned));
+        // The type of a function value does not tell what it can reach.
+        RefTypes refs;
+        collect_ref_types(v.type, refs);
+        if (!refs.any)
+            continue;
+        for (const Loan& l : held_behind(v.type, v.loans)) {
+            // Of a parameter, the types tell as much as the caller knows.
+            if (l.kind != OriginKind::Outside)
+                add_loan(out, l);
+        }
     }
+    // Those that have ended were reported with the argument.
+    std::erase_if(out, [](const Loan& l) { return l.ended != Ended::No; });
     return out;
 }
 
@@ -188,6 +206,8 @@ void BorrowPass::hand_on_mut(std::vector<PassedValue>& values)
         for (const Loan& l : value.loans) {
             if (l.kind == OriginKind::Local && l.is_mut)
                 owners.push_back(l.id);
+            else if (l.kind == OriginKind::Temp || l.kind == OriginKind::Frame)
+                owners.push_back(temp_holder(l.id));
         }
         for (const Loan& l : value.loans) {
             if ((l.kind == OriginKind::Local ||
@@ -266,7 +286,7 @@ void BorrowPass::store_passed(const std::vector<PassedValue>& values)
                 if (j != i && values[j].expr != nullptr)
                     add_loans(others,
                               fitting_loans(storable, values[j].type,
-                                            values[j].loans));
+                                            values[j].loans, Handing::Kept));
             }
             store_into(behind(level.loans), others, into.expr->span);
         }
@@ -306,6 +326,23 @@ BorrowPass::levels_of(TypeId type, const Loans& loans) const
     return levels;
 }
 
+Loans BorrowPass::held_behind(TypeId type, const Loans& loans) const
+{
+    Loans out;
+    const auto levels = levels_of(type, loans);
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+        if (i > 0)
+            add_loans(out, levels[i].loans);
+        if (!levels[i].refs.any)
+            continue;
+        // From here on, types tell nothing.
+        add_loans(out, through(levels[i].loans));
+        for (bool more = true; more;)
+            more = add_loans(out, through(out));
+    }
+    return out;
+}
+
 RefTypes BorrowPass::storable_types(const RefTypes& refs) const
 {
     RefTypes out;
@@ -319,7 +356,8 @@ RefTypes BorrowPass::storable_types(const RefTypes& refs) const
     return out;
 }
 
-bool BorrowPass::fits(const RefTypes& place, const RefTypes& value) const
+bool BorrowPass::fits(const RefTypes& place, const RefTypes& value,
+                      Handing how) const
 {
     if (place.any || value.any)
         return (place.any || !place.types.empty()) &&
@@ -329,18 +367,19 @@ bool BorrowPass::fits(const RefTypes& place, const RefTypes& value) const
         return std::ranges::any_of(place.types, [&](TypeId p) {
             const Target to = target_of(p);
             // `*mut T` also goes where a `*T` is wanted.
-            return p == v || (from.is_mut && from.type == to.type &&
+            return p == v || (how == Handing::Returned && from.is_mut &&
+                              from.type == to.type &&
                               from.is_slice == to.is_slice);
         });
     });
 }
 
 Loans BorrowPass::fitting_loans(const RefTypes& place, TypeId type,
-                                const Loans& loans) const
+                                const Loans& loans, Handing how) const
 {
     Loans out;
     for (const Level& level : levels_of(type, loans)) {
-        if (fits(place, level.refs))
+        if (fits(place, level.refs, how))
             add_loans(out, level.loans);
     }
     return out;
@@ -371,7 +410,7 @@ bool BorrowPass::signature_shows(const Loan& place, const Loan& value) const
     return std::ranges::any_of(levels(place), [&](const Level& to) {
         const RefTypes storable = storable_types(to.refs);
         return std::ranges::any_of(from, [&](const Level& level) {
-            return fits(storable, level.refs);
+            return fits(storable, level.refs, Handing::Kept);
         });
     });
 }

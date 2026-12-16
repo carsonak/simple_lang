@@ -22,6 +22,20 @@ fun outer() {
     }
     println(d.as_slice()[0]); //~ S0041
 }
+struct Source { data: []u8; fun keep(self: *mut Self, s: []mut u8) { self.data = s; } } //~ S0041
+struct Open { data: []mut u8; fun keep(self: *mut Self, s: []mut u8) { self.data = s; } }
+fun weaker(s: []mut u8) -> []u8 { return s; }
+fun kept() {
+    var a: [2]u8 = [1, 2];
+    var b: [2]u8 = [3, 4];
+    var o = Open.{ data: a[..] };
+    o.keep(b[..]);
+    b[0] = 9;
+    println(o.data[0]); //~ S0042
+    const w = weaker(b[..]);
+    b[0] = 8;
+    println(w[0]); //~ S0042
+}
 fun main() {
     var a = [String("first"), String("second")];
     const r = a[0].as_str();

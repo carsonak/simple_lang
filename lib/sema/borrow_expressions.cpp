@@ -25,6 +25,11 @@ Loans BorrowPass::eval(const HirExpr* expr)
         [&](const auto& e) { return eval_kind(*expr, e); }, expr->kind);
     if (!holds_reference(expr->type))
         out.clear();
+    // Read where it lies, so nothing has looked at what it refers to.
+    if (std::holds_alternative<HirDeref>(expr->kind) ||
+        std::holds_alternative<HirIndex>(expr->kind) ||
+        std::holds_alternative<HirField>(expr->kind))
+        check_use(out, "this value", expr->span);
     return out;
 }
 

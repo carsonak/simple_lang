@@ -203,7 +203,8 @@ private:
     [[nodiscard]] bool holds_reference(TypeId type) const;
     [[nodiscard]] bool holds_ref_local(LocalId id) const;
 
-    /// @brief Reports an error once, however often its code is revisited.
+    /// @brief Reports an error once, however often its code is revisited and
+    ///        whatever else is wrong there.
     void report(Code code, std::string message, source::SourceSpan span,
                 std::string hint = {});
 
@@ -217,7 +218,14 @@ private:
     /// @param loans Loans of the value being used.
     /// @param what Name of the value, for the message.
     /// @param span Where it is used.
-    void check_use(Loans& loans, std::string_view what, source::SourceSpan span);
+    /// @return Whether there was one.
+    bool check_use(Loans& loans, std::string_view what, source::SourceSpan span);
+
+    /// @brief Number of a temporary among what holds loans, after the locals.
+    [[nodiscard]] LocalId temp_holder(std::uint32_t temp) const
+    {
+        return static_cast<LocalId>(flow_.loans.size()) + temp;
+    }
 
     void report_ended(const Loan& l, std::string_view what,
                       source::SourceSpan span);
@@ -234,7 +242,8 @@ private:
     ///        every loan ends. `false` for a read: only `*mut` loans end.
     /// @param why Reason recorded in the loans.
     /// @param span Where it happens.
-    /// @param keep Variables whose loans do not end.
+    /// @param keep Holders whose loans do not end: variables by their number,
+    ///        temporaries by temp_holder().
     /// @param deep_only Only end loans reached through stored pointers.
     void end_loans(OriginKind kind, std::uint32_t id, bool write, Ended why,
                    source::SourceSpan span, std::span<const LocalId> keep = {},
@@ -510,21 +519,37 @@ private:
     [[nodiscard]] std::vector<Level>
     levels_of(TypeId type, const Loans& loans) const;
 
+    /// @brief Returns the loans that can be reached through others, at any
+    ///        distance, as far as the type allows.
+    /// @param type Type of a value.
+    /// @param loans Its own loans, which are not part of the result.
+    [[nodiscard]] Loans held_behind(TypeId type, const Loans& loans) const;
+
     /// @brief Returns the types of the references that can be stored in what
     ///        @p refs lead to.
     [[nodiscard]] RefTypes storable_types(const RefTypes& refs) const;
 
-    /// @brief Returns whether a place for references of some types can keep
+    /// @brief How a function hands on a reference that it got.
+    enum class Handing : std::uint8_t {
+        Returned, ///< A `*mut T` may come back as a `*T`.
+        Kept,     ///< Stored in an argument, always with its own type. So a
+                  ///< reader that fills a `[]mut u8` is known not to keep it,
+                  ///< even if it holds a `[]u8`.
+    };
+
+    /// @brief Returns whether a place for references of some types can get
     ///        one of @p value.
-    [[nodiscard]] bool fits(const RefTypes& place, const RefTypes& value) const;
+    [[nodiscard]] bool fits(const RefTypes& place, const RefTypes& value,
+                            Handing how) const;
 
     /// @brief Returns the loans that a place could get from a value: those of
     ///        the references that fit, at any distance from the value.
     /// @param place Types of the references it holds.
     /// @param type Type of the value.
     /// @param loans Loans of the value.
+    /// @param how Whether the place is a result or lies behind an argument.
     [[nodiscard]] Loans fitting_loans(const RefTypes& place, TypeId type,
-                                      const Loans& loans) const;
+                                      const Loans& loans, Handing how) const;
 
     /// @brief Returns whether a caller expects that @p value is stored in
     ///        @p place, both of which belong to parameters.
@@ -548,8 +573,8 @@ private:
     const HirModule& mod_;
     diag::DiagnosticEngine& diag_;
     std::unordered_map<std::string_view, const HirFunction*> functions_;
-    std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t,
-                        std::string>>
+    /// One error of a kind for each place in the program.
+    std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t>>
         reported_;
     /// For each function, the values that it or what it calls puts where a type
     /// does not show them.

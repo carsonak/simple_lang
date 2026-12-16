@@ -144,8 +144,7 @@ void BorrowPass::report(Code code, std::string message,
                         source::SourceSpan span, std::string hint)
 {
     if (reported_
-            .emplace(code, span.start.file, span.start.offset, span.length,
-                     message)
+            .emplace(code, span.start.file, span.start.offset, span.length)
             .second) {
         diag_.report(code, std::move(message), span,
                      std::move(hint));
@@ -170,16 +169,17 @@ std::string BorrowPass::line_of(source::SourceSpan span)
     return support::format("line {}", span.start.line);
 }
 
-void BorrowPass::check_use(Loans& loans, std::string_view what,
+bool BorrowPass::check_use(Loans& loans, std::string_view what,
                            source::SourceSpan span)
 {
     const auto ended = std::ranges::find_if(
         loans, [](const Loan& l) { return l.ended != Ended::No; });
     if (ended == loans.end())
-        return;
+        return false;
     // One reason is enough to see what is wrong.
     report_ended(*ended, what, span);
     std::erase_if(loans, [](const Loan& l) { return l.ended != Ended::No; });
+    return true;
 }
 
 void BorrowPass::report_ended(const Loan& l, std::string_view what,
@@ -269,7 +269,7 @@ void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
         end_in(flow_.loans[i], i);
     constexpr auto kNoHolder = static_cast<std::size_t>(-1);
     for (auto& [id_of_temp, temp] : flow_.temps)
-        end_in(temp.loans, kNoHolder);
+        end_in(temp.loans, temp_holder(id_of_temp));
     for (Loans* set : pending_)
         end_in(*set, kNoHolder);
 }
@@ -481,7 +481,7 @@ bool BorrowPass::shares_with(LocalId id, const Loan& made_from) const
         target_of(source).type == kInvalidTypeId) {
         RefTypes theirs;
         collect_ref_types(source, theirs);
-        return !fits(own, theirs);
+        return !fits(own, theirs, Handing::Returned);
     }
     const TypeId target = made_from.kind == OriginKind::Local
                               ? source
