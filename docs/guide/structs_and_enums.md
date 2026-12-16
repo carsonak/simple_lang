@@ -1,0 +1,190 @@
+# Structs, enums, and interfaces
+
+## Structs
+
+```slang run
+struct Point {
+    x: f64;
+    y: f64;
+
+    fun length(self: *Self) -> f64 {
+        return (self.x * self.x + self.y * self.y) ** 0.5;
+    }
+
+    fun scale(self: *mut Self, factor: f64) {
+        self.x *= factor;
+        self.y *= factor;
+    }
+}
+
+fun main() {
+    var p = Point.{ x: 3.0, y: 4.0 };
+    p.scale(2.0);
+    println(f"{p.length()} {p.x}");
+    println(f"{p}");
+}
+```
+
+```text output
+10 6
+Point.{ x: 6, y: 8 }
+```
+
+A struct groups values under names. `Point.{ ... }` makes one, and names every field. Functions inside of it are methods: `self` is the value before the dot. `*Self` can only look at it, and `*mut Self` can change it.
+
+## Constructors
+
+When making a value takes more than filling in fields, write `new`. `Type(...)` calls it:
+
+```slang run
+struct Counter {
+    count: i64;
+    step: i64;
+
+    fun new(step: i64) -> Self {
+        return Counter.{ count: 0, step: step };
+    }
+
+    fun next(self: *mut Self) -> i64 {
+        self.count += self.step;
+        return self.count;
+    }
+}
+
+fun main() {
+    var counter = Counter(5);
+    _ = counter.next();
+    println(f"{counter.next()}");
+}
+```
+
+```text output
+10
+```
+
+`_ =` says that the result is not needed. Without a `new`, `Point()` is the zero value: every field is zero.
+
+## Enums
+
+A value of an enum is one of several variants, and a variant can carry values:
+
+```slang run
+enum Shape {
+    Dot,
+    Circle(f64),
+    Box(f64, f64),
+
+    fun area(self: *Self) -> f64 {
+        return match self.* {
+            Shape.Dot => 0.0,
+            Shape.Circle(radius) => 3.14159 * radius * radius,
+            Shape.Box(width, height) => width * height,
+        };
+    }
+}
+
+fun main() {
+    for shape <- [Shape.Dot, Shape.Circle(1.0), Shape.Box(2.0, 3.5)] {
+        println(f"{shape.area():.2f}");
+    }
+}
+```
+
+```text output
+0.00
+3.14
+7.00
+```
+
+`match` takes a value apart and gives its parts names. It has to handle every variant. When a variant is added later, the compiler shows each `match` that does not know it yet:
+
+```slang reject=S0033
+enum Light { Red, Yellow, Green }
+
+fun may_go(light: Light) -> bool {
+    return match light {
+        Light.Red => false,
+        Light.Green => true,
+    };
+}
+```
+
+## Types for any type
+
+```slang run
+struct Pair![A, B] {
+    first: A;
+    second: B;
+}
+
+fun main() {
+    const p: Pair![str, i64] = .{ first: "age", second: 36 };
+    println(f"{p.first}: {p.second}");
+}
+```
+
+```text output
+age: 36
+```
+
+Where the type is known from what is around it, as here, its name can be left out: `.{ ... }`.
+
+## Interfaces
+
+An interface lists methods. Every type that has them fits; a type does not have to say so:
+
+```slang run
+interface Named {
+    fun name(self: *Self) -> str;
+}
+
+struct Dog { title: str; fun name(self: *Self) -> str { return self.title; } }
+struct Robot { fun name(self: *Self) -> str { return "robot"; } }
+
+fun greet![T: Named](who: T) {
+    println(f"Hello, {who.name()}!");
+}
+
+fun main() {
+    greet(Dog.{ title: "Rex" });
+    greet(Robot());
+}
+```
+
+```text output
+Hello, Rex!
+Hello, robot!
+```
+
+A type without the method is rejected where it is used:
+
+```slang reject=S0008
+interface Named {
+    fun name(self: *Self) -> str;
+}
+
+fun greet![T: Named](who: T) { println(who.name()); }
+
+fun main() { greet(3); }
+```
+
+## Methods outside of the body
+
+A method can also stand outside of the braces, in any file of the same module. It may ask more of a type parameter than the type itself does:
+
+```slang run
+struct Span![T] { low: T; high: T; }
+
+fun Span![T: Ord].contains(self: *Self, x: T) -> bool {
+    return x >= self.low and x <= self.high;
+}
+
+fun main() {
+    const teens = Span![i64].{ low: 13, high: 19 };
+    println(f"{teens.contains(15)} {teens.contains(20)}");
+}
+```
+
+```text output
+true false
+```

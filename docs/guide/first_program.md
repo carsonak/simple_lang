@@ -1,0 +1,70 @@
+# First program
+
+Put this in a file named `hello.sl`:
+
+```slang run
+fun main() {
+    println("Hello!");
+}
+```
+
+```text output
+Hello!
+```
+
+and run it:
+
+```text
+slangc run hello.sl
+```
+
+A program starts in `main`. `println` prints a line; it is always there, without an import. Every statement ends with a semicolon.
+
+## Reading an argument
+
+```slang run
+import std.env;
+
+/// Greets whoever is named on the command line.
+fun main() {
+    const name = env.arg(1).unwrap_or("world");
+    println(f"Hello, {name}!");
+}
+```
+
+```text output
+Hello, world!
+```
+
+`slangc run hello.sl -- Ada` prints `Hello, Ada!`. Three things are new:
+
+- `import std.env;` makes the module `env` of the standard library known in this file.
+- There may be no argument, and the type says so: `env.arg(1)` gives an [`Option`](errors.md), and `unwrap_or` says what to take when it is empty.
+- `f"..."` is a format string. What stands between `{` and `}` is computed and put into the text.
+
+`//` starts a comment. `///` starts one that documents what follows it.
+
+## When something is wrong
+
+```slang reject=S0010
+fun main() {
+    const count: i64 = "three";
+    println(f"{count}");
+}
+```
+
+The compiler names the place and the mistake, and gives the kind of mistake a code. Here it is `S0010`, "mismatched types". `slangc explain S0010` shows what the code means, what usually causes it, and how to fix it. The same pages are in the [list of errors](../errors/index.md).
+
+Most mistakes are found before the program runs: wrong types, forgotten cases, unused errors, and memory that is used after it was freed. What can only be seen while it runs, such as an index outside of an array, [stops the program](errors.md#stopping-the-program) with a message.
+
+## The commands
+
+| Command | Does |
+| --- | --- |
+| `slangc run f.sl` | runs a program |
+| `slangc check f.sl` | only looks for mistakes |
+| `slangc build f.sl -O3 -o f` | makes a fast executable |
+| `slangc test` | runs the [tests](modules.md#tests) of a project |
+| `slangc explain S0010` | explains an error |
+
+`run` and builds without `-O` check more while the program runs, for example that [numbers fit their type](values_and_types.md#integers). `-O1` to `-O3` make it fast.

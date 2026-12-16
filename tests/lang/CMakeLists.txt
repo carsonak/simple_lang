@@ -5,7 +5,7 @@ find_program(
     DOC "Checks the LLVM IR of tests/lang/**.ir.sl"
 )
 
-add_library(slang_lang_test STATIC runner/consistency.cpp runner/lang_test.cpp)
+add_library(slang_lang_test STATIC runner/book.cpp runner/consistency.cpp runner/lang_test.cpp)
 target_include_directories(
     slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner
 )
@@ -29,6 +29,7 @@ add_dependencies(slang_lang_tests slangc)
 slang_add_test(
     test_lang_runner
     SOURCES runner/test_lang_test.cpp runner/test_consistency.cpp
+            runner/test_book.cpp
     LIBRARIES slang_lang_test
 )
 add_dependencies(test_lang_runner slangc)

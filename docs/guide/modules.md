@@ -1,0 +1,81 @@
+# Modules and tests
+
+## A directory is a module
+
+A program of one file needs nothing else. A larger one is a directory with a `slang.toml`:
+
+```text
+shop/
+├── slang.toml
+├── main.sl
+└── prices/
+    ├── prices.sl
+    └── tax.sl
+```
+
+```text
+[package]
+name = "shop"
+```
+
+All files of a directory form one module and see each other's names. `prices.sl` uses `with_tax` from the file beside it without an import:
+
+```slang file=prices/tax.sl
+fun with_tax(cents: i64) -> i64 { return cents * 120 / 100; }
+```
+
+```slang file=prices/prices.sl
+pub fun total(cents: []i64) -> i64 {
+    var sum = 0;
+    for price <- cents { sum += price; }
+    return with_tax(sum);
+}
+```
+
+Other modules import it by the name of the directory, and write that name in front:
+
+```slang run
+import prices;
+
+fun main() {
+    println(f"{prices.total([100, 250])}");
+}
+```
+
+```text output
+420
+```
+
+`pub` marks what is meant for other modules. Leave it out for everything else.
+
+- A module in `a/b/c` is imported with `import a.b.c;` and used as `c`.
+- `import a.b.c as other;` gives it another name in this file.
+- An import counts for one file. Each file lists what it uses.
+- Modules cannot import each other in a circle (`M0002`). Put what both need into a third one.
+
+The standard library is imported in the same way: `import std.env;`. `Option`, `Result`, and `Ordering` need no import.
+
+## Tests
+
+Tests stand in files that end in `_test.sl`, beside the code that they test. They belong to the same module, so they reach names without `pub` too:
+
+```slang test
+fun double(x: i64) -> i64 { return 2 * x; }
+
+@[test]
+fun doubles() {
+    assert(double(21) == 42);
+    assert(double(0) == 0);
+}
+
+@[test]
+@[traps("RT0010")]
+fun stops_outside_of_the_array() {
+    const items = [1, 2, 3];
+    var i = 0;
+    for _ <- 0..5 { i += 1; }
+    println(f"{items[i]}");
+}
+```
+
+`slangc test` runs all of them, each in its own process, and `slangc test --filter=double` some of them. A test fails when it stops or returns an `Err`. With `@[traps("RT0010")]` it has to stop, with exactly this code.

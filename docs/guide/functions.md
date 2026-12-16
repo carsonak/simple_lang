@@ -1,0 +1,128 @@
+# Functions
+
+```slang run
+/// The larger of two numbers.
+fun larger(a: i64, b: i64) -> i64 {
+    if a > b { return a; }
+    return b;
+}
+
+fun main() {
+    println(f"{larger(3, 8)}");
+}
+```
+
+```text output
+8
+```
+
+Each parameter has a type, and `->` gives the type of the result. Without `->`, a function returns nothing. The order of functions in a file does not matter.
+
+A declared result is a promise. A path that ends without one is an error, also when you know that it is never taken:
+
+```slang reject=S0032
+fun sign(x: i64) -> i64 {
+    if x > 0 { return 1; }
+    if x <= 0 { return -1; }
+}
+```
+
+The compiler does not compare the two conditions. Leave the second one out:
+
+```slang
+fun sign(x: i64) -> i64 {
+    if x > 0 { return 1; }
+    return -1;
+}
+```
+
+## Changing something of the caller
+
+Parameters cannot be changed. A function that should change a variable of the caller takes a pointer to it, `*mut T`, and the caller shows that with `.&mut`:
+
+```slang run
+fun double(x: *mut i64) {
+    x.* *= 2;
+}
+
+fun main() {
+    var n = 21;
+    double(n.&mut);
+    println(f"{n}");
+}
+```
+
+```text output
+42
+```
+
+`p.*` is what `p` points to. A `*T`, made with `.&`, can only be read through. A reader of `double(n.&mut)` sees that `n` may change, without looking up `double`.
+
+## For every type
+
+What stands in `![...]` is filled in with types when the function is used:
+
+```slang run
+fun swap![A, B](pair: (A, B)) -> (B, A) {
+    return (pair.1, pair.0);
+}
+
+fun largest![T: Ord](items: []T) -> Option![T] {
+    if items.len() == 0 { return Option.None; }
+    var best = items[0];
+    for item <- items {
+        if item > best { best = item; }
+    }
+    return Option.Some(best);
+}
+
+fun main() {
+    println(f"{swap((1, true))}");
+    println(f"{largest([3, 9, 4]).unwrap_or(0)}");
+}
+```
+
+```text output
+(true, 1)
+9
+```
+
+The types are known from the arguments here. Where they are not, write them: `largest![i64]([])`.
+
+`T: Ord` is a bound: `T` may be any type whose values have an order. A function is checked once, where it is written, and can only use what its bounds promise:
+
+```slang reject=S0028
+fun larger![T](a: T, b: T) -> T {
+    return if a > b { yield a; } else { yield b; };
+}
+```
+
+| Bound | Allows |
+| --- | --- |
+| `Numeric` | `+ - * /` |
+| `Ord` | `<`, `<=`, `>`, `>=` |
+| `Eq` | `==`, `!=` |
+| `Hash` | a key of a hash map |
+| `Copy` | using a value more than once without `move` |
+
+`T: Ord + Hash` asks for both. An [interface](structs_and_enums.md#interfaces) can be a bound too.
+
+## Functions as values
+
+```slang run
+fun twice(f: fun(i64) -> i64, x: i64) -> i64 {
+    return f(f(x));
+}
+
+fun add_ten(x: i64) -> i64 { return x + 10; }
+
+fun main() {
+    println(f"{twice(add_ten, 1)}");
+    println(f"{twice(fun(x: i64) -> i64 { return x * x; }, 3)}");
+}
+```
+
+```text output
+21
+81
+```

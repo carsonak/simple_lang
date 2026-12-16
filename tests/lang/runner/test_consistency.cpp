@@ -3,21 +3,28 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <string>
 #include <vector>
 
+#include "book.hpp"
 #include "consistency.hpp"
 #include "lang_test.hpp"
 
 using namespace slang::lang_test;
 
-TEST_CASE("Every code and rule has its tests and its page", "[lang]")
+TEST_CASE("Every code and rule has its tests and its page, and the book is whole", "[lang]")
 {
     const std::filesystem::path root = SLANG_TEST_SOURCE_DIR;
+    if (std::getenv("SLANG_BLESS") != nullptr)
+        write_error_lists(root);
+    std::vector<std::string> gaps = find_gaps(take_inventory(root));
+    std::ranges::move(find_book_gaps(root), std::back_inserter(gaps));
     const auto wrong =
-        compare_gaps(find_gaps(take_inventory(root)),
-                     read_file(root / "tests/lang/known_gaps.txt"));
+        compare_gaps(gaps, read_file(root / "tests/lang/known_gaps.txt"));
     std::string report;
     for (const std::string& line : wrong)
         report += "\n" + line;

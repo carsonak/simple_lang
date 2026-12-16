@@ -14,7 +14,8 @@
 ```text
 ├── cmake/                  # C++23 / sanitizer options & LLVM 21 / Catch2 setup
 ├── docs/                   # Language specification, memory and coroutine design, grammar
-│   └── errors/             # What each error means, with a failing and a working example
+│   ├── guide/              # Teaches the language from the beginning
+│   └── errors/             # What each error means, what causes it, and how to fix it
 ├── include/slang/          # Public C++23 headers (support, diag, source, bigint, lexer, driver, codegen)
 ├── lib/                    # Modular C++23 library implementations
 ├── tools/slangc/           # compiler CLI binary entry point
@@ -80,6 +81,9 @@ A file named `-` is read from standard input. `slangc help` lists the options.
 
 ## Documentation
 
+Start with [the guide](docs/guide/first_program.md). [The table of contents](docs/SUMMARY.md) lists everything.
+
+- [List of errors](docs/errors/index.md), also from `slangc explain`
 - [Consolidated Language Specification](docs/specification.md)
 - [Memory Model & Coroutines Architecture](docs/memory_and_coroutines.md)
 - [How simple_lang is tested](docs/testing.md)

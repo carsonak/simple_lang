@@ -50,11 +50,20 @@ To run some of them, name a file or a directory: `mise run test:lang tests/lang/
 
 ## Codes, rules, and pages
 
-A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
+A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors`; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
+
+The page of a code has these parts, in this order:
+
+1. The title, as in `codes.def`, and what the code means.
+2. `## Cause`: what usually leads to it, with an example that fails.
+3. `## Fix`: what to do, with an example that works, or several when there are several ways.
+4. `Rule:` with a link to each rule that it belongs to. The text of the link is the id of the rule. Only a page whose example is marked `ignore=`, because no program can show the code yet, may lack it.
+
+[SUMMARY.md](SUMMARY.md) is the table of contents, in the form that mdBook reads. The test also fails when a page is missing in it, when a link leads to no file or heading, and when the [list of errors](errors/index.md) is out of date. `SLANG_BLESS=1 ctest --preset debug -R "book is whole"` writes that list and its part of the table of contents from `codes.def`.
 
 ## Examples in documents
 
-`slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A block marked `text output` after it is the expected output.
+`slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), `file=shapes/area.sl` (a file of the next example, which is then the `main.sl` of a project), or `ignore=reason`. A block marked `text output` after it is the expected output.
 
 ## Tests written in simple_lang
 
