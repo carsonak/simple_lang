@@ -1,0 +1,14 @@
+open a
+open b
+in block: ab
+close b
+open c
+open d
+open none
+close none
+back: d
+close d
+closing 1
+close c
+end
+close a
