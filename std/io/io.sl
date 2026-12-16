@@ -217,19 +217,26 @@ pub struct BufReader![R: Reader] {
 
     /// Makes unread bytes available when there are none and returns how many
     /// there are; `0` means end of input.
-    @[unsafe]
     pub fun fill(self: *mut Self) -> Result![usize, IoError] {
         if self.pos >= self.filled {
-            self.pos = 0;
-            self.filled = 0;
-            const n = self.inner.read(slice_from_raw![u8](self.buf, self.cap))?;
-            // A reader of the program's own may claim more than there is room for.
-            if n > self.cap {
-                return Result.Err(IoError.InvalidInput);
-            }
-            self.filled = n;
+            self.refill()?;
         }
         return Result.Ok(self.filled - self.pos);
+    }
+
+    /// Apart from `fill`, so that reading single bytes stays small and inline.
+    @[noinline]
+    @[unsafe]
+    fun refill(self: *mut Self) -> Result![(), IoError] {
+        self.pos = 0;
+        self.filled = 0;
+        const n = self.inner.read(slice_from_raw![u8](self.buf, self.cap))?;
+        // A reader of the program's own may claim more than there is room for.
+        if n > self.cap {
+            return Result.Err(IoError.InvalidInput);
+        }
+        self.filled = n;
+        return Result.Ok(());
     }
 
     /// Returns the next byte without consuming it, or `-1` at end of input.
