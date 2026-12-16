@@ -13,10 +13,12 @@ namespace {
 
 /// Indexed by the value of the code.
 constexpr std::array kCodes{
+/// @cond
 #define SLANG_CODE(code, kind, title)                                          \
     CodeInfo{Code::code, #code, CodeKind::kind, title},
 #include "slang/diag/codes.def"
 #undef SLANG_CODE
+/// @endcond
 };
 static_assert(kCodes.size() <= 256, "Code needs a wider underlying type");
 
