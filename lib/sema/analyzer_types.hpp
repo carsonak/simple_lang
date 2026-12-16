@@ -22,20 +22,25 @@ using namespace slang::hir;
 
 /// @brief What a type argument must support.
 struct Bound {
+    /// @brief Built-in bounds, and the one that names an interface.
     enum Kind : std::uint8_t { Numeric, Ord, Eq, Hash, Interface };
-    Kind kind = Interface;
+    Kind kind = Interface;          ///< What is required.
     TypeId iface = kInvalidTypeId;  ///< For `Interface`.
     std::vector<TypeId> args = {};  ///< Type arguments of the interface.
 };
 
+/// @brief What the analyzer knows about one variable of the current function.
 struct ScopeLocal {
-    LocalId id = 0;
-    std::string name;
-    TypeId type = kInvalidTypeId;
-    bool is_const = false;
-    bool moved = false;
+    LocalId id = 0;               ///< Index in `HirFunction::locals`.
+    std::string name;             ///< Name in the source.
+    TypeId type = kInvalidTypeId; ///< Type of the variable.
+    bool is_const = false;        ///< Declared `const`.
+    bool moved = false;           ///< The value was moved out.
+    /// Nesting depth of the region the variable points into, when known.
     std::optional<std::size_t> origin_region_depth;
+    /// Variable that names that region, when it has a name.
     std::optional<LocalId> origin_region_local;
+    /// Value of a `const` whose initializer could be evaluated.
     std::optional<ConstValue> const_val;
 };
 
@@ -48,32 +53,36 @@ struct YieldInfo {
     std::vector<HirExpr*> literals = {};
 };
 
+/// @brief One open lexical scope.
 struct ScopeFrame {
-    std::string label = {};
-    bool is_loop = false;
-    bool is_region = false;
+    std::string label = {};  ///< Label, or empty.
+    bool is_loop = false;    ///< `break` and `continue` may target it.
+    bool is_region = false;  ///< Body of a `region` block.
+    /// Variable that names the region, when it has a name.
     std::optional<LocalId> region_local = std::nullopt;
     YieldInfo* yields = nullptr; ///< Null when `yield` cannot target the scope.
-    std::vector<LocalId> declared_locals = {};
+    std::vector<LocalId> declared_locals = {}; ///< In order of declaration.
 };
 
+/// @brief Signature of a function or method, known before any body is lowered.
 struct FnSig {
-    std::string name = {};
-    const ast::FunDecl* ast = nullptr;
-    std::string owner_struct = {};
-    std::string module_prefix = {};
-    bool is_generic = false;
-    std::vector<TypeId> param_types = {};
-    TypeId ret_type = kInvalidTypeId;
-    bool allocates = false;
-    bool is_suspending = false;
+    std::string name = {};              ///< Canonical name (`module.Type.f`).
+    const ast::FunDecl* ast = nullptr;  ///< Declaration.
+    std::string owner_struct = {};      ///< Canonical type of a method, or empty.
+    std::string module_prefix = {};     ///< Module the declaration is in.
+    bool is_generic = false;            ///< Has type parameters of its own.
+    std::vector<TypeId> param_types = {}; ///< Parameter types, in order.
+    TypeId ret_type = kInvalidTypeId;   ///< Return type.
+    bool allocates = false;             ///< Takes the implicit `Region*`.
+    bool is_suspending = false;         ///< May suspend its coroutine.
 };
 
+/// @brief Instance of a generic function whose body is still to be lowered.
 struct PendingMonoFun {
-    std::string canonical_name;
-    const ast::FunDecl* ast = nullptr;
-    std::string owner_struct;
-    std::map<std::string, TypeId> type_env;
+    std::string canonical_name;        ///< Name of the instance.
+    const ast::FunDecl* ast = nullptr; ///< Generic declaration.
+    std::string owner_struct;          ///< Canonical type of a method, or empty.
+    std::map<std::string, TypeId> type_env; ///< Type parameters to arguments.
 };
 
 /// @brief Source-level pieces of a call shared by every call syntax.
@@ -89,8 +98,8 @@ struct CallSite {
 
 /// @brief Generic declaration and arguments an instantiated type came from.
 struct GenericOrigin {
-    std::string base;
-    std::vector<TypeId> args;
+    std::string base;         ///< Canonical name of the generic declaration.
+    std::vector<TypeId> args; ///< Type arguments, in order.
 };
 
 } // namespace slang::sema

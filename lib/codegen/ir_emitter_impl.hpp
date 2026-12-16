@@ -37,13 +37,13 @@ using namespace slang::hir;
 
 /// @brief Where jumps out of a loop or a labelled block lead.
 struct ControlTarget {
-    std::string label;
-    bool is_loop = false;
-    llvm::BasicBlock* break_bb = nullptr;
-    llvm::BasicBlock* continue_bb = nullptr;
-    llvm::BasicBlock* yield_bb = nullptr;
-    llvm::AllocaInst* result_slot = nullptr;
-    llvm::Type* result_ty = nullptr;
+    std::string label;     ///< Label, or empty.
+    bool is_loop = false;  ///< `break` and `continue` may target it.
+    llvm::BasicBlock* break_bb = nullptr;    ///< Where `break` goes.
+    llvm::BasicBlock* continue_bb = nullptr; ///< Where `continue` goes.
+    llvm::BasicBlock* yield_bb = nullptr;    ///< Where `yield` goes.
+    llvm::AllocaInst* result_slot = nullptr; ///< Takes the yielded value, if any.
+    llvm::Type* result_ty = nullptr;         ///< Type of that value.
     std::size_t cleanup_depth = 0; ///< Cleanups that outlive a jump here.
 };
 
@@ -60,7 +60,7 @@ struct Cleanup {
         ResetRegion,   ///< Empty the region in `ptr`, keeping its memory.
         Finally,       ///< Run the `finally` block of `loop`.
     };
-    Kind kind = Kind::Drop;
+    Kind kind = Kind::Drop;    ///< What to do.
     bool is_temporary = false; ///< Ends with its statement, not its block.
     TypeId type = kInvalidTypeId; ///< Type destroyed by `Drop`.
     llvm::Value* ptr = nullptr;   ///< Slot that holds the value or region.
@@ -73,8 +73,15 @@ struct Cleanup {
 /// @brief Stateful HIR-to-LLVM IR lowering engine for one HirModule.
 class IrEmitter {
 public:
+    /// @brief Prepares the lowering of one module.
+    /// @param ctx LLVM context that owns the types.
+    /// @param mod Module that receives the IR.
+    /// @param hir Checked module to lower.
+    /// @param opts Emission options.
     IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod, const HirModule& hir,
               const EmitOptions& opts);
+    /// @brief Emits every declaration and function of the module.
+    /// @return Nothing, or a message when the IR is not valid.
     std::expected<void, std::string> emit();
 
 private:

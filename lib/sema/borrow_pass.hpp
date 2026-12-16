@@ -43,7 +43,7 @@ enum class Ended : std::uint8_t {
 
 /// @brief One reference a value may hold.
 struct Loan {
-    OriginKind kind = OriginKind::Outside;
+    OriginKind kind = OriginKind::Outside; ///< What the reference points into.
     std::uint32_t id = 0;   ///< LocalId (of the parameter, for Outside) or
                             ///< temporary number.
     bool is_mut = false;    ///< Lent as `*mut`.
@@ -51,23 +51,31 @@ struct Loan {
     /// points to, rather than in it directly.
     bool deep = false;
     std::uint32_t stamp = 0; ///< Creation order, for the two-phase rule.
-    Ended ended = Ended::No;
+    Ended ended = Ended::No; ///< Whether it may have ended, and why.
     source::SourceSpan ended_at{}; ///< Where it ended.
 
+    /// @brief Returns whether both lend the same thing in the same way.
+    /// @param o Loan to compare with.
+    /// @return `true` when only the stamps and the ends may differ.
     [[nodiscard]] bool same_target(const Loan& o) const
     {
         return kind == o.kind && id == o.id && is_mut == o.is_mut &&
                deep == o.deep;
     }
+    /// @brief Returns whether the target belongs to this function.
+    /// @return `false` for what a parameter refers to.
     [[nodiscard]] bool is_local() const
     {
         return kind != OriginKind::Outside;
     }
 };
 
+/// @brief Set of loans, without two of the same target.
 using Loans = std::vector<Loan>;
 
 /// @brief Adds @p loan to @p set; a loan that may have ended stays ended.
+/// @param set Set to extend.
+/// @param loan Loan to add.
 inline void add_loan(Loans& set, const Loan& loan)
 {
     for (Loan& l : set) {
@@ -83,6 +91,8 @@ inline void add_loan(Loans& set, const Loan& loan)
 }
 
 /// @brief Adds every loan of @p from to @p to.
+/// @param to Set to extend.
+/// @param from Loans to add.
 inline void add_loans(Loans& to, const Loans& from)
 {
     for (const Loan& l : from)
@@ -95,6 +105,7 @@ struct Flow {
     bool reachable = false;   ///< `false` when no path gets here.
 
     /// @brief Joins the state of another path into this one.
+    /// @param other State at the end of the other path.
     void merge(const Flow& other)
     {
         if (!other.reachable)
@@ -110,8 +121,8 @@ struct Flow {
 
 /// @brief Construct that `yield`, `break`, or `continue` may target.
 struct Frame {
-    std::string label;
-    bool is_loop = false;
+    std::string label;             ///< Label, or empty.
+    bool is_loop = false;          ///< `break` and `continue` may target it.
     std::size_t declared_mark = 0; ///< Locals declared inside start here.
     Flow exits;     ///< Joined states of `yield`/`break` paths.
     Flow continues; ///< Joined states of `continue` paths.
@@ -137,7 +148,11 @@ struct RefTypes {
 /// @brief Checks the functions of one module.
 class BorrowPass {
 public:
+    /// @brief Prepares the check of one module.
+    /// @param mod Module to check; must outlive the pass.
+    /// @param diag Receives the errors.
     BorrowPass(const HirModule& mod, diag::DiagnosticEngine& diag);
+    /// @brief Checks every function of the module.
     void run();
 
 private:

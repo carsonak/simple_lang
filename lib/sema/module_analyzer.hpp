@@ -31,8 +31,16 @@ using namespace slang::hir;
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
 class ModuleAnalyzer {
 public:
+    /// @brief Prepares the analysis of one module.
+    /// @param module_name Canonical name of the module.
+    /// @param diag Receives the errors.
+    /// @param logger Receives trace messages; may be null.
     ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEngine& diag,
                    support::Logger* logger);
+    /// @brief Analyzes the module and lowers it to HIR.
+    /// @param programs Parsed files of the module.
+    /// @param imports Modules it can refer to.
+    /// @return The lowered module; only usable when no error was reported.
     HirModule run(std::span<const ast::Program* const> programs,
                   std::span<const ImportedModule> imports = {});
 

@@ -16,18 +16,28 @@ namespace slang::sema {
 
 /// @brief Returns whether a field type is written as `RawPtr`.
 /// @param node Field type annotation.
+/// @return `true` for a bare `RawPtr`, without module or type arguments.
 [[nodiscard]] bool is_raw_ptr_name(const ast::TypeNode* node);
 
 /// @brief Returns the module part of a canonical name (`a.b.T` -> `a.b`).
+/// @param canonical Canonical name of a declaration.
+/// @return The module, or an empty string for a name without one.
 [[nodiscard]] std::string module_prefix_of(std::string_view canonical);
 
 /// @brief Returns the built-in bound that @p name stands for.
+/// @param name Name of a bound, with or without `std.core.`.
+/// @return The bound, or `std::nullopt` when @p name is not built in.
 [[nodiscard]] std::optional<Bound::Kind> builtin_bound(std::string_view name);
 
 /// @brief Returns whether @p e is a number literal, possibly negated.
+/// @param e Expression to look at.
+/// @return `true` for an integer or float literal, or the negation of one.
 [[nodiscard]] bool is_number_literal(const ast::Expr* e);
 
 /// @brief Returns whether @p node mentions any of the type parameters in @p names.
+/// @param node Type annotation, searched with everything nested in it.
+/// @param names Names of the type parameters.
+/// @return `true` when at least one of them appears.
 [[nodiscard]] bool mentions_generic(const ast::TypeNode* node,
                                     const std::set<std::string_view>& names);
 
