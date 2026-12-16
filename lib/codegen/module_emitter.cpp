@@ -193,6 +193,8 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
     const TypeId ret = meta.ret_type;
     return emit_helper_fn(
         symbol, i64_ty_, {}, [&](llvm::Function*) {
+            builder_.CreateCall(rt_fn("slang_rt_stack_watch", void_ty_, {}),
+                                {});
             active_region_slot_ =
                 create_entry_alloca(ptr_ty_, "__active_region");
             llvm::Value* no_region =
@@ -202,10 +204,9 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
             if (meta.allocates && target != "main")
                 args.push_back(no_region);
             llvm::CallInst* res = builder_.CreateCall(fn_map_.at(target), args);
-            // This function has no debug info, and inlining into it would lose
-            // the lines of the program.
-            if (opts_.emit_debug_info)
-                res->setIsNoInline();
+            // Inlined, its frame would be made before the stack is watched, and
+            // the lines of the program would be lost: there is no debug info here.
+            res->setIsNoInline();
 
             const auto* result =
                 std::get_if<EnumType>(&hir_.types.get(ret).kind);

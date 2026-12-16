@@ -133,3 +133,17 @@ fun a_refcell_is_not_lent_twice_for_writing() {
     const a = c.borrow_mut();
     const b = c.borrow_mut();
 }
+
+@[test]
+fun option_gives_up_its_value() {
+    const dropped = Cell(0);
+    var some = Option![Count].Some(Count.{ cell: dropped.& });
+    {
+        const taken = some.take();
+        assert(taken.is_some() and some.is_none() and dropped.get() == 0);
+    }
+    assert(dropped.get() == 1);
+    assert(some.take().is_none());
+    var text = Option![String].Some(String("kept"));
+    assert((text.take()).unwrap_or(String()).as_str() == "kept");
+}

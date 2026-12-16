@@ -180,7 +180,7 @@ deps = []
 
 ### 3.1 `std.core`
 ```slang ignore=a summary of std/core
-pub enum Option![T] { None, Some(T) } // is_some, is_none, unwrap_or, map, and_then, ok_or
+pub enum Option![T] { None, Some(T) } // is_some, is_none, take, unwrap_or, map, and_then, ok_or
 pub enum Result![T, E] { Ok(T), Err(E) }
 pub enum Ordering { Less, Equal, Greater }
 
@@ -205,7 +205,7 @@ pub interface Iterable![T] {
 pub struct ScopeGuard { ... } // implements Drop
 pub fun guard(f: fun() -> ()) -> ScopeGuard;
 
-pub struct Owned![T] { ... } // new(val), get, get_mut, replace, relocate, drop
+pub struct Owned![T] { ... } // new(val), get, get_mut, replace, drop
 pub struct Cell![T] { ... }  // new(val), get, set, replace, all through *Self
 pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() -> RefMut![T]
 ```

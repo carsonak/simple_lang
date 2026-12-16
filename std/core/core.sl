@@ -116,6 +116,15 @@ pub enum Option![T] {
         return not self.is_some();
     }
 
+    /// Takes the value out of a field or variable and leaves `None` there.
+    @[unsafe]
+    pub fun take(self: *mut Self) -> Self {
+        const at = self as RawPtr;
+        const old = ptr_read![Self](at);
+        ptr_write![Self](at, Option![T].None);
+        return old;
+    }
+
     pub fun unwrap_or(self: Self, fallback: T) -> T {
         return match move self { Option.Some(v) => move v, Option.None => move fallback, };
     }

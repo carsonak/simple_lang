@@ -45,6 +45,7 @@ fun main() {
 | `and_then(f)` | the same when `f` itself gives an `Option` |
 | `ok_or(error)` | a `Result` |
 | `is_some()`, `is_none()` | a `bool` |
+| `take()` | the value, and leaves `None` in its place |
 
 ## `Result`: a value or an error
 

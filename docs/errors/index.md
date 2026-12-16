@@ -116,3 +116,4 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0014](RT0014.md) | 'panic' called |
 | [RT0015](RT0015.md) | assertion failed |
 | [RT0016](RT0016.md) | integer overflow |
+| [RT0017](RT0017.md) | stack overflow |

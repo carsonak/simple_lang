@@ -108,6 +108,7 @@
     - [RT0014: 'panic' called](errors/RT0014.md)
     - [RT0015: assertion failed](errors/RT0015.md)
     - [RT0016: integer overflow](errors/RT0016.md)
+    - [RT0017: stack overflow](errors/RT0017.md)
 
 # Inside the compiler
 

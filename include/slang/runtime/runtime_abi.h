@@ -12,6 +12,7 @@
 #include "slang/runtime/rt_profile.h"
 #include "slang/runtime/rt_region.h"
 #include "slang/runtime/rt_shared.h"
+#include "slang/runtime/rt_stack.h"
 #include "slang/runtime/rt_string.h"
 #include "slang/runtime/rt_sync.h"
 #include "slang/runtime/rt_types.h"

@@ -4,6 +4,8 @@
 #include "slang/runtime/rt_coro.h"
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_profile.h"
+#include "slang/runtime/rt_stack.h"
+#include "slang/runtime/rt_stack.h"
 
 #include <atomic>
 #include <chrono>
@@ -134,6 +136,7 @@ private:
 
     void worker_loop(unsigned id)
     {
+        slang_rt_stack_watch();
         while (true) {
             SlangTask* task = pop_or_steal(id);
             if (task == nullptr) {

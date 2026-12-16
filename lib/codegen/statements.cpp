@@ -53,9 +53,12 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
     local_region_depth_[s.local_id] = open_region_count();
     if (s.init == nullptr) {
         if (!lower_type(cur_hir_fn_->locals[s.local_id].type)->isVoidTy()) {
-            builder_.CreateStore(
-                llvm::Constant::getNullValue(local_types_[s.local_id]),
-                local_slots_[s.local_id]);
+            // One store of a large array would become one per element.
+            builder_.CreateMemSet(
+                local_slots_[s.local_id], builder_.getInt8(0),
+                mod_.getDataLayout().getTypeAllocSize(
+                    local_types_[s.local_id]),
+                local_slots_[s.local_id]->getAlign());
         }
         own_local(s.local_id);
         return;

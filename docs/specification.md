@@ -149,6 +149,7 @@ struct Vec2 {
   - Shifting a `bigint` by a negative amount, or left by more than 2^30 (`RT0005`). Shifting a fixed-width integer by its width or more, or by a negative amount, leaves `0`, or the sign when a signed number is shifted right. <!-- rule: trap.shift -->
   - Converting NaN or infinity to `bigint`, and the square root of a negative `bigfloat` (`RT0006`). <!-- rule: trap.number -->
   - No memory left, or a size that no memory can have, such as `Vec![i64](1 << 61)` (`RT0003`). <!-- rule: trap.memory -->
+  - Calls that are nested too deeply, or local arrays that are too large, for the stack (`RT0017`). <!-- rule: trap.stack -->
   - Taking the result of a task a second time when it can only be moved (`RT0008`). <!-- rule: trap.task -->
   - Using a container whose region has ended (`RT0002`). <!-- rule: trap.region -->
   - Text from bytes that are not UTF-8, where a function does not return a `Result` (`RT0012`). <!-- rule: trap.utf8 -->

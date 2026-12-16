@@ -60,6 +60,8 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     };
 
     bind("slang_rt_panic", &slang_rt_panic);
+    bind("slang_rt_stack_watch", &slang_rt_stack_watch);
+    bind("slang_rt_stack_watch", &slang_rt_stack_watch);
     bind("slang_rt_trap_stale_ref", &slang_rt_trap_stale_ref);
 
     bind("slang_rt_fmt_begin", &slang_rt_fmt_begin);

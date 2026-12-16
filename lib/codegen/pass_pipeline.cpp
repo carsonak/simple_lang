@@ -39,6 +39,17 @@ void mark_functions(llvm::Module& module, Sanitizer sanitizer)
     }
 }
 
+/// @brief Makes functions touch every page of a large frame in order, so that
+///        none jumps over the guard pages below the stack.
+/// @param module Module before coroutines are split, so the parts inherit it.
+void probe_stack(llvm::Module& module)
+{
+    for (auto& fn : module) {
+        if (!fn.isDeclaration())
+            fn.addFnAttr("probe-stack", "inline-asm");
+    }
+}
+
 /// @brief Adds the passes that insert the checks of a sanitizer.
 /// @param passes Pipeline, complete up to here.
 /// @param sanitizer The sanitizer, not `None`.
@@ -63,6 +74,7 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "pass_pipeline");
 
+    probe_stack(module);
     if (sanitizer != Sanitizer::None) {
         // Where the shadow memory lies depends on the target.
         module.setTargetTriple(

@@ -5,6 +5,7 @@ set(
     rt_bigint.cpp
     rt_region.cpp
     rt_shared.cpp
+    rt_stack.cpp
     rt_coro.cpp
     rt_channel.cpp
     rt_profile.cpp
