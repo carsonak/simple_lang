@@ -26,8 +26,19 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
     if (node == nullptr)
         return mod_.types.void_ty();
 
+    // A type with a part that has an error is that error, so that nothing else is
+    // reported about it.
+    bool has_error = false;
+    const auto part = [&](const ast::TypeNode* inner) {
+        const TypeId type = resolve_type(inner, type_env, self_struct);
+        has_error = has_error || type == mod_.types.error_ty();
+        return type;
+    };
+    const auto whole = [&](TypeId type) {
+        return has_error ? mod_.types.error_ty() : type;
+    };
     return std::visit(
-        [this, node, &type_env, &self_struct](const auto& t) -> TypeId {
+        [&](const auto& t) -> TypeId {
             using T = std::decay_t<decltype(t)>;
             if constexpr (std::is_same_v<T, ast::NamedType>) {
                 if (t.path.empty())
@@ -65,8 +76,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
 
                 // Built-in generic handles: Task![T], Chan![T]
                 if (name == "Task" && t.generic_args.size() == 1) {
-                    return mod_.types.intern_task(resolve_part(
-                        t.generic_args[0], type_env, self_struct));
+                    return whole(mod_.types.intern_task(part(t.generic_args[0])));
                 }
                 if (name == "String")
                     return mod_.types.string_ty();
@@ -75,17 +85,14 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                     return mod_.types.intern_pointer(
                         mod_.types.intern_unsigned(8), true);
                 if (name == "Chan" && t.generic_args.size() == 1) {
-                    return mod_.types.intern_chan(resolve_part(
-                        t.generic_args[0], type_env, self_struct));
+                    return whole(mod_.types.intern_chan(part(t.generic_args[0])));
                 }
                 if (name == "Union" && !t.generic_args.empty()) {
                     std::vector<TypeId> members;
                     members.reserve(t.generic_args.size());
-                    for (const ast::TypeNode* ga : t.generic_args) {
-                        members.push_back(
-                            resolve_part(ga, type_env, self_struct));
-                    }
-                    return mod_.types.intern_union(std::move(members));
+                    for (const ast::TypeNode* ga : t.generic_args)
+                        members.push_back(part(ga));
+                    return whole(mod_.types.intern_union(std::move(members)));
                 }
 
                 if (auto bi = mod_.types.resolve_builtin(name))
@@ -146,47 +153,32 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                              node->span);
                 return mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::PointerType>) {
-                const TypeId inner =
-                    resolve_type(t.pointee, type_env, self_struct);
-                return mod_.types.intern_pointer(inner, t.is_mut);
+                return whole(
+                    mod_.types.intern_pointer(part(t.pointee), t.is_mut));
             } else if constexpr (std::is_same_v<T, ast::SliceType>) {
-                const TypeId elem =
-                    resolve_part(t.elem, type_env, self_struct);
-                return mod_.types.intern_slice(elem, t.is_mut);
+                return whole(mod_.types.intern_slice(part(t.elem), t.is_mut));
             } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
-                const TypeId elem =
-                    resolve_part(t.elem, type_env, self_struct);
+                const TypeId elem = part(t.elem);
                 const auto length = array_length(t.length);
-                return length ? mod_.types.intern_array(elem, *length)
+                return length ? whole(mod_.types.intern_array(elem, *length))
                               : mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::FunType>) {
                 FunctionType ft;
                 for (const ast::TypeNode* p : t.params)
-                    ft.params.push_back(resolve_part(p, type_env, self_struct));
-                ft.ret = t.ret != nullptr
-                             ? resolve_part(t.ret, type_env, self_struct)
-                             : mod_.types.void_ty();
-                return mod_.types.intern_function(std::move(ft));
+                    ft.params.push_back(part(p));
+                ft.ret = t.ret != nullptr ? part(t.ret) : mod_.types.void_ty();
+                return whole(mod_.types.intern_function(std::move(ft)));
             } else if constexpr (std::is_same_v<T, ast::TupleType>) {
                 std::vector<TypeId> elems;
                 elems.reserve(t.elems.size());
                 for (const ast::TypeNode* el : t.elems)
-                    elems.push_back(resolve_part(el, type_env, self_struct));
-                return mod_.types.intern_tuple(std::move(elems));
+                    elems.push_back(part(el));
+                return whole(mod_.types.intern_tuple(std::move(elems)));
             } else {
                 return mod_.types.error_ty();
             }
         },
         node->kind);
-}
-
-TypeId
-ModuleAnalyzer::resolve_part(const ast::TypeNode* node,
-                             const std::map<std::string, TypeId>& type_env,
-                             const std::string& self_struct)
-{
-    const TypeId type = resolve_type(node, type_env, self_struct);
-    return type;
 }
 
 std::string

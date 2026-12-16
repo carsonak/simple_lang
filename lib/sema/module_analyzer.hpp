@@ -289,13 +289,12 @@ private:
 
     // type_resolution.cpp
 
+    /// @brief Finds the type that a program writes, and reports unknown names.
+    /// @param node What is written; null stands for `()`.
+    /// @param type_env Type parameters in reach.
+    /// @param self_struct Type that `Self` names; may be empty.
+    /// @return The type; the error type when any part of it has an error.
     TypeId resolve_type(const ast::TypeNode* node,
-                        const std::map<std::string, TypeId>& type_env,
-                        const std::string& self_struct);
-
-    /// @brief Resolves the type of a parameter, result, member, or element,
-    ///        none of which can be a region.
-    TypeId resolve_part(const ast::TypeNode* node,
                         const std::map<std::string, TypeId>& type_env,
                         const std::string& self_struct);
 

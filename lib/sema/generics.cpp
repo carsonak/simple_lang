@@ -50,7 +50,8 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
                                            const std::vector<TypeId>& args,
                                            source::SourceSpan span)
 {
-    if (!check_generic_bounds(decl->generics, args,
+    if (std::ranges::contains(args, mod_.types.error_ty()) ||
+        !check_generic_bounds(decl->generics, args,
                               module_prefix_of(base_name), span))
         return mod_.types.error_ty();
 
@@ -105,7 +106,8 @@ TypeId ModuleAnalyzer::instantiate_generic_enum(const std::string& base_name,
                                                 const std::vector<TypeId>& args,
                                                 source::SourceSpan span)
 {
-    if (!check_generic_bounds(decl->generics, args,
+    if (std::ranges::contains(args, mod_.types.error_ty()) ||
+        !check_generic_bounds(decl->generics, args,
                               module_prefix_of(base_name), span))
         return mod_.types.error_ty();
 
