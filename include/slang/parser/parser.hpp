@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -140,6 +141,7 @@ private:
     std::size_t pos_ = 0;
     bool failed_ = false;       ///< An error was found since the last recover().
     std::size_t failed_at_ = 0; ///< Token with that error.
+    std::optional<std::size_t> recovered_at_ = {}; ///< Where the last recover() ended.
     diag::DiagnosticEngine& diag_;
     support::Logger* logger_;
     bool is_test_file_ = false; ///< The file is named `*_test.sl`.

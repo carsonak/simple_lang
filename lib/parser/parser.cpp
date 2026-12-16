@@ -185,6 +185,15 @@ bool Parser::recover(Boundary boundary) noexcept
         default: return false;
         }
     };
+    // A statement where an element belongs: the list was not closed. Not so when
+    // the keyword is used as a name, as in `type: 1` or `const => 2`.
+    const auto leaves_list = [&] {
+        if (!starts_line() || !starts_stmt())
+            return false;
+        const TokenKind after = peek(1).kind;
+        return after != TokenKind::Colon && after != TokenKind::Comma &&
+               after != TokenKind::FatArrow;
+    };
     // Looking only at the start of lines keeps the rest of a broken line from
     // being taken for something new.
     const auto is_here = [&](bool closed) {
@@ -205,8 +214,23 @@ bool Parser::recover(Boundary boundary) noexcept
     };
 
     // Going on with the wrong token itself would find the same error again.
-    if (pos_ == failed_at_ && boundary != Boundary::Body &&
-        !check(TokenKind::RBrace) && !starts_item() && !starts_stmt())
+    // It stays only where it may begin the next thing to read, and only once, so
+    // that every caller makes progress.
+    const bool may_resume_here = [&] {
+        if (recovered_at_ == pos_)
+            return false;
+        switch (boundary) {
+        case Boundary::Item: return starts_item();
+        case Boundary::Body: return true;
+        case Boundary::Member:
+            return check(TokenKind::KwFun) || check(TokenKind::KwPub) ||
+                   starts_item();
+        case Boundary::Statement: return starts_item() || starts_stmt();
+        case Boundary::Element: return leaves_list();
+        }
+        return false;
+    }();
+    if (pos_ == failed_at_ && !check(TokenKind::RBrace) && !may_resume_here)
         advance();
 
     std::size_t depth = 0;
@@ -220,8 +244,11 @@ bool Parser::recover(Boundary boundary) noexcept
             if (boundary == Boundary::Body && starts_line() &&
                 !check(TokenKind::LBrace) && (starts_item() || starts_stmt()))
                 return false;
+            if (boundary == Boundary::Element && leaves_list())
+                return false;
             if (is_here(closed)) {
                 failed_ = false;
+                recovered_at_ = pos_;
                 return true;
             }
             if (check(TokenKind::RBrace) && boundary != Boundary::Item) {
