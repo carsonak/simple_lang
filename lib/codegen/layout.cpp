@@ -3,6 +3,8 @@
 
 #include "ir_emitter_impl.hpp"
 
+#include "slang/hir/packed.hpp"
+
 #include <llvm/IR/DerivedTypes.h>
 
 #include <algorithm>
@@ -47,6 +49,12 @@ void IrEmitter::define_struct(std::size_t idx)
     }
     if (fields.empty())
         fields.push_back(i8_ty_);
+    if (hir_.structs[idx].is_packed) {
+        std::uint32_t bits = 0;
+        for (const auto& f : hir_.structs[idx].fields)
+            bits += plain_bits(hir_, f.type).value_or(0);
+        fields = {llvm::ArrayType::get(i8_ty_, std::max(1U, (bits + 7) / 8))};
+    }
     struct_types_[idx]->setBody(fields, hir_.structs[idx].is_packed);
 }
 

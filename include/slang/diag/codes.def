@@ -88,6 +88,8 @@ SLANG_CODE(S0049, Error, "method that cannot stand outside its type")
 SLANG_CODE(S0050, Error, "unknown or repeated call option")
 SLANG_CODE(S0051, Error, "use of a name that is private to its module")
 SLANG_CODE(S0052, Error, "mark that does not fit the struct")
+SLANG_CODE(S0053, Error, "field type that a packed struct cannot hold")
+SLANG_CODE(S0054, Error, "reference to a field of a packed struct")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

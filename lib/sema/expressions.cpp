@@ -302,6 +302,7 @@ ModuleAnalyzer::lower_addr_of_expr(const ast::AddrOfExpr& e,
 {
     const bool tracked = std::exchange(track_address_, false);
     auto tgt = lower_expr(e.target, kInvalidTypeId);
+    require_address(*tgt);
     const TypeId pty = mod_.types.intern_pointer(
         tgt->type, e.is_mut, tracked);
     return std::make_unique<HirExpr>(HirExpr{

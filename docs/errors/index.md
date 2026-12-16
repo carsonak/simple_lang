@@ -95,6 +95,8 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0050](S0050.md) | unknown or repeated call option |
 | [S0051](S0051.md) | use of a name that is private to its module |
 | [S0052](S0052.md) | mark that does not fit the struct |
+| [S0053](S0053.md) | field type that a packed struct cannot hold |
+| [S0054](S0054.md) | reference to a field of a packed struct |
 
 ## Programs that were stopped
 

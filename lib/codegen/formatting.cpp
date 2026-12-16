@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/hir/packed.hpp"
 #include "slang/support/format.hpp"
 
 #include <llvm/IR/BasicBlock.h>
@@ -388,11 +389,10 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
         return;
     }
     llvm::StructType* type = struct_types_[st.struct_id];
-    // Fields of a packed struct can lie anywhere.
     llvm::Value* packed =
-        type->isPacked()
-            ? builder_.CreateAlignedLoad(type, place, llvm::Align(1))
-            : nullptr;
+        hs.is_packed ? builder_.CreateAlignedLoad(packed_word_type(type), place,
+                                                  llvm::Align(1))
+                     : nullptr;
     emit_append_cstr(buf, support::format("{}.{{ ", hs.name));
     for (std::size_t i = 0; i < hs.fields.size(); ++i) {
         const auto at = static_cast<unsigned>(i);
@@ -400,8 +400,11 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
             emit_append_cstr(buf, ", ");
         emit_append_cstr(buf, support::format("{}: ", hs.fields[i].name));
         if (packed != nullptr) {
-            emit_value_to_fmt_buf(buf, builder_.CreateExtractValue(packed, at),
-                                  hs.fields[i].type, "", true);
+            emit_value_to_fmt_buf(
+                buf,
+                field_of_word(packed, packed_offset(hir_, hs, at),
+                              hs.fields[i].type),
+                hs.fields[i].type, "", true);
         } else {
             emit_place_fmt(buf, builder_.CreateStructGEP(type, place, at),
                            hs.fields[i].type,

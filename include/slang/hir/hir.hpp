@@ -405,6 +405,7 @@ struct HirStructField {
     std::string name;             ///< Field name.
     TypeId type = kInvalidTypeId; ///< Resolved field type.
     bool is_pub = false;          ///< Public visibility flag.
+    source::SourceSpan span = {}; ///< Where it is declared.
 };
 
 /// @brief Which coroutines may reach a value of a struct.

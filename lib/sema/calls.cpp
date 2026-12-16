@@ -185,6 +185,7 @@ ModuleAnalyzer::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig)
         return recv;
     const bool is_mut = pt->is_mut;
     const auto span = recv->span;
+    require_address(*recv);
     return std::make_unique<HirExpr>(HirExpr{
         .type = self_ty,
         .span = span,

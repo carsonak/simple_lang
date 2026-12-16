@@ -16,6 +16,7 @@ add_library(
     module_emitter.cpp
     object_emitter.cpp
     operators.cpp
+    packed.cpp
     pass_pipeline.cpp
     relocation.cpp
     statements.cpp

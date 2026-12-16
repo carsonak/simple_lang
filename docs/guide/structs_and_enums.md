@@ -188,3 +188,25 @@ fun main() {
 ```text output
 true false
 ```
+
+## Packed structs
+
+File formats, network protocols and hardware often put several small numbers into one byte. In a `packed struct` each field takes exactly the bits of its type, the first field the lowest ones:
+
+```slang run
+packed struct Color { blue: u5; green: u6; red: u5; }
+
+fun main() {
+    var c = 0xF81F as u16 as Color;
+    c.green = 63;
+    println(f"{c.red} {c.green} {c.blue} in {size_of![Color]()} bytes");
+    println(f"{c as u16}");
+}
+```
+
+```text output
+31 63 31 in 2 bytes
+65535
+```
+
+Its fields can be integers, `bool`, floats and other packed structs. Such a field has no address, so `c.green.&` is an error (`S0054`): copy it to a variable first.

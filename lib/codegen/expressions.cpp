@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/hir/packed.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -73,6 +74,8 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
             } else if constexpr (std::is_same_v<T, HirSlice>) {
                 return emit_slice(e);
             } else if constexpr (std::is_same_v<T, HirField>) {
+                if (const HirStruct* owner = packed_owner(hir_, *expr))
+                    return emit_packed_field(e, *owner, expr->type);
                 if (e.auto_deref) {
                     llvm::Value* ptr = emit_lvalue_ptr(expr);
                     return builder_.CreateLoad(lower_type(expr->type), ptr);
@@ -92,6 +95,8 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
             } else if constexpr (std::is_same_v<T, HirTry>) {
                 return emit_try(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirStructLit>) {
+                if (hir_.structs[e.struct_id].is_packed)
+                    return emit_packed_literal(e);
                 llvm::Type* sty = struct_types_[e.struct_id];
                 llvm::Value* agg = llvm::Constant::getNullValue(sty);
                 const auto vals = emit_operands(e.fields);

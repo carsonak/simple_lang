@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/hir/packed.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -217,30 +218,20 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
     if (const auto* lr = std::get_if<HirLocalRef>(&expr->kind))
         return lr->is_move ? nullptr : local_ptr(lr->local_id);
     if (const auto* fld = std::get_if<HirField>(&expr->kind)) {
-        llvm::Value* base = nullptr;
-        TypeId struct_tid = fld->target->type;
-        if (fld->auto_deref) {
-            base = emit_borrow(fld->target.get());
-            if (const auto* pt = std::get_if<PointerType>(
-                    &hir_.types.get(struct_tid).kind)) {
-                if (pt->is_region_fat)
-                    base = builder_.CreateExtractValue(base, 0);
-                struct_tid = pt->pointee;
-            }
-        } else {
-            base = emit_lvalue_ptr(fld->target.get());
-        }
-        if (base != nullptr) {
-            if (const auto* st = std::get_if<StructType>(
-                    &hir_.types.get(struct_tid).kind)) {
-                return builder_.CreateStructGEP(
-                    struct_types_[st->struct_id], base, fld->field_index);
-            }
-            if (std::holds_alternative<TupleType>(
-                    hir_.types.get(struct_tid).kind)) {
-                return builder_.CreateStructGEP(
-                    lower_type(struct_tid), base, fld->field_index);
-            }
+        // It may start inside a byte, so it has no address.
+        if (packed_owner(hir_, *expr) != nullptr)
+            return nullptr;
+        TypeId owner = fld->target->type;
+        if (const auto* pt =
+                std::get_if<PointerType>(&hir_.types.get(owner).kind);
+            pt != nullptr && fld->auto_deref)
+            owner = pt->pointee;
+        const auto& kind = hir_.types.get(owner).kind;
+        if (std::holds_alternative<StructType>(kind) ||
+            std::holds_alternative<TupleType>(kind)) {
+            if (llvm::Value* base = field_base(*fld))
+                return builder_.CreateStructGEP(lower_type(owner), base,
+                                                fld->field_index);
         }
     }
     // Indexed and sliced where it is, without a copy.
@@ -286,8 +277,24 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
     return nullptr;
 }
 
+llvm::Value* IrEmitter::field_base(const HirField& field)
+{
+    if (!field.auto_deref)
+        return emit_lvalue_ptr(field.target.get());
+    llvm::Value* base = emit_borrow(field.target.get());
+    const auto* pt =
+        std::get_if<PointerType>(&hir_.types.get(field.target->type).kind);
+    return pt != nullptr && pt->is_region_fat
+               ? builder_.CreateExtractValue(base, 0)
+               : base;
+}
+
 void IrEmitter::emit_assign(const HirAssign& a)
 {
+    if (packed_owner(hir_, *a.target) != nullptr) {
+        emit_packed_assign(a);
+        return;
+    }
     llvm::Value* ptr = emit_lvalue_ptr(a.target.get());
     if (a.op == ast::AssignOp::Assign) {
         llvm::Value* val = emit_expr(a.value.get());

@@ -325,10 +325,13 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
         return finish();
     }
     on_writer("begin_object", {});
-    for (const auto& f : mod.structs[st->struct_id].fields) {
+    const HirStruct& owner = mod.structs[st->struct_id];
+    for (const auto& f : owner.fields) {
+        const ast::Expr* member = b.field(place, f.name);
         on_writer("field", {b.expr(ast::StringLitExpr{
                                 .value = arena.intern(f.name)}),
-                            b.address(b.field(place, f.name))});
+                            // A packed field has no address; it is small.
+                            owner.is_packed ? member : b.address(member)});
     }
     on_writer("end_object", {});
     return finish();

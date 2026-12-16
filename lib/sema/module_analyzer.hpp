@@ -104,6 +104,13 @@ private:
     /// @param prog Parsed file; may be null.
     void index_imports(const ast::Program* prog);
 
+    /// @brief Reports fields of packed structs that are not plain bits.
+    void check_packed_structs();
+
+    /// @brief Reports a reference to a field of a packed struct.
+    /// @param place What the reference is taken of.
+    void require_address(const HirExpr& place);
+
     /// @brief Reports marks on a struct that are unknown or change nothing.
     /// @param decl The struct.
     void check_struct_marks(const ast::StructDecl& decl);

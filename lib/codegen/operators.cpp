@@ -578,6 +578,11 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
 
     llvm::Type* ldst = lower_type(dst_ty);
     llvm::Type* lsrc = src->getType();
+    // A packed struct and an integer of as many bits.
+    if (lsrc->isStructTy() && ldst->isIntegerTy())
+        return value_to_bits(src, src_ty);
+    if (lsrc->isIntegerTy() && ldst->isStructTy())
+        return bits_to_value(src, dst_ty);
     if (lsrc->isIntegerTy() && ldst->isIntegerTy()) {
         const unsigned sb = lsrc->getIntegerBitWidth();
         const unsigned db = ldst->getIntegerBitWidth();

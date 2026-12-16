@@ -367,6 +367,7 @@ ModuleAnalyzer::populate_concrete_struct(
             .name = std::string(f.name),
             .type = resolve_type(f.type, type_env, canonical_name),
             .is_pub = f.is_pub,
+            .span = f.span,
         });
     }
     mod_.structs[sid].fields = std::move(fields);

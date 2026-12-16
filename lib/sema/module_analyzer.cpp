@@ -3,6 +3,7 @@
 
 #include "module_analyzer.hpp"
 
+#include "slang/hir/packed.hpp"
 #include "borrow_check.hpp"
 #include "ownership.hpp"
 #include "type_check.hpp"
@@ -43,6 +44,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
     pass1_index_symbols(programs, imports);
     pass2_lower_bodies();
     check_finite_layouts();
+    check_packed_structs();
     check_types(
         mod_,
         [this](TypeId actual, TypeId expected) {
@@ -206,6 +208,36 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
     cur_module_prefix_.clear();
     cur_type_env_ = nullptr;
     mod_.functions.push_back(std::move(fn));
+}
+
+void ModuleAnalyzer::check_packed_structs()
+{
+    for (const HirStruct& owner : mod_.structs) {
+        if (!owner.is_packed)
+            continue;
+        for (const HirStructField& field : owner.fields) {
+            if (field.type != mod_.types.error_ty() &&
+                !plain_bits(mod_, field.type).has_value())
+                report_once(
+                    Code::S0053,
+                    support::format("field '{}' of a packed struct cannot be a "
+                                    "'{}'",
+                                    field.name,
+                                    mod_.types.to_string(field.type)),
+                    field.span,
+                    "only integers, 'bool', floats and other packed structs "
+                    "are plain bits");
+        }
+    }
+}
+
+void ModuleAnalyzer::require_address(const HirExpr& place)
+{
+    if (packed_owner(mod_, place) != nullptr)
+        report_once(Code::S0054,
+                    "a field of a packed struct has no address: it may start "
+                    "inside a byte",
+                    place.span, "copy it to a variable first");
 }
 
 void ModuleAnalyzer::check_finite_layouts()

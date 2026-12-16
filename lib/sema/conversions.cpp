@@ -4,6 +4,7 @@
 #include "module_analyzer.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/hir/packed.hpp"
 #include "slang/support/format.hpp"
 
 #include <algorithm>
@@ -87,6 +88,13 @@ bool ModuleAnalyzer::is_castable(TypeId src, TypeId dst) const
         return t.is_fixed_int(src);
     if (is_int_like(src) && is_int_like(dst))
         return true;
+    const auto is_packed = [&](TypeId ty) {
+        return std::holds_alternative<StructType>(t.get(ty).kind) &&
+               plain_bits(mod_, ty).has_value();
+    };
+    if ((is_packed(src) && t.is_fixed_int(dst)) ||
+        (t.is_fixed_int(src) && is_packed(dst)))
+        return plain_bits(mod_, src) == plain_bits(mod_, dst);
     const auto is_native_float = [&t](TypeId ty) {
         return ty == t.f32_ty() || ty == t.f64_ty();
     };
