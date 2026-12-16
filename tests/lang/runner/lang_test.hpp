@@ -1,0 +1,93 @@
+/// @file
+/// @brief Language tests: programs that say in comments what must happen.
+
+#ifndef SLANG_TESTS_LANG_LANG_TEST_HPP
+#define SLANG_TESTS_LANG_LANG_TEST_HPP
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace slang::lang_test {
+
+/// @brief What a test must show, taken from its name (`x.reject.sl`).
+enum class Kind : std::uint8_t {
+    Ok,     ///< Compiles without an error or a warning.
+    Reject, ///< Gives exactly the codes marked in it.
+    Trap,   ///< Compiles, then stops with a trap.
+    Run,    ///< Runs, prints what is in `x.out`, and exits as it should.
+    Ir,     ///< Has LLVM IR that satisfies its `CHECK` lines.
+};
+
+/// @brief A diagnostic that a test expects, or that the compiler gave.
+struct Finding {
+    std::string file;     ///< File name, relative to the test.
+    std::size_t line = 0; ///< Line, from 1.
+    std::string code;     ///< For example `S0041`.
+
+    /// @brief Orders findings by place, then code.
+    auto operator<=>(const Finding&) const = default;
+};
+
+/// @brief One test: a file, or a directory with a `slang.toml`.
+struct LangTest {
+    std::filesystem::path path = {};         ///< The file or directory.
+    std::filesystem::path entry = {};        ///< The file with `main`.
+    Kind kind = Kind::Ok;               ///< What it must show.
+    std::vector<std::string> rules = {};     ///< `rule:` ids.
+    std::vector<std::string> args = {};      ///< `args:` of the program.
+    std::vector<std::string> flags = {};     ///< `flags:` of the compiler.
+    std::filesystem::path input = {};        ///< `stdin:` file, or empty.
+    std::string trap = {};                   ///< `trap:` code.
+    int exit_status = 0;                ///< `exit:` status.
+    std::chrono::seconds timeout{10};   ///< `timeout:` of each process.
+    std::vector<Finding> expected = {};      ///< Codes marked with `//~`.
+};
+
+/// @brief Programs and settings that tests need.
+struct Tools {
+    std::filesystem::path slangc;    ///< Compiler to test.
+    std::filesystem::path filecheck; ///< LLVM's FileCheck, for `x.ir.sl`.
+    bool bless = false;              ///< Rewrite `x.out` files instead of comparing.
+};
+
+/// @brief What `find_tests` found.
+struct TestList {
+    std::vector<LangTest> tests;       ///< Tests, ordered by path.
+    std::vector<std::string> problems; ///< Files that are not proper tests.
+};
+
+/// @brief Finds the tests in a directory, or the one test that a path names.
+///
+/// A rejected or trapping program without an accepted twin beside it is a
+/// problem. The twin has the same name up to the first dot.
+/// @param root Directory, file, or directory with a `slang.toml`.
+/// @return Tests and problems.
+[[nodiscard]] TestList find_tests(const std::filesystem::path& root);
+
+/// @brief Reads what a test file expects.
+/// @param path A test file, or a directory with a `slang.toml`.
+/// @return The test, or what is wrong with it.
+[[nodiscard]] std::expected<LangTest, std::string>
+read_test(const std::filesystem::path& path);
+
+/// @brief Runs a test.
+/// @param test Test to run.
+/// @param tools Programs it needs.
+/// @return What went wrong, one entry per line; empty when it passed.
+[[nodiscard]] std::vector<std::string> run_test(const LangTest& test,
+                                                const Tools& tools);
+
+/// @brief Reads a whole file.
+/// @param path File to read.
+/// @return Its content; empty when it cannot be read.
+[[nodiscard]] std::string read_file(const std::filesystem::path& path);
+
+} // namespace slang::lang_test
+
+#endif // SLANG_TESTS_LANG_LANG_TEST_HPP

@@ -5,6 +5,7 @@
 
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
+#include "slang/support/process.hpp"
 
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Module.h>
@@ -18,15 +19,12 @@
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
 
-#include <spawn.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
-#include <cerrno>
-#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace slang::codegen {
@@ -53,37 +51,20 @@ std::string native_linker_driver()
     return ::access(built_with.c_str(), X_OK) == 0 ? built_with : "c++";
 }
 
-/// @brief Runs a program without a shell, so any character in a path is safe.
+/// @brief Runs a program that should print nothing and succeed.
 /// @param args Program, searched in `PATH`, and its arguments.
 /// @return Empty expected when it exits with status 0, or what went wrong.
-std::expected<void, std::string> run_program(std::vector<std::string>& args)
+std::expected<void, std::string> run_program(std::vector<std::string> args)
 {
-    std::vector<char*> argv;
-    for (std::string& arg : args)
-        argv.push_back(arg.data());
-    argv.push_back(nullptr);
-
-    pid_t pid = 0;
-    const int rc =
-        ::posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ);
-    if (rc != 0) {
-        return std::unexpected(
-            support::format("cannot run '{}': {}", args[0], std::strerror(rc)));
-    }
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-            return std::unexpected(support::format("cannot wait for '{}': {}",
-                                               args[0], std::strerror(errno)));
-        }
-    }
-    if (WIFSIGNALED(status)) {
-        return std::unexpected(support::format("'{}' was stopped by signal {}",
-                                           args[0], WTERMSIG(status)));
-    }
-    if (WEXITSTATUS(status) != 0) {
-        return std::unexpected(support::format("'{}' failed with exit code {}",
-                                           args[0], WEXITSTATUS(status)));
+    const std::string name = args.front();
+    const auto result =
+        support::run_process(support::ProcessRequest{.args = std::move(args)});
+    if (!result)
+        return std::unexpected(result.error());
+    if (!result->succeeded()) {
+        return std::unexpected(support::format("'{}' failed: {}\n{}", name,
+                                               result->describe(),
+                                               result->out + result->err));
     }
     return {};
 }
@@ -168,7 +149,7 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
             trace += arg + ' ';
         logger->debug(support::LogCategory::Codegen, trace);
     }
-    return run_program(args);
+    return run_program(std::move(args));
 }
 
 } // namespace slang::codegen

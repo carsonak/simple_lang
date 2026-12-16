@@ -1,0 +1,84 @@
+/// @file
+/// @brief Tests of slang::support::run_process.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <csignal>
+#include <string>
+
+#include "slang/support/process.hpp"
+
+using slang::support::ProcessResult;
+using slang::support::run_process;
+
+namespace {
+
+/// @brief Runs a shell script.
+/// @param script The script.
+/// @param input Its standard input.
+/// @param timeout Time limit, or 0.
+/// @return How it ended.
+ProcessResult run_script(const std::string& script, std::string input = {},
+                         std::chrono::milliseconds timeout = {})
+{
+    const auto result = run_process(
+        {.args = {"sh", "-c", script}, .input = std::move(input), .timeout = timeout});
+    REQUIRE(result.has_value());
+    return *result;
+}
+
+} // namespace
+
+TEST_CASE("Processes report how they ended and what they printed", "[process]")
+{
+    const ProcessResult good = run_script("echo out; echo err >&2");
+    CHECK(good.succeeded());
+    CHECK(good.out == "out\n");
+    CHECK(good.err == "err\n");
+
+    const ProcessResult bad = run_script("exit 3");
+    CHECK_FALSE(bad.succeeded());
+    CHECK(bad.status == 3);
+    CHECK(bad.describe() == "exit status 3");
+
+    const ProcessResult killed = run_script("kill -ABRT $$");
+    CHECK_FALSE(killed.succeeded());
+    CHECK(killed.signal == SIGABRT);
+
+    CHECK_FALSE(run_process({.args = {"/no/such/program"}}).has_value());
+    CHECK_FALSE(run_process({.args = {}}).has_value());
+}
+
+TEST_CASE("Processes get input and can print more than a pipe holds",
+          "[process]")
+{
+    CHECK(run_script("cat").out.empty());
+    const std::string big(1'000'000, 'x');
+    const ProcessResult echoed = run_script("tee /dev/stderr", big);
+    CHECK(echoed.out == big);
+    CHECK(echoed.err == big);
+    // The program may leave its input unread.
+    CHECK(run_script("exit 0", big).succeeded());
+
+    const auto moved = run_process({.args = {"pwd"}, .directory = "/"});
+    REQUIRE(moved.has_value());
+    CHECK(moved->out == "/\n");
+}
+
+TEST_CASE("Processes that run too long are killed with their children",
+          "[process]")
+{
+    using namespace std::chrono_literals;
+    const auto start = std::chrono::steady_clock::now();
+    const ProcessResult slow = run_script("echo begun; sleep 60 & sleep 60", {}, 200ms);
+    CHECK(slow.timed_out);
+    CHECK_FALSE(slow.succeeded());
+    CHECK(slow.out == "begun\n");
+
+    // A program has ended even when a child of it still holds the output open.
+    const ProcessResult left = run_script("sleep 5 & echo done");
+    CHECK(left.succeeded());
+    CHECK(left.out == "done\n");
+    CHECK(std::chrono::steady_clock::now() - start < 4s);
+}

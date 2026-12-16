@@ -89,6 +89,12 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             codegen/test_codegen_values.cpp
         LIBRARIES slang_parser slang_sema slang_codegen slang_module slang_rt
     )
+    slang_add_test(
+        test_process
+        SOURCES support/test_process.cpp
+        LIBRARIES slang_support
+    )
+    add_subdirectory(lang)
     target_compile_definitions(
         test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
     )

@@ -1,0 +1,95 @@
+/// @file
+/// @brief `slang_lang_tests`: runs the language tests in the given directories.
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <iterator>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "runner/lang_test.hpp"
+
+namespace {
+
+/// @brief Writes a test that did not pass.
+/// @param name Path of the test.
+/// @param report What went wrong.
+void print_failure(const std::string& name, const std::vector<std::string>& report)
+{
+    std::cout << "FAILED " << name << '\n';
+    for (const std::string& line : report)
+        std::cout << "    " << line << '\n';
+}
+
+} // namespace
+
+/// @brief Runs every test below the paths on the command line.
+/// @param argc Number of arguments.
+/// @param argv Paths; `--slangc=<path>` names another compiler, `-j<n>` the
+///             number of tests at a time.
+/// @return `0` when there are tests and all of them passed, otherwise `1`.
+int main(int argc, char* argv[])
+{
+    using namespace slang::lang_test;
+
+    Tools tools{
+        .slangc = SLANG_TEST_SLANGC,
+        .filecheck = SLANG_TEST_FILECHECK,
+        .bless = std::getenv("SLANG_BLESS") != nullptr,
+    };
+    std::size_t jobs = std::max(1U, std::thread::hardware_concurrency());
+    TestList all;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg.starts_with("--slangc=")) {
+            tools.slangc = std::filesystem::absolute(arg.substr(9));
+        } else if (arg.starts_with("-j")) {
+            jobs = std::max<std::size_t>(1, std::strtoul(argv[i] + 2, nullptr, 10));
+        } else if (arg.starts_with('-')) {
+            std::cerr << "unknown option '" << arg << "'\n";
+            return 1;
+        } else {
+            TestList found = find_tests(arg);
+            std::ranges::move(found.tests, std::back_inserter(all.tests));
+            std::ranges::move(found.problems, std::back_inserter(all.problems));
+        }
+    }
+
+    for (const std::string& problem : all.problems)
+        std::cout << "FAILED " << problem << '\n';
+    std::atomic<std::size_t> next = 0;
+    std::atomic<std::size_t> failures = 0;
+    std::mutex output;
+    {
+        std::vector<std::jthread> workers;
+        for (std::size_t i = 0; i < std::min(jobs, all.tests.size()); ++i) {
+            workers.emplace_back([&] {
+                for (std::size_t at = next++; at < all.tests.size(); at = next++) {
+                    const LangTest& test = all.tests[at];
+                    const auto report = run_test(test, tools);
+                    if (report.empty())
+                        continue;
+                    ++failures;
+                    const std::scoped_lock lock(output);
+                    print_failure(std::filesystem::relative(test.path).string(),
+                                  report);
+                }
+            });
+        }
+    }
+    std::cout << all.tests.size() - failures << " of " << all.tests.size()
+              << " tests passed";
+    if (!all.problems.empty())
+        std::cout << ", " << all.problems.size() << " problems";
+    std::cout << '\n';
+    if (all.tests.empty())
+        std::cout << "no tests found\n";
+    return failures == 0 && all.problems.empty() && !all.tests.empty() ? 0 : 1;
+}
