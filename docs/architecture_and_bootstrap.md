@@ -38,6 +38,20 @@ All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic
 | **Driver & CLI** | `driver/driver.hpp` | `driver/driver.cpp`, `tools/slangc/main.cpp` | Parses `--log-level`, `--log-filter`, `--emit-comments`, `--no-tokens`, runs file/stdin/multiline-interactive sessions. |
 | **Codegen** | `codegen/llvm_context.hpp` | `codegen/llvm_context.cpp` | Wraps LLVM 21 target initialization, `LLVMContext`, `Module` creation, `llvm::verifyModule`, and IR printing (`i64` + arbitrary `iN` types). |
 
+### How files are divided
+
+- **No source file has more than 1,000 lines.** The test `source_file_sizes` checks it and has no list of exceptions. Split by subject, so that code that changes together stays together, and leave room: 400 to 800 lines is a good size.
+- **A class too large for one file** has its declarations in an internal header next to the `.cpp` files that define its methods. The header lists the methods under the name of their file.
+
+| Class | Header | Files |
+|---|---|---|
+| `Parser` | `include/slang/parser/parser.hpp` | `lib/parser/`: one file per kind of syntax |
+| `ModuleAnalyzer` | `lib/sema/module_analyzer.hpp` | `lib/sema/`: `declarations`, `type_resolution`, `generics`, `bounds`, `constants`, `conversions`, `scopes`, `statements`, `expressions`, `literals`, `names`, `operators`, `calls`, `builtins`, `patterns` |
+| `BorrowPass` | `lib/sema/borrow_pass.hpp` | `lib/sema/borrow_*.cpp` |
+| `IrEmitter` | `lib/codegen/ir_emitter_impl.hpp` | `lib/codegen/`: `module_emitter`, `layout`, `values`, `cleanup`, `relocation`, `statements`, `control_flow`, `expressions`, `constants`, `operators`, `calls`, `formatting`, `coroutines`, `closures`, `dynamic_values` |
+
+- The runtime has a header per part, `include/slang/runtime/rt_*.h`; `runtime_abi.h` includes them all.
+
 ---
 
 ## 3. Instrumentation & Benchmarking
@@ -77,6 +91,8 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 - **Debug and RelWithDebInfo** look for bugs: AddressSanitizer, UBSan, checked indexes in the standard library (`_GLIBCXX_ASSERTIONS`), and uninitialized variables filled with a pattern. Every UBSan finding ends the program, so a test cannot pass with one.
 - **Release** keeps `_FORTIFY_SOURCE` and stack protectors. `-DSIMPLE_LANG_ENABLE_LTO=ON` adds link-time optimization, which needs more memory and is off by default.
 - **`slangc build`** links with the compiler that built the runtime, since sanitizer libraries differ between compilers.
+- **Precompiled headers** (`lib/pch/`, `cmake/precompiled_headers.cmake`) hold only headers that never change: the standard library, LLVM, and Catch2. Each file still includes what it uses; check with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`.
+- **`support::format`** replaces `std::format` in the compiler. `std::format` is inline, so every file that calls it compiles the code for all types that can be formatted.
 - **Memory.** With Ninja, CMake limits parallel compile and link jobs to what the machine's memory allows; this affects only how long a build takes. An installed Catch2 3.8 is used when CMake finds one, and built from source otherwise.
 
 ---
