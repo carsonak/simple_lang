@@ -1,0 +1,83 @@
+# How simple_lang is tested
+
+Far more programs are invalid than valid. Every bug, unclear rule, or construct that has to be rejected gets a test in the same change, so it cannot come back. A fix starts from a test that fails without it, and a rule is tested with a program that it accepts and the nearest one that it rejects.
+
+`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working.
+
+## Where a test goes
+
+| What is tested | Where | Why there |
+|---|---|---|
+| A rule of the language: accepted, rejected, trapping, output | `tests/lang/**.sl` | one program in each file, readable without knowing C++ |
+| What `std` does, and your own programs | `*_test.sl` beside the code | part of the same module, so it reaches private names |
+| The parts of the compiler and the runtime | `tests/**.cpp` (Catch2) | a broken compiler must not be able to pass its own tests |
+| Generated code | `tests/lang/**.ir.sl` | lost speed shows nowhere else |
+| Programs nobody thought of | `tests/fuzz` | |
+| Speed | `benchmarks/kernels` | |
+
+Tests compare the code of a message (`S0041`, `RT0010`), its line, and the exit status. They never compare its wording, so messages can be improved freely.
+
+## Language tests
+
+`tests/lang` holds one program in each file. `slang_lang_tests` (`mise run test:lang`) starts `slangc` for each, with a time limit, so a crash or a hang of the compiler is one failed test. An example:
+
+```slang reject=S0041
+//@ rule: ref.outlive
+fun f() -> *i64 {
+    var x = 1;
+    return x.&;  //~ S0041
+}
+```
+
+The name says what must happen:
+
+| Name | Must |
+|---|---|
+| `x.ok.sl` | compile without an error or a warning |
+| `x.reject.sl` | give exactly the codes marked `//~ S0041`, on exactly those lines (`//~^` means the line above) |
+| `x.trap.sl` | stop with the code in `//@ trap: RT0010` |
+| `x.run.sl` | run, print what is in `x.out`, and exit with `//@ exit: n` (0 without it) |
+| `x.ir.sl` | have LLVM IR that satisfies its `// CHECK` lines |
+| a directory with `slang.toml` | the same for a program of several modules |
+
+- `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same.
+- Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
+- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
+- `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
+- One mistake should give one error. An error that is not marked fails the test.
+
+To run some of them, name a file or a directory: `mise run test:lang tests/lang/types`.
+
+## Codes, rules, and pages
+
+A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
+
+## Examples in documents
+
+`slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A block marked `text output` after it is the expected output.
+
+## Tests written in simple_lang
+
+`slangc test std` runs the tests of the standard library: functions marked `@[test]` in files named `*_test.sl`. `@[traps("RT0010")]` says that a test must stop with this code. Each test runs in its own process, so one that traps does not end the others.
+
+## Freed memory and data races
+
+Ordinary code cannot use freed memory or race, because the compiler rejects it. Mistakes are possible in `@[unsafe]` functions, in `std`, in the runtime, and in the compiler's own checks. `slangc build` and `slangc test` therefore take `--asan` (freed memory and bounds) and `--race` (data races). `slang_lang_tests` takes the same flags, and `mise run verify` uses both on the language tests, the examples, and `std`.
+
+## Generated programs and fuzzing
+
+`tests/fuzz` checks programs that nobody wrote, in two ways:
+
+- `programs`: a generator makes valid programs, which must be accepted, print the same at `-O0` and `-O3`, and run clean with `--asan`. A change that adds a feature to the language adds it to `generator.cpp`.
+- `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR.
+
+The ordinary suite checks the stored inputs and a few random ones with `slang_fuzz_replay`, which needs no fuzzer and names the `--seed` that fails. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
+
+Functions with few possible inputs are tested with all of them, such as arithmetic on every pair of `i8` values and decoding of short UTF-8 sequences.
+
+## Speed
+
+The [kernels](../benchmarks/kernels/README.md) are small programs written in simple_lang, Go, Rust, and Python.
+
+- `mise run bench:count` counts the instructions of the simple_lang versions. Counts repeat and times do not, so a loss of a few percent shows. More than 3% above the stored counts fails `mise run verify`.
+- `mise run bench:compare` measures time and memory against Go and Rust on an idle machine.

@@ -96,42 +96,7 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 - **`support::format`** replaces `std::format` in the compiler. `std::format` is inline, so every file that calls it compiles the code for all types that can be formatted.
 - **Memory.** With Ninja, CMake limits parallel compile and link jobs to what the machine's memory allows; this affects only how long a build takes. An installed Catch2 3.8 is used when CMake finds one, and built from source otherwise.
 
----
-
-### Language tests
-
-`tests/lang` holds one program per file. `slang_lang_tests` (`mise run test:lang`) starts `slangc` for each, with a time limit, so a crash or a hang of the compiler is one failed test. The name says what must happen:
-
-| Name | Must |
-|---|---|
-| `x.ok.sl` | compile without an error or a warning |
-| `x.reject.sl` | give exactly the codes marked `//~ S0041`, on exactly those lines (`//~^` means the line above) |
-| `x.trap.sl` | stop with the code in `//@ trap: RT0010` |
-| `x.run.sl` | run, print what is in `x.out`, and exit with `//@ exit: n` (0 without it) |
-| `x.ir.sl` | have LLVM IR that satisfies its `// CHECK` lines |
-| a directory with `slang.toml` | the same for a program of several modules |
-
-- `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same.
-- Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
-- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
-- `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
-
-`slang_lang_tests --asan` (or `--race`) runs the same programs built with that flag of `slangc build`; `mise run verify` does both, also for `std`.
-
-**Examples in documents are tests too.** `slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A block marked `text output` after it is the expected output.
-
-**`std` is tested in its own language**: `*_test.sl` files beside the code, run by `slangc test std`.
-
-### Generated programs and fuzzing
-
-`tests/fuzz` checks programs that nobody wrote, in two ways:
-
-- `programs`: a generator makes valid programs, which must be accepted, print the same at `-O0` and `-O3`, and run clean with `--asan`. A change that adds a feature to the language adds it to `generator.cpp`.
-- `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR.
-
-The ordinary suite checks the stored inputs and a few random ones with `slang_fuzz_replay`, which needs no fuzzer and names the `--seed` that fails. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
-
-**Codes, rules, and pages stay together.** A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
+How the language, the compiler and their speed are tested is in [How simple_lang is tested](testing.md).
 
 ---
 
