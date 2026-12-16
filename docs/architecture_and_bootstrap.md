@@ -97,6 +97,28 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 
 ---
 
+### Language tests
+
+`tests/lang` holds one program per file. `slang_lang_tests` (`mise run test:lang`) starts `slangc` for each, with a time limit, so a crash or a hang of the compiler is one failed test. The name says what must happen:
+
+| Name | Must |
+|---|---|
+| `x.ok.sl` | compile without an error or a warning |
+| `x.reject.sl` | give exactly the codes marked `//~ S0041`, on exactly those lines (`//~^` means the line above) |
+| `x.trap.sl` | stop with the code in `//@ trap: RT0010` |
+| `x.run.sl` | run, print what is in `x.out`, and exit with `//@ exit: n` (0 without it) |
+| `x.ir.sl` | have LLVM IR that satisfies its `// CHECK` lines |
+| a directory with `slang.toml` | the same for a program of several modules |
+
+- `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same.
+- Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
+- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
+- `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
+
+**Codes, rules, and pages stay together.** A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example, which are compiled. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
+
+---
+
 ## 6. Partial Compilation (`.slmod`), Self-Hosting & REPL Roadmap
 
 1. **Front-to-Back Pipeline Stages (Planned Next)**:

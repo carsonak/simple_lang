@@ -32,7 +32,7 @@ void print_failure(const std::string& name, const std::vector<std::string>& repo
 
 /// @brief Runs every test below the paths on the command line.
 /// @param argc Number of arguments.
-/// @param argv Paths; `--slangc=<path>` names another compiler, `-j<n>` the
+/// @param argv Paths, or none for `tests/lang`; `--slangc=<path>` names another compiler, `-j<n>` the
 ///             number of tests at a time.
 /// @return `0` when there are tests and all of them passed, otherwise `1`.
 int main(int argc, char* argv[])
@@ -55,6 +55,12 @@ int main(int argc, char* argv[])
     };
     std::size_t jobs = std::max(1U, std::thread::hardware_concurrency());
     TestList all;
+    const auto add = [&all](const std::filesystem::path& path) {
+        TestList found = find_tests(path);
+        std::ranges::move(found.tests, std::back_inserter(all.tests));
+        std::ranges::move(found.problems, std::back_inserter(all.problems));
+    };
+    bool has_path = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg.starts_with("--slangc=")) {
@@ -65,11 +71,12 @@ int main(int argc, char* argv[])
             std::cerr << "unknown option '" << arg << "'\n";
             return 1;
         } else {
-            TestList found = find_tests(arg);
-            std::ranges::move(found.tests, std::back_inserter(all.tests));
-            std::ranges::move(found.problems, std::back_inserter(all.problems));
+            add(arg);
+            has_path = true;
         }
     }
+    if (!has_path)
+        add("tests/lang");
 
     for (const std::string& problem : all.problems)
         std::cout << "FAILED " << problem << '\n';

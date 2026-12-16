@@ -49,6 +49,11 @@ description = "Run the tests (Debug preset)"
 depends = ["build"]
 run = "ctest --preset debug"
 
+[tasks."test:lang"]
+description = "Run the language tests, or the ones named: mise run test:lang tests/lang/types"
+depends = ["build"]
+run = "debug/tests/lang/slang_lang_tests"
+
 [tasks."test:gcc"]
 description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"
 run = """

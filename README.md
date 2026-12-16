@@ -13,12 +13,14 @@
 
 ```text
 ├── cmake/                  # C++23 / sanitizer options & LLVM 21 / Catch2 setup
-├── docs/                   # Consolidated language spec, memory/coro design, ANTLR4 grammar
+├── docs/                   # Language specification, memory and coroutine design, grammar
+│   └── errors/             # What each error means, with a failing and a working example
 ├── include/slang/          # Public C++23 headers (support, diag, source, bigint, lexer, driver, codegen)
 ├── lib/                    # Modular C++23 library implementations
 ├── tools/slangc/           # compiler CLI binary entry point
 ├── scripts/                # Standalone helper & encoding scripts
-└── tests/                  # Catch2 v3 unit test suites, test vectors, and micro-benchmarks
+└── tests/                  # Tests of the compiler's parts (Catch2) and micro-benchmarks
+    └── lang/               # Programs that say in comments what must happen
 ```
 
 ## Building, Testing & Benchmarking
@@ -35,6 +37,7 @@ mise run verify       # everything a change must pass before it is merged
 | --- | --- |
 | `doctor` | Checks the tools that the system's package manager provides |
 | `configure`, `build`, `test` | The `debug` preset |
+| `test:lang [path]` | The programs in `tests/lang`, or those in a directory or file of it |
 | `test:gcc`, `test:release` | The same tests with GCC, and optimised |
 | `verify` | Debug tests three times, GCC, release, and the documentation. `QUICK=1` runs the debug tests once |
 | `bench` | Catch2 micro-benchmarks |
