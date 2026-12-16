@@ -22,6 +22,12 @@ function(slang_add_test name)
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)
+    add_test(
+        NAME source_file_sizes
+        COMMAND
+            ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -P
+            ${PROJECT_SOURCE_DIR}/cmake/check_file_sizes.cmake
+    )
     slang_add_test(
         test_bigint
         SOURCES
