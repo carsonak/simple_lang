@@ -85,8 +85,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
 
     const fs::path exe_out = tmp / "std_test_bin";
     DriverOptions opts;
-    opts.build_exe = true;
-    opts.dump_tokens = false;
+    opts.command = slang::driver::Command::Build;
     opts.std_path = std_dir.string();
     opts.output_path = exe_out.string();
     opts.input_files = {main_sl.string()};

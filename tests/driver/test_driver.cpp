@@ -3,13 +3,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <array>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "slang/driver/driver.hpp"
 #include "slang/driver/repl.hpp"
@@ -19,33 +21,145 @@
 using namespace slang::driver;
 using namespace slang::support;
 
-TEST_CASE("Driver parses CLI logging and mode options", "[driver]")
+namespace {
+
+/// @brief Parses a command line.
+/// @param args Arguments after the program name.
+/// @return The options, or the error.
+std::expected<DriverOptions, std::string>
+parse(std::vector<const char*> args)
 {
-    const std::array<const char*, 6> argv = {
-        "slangc", "--log-level=debug", "--log-filter=lexer,driver",
-        "--emit-comments", "--no-tokens", "input.sl",
-    };
-
-    auto opts = parse_cli_args(static_cast<int>(argv.size()), argv.data());
-    REQUIRE(opts.has_value());
-    CHECK(opts->log_level == LogLevel::Debug);
-    CHECK(has_category(opts->log_categories, LogCategory::Lexer));
-    CHECK(has_category(opts->log_categories, LogCategory::Driver));
-    CHECK_FALSE(has_category(opts->log_categories, LogCategory::Codegen));
-    CHECK(opts->emit_comments);
-    CHECK_FALSE(opts->dump_tokens);
-    REQUIRE(opts->input_files.size() == 1);
-    CHECK(opts->input_files[0] == "input.sl");
-
-    const std::array<const char*, 2> bad_argv = {"slangc", "--bogus-flag"};
-    CHECK_FALSE(parse_cli_args(2, bad_argv.data()).has_value());
+    args.insert(args.begin(), "slangc");
+    return parse_cli_args(static_cast<int>(args.size()), args.data());
 }
 
-TEST_CASE("Driver executes buffer mode with token output and caret errors",
-          "[driver]")
+/// @brief What a run of the driver left behind.
+struct Outcome {
+    int status = 0;  ///< Exit status.
+    std::string out; ///< Standard output.
+    std::string err; ///< Standard error.
+};
+
+/// @brief Runs a command on a program given as text.
+/// @param command Command to run.
+/// @param src The program, read as standard input.
+/// @return Exit status and output.
+Outcome run_command(Command command, const std::string& src)
+{
+    DriverOptions opts;
+    opts.command = command;
+    opts.input_files = {"-"};
+    Driver driver(opts);
+    std::istringstream in(src);
+    std::ostringstream out;
+    std::ostringstream err;
+    const int status = driver.run(in, out, err);
+    return {.status = status, .out = out.str(), .err = err.str()};
+}
+
+} // namespace
+
+TEST_CASE("The command line names a command and its files", "[driver]")
+{
+    const auto dump =
+        parse({"dump", "tokens", "--log-level=debug", "--log-filter",
+               "lexer,driver", "--emit-comments", "input.sl"});
+    REQUIRE(dump.has_value());
+    CHECK(dump->command == Command::DumpTokens);
+    CHECK(dump->log_level == LogLevel::Debug);
+    CHECK(has_category(dump->log_categories, LogCategory::Lexer));
+    CHECK(has_category(dump->log_categories, LogCategory::Driver));
+    CHECK_FALSE(has_category(dump->log_categories, LogCategory::Codegen));
+    CHECK(dump->emit_comments);
+    CHECK(dump->input_files == std::vector<std::string>{"input.sl"});
+
+    const auto run = parse({"run", "-O2", "a.sl", "--", "-x", "run"});
+    REQUIRE(run.has_value());
+    CHECK(run->command == Command::Run);
+    CHECK(run->opt_level == slang::codegen::OptLevel::O2);
+    CHECK(run->run_args == std::vector<std::string>{"-x", "run"});
+
+    const auto build = parse({"build", "--profile=alloc,coro", "-o", "x", "a.sl"});
+    REQUIRE(build.has_value());
+    CHECK(build->command == Command::Build);
+    CHECK(build->output_path == "x");
+    CHECK(build->profile_alloc);
+    CHECK_FALSE(build->profile_region);
+    CHECK(build->profile_coro);
+
+    CHECK(parse({"build"}).has_value());
+    CHECK(parse({"check", "a.sl", "b.sl"}).has_value());
+    CHECK(parse({"check", "-"}).has_value());
+    CHECK(parse({"repl"})->command == Command::Repl);
+    CHECK(parse({"dump", "ast", "-"})->command == Command::DumpAst);
+    CHECK(parse({"dump", "hir", "-"})->command == Command::DumpHir);
+    CHECK(parse({"dump", "ir", "-"})->command == Command::DumpIr);
+    CHECK(parse({})->command == Command::Help);
+    CHECK(parse({"--help"})->command == Command::Help);
+    CHECK(parse({"run", "--help"})->command == Command::Help);
+}
+
+TEST_CASE("Wrong command lines are rejected", "[driver]")
+{
+    const std::vector<std::vector<const char*>> wrong = {
+        {"bogus"},
+        {"a.sl"},
+        {"--bogus"},
+        {"run"},
+        {"run", "a.sl", "b.sl"},
+        {"run", "a.sl", "--bogus"},
+        {"run", "a.sl", "-o", "x"},
+        {"run", "a.sl", "--emit-comments"},
+        {"build", "a.sl", "b.sl"},
+        {"build", "a.sl", "-o"},
+        {"build", "a.sl", "--profile=bogus"},
+        {"build", "a.sl", "--", "x"},
+        {"check"},
+        {"check", "--emit-obj", "a.sl"},
+        {"dump"},
+        {"dump", "bogus", "a.sl"},
+        {"dump", "ast"},
+        {"dump", "ast", "a.sl", "b.sl"},
+        {"repl", "a.sl"},
+    };
+    for (const auto& args : wrong) {
+        std::string line;
+        for (const char* arg : args)
+            line += std::string(" ") + arg;
+        INFO("slangc" << line);
+        CHECK_FALSE(parse(args).has_value());
+    }
+}
+
+TEST_CASE("Flags that became commands name their replacement", "[driver]")
+{
+    const std::vector<std::pair<const char*, const char*>> replaced = {
+        {"--run", "slangc run"},
+        {"--repl", "slangc repl"},
+        {"--dump-tokens", "slangc dump tokens"},
+        {"--dump-ast", "slangc dump ast"},
+        {"--emit-hir", "slangc dump hir"},
+        {"--emit-ir", "slangc dump ir"},
+        {"--no-tokens", "slangc check"},
+    };
+    for (const auto& [flag, command] : replaced) {
+        INFO(flag);
+        const auto first = parse({flag, "a.sl"});
+        REQUIRE_FALSE(first.has_value());
+        CHECK(first.error().contains(command));
+        const auto later = parse({"check", "a.sl", flag});
+        REQUIRE_FALSE(later.has_value());
+        CHECK(later.error().contains(command));
+    }
+    CHECK(parse({"a.sl"}).error().contains("slangc run a.sl"));
+}
+
+TEST_CASE("dump tokens prints tokens, or errors with a caret", "[driver]")
 {
     {
         DriverOptions opts;
+        opts.command = Command::DumpTokens;
+        opts.input_files = {"-"};
         opts.log_level = LogLevel::Debug;
         opts.log_categories = LogCategory::Lexer | LogCategory::Driver;
         Driver driver(opts);
@@ -57,77 +171,45 @@ TEST_CASE("Driver executes buffer mode with token output and caret errors",
 
         CHECK(driver.run(in, out, err, &logs) == 0);
         CHECK(err.str().empty());
-        CHECK(out.str().find("KW_FUN") != std::string::npos);
-        CHECK(out.str().find("NUM = 0z10") != std::string::npos);
-        CHECK(logs.str().find("[debug][driver] begin driver_run") !=
-              std::string::npos);
+        CHECK(out.str().contains("KW_FUN"));
+        CHECK(out.str().contains("NUM = 0z10"));
+        CHECK(logs.str().contains("[debug][driver] begin driver_run"));
     }
 
-    {
-        Driver driver(DriverOptions{});
-        std::istringstream in("const bad = \"unclosed;");
-        std::ostringstream out;
-        std::ostringstream err;
-
-        CHECK(driver.run(in, out, err) == 1);
-        CHECK(out.str().empty());
-        CHECK(err.str().find("error[L0004]: unterminated string literal") !=
-              std::string::npos);
-        CHECK(err.str().find("^~~~~~~~~") != std::string::npos);
-    }
+    const Outcome bad = run_command(Command::DumpTokens, "const bad = \"unclosed;");
+    CHECK(bad.status == 1);
+    CHECK(bad.out.empty());
+    CHECK(bad.err.contains("error[L0004]"));
+    CHECK(bad.err.contains("^~~~~~~~~"));
 }
 
-TEST_CASE("Driver interactive mode handles multiline nested block comments",
-          "[driver]")
+TEST_CASE("check reports errors and prints nothing else", "[driver]")
 {
-    DriverOptions opts;
-    opts.interactive = true;
-    Driver driver(opts);
+    const Outcome good = run_command(Command::Check, "fun f() -> i64 { return 1; }");
+    CHECK(good.status == 0);
+    CHECK(good.out.empty());
+    CHECK(good.err.empty());
 
-    std::istringstream in("1 /* outer\n/* inner */ end */ + 2\nexit\n");
-    std::ostringstream out;
-    std::ostringstream err;
-
-    CHECK(driver.run(in, out, err) == 0);
-    CHECK(err.str().empty());
-    CHECK(out.str().find("... ") != std::string::npos);
-    CHECK(out.str().find("NUM = 1") != std::string::npos);
-    CHECK(out.str().find("OP_ADD") != std::string::npos);
-    CHECK(out.str().find("NUM = 2") != std::string::npos);
+    const Outcome bad = run_command(Command::Check, "fun f() -> i64 { return nope; }");
+    CHECK(bad.status == 1);
+    CHECK(bad.out.empty());
+    CHECK(bad.err.contains("error[S0"));
 }
 
-TEST_CASE("Driver supports --dump-ast and --emit-hir modes", "[driver]")
+TEST_CASE("dump prints the syntax tree, the HIR, or the IR", "[driver]")
 {
     const std::string src = "fun add(a: i64, b: i64) -> i64 { return a + b; }";
-
-    {
-        DriverOptions opts;
-        opts.dump_ast = true;
-        opts.dump_tokens = false;
-        Driver driver(opts);
-
-        std::istringstream in(src);
-        std::ostringstream out;
-        std::ostringstream err;
-        CHECK(driver.run(in, out, err) == 0);
-        CHECK(err.str() == "");
-        CHECK(out.str().find("(fun add") != std::string::npos);
-    }
-
-    {
-        DriverOptions opts;
-        opts.emit_hir = true;
-        opts.dump_tokens = false;
-        Driver driver(opts);
-
-        std::istringstream in(src);
-        std::ostringstream out;
-        std::ostringstream err;
-        CHECK(driver.run(in, out, err) == 0);
-        CHECK(err.str() == "");
-        CHECK(out.str().find("hir module <stdin>") != std::string::npos);
-        CHECK(out.str().find("fun add(") != std::string::npos);
-    }
+    const auto dump = [&src](Command command) {
+        const Outcome res = run_command(command, src);
+        CHECK(res.status == 0);
+        CHECK(res.err == "");
+        return res.out;
+    };
+    CHECK(dump(Command::DumpAst).contains("(fun add"));
+    const std::string hir = dump(Command::DumpHir);
+    CHECK(hir.contains("hir module <stdin>"));
+    CHECK(hir.contains("fun add("));
+    CHECK(dump(Command::DumpIr).contains("define"));
 }
 
 TEST_CASE("ReplSession evaluates expressions, persists vars/structs/funcs, and handles meta-commands",
@@ -214,24 +296,22 @@ TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build w
     // 1. Multi-module JIT run
     {
         DriverOptions opts;
-        opts.run_jit = true;
-        opts.dump_tokens = false;
+        opts.command = Command::Run;
         opts.input_files = {entry_sl.string()};
         Driver driver(opts);
         std::istringstream in;
         std::ostringstream out;
         std::ostringstream err;
-        CHECK(driver.run(in, out, err) == 0);
+        CHECK(driver.run(in, out, err) == 142);
         CHECK(err.str() == "");
-        CHECK(out.str().find("142") != std::string::npos);
+        CHECK(out.str() == "");
     }
 
     // 2. Native AOT `slangc build` executable
     const fs::path exe_out = tmp / "demo_bin";
     {
         DriverOptions opts;
-        opts.build_exe = true;
-        opts.dump_tokens = false;
+        opts.command = Command::Build;
         opts.output_path = exe_out.string();
         opts.input_files = {entry_sl.string()};
         Driver driver(opts);
@@ -265,8 +345,7 @@ TEST_CASE("Executables are linked without a shell, so any path works",
 
     const auto build_to = [&](const fs::path& exe_path, std::string& errors) {
         DriverOptions opts;
-        opts.build_exe = true;
-        opts.dump_tokens = false;
+        opts.command = Command::Build;
         opts.output_path = exe_path.string();
         opts.input_files = {(dir / "main.sl").string()};
         Driver driver(opts);
@@ -328,8 +407,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
     // 1. Verify -g and --frame-pointers in emitted IR
     {
         DriverOptions opts;
-        opts.emit_ir = true;
-        opts.dump_tokens = false;
+        opts.command = Command::DumpIr;
         opts.emit_debug_info = true;
         opts.frame_pointers = true;
         opts.input_files = {src_sl.string()};
@@ -351,8 +429,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
     const fs::path trace_out = tmp / "trace.json";
     {
         DriverOptions opts;
-        opts.build_exe = true;
-        opts.dump_tokens = false;
+        opts.command = Command::Build;
         opts.emit_debug_info = true;
         opts.frame_pointers = true;
         opts.profile_alloc = true;
@@ -415,19 +492,13 @@ fun main() -> core.Result![(), str] { return core.Result.Ok(()); }
                           "fun main() -> i32 { return 7; }") == 7);
 
     const auto run = [](const std::string& src) {
-        DriverOptions opts;
-        opts.run_jit = true;
-        opts.dump_tokens = false;
-        Driver driver(opts);
-        std::istringstream in(src);
-        std::ostringstream out;
-        std::ostringstream err;
-        const int rc = driver.run(in, out, err);
-        return std::format("{} {}{}", rc, out.str(),
-                           err.str().substr(0, err.str().find(']')));
+        const Outcome res = run_command(Command::Run, src);
+        CHECK(res.out == "");
+        return std::format("{} {}", res.status,
+                           res.err.substr(0, res.err.find(']')));
     };
-    CHECK(run("fun main() -> i32 { return -3; }") == "0 -3\n");
-    CHECK(run("fun main() { }") == "0 0\n");
+    CHECK(run("fun main() -> i32 { return -3; }") == "-3 ");
+    CHECK(run("fun main() { }") == "0 ");
     CHECK(run("fun main() -> str { return \"a\"; }") == "1 error[S0036");
     CHECK(run("fun main(a: i64) -> i64 { return a; }") == "1 error[S0036");
     CHECK(run("fun f() { }") == "1 error[S0036");
@@ -445,8 +516,7 @@ TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
         << "import util;\nfun main() -> i64 { return util.broken(); }\n";
 
     DriverOptions opts;
-    opts.emit_hir = true;
-    opts.dump_tokens = false;
+    opts.command = Command::DumpHir;
     opts.input_files = {(tmp / "main.sl").string()};
     Driver driver(opts);
     std::istringstream in;
@@ -477,8 +547,7 @@ TEST_CASE("An entry file named without a directory finds its modules",
            "tables.C.len() as i64) as i32;\n}\n";
 
     DriverOptions opts;
-    opts.run_jit = true;
-    opts.dump_tokens = false;
+    opts.command = Command::Run;
     opts.input_files = {"main.sl"};
     Driver driver(opts);
     std::istringstream in;
@@ -488,8 +557,48 @@ TEST_CASE("An entry file named without a directory finds its modules",
     fs::current_path(tmp);
     const int rc = driver.run(in, out, err);
     fs::current_path(before);
-    CHECK(rc == 0);
+    CHECK(rc == 13);
     CHECK(err.str() == "");
-    CHECK(out.str() == "13\n");
+    CHECK(out.str() == "");
+    fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("build without a file builds the project around it",
+          "[driver][e2e][modules]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_project_build_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "app/util", ec);
+
+    const auto build = [&tmp](const fs::path& from) {
+        DriverOptions opts;
+        opts.command = Command::Build;
+        opts.output_path = (tmp / "program").string();
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const fs::path before = fs::current_path();
+        fs::current_path(from);
+        const int rc = driver.run(in, out, err);
+        fs::current_path(before);
+        CHECK((rc == 0) == err.str().empty());
+        return rc;
+    };
+
+    std::ofstream(tmp / "slang.toml")
+        << "[package]\nname = \"demo\"\nentry = \"app\"\n";
+    CHECK(build(tmp) == 1); // no app/main.sl
+    std::ofstream(tmp / "app/main.sl")
+        << "import util;\nfun main() -> i32 { return util.seven(); }\n";
+    std::ofstream(tmp / "app/util/util.sl")
+        << "pub fun seven() -> i32 { return 7; }\n";
+    CHECK(build(tmp) == 0);
+    CHECK(build(tmp / "app/util") == 0);
+    const int rc = std::system((tmp / "program").string().c_str());
+    CHECK(WIFEXITED(rc));
+    CHECK(WEXITSTATUS(rc) == 7);
     fs::remove_all(tmp, ec);
 }

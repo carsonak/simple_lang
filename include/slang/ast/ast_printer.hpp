@@ -1,5 +1,5 @@
 /// @file
-/// @brief Deterministic human-readable AST pretty-printer (`--dump-ast`).
+/// @brief Deterministic human-readable AST pretty-printer (`slangc dump ast`).
 
 #ifndef SLANG_AST_AST_PRINTER_HPP
 #define SLANG_AST_AST_PRINTER_HPP

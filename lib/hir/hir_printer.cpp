@@ -1,5 +1,5 @@
 /// @file
-/// @brief Implementation of the Typed HIR pretty-printer (`--emit-hir`).
+/// @brief Implementation of the Typed HIR pretty-printer (`slangc dump hir`).
 
 #include "slang/hir/hir_printer.hpp"
 

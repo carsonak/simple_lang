@@ -50,15 +50,17 @@ ctest --preset debug
 
 See [Compilers and checks](docs/architecture_and_bootstrap.md#5-compilers-and-checks) for how warnings, sanitizers, and attributes are chosen.
 
-## `slangc` CLI Options
+## Using `slangc`
 
-| Flag | Description |
+| Command | Does |
 | --- | --- |
-| `-h`, `--help` | Show CLI usage information |
-| `--emit-comments` | Include `//` and nested `/* ... */` comment tokens in output |
-| `--no-tokens` | Suppress token stream output (diagnostics still render to stderr) |
-| `--log-level=<lvl>` | Configure compiler logging (`trace`, `debug`, `info`, `warn`, `error`, `off`) |
-| `--log-filter=<cats>` | Comma-separated categories (`driver`, `source`, `lexer`, `bigint`, `codegen`, `all`) |
+| `slangc run f.sl [-- args]` | Runs a program and exits with the status of its `main` |
+| `slangc build [f.sl] [-o out]` | Makes an executable; with `--emit-obj`, an object file. Without a file, builds `main.sl` in the entry directory that `slang.toml` names |
+| `slangc check f.sl ...` | Reports errors without making anything |
+| `slangc repl` | Reads, evaluates, and prints, one line at a time |
+| `slangc dump tokens\|ast\|hir\|ir f.sl` | Prints what one stage of the compiler made |
+
+A file named `-` is read from standard input. `slangc help` lists the options.
 
 ## Integer Bases & Syntax Highlights
 

@@ -504,8 +504,7 @@ fun main() -> i32 {{
 }}
 )SL", rounds);
         DriverOptions opts;
-        opts.build_exe = true;
-        opts.dump_tokens = false;
+        opts.command = slang::driver::Command::Build;
         opts.profile_region = true;
         opts.std_path = std_dir.string();
         opts.output_path = (tmp / "program").string();
