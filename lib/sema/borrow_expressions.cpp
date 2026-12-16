@@ -4,9 +4,9 @@
 #include "borrow_pass.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
-#include <format>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -137,7 +137,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e)
         }
         if (holds_ref_local(id)) {
             check_use(flow_.loans[id],
-                      std::format("'{}'", fn_->locals[id].name), expr.span);
+                      support::format("'{}'", fn_->locals[id].name), expr.span);
             add_loans(out, flow_.loans[id]);
         }
         if (e.capture_is_move[i])

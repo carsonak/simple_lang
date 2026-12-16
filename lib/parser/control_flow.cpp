@@ -5,8 +5,8 @@
 
 #include "parser_internal.hpp"
 #include "slang/bigint/bigint.hpp"
+#include "slang/support/format.hpp"
 
-#include <format>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -237,7 +237,7 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
             .span = merge_span(start, number.span),
             .kind = ast::IntPattern{
                 .raw = arena.intern(
-                    std::format("{}{}", is_negative ? "-" : "", number.lexeme)),
+                    support::format("{}{}", is_negative ? "-" : "", number.lexeme)),
                 .value = is_negative ? -value : std::move(value)},
         });
     }
@@ -303,7 +303,7 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
 
     diag_.report_error(
         "P0007",
-        std::format("expected pattern, found '{}'", lexer::to_string(tok.kind)),
+        support::format("expected pattern, found '{}'", lexer::to_string(tok.kind)),
         tok.span);
     advance();
     return arena.make<ast::Pattern>(

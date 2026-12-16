@@ -8,10 +8,10 @@
 
 #include "analyzer_types.hpp"
 #include "slang/ast/arena.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -74,7 +74,7 @@ private:
             const auto& decl = deref_item(item);
             if (decl.name != "_" && !seen.insert(decl.name).second)
                 report_once("S0001",
-                            std::format("duplicate {} '{}'", what, decl.name),
+                            support::format("duplicate {} '{}'", what, decl.name),
                             decl.span);
         }
     }

@@ -4,12 +4,12 @@
 #include "module_analyzer.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 #include "syntax_queries.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <optional>
 #include <set>
@@ -43,7 +43,7 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
         std::get_if<InterfaceType>(&mod_.types.get(type).kind);
     if (iface == nullptr) {
         report_once("S0008",
-                    std::format("'{}' is not an interface",
+                    support::format("'{}' is not an interface",
                                 mod_.types.to_string(type)),
                     node->span);
         return std::nullopt;
@@ -204,9 +204,9 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
         const TypeId ret =
             substitute(req.ret, concrete, bound.iface, env);
         const auto found =
-            fn_sigs_.find(std::format("{}.{}", owner, req.name));
+            fn_sigs_.find(support::format("{}.{}", owner, req.name));
         if (owner.empty() || found == fn_sigs_.end()) {
-            problems.push_back(std::format("missing method '{}': {}",
+            problems.push_back(support::format("missing method '{}': {}",
                                            req.name,
                                            signature_text(want, ret)));
             continue;
@@ -221,7 +221,7 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
                 static_cast<std::ptrdiff_t>(self_count),
             sig.param_types.end());
         if (have != want || sig.ret_type != ret) {
-            problems.push_back(std::format(
+            problems.push_back(support::format(
                 "'{}' is {}, not {}", req.name,
                 signature_text(have, sig.ret_type),
                 signature_text(want, ret)));
@@ -291,12 +291,12 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
                            return b.iface == bound.iface &&
                                   b.args == bound.args;
                        });
-        detail = std::format("declare '{}: {}'", types.to_string(type),
+        detail = support::format("declare '{}: {}'", types.to_string(type),
                              name);
     }
     if (!ok) {
         report_once("S0008",
-                    std::format("type '{}' does not satisfy '{}'",
+                    support::format("type '{}' does not satisfy '{}'",
                                 mod_.types.to_string(type), name),
                     span, std::move(detail));
     }
@@ -363,7 +363,7 @@ ModuleAnalyzer::check_generic_methods(
     for (const ast::FunDecl* m : methods) {
         if (m->generics.empty())
             continue;
-        const std::string name = std::format("{}.{}", owner, m->name);
+        const std::string name = support::format("{}.{}", owner, m->name);
         auto env = outer;
         param_bounds_ = outer_bounds;
         const ScopedModulePrefix in_module(*this, module_prefix_of(owner));

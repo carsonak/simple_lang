@@ -3,6 +3,8 @@
 
 #include "slang/sema/sema.hpp"
 
+#include "slang/support/logger.hpp"
+
 #include "module_analyzer.hpp"
 
 #include <set>

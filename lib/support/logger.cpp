@@ -3,8 +3,9 @@
 
 #include "slang/support/logger.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cctype>
-#include <format>
 
 namespace slang::support {
 
@@ -96,7 +97,7 @@ ScopedPhaseTimer::ScopedPhaseTimer(Logger* logger, LogCategory category,
     if (active_) {
         start_ = std::chrono::steady_clock::now();
         logger_->log(level_, category_,
-                     std::format("begin {}", phase_name_));
+                     support::format("begin {}", phase_name_));
     }
 }
 
@@ -110,7 +111,7 @@ ScopedPhaseTimer::~ScopedPhaseTimer()
             std::chrono::steady_clock::now() - start_)
             .count();
     logger_->log(level_, category_,
-                 std::format("end {} ({} us)", phase_name_, elapsed_us));
+                 support::format("end {} ({} us)", phase_name_, elapsed_us));
 }
 
 std::string_view to_string(LogLevel level) noexcept
@@ -155,7 +156,7 @@ std::expected<LogLevel, std::string> parse_log_level(std::string_view text)
     if (lower == "error") return LogLevel::Error;
     if (lower == "off" || lower == "none") return LogLevel::Off;
     return std::unexpected(
-        std::format("invalid log level '{}'", trim_ascii(text)));
+        support::format("invalid log level '{}'", trim_ascii(text)));
 }
 
 std::expected<LogCategory, std::string> parse_log_filter(std::string_view text)
@@ -199,7 +200,7 @@ std::expected<LogCategory, std::string> parse_log_filter(std::string_view text)
             mask = mask | LogCategory::Runtime;
         else
             return std::unexpected(
-                std::format("unknown log category '{}'", item));
+                support::format("unknown log category '{}'", item));
 
         if (comma == std::string_view::npos)
             break;

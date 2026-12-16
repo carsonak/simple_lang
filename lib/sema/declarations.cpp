@@ -4,11 +4,11 @@
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <span>
 #include <string>
@@ -27,14 +27,14 @@ std::string ModuleAnalyzer::qualify_name(std::string_view prefix,
 {
     if (prefix.empty())
         return std::string(name);
-    return std::format("{}.{}", prefix, name);
+    return support::format("{}.{}", prefix, name);
 }
 
 std::string
 ModuleAnalyzer::resolve_local_or_qualified(std::string_view name) const
 {
     if (!cur_module_prefix_.empty()) {
-        const std::string q = std::format("{}.{}", cur_module_prefix_, name);
+        const std::string q = support::format("{}.{}", cur_module_prefix_, name);
         if (fn_sigs_.contains(q) || struct_decls_.contains(q) ||
             enum_decls_.contains(q) || const_decls_.contains(q) ||
             alias_decls_.contains(q) || interface_decls_.contains(q)) {
@@ -158,7 +158,7 @@ void ModuleAnalyzer::check_duplicate(std::string_view name,
     const std::string key(name);
     if (!top_symbols_.insert(key).second) {
         diag_.report_error(
-            "S0001", std::format("duplicate top-level symbol '{}'", name),
+            "S0001", support::format("duplicate top-level symbol '{}'", name),
             span);
     }
 }
@@ -309,7 +309,7 @@ ModuleAnalyzer::populate_concrete_struct(
         [](const ast::FunDecl* m) { return m->name == "drop"; });
     if (has_drop) {
         hs.implements_drop = true;
-        hs.drop_fn_name = std::format("{}.drop", canonical_name);
+        hs.drop_fn_name = support::format("{}.drop", canonical_name);
     }
     // Only std containers name a method `relocate` for the compiler.
     if ((canonical_name.starts_with("std.collections.") ||
@@ -317,7 +317,7 @@ ModuleAnalyzer::populate_concrete_struct(
         std::ranges::any_of(decl->methods, [](const ast::FunDecl* m) {
             return m->name == "relocate";
         })) {
-        hs.relocate_fn_name = std::format("{}.relocate", canonical_name);
+        hs.relocate_fn_name = support::format("{}.relocate", canonical_name);
     }
     cur_module_prefix_ = prev_pref;
 }
@@ -330,7 +330,7 @@ ModuleAnalyzer::register_methods(const std::string& owner,
 {
     std::vector<std::string> names;
     for (const ast::FunDecl* m : decls) {
-        const std::string mname = std::format("{}.{}", owner, m->name);
+        const std::string mname = support::format("{}.{}", owner, m->name);
         names.push_back(mname);
         FnSig sig{
             .name = mname,

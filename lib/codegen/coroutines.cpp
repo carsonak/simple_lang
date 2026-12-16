@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <llvm/IR/Attributes.h>
 #include <llvm/IR/BasicBlock.h>
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <string>
 #include <vector>
 
@@ -109,7 +109,7 @@ llvm::Value* IrEmitter::emit_coro_spawn(const HirCall& call, TypeId ret)
     }
 
     const std::string thunk_name =
-        std::format("__coro_thunk_{}_{}", call.callee_name, thunk_counter_++);
+        support::format("__coro_thunk_{}_{}", call.callee_name, thunk_counter_++);
     auto* thunk_ft = llvm::FunctionType::get(i64_ty_, {ptr_ty_}, false);
     auto* thunk = llvm::Function::Create(
         thunk_ft, llvm::Function::InternalLinkage, thunk_name, mod_);

@@ -3,6 +3,9 @@
 
 #include "slang/codegen/jit_engine.hpp"
 
+#include "slang/runtime/runtime_abi.h"
+#include "slang/support/logger.hpp"
+
 #include <llvm/ExecutionEngine/Orc/Core.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
@@ -11,7 +14,6 @@
 #include <llvm/Support/Error.h>
 #include <llvm/Support/TargetSelect.h>
 
-#include <format>
 #include <mutex>
 #include <utility>
 

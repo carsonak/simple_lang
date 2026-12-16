@@ -3,8 +3,9 @@
 
 #include "slang/hir/types.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <charconv>
-#include <format>
 
 namespace slang::hir {
 
@@ -288,11 +289,11 @@ std::string TypeTable::to_string(TypeId id) const
             else if constexpr (std::is_same_v<T, BoolType>) return "bool";
             else if constexpr (std::is_same_v<T, CharType>) return "char";
             else if constexpr (std::is_same_v<T, SignedIntType>)
-                return t.is_size ? "isize" : std::format("i{}", t.bits);
+                return t.is_size ? "isize" : support::format("i{}", t.bits);
             else if constexpr (std::is_same_v<T, UnsignedIntType>)
-                return t.is_size ? "usize" : std::format("u{}", t.bits);
+                return t.is_size ? "usize" : support::format("u{}", t.bits);
             else if constexpr (std::is_same_v<T, FloatType>)
-                return std::format("f{}", t.bits);
+                return support::format("f{}", t.bits);
             else if constexpr (std::is_same_v<T, StrType>) return "str";
             else if constexpr (std::is_same_v<T, BigIntType>) return "bigint";
             else if constexpr (std::is_same_v<T, BigRatType>) return "bigrat";
@@ -307,7 +308,7 @@ std::string TypeTable::to_string(TypeId id) const
             } else if constexpr (std::is_same_v<T, SliceType>) {
                 return (t.is_mut ? "[]mut " : "[]") + to_string(t.elem);
             } else if constexpr (std::is_same_v<T, ArrayType>) {
-                return std::format("[{}]{}", t.length, to_string(t.elem));
+                return support::format("[{}]{}", t.length, to_string(t.elem));
             } else if constexpr (std::is_same_v<T, TupleType>) {
                 std::string out = "(";
                 for (std::size_t i = 0; i < t.elems.size(); ++i) {
@@ -332,9 +333,9 @@ std::string TypeTable::to_string(TypeId id) const
             else if constexpr (std::is_same_v<T, TypeParamType>) return t.name;
             else if constexpr (std::is_same_v<T, RegionType>) return "Region";
             else if constexpr (std::is_same_v<T, TaskType>)
-                return std::format("Task![{}]", to_string(t.result));
+                return support::format("Task![{}]", to_string(t.result));
             else if constexpr (std::is_same_v<T, ChanType>)
-                return std::format("Chan![{}]", to_string(t.elem));
+                return support::format("Chan![{}]", to_string(t.elem));
             else if constexpr (std::is_same_v<T, AnyType>)
                 return "Any";
             else if constexpr (std::is_same_v<T, UnionType>) {

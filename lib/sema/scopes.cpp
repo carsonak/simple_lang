@@ -4,9 +4,9 @@
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
-#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,7 +57,7 @@ ModuleAnalyzer::declare_local(std::string_view name, TypeId type, bool is_const,
         for (const LocalId other : scopes_.back().declared_locals) {
             if (local_states_[other].name == name)
                 report_once("S0001",
-                            std::format("'{}' is already declared in this "
+                            support::format("'{}' is already declared in this "
                                         "scope",
                                         name),
                             span);
@@ -170,8 +170,8 @@ ModuleAnalyzer::find_target_scope(std::string_view label, bool must_be_loop,
     diag_.report_error(
         "S0011",
         label.empty()
-            ? std::format("'{}' used outside enclosing target block/loop", kw)
-            : std::format("'{}' references unknown label ':{}'", kw, label),
+            ? support::format("'{}' used outside enclosing target block/loop", kw)
+            : support::format("'{}' references unknown label ':{}'", kw, label),
         span);
     return std::nullopt;
 }
@@ -206,7 +206,7 @@ bool ModuleAnalyzer::is_zero_initializable(TypeId ty) const
                 }
                 return true;
             } else if constexpr (std::is_same_v<T, StructType>) {
-                const std::string ctor = std::format("{}.new", k.name);
+                const std::string ctor = support::format("{}.new", k.name);
                 if (fn_sigs_.contains(ctor)) {
                     const auto& sig = fn_sigs_.at(ctor);
                     bool has_zero_arg = true;
@@ -243,7 +243,7 @@ ModuleAnalyzer::synthesize_default_init(TypeId ty, source::SourceSpan span)
     }
     if (const auto* st =
             std::get_if<StructType>(&mod_.types.get(ty).kind)) {
-        const std::string ctor = std::format("{}.new", st->name);
+        const std::string ctor = support::format("{}.new", st->name);
         if (fn_sigs_.contains(ctor)) {
             const auto& sig = fn_sigs_.at(ctor);
             bool can_call = true;
@@ -274,7 +274,7 @@ ModuleAnalyzer::synthesize_default_init(TypeId ty, source::SourceSpan span)
     if (!is_zero_initializable(ty)) {
         diag_.report_error(
             "S0020",
-            std::format(
+            support::format(
                 "type '{}' cannot be zero-initialized; provide an explicit initializer or wrap in Option![T]",
                 mod_.types.to_string(ty)),
             span);
@@ -331,7 +331,7 @@ void ModuleAnalyzer::require_unsafe(std::string_view what,
 {
     if (!cur_unsafe_)
         report_once("S0038",
-                    std::format("{} needs a function marked '@[unsafe]'",
+                    support::format("{} needs a function marked '@[unsafe]'",
                                 what),
                     span,
                     "the author of such a function, not the compiler, "

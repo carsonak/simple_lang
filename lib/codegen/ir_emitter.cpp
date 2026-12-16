@@ -3,6 +3,8 @@
 
 #include "slang/codegen/ir_emitter.hpp"
 
+#include "slang/support/logger.hpp"
+
 #include "ir_emitter_impl.hpp"
 
 #include <expected>

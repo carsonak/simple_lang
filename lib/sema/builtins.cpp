@@ -6,11 +6,11 @@
 #include "json_derive.hpp"
 #include "place.hpp"
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <format>
 #include <memory>
 #include <set>
 #include <span>
@@ -70,7 +70,7 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
             !std::holds_alternative<UnsignedIntType>(k)) {
             diag_.report_error(
                 "S0028",
-                std::format("values of type '{}' cannot be hashed",
+                support::format("values of type '{}' cannot be hashed",
                             mod_.types.to_string(val->type)),
                 span, "use str, bool, or a fixed-width integer as key");
         }
@@ -96,7 +96,7 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         "slice_from_raw", "str_from_raw", "slice_ptr", "str_ptr",
         "relocate_in_place"};
     if (std::ranges::find(kRawMemory, id.name) != kRawMemory.end())
-        require_unsafe(std::format("'{}'", id.name), span);
+        require_unsafe(support::format("'{}'", id.name), span);
     if (id.name == "ptr_offset" && call.args.size() == 2) {
         auto p = lower_expr(call.args[0], kInvalidTypeId);
         auto off = lower_expr(call.args[1], mod_.types.usize_ty());
@@ -239,7 +239,7 @@ ModuleAnalyzer::lower_drop_call(const ast::CallExpr& call,
         !type_needs_drop(mod_, arg->type)) {
         diag_.report_error(
             "S0015",
-            std::format(
+            support::format(
                 "cannot call drop() on trivial type '{}' (does not implement Drop)",
                 mod_.types.to_string(arg->type)),
             span);
@@ -267,7 +267,7 @@ ModuleAnalyzer::lower_static_builtin_call(const ast::IdentExpr& id,
         cur_fn_->allocates = true;
         HirCall hc;
         hc.callee_name =
-            std::format("slang_rt_region_{}", method);
+            support::format("slang_rt_region_{}", method);
         for (const ast::Expr* a : call.args)
             hc.args.push_back(lower_expr(a, mod_.types.usize_ty()));
         return std::make_unique<HirExpr>(HirExpr{
@@ -294,7 +294,7 @@ ModuleAnalyzer::lower_static_builtin_call(const ast::IdentExpr& id,
         call.args.size() == 2) {
         HirCall hc;
         hc.callee_name =
-            std::format("slang_rt_bigfloat_{}", method);
+            support::format("slang_rt_bigfloat_{}", method);
         TypeId arg0_ty = mod_.types.i64_ty();
         if (method == "from_f64")
             arg0_ty = mod_.types.f64_ty();
@@ -368,7 +368,7 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
         if (method == "wait" || method == "wait_timeout")
             cur_fn_->is_suspending = true;
         HirCall hc;
-        hc.callee_name = std::format("slang_rt_task_{}", method);
+        hc.callee_name = support::format("slang_rt_task_{}", method);
         hc.args.push_back(std::move(recv));
         for (const ast::Expr* a : call.args)
             hc.args.push_back(lower_expr(a, kInvalidTypeId));
@@ -428,7 +428,7 @@ ModuleAnalyzer::lower_string_method(std::string_view name,
             find_read_only(mod_.types, *cur_fn_, target.get());
         if (!why.writable())
             report_once("S0005",
-                        std::format("'{}' changes a String that cannot be "
+                        support::format("'{}' changes a String that cannot be "
                                     "changed here", name),
                         span, "take a 'var' or a '*mut String'");
     }
@@ -479,7 +479,7 @@ ModuleAnalyzer::lower_region_alloc(std::unique_ptr<HirExpr> recv,
     std::set<TypeId> seen;
     if (drop_sees_reference(type, seen))
         report_once("S0044",
-                    std::format("'{}' has a destructor and holds "
+                    support::format("'{}' has a destructor and holds "
                                 "references, so it cannot be kept in a "
                                 "region",
                                 mod_.types.to_string(type)),
@@ -521,7 +521,7 @@ ModuleAnalyzer::lower_derive_to_json(const ast::CallExpr& call,
             return generic_origins_.at(id).args.front();
         },
         .has_to_json = [this](std::string_view name) {
-            return fn_sigs_.contains(std::format("{}.to_json", name));
+            return fn_sigs_.contains(support::format("{}.to_json", name));
         },
     };
     const auto derived = derive_json(derived_code_, mod_, queries,
@@ -529,7 +529,7 @@ ModuleAnalyzer::lower_derive_to_json(const ast::CallExpr& call,
     if (derived.code == nullptr) {
         diag_.report_error(
             "S0031",
-            std::format("type '{}' cannot be written as JSON",
+            support::format("type '{}' cannot be written as JSON",
                         mod_.types.to_string(type)),
             span,
             "give it a method 'fun to_json![W: io.Writer](self: *Self, w: *mut json.JsonWriter![W]) -> Result![(), io.IoError]'");

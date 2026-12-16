@@ -3,6 +3,9 @@
 
 #include "slang/codegen/object_emitter.hpp"
 
+#include "slang/support/format.hpp"
+#include "slang/support/logger.hpp"
+
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Module.h>
 #include <llvm/MC/TargetRegistry.h>
@@ -21,7 +24,6 @@
 
 #include <cerrno>
 #include <cstring>
-#include <format>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -66,21 +68,21 @@ std::expected<void, std::string> run_program(std::vector<std::string>& args)
         ::posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ);
     if (rc != 0) {
         return std::unexpected(
-            std::format("cannot run '{}': {}", args[0], std::strerror(rc)));
+            support::format("cannot run '{}': {}", args[0], std::strerror(rc)));
     }
     int status = 0;
     while (::waitpid(pid, &status, 0) < 0) {
         if (errno != EINTR) {
-            return std::unexpected(std::format("cannot wait for '{}': {}",
+            return std::unexpected(support::format("cannot wait for '{}': {}",
                                                args[0], std::strerror(errno)));
         }
     }
     if (WIFSIGNALED(status)) {
-        return std::unexpected(std::format("'{}' was stopped by signal {}",
+        return std::unexpected(support::format("'{}' was stopped by signal {}",
                                            args[0], WTERMSIG(status)));
     }
     if (WEXITSTATUS(status) != 0) {
-        return std::unexpected(std::format("'{}' failed with exit code {}",
+        return std::unexpected(support::format("'{}' failed with exit code {}",
                                            args[0], WEXITSTATUS(status)));
     }
     return {};
@@ -103,7 +105,7 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
     std::string err;
     const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (target == nullptr)
-        return std::unexpected(std::format("LLVM target lookup failed: {}", err));
+        return std::unexpected(support::format("LLVM target lookup failed: {}", err));
 
     llvm::TargetOptions opts;
     auto cg_opt = llvm::CodeGenOptLevel::None;
@@ -124,7 +126,7 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
     std::error_code ec;
     llvm::raw_fd_ostream dest(obj_path.string(), ec, llvm::sys::fs::OF_None);
     if (ec) {
-        return std::unexpected(std::format(
+        return std::unexpected(support::format(
             "failed to open object file '{}': {}", obj_path.string(),
             ec.message()));
     }

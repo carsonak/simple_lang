@@ -12,7 +12,10 @@
 
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/hir/hir.hpp"
-#include "slang/support/logger.hpp"
+
+namespace slang::support {
+class Logger;
+} // namespace slang::support
 
 namespace slang::codegen {
 

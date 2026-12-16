@@ -4,11 +4,11 @@
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <optional>
 #include <set>
@@ -33,7 +33,7 @@ ModuleAnalyzer::instantiate_generic_struct(
     if (ast_args.size() != decl->generics.size()) {
         diag_.report_error(
             "S0009",
-            std::format("struct '{}' expects {} generic arguments, got {}",
+            support::format("struct '{}' expects {} generic arguments, got {}",
                         base_name, decl->generics.size(), ast_args.size()),
             span);
         return mod_.types.error_ty();
@@ -90,7 +90,7 @@ ModuleAnalyzer::instantiate_generic_enum(
     if (ast_args.size() != decl->generics.size()) {
         diag_.report_error(
             "S0009",
-            std::format("enum '{}' expects {} generic arguments, got {}",
+            support::format("enum '{}' expects {} generic arguments, got {}",
                         base_name, decl->generics.size(), ast_args.size()),
             span);
         return mod_.types.error_ty();
@@ -139,7 +139,7 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
     if (gargs.size() != tmpl.ast->generics.size()) {
         diag_.report_error(
             "S0009",
-            std::format("function '{}' expects {} generic arguments, got {}",
+            support::format("function '{}' expects {} generic arguments, got {}",
                         base_name, tmpl.ast->generics.size(), gargs.size()),
             span);
         return base_name;
@@ -281,10 +281,10 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
                 return std::nullopt;
             diag_.report_error(
                 "S0022",
-                std::format("cannot infer type parameter '{}' of '{}'",
+                support::format("cannot infer type parameter '{}' of '{}'",
                             g.name, what),
                 site.span,
-                std::format("pass it explicitly: `{}![...](...)`", what));
+                support::format("pass it explicitly: `{}![...](...)`", what));
             return std::nullopt;
         }
         out.push_back(it->second);

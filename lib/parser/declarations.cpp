@@ -2,10 +2,10 @@
 /// @brief Parsing of imports, attributes, and top-level declarations.
 
 #include "slang/parser/parser.hpp"
+#include "slang/support/format.hpp"
 
 #include "parser_internal.hpp"
 
-#include <format>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -162,7 +162,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     const auto& tok = peek();
     diag_.report_error(
         "P0002",
-        std::format("unexpected token '{}' at top level",
+        support::format("unexpected token '{}' at top level",
                     lexer::to_string(tok.kind)),
         tok.span,
         "expected 'import', 'fun', 'struct', 'enum', 'interface', 'type', or 'const'");
@@ -318,7 +318,7 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
             const auto& tok = peek();
             diag_.report_error(
                 "P0003",
-                std::format("unexpected token '{}' in struct body",
+                support::format("unexpected token '{}' in struct body",
                             lexer::to_string(tok.kind)),
                 tok.span, "expected field declaration or 'fun' method");
             advance();

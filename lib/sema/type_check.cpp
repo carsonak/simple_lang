@@ -4,7 +4,6 @@
 #include "type_check.hpp"
 #include "place.hpp"
 
-#include <format>
 #include <set>
 #include <string>
 #include <string_view>
@@ -15,6 +14,7 @@
 #include <vector>
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 namespace slang::sema {
 
@@ -88,7 +88,7 @@ private:
                 require_mutable(value, value->span);
             return;
         }
-        mismatch(std::format("{} must be '{}', not '{}'", what,
+        mismatch(support::format("{} must be '{}', not '{}'", what,
                              mod_.types.to_string(want),
                              mod_.types.to_string(value->type)),
                  value->span,
@@ -117,7 +117,7 @@ private:
     {
         if (!is_error(operand))
             report("S0013",
-                   std::format("cannot {} a value of type '{}'", action,
+                   support::format("cannot {} a value of type '{}'", action,
                                mod_.types.to_string(operand->type)),
                    operand->span);
     }
@@ -126,7 +126,7 @@ private:
     void require_integer(const HirExpr* index)
     {
         if (!is_error(index) && !mod_.types.is_fixed_int(index->type))
-            mismatch(std::format("an index must be an integer, not '{}'",
+            mismatch(support::format("an index must be an integer, not '{}'",
                                  mod_.types.to_string(index->type)),
                      index->span);
     }
@@ -139,14 +139,14 @@ private:
         const ReadOnly why = find_read_only(mod_.types, *fn_, place);
         if (why.constant != nullptr) {
             report("S0005",
-                   std::format("cannot change '{}': it is immutable",
+                   support::format("cannot change '{}': it is immutable",
                                *why.constant),
                    span,
                    why.is_global ? "copy it into a 'var' to change the copy"
                                  : "declare it with 'var'");
         } else if (why.through != nullptr) {
             report("S0005",
-                   std::format("cannot change a value through a '{}'",
+                   support::format("cannot change a value through a '{}'",
                                mod_.types.to_string(why.through->type)),
                    span,
                    type_as<SliceType>(why.through) != nullptr
@@ -200,7 +200,7 @@ private:
     {
         visit(s.init.get());
         const HirLocal& loc = fn_->locals[s.local_id];
-        require(s.init.get(), loc.type, std::format("'{}'", loc.name));
+        require(s.init.get(), loc.type, support::format("'{}'", loc.name));
     }
 
     void check(const HirAssign& s, source::SourceSpan)
@@ -237,7 +237,7 @@ private:
             require(s.value.get(), fn_->ret_type, "the returned value");
         } else if (fn_->ret_type != mod_.types.void_ty() &&
                    fn_->ret_type != mod_.types.error_ty()) {
-            mismatch(std::format("'return' needs a value of type '{}'",
+            mismatch(support::format("'return' needs a value of type '{}'",
                                  mod_.types.to_string(fn_->ret_type)),
                      span);
         }
@@ -371,7 +371,7 @@ private:
                  ++i) {
                 const HirLocal& param = fn.locals[fn.params[i]];
                 require(e.args[i].get(), param.type,
-                        std::format("'{}' of '{}'", param.name, fn.name));
+                        support::format("'{}' of '{}'", param.name, fn.name));
             }
         } else if (e.callee_expr != nullptr) {
             const auto* ft = std::get_if<FunctionType>(
@@ -380,12 +380,12 @@ private:
                  ft != nullptr && i < e.args.size() && i < ft->params.size();
                  ++i)
                 require(e.args[i].get(), ft->params[i],
-                        std::format("argument {}", i + 1));
+                        support::format("argument {}", i + 1));
             if (ft == nullptr)
                 reject(e.callee_expr.get(), "call");
             else if (e.args.size() != ft->params.size())
                 report("S0016",
-                       std::format("expected {} argument(s), got {}",
+                       support::format("expected {} argument(s), got {}",
                                    ft->params.size(), e.args.size()),
                        expr.span);
         }
@@ -434,7 +434,7 @@ private:
         const auto& fields = mod_.structs[e.struct_id].fields;
         for (std::size_t i = 0; i < e.fields.size() && i < fields.size(); ++i)
             require(e.fields[i].get(), fields[i].type,
-                    std::format("field '{}'", fields[i].name));
+                    support::format("field '{}'", fields[i].name));
     }
 
     void check(const HirEnumLit& e, const HirExpr&)
@@ -444,7 +444,7 @@ private:
         for (std::size_t i = 0;
              i < e.payload.size() && i < variant.payload.size(); ++i)
             require(e.payload[i].get(), variant.payload[i],
-                    std::format("the value in '{}'", variant.name));
+                    support::format("the value in '{}'", variant.name));
     }
 
     void check(const HirArrayLit& e, const HirExpr& expr)
@@ -469,7 +469,7 @@ private:
              tt != nullptr && i < e.elements.size() && i < tt->elems.size();
              ++i)
             require(e.elements[i].get(), tt->elems[i],
-                    std::format("tuple element {}", i));
+                    support::format("tuple element {}", i));
     }
 
     void check(const HirFormatExpr& e, const HirExpr&)

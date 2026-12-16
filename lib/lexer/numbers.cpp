@@ -2,12 +2,12 @@
 /// @brief Number literals.
 
 #include "slang/lexer/lexer.hpp"
+#include "slang/support/format.hpp"
 
 #include "characters.hpp"
 
 #include <algorithm>
 #include <cstddef>
-#include <format>
 #include <string>
 #include <utility>
 
@@ -175,7 +175,7 @@ Token Lexer::lex_number(source::SourceLocation start, char first)
             std::max<std::size_t>(1, reader_.location().offset - start.offset);
         diag_.report_error(
             "L0002",
-            std::format("invalid {} literal '{}'",
+            support::format("invalid {} literal '{}'",
                         is_float ? "floating-point" : "integer", lexeme),
             source::SourceSpan{start, len},
             is_float ? "check fractional digits, exponent, and '_' separators"

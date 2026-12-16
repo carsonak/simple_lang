@@ -5,9 +5,9 @@
 
 #include "parser_internal.hpp"
 #include "slang/bigint/bigint.hpp"
+#include "slang/support/format.hpp"
 
 #include <array>
-#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -317,7 +317,7 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
 
     diag_.report_error(
         "P0009",
-        std::format("expected expression, found '{}'",
+        support::format("expected expression, found '{}'",
                     lexer::to_string(tok.kind)),
         tok.span);
     if (!at_eof() && tok.kind != lexer::TokenKind::Semicolon &&

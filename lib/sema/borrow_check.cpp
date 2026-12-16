@@ -5,10 +5,10 @@
 
 #include "borrow_check.hpp"
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <set>
 #include <string>
@@ -96,17 +96,17 @@ void BorrowPass::report(std::string code, std::string message,
 std::string BorrowPass::target_name(const Loan& l) const
 {
     if (l.kind == OriginKind::Local && l.id < fn_->locals.size())
-        return std::format("'{}'", fn_->locals[l.id].name);
+        return support::format("'{}'", fn_->locals[l.id].name);
     if (l.kind == OriginKind::Region && l.id < fn_->locals.size())
-        return std::format("region '{}'", fn_->locals[l.id].name);
+        return support::format("region '{}'", fn_->locals[l.id].name);
     if (l.kind == OriginKind::Outside && l.id < fn_->locals.size())
-        return std::format("what '{}' points to", fn_->locals[l.id].name);
+        return support::format("what '{}' points to", fn_->locals[l.id].name);
     return "a temporary value";
 }
 
 std::string BorrowPass::line_of(source::SourceSpan span)
 {
-    return std::format("line {}", span.start.line);
+    return support::format("line {}", span.start.line);
 }
 
 void BorrowPass::check_use(Loans& loans, std::string_view what,
@@ -127,34 +127,34 @@ void BorrowPass::report_ended(const Loan& l, std::string_view what,
     switch (l.ended) {
     case Ended::Gone:
         report("S0041",
-               std::format("{} refers to {}, which no longer exists", what,
+               support::format("{} refers to {}, which no longer exists", what,
                            target),
                span,
                l.kind == OriginKind::Temp
-                   ? std::format("the temporary ended at {}; keep it in a "
+                   ? support::format("the temporary ended at {}; keep it in a "
                                  "variable first",
                                  line_of(l.ended_at))
-                   : std::format("{} ended at {}; keep the value in a "
+                   : support::format("{} ended at {}; keep the value in a "
                                  "longer-lived place, or use an owned copy",
                                  target, line_of(l.ended_at)));
         return;
     case Ended::Changed:
         report("S0042",
-               std::format("{} refers to {}, which was changed while it was "
+               support::format("{} refers to {}, which was changed while it was "
                            "still in use",
                            what, target),
                span,
-               std::format("{} was changed, moved, or lent '*mut' at {}; "
+               support::format("{} was changed, moved, or lent '*mut' at {}; "
                            "use the reference before that",
                            target, line_of(l.ended_at)));
         return;
     case Ended::Used:
         report("S0042",
-               std::format("{} can change {}, which was used elsewhere "
+               support::format("{} can change {}, which was used elsewhere "
                            "while it was still in use",
                            what, target),
                span,
-               std::format("{} was used directly at {}; while a '*mut' "
+               support::format("{} was used directly at {}; while a '*mut' "
                            "reference is in use, go through it",
                            target, line_of(l.ended_at)));
         return;
@@ -170,7 +170,7 @@ void BorrowPass::check_escape(const Loans& loans, source::SourceSpan span,
         if (!l.is_local())
             continue;
         report("S0041",
-               std::format("{} refers to {}, which ends with this function",
+               support::format("{} refers to {}, which ends with this function",
                            where, target_name(l)),
                span,
                "return or store an owned value instead, such as "
@@ -211,11 +211,11 @@ void BorrowPass::report_task_conflict(const Loan& l, std::size_t task,
                                       source::SourceSpan span)
 {
     report("S0043",
-           std::format("{} is used here while task '{}' may still be "
+           support::format("{} is used here while task '{}' may still be "
                        "using it",
                        target_name(l), fn_->locals[task].name),
            span,
-           std::format("'wait {}' first; to share a value that changes, "
+           support::format("'wait {}' first; to share a value that changes, "
                        "use a Mutex, atomics, or a channel",
                        fn_->locals[task].name));
 }
@@ -405,7 +405,7 @@ void BorrowPass::check_sendable(const Loans& loans, source::SourceSpan span,
     if (loans.empty())
         return;
     report("S0043",
-           std::format("{} cannot hold a reference", what),
+           support::format("{} cannot hold a reference", what),
            span,
            "send an owned value; to share one, use Arc![Mutex![T]]");
 }
@@ -442,7 +442,7 @@ void BorrowPass::check_call_conflicts(const std::vector<Loans>& args,
                 for (const Loan& b : args[j]) {
                     if (b.kind == OriginKind::Local && b.id == a.id) {
                         report("S0042",
-                               std::format("{} is lent as '*mut' and also "
+                               support::format("{} is lent as '*mut' and also "
                                            "lent to the same call",
                                            target_name(a)),
                                span,

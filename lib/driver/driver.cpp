@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -35,6 +34,8 @@
 #include "slang/parser/parser.hpp"
 #include "slang/runtime/runtime_abi.h"
 #include "slang/sema/sema.hpp"
+#include "slang/support/format.hpp"
+#include "slang/support/logger.hpp"
 
 namespace slang::driver {
 
@@ -55,7 +56,7 @@ consume_flag_value(int argc, const char* const* argv, int& idx,
         return std::string(arg.substr(prefix.size() + 1));
     if (idx + 1 < argc)
         return std::string(argv[++idx]);
-    return std::unexpected(std::format("missing value for '{}'", prefix));
+    return std::unexpected(support::format("missing value for '{}'", prefix));
 }
 
 /// @brief Reads an entire file into memory in binary mode without throwing exceptions.
@@ -65,12 +66,12 @@ std::expected<std::string, std::string> read_file_contents(const std::string& pa
 {
     std::ifstream file(path, std::ios::binary);
     if (!file)
-        return std::unexpected(std::format("failed to open '{}'", path));
+        return std::unexpected(support::format("failed to open '{}'", path));
 
     std::string content((std::istreambuf_iterator<char>(file)),
                         std::istreambuf_iterator<char>());
     if (file.bad())
-        return std::unexpected(std::format("failed to read '{}'", path));
+        return std::unexpected(support::format("failed to read '{}'", path));
     return content;
 }
 
@@ -423,7 +424,7 @@ parse_cli_args(int argc, const char* const* argv)
                     opts.profile_coro = true;
                 } else {
                     return std::unexpected(
-                        std::format("unknown --profile category '{}'", item));
+                        support::format("unknown --profile category '{}'", item));
                 }
                 if (comma == std::string_view::npos)
                     break;
@@ -451,7 +452,7 @@ parse_cli_args(int argc, const char* const* argv)
                 return std::unexpected(cat.error());
             opts.log_categories = *cat;
         } else if (arg.starts_with('-')) {
-            return std::unexpected(std::format("unknown option '{}'", arg));
+            return std::unexpected(support::format("unknown option '{}'", arg));
         } else {
             opts.input_files.emplace_back(arg);
         }
@@ -699,7 +700,7 @@ int Driver::run_interactive(std::istream& in, std::ostream& out,
         pending += line;
 
         const source::SourceBuffer buf(
-            std::format("<stdin:{}>", session_id), pending);
+            support::format("<stdin:{}>", session_id), pending);
         diag::DiagnosticEngine diags;
         lexer::Lexer lex(buf, diags, &logger,
                          lexer::LexerOptions{
@@ -764,7 +765,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     int status = 0;
     for (const auto& path : options_.input_files) {
         logger.info(support::LogCategory::Driver,
-                    std::format("processing '{}'", path));
+                    support::format("processing '{}'", path));
         auto content = read_file_contents(path);
         if (!content) {
             err << "error: " << content.error() << '\n';

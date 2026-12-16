@@ -3,6 +3,9 @@
 
 #include "slang/codegen/llvm_context.hpp"
 
+#include "slang/support/format.hpp"
+#include "slang/support/logger.hpp"
+
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -11,7 +14,6 @@
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 
-#include <format>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -85,7 +87,7 @@ LlvmBackendContext::create_module(std::string_view name)
     if (logger_ != nullptr) {
         logger_->log_lazy(support::LogLevel::Debug,
                           support::LogCategory::Codegen, [&name]() {
-                              return std::format("creating LLVM module '{}'",
+                              return support::format("creating LLVM module '{}'",
                                                  name);
                           });
     }
@@ -109,7 +111,7 @@ LlvmBackendContext::verify_module(const llvm::Module& module) const
         err_stream.flush();
         if (logger_ != nullptr) {
             logger_->error(support::LogCategory::Codegen,
-                           std::format("LLVM verification failed: {}", err_buf));
+                           support::format("LLVM verification failed: {}", err_buf));
         }
         return std::unexpected(std::move(err_buf));
     }

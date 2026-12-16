@@ -3,10 +3,11 @@
 
 #include "module_analyzer.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <set>
@@ -40,7 +41,7 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                           std::nullopt, std::nullopt, std::nullopt));
     };
     const auto reject_type = [&](std::string_view what) {
-        reject(std::format("{} cannot match a value of type '{}'", what,
+        reject(support::format("{} cannot match a value of type '{}'", what,
                            mod_.types.to_string(scrut_ty)));
     };
     std::visit(
@@ -110,7 +111,7 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                             return;
                         }
                     }
-                    reject(std::format("'{}' has no variant '{}'", he.name,
+                    reject(support::format("'{}' has no variant '{}'", he.name,
                                        vname));
                     return;
                 }
@@ -127,7 +128,7 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                         }
                     }
                     if (!ha.tag_value)
-                        reject_type(std::format(
+                        reject_type(support::format(
                             "type '{}'", mod_.types.to_string(target_ty)));
                 } else if (scrut_ty != mod_.types.any_ty()) {
                     reject_type("a type pattern");
@@ -147,7 +148,7 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                         if (p.path.size() == 1 && !p.has_parens)
                             bind_whole(p.path[0]);
                         else
-                            reject(std::format("'{}' has no variant '{}'",
+                            reject(support::format("'{}' has no variant '{}'",
                                                he.name, vname));
                         return;
                     }
@@ -155,7 +156,7 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                         if (v.name == vname) {
                             if (p.has_parens &&
                                 p.subpatterns.size() != v.payload.size()) {
-                                reject(std::format(
+                                reject(support::format(
                                     "'{}' holds {} value(s), but the pattern names {}",
                                     vname, v.payload.size(),
                                     p.subpatterns.size()));
@@ -388,15 +389,15 @@ void ModuleAnalyzer::check_match_arms(const HirMatch& hm,
     std::string missing;
     for (std::size_t i = 0; i < names.size(); ++i) {
         if (!seen.contains(static_cast<std::int64_t>(i)))
-            missing += std::format("{}'{}'", missing.empty() ? "" : ", ",
+            missing += support::format("{}'{}'", missing.empty() ? "" : ", ",
                                    names[i]);
     }
     if (names.empty())
-        missing = std::format("all values of type '{}'",
+        missing = support::format("all values of type '{}'",
                               mod_.types.to_string(type));
     if (!missing.empty()) {
         diag_.report_error(
-            "S0033", std::format("'match' does not handle {}", missing), span,
+            "S0033", support::format("'match' does not handle {}", missing), span,
             "add the missing arms, or '_' for everything else");
     }
 }

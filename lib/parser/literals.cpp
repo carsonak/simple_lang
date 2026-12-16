@@ -2,12 +2,12 @@
 /// @brief Parsing of format strings, closures, and struct literals.
 
 #include "slang/parser/parser.hpp"
+#include "slang/support/format.hpp"
 
 #include "parser_internal.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -101,7 +101,7 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
         ++i;
         if (i >= raw.size() || raw[i] < '0' || raw[i] > '9') {
             diag_.report_error("P0012",
-                               std::format("invalid precision in format spec ':{}'",
+                               support::format("invalid precision in format spec ':{}'",
                                            raw),
                                spec_tok.span);
             return out;
@@ -123,7 +123,7 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
         } else {
             diag_.report_error(
                 "P0012",
-                std::format("unknown format type '{}' in ':{}'", t, raw),
+                support::format("unknown format type '{}' in ':{}'", t, raw),
                 spec_tok.span,
                 "supported format types: d, x, X, b, o, z, f, e, E, s, r");
             return out;
@@ -133,7 +133,7 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
     if (i != raw.size()) {
         diag_.report_error(
             "P0012",
-            std::format("unexpected trailing characters in format spec ':{}'",
+            support::format("unexpected trailing characters in format spec ':{}'",
                         raw),
             spec_tok.span);
     }

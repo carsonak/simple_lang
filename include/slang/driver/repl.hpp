@@ -11,7 +11,9 @@
 #include <string_view>
 #include <vector>
 
-#include "slang/support/logger.hpp"
+namespace slang::support {
+class Logger;
+} // namespace slang::support
 
 namespace slang::driver {
 

@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -12,7 +13,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -133,7 +133,7 @@ void IrEmitter::emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* region)
 
 llvm::Function* IrEmitter::region_dtor(TypeId type)
 {
-    const std::string name = std::format("__slang_region_dtor_{}", type);
+    const std::string name = support::format("__slang_region_dtor_{}", type);
     if (llvm::Function* fn = mod_.getFunction(name))
         return fn;
     return emit_helper_fn(name, void_ty_, {ptr_ty_},
@@ -150,7 +150,7 @@ llvm::Function* IrEmitter::drop_glue(TypeId type)
     if (const auto it = drop_glue_.find(type); it != drop_glue_.end())
         return it->second;
     return emit_helper_fn(
-        std::format("__slang_drop_glue_{}", type), void_ty_,
+        support::format("__slang_drop_glue_{}", type), void_ty_,
         {ptr_ty_, ptr_ty_}, [&](llvm::Function* fn) {
             // Registered first: a destructor may reach its own type again.
             drop_glue_[type] = fn;
@@ -169,7 +169,7 @@ void IrEmitter::emit_drop_members(TypeId type, llvm::Value* ptr,
             const auto it = fn_map_.find(hs.drop_fn_name);
             if (it == fn_map_.end()) {
                 report_internal_error(
-                    std::format("internal error: destructor '{}' was not lowered",
+                    support::format("internal error: destructor '{}' was not lowered",
                                 hs.drop_fn_name));
                 return;
             }

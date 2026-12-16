@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <set>
 #include <string>
 #include <string_view>
@@ -18,6 +17,7 @@
 #include <vector>
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 namespace slang::sema {
 
@@ -95,7 +95,7 @@ private:
             fn.ret_type != mod_.types.void_ty() &&
             fn.ret_type != mod_.types.error_ty()) {
             report("S0032",
-                   std::format("'{}' can end without returning a '{}'", fn.name,
+                   support::format("'{}' can end without returning a '{}'", fn.name,
                                mod_.types.to_string(fn.ret_type)),
                    fn.span, "every path must end in 'return'");
         }
@@ -112,7 +112,7 @@ private:
             expr.type != mod_.types.void_ty() &&
             expr.type != mod_.types.error_ty()) {
             report("S0032",
-                   std::format("this can end without yielding a '{}'",
+                   support::format("this can end without yielding a '{}'",
                                mod_.types.to_string(expr.type)),
                    expr.span,
                    "every path must end in 'yield'; inside a nested 'match', "
@@ -427,11 +427,11 @@ private:
             report_borrowed_move(ref.name, expr->span);
         } else {
             report("S0023",
-                   std::format("'{}' of type '{}' owns a resource and must be "
+                   support::format("'{}' of type '{}' owns a resource and must be "
                                "moved explicitly here",
                                ref.name, mod_.types.to_string(loc.type)),
                    expr->span,
-                   std::format("write 'move {0}' to hand it over, or '{0}.&' "
+                   support::format("write 'move {0}' to hand it over, or '{0}.&' "
                                "to lend it",
                                ref.name));
         }
@@ -652,7 +652,7 @@ private:
             !is_clonable(e.source_type)) {
             visit(e.value, Use::Borrow);
             report("S0025",
-                   std::format("cannot store '{}' in Any: copies of an Any "
+                   support::format("cannot store '{}' in Any: copies of an Any "
                                "share its content",
                                mod_.types.to_string(e.source_type)),
                    expr->span, "use a Union![...] or store a pointer");
@@ -699,7 +699,7 @@ private:
                          source::SourceSpan span)
     {
         if (flow_.reachable && flow_.moved[id])
-            report("S0012", std::format("use of moved value '{}'", name), span);
+            report("S0012", support::format("use of moved value '{}'", name), span);
     }
 
     /// @brief Applies the by-value rules to a field, element, or pointee.
@@ -716,7 +716,7 @@ private:
     void report_place_move(TypeId type, source::SourceSpan span)
     {
         report("S0024",
-               std::format("cannot move a value of type '{}' out of a field, "
+               support::format("cannot move a value of type '{}' out of a field, "
                            "element, or pointer",
                            mod_.types.to_string(type)),
                span, "borrow it with '.&', or replace the whole value");
@@ -725,7 +725,7 @@ private:
     void report_borrowed_move(std::string_view name, source::SourceSpan span)
     {
         report("S0024",
-               std::format("cannot move '{}': it only borrows its value", name),
+               support::format("cannot move '{}': it only borrows its value", name),
                span,
                "match on 'move value', or capture with 'move', to take "
                "ownership");

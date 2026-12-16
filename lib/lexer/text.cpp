@@ -2,13 +2,13 @@
 /// @brief Character, string, and format string literals.
 
 #include "slang/lexer/lexer.hpp"
+#include "slang/support/format.hpp"
 
 #include "characters.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <string>
 #include <utility>
 
@@ -148,7 +148,7 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
     }
 
     diag_.report_error(
-        "L0003", std::format("unknown escape sequence '\\{}'", e),
+        "L0003", support::format("unknown escape sequence '\\{}'", e),
         source::SourceSpan{esc_start, 2},
         "supported escapes: \\\", \\', \\\\, \\n, \\t, \\r, \\0, \\xNN, \\u{...}");
     return false;

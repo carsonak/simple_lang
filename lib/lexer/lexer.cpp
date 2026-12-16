@@ -4,11 +4,12 @@
 #include "slang/lexer/lexer.hpp"
 
 #include "characters.hpp"
+#include "slang/support/format.hpp"
+#include "slang/support/logger.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -323,7 +324,7 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
     case '\\': return make_token(TokenKind::Backslash, start);
     default:
         diag_.report_error(
-            "L0006", std::format("unexpected character '{}'", first),
+            "L0006", support::format("unexpected character '{}'", first),
             source::SourceSpan{start, 1});
         return make_token(TokenKind::Invalid, start, std::string(1, first));
     }
@@ -432,7 +433,7 @@ std::vector<Token> Lexer::tokenize_all()
     if (logger_ != nullptr) {
         logger_->log_lazy(support::LogLevel::Debug,
                           support::LogCategory::Lexer, [&tokens]() {
-                              return std::format("lexed {} tokens (incl. EOF)",
+                              return support::format("lexed {} tokens (incl. EOF)",
                                                  tokens.size());
                           });
     }

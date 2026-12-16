@@ -11,7 +11,10 @@
 #include "slang/lexer/token.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/source/source_reader.hpp"
-#include "slang/support/logger.hpp"
+
+namespace slang::support {
+class Logger;
+} // namespace slang::support
 
 namespace slang::lexer {
 

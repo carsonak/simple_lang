@@ -10,9 +10,12 @@
 #include <string>
 
 #include "slang/codegen/pass_pipeline.hpp"
-#include "slang/support/logger.hpp"
 
 /// @cond
+namespace slang::support {
+class Logger;
+} // namespace slang::support
+
 namespace llvm {
 class Module;
 } // namespace llvm

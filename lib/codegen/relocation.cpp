@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
@@ -12,7 +13,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -192,7 +192,7 @@ llvm::Function* IrEmitter::relocate_glue(TypeId type)
         it != relocate_glue_.end())
         return it->second;
     return emit_helper_fn(
-        std::format("__slang_relocate_glue_{}", type), void_ty_,
+        support::format("__slang_relocate_glue_{}", type), void_ty_,
         {ptr_ty_, ptr_ty_, ptr_ty_}, [&](llvm::Function* fn) {
             relocate_glue_[type] = fn;
             emit_relocate_members(type, fn->getArg(0), fn->getArg(1),
@@ -214,7 +214,7 @@ void IrEmitter::emit_relocate_members(TypeId type, llvm::Value* ptr,
         if (!hs.relocate_fn_name.empty()) {
             const auto it = fn_map_.find(hs.relocate_fn_name);
             if (it == fn_map_.end()) {
-                report_internal_error(std::format(
+                report_internal_error(support::format(
                     "internal error: method '{}' was not lowered",
                     hs.relocate_fn_name));
                 return;

@@ -3,9 +3,10 @@
 
 #include "module_analyzer.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -37,9 +38,9 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
     } else if (fn_sigs_.at(name).is_generic) {
         diag_.report_error(
             "S0022",
-            std::format("generic function '{}' needs type arguments here",
+            support::format("generic function '{}' needs type arguments here",
                         name),
-            span, std::format("write '{}![...]'", name));
+            span, support::format("write '{}![...]'", name));
         return error_expr(span);
     }
     const auto& sig = fn_sigs_.at(target);
@@ -103,7 +104,7 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
     }
 
     diag_.report_error(
-        "S0006", std::format("unresolved identifier '{}'", name), span);
+        "S0006", support::format("unresolved identifier '{}'", name), span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),
         .span = span,
@@ -134,7 +135,7 @@ ModuleAnalyzer::resolve_enum_target_type(const ast::Expr* target,
     if (alias == import_aliases_.end())
         return std::nullopt;
     return resolve_enum_name(
-        std::format("{}.{}", alias->second, outer->field),
+        support::format("{}.{}", alias->second, outer->field),
         outer->generic_args, expected, span);
 }
 
@@ -176,7 +177,7 @@ ModuleAnalyzer::resolve_enum_name(const std::string& name,
         return expected;
     diag_.report_error(
         "S0022",
-        std::format("cannot infer the type arguments of '{}' here", name),
+        support::format("cannot infer the type arguments of '{}' here", name),
         span, "write them out as '![...]', or annotate the expected type");
     return mod_.types.error_ty();
 }
@@ -208,7 +209,7 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
     if (const auto* id = std::get_if<ast::IdentExpr>(&f.target->kind)) {
         const std::string raw_id(id->name);
         if (import_aliases_.contains(raw_id)) {
-            const std::string qname = std::format(
+            const std::string qname = support::format(
                 "{}.{}", import_aliases_.at(raw_id), f.field);
             if (const_decls_.contains(qname)) {
                 resolve_top_const(qname, const_decls_.at(qname));
@@ -305,7 +306,7 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
         const auto* ref = std::get_if<HirGlobalRef>(&tgt->kind);
         diag_.report_error(
             "S0030",
-            std::format("'{}' has no field or method '{}'",
+            support::format("'{}' has no field or method '{}'",
                         ref != nullptr ? ref->name
                                        : mod_.types.to_string(base_ty),
                         f.field),
@@ -331,7 +332,7 @@ ModuleAnalyzer::resolve_static_owner(const ast::Expr* target)
         if (alias == import_aliases_.end())
             return std::nullopt;
         const std::string name =
-            std::format("{}.{}", alias->second, outer->field);
+            support::format("{}.{}", alias->second, outer->field);
         if (struct_decls_.contains(name) || enum_decls_.contains(name))
             return std::pair{name, outer->generic_args};
     }

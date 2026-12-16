@@ -8,9 +8,11 @@
 #include <expected>
 #include <string>
 
-#include "slang/support/logger.hpp"
-
 /// @cond
+namespace slang::support {
+class Logger;
+} // namespace slang::support
+
 namespace llvm {
 class Module;
 } // namespace llvm

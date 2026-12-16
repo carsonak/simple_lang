@@ -3,9 +3,10 @@
 
 #include "slang/module/lockfile.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cctype>
 #include <charconv>
-#include <format>
 #include <fstream>
 #include <iterator>
 
@@ -47,7 +48,7 @@ std::expected<std::string, std::string> parse_quoted(std::string_view raw)
 {
     if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"')
         return std::unexpected(
-            std::format("expected quoted string, got '{}'", raw));
+            support::format("expected quoted string, got '{}'", raw));
     return std::string(raw.substr(1, raw.size() - 2));
 }
 
@@ -59,14 +60,14 @@ parse_string_array(std::string_view raw)
 {
     if (raw.size() < 2 || raw.front() != '[' || raw.back() != ']')
         return std::unexpected(
-            std::format("expected string array '[...]', got '{}'", raw));
+            support::format("expected string array '[...]', got '{}'", raw));
 
     std::string_view body = trim(raw.substr(1, raw.size() - 2));
     std::vector<std::string> out;
     while (!body.empty()) {
         if (body.front() != '"')
             return std::unexpected(
-                std::format("expected quoted element in array: '{}'", body));
+                support::format("expected quoted element in array: '{}'", body));
         const std::size_t close = body.find('"', 1);
         if (close == std::string_view::npos)
             return std::unexpected(std::string("unterminated string in array"));
@@ -75,7 +76,7 @@ parse_string_array(std::string_view raw)
         if (!body.empty()) {
             if (body.front() != ',')
                 return std::unexpected(
-                    std::format("expected ',' in array near '{}'", body));
+                    support::format("expected ',' in array near '{}'", body));
             body = trim(body.substr(1));
         }
     }
@@ -106,7 +107,7 @@ std::expected<Lockfile, std::string> parse_lockfile(std::string_view content)
             } else {
                 const std::size_t eq = line.find('=');
                 if (eq == std::string_view::npos) {
-                    return std::unexpected(std::format(
+                    return std::unexpected(support::format(
                         "slang.lock:{}: expected 'key = value'", line_no));
                 }
                 const std::string_view key = trim(line.substr(0, eq));
@@ -119,13 +120,13 @@ std::expected<Lockfile, std::string> parse_lockfile(std::string_view content)
                             val.data(), val.data() + val.size(), v);
                         if (ec != std::errc{} ||
                             ptr != val.data() + val.size()) {
-                            return std::unexpected(std::format(
+                            return std::unexpected(support::format(
                                 "slang.lock:{}: invalid integer version '{}'",
                                 line_no, val));
                         }
                         lock.version = v;
                     } else {
-                        return std::unexpected(std::format(
+                        return std::unexpected(support::format(
                             "slang.lock:{}: unexpected top-level key '{}'",
                             line_no, key));
                     }
@@ -133,14 +134,14 @@ std::expected<Lockfile, std::string> parse_lockfile(std::string_view content)
                     if (key == "deps") {
                         auto arr = parse_string_array(val);
                         if (!arr) {
-                            return std::unexpected(std::format(
+                            return std::unexpected(support::format(
                                 "slang.lock:{}: {}", line_no, arr.error()));
                         }
                         current_pkg->deps = std::move(*arr);
                     } else {
                         auto str = parse_quoted(val);
                         if (!str) {
-                            return std::unexpected(std::format(
+                            return std::unexpected(support::format(
                                 "slang.lock:{}: {}", line_no, str.error()));
                         }
                         if (key == "name") current_pkg->name = *str;
@@ -165,13 +166,13 @@ load_lockfile_file(const std::filesystem::path& path)
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         return std::unexpected(
-            std::format("failed to open '{}'", path.string()));
+            support::format("failed to open '{}'", path.string()));
     }
     std::string content((std::istreambuf_iterator<char>(file)),
                         std::istreambuf_iterator<char>());
     if (file.bad()) {
         return std::unexpected(
-            std::format("failed to read '{}'", path.string()));
+            support::format("failed to read '{}'", path.string()));
     }
     return parse_lockfile(content);
 }

@@ -3,9 +3,10 @@
 
 #include "module_analyzer.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <limits>
 #include <optional>
 #include <string>
@@ -111,7 +112,7 @@ void ModuleAnalyzer::resolve_top_const(const std::string& name,
         return;
     if (!resolving_consts_.insert(name).second) {
         diag_.report_error(
-            "S0002", std::format("cyclic const initializer for '{}'", name),
+            "S0002", support::format("cyclic const initializer for '{}'", name),
             decl->span);
         return;
     }
@@ -168,7 +169,7 @@ void ModuleAnalyzer::require_const_type(const ConstValue& value, TypeId type,
         value);
     if (!fits) {
         diag_.report_error("S0010",
-                           std::format("{} is not a '{}'", what,
+                           support::format("{} is not a '{}'", what,
                                        mod_.types.to_string(type)),
                            span);
     } else if (const auto* number = std::get_if<BigInt>(&value)) {
@@ -192,7 +193,7 @@ void ModuleAnalyzer::define_const(const std::string& name,
     if (!val.has_value()) {
         diag_.report_error(
             "S0003",
-            std::format("module const '{}' requires a compile-time constant initializer",
+            support::format("module const '{}' requires a compile-time constant initializer",
                         name),
             decl->span);
         return;
@@ -201,7 +202,7 @@ void ModuleAnalyzer::define_const(const std::string& name,
     const TypeId type = expected != kInvalidTypeId ? expected
                                                    : const_value_type(*val);
     require_const_type(*val, type,
-                       std::format("the value of '{}'", name),
+                       support::format("the value of '{}'", name),
                        decl->init->span);
     resolved_consts_[name] = std::pair<TypeId, ConstValue>{type, *val};
     mod_.consts.push_back(HirConst{
@@ -227,7 +228,7 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         if (array == nullptr) {
             diag_.report_error(
                 "S0010",
-                std::format("'{}' is given an array, not a '{}'", name,
+                support::format("'{}' is given an array, not a '{}'", name,
                             mod_.types.to_string(expected)),
                 decl->init->span, "write its type as '[N]T'");
             return;
@@ -251,7 +252,7 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         if (!folded.has_value()) {
             diag_.report_error(
                 "S0003",
-                std::format("module const '{}' requires a compile-time constant initializer",
+                support::format("module const '{}' requires a compile-time constant initializer",
                             name),
                 item->span);
             return;
@@ -259,13 +260,13 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         if (elem == kInvalidTypeId)
             elem = const_value_type(*folded);
         require_const_type(*folded, elem,
-                           std::format("an element of '{}'", name),
+                           support::format("an element of '{}'", name),
                            item->span);
         values.push_back(std::move(*folded));
     }
     if (elem == kInvalidTypeId) {
         diag_.report_error("S0010",
-                           std::format("'{}' needs a type", name),
+                           support::format("'{}' needs a type", name),
                            decl->span, "write its type as '[0]T'");
         return;
     }
@@ -278,7 +279,7 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         if (elem != mod_.types.error_ty())
             diag_.report_error(
                 "S0003",
-                std::format("a constant array cannot hold '{}'",
+                support::format("a constant array cannot hold '{}'",
                             mod_.types.to_string(elem)),
                 decl->init->span,
                 "use numbers, 'bool', 'char', or 'str'");
@@ -291,7 +292,7 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
     if (wanted.has_value() && *wanted != length) {
         diag_.report_error(
             "S0010",
-            std::format("'{}' has {} element(s), not {}", name, length,
+            support::format("'{}' has {} element(s), not {}", name, length,
                         *wanted),
             decl->init->span);
         return;
@@ -445,7 +446,7 @@ void ModuleAnalyzer::validate_int_fits_type(const BigInt& val, TypeId target,
         if (!fits_signed_bits(val, s->bits)) {
             diag_.report_error(
                 "S0004",
-                std::format("integer literal {} overflows signed type '{}'",
+                support::format("integer literal {} overflows signed type '{}'",
                             val.to_string(), mod_.types.to_string(target)),
                 span);
         }
@@ -453,7 +454,7 @@ void ModuleAnalyzer::validate_int_fits_type(const BigInt& val, TypeId target,
         if (!fits_unsigned_bits(val, u->bits)) {
             diag_.report_error(
                 "S0004",
-                std::format("integer literal {} does not fit unsigned type '{}'",
+                support::format("integer literal {} does not fit unsigned type '{}'",
                             val.to_string(), mod_.types.to_string(target)),
                 span);
         }

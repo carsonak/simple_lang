@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -12,7 +13,6 @@
 #include <llvm/IR/Instructions.h>
 
 #include <algorithm>
-#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -125,7 +125,7 @@ llvm::Function* IrEmitter::word_dtor(TypeId id)
     if (!boxed && !owning)
         return nullptr;
     const std::string name =
-        owning ? std::format("__slang_word_drop_{}", id) : "__slang_word_free";
+        owning ? support::format("__slang_word_drop_{}", id) : "__slang_word_free";
     if (llvm::Function* existing = mod_.getFunction(name))
         return existing;
     return emit_helper_fn(name, void_ty_, {i64_ty_}, [&](llvm::Function* fn) {
@@ -211,7 +211,7 @@ llvm::Value* IrEmitter::coerce_to_i64(llvm::Value* v, TypeId ty)
         return builder_.CreatePtrToInt(v, i64_ty_);
     if (v->getType()->isDoubleTy())
         return builder_.CreateBitCast(v, i64_ty_);
-    report_internal_error(std::format(
+    report_internal_error(support::format(
         "internal error: value of type '{}' does not fit a 64-bit word",
         hir_.types.to_string(ty)));
     return llvm::ConstantInt::get(i64_ty_, 0);
@@ -233,7 +233,7 @@ llvm::Value* IrEmitter::coerce_from_i64(llvm::Value* word, TypeId ty)
         return builder_.CreateIntToPtr(word, dst);
     if (dst->isDoubleTy())
         return builder_.CreateBitCast(word, dst);
-    report_internal_error(std::format(
+    report_internal_error(support::format(
         "internal error: cannot rebuild type '{}' from a 64-bit word",
         hir_.types.to_string(ty)));
     return llvm::Constant::getNullValue(dst);

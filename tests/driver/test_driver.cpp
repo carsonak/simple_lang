@@ -13,6 +13,7 @@
 
 #include "slang/driver/driver.hpp"
 #include "slang/driver/repl.hpp"
+#include "slang/support/logger.hpp"
 #include "std_program.hpp"
 
 using namespace slang::driver;

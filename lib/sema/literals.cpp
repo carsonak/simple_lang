@@ -4,10 +4,10 @@
 #include "module_analyzer.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <string>
 #include <utility>
@@ -148,7 +148,7 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
         hal.repeat = length;
         if (type_needs_drop(mod_, elem_ty)) {
             report_once("S0025",
-                        std::format("'[value; length]' copies "
+                        support::format("'[value; length]' copies "
                                     "its value, and '{}' can "
                                     "only be moved",
                                     mod_.types.to_string(
@@ -215,7 +215,7 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
             auto lv = lower_expr(f.value, kInvalidTypeId);
             if (lv->type == mod_.types.untyped_float_ty())
                 lv->type = mod_.types.f64_ty();
-            anon_name += std::format("__{}_{}", f.name, lv->type);
+            anon_name += support::format("__{}_{}", f.name, lv->type);
             lowered_vals.push_back(std::move(lv));
         }
         if (!struct_name_to_type_.contains(anon_name)) {
@@ -265,7 +265,7 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
                 if (hsl.fields[i] != nullptr)
                     diag_.report_error(
                         "S0017",
-                        std::format("field '{}' is set twice", f.name),
+                        support::format("field '{}' is set twice", f.name),
                         f.span);
                 hsl.fields[i] = lower_expr(f.value, hs.fields[i].type);
                 found = true;
@@ -275,7 +275,7 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         if (!found) {
             diag_.report_error(
                 "S0017",
-                std::format("struct '{}' has no field '{}'", hs.name, f.name),
+                support::format("struct '{}' has no field '{}'", hs.name, f.name),
                 f.span);
         }
     }
@@ -283,7 +283,7 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         if (hsl.fields[i] == nullptr) {
             diag_.report_error(
                 "S0017",
-                std::format("field '{}' of '{}' is missing",
+                support::format("field '{}' of '{}' is missing",
                             hs.fields[i].name, hs.name),
                 span);
             hsl.fields[i] = error_expr(span);

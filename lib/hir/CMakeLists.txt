@@ -6,6 +6,6 @@ target_include_directories(
 
 target_link_libraries(
     slang_hir
-    PUBLIC slang_ast slang_bigint slang_source
+    PUBLIC slang_ast slang_bigint slang_source slang_support
     PRIVATE slang_compiler_options
 )

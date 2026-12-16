@@ -9,9 +9,11 @@
 #include <string>
 #include <string_view>
 
-#include "slang/support/logger.hpp"
-
 /// @cond
+namespace slang::support {
+class Logger;
+} // namespace slang::support
+
 namespace llvm {
 class LLVMContext;
 class Module;

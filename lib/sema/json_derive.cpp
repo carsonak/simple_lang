@@ -3,7 +3,8 @@
 
 #include "json_derive.hpp"
 
-#include <format>
+#include "slang/support/format.hpp"
+
 #include <variant>
 
 namespace slang::sema {
@@ -237,7 +238,7 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
         std::vector<const ast::BlockStmt*> arms;
         for (std::size_t i = 0; i < un->members.size(); ++i) {
             // `$` cannot appear in source, so these cannot hide a real type.
-            names.push_back(std::format("$json{}", i));
+            names.push_back(support::format("$json{}", i));
             out.type_names.emplace_back(names.back(), un->members[i]);
             arms.push_back(b.block({b.try_call(
                 b.field(writer, "write"), {b.address(b.ident("$member"))})}));
@@ -295,7 +296,7 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
             std::vector<std::string_view> held;
             for (std::size_t i = 0; i < variant.payload.size(); ++i) {
                 // `$` cannot appear in source, so these hide nothing.
-                held.push_back(arena.intern(std::format("$held{}", i)));
+                held.push_back(arena.intern(support::format("$held{}", i)));
             }
             std::vector<const ast::Expr*> calls;
             const auto call = [&](std::string_view method,

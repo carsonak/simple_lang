@@ -4,10 +4,10 @@
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -123,7 +123,7 @@ ModuleAnalyzer::lower_tuple_decl(const ast::VarDeclStmt& s,
         tt->elems.size() != s.tuple_names.size()) {
         diag_.report_error(
             "S0010",
-            std::format(
+            support::format(
                 "cannot destructure type '{}' into {} bindings",
                 mod_.types.to_string(tup_ty),
                 s.tuple_names.size()),
@@ -196,7 +196,7 @@ ModuleAnalyzer::lower_assign_stmt(const ast::AssignStmt& s,
         if (loc.is_const) {
             diag_.report_error(
                 "S0005",
-                std::format("cannot assign to immutable const binding '{}'",
+                support::format("cannot assign to immutable const binding '{}'",
                             loc.name),
                 span,
                 "declare with 'var' if mutation is intended");

@@ -10,10 +10,11 @@
 #include <string>
 #include <string_view>
 
-#include "slang/runtime/runtime_abi.h"
-#include "slang/support/logger.hpp"
-
 /// @cond
+namespace slang::support {
+class Logger;
+} // namespace slang::support
+
 namespace llvm {
 class LLVMContext;
 class Module;

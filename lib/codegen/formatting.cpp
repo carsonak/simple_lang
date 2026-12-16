@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -11,7 +12,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -182,8 +182,8 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
 void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
                                 const StructType& st, bool force_repr)
 {
-    const std::string fmt_name = std::format("{}.fmt", st.name);
-    const std::string repr_name = std::format("{}.repr", st.name);
+    const std::string fmt_name = support::format("{}.fmt", st.name);
+    const std::string repr_name = support::format("{}.repr", st.name);
     if (!force_repr && fn_map_.contains(fmt_name)) {
         llvm::AllocaInst* tmp =
             create_entry_alloca(lower_type(ty), "fmt_tmp");
@@ -211,11 +211,11 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
         return;
     }
     const auto& hs = hir_.structs[st.struct_id];
-    emit_append_cstr(buf, std::format("{}.{{ ", hs.name));
+    emit_append_cstr(buf, support::format("{}.{{ ", hs.name));
     for (std::size_t i = 0; i < hs.fields.size(); ++i) {
         if (i > 0)
             emit_append_cstr(buf, ", ");
-        emit_append_cstr(buf, std::format("{}: ", hs.fields[i].name));
+        emit_append_cstr(buf, support::format("{}: ", hs.fields[i].name));
         llvm::Value* fv =
             builder_.CreateExtractValue(val, static_cast<unsigned>(i));
         emit_value_to_fmt_buf(buf, fv, hs.fields[i].type, "", true);
@@ -226,8 +226,8 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
 void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
                               const EnumType& et, bool force_repr)
 {
-    const std::string fmt_name = std::format("{}.fmt", et.name);
-    const std::string repr_name = std::format("{}.repr", et.name);
+    const std::string fmt_name = support::format("{}.fmt", et.name);
+    const std::string repr_name = support::format("{}.repr", et.name);
     if (!force_repr && fn_map_.contains(fmt_name)) {
         llvm::AllocaInst* tmp =
             create_entry_alloca(lower_type(ty), "fmt_tmp");
@@ -265,10 +265,10 @@ void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
                                      static_cast<unsigned>(he.variants.size()));
     for (const auto& v : he.variants) {
         auto* vbb = llvm::BasicBlock::Create(
-            ctx_, std::format("enum_repr_{}", v.name), cur_llvm_fn_);
+            ctx_, support::format("enum_repr_{}", v.name), cur_llvm_fn_);
         sw->addCase(llvm::ConstantInt::get(i32_ty_, v.tag), vbb);
         builder_.SetInsertPoint(vbb);
-        emit_append_cstr(buf, std::format("{}.{}", he.name, v.name));
+        emit_append_cstr(buf, support::format("{}.{}", he.name, v.name));
         if (!v.payload.empty()) {
             emit_append_cstr(buf, "(");
             for (std::size_t pi = 0; pi < v.payload.size(); ++pi) {

@@ -5,9 +5,10 @@
 
 #include "parser_internal.hpp"
 #include "slang/lexer/lexer.hpp"
+#include "slang/support/format.hpp"
+#include "slang/support/logger.hpp"
 
 #include <cstddef>
-#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,7 +97,7 @@ bool Parser::expect(lexer::TokenKind kind, std::string_view expected_desc)
     const auto& tok = peek();
     diag_.report_error(
         "P0001",
-        std::format("expected {}, found '{}'", expected_desc,
+        support::format("expected {}, found '{}'", expected_desc,
                     lexer::to_string(tok.kind)),
         tok.span);
     return false;
@@ -180,7 +181,7 @@ ParseResult Parser::parse_program()
     if (logger_ != nullptr) {
         logger_->log_lazy(support::LogLevel::Debug,
                           support::LogCategory::Parser, [&result]() {
-                              return std::format(
+                              return support::format(
                                   "parsed {} imports and {} top-level items",
                                   result.program.imports.size(),
                                   result.program.items.size());

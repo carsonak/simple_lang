@@ -6,11 +6,13 @@
 #include "borrow_check.hpp"
 #include "ownership.hpp"
 #include "type_check.hpp"
+#include "slang/support/format.hpp"
+
+#include "slang/support/logger.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <optional>
 #include <span>
@@ -208,7 +210,7 @@ void ModuleAnalyzer::check_finite_layouts()
             if (mark == Mark::Grey) {
                 diag_.report_error(
                     "S0021",
-                    std::format("type '{}' contains itself by value and has infinite size",
+                    support::format("type '{}' contains itself by value and has infinite size",
                                 mod_.types.to_string(id)),
                     type_decl_span(mod_.types.to_string(id)),
                     "store the recursive part behind a pointer or a collection such as Vec");

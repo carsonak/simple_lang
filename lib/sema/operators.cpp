@@ -4,8 +4,8 @@
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
-#include <format>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -100,10 +100,10 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
         is_type_param(inner->type) &&
         !has_bound(inner->type, Bound::Numeric)) {
         report_once("S0013",
-                    std::format("cannot negate a value of type '{}'",
+                    support::format("cannot negate a value of type '{}'",
                                 mod_.types.to_string(inner->type)),
                     span,
-                    std::format("declare '{}: Numeric'",
+                    support::format("declare '{}: Numeric'",
                                 mod_.types.to_string(inner->type)));
     }
     return std::make_unique<HirExpr>(HirExpr{
@@ -140,11 +140,11 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                                                                : "Numeric";
             report_once(
                 "S0028",
-                std::format("operator is not defined for '{}'",
+                support::format("operator is not defined for '{}'",
                             mod_.types.to_string(lhs)),
                 span,
                 is_bit ? "no bound promises bit operators"
-                       : std::format("declare '{}: {}'",
+                       : support::format("declare '{}: {}'",
                                      mod_.types.to_string(lhs), name));
         }
         return;
@@ -170,7 +170,7 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
         mod_.types.is_numeric(lhs) && mod_.types.is_numeric(rhs);
     diag_.report_error(
         "S0028",
-        std::format("operator is not defined for '{}' and '{}'",
+        support::format("operator is not defined for '{}' and '{}'",
                     mod_.types.to_string(lhs), mod_.types.to_string(rhs)),
         span,
         both_numbers       ? "convert one side with 'as'"

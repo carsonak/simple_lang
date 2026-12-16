@@ -4,10 +4,10 @@
 #include "module_analyzer.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <set>
@@ -126,7 +126,7 @@ ModuleAnalyzer::string_call(std::string_view op, TypeId type,
                             source::SourceSpan span)
 {
     HirCall hc;
-    hc.callee_name = std::format("__slang_string_{}", op);
+    hc.callee_name = support::format("__slang_string_{}", op);
     if (first != nullptr)
         hc.args.push_back(std::move(first));
     return std::make_unique<HirExpr>(
@@ -253,7 +253,7 @@ void ModuleAnalyzer::check_try_propagation(TypeId source, bool is_option,
     } else if (from && into && *from != *into) {
         report_once(
             "S0018",
-            std::format("'?' cannot return a '{}' from a function that "
+            support::format("'?' cannot return a '{}' from a function that "
                         "fails with '{}'",
                         mod_.types.to_string(*from),
                         mod_.types.to_string(*into)),

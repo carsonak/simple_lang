@@ -3,6 +3,8 @@
 
 #include "slang/codegen/pass_pipeline.hpp"
 
+#include "slang/support/logger.hpp"
+
 #include <llvm/Analysis/CGSCCPassManager.h>
 #include <llvm/Analysis/LoopAnalysisManager.h>
 #include <llvm/IR/Module.h>

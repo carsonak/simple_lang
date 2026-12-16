@@ -3,9 +3,10 @@
 
 #include "borrow_pass.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -115,7 +116,7 @@ void BorrowPass::check_one_coroutine(TypeId type, source::SourceSpan span)
     if (const std::string name = single_coroutine_type(type, seen);
         !name.empty()) {
         report("S0043",
-               std::format("'{}' belongs to one coroutine and cannot reach "
+               support::format("'{}' belongs to one coroutine and cannot reach "
                            "another",
                            name),
                span, "share a Mutex or atomics through Arc instead");

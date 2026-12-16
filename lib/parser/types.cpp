@@ -2,10 +2,10 @@
 /// @brief Parsing of types and of generic parameters and arguments.
 
 #include "slang/parser/parser.hpp"
+#include "slang/support/format.hpp"
 
 #include "parser_internal.hpp"
 
-#include <format>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -158,7 +158,7 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena)
     const auto& tok = peek();
     diag_.report_error(
         "P0004",
-        std::format("expected type, found '{}'", lexer::to_string(tok.kind)),
+        support::format("expected type, found '{}'", lexer::to_string(tok.kind)),
         tok.span);
     return arena.make<ast::TypeNode>(
         ast::TypeNode{.span = tok.span, .kind = ast::ErrorType{}});

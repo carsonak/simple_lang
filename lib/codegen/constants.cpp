@@ -3,6 +3,8 @@
 
 #include "ir_emitter_impl.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <llvm/ADT/APInt.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -11,7 +13,6 @@
 #include <llvm/IR/GlobalVariable.h>
 
 #include <cstdint>
-#include <format>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -65,7 +66,7 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
         if (std::holds_alternative<FunctionType>(
                 hir_.types.get(expr->type).kind)) {
             const std::string tramp_name =
-                std::format("__tramp_{}", e.name);
+                support::format("__tramp_{}", e.name);
             llvm::Function* tramp = mod_.getFunction(tramp_name);
             if (tramp == nullptr) {
                 const auto& ft = std::get<FunctionType>(

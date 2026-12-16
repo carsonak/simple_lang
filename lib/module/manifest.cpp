@@ -3,8 +3,9 @@
 
 #include "slang/module/manifest.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cctype>
-#include <format>
 #include <fstream>
 #include <iterator>
 
@@ -46,7 +47,7 @@ std::expected<std::string, std::string> parse_quoted(std::string_view raw)
 {
     if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"')
         return std::unexpected(
-            std::format("expected quoted string, got '{}'", raw));
+            support::format("expected quoted string, got '{}'", raw));
     return std::string(raw.substr(1, raw.size() - 2));
 }
 
@@ -58,14 +59,14 @@ parse_string_array(std::string_view raw)
 {
     if (raw.size() < 2 || raw.front() != '[' || raw.back() != ']')
         return std::unexpected(
-            std::format("expected string array '[...]', got '{}'", raw));
+            support::format("expected string array '[...]', got '{}'", raw));
 
     std::string_view body = trim(raw.substr(1, raw.size() - 2));
     std::vector<std::string> out;
     while (!body.empty()) {
         if (body.front() != '"')
             return std::unexpected(
-                std::format("expected quoted element in array: '{}'", body));
+                support::format("expected quoted element in array: '{}'", body));
         const std::size_t close = body.find('"', 1);
         if (close == std::string_view::npos)
             return std::unexpected(std::string("unterminated string in array"));
@@ -74,7 +75,7 @@ parse_string_array(std::string_view raw)
         if (!body.empty()) {
             if (body.front() != ',')
                 return std::unexpected(
-                    std::format("expected ',' in array near '{}'", body));
+                    support::format("expected ',' in array near '{}'", body));
             body = trim(body.substr(1));
         }
     }
@@ -104,7 +105,7 @@ std::expected<Manifest, std::string> parse_manifest(std::string_view content)
             } else {
                 const std::size_t eq = line.find('=');
                 if (eq == std::string_view::npos) {
-                    return std::unexpected(std::format(
+                    return std::unexpected(support::format(
                         "slang.toml:{}: expected 'key = value'", line_no));
                 }
                 const std::string_view key = trim(line.substr(0, eq));
@@ -113,7 +114,7 @@ std::expected<Manifest, std::string> parse_manifest(std::string_view content)
                 if (section == "package") {
                     auto str = parse_quoted(val);
                     if (!str) {
-                        return std::unexpected(std::format(
+                        return std::unexpected(support::format(
                             "slang.toml:{}: {}", line_no, str.error()));
                     }
                     if (key == "name") manifest.package_name = *str;
@@ -122,14 +123,14 @@ std::expected<Manifest, std::string> parse_manifest(std::string_view content)
                 } else if (section == "paths" && key == "roots") {
                     auto arr = parse_string_array(val);
                     if (!arr) {
-                        return std::unexpected(std::format(
+                        return std::unexpected(support::format(
                             "slang.toml:{}: {}", line_no, arr.error()));
                     }
                     manifest.search_paths = std::move(*arr);
                 } else if (section == "dependencies") {
                     auto str = parse_quoted(val);
                     if (!str) {
-                        return std::unexpected(std::format(
+                        return std::unexpected(support::format(
                             "slang.toml:{}: {}", line_no, str.error()));
                     }
                     manifest.deps[std::string(key)] = *str;
@@ -155,12 +156,12 @@ load_manifest_file(const std::filesystem::path& path)
     std::ifstream file(path, std::ios::binary);
     if (!file)
         return std::unexpected(
-            std::format("failed to open manifest '{}'", path.string()));
+            support::format("failed to open manifest '{}'", path.string()));
     std::string content((std::istreambuf_iterator<char>(file)),
                         std::istreambuf_iterator<char>());
     if (file.bad())
         return std::unexpected(
-            std::format("failed to read manifest '{}'", path.string()));
+            support::format("failed to read manifest '{}'", path.string()));
     return parse_manifest(content);
 }
 

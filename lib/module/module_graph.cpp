@@ -3,8 +3,9 @@
 
 #include "slang/module/module_graph.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <algorithm>
-#include <format>
 #include <map>
 #include <system_error>
 
@@ -30,7 +31,7 @@ dfs_visit(const std::string& name,
 {
     const auto mod_it = modules.find(name);
     if (mod_it == modules.end())
-        return std::unexpected(std::format("unknown imported module '{}'", name));
+        return std::unexpected(support::format("unknown imported module '{}'", name));
 
     state[name] = VisitState::Visiting;
     stack.push_back(name);
@@ -47,7 +48,7 @@ dfs_visit(const std::string& name,
             }
             cycle += dep;
             return std::unexpected(
-                std::format("circular module import detected: {}", cycle));
+                support::format("circular module import detected: {}", cycle));
         }
         if (dep_state == VisitState::Unvisited) {
             auto res = dfs_visit(dep, modules, state, stack, out);
@@ -71,7 +72,7 @@ discover_module_files(const std::filesystem::path& dir)
     if (!std::filesystem::exists(dir, ec) ||
         !std::filesystem::is_directory(dir, ec)) {
         return std::unexpected(
-            std::format("module directory '{}' does not exist", dir.string()));
+            support::format("module directory '{}' does not exist", dir.string()));
     }
 
     std::vector<std::filesystem::path> files;
@@ -81,7 +82,7 @@ discover_module_files(const std::filesystem::path& dir)
             files.push_back(it->path());
     }
     if (ec) {
-        return std::unexpected(std::format(
+        return std::unexpected(support::format(
             "failed scanning module directory '{}': {}", dir.string(),
             ec.message()));
     }
@@ -145,7 +146,7 @@ resolve_import_directory(std::string_view import_path,
     // 1. `std.*` -> `<std_root>/<subpath>`
     if (segs.front() == "std") {
         if (cfg.std_root.empty()) {
-            return std::unexpected(std::format(
+            return std::unexpected(support::format(
                 "cannot resolve '{}': std library root not configured",
                 import_path));
         }
@@ -154,7 +155,7 @@ resolve_import_directory(std::string_view import_path,
             p /= segs[i];
         if (has_sl_files(p))
             return p;
-        return std::unexpected(std::format(
+        return std::unexpected(support::format(
             "std module '{}' not found at '{}'", import_path, p.string()));
     }
 
@@ -188,7 +189,7 @@ resolve_import_directory(std::string_view import_path,
         if (pkg.name == pkg_name) {
             if (!cfg.manifest.deps.empty() &&
                 !cfg.manifest.deps.contains(pkg_name)) {
-                return std::unexpected(std::format(
+                return std::unexpected(support::format(
                     "package '{}' in slang.lock is not declared in slang.toml [dependencies]",
                     pkg_name));
             }
@@ -199,14 +200,14 @@ resolve_import_directory(std::string_view import_path,
                 p /= segs[i];
             if (has_sl_files(p))
                 return p;
-            return std::unexpected(std::format(
+            return std::unexpected(support::format(
                 "module '{}' in package '{}' not found at '{}'", import_path,
                 pkg_name, p.string()));
         }
     }
 
     return std::unexpected(
-        std::format("unresolved module import '{}'", import_path));
+        support::format("unresolved module import '{}'", import_path));
 }
 
 } // namespace slang::module

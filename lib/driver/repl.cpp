@@ -7,7 +7,6 @@
 #include <llvm/IR/Module.h>
 
 #include <cctype>
-#include <format>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -22,6 +21,8 @@
 #include "slang/parser/parser.hpp"
 #include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
+#include "slang/support/format.hpp"
+#include "slang/support/logger.hpp"
 
 namespace slang::driver {
 
@@ -282,7 +283,7 @@ int ReplSession::handle_meta_command(std::string_view cmd, std::ostream& out,
             src += b;
             src.push_back('\n');
         }
-        src += std::format("const __repl_t = ({});\nreturn 0;\n}}\n", expr);
+        src += support::format("const __repl_t = ({});\nreturn 0;\n}}\n", expr);
         auto hir_mod = compile_to_hir("<repl:type>", src, err, logger_);
         if (!hir_mod)
             return 1;
@@ -355,7 +356,7 @@ int ReplSession::handle_meta_command(std::string_view cmd, std::ostream& out,
         const std::string path(trim_ws(trimmed.substr(6)));
         std::ifstream file(path, std::ios::binary);
         if (!file) {
-            err << std::format("error: failed to open '{}'\n", path);
+            err << support::format("error: failed to open '{}'\n", path);
             return 1;
         }
         std::string content((std::istreambuf_iterator<char>(file)),
@@ -364,11 +365,11 @@ int ReplSession::handle_meta_command(std::string_view cmd, std::ostream& out,
         if (!compile_to_hir(path, test_src, err, logger_))
             return 1;
         decls_.push_back(std::move(content));
-        out << std::format("loaded '{}'\n", path);
+        out << support::format("loaded '{}'\n", path);
         return 0;
     }
 
-    err << std::format("unknown REPL command '{}' (try :help)\n", trimmed);
+    err << support::format("unknown REPL command '{}' (try :help)\n", trimmed);
     return 1;
 }
 
@@ -383,7 +384,7 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
     if (trimmed.front() == ':')
         return handle_meta_command(trimmed, out, err);
 
-    const std::string unit_name = std::format("<repl:{}>", eval_counter_);
+    const std::string unit_name = support::format("<repl:{}>", eval_counter_);
 
     // 1. `import ...;`
     if (starts_with_kw(trimmed, "import")) {
@@ -418,7 +419,7 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
         if (!stmt.ends_with(';') && !stmt.ends_with('}'))
             stmt.push_back(';');
         std::string src = build_preamble();
-        src += std::format("fun {}() -> i64 {{\n", fn_name);
+        src += support::format("fun {}() -> i64 {{\n", fn_name);
         for (const auto& b : bindings_) {
             src += b;
             src.push_back('\n');
@@ -466,12 +467,12 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
 
     // 4. Bare expression: inspect type first; if non-void, format via `f"{__repl_res:r}"`.
     std::string probe_src = build_preamble();
-    probe_src += std::format("fun {}() -> i64 {{\n", fn_name);
+    probe_src += support::format("fun {}() -> i64 {{\n", fn_name);
     for (const auto& b : bindings_) {
         probe_src += b;
         probe_src.push_back('\n');
     }
-    probe_src += std::format("const __repl_res = ({});\nreturn 0;\n}}\n", trimmed);
+    probe_src += support::format("const __repl_res = ({});\nreturn 0;\n}}\n", trimmed);
 
     auto probe_hir = compile_to_hir(unit_name, probe_src, err, logger_, false);
     hir::TypeId res_ty = hir::kInvalidTypeId;
@@ -494,19 +495,19 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
         (res_ty == hir::kInvalidTypeId || res_ty == probe_hir->types.void_ty());
     std::string exec_src = build_preamble();
     if (is_void) {
-        exec_src += std::format("fun {}() -> i64 {{\n", fn_name);
+        exec_src += support::format("fun {}() -> i64 {{\n", fn_name);
         for (const auto& b : bindings_) {
             exec_src += b;
             exec_src.push_back('\n');
         }
-        exec_src += std::format("{};\nreturn 0;\n}}\n", trimmed);
+        exec_src += support::format("{};\nreturn 0;\n}}\n", trimmed);
     } else {
-        exec_src += std::format("fun {}() -> String {{\n", fn_name);
+        exec_src += support::format("fun {}() -> String {{\n", fn_name);
         for (const auto& b : bindings_) {
             exec_src += b;
             exec_src.push_back('\n');
         }
-        exec_src += std::format(
+        exec_src += support::format(
             "const __repl_res = ({});\nreturn f\"{{__repl_res:r}}\";\n}}\n",
             trimmed);
     }

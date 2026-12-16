@@ -3,10 +3,11 @@
 
 #include "module_analyzer.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <memory>
 #include <span>
@@ -114,7 +115,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
     if (missing > 0 || site.args.size() + self_count > formal_count) {
         diag_.report_error(
             "S0016",
-            std::format("'{}' expects {} argument(s), got {}", target,
+            support::format("'{}' expects {} argument(s), got {}", target,
                         formal_count - std::min(self_count, formal_count),
                         site.args.size()),
             site.span);
@@ -180,7 +181,7 @@ ModuleAnalyzer::lower_constructor_call(const std::string& base, CallSite site)
         target = st->name;
         site.generic_args = {};
     }
-    const std::string ctor = std::format("{}.new", target);
+    const std::string ctor = support::format("{}.new", target);
     if (!fn_sigs_.contains(ctor))
         return nullptr;
     return build_direct_call(ctor, nullptr, std::move(site));
@@ -206,7 +207,7 @@ ModuleAnalyzer::lower_variant_call(TypeId ety, std::string_view variant,
     if (args.size() != v.payload.size()) {
         diag_.report_error(
             "S0016",
-            std::format("variant '{}' expects {} value(s), got {}", v.name,
+            support::format("variant '{}' expects {} value(s), got {}", v.name,
                         v.payload.size(), args.size()),
             span);
     }
@@ -323,7 +324,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
                 owner = st->name;
         }
         const std::string target =
-            std::format("{}.{}", owner, fld.field);
+            support::format("{}.{}", owner, fld.field);
         if (fn_sigs_.contains(target))
             return build_direct_call(target, nullptr, std::move(site));
     }
@@ -340,7 +341,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     if (const auto* id = std::get_if<ast::IdentExpr>(&fld.target->kind)) {
         const std::string raw_id(id->name);
         if (import_aliases_.contains(raw_id)) {
-            const std::string qname = std::format(
+            const std::string qname = support::format(
                 "{}.{}", import_aliases_.at(raw_id), fld.field);
             if (struct_decls_.contains(qname)) {
                 if (auto ctor =
@@ -377,7 +378,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
         owner = et->name;
     if (!owner.empty()) {
         const std::string mname =
-            std::format("{}.{}", owner, fld.field);
+            support::format("{}.{}", owner, fld.field);
         if (fn_sigs_.contains(mname)) {
             if (fld.field == "drop") {
                 // The owner would run the destructor a second time.
@@ -497,7 +498,7 @@ ModuleAnalyzer::lower_bound_call(TypeId self, std::unique_ptr<HirExpr> recv,
         hc.args.push_back(std::move(recv));
         if (call.args.size() != found->params.size()) {
             report_once("S0016",
-                        std::format("'{}' expects {} argument(s), got {}",
+                        support::format("'{}' expects {} argument(s), got {}",
                                     method, found->params.size(),
                                     call.args.size()),
                         span);
@@ -516,7 +517,7 @@ ModuleAnalyzer::lower_bound_call(TypeId self, std::unique_ptr<HirExpr> recv,
         });
     }
     report_once("S0030",
-                std::format("'{}' has no method '{}'",
+                support::format("'{}' has no method '{}'",
                             mod_.types.to_string(self), method),
                 span, "only a bound on the type parameter can promise one");
     for (const ast::Expr* a : call.args)

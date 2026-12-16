@@ -3,7 +3,7 @@
 
 #include "slang/lexer/token.hpp"
 
-#include <format>
+#include "slang/support/format.hpp"
 
 namespace slang::lexer {
 
@@ -128,14 +128,14 @@ std::string format_token(const Token& token)
         token.kind == TokenKind::DocCommentLine ||
         token.kind == TokenKind::DocCommentBlock ||
         token.kind == TokenKind::FStringFormatSpec) {
-        return std::format(":{}:{} {} = {}", line, col, kind, token.lexeme);
+        return support::format(":{}:{} {} = {}", line, col, kind, token.lexeme);
     }
     if (token.kind == TokenKind::String || token.kind == TokenKind::FStringText)
-        return std::format(":{}:{} {} = \"{}\"", line, col, kind, token.lexeme);
+        return support::format(":{}:{} {} = \"{}\"", line, col, kind, token.lexeme);
     if (token.kind == TokenKind::Char)
-        return std::format(":{}:{} {} = '{}'", line, col, kind, token.lexeme);
+        return support::format(":{}:{} {} = '{}'", line, col, kind, token.lexeme);
 
-    return std::format(":{}:{} {}", line, col, kind);
+    return support::format(":{}:{} {}", line, col, kind);
 }
 
 } // namespace slang::lexer

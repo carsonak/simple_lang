@@ -12,7 +12,10 @@
 #include "slang/ast/ast.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/hir.hpp"
-#include "slang/support/logger.hpp"
+
+namespace slang::support {
+class Logger;
+} // namespace slang::support
 
 namespace slang {
 /// @brief Name resolution, type checking, monomorphization, ownership, region, and HIR lowering.

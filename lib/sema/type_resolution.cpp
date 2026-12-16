@@ -3,8 +3,9 @@
 
 #include "module_analyzer.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cstddef>
-#include <format>
 #include <map>
 #include <string>
 #include <string_view>
@@ -34,7 +35,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 std::string name = resolve_local_or_qualified(t.path.back());
                 if (t.path.size() >= 2 &&
                     import_aliases_.contains(std::string(t.path[0]))) {
-                    name = std::format(
+                    name = support::format(
                         "{}.{}", import_aliases_.at(std::string(t.path[0])),
                         t.path[1]);
                 }
@@ -95,7 +96,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                     if (!resolving_aliases_.insert(name).second) {
                         diag_.report_error(
                             "S0002",
-                            std::format("cyclic type alias '{}'", name),
+                            support::format("cyclic type alias '{}'", name),
                             node->span);
                         return mod_.types.error_ty();
                     }
@@ -139,7 +140,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                     return interface_name_to_type_.at(name);
 
                 diag_.report_error("S0006",
-                                   std::format("unknown type '{}'", name),
+                                   support::format("unknown type '{}'", name),
                                    node->span);
                 return mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::PointerType>) {

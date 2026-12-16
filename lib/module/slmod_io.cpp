@@ -3,8 +3,9 @@
 
 #include "slang/module/slmod_io.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <cstring>
-#include <format>
 #include <fstream>
 
 namespace slang::module {
@@ -116,7 +117,7 @@ write_slmod_file(const SlmodArtifact& artifact,
     std::ofstream os(path, std::ios::binary | std::ios::trunc);
     if (!os) {
         return std::unexpected(
-            std::format("failed to open '{}' for writing", path.string()));
+            support::format("failed to open '{}' for writing", path.string()));
     }
     os.write(kSlmodMagic, sizeof(kSlmodMagic));
     write_scalar<std::uint32_t>(os, artifact.format_version);
@@ -152,7 +153,7 @@ write_slmod_file(const SlmodArtifact& artifact,
 
     if (!os.good()) {
         return std::unexpected(
-            std::format("I/O error writing '{}'", path.string()));
+            support::format("I/O error writing '{}'", path.string()));
     }
     return {};
 }
@@ -163,14 +164,14 @@ read_slmod_file(const std::filesystem::path& path)
     std::ifstream is(path, std::ios::binary);
     if (!is) {
         return std::unexpected(
-            std::format("failed to open '{}' for reading", path.string()));
+            support::format("failed to open '{}' for reading", path.string()));
     }
 
     char magic[sizeof(kSlmodMagic)]{};
     if (!is.read(magic, sizeof(magic)) ||
         std::memcmp(magic, kSlmodMagic, sizeof(magic)) != 0) {
         return std::unexpected(
-            std::format("'{}' is not a valid .slmod file", path.string()));
+            support::format("'{}' is not a valid .slmod file", path.string()));
     }
 
     SlmodArtifact art;
@@ -178,7 +179,7 @@ read_slmod_file(const std::filesystem::path& path)
         !read_string(is, art.module_name) ||
         !read_scalar(is, art.source_hash)) {
         return std::unexpected(
-            std::format("truncated .slmod header in '{}'", path.string()));
+            support::format("truncated .slmod header in '{}'", path.string()));
     }
 
     std::uint32_t n_structs = 0;

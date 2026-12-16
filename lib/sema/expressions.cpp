@@ -5,10 +5,10 @@
 
 #include "place.hpp"
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -160,7 +160,7 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
     if (!is_castable(op->type, dst)) {
         diag_.report_error(
             "S0034",
-            std::format("cannot convert '{}' to '{}'",
+            support::format("cannot convert '{}' to '{}'",
                         mod_.types.to_string(op->type),
                         mod_.types.to_string(dst)),
             span);
@@ -230,7 +230,7 @@ ModuleAnalyzer::lower_slice_expr(const ast::SliceExpr& e,
     } else {
         diag_.report_error(
             "S0013",
-            std::format("cannot slice value of type '{}'",
+            support::format("cannot slice value of type '{}'",
                         mod_.types.to_string(tgt->type)),
             span);
     }
@@ -269,7 +269,7 @@ ModuleAnalyzer::lower_deref_expr(const ast::DerefExpr& e,
     } else if (tgt->type != mod_.types.error_ty()) {
         diag_.report_error(
             "S0013",
-            std::format("cannot dereference non-pointer type '{}'",
+            support::format("cannot dereference non-pointer type '{}'",
                         mod_.types.to_string(tgt->type)),
             span);
     }
@@ -323,14 +323,14 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_try_expr(const ast::TryExpr& e,
         if (!found_ok) {
             diag_.report_error(
                 "S0018",
-                std::format("'?' requires Option or Result enum, got '{}'",
+                support::format("'?' requires Option or Result enum, got '{}'",
                             he.name),
                 span);
         }
     } else if (tgt->type != mod_.types.error_ty()) {
         diag_.report_error(
             "S0018",
-            std::format("'?' requires Option or Result, got '{}'",
+            support::format("'?' requires Option or Result, got '{}'",
                         mod_.types.to_string(tgt->type)),
             span);
     }
@@ -416,7 +416,7 @@ ModuleAnalyzer::lower_region_expr(const ast::RegionExpr& e, TypeId expected,
             hre.from->type != mod_.types.error_ty()) {
             report_once(
                 "S0010",
-                std::format("'from' takes a '*mut Region', not '{}'",
+                support::format("'from' takes a '*mut Region', not '{}'",
                             mod_.types.to_string(hre.from->type)),
                 hre.from->span, "write 'region r(from: pool.&mut)'");
         }
@@ -450,7 +450,7 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
 {
     HirClosure hc;
     hc.lifted_fn_name =
-        std::format("{}__closure_{}", cur_fn_->name, closure_counter_++);
+        support::format("{}__closure_{}", cur_fn_->name, closure_counter_++);
     std::vector<std::string> cap_names;
     for (const auto& cap : cl.captures) {
         if (auto* loc = lookup_local(cap.name)) {
@@ -466,7 +466,7 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
         } else {
             diag_.report_error(
                 "S0006",
-                std::format("closure captures unresolved identifier '{}'",
+                support::format("closure captures unresolved identifier '{}'",
                             cap.name),
                 cap.span);
         }

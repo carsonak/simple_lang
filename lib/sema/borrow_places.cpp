@@ -4,8 +4,8 @@
 #include "borrow_pass.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
-#include <format>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -20,7 +20,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref)
     if (id >= flow_.loans.size())
         return {};
     if (holds_ref_local(id))
-        check_use(flow_.loans[id], std::format("'{}'", ref.name), expr.span);
+        check_use(flow_.loans[id], support::format("'{}'", ref.name), expr.span);
     if (ref.is_move)
         write_local(id, expr.span);
     else
@@ -74,7 +74,7 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write)
         if (id >= flow_.loans.size())
             return {};
         if (holds_ref_local(id))
-            check_use(flow_.loans[id], std::format("'{}'", lref->name),
+            check_use(flow_.loans[id], support::format("'{}'", lref->name),
                       expr.span);
         if (alias_[id].has_value())
             return behind(*alias_[id]);

@@ -4,6 +4,7 @@
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -12,7 +13,6 @@
 #include <llvm/IR/Instructions.h>
 
 #include <cstdint>
-#include <format>
 #include <string>
 #include <string_view>
 
@@ -55,7 +55,7 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty)
          llvm::ConstantInt::get(i64_ty_, is_boxed_in_any(ty) ? 1 : 0)});
     auto* gv = new llvm::GlobalVariable(
         mod_, desc_ty, true, llvm::GlobalValue::InternalLinkage, init,
-        std::format("__slang_td_{:016x}", tid));
+        support::format("__slang_td_{:016x}", tid));
     type_desc_cache_[tname] = gv;
     return gv;
 }
@@ -77,7 +77,7 @@ llvm::Value* IrEmitter::emit_box_any(const HirBoxAny& box)
         llvm::Function* destroy = nullptr;
         if (type_needs_drop(hir_, box.source_type)) {
             const std::string name =
-                std::format("__slang_any_drop_{}", box.source_type);
+                support::format("__slang_any_drop_{}", box.source_type);
             destroy = mod_.getFunction(name);
             if (destroy == nullptr) {
                 destroy = emit_helper_fn(
