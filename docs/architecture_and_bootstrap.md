@@ -115,7 +115,11 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 - Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
 - `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
 
-**Codes, rules, and pages stay together.** A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example, which are compiled. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
+**Examples in documents are tests too.** `slang_lang_tests --examples <paths>` compiles every ```` ```slang ```` block of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A ```` ```text output ```` block after it is the expected output.
+
+**`std` is tested in its own language**: `*_test.sl` files beside the code, run by `slangc test std`.
+
+**Codes, rules, and pages stay together.** A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors` with a failing and a working example; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.
 
 ---
 

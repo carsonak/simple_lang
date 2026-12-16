@@ -61,6 +61,7 @@ See [Compilers and checks](docs/architecture_and_bootstrap.md#5-compilers-and-ch
 | `slangc build [f.sl] [-o out]` | Makes an executable; with `--emit-obj`, an object file. Without a file, builds `main.sl` in the entry directory that `slang.toml` names |
 | `slangc check f.sl ...` | Reports errors without making anything |
 | `slangc test [paths]` | Runs the functions marked `@[test]` in files named `*_test.sl`; `--filter=text` picks some by name |
+| `slangc explain S0041` | Shows what an error means, with a wrong and a right example |
 | `slangc repl` | Reads, evaluates, and prints, one line at a time |
 | `slangc dump tokens\|ast\|hir\|ir f.sl` | Prints what one stage of the compiler made |
 

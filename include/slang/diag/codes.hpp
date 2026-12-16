@@ -5,6 +5,7 @@
 #define SLANG_DIAG_CODES_HPP
 
 #include <cstdint>
+#include <iosfwd>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -54,6 +55,16 @@ struct CodeInfo {
 /// @param name For example `S0041`.
 /// @return The code, or `std::nullopt` when there is none of that name.
 [[nodiscard]] std::optional<Code> find_code(std::string_view name) noexcept;
+
+/// @brief Returns the page of `docs/errors` about a code.
+/// @param code Code to look up.
+/// @return Markdown, or nothing when the code has no page.
+[[nodiscard]] std::string_view error_page(Code code) noexcept;
+
+/// @brief Prints the page about a code for reading in a terminal.
+/// @param code Code to explain.
+/// @param out Receives the text.
+void explain(Code code, std::ostream& out);
 
 } // namespace slang::diag
 

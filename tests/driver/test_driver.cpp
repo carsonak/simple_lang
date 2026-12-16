@@ -127,6 +127,7 @@ TEST_CASE("Wrong command lines are rejected", "[driver]")
         {"dump", "ast"},
         {"dump", "ast", "a.sl", "b.sl"},
         {"repl", "a.sl"},
+        {"explain"},
     };
     for (const auto& args : wrong) {
         std::string line;
@@ -200,6 +201,41 @@ TEST_CASE("check reports errors and prints nothing else", "[driver]")
     CHECK(bad.status == 1);
     CHECK(bad.out.empty());
     CHECK(bad.err.contains("error[S0"));
+    CHECK(bad.err.contains("'slangc explain S0"));
+
+    const Outcome syntax = run_command(Command::Check, "fun f( {");
+    CHECK(syntax.status == 1);
+    CHECK_FALSE(syntax.err.contains("slangc explain"));
+}
+
+TEST_CASE("explain prints the page of a code", "[driver][diag]")
+{
+    const auto explain = [](std::vector<std::string> codes) {
+        DriverOptions opts;
+        opts.command = Command::Explain;
+        opts.input_files = std::move(codes);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const int status = Driver(opts).run(in, out, err);
+        return Outcome{.status = status, .out = out.str(), .err = err.str()};
+    };
+    const Outcome one = explain({"s0041"});
+    CHECK(one.status == 0);
+    CHECK(one.out.starts_with("S0041: "));
+    CHECK(one.out.contains("Wrong:\n\n    fun "));
+    CHECK(one.out.contains("Right:\n\n    fun "));
+    CHECK_FALSE(one.out.contains("```"));
+
+    const Outcome mixed = explain({"S9999", "RT0010"});
+    CHECK(mixed.status == 1);
+    CHECK(mixed.err.contains("S9999"));
+    CHECK(mixed.out.contains("Output:\n\n    3\n"));
+
+    for (const auto& code : slang::diag::all_codes()) {
+        INFO(code.name);
+        CHECK(slang::diag::error_page(code.code).starts_with("# "));
+    }
 }
 
 TEST_CASE("dump prints the syntax tree, the HIR, or the IR", "[driver]")

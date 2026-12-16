@@ -26,7 +26,7 @@ struct CommandName {
 constexpr std::array kCommands{
     CommandName{"run", Command::Run},     CommandName{"build", Command::Build},
     CommandName{"check", Command::Check}, CommandName{"test", Command::Test},
-    CommandName{"repl", Command::Repl},
+    CommandName{"explain", Command::Explain}, CommandName{"repl", Command::Repl},
     CommandName{"help", Command::Help},   CommandName{"-h", Command::Help},
     CommandName{"--help", Command::Help},
 };
@@ -245,6 +245,10 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
         if (count != 0)
             return std::unexpected("'slangc repl' takes no files");
         return {};
+    case Command::Explain:
+        if (count == 0)
+            return std::unexpected("'slangc explain' needs a code, such as 'S0041'");
+        return {};
     case Command::Check:
         if (count == 0)
             return std::unexpected("no input file");
@@ -341,6 +345,8 @@ Commands:
   check <files>             Report errors without making anything
   test [paths]              Run the functions marked @[test] in the files
                             *_test.sl of these directories, or of the project
+  explain <codes>           Show what an error such as S0041 means, with a wrong
+                            and a right example
   repl                      Read, evaluate, and print, one line at a time
   dump tokens|ast|hir|ir <file>
                             Print what one stage of the compiler made

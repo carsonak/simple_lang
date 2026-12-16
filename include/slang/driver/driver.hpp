@@ -28,6 +28,7 @@ enum class Command : std::uint8_t {
     Build,      ///< `build`: make an executable or an object file.
     Check,      ///< `check`: report errors only.
     Test,       ///< `test`: build and run the functions marked `@[test]`.
+    Explain,    ///< `explain`: print what codes mean.
     Repl,       ///< `repl`: read, evaluate, print.
     DumpTokens, ///< `dump tokens`: print the tokens.
     DumpAst,    ///< `dump ast`: print the syntax tree.
@@ -38,7 +39,7 @@ enum class Command : std::uint8_t {
 /// @brief Parsed command line.
 struct DriverOptions {
     Command command = Command::Help;      ///< What to do.
-    std::vector<std::string> input_files; ///< Source files; `-` is standard input.
+    std::vector<std::string> input_files; ///< Source files, `-` for standard input; codes for `explain`.
     std::vector<std::string> run_args;    ///< Arguments after `--`, for the program.
     std::string output_path;              ///< Value of `-o`, or empty.
     std::string std_path;                 ///< Value of `--std-path`, or empty.

@@ -197,7 +197,26 @@ private:
             else
                 diag::render_diagnostic(d, source, err_);
         }
+        suggest_explain();
         return diags_.has_errors() ? 1 : 0;
+    }
+
+    /// @brief Says where to read more about the first error.
+    ///
+    /// Only for rules of the language: the pages about syntax and imports say
+    /// little more than the message does.
+    void suggest_explain()
+    {
+        if (options_.error_format == diag::ErrorFormat::Short)
+            return;
+        for (const auto& d : diags_.diagnostics()) {
+            const std::string_view code = diag::to_string(d.code);
+            if (d.severity == diag::DiagnosticSeverity::Error &&
+                code.starts_with('S')) {
+                err_ << "'slangc explain " << code << "' shows an example\n";
+                return;
+            }
+        }
     }
 
     /// @brief Prints the tokens of the file.
@@ -469,6 +488,33 @@ private:
     LoadedModules modules_;
 };
 
+/// @brief Prints the pages of error codes.
+/// @param names Codes as the user wrote them; lower case is accepted.
+/// @param out Receives the pages.
+/// @param err Receives an error for each name that is no code.
+/// @return 0, or 1 when a name is no code.
+int explain_codes(std::span<const std::string> names, std::ostream& out,
+                  std::ostream& err)
+{
+    int status = 0;
+    bool first = true;
+    for (std::string name : names) {
+        std::ranges::transform(name, name.begin(), [](char c) {
+            return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        });
+        const auto code = diag::find_code(name);
+        if (!code || diag::error_page(*code).empty()) {
+            err << "error: there is no error code '" << name << "'\n";
+            status = 1;
+            continue;
+        }
+        if (!std::exchange(first, false))
+            out << '\n';
+        diag::explain(*code, out);
+    }
+    return status;
+}
+
 /// @brief Finds the program of the project around the current directory.
 /// @return `main.sl` in the entry directory that `slang.toml` names, or why
 ///         there is none.
@@ -507,6 +553,8 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
         print_usage(out, "slangc");
         return 0;
     }
+    if (options_.command == Command::Explain)
+        return explain_codes(options_.input_files, out, err);
     if (options_.command == Command::Repl) {
         ReplSession repl(&logger);
         return repl.run(in, out, err);
