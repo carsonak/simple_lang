@@ -1,0 +1,9 @@
+//@ rule: chan.select
+fun main() {
+    const a = Chan![i64](1); const b = Chan![str](1);
+    select { v <- a { println(f"{v}"); } _ { println("empty"); } }
+    a <- 7;
+    select { v <- a { println(f"{v}"); } s <- b { println(s); } }
+    select { b <- "sent" { println("sent"); } _ { println("full"); } }
+    select { b <- "sent" { println("sent"); } _ { println("full"); } }
+}
