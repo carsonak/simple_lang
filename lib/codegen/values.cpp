@@ -170,9 +170,49 @@ void IrEmitter::emit_trap_if(llvm::Value* bad, diag::Code code,
     builder_.SetInsertPoint(trap_bb);
     builder_.CreateCall(
         rt_fn("slang_rt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
-        {make_global_cstr(to_string(code)), make_global_cstr(why)});
+        {make_global_cstr(to_string(code)),
+         make_global_cstr(support::format("{}{}", why, place_line()))});
     builder_.CreateUnreachable();
     builder_.SetInsertPoint(ok_bb);
+}
+
+std::string IrEmitter::place_line() const
+{
+    const source::SourceLocation& at = cur_span_.start;
+    if (at.file >= opts_.sources.size())
+        return {};
+    return support::format("\n  at {}:{}:{}", opts_.sources[at.file]->name(),
+                           at.line, at.column);
+}
+
+std::string IrEmitter::source_text(source::SourceSpan span) const
+{
+    if (span.start.file >= opts_.sources.size())
+        return {};
+    const std::string_view text =
+        opts_.sources[span.start.file]->content().substr(span.start.offset,
+                                                         span.length);
+    std::string line;
+    for (const char c : text) {
+        const bool is_space = c == ' ' || c == '\t' || c == '\n' || c == '\r';
+        if (!is_space)
+            line += c;
+        else if (!line.empty() && line.back() != ' ')
+            line += ' ';
+    }
+    return line;
+}
+
+void IrEmitter::emit_panic(llvm::Value* buf, diag::Code code)
+{
+    emit_append_cstr(buf, place_line());
+    builder_.CreateCall(
+        rt_fn("slang_rt_fmt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
+        {buf, make_global_cstr(to_string(code))});
+    builder_.CreateUnreachable();
+    // What follows in the source still needs a block to go to.
+    builder_.SetInsertPoint(
+        llvm::BasicBlock::Create(ctx_, "after.panic", cur_llvm_fn_));
 }
 
 llvm::Value* IrEmitter::widen_index(llvm::Value* value, TypeId type)

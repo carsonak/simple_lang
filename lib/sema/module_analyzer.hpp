@@ -758,6 +758,14 @@ private:
 
     // builtins.cpp
 
+    /// @brief Lowers `panic(message)` and `assert(condition)`.
+    /// @param is_panic `true` for `panic`.
+    /// @param call Call as written.
+    /// @param span Span of the call.
+    std::unique_ptr<HirExpr> lower_stop_call(bool is_panic,
+                                             const ast::CallExpr& call,
+                                             source::SourceSpan span);
+
     /// @brief Lowers the calls that the compiler provides to every module.
     /// @return Null when @p id is not one of them.
     std::unique_ptr<HirExpr> lower_builtin_call(const ast::IdentExpr& id,

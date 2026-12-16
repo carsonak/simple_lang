@@ -251,10 +251,10 @@ private:
             .profile_region = options_.profile_region,
             .profile_coro = options_.profile_coro,
             .instrument_functions = options_.instrument_functions,
-            .source_filename = std::string(buffer_.name()),
+            .sources = {&buffer_},
         };
         for (const auto& file : modules_.buffers)
-            emit_opts.imported_filenames.emplace_back(file->name());
+            emit_opts.sources.push_back(file.get());
         auto module = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
         if (!module)
             return fail("codegen", module.error());

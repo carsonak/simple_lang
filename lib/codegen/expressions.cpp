@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -24,7 +25,15 @@ llvm::Value* IrEmitter::emit_expr(const HirExpr* expr)
 {
     if (expr == nullptr)
         return nullptr;
+    const source::SourceSpan outer = std::exchange(cur_span_, expr->span);
+    llvm::Value* value = emit_expr_kind(*expr);
+    cur_span_ = outer;
+    return value;
+}
 
+llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
+{
+    const HirExpr* const expr = &node;
     return std::visit(
         [this, expr](const auto& e) -> llvm::Value* {
             using T = std::decay_t<decltype(e)>;

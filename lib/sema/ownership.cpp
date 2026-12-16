@@ -500,6 +500,8 @@ private:
             (it != functions_.end() && !it->second->is_extern &&
              it->second->intrinsic_name.empty());
         visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow);
+        if (name == "__slang_panic")
+            flow_.reachable = false;
     }
 
     void visit_kind(std::unique_ptr<HirExpr>& expr, HirIndex& e, Use use)

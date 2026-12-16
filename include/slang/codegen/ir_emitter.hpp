@@ -12,6 +12,7 @@
 
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/hir/hir.hpp"
+#include "slang/source/source_buffer.hpp"
 
 namespace slang::support {
 class Logger;
@@ -34,8 +35,10 @@ struct EmitOptions {
     bool profile_region = false;       ///< Enable region telemetry (`--profile=region`).
     bool profile_coro = false;         ///< Enable coroutine telemetry (`--profile=coro`).
     bool instrument_functions = false; ///< Emit function entry/exit trace hooks.
-    std::string source_filename = {};  ///< Primary source file path for DWARF metadata.
-    std::vector<std::string> imported_filenames = {}; ///< Paths of the files with `SourceLocation::file` 1, 2, ...
+    /// Files of the program, the one with `SourceLocation::file` 0 first. Debug
+    /// info and the messages of traps name them, and a failed `assert` quotes
+    /// them. May be empty; they must live as long as the emission.
+    std::vector<const source::SourceBuffer*> sources = {};
 };
 
 /// @brief Lowers a verified Typed hir::HirModule into an `llvm::Module` bound to @p backend.

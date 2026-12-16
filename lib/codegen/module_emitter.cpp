@@ -54,11 +54,10 @@ std::expected<void, std::string> IrEmitter::emit()
         mod_.addModuleFlag(llvm::Module::Warning, "Debug Info Version",
                            llvm::DEBUG_METADATA_VERSION);
         dib_ = std::make_unique<llvm::DIBuilder>(mod_);
-        di_files_.push_back(create_di_file(opts_.source_filename.empty()
-                                               ? hir_.name
-                                               : opts_.source_filename));
-        for (const auto& name : opts_.imported_filenames)
-            di_files_.push_back(create_di_file(name));
+        for (const auto* file : opts_.sources)
+            di_files_.push_back(create_di_file(file->name()));
+        if (di_files_.empty())
+            di_files_.push_back(create_di_file(hir_.name));
         di_cu_ = dib_->createCompileUnit(llvm::dwarf::DW_LANG_C,
                                          di_files_.front(),
                                          "slangc", false, "", 0);

@@ -117,6 +117,10 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         if (call.args[i] != nullptr)
             check_use(args[i], "this argument", call.args[i]->span);
     }
+    if (call.callee_name == "__slang_panic") {
+        flow_.reachable = false;
+        return {};
+    }
 
     // A `*mut` parameter may keep the references passed with it.
     for (std::size_t i = 0; i < args.size(); ++i) {

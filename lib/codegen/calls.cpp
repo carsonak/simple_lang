@@ -24,6 +24,16 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
 {
     if (const auto done = emit_print_call(call))
         return *done;
+    if (call.callee_name == "__slang_panic") {
+        emit_panic_call(call);
+        // Never read, but the code around it may expect a value.
+        llvm::Type* type = lower_type(res_ty);
+        return type->isVoidTy() ? nullptr : llvm::PoisonValue::get(type);
+    }
+    if (call.callee_name == "__slang_assert") {
+        emit_assert_call(call);
+        return nullptr;
+    }
     if (const auto done = emit_ownership_builtin(call, res_ty))
         return *done;
     if (const auto done = emit_memory_builtin(call, res_ty))

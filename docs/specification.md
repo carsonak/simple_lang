@@ -148,6 +148,8 @@ struct Vec2 {
   - Using a container whose region has ended (`RT0002`). <!-- rule: trap.region -->
   - Text from bytes that are not UTF-8, where a function does not return a `Result` (`RT0012`). <!-- rule: trap.utf8 -->
   - A `RefCell` lent in conflict (`RT0013`). <!-- rule: trap.refcell -->
+- **Stopping on purpose**: `panic(message)` stops the program (`RT0014`). It never returns, so a path may end with it, and it fits where a value of any type is needed: `None => panic("no port")`. <!-- rule: trap.panic -->
+- **`assert(condition)`** stops the program when the condition is false (`RT0015`). The message quotes the condition and, for a comparison, shows both values. Asserts are part of every build, also with `-O3`. <!-- rule: trap.assert -->
 - **Overflow**: arithmetic on fixed-width integers wraps. <!-- rule: expr.wrap accept-only -->
 - **Subscripts**: only arrays and slices take `[index]` and `[from..to]`, and `str` the latter (`S0013`). <!-- rule: type.index -->
 - **Names**: a function of the program may have the name of a C function, such as `free`; the two do not meet. <!-- rule: function.c_names accept-only -->

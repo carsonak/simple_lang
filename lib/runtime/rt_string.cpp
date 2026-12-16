@@ -367,6 +367,13 @@ void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr)
     delete buf;
 }
 
+void slang_rt_fmt_panic(SlangFmtBuf* buf, const char* code)
+{
+    const std::string data = buf != nullptr ? std::move(buf->data) : std::string{};
+    delete buf;
+    slang_rt_panic(code, data.c_str());
+}
+
 SlangString* slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangRegion* region)
 {
     const std::string data = buf != nullptr ? std::move(buf->data) : std::string{};

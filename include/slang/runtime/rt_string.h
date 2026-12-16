@@ -105,6 +105,11 @@ void slang_rt_fmt_ptr(SlangFmtBuf* buf, const void* ptr);
 /// @param to_stderr Non-zero to write to `stderr` instead of `stdout`.
 void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr);
 
+/// @brief Stops the program with @p buf as the message, and frees @p buf.
+/// @param buf Builder consumed by this call.
+/// @param code Run-time error code, such as `"RT0014"`.
+void slang_rt_fmt_panic(SlangFmtBuf* buf, const char* code);
+
 /// @brief Finalizes @p buf into an owned String and frees @p buf.
 /// @param buf Formatting buffer, consumed.
 /// @param region Region the String's memory comes from, or `NULL` for the heap.

@@ -153,6 +153,11 @@ ModuleAnalyzer::wrap_implicit_conversion(std::unique_ptr<HirExpr> res,
         return res;
     }
     const auto sp = res->span;
+    if (res->type == mod_.types.never_ty()) {
+        // It never gives the value, so any type will do.
+        res->type = expected;
+        return res;
+    }
     if (expected == mod_.types.any_ty() && reject_region(*res))
         return res;
     if (const auto* ep =

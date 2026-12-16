@@ -256,6 +256,30 @@ private:
     /// destructor on a resource it never had.
     void emit_require_word(llvm::Value* word, TypeId id, std::string_view why);
 
+    /// @brief Returns the last line of a trap's message: where the expression
+    ///        being emitted is, as `file:line:column`.
+    /// @return Empty when the file is not known.
+    [[nodiscard]] std::string place_line() const;
+
+    /// @brief Returns the text of @p span on one line.
+    /// @return Empty when the file is not known.
+    [[nodiscard]] std::string source_text(source::SourceSpan span) const;
+
+    /// @brief Stops the program, and continues in a block that never runs.
+    /// @param buf Message being formatted; ends with the place of the current
+    ///        expression and is freed.
+    /// @param code Run-time error code.
+    void emit_panic(llvm::Value* buf, diag::Code code);
+
+    /// @brief Emits `panic(message)`.
+    void emit_panic_call(const HirCall& call);
+
+    /// @brief Emits `assert(condition)`.
+    ///
+    /// When it fails, the text of the condition is printed, and for a
+    /// comparison also both values.
+    void emit_assert_call(const HirCall& call);
+
     /// @brief Stops the program with @p code when @p bad is true.
     /// @param bad `i1` that is true for an invalid operation.
     /// @param code Run-time error code.
@@ -492,6 +516,8 @@ private:
     // expressions.cpp
 
     llvm::Value* emit_expr(const HirExpr* expr);
+    /// @brief Emits @p node, which is now the current expression.
+    llvm::Value* emit_expr_kind(const HirExpr& node);
 
     /// @brief Emits `target[start..end]` with its bounds checks.
     llvm::Value* emit_slice(const HirSlice& e);
@@ -779,6 +805,7 @@ private:
     llvm::IRBuilder<> builder_;
     std::unique_ptr<llvm::DIBuilder> dib_;
     std::vector<llvm::DIFile*> di_files_; ///< Indexed by `SourceLocation::file`.
+    source::SourceSpan cur_span_{}; ///< Innermost expression being emitted.
     llvm::DICompileUnit* di_cu_ = nullptr;
     llvm::DISubprogram* cur_di_sp_ = nullptr;
     llvm::PointerType* ptr_ty_ = nullptr;

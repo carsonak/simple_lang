@@ -77,6 +77,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_fmt_bigrat", &slang_rt_fmt_bigrat);
     bind("slang_rt_fmt_bigfloat", &slang_rt_fmt_bigfloat);
     bind("slang_rt_fmt_print", &slang_rt_fmt_print);
+    bind("slang_rt_fmt_panic", &slang_rt_fmt_panic);
     bind("slang_rt_fmt_finish_string", &slang_rt_fmt_finish_string);
     bind("slang_rt_string_new", &slang_rt_string_new);
     bind("slang_rt_string_push", &slang_rt_string_push);

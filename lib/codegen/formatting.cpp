@@ -544,6 +544,53 @@ std::optional<llvm::Value*> IrEmitter::emit_print_call(const HirCall& call)
     return std::nullopt;
 }
 
+void IrEmitter::emit_panic_call(const HirCall& call)
+{
+    llvm::Value* message = emit_borrow(call.args.front().get());
+    llvm::Value* buf =
+        builder_.CreateCall(rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+    emit_value_to_fmt_buf(buf, message, call.args.front()->type, "", false);
+    emit_panic(buf, diag::Code::RT0014);
+}
+
+void IrEmitter::emit_assert_call(const HirCall& call)
+{
+    const HirExpr& condition = *call.args.front();
+    const auto* binary = std::get_if<HirBinary>(&condition.kind);
+    const bool compares = binary != nullptr &&
+                          binary->op != ast::BinaryOp::And &&
+                          binary->op != ast::BinaryOp::Or &&
+                          binary->lhs->type != hir_.types.bool_ty();
+    llvm::Value* lhs = nullptr;
+    llvm::Value* rhs = nullptr;
+    llvm::Value* holds = nullptr;
+    if (compares) {
+        lhs = emit_borrow(binary->lhs.get());
+        rhs = emit_borrow(binary->rhs.get());
+        holds = emit_binary_values(binary->op, binary->lhs->type, lhs, rhs);
+    } else {
+        holds = emit_expr(&condition);
+    }
+
+    auto* fails = llvm::BasicBlock::Create(ctx_, "assert.fails", cur_llvm_fn_);
+    auto* ok = llvm::BasicBlock::Create(ctx_, "assert.ok", cur_llvm_fn_);
+    builder_.CreateCondBr(holds, ok, fails);
+    builder_.SetInsertPoint(fails);
+    llvm::Value* buf =
+        builder_.CreateCall(rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+    emit_append_cstr(buf, support::format("assertion failed: {}",
+                                          source_text(condition.span)));
+    if (compares) {
+        emit_append_cstr(buf, "\n  left:  ");
+        emit_value_to_fmt_buf(buf, lhs, binary->lhs->type, "", true);
+        emit_append_cstr(buf, "\n  right: ");
+        emit_value_to_fmt_buf(buf, rhs, binary->rhs->type, "", true);
+    }
+    emit_panic(buf, diag::Code::RT0015);
+    builder_.CreateBr(ok);
+    builder_.SetInsertPoint(ok);
+}
+
 const HirExpr* IrEmitter::viewed_string(const HirExpr& expr)
 {
     if (const auto* slice = std::get_if<HirSlice>(&expr.kind))

@@ -140,6 +140,8 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_yielded(const ast::Expr* value,
 
     const bool is_literal = is_number_literal(value);
     auto val = lower_expr(value, is_literal ? yields.type : kInvalidTypeId);
+    if (val->type == mod_.types.never_ty())
+        return val; // Another path decides.
     const bool adapt = mod_.types.is_numeric(val->type);
     for (HirExpr* lit : yields.literals) {
         const auto* number = std::get_if<HirIntLit>(&lit->kind);
