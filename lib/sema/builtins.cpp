@@ -457,7 +457,9 @@ ModuleAnalyzer::lower_string_method(std::string_view name,
             report_once(Code::S0005,
                         support::format("'{}' changes a String that cannot be "
                                     "changed here", name),
-                        span, "take a 'var' or a '*mut String'");
+                        span,
+                        why.is_captured ? std::string(kCaptureHint)
+                                        : "take a 'var' or a '*mut String'");
     }
 
     if (name == "clear")

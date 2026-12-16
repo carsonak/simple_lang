@@ -3,6 +3,7 @@
 
 #include "module_analyzer.hpp"
 
+#include "place.hpp"
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
 
@@ -203,7 +204,9 @@ ModuleAnalyzer::lower_assign_stmt(const ast::AssignStmt& s,
                 support::format("cannot assign to immutable const binding '{}'",
                             loc.name),
                 span,
-                "declare with 'var' if mutation is intended");
+                is_captured(*cur_fn_, lref->local_id)
+                    ? std::string(kCaptureHint)
+                    : "declare with 'var' if mutation is intended");
         } else if (s.op == ast::AssignOp::Assign) {
             loc.moved = false; // Re-initializes moved var.
         }

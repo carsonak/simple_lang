@@ -3,6 +3,8 @@
 
 #include "ownership.hpp"
 
+#include "place.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -411,7 +413,7 @@ private:
         const bool owning = type_needs_drop(mod_, loc.type);
         if (ref.is_move) {
             if (owning && !loc.needs_drop) {
-                report_borrowed_move(ref.name, expr->span);
+                report_borrowed_move(id, ref.name, expr->span);
                 ref.is_move = false;
                 return;
             }
@@ -426,7 +428,7 @@ private:
         } else if (is_clonable(loc.type)) {
             wrap_clone(expr);
         } else if (!loc.needs_drop) {
-            report_borrowed_move(ref.name, expr->span);
+            report_borrowed_move(id, ref.name, expr->span);
         } else {
             report(Code::S0023,
                    support::format("'{}' of type '{}' owns a resource and must be "
@@ -718,13 +720,23 @@ private:
                span, "borrow it with '.&', or replace the whole value");
     }
 
-    void report_borrowed_move(std::string_view name, source::SourceSpan span)
+    void report_borrowed_move(LocalId id, std::string_view name,
+                              source::SourceSpan span)
     {
+        if (is_captured(*fn_, id)) {
+            report(Code::S0024,
+                   support::format("cannot give away '{}': it belongs to the "
+                                   "closure, which can be called again",
+                                   name),
+                   span,
+                   "return or pass a copy, such as 'String(s)', or lend it with "
+                   "'.&'");
+            return;
+        }
         report(Code::S0024,
                support::format("cannot move '{}': it only borrows its value", name),
                span,
-               "match on 'move value', or capture with 'move', to take "
-               "ownership");
+               "match on 'move value' to take ownership");
     }
 
     HirModule& mod_;

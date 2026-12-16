@@ -542,7 +542,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     return nullptr;
 }
 
-std::string_view ModuleAnalyzer::not_callable(const HirExpr& callee) const
+std::string ModuleAnalyzer::not_callable(const HirExpr& callee) const
 {
     if (callee.type == mod_.types.error_ty() ||
         std::holds_alternative<FunctionType>(mod_.types.get(callee.type).kind))
@@ -550,7 +550,9 @@ std::string_view ModuleAnalyzer::not_callable(const HirExpr& callee) const
     const auto* name = std::get_if<HirGlobalRef>(&callee.kind);
     if (name == nullptr || name->is_const ||
         callee.type != mod_.types.void_ty())
-        return "this value is not a function, so it cannot be called";
+        return support::format("this value is '{}', not a function, so it cannot "
+                               "be called",
+                               mod_.types.to_string(callee.type));
     static constexpr std::array<std::string_view, 5> kPrinters{
         "print", "println", "eprint", "eprintln", "dbg"};
     if (std::ranges::find(kPrinters, name->name) != kPrinters.end())
@@ -563,7 +565,7 @@ ModuleAnalyzer::lower_value_call(const ast::CallExpr& call,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
     auto callee = lower_name_or_value(call.callee);
-    if (const std::string_view why = not_callable(*callee); !why.empty()) {
+    if (const std::string why = not_callable(*callee); !why.empty()) {
         report_once(Code::S0013, std::string(why), span);
         callee = error_expr(span);
     }

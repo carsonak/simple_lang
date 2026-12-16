@@ -127,7 +127,7 @@ struct Vec2 {
   - `v.&` and `v.&mut` take an immutable or mutable pointer to `v`.
   - Keeping `*`, `**`, and `&` strictly infix binary operators preserves single-pass Pratt parsing clarity.
 - **Closures**: `fun[captures](a: i32) -> i32 { return a + x; }` is a function value. Its body sees its parameters, what it captures, and the names of the module. <!-- rule: fun.closure accept-only -->
-- **Captures** are written out, and each says how it gets there. `x` copies the value, `move x` moves it, `x.&` and `x.&mut` take a reference, so that the name is a pointer inside: `fun[n.&mut]() { n.* += 1; }`. Nothing else can stand in the list (`P0015`): give it a name first. A value that cannot be copied needs `move` (`S0023`). Captured names are `const` in the body (`S0005`), since all copies of a closure share them; a value that changes is captured with `x.&mut`, or lives in a `Cell`. <!-- rule: fun.capture -->
+- **Captures** are written out, and each says how it gets there. `x` copies the value, `move x` moves it, `x.&` and `x.&mut` take a reference, so that the name is a pointer inside: `fun[n.&mut]() { n.* += 1; }`. Nothing else can stand in the list (`P0015`): give it a name first. A value that cannot be copied needs `move` (`S0023`). Captured names are `const` in the body (`S0005`), since all copies of a closure share them, and cannot be moved out of it (`S0024`); a value that changes is captured with `x.&mut`, or lives in a `Cell`. <!-- rule: fun.capture -->
 - **Operators (Highest to Lowest Precedence)**: <!-- rule: expr.precedence accept-only -->
   1. Postfix: `call()`, `@(opts)(args)`, `[idx]`, `.*`, `.&`, `.&mut`, `.field`, `?`
   2. Prefix unary: `-`, `+`, `~`, `not`, `cor`, `wait`, `move`

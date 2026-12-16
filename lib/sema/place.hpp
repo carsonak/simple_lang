@@ -3,12 +3,30 @@
 
 #pragma once
 
+#include <algorithm>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "slang/hir/hir.hpp"
 
 namespace slang::sema {
+
+/// @brief What to do when a closure changes a name that it captured.
+inline constexpr std::string_view kCaptureHint =
+    "copies of a closure share what it captured, so it cannot change there: "
+    "capture 'name.&mut' to change the variable outside, or keep the value in a "
+    "'Cell'";
+
+/// @brief Tells whether a local is a name that the closure captured.
+/// @param fn Function that declares it.
+/// @param id The local.
+/// @return `false` for parameters and for variables of the body.
+[[nodiscard]] inline bool is_captured(const hir::HirFunction& fn, hir::LocalId id)
+{
+    return std::ranges::find(fn.capture_unpack_locals, id) !=
+           fn.capture_unpack_locals.end();
+}
 
 /// @brief What makes a place read-only; both members are null if it is not.
 struct ReadOnly {
@@ -16,6 +34,8 @@ struct ReadOnly {
     const std::string* constant = nullptr;
     /// Whether `constant` is declared at module level.
     bool is_global = false;
+    /// Whether `constant` is a name that the closure captured.
+    bool is_captured = false;
     /// The `*T` or `[]T` value the place is reached through.
     const hir::HirExpr* through = nullptr;
 
@@ -42,7 +62,8 @@ struct ReadOnly {
         const hir::HirExpr* pointer = nullptr;
         if (const auto* ref = std::get_if<hir::HirLocalRef>(&place->kind)) {
             if (fn.locals[ref->local_id].is_const)
-                return {.constant = &ref->name};
+                return {.constant = &ref->name,
+                        .is_captured = is_captured(fn, ref->local_id)};
             return {};
         }
         // Module constants and functions never change.

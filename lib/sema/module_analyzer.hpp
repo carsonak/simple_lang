@@ -815,7 +815,7 @@ private:
     std::unique_ptr<HirExpr> construct(TypeId type, CallSite site);
 
     /// @brief Says why @p callee cannot be called, or nothing if it can.
-    [[nodiscard]] std::string_view not_callable(const HirExpr& callee) const;
+    [[nodiscard]] std::string not_callable(const HirExpr& callee) const;
 
     /// @brief Lowers `Enum.Variant(args...)`.
     /// @return Enum literal, or `nullptr` when @p variant does not exist.

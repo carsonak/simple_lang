@@ -1,0 +1,16 @@
+2 3 4 2
+return once
+say once
+say once
+block ends
+drop once
+return shared
+say shared
+inner copy ends
+first copy ends
+say shared
+last copy ends
+drop shared
+never called
+drop unused
+end

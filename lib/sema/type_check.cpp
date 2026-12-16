@@ -144,8 +144,9 @@ private:
                    support::format("cannot change '{}': it is immutable",
                                *why.constant),
                    span,
-                   why.is_global ? "copy it into a 'var' to change the copy"
-                                 : "declare it with 'var'");
+                   why.is_global     ? "copy it into a 'var' to change the copy"
+                   : why.is_captured ? std::string(kCaptureHint)
+                                     : "declare it with 'var'");
         } else if (why.through != nullptr) {
             report(Code::S0005,
                    support::format("cannot change a value through a '{}'",
