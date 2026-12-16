@@ -106,7 +106,7 @@ struct Vec2 {
 ```
 - Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values). <!-- rule: struct.literal -->
 - Enums take methods too, written after the variants: `enum Shape { Dot, Box(i64, i64), fun area(self: *Self) -> i64 { ... } }`. They cannot define `drop` (`S0029`); their payloads are destroyed automatically. `self: Self` takes the receiver by value. <!-- rule: enum.drop -->
-- Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`), and FFI declarations use `extern "C" fun name(...) -> R;`. <!-- rule: fun.directive accept-only -->
+- Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`, `@[test]`, `@[traps("RT0010")]`), and FFI declarations use `extern "C" fun name(...) -> R;`. <!-- rule: fun.directive accept-only -->
 - `@[unsafe]` marks a function whose author, not the compiler, guarantees that it is correct. Only such a function may call an `extern "C"` function, use the raw memory builtins (`ptr_offset`, `ptr_read`, `ptr_write`, `drop_in_place`, `slice_from_raw`, `str_from_raw`, `slice_ptr`, `str_ptr`), or cast a number to a pointer or a pointer to another pointee or to `*mut` (`S0038`). Any code may call it. <!-- rule: unsafe.raw -->
 - `packed struct` specifies bit-packed layout with no padding. <!-- rule: struct.packed accept-only -->
 - Structs and enums have finite size: a type that contains itself by value is rejected (`S0021`). Put the recursive part behind a pointer or a collection such as `Vec`. <!-- rule: type.size -->

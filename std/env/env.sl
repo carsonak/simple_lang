@@ -5,9 +5,9 @@ import std.core;
 import std.collections;
 import std.io;
 
-extern "C" fun slang_rt_args_count() -> i32;
+extern "C" fun slang_rt_args_count() -> i64;
 extern "C" fun slang_rt_utf8_valid(ptr: *u8, len: i64) -> i32;
-extern "C" fun slang_rt_arg_at(idx: i32) -> str;
+extern "C" fun slang_rt_arg_at(idx: i64) -> str;
 extern "C" fun slang_rt_os_getenv_buf(name: *u8, name_len: i64, buf: *mut u8, cap: i64) -> i64;
 extern "C" fun slang_rt_os_getcwd(buf: *mut u8, cap: i64) -> i64;
 
@@ -22,7 +22,7 @@ pub fun arg(idx: usize) -> core.Option![str] {
     if idx >= args_count() {
         return core.Option![str].None;
     }
-    return core.Option![str].Some(slang_rt_arg_at(idx as i32));
+    return core.Option![str].Some(slang_rt_arg_at(idx as i64));
 }
 
 /// The environment variable `name`; `None` when it is unset or not UTF-8.

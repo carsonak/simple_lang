@@ -1,0 +1,127 @@
+/// @file std/collections/collections_test.sl
+/// @brief Tests of the containers.
+
+import std.core;
+
+fun numbers(count: i64) -> Vec![i64] {
+    var v = Vec![i64]();
+    for i <- 0..count { v.push(i); }
+    return move v;
+}
+
+fun at(v: *Vec![i64], i: usize) -> i64 {
+    return match v.get(i) { core.Option.Some(x) => x.*, core.Option.None => -1 };
+}
+
+@[test]
+fun vec_grows_and_shrinks() {
+    var v = numbers(100);
+    assert(v.len() == 100 and v.cap() >= 100);
+    assert(at(v.&, 0) == 0 and at(v.&, 99) == 99 and at(v.&, 100) == -1);
+    v.set(5, 50);
+    v.swap(5, 6);
+    assert(at(v.&, 5) == 6 and at(v.&, 6) == 50);
+    v.truncate(3);
+    assert(v.len() == 3);
+    v.truncate(10);
+    assert(v.len() == 3);
+    assert(v.pop().unwrap_or(-1) == 2);
+    v.clear();
+    assert(v.is_empty() and v.pop().is_none());
+}
+
+@[test]
+fun vec_sorts_numbers_and_texts() {
+    var v = Vec![i64]();
+    // Steps of 7 modulo 101 visit every number once.
+    for i <- 0..101 { v.push(i * 7 % 101); }
+    sort(v.&mut);
+    for i, x <- v.as_slice() { assert(x == i as i64); }
+
+    var names = Vec![str]();
+    names.push("pear"); names.push("apple"); names.push("fig"); names.push("");
+    names.sort_by(fun(a: *str, b: *str) -> core.Ordering { return core.compare(a, b); });
+    const sorted = ["", "apple", "fig", "pear"];
+    for i, name <- names.as_slice() { assert(name == sorted[i]); }
+}
+
+@[test]
+fun deque_works_at_both_ends() {
+    var d = Deque![i64](2);
+    for i <- 0..20 { d.push_back(i); d.push_front(-i); }
+    assert(d.len() == 40);
+    assert(d.pop_front().unwrap_or(0) == -19);
+    assert(d.pop_back().unwrap_or(0) == 19);
+    var sum = 0;
+    for { match d.pop_front() { core.Option.Some(x) => { sum += x; } core.Option.None => { break; } } }
+    assert(sum == 0 and d.len() == 0);
+}
+
+@[test]
+fun heap_gives_the_largest_first() {
+    var h = BinaryHeap![i64]();
+    for i <- 0..50 { h.push(i * 13 % 50); }
+    for i <- 0..50 { assert(h.pop().unwrap_or(-1) == 49 - i); }
+    assert(h.pop().is_none());
+}
+
+@[test]
+fun map_keeps_the_last_value_of_a_key() {
+    var m = HashMap![str, i64]();
+    assert(m.insert("a", 1).is_none());
+    assert(m.insert("a", 2).unwrap_or(0) == 1);
+    assert(m.len() == 1 and m.contains("a") and not m.contains("b"));
+    match m.get_mut("a") { core.Option.Some(x) => { x.* += 5; } core.Option.None => {} }
+    assert(m.remove("a").unwrap_or(0) == 7);
+    assert(m.remove("a").is_none() and m.len() == 0);
+}
+
+@[test]
+fun map_finds_its_keys_after_growing_and_removing() {
+    var m = HashMap![i64, i64]();
+    for i <- 0..1000 { m.insert(i, i * i); }
+    for i <- 0..1000 { if i % 3 == 0 { m.remove(i); } }
+    assert(m.len() == 666);
+    for i <- 0..1000 {
+        const found = match m.get(i) { core.Option.Some(x) => x.*, core.Option.None => -1 };
+        assert(found == if i % 3 == 0 { yield -1; } else { yield i * i; });
+    }
+}
+
+@[test]
+fun map_owns_its_keys_and_values() {
+    var m = HashMap![String, Vec![String]]();
+    for i <- 0..40 {
+        var v = Vec![String]();
+        v.push(f"value {i}");
+        m.insert(f"key {i % 10}", move v);
+    }
+    assert(m.len() == 10);
+    m.clear();
+    assert(m.len() == 0);
+}
+
+@[test]
+fun set_holds_each_value_once() {
+    var s = HashSet![i64]();
+    assert(s.insert(3) and not s.insert(3));
+    assert(s.contains(3) and s.len() == 1);
+    assert(s.remove(3) and not s.remove(3));
+}
+
+@[test]
+fun bytebuf_joins_texts() {
+    var b = ByteBuf(1);
+    b.push_str("grüß");
+    b.push_byte(33);
+    assert(b.as_str() == "grüß!" and b.len() == 7);
+    b.clear();
+    assert(b.is_empty() and b.as_str() == "");
+}
+
+@[test] @[traps("RT0012")]
+fun bytebuf_with_half_a_character_is_no_text() {
+    var b = ByteBuf();
+    b.push_byte(0xC3);
+    println(b.as_str());
+}

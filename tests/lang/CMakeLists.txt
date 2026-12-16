@@ -53,6 +53,14 @@ foreach(entry IN LISTS entries)
     endif()
 endforeach()
 
+# The tests of std, in its own files
+add_test(
+    NAME std.tests
+    COMMAND slangc test std
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+)
+set_tests_properties(std.tests PROPERTIES PROCESSORS ${cores})
+
 # The example on the page of every error
 add_test(
     NAME docs.errors
