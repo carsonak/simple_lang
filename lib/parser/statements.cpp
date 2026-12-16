@@ -61,12 +61,18 @@ const ast::BlockStmt* Parser::parse_block(ast::BumpArena& arena,
                                           std::string_view label)
 {
     const auto start = peek().span.start;
-    expect(lexer::TokenKind::LBrace, "'{' starting block");
-
     std::vector<const ast::Stmt*> stmts;
+    // Whatever is wrong before a block says nothing about the block.
+    if (!recover(Boundary::Body) ||
+        !expect(lexer::TokenKind::LBrace, "'{' starting block")) {
+        return arena.make<ast::BlockStmt>(
+            ast::BlockStmt{.label = label, .stmts = {}, .span = peek().span});
+    }
     while (!at_eof() && !check(lexer::TokenKind::RBrace)) {
         const std::size_t before = pos_;
         stmts.push_back(parse_stmt(arena));
+        if (!recover(Boundary::Statement))
+            break;
         if (pos_ == before)
             advance(); // Guarantee forward progress on malformed input.
     }
@@ -142,10 +148,9 @@ const ast::Stmt* Parser::parse_stmt(ast::BumpArena& arena)
                 .kind = *blk,
             });
         }
-        diag_.report(
+        fail(
             Code::P0005, "expected 'for', 'if', 'match', 'region', or '{' after label",
             peek().span);
-        synchronize_stmt();
         return arena.make<ast::Stmt>(
             ast::Stmt{.span = merge_span(start, previous().span),
                       .kind = ast::ErrorStmt{}});
@@ -246,8 +251,8 @@ const ast::Stmt* Parser::parse_stmt(ast::BumpArena& arena)
 
     if (is_block_like_expr(expr)) {
         match(lexer::TokenKind::Semicolon);
-    } else if (!expect(lexer::TokenKind::Semicolon, "';' after expression")) {
-        synchronize_stmt();
+    } else {
+        expect(lexer::TokenKind::Semicolon, "';' after expression");
     }
 
     return arena.make<ast::Stmt>(ast::Stmt{
@@ -293,10 +298,8 @@ const ast::Stmt* Parser::parse_var_decl(ast::BumpArena& arena,
     } else if (ty == nullptr || !tuple_names.empty()) {
         expect(lexer::TokenKind::Equal, "'=' in variable declaration");
     }
-    if (require_semicolon &&
-        !expect(lexer::TokenKind::Semicolon, "';' after variable declaration")) {
-        synchronize_stmt();
-    }
+    if (require_semicolon)
+        expect(lexer::TokenKind::Semicolon, "';' after variable declaration");
 
     return arena.make<ast::Stmt>(ast::Stmt{
         .span = merge_span(kw.span.start, previous().span),

@@ -98,7 +98,6 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
             expect(lexer::TokenKind::String, "ABI string (e.g. \"C\") after 'extern'");
         if (!check(lexer::TokenKind::KwFun)) {
             expect(lexer::TokenKind::KwFun, "'fun' after extern ABI");
-            synchronize_top_item();
             return nullptr;
         }
         auto fn = parse_fun_decl(arena, is_pub, doc, false);
@@ -126,7 +125,6 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
         advance();
         if (!check(lexer::TokenKind::KwStruct)) {
             expect(lexer::TokenKind::KwStruct, "'struct' after 'packed'");
-            synchronize_top_item();
             return nullptr;
         }
         auto st = parse_struct_decl(arena, is_pub, true, doc);
@@ -162,14 +160,13 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     }
 
     const auto& tok = peek();
-    diag_.report(
+    fail(
         Code::P0002,
         support::format("unexpected token '{}' at top level",
                     lexer::to_string(tok.kind)),
         tok.span,
         "expected 'import', 'fun', 'struct', 'enum', 'interface', 'type', or 'const'");
     advance();
-    synchronize_top_item();
     return nullptr;
 }
 
@@ -318,13 +315,15 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
             });
         } else {
             const auto& tok = peek();
-            diag_.report(
+            fail(
                 Code::P0003,
                 support::format("unexpected token '{}' in struct body",
                             lexer::to_string(tok.kind)),
                 tok.span, "expected field declaration or 'fun' method");
             advance();
         }
+        if (!recover(Boundary::Member))
+            break;
     }
 
     expect(lexer::TokenKind::RBrace, "'}' closing struct body");
@@ -368,23 +367,30 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
             if (!check(lexer::TokenKind::KwFun)) {
                 expect(lexer::TokenKind::KwFun, "'fun' starting enum method");
                 advance();
+                if (!recover(Boundary::Member))
+                    break;
                 continue;
             }
             auto fn = parse_fun_decl(arena, mpub, vdoc, true);
             fn.attrs = mattrs;
             methods.push_back(arena.make<ast::FunDecl>(fn));
+            if (!recover(Boundary::Member))
+                break;
             continue;
         }
         if (!methods.empty()) {
             expect(lexer::TokenKind::RBrace,
                    "'}' closing enum body (variants go before methods)");
             advance();
+            if (!recover(Boundary::Member))
+                break;
             continue;
         }
         const auto vstart = peek().span.start;
         if (!check(lexer::TokenKind::Identifier)) {
             expect(lexer::TokenKind::Identifier, "enum variant name");
-            advance();
+            if (!recover(Boundary::Element))
+                break;
             continue;
         }
         const std::string_view vname = arena.intern(advance().lexeme);
@@ -405,8 +411,12 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
         });
         // The comma after the last variant is optional, also before a method.
         if (!match(lexer::TokenKind::Comma) &&
-            !check(lexer::TokenKind::KwPub) && !check(lexer::TokenKind::KwFun))
-            break;
+            !check(lexer::TokenKind::KwPub) && !check(lexer::TokenKind::KwFun) &&
+            !check(lexer::TokenKind::At) && !check(lexer::TokenKind::RBrace)) {
+            expect(lexer::TokenKind::Comma, "',' after enum variant");
+            if (!recover(Boundary::Member))
+                break;
+        }
     }
 
     expect(lexer::TokenKind::RBrace, "'}' closing enum body");
@@ -447,6 +457,8 @@ ast::InterfaceDecl Parser::parse_interface_decl(ast::BumpArena& arena,
             expect(lexer::TokenKind::KwFun, "'fun' method signature in interface");
             advance();
         }
+        if (!recover(Boundary::Member))
+            break;
     }
 
     expect(lexer::TokenKind::RBrace, "'}' closing interface body");

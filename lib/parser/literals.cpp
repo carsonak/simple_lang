@@ -50,8 +50,12 @@ const ast::Expr* Parser::parse_fstring(ast::BumpArena& arena)
             });
             continue;
         }
-        // Recover cleanly from lexer Invalid tokens inside malformed f-strings.
+        // Rejected by the lexer. The string goes on only after a stray '}'.
+        expect(lexer::TokenKind::FStringEnd, "closing '\"' of format string");
         advance();
+        if (!check(lexer::TokenKind::FStringText) &&
+            !check(lexer::TokenKind::FStringExprStart))
+            break;
     }
 
     expect(lexer::TokenKind::FStringEnd, "closing '\"' of format string");
@@ -201,7 +205,9 @@ const ast::Expr* Parser::parse_struct_literal_tail(ast::BumpArena& arena,
             fname = arena.intern(advance().lexeme);
         } else {
             expect(lexer::TokenKind::Identifier, "struct field name");
-            break;
+            if (!recover(Boundary::Element))
+                break;
+            continue;
         }
         expect(lexer::TokenKind::Colon, "':' after field name in struct literal");
         const ast::Expr* val = parse_expr(arena);
@@ -210,6 +216,11 @@ const ast::Expr* Parser::parse_struct_literal_tail(ast::BumpArena& arena,
             .value = val,
             .span = merge_span(fstart, previous().span),
         });
+        if (failed_) {
+            if (!recover(Boundary::Element))
+                break;
+            continue;
+        }
         if (!match(lexer::TokenKind::Comma))
             break;
     }

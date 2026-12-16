@@ -5,6 +5,7 @@
 #define SLANG_PARSER_PARSER_HPP
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -59,8 +60,32 @@ private:
 
     std::string_view take_doc_comments(ast::BumpArena& arena);
     void skip_trivia() noexcept;
-    void synchronize_top_item() noexcept;
-    void synchronize_stmt() noexcept;
+
+    /// @brief Where parsing can go on after an error.
+    enum class Boundary : std::uint8_t {
+        Item,      ///< A declaration at the top of the file.
+        Body,      ///< The body of a function whose signature is wrong.
+        Member,    ///< A field, method, or signature.
+        Statement, ///< A statement in a block.
+        Element,   ///< An arm, a variant, or a field of a literal.
+    };
+    /// @brief Reports an error of syntax, unless it follows from an earlier one.
+    ///
+    /// After an error nothing is reported until recover(), so that one mistake
+    /// gives one error. A token that the lexer rejected has been reported.
+    /// @param code Diagnostic code.
+    /// @param message What is wrong.
+    /// @param span Where.
+    /// @param hint Optional suggestion.
+    void fail(diag::Code code, std::string message, source::SourceSpan span,
+              std::string hint = {});
+    /// @brief After an error, skips to a place where parsing can go on.
+    /// @param boundary What to look for.
+    /// @return `false` when there is none before the end of what encloses it.
+    bool recover(Boundary boundary) noexcept;
+    /// @brief Tells whether the next token is the first on its line.
+    /// @return `true` at the start of a line.
+    bool starts_line() const noexcept;
 
     ast::ImportDecl parse_import(ast::BumpArena& arena);
     const ast::Item* parse_top_item(ast::BumpArena& arena);
@@ -113,6 +138,8 @@ private:
 
     std::vector<lexer::Token> tokens_;
     std::size_t pos_ = 0;
+    bool failed_ = false;       ///< An error was found since the last recover().
+    std::size_t failed_at_ = 0; ///< Token with that error.
     diag::DiagnosticEngine& diag_;
     support::Logger* logger_;
 };

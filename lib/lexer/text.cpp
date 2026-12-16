@@ -393,6 +393,9 @@ Token Lexer::lex_fstring_format_spec(source::SourceLocation start)
         spec.push_back(*reader_.advance());
     }
 
+    // The quote ends the string; it does not start another.
+    if (reader_.peek() == '"')
+        reader_.advance();
     if (!fstring_stack_.empty())
         fstring_stack_.pop_back();
     const std::size_t len =

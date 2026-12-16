@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace slang::parser {
@@ -97,12 +98,39 @@ bool Parser::expect(lexer::TokenKind kind, std::string_view expected_desc)
         return true;
     }
     const auto& tok = peek();
-    diag_.report(
-        Code::P0001,
-        support::format("expected {}, found '{}'", expected_desc,
-                    lexer::to_string(tok.kind)),
-        tok.span);
+    if (kind == lexer::TokenKind::Semicolon && !failed_ && starts_line() &&
+        tok.kind != lexer::TokenKind::Invalid) {
+        // Forgotten at the end of the line above: point there, and go on as
+        // if it were there.
+        source::SourceSpan end = previous().span;
+        end.start.column += end.length;
+        end.start.offset += end.length;
+        end.length = 1;
+        diag_.report(Code::P0001, support::format("expected {}", expected_desc),
+                     end);
+        return false;
+    }
+    fail(Code::P0001,
+         support::format("expected {}, found '{}'", expected_desc,
+                         lexer::to_string(tok.kind)),
+         tok.span);
     return false;
+}
+
+void Parser::fail(diag::Code code, std::string message, source::SourceSpan span,
+                  std::string hint)
+{
+    if (!failed_ && !check(lexer::TokenKind::Invalid))
+        diag_.report(code, std::move(message), span, std::move(hint));
+    if (!failed_)
+        failed_at_ = pos_;
+    failed_ = true;
+}
+
+bool Parser::starts_line() const noexcept
+{
+    return pos_ == 0 || at_eof() ||
+           previous().span.start.line < peek().span.start.line;
 }
 
 std::string_view Parser::take_doc_comments(ast::BumpArena& arena)
@@ -120,40 +148,98 @@ std::string_view Parser::take_doc_comments(ast::BumpArena& arena)
     return arena.intern(combined);
 }
 
-void Parser::synchronize_top_item() noexcept
+bool Parser::recover(Boundary boundary) noexcept
 {
-    while (!at_eof()) {
-        const auto k = peek().kind;
-        if (k == lexer::TokenKind::KwPub || k == lexer::TokenKind::KwFun ||
-            k == lexer::TokenKind::KwStruct || k == lexer::TokenKind::KwPacked ||
-            k == lexer::TokenKind::KwEnum ||
-            k == lexer::TokenKind::KwInterface ||
-            k == lexer::TokenKind::KwType || k == lexer::TokenKind::KwConst ||
-            k == lexer::TokenKind::KwImport) {
-            return;
-        }
-        advance();
-    }
-}
+    using lexer::TokenKind;
+    if (!failed_)
+        return true;
 
-void Parser::synchronize_stmt() noexcept
-{
+    const auto starts_item = [this] {
+        switch (peek().kind) {
+        case TokenKind::KwImport:
+        case TokenKind::KwPub:
+        case TokenKind::KwFun:
+        case TokenKind::KwStruct:
+        case TokenKind::KwPacked:
+        case TokenKind::KwEnum:
+        case TokenKind::KwInterface:
+        case TokenKind::KwType:
+        case TokenKind::KwConst:
+        case TokenKind::At: return true;
+        default: return false;
+        }
+    };
+    const auto starts_stmt = [this] {
+        switch (peek().kind) {
+        case TokenKind::KwConst:
+        case TokenKind::KwVar:
+        case TokenKind::KwFor:
+        case TokenKind::KwIf:
+        case TokenKind::KwMatch:
+        case TokenKind::KwRegion:
+        case TokenKind::KwReturn:
+        case TokenKind::KwBreak:
+        case TokenKind::KwContinue:
+        case TokenKind::KwYield: return true;
+        default: return false;
+        }
+    };
+    // Looking only at the start of lines keeps the rest of a broken line from
+    // being taken for something new.
+    const auto is_here = [&](bool closed) {
+        const TokenKind before = previous().kind;
+        const bool ended =
+            closed || before == TokenKind::Semicolon || before == TokenKind::RBrace;
+        switch (boundary) {
+        case Boundary::Item: return starts_line() && (ended || starts_item());
+        case Boundary::Body: return check(TokenKind::LBrace);
+        case Boundary::Member:
+            return starts_line() && (ended || check(TokenKind::KwFun) ||
+                                     check(TokenKind::KwPub));
+        case Boundary::Statement: return starts_line() && (ended || starts_stmt());
+        case Boundary::Element:
+            return starts_line() && (closed || before == TokenKind::Comma);
+        }
+        return false;
+    };
+
+    // Going on with the wrong token itself would find the same error again.
+    if (pos_ == failed_at_ && boundary != Boundary::Body &&
+        !check(TokenKind::RBrace) && !starts_item() && !starts_stmt())
+        advance();
+
+    std::size_t depth = 0;
+    bool closed = false; // The last token ended a pair of braces.
     while (!at_eof()) {
-        if (previous().kind == lexer::TokenKind::Semicolon)
-            return;
-        const auto k = peek().kind;
-        if (k == lexer::TokenKind::RBrace || k == lexer::TokenKind::KwConst ||
-            k == lexer::TokenKind::KwVar || k == lexer::TokenKind::KwFor ||
-            k == lexer::TokenKind::KwIf || k == lexer::TokenKind::KwMatch ||
-            k == lexer::TokenKind::KwRegion ||
-            k == lexer::TokenKind::KwReturn || k == lexer::TokenKind::KwBreak ||
-            k == lexer::TokenKind::KwContinue ||
-            k == lexer::TokenKind::KwYield || k == lexer::TokenKind::KwFun ||
-            k == lexer::TokenKind::KwStruct || k == lexer::TokenKind::KwEnum) {
-            return;
+        const bool at_edge = peek().span.start.column == 1 && starts_line();
+        // At the left edge there are only items: a brace is missing.
+        if (at_edge && starts_item() && (depth > 0 || boundary != Boundary::Item))
+            return false;
+        if (depth == 0) {
+            if (boundary == Boundary::Body && starts_line() &&
+                !check(TokenKind::LBrace) && (starts_item() || starts_stmt()))
+                return false;
+            if (is_here(closed)) {
+                failed_ = false;
+                return true;
+            }
+            if (check(TokenKind::RBrace) && boundary != Boundary::Item) {
+                // The end of what encloses this; its caller reads the brace.
+                failed_ = boundary == Boundary::Body;
+                return !failed_;
+            }
+        }
+        closed = false;
+        if (check(TokenKind::LBrace) || check(TokenKind::DotLBrace)) {
+            ++depth;
+        } else if (check(TokenKind::RBrace) && depth > 0) {
+            --depth;
+            closed = depth == 0;
         }
         advance();
     }
+    failed_ = boundary != Boundary::Item;
+    return !failed_;
 }
 
 ParseResult Parser::parse_program()
@@ -167,6 +253,7 @@ ParseResult Parser::parse_program()
     std::vector<const ast::Item*> items;
 
     while (!at_eof()) {
+        const std::size_t before = pos_;
         if (check(lexer::TokenKind::KwImport)) {
             imports.push_back(parse_import(result.arena));
         } else {
@@ -174,6 +261,9 @@ ParseResult Parser::parse_program()
             if (item != nullptr)
                 items.push_back(item);
         }
+        recover(Boundary::Item);
+        if (pos_ == before)
+            advance(); // Guarantee forward progress on malformed input.
     }
 
     result.program.imports = result.arena.alloc_span(imports);

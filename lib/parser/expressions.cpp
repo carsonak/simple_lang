@@ -238,7 +238,7 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
                 .kind = ast::BlockExpr{.label = label, .block = blk},
             });
         }
-        diag_.report(
+        fail(
             Code::P0008, "expected 'if', 'match', 'region', or '{' after expression label",
             peek().span);
         return arena.make<ast::Expr>(
@@ -317,7 +317,7 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
         });
     }
 
-    diag_.report(
+    fail(
         Code::P0009,
         support::format("expected expression, found '{}'",
                     lexer::to_string(tok.kind)),

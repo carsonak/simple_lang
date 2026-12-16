@@ -33,7 +33,7 @@ const ast::Expr* Parser::parse_region_expr(ast::BumpArena& arena,
                             peek().lexeme == "capacity")) {
                 advance();
             } else {
-                diag_.report(
+                fail(
                     Code::P0006, "expected 'capacity' or 'from' in region header",
                     peek().span);
             }
@@ -146,6 +146,8 @@ const ast::Expr* Parser::parse_match_expr(ast::BumpArena& arena,
             .expr_body = expr,
             .span = merge_span(astart, previous().span),
         });
+        if (!recover(Boundary::Element))
+            break;
     }
 
     expect(lexer::TokenKind::RBrace, "'}' closing match expression");
@@ -210,6 +212,8 @@ const ast::Expr* Parser::parse_select_expr(ast::BumpArena& arena)
             });
         }
         match(lexer::TokenKind::Comma);
+        if (!recover(Boundary::Element))
+            break;
     }
 
     expect(lexer::TokenKind::RBrace, "'}' closing select expression");
@@ -303,7 +307,7 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
         });
     }
 
-    diag_.report(
+    fail(
         Code::P0007,
         support::format("expected pattern, found '{}'", lexer::to_string(tok.kind)),
         tok.span);
