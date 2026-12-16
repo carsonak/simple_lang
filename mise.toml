@@ -10,41 +10,74 @@ cmake = "4.2"
 ninja = "1.12"
 python = "3"
 
+# Tasks use clang++-21 unless CXX names another compiler.
+
+[tasks.doctor]
+description = "Check the tools that the system's package manager provides"
+run = """
+missing=0
+need() {
+  if command -v "$1" > /dev/null; then printf 'ok        %s\\n' "$1"
+  else printf 'MISSING   %s: %s\\n' "$1" "$2"; missing=1; fi
+}
+want() {
+  if command -v "$1" > /dev/null; then printf 'ok        %s\\n' "$1"
+  else printf 'optional  %s: %s\\n' "$1" "$2"; fi
+}
+need clang++-21 "the compiler"
+need llvm-config-21 "the LLVM 21 development files"
+need FileCheck-21 "tests of generated code"
+need doxygen "the documentation check"
+need valgrind "instruction counts"
+want g++-15 "the second compiler, whose warnings differ"
+want go "the Go side of the benchmarks"
+want cargo "the Rust side of the benchmarks"
+exit $missing
+"""
+
 [tasks.configure]
-description = "Configure Debug build with Clang 21 (ASan + UBSan)"
-run = "CXX=clang++-21 cmake --preset debug"
+description = "Configure the Debug build (ASan + UBSan)"
+run = 'CXX="${CXX:-clang++-21}" cmake --preset debug'
 
 [tasks.build]
-description = "Build Debug preset targets"
+description = "Build the Debug preset"
 depends = ["configure"]
-run = "cmake --build --preset debug -j"
+run = "cmake --build --preset debug"
 
 [tasks.test]
-description = "Run Catch2 unit tests (Debug preset)"
+description = "Run the tests (Debug preset)"
 depends = ["build"]
-run = "ctest --preset debug --output-on-failure"
+run = "ctest --preset debug"
 
 [tasks."test:gcc"]
 description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"
 run = """
+set -e
 cmake --preset debug-gcc
-cmake --build --preset debug-gcc -j
-ctest --preset debug-gcc --output-on-failure
+cmake --build --preset debug-gcc
+ctest --preset debug-gcc
 """
 
 [tasks."test:release"]
 description = "Build and test the Release preset"
 run = """
-CXX=clang++-21 cmake --preset release
-cmake --build --preset release -j
-ctest --preset release --output-on-failure
+set -e
+CXX="${CXX:-clang++-21}" cmake --preset release
+cmake --build --preset release
+ctest --preset release
 """
+
+[tasks.verify]
+description = "Run every check a change must pass before it is merged (QUICK=1 while working)"
+raw = true
+run = "scripts/verify.sh"
 
 [tasks.bench]
 description = "Build and run Release Catch2 micro-benchmarks"
 run = """
-CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
-cmake --build --preset release -j
+set -e
+CXX="${CXX:-clang++-21}" cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
+cmake --build --preset release
 ./release/tests/slang_benchmarks "[!benchmark]"
 """
 
