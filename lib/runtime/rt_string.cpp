@@ -34,7 +34,7 @@ struct SlangBigInt {
 struct SlangString {
     char* data;
     std::size_t length;
-    std::size_t capacity;
+    std::size_t cap;
     SlangRegion* region; ///< Owner of this header and `data`; null for the heap.
 };
 /// @endcond
@@ -233,11 +233,11 @@ void string_append(SlangString& s, const char* ptr, std::size_t len)
 {
     if (len == 0)
         return;
-    if (len > s.capacity - s.length) {
-        std::size_t capacity = std::max<std::size_t>(s.capacity * 2, 16);
-        capacity = std::max(capacity, s.length + len);
+    if (len > s.cap - s.length) {
+        std::size_t cap = std::max<std::size_t>(s.cap * 2, 16);
+        cap = std::max(cap, s.length + len);
         auto* grown =
-            static_cast<char*>(string_alloc(s.region, capacity, 1));
+            static_cast<char*>(string_alloc(s.region, cap, 1));
         if (s.length > 0)
             std::memcpy(grown, s.data, s.length);
         // Copied before the old block, which `ptr` may point into, is freed.
@@ -245,9 +245,9 @@ void string_append(SlangString& s, const char* ptr, std::size_t len)
         if (s.region == nullptr)
             std::free(s.data);
         else
-            slang_rt_region_free(s.region, s.data, s.capacity);
+            slang_rt_region_free(s.region, s.data, s.cap);
         s.data = grown;
-        s.capacity = capacity;
+        s.cap = cap;
     } else {
         std::memmove(s.data + s.length, ptr, len);
     }
@@ -473,7 +473,7 @@ SlangString* slang_rt_string_new(const char* ptr, int64_t len,
     auto* out = static_cast<SlangString*>(
         string_alloc(region, sizeof(SlangString), alignof(SlangString)));
     *out = SlangString{
-        .data = nullptr, .length = 0, .capacity = 0, .region = region};
+        .data = nullptr, .length = 0, .cap = 0, .region = region};
     if (len > 0)
         string_append(*out, ptr, static_cast<std::size_t>(len));
     return out;

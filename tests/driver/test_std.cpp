@@ -151,7 +151,7 @@ fun main() -> i64 {
 
     var h = collections.HashMap![i64, i64]();
     for var i: i64 = 0; i < 2000; i += 1 { h.insert(i, i * 2); h.remove(i - 3); }
-    if h.len() != 3 or h.capacity > 64 { return 13; }
+    if h.len() != 3 or h.cap > 64 { return 13; }
 
     log.set(0);
     {

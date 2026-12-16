@@ -154,7 +154,7 @@ fun async_leaf(ch: Chan![i64]) -> i64 {
 fun workflow(ch: Chan![i64]) -> i64 {
     const f1 = File.{ fd: 1 };
     const f2 = File.{ fd: 2 };
-    const v = region work(capacity: 1024) {
+    const v = region work(cap: 1024) {
         var n: i64 = 7;
         const ptr = n.&;
         yield ptr.*;

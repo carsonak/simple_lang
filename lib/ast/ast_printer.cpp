@@ -322,9 +322,9 @@ public:
                     out_ << "(region";
                     if (!node.label.empty()) out_ << " :" << node.label;
                     if (!node.name.empty()) out_ << ' ' << node.name;
-                    if (node.capacity != nullptr) {
-                        out_ << " (capacity ";
-                        write_expr(node.capacity, indent + 1);
+                    if (node.cap != nullptr) {
+                        out_ << " (cap ";
+                        write_expr(node.cap, indent + 1);
                         out_ << ')';
                     }
                     out_ << ' ';

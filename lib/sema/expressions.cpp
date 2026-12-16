@@ -411,8 +411,8 @@ ModuleAnalyzer::lower_region_expr(const ast::RegionExpr& e, TypeId expected,
     cur_fn_->allocates = true;
     HirRegionExpr hre;
     hre.label = std::string(e.label);
-    if (e.capacity != nullptr)
-        hre.capacity = lower_expr(e.capacity, mod_.types.usize_ty());
+    if (e.cap != nullptr)
+        hre.cap = lower_expr(e.cap, mod_.types.usize_ty());
     const TypeId lent_region =
         mod_.types.intern_pointer(mod_.types.region_ty(), true);
     if (e.from != nullptr) {

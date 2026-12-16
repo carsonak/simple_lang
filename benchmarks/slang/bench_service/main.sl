@@ -22,7 +22,7 @@ struct AppState {
 
 fun handle_compute(ctx: *http.Context![AppState], req: *http.Request) -> http.Response {
     // Per-request region: entire request JSON DOM + intermediate strings drop in O(1)
-    region [131_072] {
+    region r(cap: 131_072) {
         const body_bytes = req.body.read_all().unwrap_or(&[]);
         const doc = json.parse(str.from_utf8_lossy(body_bytes));
 

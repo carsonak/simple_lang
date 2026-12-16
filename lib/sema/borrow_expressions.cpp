@@ -239,7 +239,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirBlockExpr& e)
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirRegionExpr& e)
 {
-    (void)eval(e.capacity.get());
+    (void)eval(e.cap.get());
     Loans pool = eval(e.from.get());
     push_frame(e.label);
     if (e.region_local.has_value() &&

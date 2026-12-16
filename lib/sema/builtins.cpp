@@ -300,9 +300,9 @@ ModuleAnalyzer::lower_static_builtin_call(const ast::IdentExpr& id,
                                           source::SourceSpan span)
 {
     const std::string ename = resolve_local_or_qualified(id.name);
-    // Static Region.new() / Region.with_capacity(n)
+    // Static Region.new() / Region.with_cap(n)
     if (ename == "Region" &&
-        (method == "new" || method == "with_capacity")) {
+        (method == "new" || method == "with_cap")) {
         cur_fn_->allocates = true;
         HirCall hc;
         hc.callee_name =

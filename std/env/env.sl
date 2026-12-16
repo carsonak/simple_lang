@@ -29,10 +29,10 @@ pub fun arg(idx: usize) -> core.Option![str] {
 @[unsafe]
 pub fun get(name: str) -> core.Option![String] {
     var buf = collections.ByteBuf(256);
-    var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.capacity as i64);
-    if n >= 0 and (n as usize) > buf.capacity {
+    var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
+    if n >= 0 and (n as usize) > buf.cap {
         buf.reserve(n as usize);
-        n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.capacity as i64);
+        n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
     }
     if n < 0 or slang_rt_utf8_valid(buf.data as *u8, n) == 0 {
         return core.Option![String].None;
@@ -46,7 +46,7 @@ pub fun get(name: str) -> core.Option![String] {
 pub fun cwd() -> core.Result![String, io.IoError] {
     var buf = collections.ByteBuf(512);
     for {
-        const n = slang_rt_os_getcwd(buf.data, buf.capacity as i64);
+        const n = slang_rt_os_getcwd(buf.data, buf.cap as i64);
         if n >= 0 {
             if slang_rt_utf8_valid(buf.data as *u8, n) == 0 {
                 break;
@@ -58,7 +58,7 @@ pub fun cwd() -> core.Result![String, io.IoError] {
         if n != -34 {
             return core.Result![String, io.IoError].Err(io.io_error_from_errno(n as i32));
         }
-        buf.reserve(buf.capacity * 2);
+        buf.reserve(buf.cap * 2);
     }
     return core.Result![String, io.IoError].Err(io.IoError.InvalidInput);
 }

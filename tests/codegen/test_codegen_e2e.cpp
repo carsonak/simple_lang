@@ -116,7 +116,7 @@ TEST_CASE("E2E JIT executes Region blocks, coroutines (cor/wait), and runtime Re
     // 1. JIT-executed `region` + `cor` + `wait`
     const std::string src = R"(
 fun compute(a: i64, b: i64) -> i64 {
-    return region work(capacity: 2048) {
+    return region work(cap: 2048) {
         yield a * b + 1;
     };
 }
@@ -132,7 +132,7 @@ fun main() -> i64 {
     CHECK(*res == 116);
 
     // 2. Region free lists, reset for reuse, and the generation check trap.
-    SlangRegion* region = slang_rt_region_with_capacity(512);
+    SlangRegion* region = slang_rt_region_with_cap(512);
     const uint64_t first_gen = slang_rt_region_gen(region);
     void* a = slang_rt_region_alloc(region, 40, 8);
     REQUIRE(a != nullptr);
@@ -321,7 +321,7 @@ TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run 
     const std::string dbg_src = R"(
         fun main() -> i64 {
             const v = dbg(20 + 22);
-            region r(capacity: 4096) {
+            region r(cap: 4096) {
                 const s = f"val={v} hex={v:x}";
                 println(s);
                 eprintln(f"err_check={v}");
@@ -365,14 +365,14 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
         @[noinline]
         @[unsafe]
         fun compute_in_region(n: i64) -> i64 {
-            const x = region [4096] {
+            const x = region r(cap: 4096) {
                 var a: i64;
                 var c: Counter;
                 const b = Box![i64](5);
                 const c2 = Counter(20);
                 yield a + c.val + b.item + b.tag + c2.val;
             };
-            const y = region scratch[n * 1024] {
+            const y = region scratch(cap: n * 1024) {
                 const (q, r) = divmod(17, 5);
                 const tup = (q, r);
                 yield tup.0 * 10 + tup.1;

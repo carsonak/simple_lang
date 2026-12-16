@@ -59,7 +59,7 @@
   - Statements that no `;` ends (`P0001`). <!-- rule: syntax.semicolon -->
   - Something else where a type (`P0004`) <!-- rule: syntax.type -->, a pattern (`P0007`) <!-- rule: syntax.pattern -->, or an expression (`P0009`) <!-- rule: syntax.expression --> belongs.
   - A label before anything but a block, `if`, `match`, `for`, or `region` (`P0005`, `P0008`). <!-- rule: syntax.label -->
-  - An option of `region` other than `capacity` and `from` (`P0006`). <!-- rule: syntax.region -->
+  - An option of `region` other than `cap` and `from`, or options without a name for the region (`P0006`). <!-- rule: syntax.region -->
   - A format specifier that the value does not understand (`P0012`). <!-- rule: format.spec -->
   - One mistake gives one error, and the rest of the file is still checked. <!-- rule: syntax.recovery -->
 

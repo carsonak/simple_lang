@@ -39,7 +39,7 @@ fun process_batch(path: str) -> Result![(i64, u64), io.IoError] {
     var top_scores: col.BinaryHeap![i64];
 
     // Named sized region: entire JSON DOM + temporary HashSet reclaim in O(1)
-    region scratch[262_144] {
+    region scratch(cap: 262_144) {
         const f = fs.File.open(path)?;
         var br = io.BufReader(f);
         const doc = json.parse_reader(br.&mut)?;
@@ -80,7 +80,7 @@ fun process_batch(path: str) -> Result![(i64, u64), io.IoError] {
     });
 
     // Anonymous sized region for checkpoint serialization + fs manipulation
-    region [65_536] {
+    region r(cap: 65_536) {
         const tmp_out = f"{path}.chk.tmp";
         const final_out = f"{path}.chk";
         {

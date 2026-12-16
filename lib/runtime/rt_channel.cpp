@@ -14,7 +14,7 @@
 /// @cond
 struct SlangChan {
     std::atomic<int64_t> ref_count{1};
-    size_t capacity = 0; // 0 = unbounded
+    size_t cap = 0; // 0 = unbounded
     bool closed = false;
     SlangWordDtor elem_dtor = nullptr; // destroys values never received
     std::deque<int64_t> queue;
@@ -25,10 +25,10 @@ struct SlangChan {
 
 extern "C" {
 
-SlangChan* slang_rt_chan_new(size_t capacity)
+SlangChan* slang_rt_chan_new(size_t cap)
 {
     auto* ch = new SlangChan{};
-    ch->capacity = capacity;
+    ch->cap = cap;
     return ch;
 }
 
@@ -43,9 +43,9 @@ void slang_rt_chan_send(SlangChan* ch, int64_t value)
     if (ch == nullptr)
         return;
     std::unique_lock lock(ch->mu);
-    if (ch->capacity > 0) {
+    if (ch->cap > 0) {
         ch->not_full.wait(lock, [ch]() {
-            return ch->closed || ch->queue.size() < ch->capacity;
+            return ch->closed || ch->queue.size() < ch->cap;
         });
     }
     if (ch->closed) {
@@ -116,7 +116,7 @@ int32_t slang_rt_chan_try_send(SlangChan* ch, int64_t value)
         slang_rt_panic("RT0007", "send on closed channel");
         return 0;
     }
-    if (ch->capacity > 0 && ch->queue.size() >= ch->capacity)
+    if (ch->cap > 0 && ch->queue.size() >= ch->cap)
         return 0;
     ch->queue.push_back(value);
     lock.unlock();

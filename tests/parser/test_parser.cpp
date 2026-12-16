@@ -117,7 +117,7 @@ fun demo(items: []i64, ch: Chan![i64]) -> str {
         acc += i;
     }
 
-    const r = region work(capacity: 4096) {
+    const r = region work(cap: 4096) {
         const p = Point.{ x: 1, y: 2 };
         const t = cor compute@(region: work)(p.&);
         yield wait t;
@@ -138,7 +138,7 @@ fun demo(items: []i64, ch: Chan![i64]) -> str {
     CHECK(dump.find("(then ") != std::string::npos);
     CHECK(dump.find("(finally ") != std::string::npos);
     CHECK(dump.find("(chan-send (id ch) (id acc))") != std::string::npos);
-    CHECK(dump.find("(region work (capacity (int 4096))") != std::string::npos);
+    CHECK(dump.find("(region work (cap (int 4096))") != std::string::npos);
     CHECK(dump.find("(closure [acc move ch]") != std::string::npos);
     CHECK(dump.find("(fstr ") != std::string::npos);
     CHECK(dump.find(":x)") != std::string::npos);

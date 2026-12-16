@@ -14,10 +14,10 @@ extern "C" {
 /// @return Pointer to type-stable SlangRegion descriptor.
 SlangRegion* slang_rt_region_new(void);
 
-/// @brief Creates a new exclusive Region arena pre-sized to at least @p capacity bytes.
-/// @param capacity Requested initial byte capacity.
+/// @brief Creates a new exclusive Region arena pre-sized to at least @p cap bytes.
+/// @param cap Requested initial byte capacity.
 /// @return Pointer to type-stable SlangRegion descriptor.
-SlangRegion* slang_rt_region_with_capacity(size_t capacity);
+SlangRegion* slang_rt_region_with_cap(size_t cap);
 
 /// @brief Bump-allocates @p size bytes aligned to @p align inside @p region.
 /// @param region Active arena handle.

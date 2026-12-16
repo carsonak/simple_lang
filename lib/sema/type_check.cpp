@@ -515,7 +515,7 @@ private:
 
     void check(const HirRegionExpr& e, const HirExpr& expr)
     {
-        visit(e.capacity.get());
+        visit(e.cap.get());
         visit(e.from.get());
         visit_value_block(e.body.get(), e.label, expr.type);
     }

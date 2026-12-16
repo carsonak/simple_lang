@@ -748,10 +748,10 @@ pub struct JsonWriter![W: io.Writer] {
     pub fun write_bigint(self: *mut Self, n: bigint) -> Written {
         self.before_value()?;
         var buf = collections.ByteBuf(64);
-        var len = slang_rt_bigint_to_decimal(n, buf.data, buf.capacity as i64) as usize;
-        if len > buf.capacity {
+        var len = slang_rt_bigint_to_decimal(n, buf.data, buf.cap as i64) as usize;
+        if len > buf.cap {
             buf.reserve(len);
-            len = slang_rt_bigint_to_decimal(n, buf.data, buf.capacity as i64) as usize;
+            len = slang_rt_bigint_to_decimal(n, buf.data, buf.cap as i64) as usize;
         }
         buf.length = len;
         return self.raw(buf.as_bytes());
@@ -815,7 +815,7 @@ fun write_vec![W: io.Writer, T](w: *mut JsonWriter![W], items: *collections.Vec!
 
 fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![String, V]) -> Written {
     w.begin_object()?;
-    for var i = map.next_slot(0); i < map.capacity; i = map.next_slot(i + 1) {
+    for var i = map.next_slot(0); i < map.cap; i = map.next_slot(i + 1) {
         w.field(map.key_at(i).*.as_str(), map.val_at(i))?;
     }
     return w.end_object();
@@ -823,7 +823,7 @@ fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections
 
 fun write_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![str, V]) -> Written {
     w.begin_object()?;
-    for var i = map.next_slot(0); i < map.capacity; i = map.next_slot(i + 1) {
+    for var i = map.next_slot(0); i < map.cap; i = map.next_slot(i + 1) {
         w.field(map.key_at(i).*, map.val_at(i))?;
     }
     return w.end_object();

@@ -469,12 +469,12 @@ struct BlockExpr {
     const BlockStmt* block = nullptr; ///< Underlying block statement.
 };
 
-/// @brief Arena `region` block expression (`region r(capacity: N) { ... }`,
+/// @brief Arena `region` block expression (`region r(cap: N) { ... }`,
 ///        `region r(from: pool.&mut) { ... }`).
 struct RegionExpr {
     std::string_view label;          ///< Optional leading `:label`.
     std::string_view name;           ///< Optional bound region handle identifier.
-    const Expr* capacity = nullptr;  ///< Optional initial capacity expression.
+    const Expr* cap = nullptr;  ///< Optional initial capacity expression.
     const Expr* from = nullptr;      ///< Optional `*mut Region` to activate.
     const BlockStmt* body = nullptr; ///< Scoped region body block.
 };

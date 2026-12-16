@@ -66,9 +66,9 @@ void slang_rt_task_drop(SlangTask* task);
 void slang_rt_tasks_finish(void);
 
 /// @brief Creates a new bounded/unbounded typed MPMC channel carrying 64-bit words/pointers.
-/// @param capacity Ring capacity (`0` = unbounded queue).
+/// @param cap Ring capacity (`0` = unbounded queue).
 /// @return Owning SlangChan handle.
-SlangChan* slang_rt_chan_new(size_t capacity);
+SlangChan* slang_rt_chan_new(size_t cap);
 
 /// @brief Registers how to destroy values still queued when @p ch is dropped.
 /// @param ch Channel handle.

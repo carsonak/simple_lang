@@ -151,7 +151,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_bigfloat_cmp", &slang_rt_bigfloat_cmp);
 
     bind("slang_rt_region_new", &slang_rt_region_new);
-    bind("slang_rt_region_with_capacity", &slang_rt_region_with_capacity);
+    bind("slang_rt_region_with_cap", &slang_rt_region_with_cap);
     bind("slang_rt_region_alloc", &slang_rt_region_alloc);
     bind("slang_rt_region_gen", &slang_rt_region_gen);
     bind("slang_rt_check_gen", &slang_rt_check_gen);

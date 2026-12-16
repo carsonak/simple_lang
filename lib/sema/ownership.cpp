@@ -680,7 +680,7 @@ private:
 
     void visit_kind(std::unique_ptr<HirExpr>& expr, HirRegionExpr& e, Use)
     {
-        visit(e.capacity, Use::Borrow);
+        visit(e.cap, Use::Borrow);
         visit(e.from, Use::Borrow);
         if (e.region_local.has_value())
             bind_local(*e.region_local, false);

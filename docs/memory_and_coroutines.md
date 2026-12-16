@@ -33,7 +33,7 @@ fun id_of(c: *mut Conn, body: str) -> i64 {
 }
 
 fun main() {
-    const text = :sum region work(capacity: 65_536) {
+    const text = :sum region work(cap: 65_536) {
         const all = squares@(region: work)(10); // lent explicitly
         yield :sum f"{all.len()} squares";      // copied out of `work`
     }; // `work` and everything in it are gone
@@ -48,7 +48,7 @@ fun main() {
 7 -1
 ```
 
-- Opening `region { ... }` or `region r(capacity: N) { ... }` makes a fresh region, active for that lexical scope, and frees it at the end.
+- Opening `region { ... }` or `region r(cap: N) { ... }` makes a fresh region, active for that lexical scope, and frees it at the end.
 - **Stored regions**: `Region.new()` and `Region.with_capacity(n)` give a `Region` that holds memory but no objects. It is an ordinary owned value: it can be stored in a struct, returned, or sent, and is freed with its owner. `region r(from: pool.&mut) { ... }` activates it for one block; when the block ends, its objects are destroyed and the memory is kept for the next block, so repeated work (one request, one parse) takes no new memory after the first time.
 - **The active region stays in its block**: inside the block, `r` is a `*mut Region`. It can be lent to calls with `f@(region: r)(...)` or passed as `*Region`, but returning, yielding, moving, or capturing it with `move` is an error (`S0039`). A stored `Region` cannot take allocations before it is activated (`S0039`).
 - **Reuse inside a region**: a region keeps blocks of up to 2048 bytes that are freed (when a `Vec`, `HashMap`, `Deque`, or `String` grows) on free lists by size class, and its next allocations of that size take them first. Larger blocks are kept until the region ends or is reset.

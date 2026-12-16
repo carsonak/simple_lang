@@ -169,7 +169,7 @@ forClause
     ;
 
 regionBlock
-    : 'region' IDENT? ('[' expr ']' | '(' ('capacity' | 'from') ':' expr ')')? block
+    : 'region' (IDENT ('(' ('cap' | 'from') ':' expr ')')?)? block
     ;
 
 // ============================================================================

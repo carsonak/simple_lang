@@ -130,10 +130,10 @@ IrEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
         return builder_.CreateCall(
             rt_fn("slang_rt_region_new", ptr_ty_, {}), {});
     }
-    if (call.callee_name == "slang_rt_region_with_capacity" &&
+    if (call.callee_name == "slang_rt_region_with_cap" &&
         !call.args.empty()) {
         return builder_.CreateCall(
-            rt_fn("slang_rt_region_with_capacity", ptr_ty_, {i64_ty_}),
+            rt_fn("slang_rt_region_with_cap", ptr_ty_, {i64_ty_}),
             {coerce_to_i64(emit_borrow(call.args[0].get()),
                            call.args[0]->type)});
     }

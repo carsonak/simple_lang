@@ -59,7 +59,7 @@ size_t block_class(size_t size) noexcept
 
 struct Slab {
     Slab* next = nullptr;
-    size_t capacity = 0;
+    size_t cap = 0;
     size_t size_class = 0;
     bool is_mmap = false;
     alignas(16) unsigned char payload[1];
@@ -67,7 +67,7 @@ struct Slab {
 
 /// @brief Computes size-class index `[0, kNumSizeClasses)` for a requested slab capacity.
 /// @param bytes Minimum payload capacity.
-/// @return Pair `{class_index, rounded_capacity}` (`class_index == kNumSizeClasses` for oversized mmap).
+/// @return Pair `{class_index, rounded_cap}` (`class_index == kNumSizeClasses` for oversized mmap).
 std::pair<size_t, size_t> classify_slab(size_t bytes) noexcept
 {
     size_t cap = kMinSlabBytes;
@@ -96,7 +96,7 @@ Slab* alloc_raw_slab(size_t cls, size_t payload_cap)
             return nullptr;
         auto* s = static_cast<Slab*>(mem);
         s->next = nullptr;
-        s->capacity = payload_cap;
+        s->cap = payload_cap;
         s->size_class = cls;
         s->is_mmap = true;
         return s;
@@ -105,7 +105,7 @@ Slab* alloc_raw_slab(size_t cls, size_t payload_cap)
     if (s == nullptr)
         return nullptr;
     s->next = nullptr;
-    s->capacity = payload_cap;
+    s->cap = payload_cap;
     s->size_class = cls;
     s->is_mmap = false;
     return s;
@@ -118,7 +118,7 @@ void free_raw_slab(Slab* s) noexcept
     if (s == nullptr)
         return;
     if (s->is_mmap) {
-        const size_t total = offsetof(Slab, payload) + s->capacity;
+        const size_t total = offsetof(Slab, payload) + s->cap;
         ::munmap(s, total);
     } else {
         std::free(s);
@@ -164,11 +164,11 @@ struct ThreadSlabPool {
             return;
         const size_t cls = s->size_class;
         if (cls < kNumSizeClasses && counts[cls] < kMaxCachedPerClass) {
-            if (s->is_mmap && s->capacity > kPageBytes) {
+            if (s->is_mmap && s->cap > kPageBytes) {
                 // Give the payload pages back; the OS zero-fills them on reuse.
                 // The first page holds the header and stays mapped.
                 auto* first = reinterpret_cast<unsigned char*>(s);
-                const size_t total = offsetof(Slab, payload) + s->capacity;
+                const size_t total = offsetof(Slab, payload) + s->cap;
                 const size_t keep = kPageBytes;
                 if (total > keep)
                     ::madvise(first + keep, total - keep, MADV_DONTNEED);
@@ -291,7 +291,7 @@ Slab* take_slab(SlangRegion* region, size_t min_bytes)
     auto** link = reinterpret_cast<Slab**>(&region->spare_slabs);
     while (*link != nullptr) {
         Slab* s = *link;
-        if (s->capacity >= min_bytes) {
+        if (s->cap >= min_bytes) {
             *link = s->next;
             s->next = nullptr;
             return s;
@@ -392,24 +392,24 @@ extern "C" {
 
 SlangRegion* slang_rt_region_new(void)
 {
-    return slang_rt_region_with_capacity(kMinSlabBytes);
+    return slang_rt_region_with_cap(kMinSlabBytes);
 }
 
-SlangRegion* slang_rt_region_with_capacity(size_t capacity)
+SlangRegion* slang_rt_region_with_cap(size_t cap)
 {
     SlangRegionHeader* hdr = descriptor_registry().acquire();
     if (hdr == nullptr) {
         slang_rt_panic("RT0003", "out of memory allocating Region descriptor");
         return nullptr;
     }
-    if (!kBlocksOnHeap && capacity > 0) {
-        Slab* slab = tl_slab_pool.acquire(capacity);
+    if (!kBlocksOnHeap && cap > 0) {
+        Slab* slab = tl_slab_pool.acquire(cap);
         slang_rt_profile_record_region_slab();
         if (slab != nullptr) {
             hdr->slab_head = slab;
             hdr->active_slab = slab;
             hdr->bump_used = 0;
-            hdr->bump_cap = slab->capacity;
+            hdr->bump_cap = slab->cap;
         }
     }
     slang_rt_profile_record_region_create();
@@ -471,7 +471,7 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
     region->slab_head = fresh;
     region->active_slab = fresh;
     region->bump_used = size;
-    region->bump_cap = fresh->capacity;
+    region->bump_cap = fresh->cap;
     std::memset(fresh->payload, 0, size);
     slang_rt_profile_record_alloc(size);
     return fresh->payload;
@@ -513,7 +513,7 @@ void slang_rt_region_reset(SlangRegion* region)
             rest = nxt;
         }
         head->next = nullptr;
-        region->bump_cap = head->capacity;
+        region->bump_cap = head->cap;
     }
     region->active_slab = head;
     region->bump_used = 0;

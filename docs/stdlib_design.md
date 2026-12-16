@@ -58,15 +58,15 @@ Functions are first-class values with unified type `fun(A, B) -> R`, represented
 ---
 
 ### 1.5 Concise & Anonymous Sized Regions & Returning Coroutines (`Task![T]`)
-Regions support optional names and optional `[capacity]` runtime byte-hint expressions directly in the header (unlike fixed-size `[N]T` arrays, which require compile-time constants for layout):
+Regions support optional names and an optional number of bytes to reserve, which may be known only at run time:
 ```slang run
 fun main() {
     const n = 4;
     var pool = Region.new();
     region { println(f"anonymous, default capacity"); }
-    region [65_536] { println(f"anonymous, 64 KiB at first"); }
+    region big(cap: 65_536) { println(f"64 KiB at first"); }
     region scratch { println(f"named"); }
-    region scratch[n * 1024] { println(f"named, capacity known at run time"); }
+    region scratch(cap: n * 1024) { println(f"size known at run time"); }
     region r(from: pool.&mut) { println(f"a stored Region, which keeps its memory"); }
 }
 ```
