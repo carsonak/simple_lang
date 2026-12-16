@@ -398,9 +398,6 @@ private:
         visit(e.target.get());
         visit(e.index.get());
         require_integer(e.index.get());
-        if (type_as<ArrayType>(e.target.get()) == nullptr &&
-            type_as<SliceType>(e.target.get()) == nullptr)
-            reject(e.target.get(), "index");
     }
 
     void check(const HirSlice& e, const HirExpr& expr)

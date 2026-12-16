@@ -197,6 +197,11 @@ ModuleAnalyzer::lower_index_expr(const ast::IndexExpr& e,
         elem_ty = sl->elem;
     else if (const auto* ar = std::get_if<ArrayType>(&tk))
         elem_ty = ar->elem;
+    else if (tgt->type != mod_.types.error_ty())
+        report_once(Code::S0013,
+                    support::format("cannot index a value of type '{}'",
+                                    mod_.types.to_string(tgt->type)),
+                    tgt->span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = elem_ty,
         .span = span,
