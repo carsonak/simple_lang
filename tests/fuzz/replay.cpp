@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "references.hpp"
 #include "targets.hpp"
 
 namespace {
@@ -114,24 +115,26 @@ std::vector<std::uint8_t> random_bytes(std::uint32_t seed, std::size_t count)
 
 /// @brief Checks files, then random inputs.
 /// @param argc Number of arguments.
-/// @param argv `programs` or `frontend`, files or directories, `--random=N` for
-///             N random inputs, `--seed=N` for the first of them, and `--print`
-///             to write each input.
+/// @param argv `programs`, `references` or `frontend`, files or directories,
+///             `--random=N` for N random inputs, `--seed=N` for the first of
+///             them, and `--print` to write each input. `--unused` names the
+///             table entries of `references` that no program contained.
 /// @return 0 when nothing was wrong.
 int main(int argc, char* argv[])
 {
     using namespace slang::fuzz;
     const std::span<char*> args(argv, static_cast<std::size_t>(argc));
     const std::string_view target = args.size() > 1 ? args[1] : "";
-    if (target != "programs" && target != "frontend") {
-        std::cerr << "usage: slang_fuzz_replay programs|frontend [--random=N] "
-                     "[--seed=N] [--print] [files]\n";
+    if (target != "programs" && target != "references" && target != "frontend") {
+        std::cerr << "usage: slang_fuzz_replay programs|references|frontend "
+                     "[--random=N] [--seed=N] [--print] [--unused] [files]\n";
         return 2;
     }
     std::vector<std::string> inputs;
     std::uint32_t count = 0;
     std::uint32_t seed = 0;
     bool print = false;
+    bool unused = false;
     for (const std::string_view arg : args.subspan(2)) {
         if (arg.starts_with("--random="))
             count = static_cast<std::uint32_t>(
@@ -141,11 +144,14 @@ int main(int argc, char* argv[])
                 std::strtoul(arg.data() + 7, nullptr, 10));
         else if (arg == "--print")
             print = true;
+        else if (arg == "--unused")
+            unused = true;
         else
             read_files(arg, inputs);
     }
     const std::size_t files = inputs.size();
     int failures = 0;
+    Tally tally = empty_tally();
     Watchdog watchdog;
     for (std::size_t i = 0; i < files + count; ++i) {
         std::string input;
@@ -155,10 +161,13 @@ int main(int argc, char* argv[])
         } else {
             const auto number = seed + static_cast<std::uint32_t>(i - files);
             name = "--seed=" + std::to_string(number);
-            const auto bytes = random_bytes(number, target == "programs" ? 16384 : 64);
+            const auto bytes = random_bytes(number, target == "frontend" ? 64 : 16384);
             Choices choices(bytes);
             if (target == "programs") {
                 input = generate_program(choices);
+            } else if (target == "references") {
+                watchdog.start(name);
+                input = generate_references(choices, is_accepted, tally);
             } else if (files != 0) {
                 std::mt19937 random(number);
                 input = change_tokens(inputs[random() % files],
@@ -169,10 +178,18 @@ int main(int argc, char* argv[])
         if (print)
             std::cout << "// " << name << ", " << resident_mb() << " MB\n" << input << std::endl;
         const std::string wrong =
-            target == "programs" ? check_program(input) : check_text(input);
+            target == "programs"     ? check_program(input)
+            : target == "references" ? check_references(input)
+                                     : check_text(input);
         if (!wrong.empty()) {
             ++failures;
             std::cout << "FAILED " << name << '\n' << wrong << std::endl;
+        }
+    }
+    if (unused) {
+        for (const auto& [entry, uses] : tally) {
+            if (uses == 0)
+                std::cout << "unused: " << entry << '\n';
         }
     }
     std::cout << files + count - static_cast<std::size_t>(failures) << " of "

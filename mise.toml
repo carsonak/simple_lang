@@ -80,9 +80,9 @@ raw = true
 run = "scripts/verify.sh"
 
 [tasks.fuzz]
-description = "Fuzz the compiler with 'programs' or 'frontend' (Clang only): mise run fuzz frontend 300"
+description = "Fuzz the compiler with 'programs', 'references' or 'frontend' (Clang only): mise run fuzz frontend 300"
 usage = """
-arg "<target>" help="programs or frontend"
+arg "<target>" help="programs, references or frontend"
 arg "[seconds]" help="how long" default="300"
 """
 run = "scripts/fuzz.sh ${usage_target?} ${usage_seconds?}"

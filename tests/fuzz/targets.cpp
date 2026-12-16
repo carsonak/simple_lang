@@ -146,7 +146,69 @@ constexpr std::array<std::string_view, 64> kTokens{
     " i64", " u8", " f64", " str", " bool", " String", " Any", " 0", " -1",
     " 99999999999999999999"};
 
+/// @brief Finds the code of the runtime error that ended a program.
+/// @param outcome What the program did.
+/// @return Such as `RT0010`, or an empty string.
+std::string trap_code(const Outcome& outcome)
+{
+    const std::string& err = outcome.result.err;
+    const std::size_t at = err.find("panic[RT");
+    return at == std::string::npos ? std::string{} : err.substr(at + 6, 6);
+}
+
+/// @brief Runs the compiler in this process.
+/// @param command What to do.
+/// @param text The program.
+/// @param out Receives what it prints.
+/// @param err Receives errors.
+/// @return Its exit status.
+int compile(driver::Command command, const std::string& text, std::ostream& out,
+            std::ostream& err)
+{
+    driver::DriverOptions options;
+    options.command = command;
+    options.std_path = SLANG_SOURCE_STD_DIR;
+    // Without the lines of the input, which may look like an error.
+    options.error_format = diag::ErrorFormat::Short;
+    options.input_files = {"-"};
+    std::istringstream in(text);
+    return driver::Driver(options).run(in, out, err);
+}
+
 } // namespace
+
+bool is_accepted(const std::string& source)
+{
+    std::ostringstream out;
+    std::ostringstream err;
+    return compile(driver::Command::Check, source, out, err) == 0;
+}
+
+std::string check_references(const std::string& source)
+{
+    auto plain = run({SLANG_FUZZ_SLANGC, "run", "-O0", "-"}, source);
+    const std::string code = trap_code(plain);
+    // An index, a slice, a RefCell lent twice, or 'panic'. The others say that
+    // the compiler let something through.
+    constexpr std::array<std::string_view, 5> kAllowed{"RT0010", "RT0011", "RT0012",
+                                                       "RT0013", "RT0014"};
+    if (!plain.failure.empty() && std::ranges::find(kAllowed, code) == kAllowed.end())
+        return plain.failure;
+    // What Num.drop leaves behind, also after a few additions
+    if (plain.result.out.contains("\n-9"))
+        return "read a value that is gone";
+    for (const std::string_view flag : {"-O3", "--asan"}) {
+        auto other = build_and_run({std::string(flag)}, source);
+        if (trap_code(other) != code || (code.empty() && !other.failure.empty()))
+            return std::format("{}: {}\n-O0 ended with '{}'", flag,
+                               other.failure, code);
+        if (std::string wrong =
+                compare(flag, other.result.out, plain.result.out);
+            !wrong.empty())
+            return wrong;
+    }
+    return {};
+}
 
 std::string check_program(const std::string& source)
 {
@@ -172,16 +234,9 @@ std::string check_program(const std::string& source)
 
 std::string check_text(const std::string& text)
 {
-    driver::DriverOptions options;
-    options.command = driver::Command::DumpIr;
-    options.std_path = SLANG_SOURCE_STD_DIR;
-    // Without the lines of the input, which may look like an error.
-    options.error_format = diag::ErrorFormat::Short;
-    options.input_files = {"-"};
-    std::istringstream in(text);
     std::ostringstream out;
     std::ostringstream err;
-    const int status = driver::Driver(options).run(in, out, err);
+    const int status = compile(driver::Command::DumpIr, text, out, err);
     const std::string errors = err.str();
     // Codes are for mistakes in the program. These are mistakes of the compiler.
     for (const std::string_view stage : {"error[codegen]: ", "error[opt]: "}) {

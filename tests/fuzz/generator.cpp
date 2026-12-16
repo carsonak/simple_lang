@@ -51,6 +51,7 @@ struct Type {
     std::string name = {};         ///< As written in a program.
     unsigned width = 0;            ///< Bits of a number, or length of an array.
     bool is_signed = false;        ///< Of an integer.
+    bool is_packed = false;        ///< Of a struct.
     std::vector<TypeId> parts = {}; ///< Elements or fields, the array's one element.
     std::vector<std::vector<TypeId>> variants = {}; ///< Payloads of an enum.
 };
@@ -132,6 +133,13 @@ private:
     /// @brief Picks an integer type. Number 1 is `i64`.
     TypeId int_type() { return 1 + choices_.below(16); }
 
+    /// @brief Picks a type that a field of a packed struct can have.
+    TypeId packed_part()
+    {
+        const TypeId type = any_type();
+        return type < scalars_ || types_[type].is_packed ? type : type % scalars_;
+    }
+
     /// @brief Declares a struct or enum, or names an array or tuple.
     void make_type()
     {
@@ -141,9 +149,11 @@ private:
         case 0: {
             type.shape = Shape::Struct;
             type.name = std::format("S{}", number);
-            declarations_ += std::format("struct {} {{ ", type.name);
+            type.is_packed = choices_.chance(40);
+            declarations_ += std::format("{}struct {} {{ ",
+                                         type.is_packed ? "packed " : "", type.name);
             for (std::uint32_t i = 0, n = 1 + choices_.below(4); i < n; ++i) {
-                type.parts.push_back(any_type());
+                type.parts.push_back(type.is_packed ? packed_part() : any_type());
                 declarations_ +=
                     std::format("f{}: {}; ", i, types_[type.parts.back()].name);
             }

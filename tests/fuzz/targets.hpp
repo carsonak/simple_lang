@@ -19,6 +19,20 @@ namespace slang::fuzz {
 /// @return What is wrong, or an empty string.
 [[nodiscard]] std::string check_program(const std::string& source);
 
+/// @brief Tells whether the compiler finds no error in a program, in this
+///        process and without translating it.
+/// @param source The program.
+[[nodiscard]] bool is_accepted(const std::string& source);
+
+/// @brief Runs an accepted program about references without optimization, with
+///        `-O3`, and with `--asan`.
+///
+/// It may stop with a runtime error (`RTxxxx`), but then always the same one,
+/// and must not read memory that is gone.
+/// @param source Program from generate_references().
+/// @return What is wrong, or an empty string.
+[[nodiscard]] std::string check_references(const std::string& source);
+
 /// @brief Compiles any text, in this process, up to verified LLVM IR.
 ///
 /// The compiler may reject it, but must not crash, hang, or accept it and then

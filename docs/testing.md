@@ -75,9 +75,10 @@ Ordinary code cannot use freed memory or race, because the compiler rejects it. 
 
 ## Generated programs and fuzzing
 
-`tests/fuzz` checks programs that nobody wrote, in two ways:
+`tests/fuzz` checks programs that nobody wrote, in three ways:
 
 - `programs`: a generator makes valid programs, which must be accepted, print the same at `-O0` and `-O3`, and run clean with `--asan`. A change that adds a feature to the language adds it to `generator.cpp`.
+- `references`: a generator writes statements that make, store, and use references, pass them through containers, closures and tasks, and change what they point to. It keeps those that the compiler accepts. The program must then not touch freed memory (`--asan`), and print the same at `-O0` and `-O3`; stopping with the same `RTxxxx` is fine. A finding here is a hole in the checks of references. The tables in `references.cpp` list the statements; `slang_fuzz_replay references --random=500 --unused` names those that never came up.
 - `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR.
 
 The ordinary suite checks the stored inputs and a few random ones with `slang_fuzz_replay`, which needs no fuzzer and names the `--seed` that fails. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
