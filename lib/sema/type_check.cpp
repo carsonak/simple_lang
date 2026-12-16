@@ -499,6 +499,10 @@ private:
         for (const auto& arm : e.arms) {
             visit(arm.chan.get());
             visit(arm.send_val.get());
+            if (arm.chan != nullptr && type_as<ChanType>(arm.chan.get()) == nullptr)
+                reject(arm.chan.get(), arm.kind == HirSelectArmKind::Send
+                                           ? "send to"
+                                           : "receive from");
             require(arm.send_val.get(), arm.elem_type, "the sent value");
             visit_value_block(arm.body.get(), {}, expr.type);
         }

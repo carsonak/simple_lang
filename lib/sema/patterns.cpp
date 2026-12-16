@@ -332,7 +332,7 @@ ModuleAnalyzer::lower_select_expr(const ast::SelectExpr& se, TypeId expected,
         } else if (is_recv) {
             hsa.kind = HirSelectArmKind::Recv;
             hsa.chan = lower_expr(recv_chan_expr, kInvalidTypeId);
-            TypeId elem_ty = mod_.types.i64_ty();
+            TypeId elem_ty = mod_.types.error_ty();
             if (const auto* ct = std::get_if<ChanType>(
                     &mod_.types.get(hsa.chan->type).kind)) {
                 elem_ty = ct->elem;
@@ -353,7 +353,7 @@ ModuleAnalyzer::lower_select_expr(const ast::SelectExpr& se, TypeId expected,
         } else {
             hsa.kind = HirSelectArmKind::Send;
             hsa.chan = lower_expr(arm.chan, kInvalidTypeId);
-            TypeId elem_ty = mod_.types.i64_ty();
+            TypeId elem_ty = mod_.types.error_ty();
             if (const auto* ct = std::get_if<ChanType>(
                     &mod_.types.get(hsa.chan->type).kind)) {
                 elem_ty = ct->elem;
