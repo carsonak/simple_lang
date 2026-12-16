@@ -16,6 +16,7 @@
 
 - [Language specification](specification.md)
 - [Memory and coroutines](memory_and_coroutines.md)
+- [The typed program (HIR)](hir.md)
 - [Standard library](stdlib_design.md)
 - [Errors](errors/index.md)
     - [L0001: block comment without an end](errors/L0001.md)

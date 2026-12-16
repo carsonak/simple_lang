@@ -58,7 +58,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     slang_add_test(
         test_sema_hir
-        SOURCES sema/test_sema_hir.cpp
+        SOURCES sema/test_sema_hir.cpp sema/test_hir_verifier.cpp
         LIBRARIES slang_parser slang_sema slang_hir
     )
     slang_add_test(
