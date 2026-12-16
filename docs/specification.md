@@ -88,7 +88,7 @@
 - **Compound Prefix Types**:
   - Immutable pointer: `*T`, mutable pointer: `*mut T`
   - Slice: `[]T` (elements can only be read) and `[]mut T`, fixed-size array: `[N]T`. A slice of an array, `a[1..3]`, is `[]mut T` if the array can be changed. <!-- rule: type.slice -->
-  - Tuple: `(A, B)` (and unit `()`), positional `.0`/`.1`
+  - Tuple: `(A, B)` (and unit `()`), positional `.0`/`.1`, also one after the other as in `t.0.1` <!-- rule: type.tuple -->
   - Function type: `fun(A, B) -> R`
 
 ### Structs & Interfaces (No Class Hierarchy)

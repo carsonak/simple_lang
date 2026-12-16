@@ -468,6 +468,23 @@ const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
                 });
                 continue;
             }
+            // `t.0.1` is two fields, which the lexer reads as one number.
+            if (const std::string_view digits = peek().lexeme;
+                check(lexer::TokenKind::Float) &&
+                digits.find_first_not_of("0123456789.") == std::string_view::npos) {
+                advance();
+                const std::size_t dot = digits.find('.');
+                for (const std::string_view part :
+                     {digits.substr(0, dot), digits.substr(dot + 1)}) {
+                    lhs = arena.make<ast::Expr>(ast::Expr{
+                        .span = merge_span(lhs->span.start, previous().span),
+                        .kind = ast::FieldExpr{.target = lhs,
+                                               .field = arena.intern(part),
+                                               .generic_args = {}},
+                    });
+                }
+                continue;
+            }
             expect(lexer::TokenKind::Identifier, "field name, '*', or '&' after '.'");
             break;
         }
