@@ -40,6 +40,8 @@ std::optional<Bound::Kind> builtin_bound(std::string_view name)
         return Bound::Eq;
     if (name == "Hash")
         return Bound::Hash;
+    if (name == "Copy")
+        return Bound::Copy;
     return std::nullopt;
 }
 

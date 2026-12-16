@@ -42,7 +42,7 @@ typeBound
     ;
 
 funDecl
-    : 'fun' IDENT genericParams? '(' paramList? ')' ('->' typeRef)? block
+    : 'fun' (IDENT genericParams? '.')? IDENT genericParams? '(' paramList? ')' ('->' typeRef)? block
     ;
 
 paramList

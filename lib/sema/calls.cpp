@@ -42,6 +42,10 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::build_direct_call(std::string target,
                                   std::unique_ptr<HirExpr> recv, CallSite site)
 {
+    if (const auto* decl = fn_sigs_.at(target).ast;
+        decl != nullptr && has_owner_bounds(*decl) &&
+        !meets_owner_bounds(target, site.span))
+        return error_expr(site.span);
     if (const FnSig& tmpl = fn_sigs_.at(target); tmpl.is_generic) {
         std::vector<TypeId> gargs;
         if (!site.generic_args.empty()) {

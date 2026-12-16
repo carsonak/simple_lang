@@ -116,7 +116,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
                 break;
             }
         }
-        auto fn = parse_fun_decl(arena, is_pub, doc, !has_intrinsic);
+        auto fn = parse_fun_decl(arena, is_pub, doc, !has_intrinsic, true);
         fn.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, fn.span), .kind = fn});
@@ -234,7 +234,8 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
 }
 
 ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
-                                    std::string_view doc, bool require_body)
+                                    std::string_view doc, bool require_body,
+                                    bool may_have_owner)
 {
     const auto start = advance().span.start; // 'fun'
     std::string_view name;
@@ -244,6 +245,19 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         expect(lexer::TokenKind::Identifier, "function name");
 
     auto generics = parse_generic_params(arena);
+    std::string owner;
+    std::span<ast::GenericParam> owner_generics;
+    while (may_have_owner && match(lexer::TokenKind::Dot)) {
+        owner += owner.empty() ? "" : ".";
+        owner += name;
+        owner_generics = generics;
+        if (!check(lexer::TokenKind::Identifier)) {
+            expect(lexer::TokenKind::Identifier, "method name");
+            break;
+        }
+        name = arena.intern(advance().lexeme);
+        generics = parse_generic_params(arena);
+    }
     expect(lexer::TokenKind::LParen, "'(' for parameter list");
     auto params = parse_param_list(arena);
     expect(lexer::TokenKind::RParen, "')' closing parameter list");
@@ -264,6 +278,8 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         .extern_abi = {},
         .attrs = {},
         .doc_comment = doc,
+        .owner = arena.intern(owner),
+        .owner_generics = owner_generics,
         .name = name,
         .generics = generics,
         .params = params,

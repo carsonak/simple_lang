@@ -30,7 +30,7 @@ using namespace slang::hir;
 ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name,
                                diag::DiagnosticEngine& diag,
                                support::Logger* logger)
-    : diag_(diag), logger_(logger)
+    : AnalyzerState(diag, logger)
 {
     mod_.name = std::string(module_name);
 }

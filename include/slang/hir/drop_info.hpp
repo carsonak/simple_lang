@@ -47,6 +47,13 @@ namespace hir {
 ///         by value.
 [[nodiscard]] bool type_needs_relocate(const HirModule& mod, TypeId id);
 
+/// @brief Returns whether a value of a type holds a `*mut T` or `[]mut T`,
+///        directly or in a part.
+/// @param mod Module that owns the types.
+/// @param id Type to query.
+/// @return `true` when a copy would give a value a second writer.
+[[nodiscard]] bool type_holds_mut(const HirModule& mod, TypeId id);
+
 /// @brief Reports whether a value of type @p id may refer to memory it does
 ///        not own, so the borrow checker has to follow it.
 ///

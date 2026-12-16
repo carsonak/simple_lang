@@ -272,19 +272,13 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard {
 
 /// A value that can be changed through a shared pointer (`*Cell![T]`).
 /// It never lends what it holds, so any number of `*Cell` may exist while it
-/// changes. `get` copies the value out; use it for numbers and other values
-/// without a destructor. A Cell belongs to one coroutine.
+/// changes. `get` copies the value out, if it can be copied; `replace` works for
+/// every type. A Cell belongs to one coroutine.
 pub struct Cell![T] {
     value: T;
 
     pub fun new(value: T) -> Self {
         return Cell![T].{ value: move value };
-    }
-
-    /// Returns a copy of the value.
-    @[unsafe]
-    pub fun get(self: *Self) -> T {
-        return ptr_read![T](self.value.& as *u8);
     }
 
     /// Replaces the value; the old one is destroyed.
@@ -301,6 +295,11 @@ pub struct Cell![T] {
         ptr_write![T](at, move value);
         return old;
     }
+}
+
+/// Returns a copy of the value.
+pub fun Cell![T: Copy].get(self: *Self) -> T {
+    return self.value;
 }
 
 /// A value that can be lent through a shared pointer (`*RefCell![T]`), with

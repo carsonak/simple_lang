@@ -638,6 +638,9 @@ struct FunDecl {
     std::string_view extern_abi;      ///< ABI string for `extern` declarations (e.g. `"C"`).
     std::span<Attribute> attrs;       ///< Attached `@[...]` compiler directives.
     std::string_view doc_comment;     ///< Attached leading doc comment, if any.
+    /// Type of a method written outside its body (`fun Owner.name`), or empty.
+    std::string_view owner;
+    std::span<GenericParam> owner_generics; ///< Names and bounds for the owner's parameters.
     std::string_view name;            ///< Function identifier.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<Param> params;          ///< Formal parameter list.

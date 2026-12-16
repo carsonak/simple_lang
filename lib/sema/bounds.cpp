@@ -66,6 +66,7 @@ bool ModuleAnalyzer::has_bound(TypeId type, Bound::Kind kind) const
     return std::ranges::any_of(it->second, [kind](const Bound& b) {
         // Numbers can be ordered, and what can be ordered can be compared.
         return b.kind == kind ||
+               // Not every number is Copy: a `bigint` has a destructor.
                (kind == Bound::Ord && b.kind == Bound::Numeric) ||
                (kind == Bound::Eq &&
                 (b.kind == Bound::Numeric || b.kind == Bound::Ord));
@@ -203,9 +204,15 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
             want.push_back(substitute(p, concrete, bound.iface, env));
         const TypeId ret =
             substitute(req.ret, concrete, bound.iface, env);
-        const auto found =
-            fn_sigs_.find(support::format("{}.{}", owner, req.name));
-        if (owner.empty() || found == fn_sigs_.end()) {
+        const std::string name = support::format("{}.{}", owner, req.name);
+        const auto found = fn_sigs_.find(name);
+        const bool exists = !owner.empty() && found != fn_sigs_.end() &&
+                            (!has_owner_bounds(*found->second.ast) ||
+                             meets_owner_bounds(name, std::nullopt));
+        if (exists && found->second.is_generic &&
+            found->second.ast->generics.empty())
+            make_bounded_method(name, found->second.ast->span);
+        if (!exists) {
             problems.push_back(support::format("missing method '{}': {}",
                                            req.name,
                                            signature_text(want, ret)));
@@ -231,7 +238,7 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
 }
 
 bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
-                                 source::SourceSpan span)
+                                 std::optional<source::SourceSpan> span)
 {
     if (type == mod_.types.error_ty())
         return true;
@@ -272,6 +279,11 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         detail = "fixed-width integers, 'bool', 'str', and 'String' can be "
                  "hashed";
         break;
+    case Bound::Copy:
+        name = "Copy";
+        ok = !type_needs_drop(mod_, type) && !type_holds_mut(mod_, type);
+        detail = "a value with a destructor or a '*mut' inside has one owner";
+        break;
     case Bound::Interface:
         name = types.to_string(bound.iface);
         if (!is_type_param(type)) {
@@ -294,11 +306,11 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         detail = support::format("declare '{}: {}'", types.to_string(type),
                              name);
     }
-    if (!ok) {
+    if (!ok && span) {
         report_once(Code::S0008,
                     support::format("type '{}' does not satisfy '{}'",
                                 mod_.types.to_string(type), name),
-                    span, std::move(detail));
+                    *span, std::move(detail));
     }
     return ok;
 }
@@ -307,7 +319,7 @@ bool
 ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
                                      const std::vector<TypeId>& gargs,
                                      const std::string& module_prefix,
-                                     source::SourceSpan span)
+                                     std::optional<source::SourceSpan> span)
 {
     // Bounds name interfaces from the declaring module, not the caller's.
     const ScopedModulePrefix in_module(*this, module_prefix);
@@ -361,11 +373,12 @@ ModuleAnalyzer::check_generic_methods(
 {
     const auto outer_bounds = param_bounds_;
     for (const ast::FunDecl* m : methods) {
-        if (m->generics.empty())
+        if (m->generics.empty() && !has_owner_bounds(*m))
             continue;
         const std::string name = support::format("{}.{}", owner, m->name);
-        auto env = outer;
+        auto env = m->owner.empty() ? outer : method_type_envs_.at(name);
         param_bounds_ = outer_bounds;
+        add_owner_bounds(*m, env);
         const ScopedModulePrefix in_module(*this, module_prefix_of(owner));
         declare_params(m->generics, env);
         FnSig sig = fn_sigs_.at(name);
@@ -381,7 +394,7 @@ void ModuleAnalyzer::check_generic_types()
     struct Template {
         std::map<std::string, TypeId> env = {};
         std::map<TypeId, std::vector<Bound>> bounds = {};
-        std::span<const ast::FunDecl* const> methods = {};
+        std::vector<const ast::FunDecl*> methods = {};
     };
     std::map<std::string, Template> templates;
     // Methods are only queued while some function is being lowered.
@@ -395,7 +408,7 @@ void ModuleAnalyzer::check_generic_types()
         const ScopedModulePrefix in_module(*this, module_prefix_of(base));
         const auto params = declare_params(decl->generics, t.env);
         t.bounds = param_bounds_;
-        t.methods = decl->methods;
+        t.methods = methods_of(base, decl->methods);
         cur_fn_ = &nowhere;
         TypeId self = kInvalidTypeId;
         if constexpr (std::is_same_v<std::decay_t<decltype(*decl)>,
@@ -420,7 +433,8 @@ void ModuleAnalyzer::check_generic_types()
     for (std::size_t i = 0; i < pending_mono_funs_.size(); ++i) {
         const PendingMonoFun body = pending_mono_funs_[i];
         const auto t = templates.find(body.owner_struct);
-        if (t == templates.end() ||
+        // Those with bounds of their own are checked below, as written.
+        if (t == templates.end() || has_owner_bounds(*body.ast) ||
             !checked.insert(body.canonical_name).second)
             continue;
         param_bounds_ = t->second.bounds;
@@ -455,11 +469,11 @@ void ModuleAnalyzer::check_generic_functions()
     param_bounds_.clear();
     for (const auto& [name, decl] : struct_decls_) {
         if (decl->generics.empty())
-            check_generic_methods(name, decl->methods, {});
+            check_generic_methods(name, methods_of(name, decl->methods), {});
     }
     for (const auto& [name, decl] : enum_decls_) {
         if (decl->generics.empty())
-            check_generic_methods(name, decl->methods, {});
+            check_generic_methods(name, methods_of(name, decl->methods), {});
     }
 }
 

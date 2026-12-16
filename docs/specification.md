@@ -112,7 +112,7 @@ struct Vec2 {
 - `packed struct` specifies bit-packed layout with no padding. <!-- rule: struct.packed accept-only -->
 - Structs and enums have finite size: a type that contains itself by value is rejected (`S0021`). Put the recursive part behind a pointer or a collection such as `Vec`. <!-- rule: type.size -->
 - Go-style structural `interface`s constrain generic parameters (`fun sum![T: Numeric](xs: []T)`) and support explicit dynamic dispatch fat pointers where requested. <!-- rule: generic.interface -->
-- **Bounds**: the body of a generic function or type is checked where it is written, whether or not anything uses it, so it can only do with a `T` what the bounds of `T` promise. The built-in bounds are `Numeric` (arithmetic), `Ord` (`<` and the other orderings; numbers, `char`, `str`), `Eq` (`==`; also `bool` and pointers), and `Hash` (fixed-width integers, `str`, `bool`); combine them with `+`. Any other bound names an interface. An argument that does not meet a bound is reported with each missing or different method (`S0008`). <!-- rule: generic.bounds -->
+- **Bounds**: the body of a generic function or type is checked where it is written, whether or not anything uses it, so it can only do with a `T` what the bounds of `T` promise. The built-in bounds are `Numeric` (arithmetic), `Ord` (`<` and the other orderings; numbers, `char`, `str`), `Eq` (`==`; also `bool` and pointers), `Hash` (fixed-width integers, `str`, `bool`), and `Copy` (values without a destructor and without a `*mut` inside); combine them with `+`. Any other bound names an interface. An argument that does not meet a bound is reported with each missing or different method (`S0008`). <!-- rule: generic.bounds -->
 
 ---
 
@@ -186,6 +186,7 @@ The language has no exceptions, so a declared type is a promise that every way o
 - An error that a function can meet belongs in its type: `Result![T, E]` or `Option![T]`.
 - A call passes an argument for every parameter that has no default value (`S0016`), and only functions can be called (`S0013`). <!-- rule: fun.call -->
 - **Constructors**: `Type(args)` runs the type's `new`. It has no other spelling: `Type.new(args)` is an error (`S0046`). A type without `new` takes no arguments (`S0016`); `Type.{ field: value }` names its fields. <!-- rule: fun.constructor -->
+- **Methods outside the body**: `fun Point.norm(self: *Self) -> f64 { ... }` gives `Point` a method, from any file of the module that declares `Point`. A generic type names its parameters, which may get bounds that only this method needs: `fun Vec![T: Ord].sort(self: *mut Self)` can be called when the elements can be ordered (`S0008` otherwise). `new` and `drop` stay in the body, and other modules write functions instead (`S0049`). A method's name exists once, wherever it is written (`S0001`). <!-- rule: fun.outside -->
 - `?` returns the failure from the current function, which must fail the same way: an `Option`, or a `Result` with the same error type (`S0018`). Convert a different error first: `read().map_err(...)?`. <!-- rule: result.try -->
 - A `Result` cannot be left unused (`S0037`). Write `_ = f();` to discard it on purpose. <!-- rule: result.unused -->
 
@@ -248,7 +249,7 @@ A reference does not own what it points to. The compiler checks each function on
 - `wait t` is the only way to wait for a task (`t.wait()` is `S0030`). `wait t?` means `(wait t)?`, and `wait s.task` waits for the field. <!-- rule: coroutine.wait -->
 - `wait` takes a task, and `<-` a channel (`S0013`). <!-- rule: coroutine.value -->
 - **Graphs**: inside a `region r` block, `r.alloc(value)` moves a value into the region and returns a `*T` valid until the region ends, so nodes may point at each other, cycles included. The values are destroyed when the region ends or is reset, newest first. A value whose `drop` could see references (a struct with its own `drop` and reference fields) cannot be given to a region (`S0044`). Links that change after creation go in a `Cell`; lists of neighbours in a `RefCell`, whose `borrow()`/`borrow_mut()` guards stop the program when they conflict (`RT0013`). <!-- rule: region.graph -->
-- Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. Cells and `Rc` belong to one coroutine: passing one, or a pointer to one, to `cor` or a channel is an error (`S0043`). `Mutex.lock` and the atomics take `*Self`, so tasks share them as `*T`. Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does. <!-- rule: share.cell -->
+- Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. `get` is there for values that can be copied; `replace` takes any value out. Cells and `Rc` belong to one coroutine: passing one, or a pointer to one, to `cor` or a channel is an error (`S0043`). `Mutex.lock` and the atomics take `*Self`, so tasks share them as `*T`. Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does. <!-- rule: share.cell -->
 
 ---
 

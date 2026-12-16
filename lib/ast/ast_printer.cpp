@@ -647,7 +647,13 @@ private:
     {
         out_ << '(';
         if (fn.is_pub) out_ << "pub ";
-        out_ << "fun " << fn.name;
+        out_ << "fun ";
+        if (!fn.owner.empty()) {
+            out_ << fn.owner;
+            write_generic_params(fn.owner_generics, indent);
+            out_ << '.';
+        }
+        out_ << fn.name;
         write_generic_params(fn.generics, indent);
         out_ << ' ';
         write_params(fn.params, indent);

@@ -81,6 +81,7 @@ SLANG_CODE(S0045, Error, "misplaced or malformed test")
 SLANG_CODE(S0046, Error, "'new' called by its name")
 SLANG_CODE(S0047, Error, "name that is not a value")
 SLANG_CODE(S0048, Error, "yielded value that nothing uses")
+SLANG_CODE(S0049, Error, "method that cannot stand outside its type")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

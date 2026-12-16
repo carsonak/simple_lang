@@ -66,8 +66,10 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
                 } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
                     register_const_decl(&decl, prefix);
                 } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
-                    check_test_marks(decl, prog->is_test_file);
-                    register_fun_decl(&decl, prefix);
+                    check_test_marks(decl, prog->is_test_file &&
+                                               decl.owner.empty());
+                    if (decl.owner.empty())
+                        register_fun_decl(&decl, prefix);
                 }
             },
             item->kind);
@@ -114,6 +116,13 @@ ModuleAnalyzer::pass1_index_symbols(
         index_imports(prog);
         index_program_items(prog, {});
     }
+
+    for (const auto& imp : imports) {
+        for (const ast::Program* prog : imp.programs)
+            attach_outside_methods(prog, imp.canonical_name);
+    }
+    for (const ast::Program* prog : programs)
+        attach_outside_methods(prog, {});
 
     // Resolve concrete struct fields, enum payloads, interface methods,
     // module constants, and non-generic function signatures.
@@ -346,7 +355,10 @@ ModuleAnalyzer::populate_concrete_struct(
     mod_.structs[sid].fields = std::move(fields);
 
     auto methods =
-        register_methods(canonical_name, mod_pref, decl->methods, type_env);
+        register_methods(canonical_name, mod_pref,
+                         methods_of(qualify_name(mod_pref, decl->name),
+                                    decl->methods),
+                         decl->generics, type_env);
     auto& hs = mod_.structs[sid];
     hs.methods = std::move(methods);
     const bool has_drop = std::ranges::any_of(
@@ -371,6 +383,7 @@ std::vector<std::string>
 ModuleAnalyzer::register_methods(const std::string& owner,
                                  const std::string& mod_pref,
                                  std::span<const ast::FunDecl* const> decls,
+                                 std::span<const ast::GenericParam> generics,
                                  const std::map<std::string, TypeId>& type_env)
 {
     std::vector<std::string> names;
@@ -382,20 +395,22 @@ ModuleAnalyzer::register_methods(const std::string& owner,
             .ast = m,
             .owner_struct = owner,
             .module_prefix = mod_pref,
-            .is_generic = !m->generics.empty(),
+            // One with bounds of its own is made when it is first called.
+            .is_generic = !m->generics.empty() || has_owner_bounds(*m),
         };
+        auto env = m->owner.empty() ? type_env
+                                    : rename_params(*m, generics, type_env);
         if (!sig.is_generic)
-            resolve_fun_signature(sig, type_env, owner);
+            resolve_fun_signature(sig, env, owner);
         fn_sigs_[mname] = std::move(sig);
-        method_type_envs_[mname] = type_env;
+        method_type_envs_[mname] = std::move(env);
     }
     return names;
 }
 
 void
 ModuleAnalyzer::queue_method_bodies(
-    const std::string& owner, const std::vector<std::string>& methods,
-    const std::map<std::string, TypeId>& type_env)
+    const std::string& owner, const std::vector<std::string>& methods)
 {
     if (cur_fn_ == nullptr)
         return;
@@ -404,7 +419,8 @@ ModuleAnalyzer::queue_method_bodies(
         if (!sig.is_generic && sig.ast != nullptr &&
             sig.ast->body != nullptr) {
             pending_mono_funs_.push_back(
-                PendingMonoFun{mname, sig.ast, owner, type_env,
+                PendingMonoFun{mname, sig.ast, owner,
+                               method_type_envs_.at(mname),
                                requested_at_});
         }
     }
@@ -444,7 +460,10 @@ ModuleAnalyzer::populate_concrete_enum(
     mod_.enums[eid].variants = std::move(variants);
     const std::string mod_pref = cur_module_prefix_;
     const auto methods =
-        register_methods(canonical_name, mod_pref, decl->methods, type_env);
+        register_methods(canonical_name, mod_pref,
+                         methods_of(qualify_name(mod_pref, decl->name),
+                                    decl->methods),
+                         decl->generics, type_env);
     for (const ast::FunDecl* m : decl->methods) {
         if (m->name == "drop") {
             diag_.report(
@@ -452,7 +471,7 @@ ModuleAnalyzer::populate_concrete_enum(
                 "payloads are destroyed automatically; put the destructor on a payload type");
         }
     }
-    queue_method_bodies(canonical_name, methods, type_env);
+    queue_method_bodies(canonical_name, methods);
     cur_module_prefix_ = prev_pref;
 }
 

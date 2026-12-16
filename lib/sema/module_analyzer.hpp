@@ -6,6 +6,7 @@
 
 #include "slang/sema/sema.hpp"
 
+#include "analyzer_state.hpp"
 #include "analyzer_types.hpp"
 #include "slang/ast/arena.hpp"
 #include "slang/support/format.hpp"
@@ -31,7 +32,7 @@ using diag::Code;
 using namespace slang::hir;
 
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
-class ModuleAnalyzer {
+class ModuleAnalyzer : private AnalyzerState {
 public:
     /// @brief Prepares the analysis of one module.
     /// @param module_name Canonical name of the module.
@@ -171,21 +172,66 @@ private:
     /// @param owner Canonical name of the type.
     /// @param mod_pref Module the type was declared in.
     /// @param decls Method declarations.
+    /// @param generics Type parameters as the type names them.
     /// @param type_env Type arguments of the owning instance.
     /// @return Canonical method names in declaration order.
     std::vector<std::string>
     register_methods(const std::string& owner, const std::string& mod_pref,
                      std::span<const ast::FunDecl* const> decls,
+                     std::span<const ast::GenericParam> generics,
                      const std::map<std::string, TypeId>& type_env);
 
     /// @brief Queues the bodies of methods that came up while lowering another
     ///        body; earlier ones are picked up by `pass2_lower_bodies`.
     /// @param owner Canonical name of the owning type.
     /// @param methods Canonical method names.
-    /// @param type_env Type arguments of the owning instance.
     void queue_method_bodies(const std::string& owner,
-                             const std::vector<std::string>& methods,
-                             const std::map<std::string, TypeId>& type_env);
+                             const std::vector<std::string>& methods);
+
+    // outside_methods.cpp
+
+    /// @brief Gives the methods that @p prog writes as `fun Type.method(...)`
+    ///        to their types (`S0049` when that cannot be).
+    /// @param prog One file of the module.
+    /// @param prefix Canonical name of the module.
+    void attach_outside_methods(const ast::Program* prog,
+                                std::string_view prefix);
+
+    /// @brief Lists the methods of a type, wherever they are written.
+    /// @param type Canonical name of its declaration.
+    /// @param inside Methods in its body.
+    [[nodiscard]] std::vector<const ast::FunDecl*>
+    methods_of(const std::string& type,
+               std::span<const ast::FunDecl* const> inside) const;
+
+    /// @brief Tells whether a method asks more of the type arguments than its
+    ///        type does, as in `fun Vec![T: Ord].sort(...)`.
+    [[nodiscard]] static bool has_owner_bounds(const ast::FunDecl& method);
+
+    /// @brief Gives a method the type arguments under the names it uses.
+    /// @param method Method written outside its type.
+    /// @param declared Type parameters as the type names them.
+    /// @param type_env Arguments under the type's names.
+    [[nodiscard]] static std::map<std::string, TypeId>
+    rename_params(const ast::FunDecl& method,
+                  std::span<const ast::GenericParam> declared,
+                  const std::map<std::string, TypeId>& type_env);
+
+    /// @brief Checks the type arguments against the bounds of a method.
+    /// @param method Canonical name of the method.
+    /// @param span Where to report a failure (`S0008`), if at all.
+    bool meets_owner_bounds(const std::string& method,
+                            std::optional<source::SourceSpan> span);
+
+    /// @brief Resolves a method whose bounds are met and queues its body.
+    /// @return @p method.
+    std::string make_bounded_method(const std::string& method,
+                                    source::SourceSpan span);
+
+    /// @brief Adds the bounds of a method to the type parameters they name,
+    ///        while the method is checked as written.
+    void add_owner_bounds(const ast::FunDecl& method,
+                          const std::map<std::string, TypeId>& env);
 
     /// @brief Finds the declaration span of a struct/enum by canonical name.
     /// @param name Canonical or monomorphized type name.
@@ -350,14 +396,16 @@ private:
                                                 const Bound& bound);
 
     /// @brief Reports that @p type does not meet @p bound, if so (`S0008`).
-    bool check_bound(TypeId type, const Bound& bound, source::SourceSpan span);
+    /// @param span Where to report it; nothing is reported without one.
+    bool check_bound(TypeId type, const Bound& bound,
+                     std::optional<source::SourceSpan> span);
 
     /// @brief Checks type arguments against the bounds of their parameters.
     /// @return Whether they all fit; errors have been reported otherwise.
     bool check_generic_bounds(std::span<const ast::GenericParam> gparams,
                               const std::vector<TypeId>& gargs,
                               const std::string& module_prefix,
-                              source::SourceSpan span);
+                              std::optional<source::SourceSpan> span);
 
     /// @brief Makes placeholders for @p generics, records their bounds, and
     ///        adds them to @p env.
@@ -917,61 +965,6 @@ private:
                                               TypeId expected,
                                               source::SourceSpan span,
                                               bool discarded = false);
-
-    diag::DiagnosticEngine& diag_;
-    support::Logger* logger_;
-    HirModule mod_;
-    std::set<std::string> top_symbols_;
-    std::map<std::string, const ast::StructDecl*> struct_decls_;
-    std::map<std::string, const ast::EnumDecl*> enum_decls_;
-    std::map<std::string, const ast::InterfaceDecl*> interface_decls_;
-    std::map<std::string, const ast::TypeAliasDecl*> alias_decls_;
-    std::map<std::string, const ast::ConstDecl*> const_decls_;
-    std::map<std::string, FnSig> fn_sigs_;
-    std::map<std::string, std::map<std::string, TypeId>> method_type_envs_;
-    ast::BumpArena derived_code_; ///< Syntax built by the analyzer itself.
-    std::unordered_map<TypeId, GenericOrigin> generic_origins_;
-    /// Bounds of the type parameters of the generic being checked.
-    std::map<TypeId, std::vector<Bound>> param_bounds_;
-    std::map<std::string, std::uint32_t> struct_name_to_id_;
-    std::map<std::string, TypeId> struct_name_to_type_;
-    std::map<std::string, std::uint32_t> enum_name_to_id_;
-    std::map<std::string, TypeId> enum_name_to_type_;
-    std::map<std::string, std::uint32_t> interface_name_to_id_;
-    std::map<std::string, TypeId> interface_name_to_type_;
-    std::map<std::string, std::pair<TypeId, ConstValue>> resolved_consts_;
-    std::set<std::string> resolving_consts_;
-    /// The constant being evaluated uses one that has an error of its own.
-    bool const_failed_ = false;
-    std::set<std::string> resolving_aliases_;
-    std::vector<PendingMonoFun> pending_mono_funs_;
-    /// Where the program asked for the instance being lowered.
-    std::optional<source::SourceSpan> requested_at_;
-    std::unordered_map<std::string, std::set<std::string>> call_edges_;
-    /// Locals naming the region of a `region` block in the current function.
-    std::set<LocalId> active_regions_;
-    /// Constructor calls, through which the need for a region spreads.
-    std::unordered_map<std::string, std::set<std::string>> ctor_edges_;
-    HirFunction* cur_fn_ = nullptr;
-    /// Whether the function being lowered writes a return type.
-    bool cur_declares_return_ = false;
-    /// Whether it is marked `@[unsafe]`; its closures count as part of it.
-    bool cur_unsafe_ = false;
-    std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
-        reported_;
-    std::string cur_owner_struct_;
-    std::string cur_module_prefix_;
-    /// Module that each imported name stands for, by file (`SourceLocation::file`).
-    std::map<std::uint32_t, std::map<std::string, std::string>>
-        import_aliases_;
-    const std::map<std::string, TypeId>* cur_type_env_ = nullptr;
-    std::vector<ScopeFrame> scopes_;
-    std::vector<ScopeLocal> local_states_;
-    std::size_t cur_region_depth_ = 0;
-    /// Set while lowering `const p = x.&` in a region: only such a binding
-    /// remembers the region, every other address is a plain pointer.
-    bool track_address_ = false;
-    std::size_t closure_counter_ = 0;
 };
 
 } // namespace slang::sema

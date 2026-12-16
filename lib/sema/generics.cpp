@@ -75,8 +75,7 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
     for (std::size_t i = 0; i < decl->generics.size(); ++i)
         sub_env[std::string(decl->generics[i].name)] = args[i];
     populate_concrete_struct(mangled, decl, sub_env);
-    queue_method_bodies(mangled, std::vector(mod_.structs[sid].methods),
-                        sub_env);
+    queue_method_bodies(mangled, std::vector(mod_.structs[sid].methods));
     return tid;
 }
 
@@ -136,6 +135,8 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
                                         source::SourceSpan span)
 {
     const auto& tmpl = fn_sigs_.at(base_name);
+    if (tmpl.ast->generics.empty())
+        return make_bounded_method(base_name, span);
     if (gargs.size() != tmpl.ast->generics.size()) {
         diag_.report(
             Code::S0009,

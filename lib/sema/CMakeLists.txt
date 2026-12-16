@@ -20,6 +20,7 @@ add_library(
     operators.cpp
     ownership.cpp
     patterns.cpp
+    outside_methods.cpp
     scopes.cpp
     zero_values.cpp
     sema.cpp
