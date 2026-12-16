@@ -14,9 +14,11 @@
 #include <utility>
 #include <vector>
 
+#include "slang/codegen/object_emitter.hpp"
 #include "slang/driver/driver.hpp"
 #include "slang/driver/repl.hpp"
 #include "slang/support/logger.hpp"
+#include "slang/support/process.hpp"
 #include "std_program.hpp"
 
 using namespace slang::driver;
@@ -373,6 +375,71 @@ TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build w
         CHECK(WEXITSTATUS(rc) == 142);
     }
 
+    fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("An object linked by hand behaves like the program that build makes",
+          "[driver][module][build]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_object_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "greeting");
+    std::ofstream(tmp / "slang.toml") << "[package]\nname = \"demo\"\n";
+    std::ofstream(tmp / "greeting/greeting.sl")
+        << "import std.env;\n"
+        << "pub fun check() -> Result![(), str] {\n"
+        << "    const name = env.arg(1).unwrap_or(\"nobody\");\n"
+        << "    println(f\"hello {name}\");\n"
+        << "    if name == \"nobody\" { return Result.Err(\"no name\"); }\n"
+        << "    return Result.Ok(());\n"
+        << "}\n";
+    std::ofstream(tmp / "main.sl")
+        << "import greeting;\n"
+        << "fun main() -> Result![(), str] { return greeting.check(); }\n";
+
+    const auto build = [&](const fs::path& output, bool emit_obj) {
+        DriverOptions opts;
+        opts.command = Command::Build;
+        opts.emit_obj = emit_obj;
+        opts.output_path = output.string();
+        opts.input_files = {(tmp / "main.sl").string()};
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(Driver(opts).run(in, out, err) == 0);
+        CHECK(err.str() == "");
+    };
+    build(tmp / "built", false);
+    build(tmp / "demo.o", true);
+    const fs::path libraries =
+        fs::read_symlink("/proc/self/exe").parent_path() / "../lib";
+    const std::vector objects{tmp / "demo.o"};
+    const std::vector archives{libraries / "runtime/libslang_rt.a",
+                               libraries / "bigint/libslang_bigint.a"};
+    const auto linked = slang::codegen::link_native_executable(
+        objects, archives, tmp / "linked");
+    INFO((linked ? std::string() : linked.error()));
+    REQUIRE(linked.has_value());
+
+    for (const std::vector<std::string>& args :
+         {std::vector<std::string>{"you"}, std::vector<std::string>{}}) {
+        const auto run = [&](const char* program) {
+            std::vector<std::string> command{(tmp / program).string()};
+            command.insert(command.end(), args.begin(), args.end());
+            return run_process(ProcessRequest{.args = std::move(command)});
+        };
+        const auto built = run("built");
+        const auto by_hand = run("linked");
+        REQUIRE(built.has_value());
+        REQUIRE(by_hand.has_value());
+        CHECK(built->succeeded() == !args.empty());
+        CHECK(built->out == (args.empty() ? "hello nobody\n" : "hello you\n"));
+        CHECK(by_hand->describe() == built->describe());
+        CHECK(by_hand->out == built->out);
+        CHECK(by_hand->err == built->err);
+    }
     fs::remove_all(tmp, ec);
 }
 

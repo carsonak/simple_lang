@@ -345,8 +345,9 @@ private:
     {
         codegen::LlvmBackendContext backend(&logger_);
         auto emit_opts = emit_options();
-        emit_opts.emit_entry_shim =
-            options_.command == Command::Build && !options_.emit_obj;
+        // An object gets the C `main` too, or a program linked by hand would not
+        // see its arguments, nor report the error that its `main` returns.
+        emit_opts.emit_entry_shim = options_.command == Command::Build;
         emit_opts.emit_run_entry = options_.command == Command::Run;
         auto module = make_ir(backend, hir, emit_opts);
         if (module == nullptr)

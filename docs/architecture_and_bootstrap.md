@@ -105,7 +105,7 @@ How the language, the compiler and their speed are tested is in [How simple_lang
 1. **Front-to-Back Pipeline Stages (Planned Next)**:
    - **Pass 1 (Module Indexer)**: Parse directories defined in `slang.toml`, index all top-level `fun`, `struct`, `enum`, `interface`, and `type` declarations in order-independent symbol tables, and resolve imports along an acyclic DAG.
    - **Pass 2 (HIR, Ownership & Lifetime Lowering)**: Typecheck generics `![T]`, verify move/region dominance, insert generation checks where dominance isn't statically proven, elaborate reverse-lexical `Drop` glue, and split `allocates = true` context-passing boundaries.
-   - **Pass 3 (LLVM 21 Backend & `.slmod`)**: Emit dual `$sync`/`$coro` LLVM IR, run LLVM O2/LTO passes, write `module.o` + binary `.slmod` interface caches so unchanged modules never recompile.
+   - **Pass 3 (LLVM 21 Backend & `.slmod`)**: Emit dual `$sync`/`$coro` LLVM IR, run LLVM O2/LTO passes, write `module.o` + binary `.slmod` interface caches so unchanged modules never recompile. Today every build compiles the whole program, and the `.slmod` file that `--emit-obj` writes is not read by any build.
 2. **3-Stage Bootstrap**:
    - **Stage 0**: Compiler written in C++23 (`slangc`) built against LLVM 21.
    - **Stage 1**: Rewrite the compiler frontend and LLVM-C/MLIR bindings in `simple_lang`, compiled by Stage 0.

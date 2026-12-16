@@ -269,7 +269,7 @@ A reference does not own what it points to. The compiler checks each function on
 - `Option`, `Result`, and `Ordering` need no import. A declaration of the same name comes first; `core.Option`, after `import std.core;`, always means the one in `std.core`. <!-- rule: module.prelude -->
 - A module sees its own names, its imports, and the built-in names. It does not see what the program that imports it declares. <!-- rule: module.own -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->
-- Each compiled module emits a relocatable object file (`module.o`) alongside a compact binary interface artifact (`.slmod`) storing exported signatures, generic AST/HIR templates, `allocates` flags, and dual-entry coroutine metadata for fast partial and incremental builds.
+- Every build compiles the whole program, with the modules that it imports. `slangc build --emit-obj` puts all of it into one object file (`module.o`), which a C compiler can link with the runtime library. A `.slmod` file beside it lists the exported signatures; no build reads it yet.
 
 ---
 
