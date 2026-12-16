@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <system_error>
@@ -57,6 +58,18 @@ std::vector<std::string_view> lines(std::string_view text)
         text.remove_prefix(std::min(end + 1, text.size()));
     }
     return out;
+}
+
+/// @brief Removes white space at both ends.
+/// @param text Text to trim.
+/// @return The part between.
+std::string_view trim(std::string_view text)
+{
+    constexpr std::string_view kSpace = " \t\r\n";
+    const std::size_t first = text.find_first_not_of(kSpace);
+    if (first == std::string_view::npos)
+        return {};
+    return text.substr(first, text.find_last_not_of(kSpace) - first + 1);
 }
 
 /// @brief Reads a whole number.
@@ -262,7 +275,13 @@ public:
     /// @brief Prepares a test.
     /// @param test Test to run.
     /// @param tools Programs it needs.
-    Run(const LangTest& test, const Tools& tools) : test_(test), tools_(tools) {}
+    Run(const LangTest& test, const Tools& tools) : test_(test), tools_(tools)
+    {
+        if (test_.source.empty())
+            return;
+        test_.entry = dir_.path() / "example.sl";
+        std::ofstream(test_.entry, std::ios::binary) << test_.source;
+    }
 
     /// @brief Runs the test.
     /// @return What went wrong.
@@ -326,8 +345,9 @@ private:
         const fs::path root = test_.entry.parent_path();
         for (const std::string_view line : lines(result.err)) {
             const auto finding = read_finding(line, root);
-            const auto it =
-                finding ? expected.find(*finding) : expected.end();
+            auto it = finding ? expected.find(*finding) : expected.end();
+            if (finding && it == expected.end())
+                it = expected.find({.file = {}, .line = 0, .code = finding->code});
             if (it != expected.end())
                 expected.erase(it);
             else
@@ -441,6 +461,11 @@ private:
     /// @param wrong Receives the differences.
     void compare_output(const std::string& out, std::vector<std::string>& wrong)
     {
+        if (!test_.source.empty()) {
+            if (!test_.output.empty())
+                compare_lines(out, test_.output, wrong);
+            return;
+        }
         fs::path file = test_.path;
         file.replace_extension(); // x.run.sl -> x.run, x.run/ -> x
         if (test_.path == test_.entry)
@@ -459,7 +484,18 @@ private:
             quote("stdout", out, wrong);
             return;
         }
-        const std::string want = read_file(file);
+        compare_lines(out, read_file(file), wrong);
+    }
+
+    /// @brief Reports the first line in which two texts differ.
+    /// @param out What the program printed.
+    /// @param want What it should print.
+    /// @param wrong Receives the difference.
+    static void compare_lines(const std::string& out, const std::string& want,
+                              std::vector<std::string>& wrong)
+    {
+        if (out == want)
+            return;
         const auto got_lines = lines(out);
         const auto want_lines = lines(want);
         const auto [got, expected] = std::ranges::mismatch(got_lines, want_lines);
@@ -470,7 +506,7 @@ private:
             expected == want_lines.end() ? "(nothing)" : *expected));
     }
 
-    const LangTest& test_;
+    LangTest test_;
     const Tools& tools_;
     TempDir dir_;
     std::vector<std::string> report_;
@@ -533,11 +569,20 @@ TestList find_tests(const fs::path& root)
         else
             found.problems.push_back(std::move(test.error()));
     };
+    const auto add_document = [&found](const fs::path& path) {
+        TestList examples = doc_tests(path);
+        std::ranges::move(examples.tests, std::back_inserter(found.tests));
+        std::ranges::move(examples.problems, std::back_inserter(found.problems));
+    };
     const auto is_project = [](const fs::path& path) {
         return fs::is_directory(path) && fs::exists(path / "slang.toml");
     };
     if (!fs::exists(root)) {
         found.problems.push_back(std::format("{} does not exist", root.string()));
+        return found;
+    }
+    if (root.extension() == ".md") {
+        add_document(root);
         return found;
     }
     if (!fs::is_directory(root) || is_project(root)) {
@@ -551,6 +596,8 @@ TestList find_tests(const fs::path& root)
             add(it->path());
         } else if (it->path().extension() == ".sl") {
             add(it->path());
+        } else if (it->path().extension() == ".md") {
+            add_document(it->path());
         }
     }
     std::ranges::sort(found.tests, {}, &LangTest::path);
@@ -567,11 +614,76 @@ TestList find_tests(const fs::path& root)
             accepted.insert(stem(test));
     }
     for (const LangTest& test : found.tests) {
-        if ((test.kind == Kind::Reject || test.kind == Kind::Trap) &&
+        if (test.source.empty() &&
+            (test.kind == Kind::Reject || test.kind == Kind::Trap) &&
             !accepted.contains(stem(test)))
             found.problems.push_back(std::format(
                 "{}: no accepted twin {}.ok.sl or .run.sl", test.path.string(),
                 stem(test).filename().string()));
+    }
+    return found;
+}
+
+TestList doc_tests(const fs::path& path)
+{
+    TestList found;
+    const std::string text = read_file(path);
+    LangTest test;
+    bool in_example = false; // Inside a block of simple_lang.
+    bool in_output = false;  // Inside what the last example prints.
+    bool in_other = false;   // Inside a block of something else.
+    bool takes_output = false;
+    std::size_t number = 0;
+    for (const std::string_view line : lines(text)) {
+        ++number;
+        const std::string_view bare = trim(line);
+        if (!bare.starts_with("```")) {
+            if (in_example)
+                test.source.append(line).push_back('\n');
+            else if (in_output)
+                found.tests.back().output.append(line).push_back('\n');
+            else if (!in_other && !bare.empty())
+                takes_output = false;
+            continue;
+        }
+        if (in_example || in_output || in_other) {
+            takes_output = in_example && test.kind == Kind::Run;
+            if (in_example)
+                found.tests.push_back(std::exchange(test, {}));
+            in_example = in_output = in_other = false;
+            continue;
+        }
+        const std::string_view info = bare.substr(3);
+        const auto marks = words(info);
+        in_output = takes_output && info == "text output";
+        in_example = !marks.empty() && marks[0] == "slang" &&
+                     !info.contains(" ignore=");
+        in_other = !in_output && !in_example;
+        if (!in_example)
+            continue;
+        test.path = std::format("{}:{}", path.string(), number);
+        const auto value = [&marks](std::string_view key) {
+            return std::string_view(marks[1]).substr(key.size());
+        };
+        if (marks.size() == 1)
+            continue;
+        if (marks.size() == 2 && marks[1] == "run") {
+            test.kind = Kind::Run;
+        } else if (marks.size() == 2 && marks[1].starts_with("trap=")) {
+            test.kind = Kind::Trap;
+            test.trap = value("trap=");
+        } else if (marks.size() == 2 && marks[1].starts_with("reject=")) {
+            test.kind = Kind::Reject;
+            for (const auto code : std::views::split(value("reject="), ','))
+                test.expected.push_back({.file = {},
+                                         .line = 0,
+                                         .code = std::string(
+                                             std::string_view(code))});
+        } else {
+            found.problems.push_back(std::format(
+                "{}: unknown mark in '{}'; use reject=, trap=, run, or ignore=",
+                test.path.string(), bare));
+        }
     }
     return found;
 }

@@ -73,6 +73,7 @@
 - **Immutable means all of it**: fields and elements of a `const`, a parameter, or a pattern binding cannot be assigned or borrowed with `.&mut`, and nothing can be changed through a `*T` or a `[]T` (`S0005`). Take a `var`, a `*mut T`, or a `[]mut T`. <!-- rule: type.immutable -->
 - **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, `*mut T` is usable as `*T`, `[]mut T` as `[]T`, `[N]T` as `[]T` (or as `[]mut T` if the array can be changed), and any member as its `Union![...]` or `Any`. <!-- rule: type.mismatch -->
 - **Constants in order**: constants and type aliases may refer to ones declared later, but not to themselves, also not through others (`S0002`). <!-- rule: const.cycle -->
+- **Names are known**: a name that nothing in reach declares (`S0006`) and a field or method that the type does not have (`S0030`) are errors. <!-- rule: name.known -->
 - `_ = expr;` evaluates `expr` and destroys the result at once. <!-- rule: bind.discard accept-only -->
 - **Safe Zero-Initialization**: An uninitialized typed declaration (`var v: Vec![i64];`, `var n: i64;`) invokes `T.new()` if a zero-arg constructor exists, or zero-initializes plain data (primitives, slices, arrays, tuples, and structs with zero-initializable fields). Uninitialized non-null pointers (`*T`, `*mut T`) or resource handles without a 0-arg `new()` are rejected at compile time (`S0020`). <!-- rule: type.zero -->
 - **Arrays**: `[a, b, c]` lists the elements and `[value; length]` repeats one value that can be copied, with a length known at compile time (`[0 as u8; 4096]`). <!-- rule: type.array_length -->
@@ -104,7 +105,7 @@ struct Vec2 {
 }
 ```
 - Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values). <!-- rule: struct.literal -->
-- Enums take methods too, written after the variants: `enum Shape { Dot, Box(i64, i64), fun area(self: *Self) -> i64 { ... } }`. They cannot define `drop` (`S0029`); their payloads are destroyed automatically. `self: Self` takes the receiver by value. Using a field or method that does not exist is reported as `S0030`. <!-- rule: enum.drop -->
+- Enums take methods too, written after the variants: `enum Shape { Dot, Box(i64, i64), fun area(self: *Self) -> i64 { ... } }`. They cannot define `drop` (`S0029`); their payloads are destroyed automatically. `self: Self` takes the receiver by value. <!-- rule: enum.drop -->
 - Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`), and FFI declarations use `extern "C" fun name(...) -> R;`. <!-- rule: fun.directive accept-only -->
 - `@[unsafe]` marks a function whose author, not the compiler, guarantees that it is correct. Only such a function may call an `extern "C"` function, use the raw memory builtins (`ptr_offset`, `ptr_read`, `ptr_write`, `drop_in_place`, `slice_from_raw`, `str_from_raw`, `slice_ptr`, `str_ptr`), or cast a number to a pointer or a pointer to another pointee or to `*mut` (`S0038`). Any code may call it. <!-- rule: unsafe.raw -->
 - `packed struct` specifies bit-packed layout with no padding. <!-- rule: struct.packed accept-only -->
@@ -171,10 +172,12 @@ const label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
 The language has no exceptions, so a declared type is a promise that every way out keeps:
 - A function with a return type ends every path in a `return` of a value of that type. Reaching the closing `}` is an error (`S0032`), as is `return;` or a value of another type (`S0010`). A path that never ends (`for { ... }` without `break`) needs no `return`. <!-- rule: flow.return -->
 - A block, `if`, or `match` used as a value yields on every path (`S0032`), always the same type (`S0010`). An `if` used as a value therefore needs an `else`. <!-- rule: flow.yield -->
+- `break` and `continue` belong to a loop around them, and a label to a construct around it (`S0011`). <!-- rule: flow.jump -->
 - `yield` outside such a block is an error (`S0011`). <!-- rule: flow.yield_outside -->
 - A function without a return type returns no value: `return;` is allowed and optional at the end, `return expression;` is an error, and so is using a call to it as a value (`S0010`). <!-- rule: flow.no_value -->
 - `main` takes no parameters and returns nothing, `i32`, `i64`, or `Result![(), E]`; anything else is an error (`S0036`). An `Err` is printed to `stderr` and ends the program with status 1. <!-- rule: fun.main -->
 - An error that a function can meet belongs in its type: `Result![T, E]` or `Option![T]`.
+- A call passes an argument for every parameter that has no default value (`S0016`), and only functions can be called (`S0013`). <!-- rule: fun.call -->
 - `?` returns the failure from the current function, which must fail the same way: an `Option`, or a `Result` with the same error type (`S0018`). Convert a different error first: `read().map_err(...)?`. <!-- rule: result.try -->
 - A `Result` cannot be left unused (`S0037`). Write `_ = f();` to discard it on purpose. <!-- rule: result.unused -->
 
@@ -211,7 +214,7 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 | Use of an owning local `x` | Effect |
 |---|---|
 | `return x;`, `yield x;`, or `x` inside a variant, struct, tuple, or array literal that is returned or yielded | Moves `x` implicitly. |
-| Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. |
+| Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. <!-- rule: move.needed --> |
 | `x.&`, field access, operators, formatting, `match x` | Borrows; `x` keeps ownership. |
 
 - `bigint`, `bigrat`, and `bigfloat` behave as plain numbers, and `Chan![T]`, function values, and `Any` are shared handles: using them by value duplicates them instead of requiring `move`. <!-- rule: move.shared accept-only -->
@@ -233,6 +236,7 @@ A reference does not own what it points to. The compiler checks each function on
 - **Signatures**: a returned reference may point into any argument, the method's object included. A `*mut` argument that can hold references of some type may keep any argument's reference of that type. <!-- rule: ref.signature -->
 - **Closures** that refer to variables in place hold references to them. <!-- rule: ref.closure -->
 - **Coroutines** (`S0043`): a task keeps its arguments' references until it is waited for. Changing what one of them points to before that, or lending it `*mut` to a second task, is an error. Several tasks may share a `*T`. A detached coroutine and a value sent on a channel hold no references other than to constants; share through `Arc![Mutex![T]]` or send owned values. <!-- rule: ref.coroutine -->
+- `wait` takes a task, and `<-` a channel (`S0013`). <!-- rule: coroutine.value -->
 - **Graphs**: inside a `region r` block, `r.alloc(value)` moves a value into the region and returns a `*T` valid until the region ends, so nodes may point at each other, cycles included. The values are destroyed when the region ends or is reset, newest first. A value whose `drop` could see references (a struct with its own `drop` and reference fields) cannot be given to a region (`S0044`). Links that change after creation go in a `Cell`; lists of neighbours in a `RefCell`, whose `borrow()`/`borrow_mut()` guards stop the program when they conflict (`RT0013`). <!-- rule: region.graph -->
 - Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. Cells and `Rc` belong to one coroutine: passing one, or a pointer to one, to `cor` or a channel is an error (`S0043`). `Mutex.lock` and the atomics take `*Self`, so tasks share them as `*T`. Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does. <!-- rule: share.cell -->
 

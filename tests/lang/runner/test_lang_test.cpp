@@ -207,3 +207,37 @@ TEST_CASE("Files that are not proper tests are problems", "[lang-runner]")
     CHECK(is_reported("key.ok.sl"));
     CHECK(find_tests(dir.path() / "missing").problems.size() == 1);
 }
+
+TEST_CASE("Examples in documents are tests", "[lang]")
+{
+    const TestDir dir("slang_runner_docs");
+    const auto report = [&dir](const std::string& text) {
+        const TestList found = find_tests(dir.write("a.md", text));
+        std::string out;
+        for (const std::string& problem : found.problems)
+            out += problem;
+        const Tools tools{.slangc = SLANG_TEST_SLANGC,
+                          .filecheck = SLANG_TEST_FILECHECK};
+        for (const LangTest& test : found.tests) {
+            for (const std::string& line : run_test(test, tools))
+                out += line + "\n";
+        }
+        return out;
+    };
+    const std::string bad = "fun f() -> i64 { return true; }\n```\n";
+    CHECK(report("```slang\nfun f() {}\n```\n").empty());
+    CHECK(report("```slang\n" + bad).contains("unexpected: "));
+    CHECK(report("```slang reject=S0010\n" + bad).empty());
+    CHECK(report("```slang reject=S0011\n" + bad).contains("missing: "));
+    CHECK(report("```slang ignore=needs a network\n" + bad).empty());
+    CHECK(report("```sh\n" + bad).empty());
+    CHECK(report("```slang wrong\n" + bad).contains("unknown mark"));
+
+    const std::string print = "```slang run\nfun main() { println(\"1\"); }\n```\n";
+    CHECK(report(print + "Prints:\n").empty());
+    CHECK(report(print + "\n```text output\n1\n```\n").empty());
+    CHECK(report(print + "\n```text output\n2\n```\n").contains("line 1 of the"));
+    CHECK(report("```slang trap=RT0001\nfun main() { var z = 0; _ = 1 / z; }\n"
+                 "```\n")
+              .empty());
+}

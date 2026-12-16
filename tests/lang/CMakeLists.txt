@@ -5,17 +5,18 @@ find_program(
     DOC "Checks the LLVM IR of tests/lang/**.ir.sl"
 )
 
-add_library(slang_lang_test STATIC runner/lang_test.cpp)
+add_library(slang_lang_test STATIC runner/consistency.cpp runner/lang_test.cpp)
 target_include_directories(
     slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner
 )
 target_link_libraries(
-    slang_lang_test PUBLIC slang_support PRIVATE slang_compiler_options
+    slang_lang_test PUBLIC slang_support slang_diag PRIVATE slang_compiler_options
 )
 target_compile_definitions(
     slang_lang_test
     PUBLIC SLANG_TEST_SLANGC="$<TARGET_FILE:slangc>"
            SLANG_TEST_FILECHECK="${SLANG_FILECHECK}"
+           SLANG_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
 )
 
 add_executable(slang_lang_tests runner.cpp)
@@ -27,7 +28,7 @@ add_dependencies(slang_lang_tests slangc)
 
 slang_add_test(
     test_lang_runner
-    SOURCES runner/test_lang_test.cpp
+    SOURCES runner/test_lang_test.cpp runner/test_consistency.cpp
     LIBRARIES slang_lang_test
 )
 add_dependencies(test_lang_runner slangc)
@@ -51,3 +52,11 @@ foreach(entry IN LISTS entries)
         set_tests_properties(lang.${name} PROPERTIES PROCESSORS ${cores})
     endif()
 endforeach()
+
+# The example on the page of every error
+add_test(
+    NAME docs.errors
+    COMMAND slang_lang_tests docs/errors
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+)
+set_tests_properties(docs.errors PROPERTIES PROCESSORS ${cores})

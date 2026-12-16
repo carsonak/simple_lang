@@ -179,17 +179,17 @@ TEST_CASE("Traps that no program can cause yet", "[codegen][runtime]")
 {
     static std::string seen;
     slang_rt_set_trap_handler(
-        [](const char* code, const char*) { seen += code; });
+        [](const char* code, const char*) { seen.append(code).push_back(' '); });
 
     slang_rt_bigint_drop(slang_rt_bigint_from_str("1x"));
-    CHECK(seen == "RT0000");
+    CHECK(seen == "RT0000 ");
 
     seen.clear();
     SlangChan* ch = slang_rt_chan_new(1);
     slang_rt_chan_close(ch);
     slang_rt_chan_send(ch, 1);
     slang_rt_chan_try_send(ch, 1);
-    CHECK(seen == "RT0007RT0007");
+    CHECK(seen == "RT0007 RT0007 ");
     slang_rt_chan_drop(ch);
     slang_rt_set_trap_handler(nullptr);
 }
