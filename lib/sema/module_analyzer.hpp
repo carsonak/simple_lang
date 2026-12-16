@@ -278,6 +278,12 @@ private:
     /// @return The length, or nothing after a diagnostic (`S0007`).
     std::optional<std::uint64_t> array_length(const ast::Expr* expr);
 
+    /// @brief Returns the value of a constant, which it resolves first.
+    /// @param name Full name, with its module.
+    /// @return The value, or nothing when there is no such constant, it is an
+    ///         array, or it has an error (then `const_failed_` is set).
+    std::optional<ConstValue> const_value_of(const std::string& name);
+
     std::optional<ConstValue> eval_const_expr(const ast::Expr* expr,
                                               TypeId /*expected*/);
     TypeId default_int_type_for_literal(const BigInt& val) const;

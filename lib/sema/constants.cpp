@@ -350,6 +350,22 @@ std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
     return std::stoull(number->to_string());
 }
 
+std::optional<ConstValue>
+ModuleAnalyzer::const_value_of(const std::string& name)
+{
+    const auto decl = const_decls_.find(name);
+    if (decl == const_decls_.end())
+        return std::nullopt;
+    resolve_top_const(name, decl->second);
+    const auto& [type, value] = resolved_consts_.at(name);
+    if (type == mod_.types.error_ty())
+        const_failed_ = true;
+    // An array has no single value to fold.
+    else if (!std::holds_alternative<std::monostate>(value))
+        return value;
+    return std::nullopt;
+}
+
 std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                                                           TypeId expected)
 {
@@ -376,17 +392,19 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                     // Also without a value: it hides a constant of that name.
                     return loc->is_const ? loc->const_val : std::nullopt;
                 }
-                const std::string full = resolve_local_or_qualified(name);
-                if (const_decls_.contains(full)) {
-                    resolve_top_const(full, const_decls_.at(full));
-                    const auto& [type, value] = resolved_consts_.at(full);
-                    if (type == mod_.types.error_ty())
-                        const_failed_ = true;
-                    // An array has no single value to fold.
-                    else if (!std::holds_alternative<std::monostate>(value))
-                        return value;
-                }
-                return std::nullopt;
+                return const_value_of(resolve_local_or_qualified(name));
+            } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
+                // `module.NAME`; a local of that name hides the module.
+                const auto* base = std::get_if<ast::IdentExpr>(&e.target->kind);
+                if (base == nullptr ||
+                    lookup_local(std::string(base->name)) != nullptr)
+                    return std::nullopt;
+                const std::string* imported =
+                    find_import(base->name, e.target->span);
+                return imported == nullptr
+                           ? std::nullopt
+                           : const_value_of(support::format("{}.{}", *imported,
+                                                            e.field));
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
                 auto inner = eval_const_expr(e.operand, expected);
                 if (!inner) return std::nullopt;
