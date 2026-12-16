@@ -89,9 +89,15 @@ read_test(const std::filesystem::path& path);
 /// `reject=S0041,S0042` gives exactly these codes, `run` runs to its end and
 /// prints what a block "text output" after it shows, `trap=RT0010` stops with
 /// that code, `test` is a test file whose tests pass, and `ignore=reason` is left out. Without any it compiles.
-/// @param path A Markdown file.
+/// @param path A Markdown file, or a `.sl` file with examples in its `///`
+///             comments.
 /// @return Tests named `file.md:line`, and blocks with a wrong mark.
 [[nodiscard]] TestList doc_tests(const std::filesystem::path& path);
+
+/// @brief Reads the examples of all documents and `.sl` files in a directory.
+/// @param root Directory or file.
+/// @return Tests as from doc_tests().
+[[nodiscard]] TestList find_examples(const std::filesystem::path& root);
 
 /// @brief Runs a test.
 /// @param test Test to run.

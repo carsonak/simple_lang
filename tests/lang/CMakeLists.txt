@@ -61,10 +61,11 @@ add_test(
 )
 set_tests_properties(std.tests PROPERTIES PROCESSORS ${cores})
 
-# The example on the page of every error
+# The examples in the documents, such as the page of every error, and in the
+# comments of std
 add_test(
-    NAME docs.errors
-    COMMAND slang_lang_tests docs/errors
+    NAME docs.examples
+    COMMAND slang_lang_tests --examples docs std README.md
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
-set_tests_properties(docs.errors PROPERTIES PROCESSORS ${cores})
+set_tests_properties(docs.examples PROPERTIES PROCESSORS ${cores})

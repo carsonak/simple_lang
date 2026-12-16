@@ -13,19 +13,39 @@ Destructors run through per-scope cleanups: every exit from a block (fallthrough
 For cyclic structures, variable-length ASTs/graphs, and batch temporary allocations with strong L1/L2 spatial locality, `simple_lang` provides **`Region` arenas**:
 
 ### Block Arenas & Reusable Pools
-```text
-region work(capacity: 65_536) {
-    const graph = build_graph@(region: work)(inputs); // lent explicitly
-    yield summarize(graph.&);                         // copied out of `work`
-} // `work` and every object inside it are gone
+```slang run
+import std.collections;
+import std.json;
 
 struct Conn { pool: Region; }
-fun serve(c: *mut Conn, body: str) -> Reply {
-    return region r(from: c.pool.&mut) {
-        const doc = json.parse@(region: r)(body)?;
-        yield reply_for(doc.&);
-    };  // objects destroyed; the memory stays in `c.pool` for the next request
+
+fun squares(n: i64) -> collections.Vec![i64] {
+    var v = collections.Vec![i64](); // in the region that the caller passed
+    for i <- 0..n { v.push(i * i); }
+    return move v;
 }
+
+fun id_of(c: *mut Conn, body: str) -> i64 {
+    return region r(from: c.pool.&mut) {
+        const doc = json.parse@(region: r)(body).unwrap_or(json.JsonValue.Null);
+        yield doc.get("id").unwrap_or(doc.&).as_i64().unwrap_or(-1);
+    }; // `doc` is destroyed; the memory stays in `c.pool` for the next request
+}
+
+fun main() {
+    const text = :sum region work(capacity: 65_536) {
+        const all = squares@(region: work)(10); // lent explicitly
+        yield :sum f"{all.len()} squares";      // copied out of `work`
+    }; // `work` and everything in it are gone
+    println(text);
+    var c = Conn.{ pool: Region.new() };
+    println(f"{id_of(c.&mut, "{\"id\":7}")} {id_of(c.&mut, "{}")}");
+}
+```
+
+```text output
+10 squares
+7 -1
 ```
 
 - Opening `region { ... }` or `region r(capacity: N) { ... }` makes a fresh region, active for that lexical scope, and frees it at the end.

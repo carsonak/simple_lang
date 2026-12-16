@@ -232,6 +232,11 @@ TEST_CASE("Examples in documents are tests", "[lang]")
     CHECK(report("```slang ignore=needs a network\n" + bad).empty());
     CHECK(report("```sh\n" + bad).empty());
     CHECK(report("```slang wrong\n" + bad).contains("unknown mark"));
+    CHECK(report("```\n" + bad).contains("without a language"));
+    CHECK(report("```slang test\n@[test] fun f() { assert(true); }\n```\n")
+              .empty());
+    CHECK(report("```slang test\n@[test] fun f() { assert(false); }\n```\n")
+              .contains("1 failed"));
 
     const std::string print = "```slang run\nfun main() { println(\"1\"); }\n```\n";
     CHECK(report(print + "Prints:\n").empty());

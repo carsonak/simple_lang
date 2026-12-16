@@ -194,6 +194,23 @@ std::expected<void, std::string> read_marks(const fs::path& file,
     return {};
 }
 
+/// @brief Keeps only the text of `///` comments, on the same lines.
+/// @param source A simple_lang file.
+/// @return Markdown with an empty line for every line of code.
+std::string doc_comments(std::string_view source)
+{
+    std::string text;
+    for (std::string_view line : lines(source)) {
+        line = trim(line);
+        if (line.starts_with("///")) {
+            line.remove_prefix(line.starts_with("/// ") ? 4 : 3);
+            text += line;
+        }
+        text += '\n';
+    }
+    return text;
+}
+
 /// @brief A directory that is removed with its scope.
 class TempDir {
 public:
@@ -647,7 +664,9 @@ TestList find_tests(const fs::path& root)
 TestList doc_tests(const fs::path& path)
 {
     TestList found;
-    const std::string text = read_file(path);
+    std::string text = read_file(path);
+    if (path.extension() == ".sl")
+        text = doc_comments(text);
     LangTest test;
     bool in_example = false; // Inside a block of simple_lang.
     bool in_output = false;  // Inside what the last example prints.
@@ -674,6 +693,10 @@ TestList doc_tests(const fs::path& path)
             continue;
         }
         const std::string_view info = bare.substr(3);
+        if (info.empty())
+            found.problems.push_back(std::format(
+                "{}:{}: a block without a language; write 'slang', or 'text'",
+                path.string(), number));
         const auto marks = words(info);
         in_output = takes_output && info == "text output";
         in_example = !marks.empty() && marks[0] == "slang" &&
@@ -707,6 +730,27 @@ TestList doc_tests(const fs::path& path)
                 test.path.string(), bare));
         }
     }
+    return found;
+}
+
+TestList find_examples(const fs::path& root)
+{
+    TestList found;
+    const auto add = [&found](const fs::path& path) {
+        if (path.extension() != ".md" && path.extension() != ".sl")
+            return;
+        TestList examples = doc_tests(path);
+        std::ranges::move(examples.tests, std::back_inserter(found.tests));
+        std::ranges::move(examples.problems, std::back_inserter(found.problems));
+    };
+    if (!fs::is_directory(root)) {
+        add(root);
+        return found;
+    }
+    for (const auto& file : fs::recursive_directory_iterator(root))
+        add(file.path());
+    std::ranges::sort(found.tests, {}, &LangTest::path);
+    std::ranges::sort(found.problems);
     return found;
 }
 

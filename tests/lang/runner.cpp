@@ -32,8 +32,10 @@ void print_failure(const std::string& name, const std::vector<std::string>& repo
 
 /// @brief Runs every test below the paths on the command line.
 /// @param argc Number of arguments.
-/// @param argv Paths, or none for `tests/lang`; `--slangc=<path>` names another compiler, `-j<n>` the
-///             number of tests at a time.
+/// @param argv Paths, or none for `tests/lang`; `--slangc=<path>` names another
+///             compiler, `-j<n>` the number of tests at a time, and
+///             `--examples` takes the examples in documents and in the comments
+///             of std from the paths after it.
 /// @return `0` when there are tests and all of them passed, otherwise `1`.
 int main(int argc, char* argv[])
 {
@@ -55,8 +57,9 @@ int main(int argc, char* argv[])
     };
     std::size_t jobs = std::max(1U, std::thread::hardware_concurrency());
     TestList all;
-    const auto add = [&all](const std::filesystem::path& path) {
-        TestList found = find_tests(path);
+    bool examples = false;
+    const auto add = [&](const std::filesystem::path& path) {
+        TestList found = examples ? find_examples(path) : find_tests(path);
         std::ranges::move(found.tests, std::back_inserter(all.tests));
         std::ranges::move(found.problems, std::back_inserter(all.problems));
     };
@@ -67,6 +70,8 @@ int main(int argc, char* argv[])
             tools.slangc = std::filesystem::absolute(arg.substr(9));
         } else if (arg.starts_with("-j")) {
             jobs = std::max<std::size_t>(1, std::strtoul(argv[i] + 2, nullptr, 10));
+        } else if (arg == "--examples") {
+            examples = true;
         } else if (arg.starts_with('-')) {
             std::cerr << "unknown option '" << arg << "'\n";
             return 1;

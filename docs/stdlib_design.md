@@ -59,12 +59,16 @@ Functions are first-class values with unified type `fun(A, B) -> R`, represented
 
 ### 1.5 Concise & Anonymous Sized Regions & Returning Coroutines (`Task![T]`)
 Regions support optional names and optional `[capacity]` runtime byte-hint expressions directly in the header (unlike fixed-size `[N]T` arrays, which require compile-time constants for layout):
-```slang
-region { ... }                  // anonymous region, default slab capacity
-region [65_536] { ... }         // anonymous region, 64 KiB initial slab
-region scratch { ... }          // named region, default slab capacity
-region scratch[n * 1024] { ... } // named region, runtime-computed initial slab
-region r(from: pool.&mut) { ... } // activates a stored `Region`, keeping its memory afterwards
+```slang run
+fun main() {
+    const n = 4;
+    var pool = Region.new();
+    region { println(f"anonymous, default capacity"); }
+    region [65_536] { println(f"anonymous, 64 KiB at first"); }
+    region scratch { println(f"named"); }
+    region scratch[n * 1024] { println(f"named, capacity known at run time"); }
+    region r(from: pool.&mut) { println(f"a stored Region, which keeps its memory"); }
+}
 ```
 A container or `String` constructed directly in a region block lives in that region. Other calls use the heap unless given one: `json.parse@(region: active_region())(src)`, or `@(region: r)` for a `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
 
@@ -75,18 +79,28 @@ A container or `String` constructed directly in a region block lives in that reg
 ### 1.6 Multi-Channel `select` & Unified `if const`
 Go-style `select` awaits multiple channel operations (without `=>` arrows) and optionally falls through to a non-blocking default arm `_`:
 ```slang
-select {
-    msg <- jobs_ch { handle(msg); }
-    out_ch <- result { count += 1; }
-    tick <- timer_ch { flush(); }
-    _ { yield; } // optional non-blocking default arm
+fun serve(jobs: Chan![str], out: Chan![i64], ticks: Chan![bool]) {
+    var count = 0;
+    for {
+        select {
+            job <- jobs { println(job); }
+            out <- count { count += 1; }
+            tick <- ticks { count = 0; }
+            _ { println("idle"); } // optional: taken when no channel is ready
+        }
+    }
 }
 ```
 Conditional pattern matching uses unified `if const <pattern> = expr` (matching `match` arms), plus a single-payload shorthand `x: Enum.Variant` for 1-field enum variants:
 ```slang
-if const items: json.JsonValue.Array = doc { ... } // 1-field Enum.Variant shorthand
-if const Msg.Pair(a, b) = msg { ... }              // multi-field enum destructuring
-if const s: str = any_val { ... }                  // Any / Union type narrowing
+import std.json;
+enum Msg { Pair(i64, i64), Quit }
+
+fun show(doc: *json.JsonValue, msg: Msg, value: Any) {
+    if const json.JsonValue.Array(items) = doc.* { println(f"{items.len()} items"); }
+    if const Msg.Pair(a, b) = msg { println(f"{a} and {b}"); }
+    if const s: str = value { println(s); }
+}
 ```
 
 ---
@@ -168,7 +182,7 @@ deps = []
 ## 3. Core Package Signatures
 
 ### 3.1 `std.core`
-```slang
+```slang ignore=a summary of std/core
 pub enum Option![T] { None, Some(T) } // is_some, is_none, unwrap_or, map, and_then, ok_or
 pub enum Result![T, E] { Ok(T), Err(E) }
 pub enum Ordering { Less, Equal, Greater }
@@ -216,13 +230,18 @@ All containers support Region-aware allocation and `new(cap: usize = 0)`. They o
 
 ### 3.3 `std.io` & `std.env`
 ```slang
+import std.core;
+
 pub enum SeekFrom { Start(u64), Current(i64), End(i64) }
 pub enum IoError { NotFound, PermissionDenied, AlreadyExists, WouldBlock, BrokenPipe, UnexpectedEof, InvalidInput, OsError(i32) }
 
-pub interface Reader { fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError]; }
-pub interface Writer { fun write(self: *mut Self, buf: []u8) -> Result![usize, IoError]; fun flush(self: *mut Self) -> Result![(), IoError]; }
-pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> Result![u64, IoError]; }
-pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
+pub interface Reader { fun read(self: *mut Self, buf: *mut u8, len: usize) -> core.Result![usize, IoError]; }
+pub interface Writer {
+    fun write(self: *mut Self, buf: *u8, len: usize) -> core.Result![usize, IoError];
+    fun flush(self: *mut Self) -> core.Result![(), IoError];
+}
+pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> core.Result![u64, IoError]; }
+pub interface Closer { fun close(self: *mut Self) -> core.Result![(), IoError]; }
 ```
 - `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Writer`/`Seeker`), `copy(dst, src)`, `read_all(src)`.
 - `stdin()`, `stdout()`, `stderr()`.
@@ -249,6 +268,8 @@ Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode![T](val: T) -> Result![String, JsonError]`, `encode_pretty![T](val: T)`, `encode_writer![W: Writer, T](w: *mut W, val: T, indent: usize = 0)`. Pass `x.&` to keep `x`. NaN and infinity have no JSON form and fail too.
 - Per-request pool: a server keeps one `Region` per connection and activates it for each request, so parsing reuses the same memory instead of calling `malloc`:
   ```slang
+  import std.json;
+
   struct Conn { pool: Region; }
   fun serve(c: *mut Conn, body: str) -> i64 {
       return region r(from: c.pool.&mut) {

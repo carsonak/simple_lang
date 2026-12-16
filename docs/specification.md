@@ -94,7 +94,7 @@
 ### Structs & Interfaces (No Class Hierarchy)
 - Structs store data fields and explicit-`self` methods; **there is no inheritance, `virtual` class tree, `|>`, or UFCS**:
 
-```text
+```slang
 struct Vec2 {
     x: f64;
     y: f64;
@@ -166,8 +166,11 @@ struct Vec2 {
 - Variant payload patterns are names or `_` (`Some(x)`, `Pair(_, b)`); literal or nested payload patterns such as `Some(3)` are rejected (`S0027`). <!-- rule: match.payload -->
 - Any `if`/`else`, `match`, `region`, or freestanding `{ ... }` block can produce a value via `yield`:
 
-```text
-const label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
+```slang
+fun name_sign(x: i64) -> str {
+    const label = if x > 0 { yield "pos"; } else { yield "non-pos"; };
+    return label;
+}
 ```
 
 ### Every Exit Has a Value
