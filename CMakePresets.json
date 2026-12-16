@@ -20,10 +20,13 @@
         },
         {
             "name": "debug-gcc",
-            "description": "Debug with GCC, whose checks differ from Clang's",
+            "description": "Debug with GCC, whose checks differ from Clang's. Line tables only: use the debug preset in a debugger",
             "inherits": ["debug"],
             "binaryDir": "build/debug-gcc",
-            "cacheVariables": { "CMAKE_CXX_COMPILER": "g++-15" }
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "g++-15",
+                "CMAKE_CXX_FLAGS_DEBUG": "-g1"
+            }
         },
         {
             "name": "release",
