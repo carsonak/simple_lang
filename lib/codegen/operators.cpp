@@ -419,8 +419,9 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
             return builder_.CreateICmpNE(
                 src, llvm::ConstantInt::get(lsrc, 0));
         if (db < sb) return builder_.CreateTrunc(src, ldst);
-        return is_unsigned_type(src_ty) || sb == 1 ? builder_.CreateZExt(src, ldst)
-                                        : builder_.CreateSExt(src, ldst);
+        return is_unsigned_type(src_ty) || src_ty == hir_.types.bool_ty()
+                   ? builder_.CreateZExt(src, ldst)
+                   : builder_.CreateSExt(src, ldst);
     }
     if (lsrc->isIntegerTy() && ldst->isFloatingPointTy()) {
         return is_unsigned_type(src_ty) ? builder_.CreateUIToFP(src, ldst)

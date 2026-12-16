@@ -65,6 +65,9 @@ typedef struct SlangTypeDesc {
     size_t size;      ///< Size in bytes of the concrete type.
     size_t align;     ///< Alignment in bytes of the concrete type.
     uint64_t is_boxed; ///< `1` when values live in a slang_rt_shared_new() box.
+    /// Appends the value at `value` to `buf`, as written in a program when
+    /// `repr` is not 0.
+    void (*format)(const void* value, struct SlangFmtBuf* buf, int32_t repr);
 } SlangTypeDesc;
 
 /// @brief Dynamically typed `Any` value (`{ *SlangTypeDesc, *void }` in LLVM IR).

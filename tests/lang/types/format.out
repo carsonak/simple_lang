@@ -1,0 +1,6 @@
+a "a" P.{ x: 1, name: "n" } ("a", 1)
+a "a" (1, "a") 1.5 ((1, "a"), "a")
+[1, 2, 3] [2, 3] [] ["a", "b"]
+P.{ x: 1, name: "n" } Empty.{} E.A E.B(1, "b") E.C(P.{ x: 2, name: "m" })
+own 1 Own.{ x: 1 } Tight.{ a: 1, b: 2 } (1, 'c', true, ())
+<fun(i64) -> i64> <Chan![i64]>

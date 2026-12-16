@@ -649,13 +649,57 @@ private:
     void emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeId ty,
                                std::string_view spec, bool force_repr);
 
-    /// @brief Formats a struct with its `fmt` or `repr`, or field by field.
-    void emit_struct_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
-                         const StructType& st, bool force_repr);
+    /// @brief Whether a type is formatted by a function of its own.
+    /// @param ty Type of the value.
+    [[nodiscard]] bool is_formatted_in_parts(TypeId ty) const;
 
-    /// @brief Formats an enum with its `fmt` or `repr`, or by variant.
-    void emit_enum_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
-                       const EnumType& et, bool force_repr);
+    /// @brief Returns the function that formats values of a type made of parts.
+    /// @param ty Type for which is_formatted_in_parts() holds.
+    /// @return `void (ptr value, ptr buf, i32 repr)`. `repr` asks for the value
+    ///         as it is written in a program.
+    llvm::Function* formatter(TypeId ty);
+
+    /// @brief Calls the type's own `fmt` or `repr`.
+    /// @param place Address of the value.
+    /// @param buf Format buffer.
+    /// @param repr Whether `repr` is wanted, an `i32`.
+    /// @param type_name Canonical name of the struct or enum.
+    /// @return `false` when the caller has to write the parts itself.
+    bool emit_custom_fmt(llvm::Value* place, llvm::Value* buf,
+                         llvm::Value* repr, const std::string& type_name);
+
+    /// @brief Formats a struct field by field.
+    void emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
+                         const StructType& st);
+
+    /// @brief Formats an enum by variant.
+    void emit_enum_fmt(llvm::Value* buf, llvm::Value* place,
+                       const EnumType& et);
+
+    /// @brief Formats the elements of an array or slice in a loop.
+    /// @param buf Format buffer.
+    /// @param first Address of the first element.
+    /// @param count Number of elements, an `i64`.
+    /// @param elem Type of an element.
+    void emit_elements_fmt(llvm::Value* buf, llvm::Value* first,
+                           llvm::Value* count, TypeId elem);
+
+    /// @brief Formats what a union holds.
+    void emit_union_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
+                        const UnionType& type, llvm::Value* repr);
+
+    /// @brief Formats the value at an address.
+    /// @param buf Format buffer.
+    /// @param place Address of the value.
+    /// @param ty Type of the value.
+    /// @param repr Whether to write it as in a program, an `i32`.
+    void emit_place_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
+                        llvm::Value* repr);
+
+    /// @brief Creates the function through which an `Any` formats a type.
+    /// @param ty Type held by the `Any`.
+    /// @return Function as from formatter().
+    llvm::Function* any_formatter(TypeId ty);
 
     llvm::Value* emit_format_expr(const HirFormatExpr& f);
 

@@ -201,7 +201,7 @@ llvm::Value* IrEmitter::coerce_to_i64(llvm::Value* v, TypeId ty)
         const unsigned bw = v->getType()->getIntegerBitWidth();
         if (bw < 64) {
             // `true` is 1, not -1.
-            return is_unsigned_type(ty) || bw == 1
+            return is_unsigned_type(ty) || ty == hir_.types.bool_ty()
                        ? builder_.CreateZExt(v, i64_ty_)
                        : builder_.CreateSExt(v, i64_ty_);
         }

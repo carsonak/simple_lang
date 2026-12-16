@@ -436,6 +436,17 @@ void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec)
                   false);
 }
 
+void slang_rt_fmt_any(SlangFmtBuf* buf, const SlangTypeDesc* desc, void* data,
+                      int32_t repr)
+{
+    if (desc == nullptr) {
+        slang_rt_fmt_str(buf, "()", 2, nullptr);
+        return;
+    }
+    desc->format(desc->is_boxed != 0 ? data : static_cast<void*>(&data), buf,
+                 repr);
+}
+
 void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
                          const char* spec)
 {

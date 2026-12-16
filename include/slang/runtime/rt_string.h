@@ -53,6 +53,14 @@ void slang_rt_fmt_char(SlangFmtBuf* buf, uint32_t codepoint, const char* spec);
 /// @param spec NUL-terminated format specifier.
 void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec);
 
+/// @brief Appends what an `Any` holds.
+/// @param buf Active format builder.
+/// @param desc Type of the content; `NULL` for an empty `Any`.
+/// @param data Content or its box, as in SlangAny.
+/// @param repr Non-zero to write it as in a program.
+void slang_rt_fmt_any(SlangFmtBuf* buf, const SlangTypeDesc* desc, void* data,
+                      int32_t repr);
+
 /// @brief Appends an arbitrary-precision `bigint` formatted according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
 /// @param buf Active format builder.
 /// @param value Non-null SlangBigInt handle.

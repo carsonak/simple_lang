@@ -44,7 +44,7 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty)
         ll_ty->isVoidTy() ? 1 : dl.getABITypeAlign(ll_ty).value();
 
     auto* desc_ty = llvm::StructType::get(
-        ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_, i64_ty_});
+        ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_, i64_ty_, ptr_ty_});
     llvm::Value* name_ptr = make_global_cstr(tname);
     auto* init = llvm::ConstantStruct::get(
         desc_ty,
@@ -52,7 +52,8 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty)
          llvm::cast<llvm::Constant>(name_ptr),
          llvm::ConstantInt::get(i64_ty_, sz),
          llvm::ConstantInt::get(i64_ty_, align),
-         llvm::ConstantInt::get(i64_ty_, is_boxed_in_any(ty) ? 1 : 0)});
+         llvm::ConstantInt::get(i64_ty_, is_boxed_in_any(ty) ? 1 : 0),
+         any_formatter(ty)});
     auto* gv = new llvm::GlobalVariable(
         mod_, desc_ty, true, llvm::GlobalValue::InternalLinkage, init,
         support::format("__slang_td_{:016x}", tid));

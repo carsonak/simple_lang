@@ -117,7 +117,7 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
             {buf, val, spec_cstr});
         return;
     }
-    if (val->getType()->isIntegerTy() &&
+    if (val != nullptr && val->getType()->isIntegerTy() &&
         val->getType()->getIntegerBitWidth() > 64) {
         llvm::Value* big = emit_big_cast(val, ty, hir_.types.bigint_ty());
         builder_.CreateCall(
@@ -143,34 +143,6 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
             {buf, coerce_to_i64(val, ty), spec_cstr});
         return;
     }
-    if (const auto* st = std::get_if<StructType>(&kind))
-        return emit_struct_fmt(buf, val, ty, *st, force_repr);
-    if (const auto* et = std::get_if<EnumType>(&kind))
-        return emit_enum_fmt(buf, val, ty, *et, force_repr);
-    if (const auto* at = std::get_if<ArrayType>(&kind)) {
-        emit_append_cstr(buf, "[");
-        for (std::uint64_t i = 0; i < at->length; ++i) {
-            if (i > 0)
-                emit_append_cstr(buf, ", ");
-            llvm::Value* ev =
-                builder_.CreateExtractValue(val, static_cast<unsigned>(i));
-            emit_value_to_fmt_buf(buf, ev, at->elem, "", true);
-        }
-        emit_append_cstr(buf, "]");
-        return;
-    }
-    if (const auto* tt = std::get_if<TupleType>(&kind)) {
-        emit_append_cstr(buf, "(");
-        for (std::size_t i = 0; i < tt->elems.size(); ++i) {
-            if (i > 0)
-                emit_append_cstr(buf, ", ");
-            llvm::Value* ev =
-                builder_.CreateExtractValue(val, static_cast<unsigned>(i));
-            emit_value_to_fmt_buf(buf, ev, tt->elems[i], "", true);
-        }
-        emit_append_cstr(buf, ")");
-        return;
-    }
     if (std::holds_alternative<PointerType>(kind)) {
         llvm::Value* raw_ptr =
             val->getType()->isStructTy()
@@ -185,98 +157,272 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
         emit_append_cstr(buf, "()");
         return;
     }
-    builder_.CreateCall(
-        rt_fn("slang_rt_fmt_i64", void_ty_, {ptr_ty_, i64_ty_, ptr_ty_}),
-        {buf, coerce_to_i64(val, ty), spec_cstr});
+    if (is_formatted_in_parts(ty)) {
+        builder_.CreateCall(formatter(ty),
+                            {spill(val, "fmt.value"), buf,
+                             llvm::ConstantInt::get(i32_ty_, force_repr)});
+        return;
+    }
+    // Functions, tasks, channels, and regions have nothing to show.
+    emit_append_cstr(buf, support::format("<{}>", hir_.types.to_string(ty)));
 }
 
-void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
-                                const StructType& st, bool force_repr)
+bool IrEmitter::is_formatted_in_parts(TypeId ty) const
 {
-    const std::string fmt_name = support::format("{}.fmt", st.name);
-    const std::string repr_name = support::format("{}.repr", st.name);
-    if (!force_repr && fn_map_.contains(fmt_name)) {
-        llvm::AllocaInst* tmp =
-            create_entry_alloca(lower_type(ty), "fmt_tmp");
-        builder_.CreateStore(val, tmp);
-        std::vector<llvm::Value*> call_args{tmp, buf};
-        if (fn_meta_.contains(fmt_name) &&
-            fn_meta_.at(fmt_name)->allocates) {
-            call_args.push_back(builder_.CreateLoad(
-                ptr_ty_, active_region_slot_, "fmt_reg_arg"));
-        }
-        builder_.CreateCall(fn_map_.at(fmt_name), call_args);
+    const auto& kind = hir_.types.get(ty).kind;
+    return std::holds_alternative<StructType>(kind) ||
+           std::holds_alternative<EnumType>(kind) ||
+           std::holds_alternative<ArrayType>(kind) ||
+           std::holds_alternative<SliceType>(kind) ||
+           std::holds_alternative<TupleType>(kind) ||
+           std::holds_alternative<UnionType>(kind) ||
+           std::holds_alternative<AnyType>(kind);
+}
+
+llvm::Function* IrEmitter::formatter(TypeId ty)
+{
+    const std::string name = support::format("__slang_fmt_{}", ty);
+    if (llvm::Function* existing = mod_.getFunction(name))
+        return existing;
+    return emit_helper_fn(
+        name, void_ty_, {ptr_ty_, ptr_ty_, i32_ty_}, [&](llvm::Function* fn) {
+            llvm::Value* place = fn->getArg(0);
+            llvm::Value* buf = fn->getArg(1);
+            llvm::Value* repr = fn->getArg(2);
+            // A value inside a union or an enum is aligned to 8 at most.
+            const auto load = [&](llvm::Type* type) {
+                return builder_.CreateAlignedLoad(type, place,
+                                                  payload_align(type));
+            };
+            const auto& kind = hir_.types.get(ty).kind;
+            if (const auto* st = std::get_if<StructType>(&kind)) {
+                if (!emit_custom_fmt(place, buf, repr, st->name))
+                    emit_struct_fmt(buf, place, *st);
+            } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+                if (!emit_custom_fmt(place, buf, repr, et->name))
+                    emit_enum_fmt(buf, place, *et);
+            } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
+                emit_elements_fmt(
+                    buf, place, llvm::ConstantInt::get(i64_ty_, at->length),
+                    at->elem);
+            } else if (const auto* sl = std::get_if<SliceType>(&kind)) {
+                llvm::Value* slice = load(lower_type(ty));
+                emit_elements_fmt(buf, builder_.CreateExtractValue(slice, 0),
+                                  builder_.CreateExtractValue(slice, 1),
+                                  sl->elem);
+            } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+                llvm::Value* tuple = load(lower_type(ty));
+                emit_append_cstr(buf, "(");
+                for (std::size_t i = 0; i < tt->elems.size(); ++i) {
+                    if (i > 0)
+                        emit_append_cstr(buf, ", ");
+                    emit_value_to_fmt_buf(
+                        buf,
+                        builder_.CreateExtractValue(tuple,
+                                                    static_cast<unsigned>(i)),
+                        tt->elems[i], "", true);
+                }
+                emit_append_cstr(buf, ")");
+            } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+                emit_union_fmt(buf, place, ty, *ut, repr);
+            } else {
+                llvm::Value* any = load(any_ty_);
+                builder_.CreateCall(
+                    rt_fn("slang_rt_fmt_any", void_ty_,
+                          {ptr_ty_, ptr_ty_, ptr_ty_, i32_ty_}),
+                    {buf, builder_.CreateExtractValue(any, 0),
+                     builder_.CreateExtractValue(any, 1), repr});
+            }
+            builder_.CreateRetVoid();
+        });
+}
+
+bool IrEmitter::emit_custom_fmt(llvm::Value* place, llvm::Value* buf,
+                                llvm::Value* repr, const std::string& type_name)
+{
+    const std::string fmt_name = support::format("{}.fmt", type_name);
+    const std::string repr_name = support::format("{}.repr", type_name);
+    const bool has_repr = fn_map_.contains(repr_name);
+    const auto call = [&](const std::string& name) {
+        std::vector<llvm::Value*> args{place, buf};
+        if (fn_meta_.at(name)->allocates)
+            args.push_back(llvm::ConstantPointerNull::get(ptr_ty_));
+        builder_.CreateCall(fn_map_.at(name), args);
+    };
+    if (!fn_map_.contains(fmt_name)) {
+        if (has_repr)
+            call(repr_name);
+        return has_repr;
+    }
+    auto* fmt_bb = llvm::BasicBlock::Create(ctx_, "fmt.text", cur_llvm_fn_);
+    auto* repr_bb = llvm::BasicBlock::Create(ctx_, "fmt.repr", cur_llvm_fn_);
+    builder_.CreateCondBr(
+        builder_.CreateICmpEQ(repr, llvm::ConstantInt::get(i32_ty_, 0)), fmt_bb,
+        repr_bb);
+    builder_.SetInsertPoint(fmt_bb);
+    call(fmt_name);
+    if (!has_repr) {
+        // The caller writes the fields, and ends the function.
+        builder_.CreateRetVoid();
+        builder_.SetInsertPoint(repr_bb);
+        return false;
+    }
+    auto* done = llvm::BasicBlock::Create(ctx_, "fmt.done", cur_llvm_fn_);
+    builder_.CreateBr(done);
+    builder_.SetInsertPoint(repr_bb);
+    call(repr_name);
+    builder_.CreateBr(done);
+    builder_.SetInsertPoint(done);
+    return true;
+}
+
+void IrEmitter::emit_elements_fmt(llvm::Value* buf, llvm::Value* first,
+                                  llvm::Value* count, TypeId elem)
+{
+    emit_append_cstr(buf, "[");
+    llvm::Type* elem_ty = lower_type(elem);
+    llvm::Value* zero = llvm::ConstantInt::get(i64_ty_, 0);
+    auto* entry = builder_.GetInsertBlock();
+    auto* loop = llvm::BasicBlock::Create(ctx_, "elem.loop", cur_llvm_fn_);
+    auto* comma = llvm::BasicBlock::Create(ctx_, "elem.comma", cur_llvm_fn_);
+    auto* body = llvm::BasicBlock::Create(ctx_, "elem.body", cur_llvm_fn_);
+    auto* done = llvm::BasicBlock::Create(ctx_, "elem.done", cur_llvm_fn_);
+    auto* check = llvm::BasicBlock::Create(ctx_, "elem.check", cur_llvm_fn_);
+    builder_.CreateBr(loop);
+    builder_.SetInsertPoint(loop);
+    auto* index = builder_.CreatePHI(i64_ty_, 2, "index");
+    index->addIncoming(zero, entry);
+    builder_.CreateCondBr(builder_.CreateICmpEQ(index, count), done, check);
+    builder_.SetInsertPoint(check);
+    builder_.CreateCondBr(builder_.CreateICmpEQ(index, zero), body, comma);
+    builder_.SetInsertPoint(comma);
+    emit_append_cstr(buf, ", ");
+    builder_.CreateBr(body);
+    builder_.SetInsertPoint(body);
+    llvm::Value* value =
+        elem_ty->isVoidTy()
+            ? nullptr
+            : builder_.CreateAlignedLoad(
+                  elem_ty, builder_.CreateGEP(elem_ty, first, index),
+                  payload_align(elem_ty));
+    emit_value_to_fmt_buf(buf, value, elem, "", true);
+    index->addIncoming(
+        builder_.CreateAdd(index, llvm::ConstantInt::get(i64_ty_, 1)),
+        builder_.GetInsertBlock());
+    builder_.CreateBr(loop);
+    builder_.SetInsertPoint(done);
+    emit_append_cstr(buf, "]");
+}
+
+void IrEmitter::emit_union_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
+                               const UnionType& type, llvm::Value* repr)
+{
+    llvm::Type* union_ty = lower_type(ty);
+    llvm::Value* tag = builder_.CreateLoad(
+        i32_ty_, builder_.CreateStructGEP(union_ty, place, 0));
+    auto* done = llvm::BasicBlock::Create(ctx_, "union.end", cur_llvm_fn_);
+    auto* sw = builder_.CreateSwitch(tag, done,
+                                     static_cast<unsigned>(type.members.size()));
+    for (std::size_t i = 0; i < type.members.size(); ++i) {
+        const TypeId member = type.members[i];
+        auto* bb = llvm::BasicBlock::Create(ctx_, "union.member", cur_llvm_fn_);
+        sw->addCase(llvm::ConstantInt::get(i32_ty_, i), bb);
+        builder_.SetInsertPoint(bb);
+        emit_place_fmt(buf, builder_.CreateStructGEP(union_ty, place, 1),
+                       member, repr);
+        builder_.CreateBr(done);
+    }
+    builder_.SetInsertPoint(done);
+}
+
+void IrEmitter::emit_place_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
+                               llvm::Value* repr)
+{
+    if (is_formatted_in_parts(ty)) {
+        builder_.CreateCall(formatter(ty), {place, buf, repr});
         return;
     }
-    if (fn_map_.contains(repr_name)) {
-        llvm::AllocaInst* tmp =
-            create_entry_alloca(lower_type(ty), "repr_tmp");
-        builder_.CreateStore(val, tmp);
-        std::vector<llvm::Value*> call_args{tmp, buf};
-        if (fn_meta_.contains(repr_name) &&
-            fn_meta_.at(repr_name)->allocates) {
-            call_args.push_back(builder_.CreateLoad(
-                ptr_ty_, active_region_slot_, "repr_reg_arg"));
-        }
-        builder_.CreateCall(fn_map_.at(repr_name), call_args);
+    llvm::Type* value_ty = lower_type(ty);
+    llvm::Value* value = value_ty->isVoidTy()
+                             ? nullptr
+                             : builder_.CreateAlignedLoad(
+                                   value_ty, place, payload_align(value_ty));
+    // Only text looks different when it is shown as code.
+    if (ty != hir_.types.str_ty() && ty != hir_.types.string_ty() &&
+        ty != hir_.types.char_ty()) {
+        emit_value_to_fmt_buf(buf, value, ty, "", false);
         return;
     }
+    auto* text = llvm::BasicBlock::Create(ctx_, "text.plain", cur_llvm_fn_);
+    auto* code = llvm::BasicBlock::Create(ctx_, "text.code", cur_llvm_fn_);
+    auto* done = llvm::BasicBlock::Create(ctx_, "text.end", cur_llvm_fn_);
+    builder_.CreateCondBr(
+        builder_.CreateICmpEQ(repr, llvm::ConstantInt::get(i32_ty_, 0)), text,
+        code);
+    builder_.SetInsertPoint(text);
+    emit_value_to_fmt_buf(buf, value, ty, "", false);
+    builder_.CreateBr(done);
+    builder_.SetInsertPoint(code);
+    emit_value_to_fmt_buf(buf, value, ty, "", true);
+    builder_.CreateBr(done);
+    builder_.SetInsertPoint(done);
+}
+
+llvm::Function* IrEmitter::any_formatter(TypeId ty)
+{
+    return emit_helper_fn(
+        support::format("__slang_any_fmt_{}", ty), void_ty_,
+        {ptr_ty_, ptr_ty_, i32_ty_}, [&](llvm::Function* fn) {
+            emit_place_fmt(fn->getArg(1), fn->getArg(0), ty, fn->getArg(2));
+            builder_.CreateRetVoid();
+        });
+}
+
+void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
+                                const StructType& st)
+{
     const auto& hs = hir_.structs[st.struct_id];
+    if (hs.fields.empty()) {
+        emit_append_cstr(buf, support::format("{}.{{}}", hs.name));
+        return;
+    }
+    llvm::StructType* type = struct_types_[st.struct_id];
+    // Fields of a packed struct can lie anywhere.
+    llvm::Value* packed =
+        type->isPacked()
+            ? builder_.CreateAlignedLoad(type, place, llvm::Align(1))
+            : nullptr;
     emit_append_cstr(buf, support::format("{}.{{ ", hs.name));
     for (std::size_t i = 0; i < hs.fields.size(); ++i) {
+        const auto at = static_cast<unsigned>(i);
         if (i > 0)
             emit_append_cstr(buf, ", ");
         emit_append_cstr(buf, support::format("{}: ", hs.fields[i].name));
-        llvm::Value* fv =
-            builder_.CreateExtractValue(val, static_cast<unsigned>(i));
-        emit_value_to_fmt_buf(buf, fv, hs.fields[i].type, "", true);
+        if (packed != nullptr) {
+            emit_value_to_fmt_buf(buf, builder_.CreateExtractValue(packed, at),
+                                  hs.fields[i].type, "", true);
+        } else {
+            emit_place_fmt(buf, builder_.CreateStructGEP(type, place, at),
+                           hs.fields[i].type,
+                           llvm::ConstantInt::get(i32_ty_, 1));
+        }
     }
     emit_append_cstr(buf, " }");
 }
 
-void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
-                              const EnumType& et, bool force_repr)
+void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* place,
+                              const EnumType& et)
 {
-    const std::string fmt_name = support::format("{}.fmt", et.name);
-    const std::string repr_name = support::format("{}.repr", et.name);
-    if (!force_repr && fn_map_.contains(fmt_name)) {
-        llvm::AllocaInst* tmp =
-            create_entry_alloca(lower_type(ty), "fmt_tmp");
-        builder_.CreateStore(val, tmp);
-        std::vector<llvm::Value*> call_args{tmp, buf};
-        if (fn_meta_.contains(fmt_name) &&
-            fn_meta_.at(fmt_name)->allocates) {
-            call_args.push_back(builder_.CreateLoad(
-                ptr_ty_, active_region_slot_, "fmt_reg_arg"));
-        }
-        builder_.CreateCall(fn_map_.at(fmt_name), call_args);
-        return;
-    }
-    if (fn_map_.contains(repr_name)) {
-        llvm::AllocaInst* tmp =
-            create_entry_alloca(lower_type(ty), "repr_tmp");
-        builder_.CreateStore(val, tmp);
-        std::vector<llvm::Value*> call_args{tmp, buf};
-        if (fn_meta_.contains(repr_name) &&
-            fn_meta_.at(repr_name)->allocates) {
-            call_args.push_back(builder_.CreateLoad(
-                ptr_ty_, active_region_slot_, "repr_reg_arg"));
-        }
-        builder_.CreateCall(fn_map_.at(repr_name), call_args);
-        return;
-    }
     const auto& he = hir_.enums[et.enum_id];
-    llvm::AllocaInst* val_slot = spill(val, "enum.repr");
-    llvm::Value* tag = builder_.CreateExtractValue(val, 0);
-    auto* merge_bb =
-        llvm::BasicBlock::Create(ctx_, "enum_repr_end", cur_llvm_fn_);
-    auto* def_bb =
-        llvm::BasicBlock::Create(ctx_, "enum_repr_def", cur_llvm_fn_);
-    auto* sw = builder_.CreateSwitch(tag, def_bb,
+    llvm::Value* tag = builder_.CreateLoad(
+        i32_ty_,
+        builder_.CreateStructGEP(enum_types_[et.enum_id], place, 0));
+    auto* done = llvm::BasicBlock::Create(ctx_, "enum.end", cur_llvm_fn_);
+    auto* sw = builder_.CreateSwitch(tag, done,
                                      static_cast<unsigned>(he.variants.size()));
     for (const auto& v : he.variants) {
         auto* vbb = llvm::BasicBlock::Create(
-            ctx_, support::format("enum_repr_{}", v.name), cur_llvm_fn_);
+            ctx_, support::format("enum.{}", v.name), cur_llvm_fn_);
         sw->addCase(llvm::ConstantInt::get(i32_ty_, v.tag), vbb);
         builder_.SetInsertPoint(vbb);
         emit_append_cstr(buf, support::format("{}.{}", he.name, v.name));
@@ -286,17 +432,14 @@ void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
                 if (pi > 0)
                     emit_append_cstr(buf, ", ");
                 llvm::Value* pv = load_enum_payload(
-                    val_slot, et.enum_id, v.tag,
-                    static_cast<std::uint32_t>(pi));
+                    place, et.enum_id, v.tag, static_cast<std::uint32_t>(pi));
                 emit_value_to_fmt_buf(buf, pv, v.payload[pi], "", true);
             }
             emit_append_cstr(buf, ")");
         }
-        builder_.CreateBr(merge_bb);
+        builder_.CreateBr(done);
     }
-    builder_.SetInsertPoint(def_bb);
-    builder_.CreateBr(merge_bb);
-    builder_.SetInsertPoint(merge_bb);
+    builder_.SetInsertPoint(done);
 }
 
 llvm::Value* IrEmitter::emit_format_expr(const HirFormatExpr& f)
