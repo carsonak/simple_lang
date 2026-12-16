@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every check a change must pass before it is merged: both compilers, the release
-# build, and the documentation. Run it with `mise run verify`.
+# build, compiled programs with sanitizers, and the documentation. Run it with `mise run verify`.
 #
 # Usage: scripts/verify.sh [ctest arguments]
 #   QUICK=1     run the debug tests once instead of three times
@@ -48,7 +48,19 @@ if [ $# = 0 ]; then ctest_args=(-j "$(nproc)"); fi
 debug_runs=3
 if [ "$quick" = 1 ]; then debug_runs=1; fi
 
+# sanitized <flag>: runs compiled programs under AddressSanitizer or
+# ThreadSanitizer
+sanitized() {
+  local flag="$1" tests=debug/tests/lang/slang_lang_tests
+  check "tests/lang with $flag" "lang$flag" "$tests" "$flag" tests/lang
+  check "examples with $flag" "examples$flag" \
+    "$tests" "$flag" --examples docs std README.md
+  check "std with $flag" "std$flag" debug/tools/slangc/slangc test "$flag" std
+}
+
 preset debug "$debug_runs"
+sanitized --asan
+sanitized --race
 if command -v g++-15 > /dev/null; then
   preset debug-gcc 1
 else

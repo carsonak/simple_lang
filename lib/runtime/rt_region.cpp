@@ -20,6 +20,14 @@
 
 namespace {
 
+/// Whether every block comes from `malloc`, so that AddressSanitizer can watch
+/// each of them. The build sets it for the runtime of `slangc build --asan`.
+#if defined(SLANG_REGION_BLOCKS_ON_HEAP)
+constexpr bool kBlocksOnHeap = true;
+#else
+constexpr bool kBlocksOnHeap = false;
+#endif
+
 constexpr uint64_t kFlagTombstone = 1ULL << 0;
 constexpr uint64_t kGenShift = 8U;
 
@@ -294,6 +302,70 @@ Slab* take_slab(SlangRegion* region, size_t min_bytes)
     return tl_slab_pool.acquire(min_bytes);
 }
 
+/// @brief Precedes every block where each comes from `malloc` (kBlocksOnHeap).
+///
+/// For AddressSanitizer, which then knows where each block ends, reports where
+/// it was allocated and freed, and keeps freed memory from being reused soon.
+struct alignas(16) HeapBlock {
+    HeapBlock* next; ///< Block allocated before this one.
+    HeapBlock* prev; ///< Block allocated after this one, or null.
+    void* base;      ///< What `malloc` returned.
+};
+
+/// @brief Allocates a block that belongs to @p region.
+/// @param region Region; `slab_head` is the newest block.
+/// @param size Byte count.
+/// @param align Power of two, at least 8.
+/// @return Zeroed memory, or null when there is none.
+void* heap_block_alloc(SlangRegion* region, size_t size, size_t align) noexcept
+{
+    const size_t before = std::max(align, alignof(HeapBlock)) + sizeof(HeapBlock);
+    if (size > SIZE_MAX - before)
+        return nullptr;
+    auto* base = static_cast<unsigned char*>(std::calloc(1, before + size));
+    if (base == nullptr)
+        return nullptr;
+    auto at = reinterpret_cast<uintptr_t>(base) + sizeof(HeapBlock);
+    at = (at + align - 1U) & ~(uintptr_t{align} - 1U);
+    auto* payload = base + (at - reinterpret_cast<uintptr_t>(base));
+    auto* block = reinterpret_cast<HeapBlock*>(payload - sizeof(HeapBlock));
+    auto* newest = static_cast<HeapBlock*>(region->slab_head);
+    *block = HeapBlock{.next = newest, .prev = nullptr, .base = base};
+    if (newest != nullptr)
+        newest->prev = block;
+    region->slab_head = block;
+    return payload;
+}
+
+/// @brief Frees one block before its region ends.
+/// @param region Region it belongs to.
+/// @param ptr Memory from heap_block_alloc().
+void heap_block_free(SlangRegion* region, void* ptr) noexcept
+{
+    auto* block = reinterpret_cast<HeapBlock*>(static_cast<unsigned char*>(ptr) -
+                                               sizeof(HeapBlock));
+    if (block->prev != nullptr)
+        block->prev->next = block->next;
+    else
+        region->slab_head = block->next;
+    if (block->next != nullptr)
+        block->next->prev = block->prev;
+    std::free(block->base);
+}
+
+/// @brief Frees all blocks of a region.
+/// @param region Region that is reset or dropped.
+void heap_blocks_free(SlangRegion* region) noexcept
+{
+    auto* block = static_cast<HeapBlock*>(region->slab_head);
+    region->slab_head = nullptr;
+    while (block != nullptr) {
+        HeapBlock* const next = block->next;
+        std::free(block->base);
+        block = next;
+    }
+}
+
 /// @brief One entry of a region's destructor list, kept in the region.
 struct DeferredDrop {
     DeferredDrop* next;  ///< Older entry.
@@ -330,7 +402,7 @@ SlangRegion* slang_rt_region_with_capacity(size_t capacity)
         slang_rt_panic("RT0003", "out of memory allocating Region descriptor");
         return nullptr;
     }
-    if (capacity > 0) {
+    if (!kBlocksOnHeap && capacity > 0) {
         Slab* slab = tl_slab_pool.acquire(capacity);
         slang_rt_profile_record_region_slab();
         if (slab != nullptr) {
@@ -352,6 +424,14 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
         size = 1;
     if (align < 8)
         align = 8;
+
+    if (kBlocksOnHeap) {
+        void* const memory = heap_block_alloc(region, size, align);
+        if (memory == nullptr)
+            slang_rt_panic("RT0003", "out of memory growing Region slab");
+        slang_rt_profile_record_alloc(size);
+        return memory;
+    }
 
     // A freed block of the same class is reused first. Classes are powers of
     // two from 16 bytes, so every listed block is aligned to 16.
@@ -399,8 +479,13 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
 
 void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size)
 {
-    if (region == nullptr || ptr == nullptr || size == 0 ||
-        size > kMaxListedBlock)
+    if (region == nullptr || ptr == nullptr || size == 0)
+        return;
+    if (kBlocksOnHeap) {
+        heap_block_free(region, ptr);
+        return;
+    }
+    if (size > kMaxListedBlock)
         return;
     const size_t cls = block_class(size);
     auto* block = static_cast<FreeBlock*>(ptr);
@@ -414,6 +499,8 @@ void slang_rt_region_reset(SlangRegion* region)
         return;
     run_deferred_drops(region);
     slang_rt_profile_record_region_drop(region->bump_used);
+    if (kBlocksOnHeap)
+        heap_blocks_free(region);
     // Keep the newest slab, which is the largest, as the active one and the
     // others as spares, so the next use allocates nothing from the system.
     auto* head = static_cast<Slab*>(region->slab_head);
@@ -477,6 +564,8 @@ void slang_rt_region_drop(SlangRegion* region)
         return;
     run_deferred_drops(region);
     slang_rt_profile_record_region_drop(region->bump_used);
+    if (kBlocksOnHeap)
+        heap_blocks_free(region);
     reclaim_region_slabs(region);
     descriptor_registry().retire(region);
 }

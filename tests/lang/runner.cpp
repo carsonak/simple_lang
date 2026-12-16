@@ -35,7 +35,8 @@ void print_failure(const std::string& name, const std::vector<std::string>& repo
 /// @param argv Paths, or none for `tests/lang`; `--slangc=<path>` names another
 ///             compiler, `-j<n>` the number of tests at a time, and
 ///             `--examples` takes the examples in documents and in the comments
-///             of std from the paths after it.
+///             of std from the paths after it. With `--asan` or `--race`
+///             only the tests that run are taken, built with that flag.
 /// @return `0` when there are tests and all of them passed, otherwise `1`.
 int main(int argc, char* argv[])
 {
@@ -70,6 +71,8 @@ int main(int argc, char* argv[])
             tools.slangc = std::filesystem::absolute(arg.substr(9));
         } else if (arg.starts_with("-j")) {
             jobs = std::max<std::size_t>(1, std::strtoul(argv[i] + 2, nullptr, 10));
+        } else if (arg == "--asan" || arg == "--race") {
+            tools.sanitizer = arg;
         } else if (arg == "--examples") {
             examples = true;
         } else if (arg.starts_with('-')) {
@@ -82,6 +85,15 @@ int main(int argc, char* argv[])
     }
     if (!has_path)
         add("tests/lang");
+
+    if (!tools.sanitizer.empty()) {
+        // Addresses of libc's source lines are not worth asking a server for.
+        setenv("DEBUGINFOD_URLS", "", 1);
+        std::erase_if(all.tests, [](const LangTest& test) {
+            return !test.is_test_files && test.kind != Kind::Run &&
+                   test.kind != Kind::Trap;
+        });
+    }
 
     for (const std::string& problem : all.problems)
         std::cout << "FAILED " << problem << '\n';

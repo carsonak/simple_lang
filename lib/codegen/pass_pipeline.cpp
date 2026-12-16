@@ -16,15 +16,59 @@
 #include <llvm/Transforms/Coroutines/CoroEarly.h>
 #include <llvm/Transforms/Coroutines/CoroElide.h>
 #include <llvm/Transforms/Coroutines/CoroSplit.h>
+#include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
+#include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
+#include <llvm/TargetParser/Host.h>
+#include <llvm/TargetParser/Triple.h>
 
 namespace slang::codegen {
 
+namespace {
+
+/// @brief Marks the functions that a sanitizer has to check.
+/// @param module Module before coroutines are split, so the parts inherit it.
+/// @param sanitizer The sanitizer, not `None`.
+void mark_functions(llvm::Module& module, Sanitizer sanitizer)
+{
+    for (auto& fn : module) {
+        if (fn.isDeclaration())
+            continue;
+        fn.addFnAttr(sanitizer == Sanitizer::Address
+                         ? llvm::Attribute::SanitizeAddress
+                         : llvm::Attribute::SanitizeThread);
+    }
+}
+
+/// @brief Adds the passes that insert the checks of a sanitizer.
+/// @param passes Pipeline, complete up to here.
+/// @param sanitizer The sanitizer, not `None`.
+void add_sanitizer_passes(llvm::ModulePassManager& passes, Sanitizer sanitizer)
+{
+    if (sanitizer == Sanitizer::Address) {
+        passes.addPass(
+            llvm::AddressSanitizerPass(llvm::AddressSanitizerOptions{}));
+        return;
+    }
+    passes.addPass(llvm::ModuleThreadSanitizerPass());
+    passes.addPass(llvm::createModuleToFunctionPassAdaptor(
+        llvm::ThreadSanitizerPass()));
+}
+
+} // namespace
+
 std::expected<void, std::string>
 run_optimization_pipeline(llvm::Module& module, OptLevel level,
-                          support::Logger* logger)
+                          support::Logger* logger, Sanitizer sanitizer)
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "pass_pipeline");
+
+    if (sanitizer != Sanitizer::None) {
+        // Where the shadow memory lies depends on the target.
+        module.setTargetTriple(
+            llvm::Triple(llvm::sys::getDefaultTargetTriple()));
+        mark_functions(module, sanitizer);
+    }
 
     llvm::LoopAnalysisManager lam;
     llvm::FunctionAnalysisManager fam;
@@ -69,6 +113,8 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
     }
 
     llvm::ModulePassManager mpm = pb.buildPerModuleDefaultPipeline(opt);
+    if (sanitizer != Sanitizer::None)
+        add_sanitizer_passes(mpm, sanitizer);
     mpm.run(module, mam);
 
     std::string err_buf;

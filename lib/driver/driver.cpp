@@ -78,46 +78,48 @@ void check_entry_point(const hir::HirModule& mod, bool is_program,
                     "'i64', or 'Result![(), E]'");
 }
 
-/// @brief Locates `libslang_rt.a` and `libslang_bigint.a` for AOT linking.
-/// @param out_rt Output path to `libslang_rt.a`.
-/// @param out_bi Output path to `libslang_bigint.a`.
-/// @return `true` if both static libraries were found.
-bool find_runtime_archives(std::filesystem::path& out_rt,
-                           std::filesystem::path& out_bi)
+/// @brief Names the archives that a program is linked with.
+/// @param sanitizer What the program is checked with.
+/// @return Paths below the library directory of a build.
+std::vector<std::filesystem::path> runtime_archives(codegen::Sanitizer sanitizer)
 {
-    std::error_code ec;
-    auto check_base = [&](const std::filesystem::path& base) -> bool {
-        const auto rt1 = base / "runtime/libslang_rt.a";
-        const auto bi1 = base / "bigint/libslang_bigint.a";
-        if (std::filesystem::exists(rt1, ec) &&
-            std::filesystem::exists(bi1, ec)) {
-            out_rt = rt1;
-            out_bi = bi1;
-            return true;
-        }
-        const auto rt2 = base / "libslang_rt.a";
-        const auto bi2 = base / "libslang_bigint.a";
-        if (std::filesystem::exists(rt2, ec) &&
-            std::filesystem::exists(bi2, ec)) {
-            out_rt = rt2;
-            out_bi = bi2;
-            return true;
-        }
-        return false;
-    };
+    switch (sanitizer) {
+    case codegen::Sanitizer::Address: return {"runtime/libslang_rt_asan.a"};
+    case codegen::Sanitizer::Thread: return {"runtime/libslang_rt_tsan.a"};
+    case codegen::Sanitizer::None: break;
+    }
+    return {"runtime/libslang_rt.a", "bigint/libslang_bigint.a"};
+}
 
-    if (const char* env_lib = std::getenv("SLANG_LIB_DIR")) {
-        if (check_base(std::filesystem::path(env_lib)))
-            return true;
+/// @brief Finds the archives that a program is linked with: in the directory
+///        `SLANG_LIB_DIR`, in this build, or beside an installed `slangc`.
+/// @param sanitizer What the program is checked with.
+/// @return The archives; empty when no directory has all of them.
+std::vector<std::filesystem::path>
+find_runtime_archives(codegen::Sanitizer sanitizer)
+{
+    std::vector<std::filesystem::path> bases;
+    if (const char* env_lib = std::getenv("SLANG_LIB_DIR"))
+        bases.emplace_back(env_lib);
+    if (const auto exe_dir = get_self_exe_dir(); !exe_dir.empty()) {
+        bases.push_back(exe_dir / "../../lib");
+        bases.push_back(exe_dir / "../lib");
     }
-    const auto exe_dir = get_self_exe_dir();
-    if (!exe_dir.empty()) {
-        if (check_base(exe_dir / "../../lib"))
-            return true;
-        if (check_base(exe_dir / "../lib"))
-            return true;
+    const auto names = runtime_archives(sanitizer);
+    for (const auto& base : bases) {
+        for (const bool is_flat : {false, true}) {
+            std::vector<std::filesystem::path> found;
+            for (const auto& name : names) {
+                auto path = base / (is_flat ? name.filename() : name);
+                std::error_code ec;
+                if (std::filesystem::exists(path, ec))
+                    found.push_back(std::move(path));
+            }
+            if (found.size() == names.size())
+                return found;
+        }
     }
-    return false;
+    return {};
 }
 
 /// @brief Compiles one file as far as the command asks.
@@ -395,7 +397,7 @@ private:
             return nullptr;
         }
         if (auto res = codegen::run_optimization_pipeline(
-                **module, options_.opt_level, &logger_);
+                **module, options_.opt_level, &logger_, options_.sanitizer);
             !res) {
             fail("opt", res.error());
             return nullptr;
@@ -430,11 +432,13 @@ private:
     /// @return Exit status.
     int write_executable(llvm::Module& module, const std::filesystem::path& exe)
     {
-        std::filesystem::path runtime;
-        std::filesystem::path bigint;
-        if (!find_runtime_archives(runtime, bigint))
-            return fail("link", "could not locate libslang_rt.a and "
-                                "libslang_bigint.a (set SLANG_LIB_DIR)");
+        const auto libraries = find_runtime_archives(options_.sanitizer);
+        if (libraries.empty()) {
+            std::string message = "cannot find";
+            for (const auto& name : runtime_archives(options_.sanitizer))
+                message += " " + name.filename().string();
+            return fail("link", message + " (set SLANG_LIB_DIR)");
+        }
 
         std::filesystem::path object = exe;
         object += ".slang.tmp.o";
@@ -443,9 +447,9 @@ private:
             !res)
             return fail("obj", res.error());
         const std::vector objects{object};
-        const std::vector libraries{runtime, bigint};
         const auto linked = codegen::link_native_executable(objects, libraries,
-                                                            exe, &logger_);
+                                                            exe, &logger_,
+                                                            options_.sanitizer);
         std::error_code ec;
         std::filesystem::remove(object, ec);
         if (!linked)

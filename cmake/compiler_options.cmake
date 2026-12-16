@@ -141,16 +141,19 @@ else()
     message(WARNING "No sanitizer works with this compiler; Debug finds fewer bugs")
 endif()
 
-add_library(slang_compiler_options INTERFACE)
+# What all code is compiled with, also where the sanitizers are chosen apart
+add_library(slang_base_options INTERFACE)
+target_compile_features(slang_base_options INTERFACE cxx_std_23)
+target_compile_options(
+    slang_base_options INTERFACE -fno-exceptions -Werror ${_slang_warnings}
+)
 
-target_compile_features(slang_compiler_options INTERFACE cxx_std_23)
+add_library(slang_compiler_options INTERFACE)
+target_link_libraries(slang_compiler_options INTERFACE slang_base_options)
 
 target_compile_options(
     slang_compiler_options
     INTERFACE
-        -fno-exceptions
-        -Werror
-        ${_slang_warnings}
         "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG};${_slang_checked_flags}>"
         "$<$<CONFIG:Release>:${_slang_release_flags}>"
         "$<$<CONFIG:Debug>:-Og>"

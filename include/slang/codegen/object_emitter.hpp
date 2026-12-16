@@ -39,12 +39,14 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
 /// @param runtime_libs Static runtime archives (`libslang_rt.a`, `libslang_bigint.a`).
 /// @param output_exe Destination executable path.
 /// @param logger Optional logger for link invocation trace.
+/// @param sanitizer Sanitizer that the objects and libraries were built with.
 /// @return Empty expected on success, or linker error output.
 [[nodiscard]] std::expected<void, std::string>
 link_native_executable(std::span<const std::filesystem::path> object_files,
                        std::span<const std::filesystem::path> runtime_libs,
                        const std::filesystem::path& output_exe,
-                       support::Logger* logger = nullptr);
+                       support::Logger* logger = nullptr,
+                       Sanitizer sanitizer = Sanitizer::None);
 
 } // namespace slang::codegen
 

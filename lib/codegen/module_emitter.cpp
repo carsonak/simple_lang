@@ -201,7 +201,11 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
             std::vector<llvm::Value*> args;
             if (meta.allocates && target != "main")
                 args.push_back(no_region);
-            llvm::Value* res = builder_.CreateCall(fn_map_.at(target), args);
+            llvm::CallInst* res = builder_.CreateCall(fn_map_.at(target), args);
+            // This function has no debug info, and inlining into it would lose
+            // the lines of the program.
+            if (opts_.emit_debug_info)
+                res->setIsNoInline();
 
             const auto* result =
                 std::get_if<EnumType>(&hir_.types.get(ret).kind);

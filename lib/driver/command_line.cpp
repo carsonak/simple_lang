@@ -169,6 +169,19 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
         if (error != std::errc{} || end != last)
             return std::unexpected("'--timeout' takes a whole number of seconds");
         opts.test_timeout = std::chrono::seconds(seconds);
+    } else if (arg == "--asan" || arg == "--race") {
+        if (opts.command != Command::Build && opts.command != Command::Test)
+            return std::unexpected(support::format(
+                "'{}' is for 'slangc build' and 'slangc test', which make an "
+                "executable of its own", arg));
+        const auto wanted = arg == "--asan" ? codegen::Sanitizer::Address
+                                            : codegen::Sanitizer::Thread;
+        if (opts.sanitizer != codegen::Sanitizer::None &&
+            opts.sanitizer != wanted)
+            return std::unexpected("'--asan' and '--race' exclude each other");
+        opts.sanitizer = wanted;
+        // Reports name lines.
+        opts.emit_debug_info = true;
     } else if (is("--std-path")) {
         auto val = consume_flag_value(argc, argv, i, arg, "--std-path");
         if (!val)
@@ -371,6 +384,11 @@ Options:
 Options of build:
   -o <path>                 Where to write (default a.out, or module.o)
   --emit-obj                Make an object file and its .slmod instead
+
+Options of build and test:
+  --asan                    Check every access for freed memory and bounds, to
+                            find mistakes in @[unsafe] functions (slower)
+  --race                    Report data races (much slower)
 
 Options of test:
   --filter=<text>           Only tests with <text> in their full name

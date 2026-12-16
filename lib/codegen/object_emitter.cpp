@@ -128,7 +128,7 @@ std::expected<void, std::string>
 link_native_executable(std::span<const std::filesystem::path> object_files,
                        std::span<const std::filesystem::path> runtime_libs,
                        const std::filesystem::path& output_exe,
-                       support::Logger* logger)
+                       support::Logger* logger, Sanitizer sanitizer)
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "link_native_executable");
@@ -138,9 +138,15 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
     for (const auto& lib : runtime_libs)
         args.push_back(lib.string());
     args.insert(args.end(), {"-o", output_exe.string()});
-    // The runtime calls into the sanitizers when it was built with them.
-    if (const std::string flags = SLANG_RUNTIME_LINK_FLAGS; !flags.empty())
-        args.push_back(flags);
+    switch (sanitizer) {
+    case Sanitizer::Address: args.emplace_back("-fsanitize=address"); break;
+    case Sanitizer::Thread: args.emplace_back("-fsanitize=thread"); break;
+    case Sanitizer::None:
+        // The runtime calls into the sanitizers when it was built with them.
+        if (const std::string flags = SLANG_RUNTIME_LINK_FLAGS; !flags.empty())
+            args.push_back(flags);
+        break;
+    }
     args.insert(args.end(), {"-pthread", "-lm", "-ldl"});
 
     if (logger != nullptr) {

@@ -385,7 +385,10 @@ private:
     void run_test_files()
     {
         test_.entry = test_.entry.parent_path();
-        const auto result = compile({"test"});
+        std::vector<std::string> command{"test"};
+        if (!tools_.sanitizer.empty())
+            command.push_back(tools_.sanitizer);
+        const auto result = compile(std::move(command));
         if (!result)
             return;
         test_.entry /= "main.sl";
@@ -435,6 +438,9 @@ private:
     {
         const std::string input =
             test_.input.empty() ? std::string{} : read_file(test_.input);
+        // Few optimizations, so that the accesses to check are still there.
+        if (!tools_.sanitizer.empty())
+            return execute_built({"-O1", tools_.sanitizer}, input);
         std::vector<std::string> run{tools_.slangc.string(), "run"};
         run.insert(run.end(), test_.flags.begin(), test_.flags.end());
         run.insert(run.end(),
@@ -442,11 +448,19 @@ private:
         run.insert(run.end(), test_.args.begin(), test_.args.end());
         if (const auto result = start(run, input))
             compare_behaviour("slangc run", *result);
-        if (!report_.empty())
-            return;
+        if (report_.empty())
+            execute_built({"-O3"}, input);
+    }
 
+    /// @brief Runs the program as an executable.
+    /// @param flags How to build it.
+    /// @param input Standard input.
+    void execute_built(std::vector<std::string> flags, const std::string& input)
+    {
+        const std::string how = "built with " + flags.back();
         const fs::path exe = dir_.path() / "program";
-        const auto built = compile({"build", "-O3", "-o", exe.string()});
+        flags.insert(flags.begin(), {"build", "-o", exe.string()});
+        const auto built = compile(std::move(flags));
         if (!built)
             return;
         if (!built->succeeded() || !built->err.empty()) {
@@ -458,7 +472,7 @@ private:
         std::vector<std::string> program{exe.string()};
         program.insert(program.end(), test_.args.begin(), test_.args.end());
         if (const auto result = start(program, input))
-            compare_behaviour("built with -O3", *result);
+            compare_behaviour(how, *result);
     }
 
     /// @brief Compares what a program did with what it should do.

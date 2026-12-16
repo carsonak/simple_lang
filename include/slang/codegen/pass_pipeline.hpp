@@ -28,14 +28,24 @@ enum class OptLevel : std::uint8_t {
     O3 = 3, ///< Aggressive release optimization.
 };
 
+/// @brief What a compiled program checks about its memory while it runs.
+enum class Sanitizer : std::uint8_t {
+    None,    ///< Nothing beyond what the language checks.
+    Address, ///< Use of freed memory and accesses out of bounds (`--asan`).
+    Thread,  ///< Data races (`--race`).
+};
+
 /// @brief Runs the LLVM 21 optimization and coroutine lowering pipeline on @p module in place.
 /// @param module LLVM module to optimize.
 /// @param level Requested optimization level (`O0..O3`).
 /// @param logger Optional logger for phase timings.
+/// @param sanitizer Checks to add after optimizing; the program has to be
+///                  linked with the same one.
 /// @return Empty expected on success, or a verifier/pipeline error description.
 [[nodiscard]] std::expected<void, std::string>
 run_optimization_pipeline(llvm::Module& module, OptLevel level,
-                          support::Logger* logger = nullptr);
+                          support::Logger* logger = nullptr,
+                          Sanitizer sanitizer = Sanitizer::None);
 
 } // namespace slang::codegen
 

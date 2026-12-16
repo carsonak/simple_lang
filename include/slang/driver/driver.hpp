@@ -45,6 +45,7 @@ struct DriverOptions {
     std::string std_path;                 ///< Value of `--std-path`, or empty.
     std::string test_filter;              ///< `--filter`: part of the names of the tests to run.
     std::chrono::seconds test_timeout{10}; ///< `--timeout` of each test; 0 for none.
+    codegen::Sanitizer sanitizer = codegen::Sanitizer::None; ///< `--asan` or `--race`.
     bool emit_obj = false;      ///< `build` stops at an object file and its `.slmod`.
     bool emit_comments = false; ///< `dump tokens` prints comments too.
     diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.

@@ -1,5 +1,5 @@
-add_library(
-    slang_rt STATIC
+set(
+    sources
     rt_panic.cpp
     rt_string.cpp
     rt_bigint.cpp
@@ -12,6 +12,7 @@ add_library(
     rt_net_poll.cpp
     rt_sync.cpp
 )
+add_library(slang_rt STATIC ${sources})
 
 target_include_directories(
     slang_rt PUBLIC "${PROJECT_SOURCE_DIR}/include"
@@ -25,3 +26,35 @@ target_link_libraries(
 
 # Linked into compiled programs too, which must not depend on LTO of this build
 set_target_properties(slang_rt PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
+# slang_add_sanitized_runtime(<target> <sanitizer>)
+# Builds the runtime and its big numbers once more, in one archive, for programs
+# made with `slangc build --asan` or `--race`. Without the sanitizer's library
+# there is no archive, and slangc says so.
+function(slang_add_sanitized_runtime name sanitizer)
+    slang_supported_sanitizers(supported ${sanitizer})
+    if(NOT supported)
+        message(STATUS "No ${name}: -fsanitize=${sanitizer} does not work here")
+        return()
+    endif()
+    get_target_property(bigint_sources slang_bigint SOURCES)
+    list(TRANSFORM bigint_sources PREPEND ${PROJECT_SOURCE_DIR}/lib/bigint/)
+    add_library(${name} STATIC ${sources} ${bigint_sources})
+    target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
+    target_link_libraries(${name} PRIVATE slang_base_options)
+    target_compile_definitions(${name} PRIVATE SLANG_SANITIZED_RUNTIME)
+    # Line numbers and frame pointers make the reports readable
+    target_compile_options(
+        ${name} PRIVATE -fsanitize=${sanitizer} -g1 -O1 -fno-omit-frame-pointer
+    )
+    set_target_properties(${name} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+    add_dependencies(slang_rt ${name})
+endfunction()
+
+slang_add_sanitized_runtime(slang_rt_asan address)
+if(TARGET slang_rt_asan)
+    target_compile_definitions(
+        slang_rt_asan PRIVATE SLANG_REGION_BLOCKS_ON_HEAP=1
+    )
+endif()
+slang_add_sanitized_runtime(slang_rt_tsan thread)

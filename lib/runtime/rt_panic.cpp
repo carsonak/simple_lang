@@ -41,3 +41,27 @@ void slang_rt_trap_stale_ref(uint64_t expected_gen, uint64_t actual_gen)
 
 } // extern "C"
 /// @endcond
+
+#if defined(SLANG_SANITIZED_RUNTIME)
+/// @cond
+extern "C" {
+
+// Settings of programs built with --asan or --race; ASAN_OPTIONS and
+// TSAN_OPTIONS win over them. Running out of memory must reach the runtime,
+// which stops with RT0003. They are in this file because the linker only takes
+// files from the archive that something else needs.
+const char* __asan_default_options();
+const char* __asan_default_options()
+{
+    return "allocator_may_return_null=1";
+}
+
+const char* __tsan_default_options();
+const char* __tsan_default_options()
+{
+    return "allocator_may_return_null=1";
+}
+
+} // extern "C"
+/// @endcond
+#endif

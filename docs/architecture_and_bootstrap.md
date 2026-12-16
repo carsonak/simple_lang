@@ -91,6 +91,7 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 - **Debug and RelWithDebInfo** look for bugs: AddressSanitizer, UBSan, checked indexes in the standard library (`_GLIBCXX_ASSERTIONS`), and uninitialized variables filled with a pattern. Every UBSan finding ends the program, so a test cannot pass with one.
 - **Release** keeps `_FORTIFY_SOURCE` and stack protectors. `-DSIMPLE_LANG_ENABLE_LTO=ON` adds link-time optimization, which needs more memory and is off by default.
 - **`slangc build`** links with the compiler that built the runtime, since sanitizer libraries differ between compilers.
+- **`--asan` and `--race`** (`build`, `test`) add LLVM's AddressSanitizer or ThreadSanitizer passes after optimizing, and link `libslang_rt_asan.a` or `libslang_rt_tsan.a`: the runtime built once more with the same sanitizer. In the first, each block of a region comes from `malloc`, so a use after a free, a reset, or a drop is reported with the places of both.
 - **Precompiled headers** (`lib/pch/`, `cmake/precompiled_headers.cmake`) hold only headers that never change: the standard library, LLVM, and Catch2. Each file still includes what it uses; check with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`.
 - **`support::format`** replaces `std::format` in the compiler. `std::format` is inline, so every file that calls it compiles the code for all types that can be formatted.
 - **Memory.** With Ninja, CMake limits parallel compile and link jobs to what the machine's memory allows; this affects only how long a build takes. An installed Catch2 3.8 is used when CMake finds one, and built from source otherwise.
@@ -114,6 +115,8 @@ The code is built and tested with both Clang and GCC, because their warnings, sa
 - Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
 - Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
 - `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
+
+`slang_lang_tests --asan` (or `--race`) runs the same programs built with that flag of `slangc build`; `mise run verify` does both, also for `std`.
 
 **Examples in documents are tests too.** `slang_lang_tests --examples <paths>` compiles every ```` ```slang ```` block of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), or `ignore=reason`. A ```` ```text output ```` block after it is the expected output.
 

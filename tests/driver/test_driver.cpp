@@ -128,6 +128,9 @@ TEST_CASE("Wrong command lines are rejected", "[driver]")
         {"dump", "ast", "a.sl", "b.sl"},
         {"repl", "a.sl"},
         {"explain"},
+        {"run", "--asan", "a.sl"},
+        {"run", "--race", "a.sl"},
+        {"build", "--asan", "--race", "a.sl"},
     };
     for (const auto& args : wrong) {
         std::string line;

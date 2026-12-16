@@ -57,6 +57,7 @@ struct LangTest {
 struct Tools {
     std::filesystem::path slangc;    ///< Compiler to test.
     std::filesystem::path filecheck; ///< LLVM's FileCheck, for `x.ir.sl`.
+    std::string sanitizer = {};      ///< `--asan` or `--race`: run programs built with it.
     bool bless = false;              ///< Rewrite `x.out` files instead of comparing.
 };
 

@@ -73,6 +73,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_driver.cpp
             driver/test_json.cpp
             driver/test_language.cpp
+            driver/test_sanitizers.cpp
             driver/test_std.cpp
             driver/test_test_command.cpp
         LIBRARIES slang_driver
