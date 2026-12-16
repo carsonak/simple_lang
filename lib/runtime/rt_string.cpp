@@ -409,19 +409,21 @@ void slang_rt_fmt_f64(SlangFmtBuf* buf, double value, const char* spec)
     const RtFmtSpec s = parse_rt_spec(spec);
     const int prec =
         s.precision.has_value() ? static_cast<int>(*s.precision) : 6;
-    char tmp[128];
-    int n = 0;
-    if (s.type == 'e')
-        n = std::snprintf(tmp, sizeof(tmp), "%.*e", prec, value);
-    else if (s.type == 'E')
-        n = std::snprintf(tmp, sizeof(tmp), "%.*E", prec, value);
-    else if (s.type == 'f' || s.precision.has_value())
-        n = std::snprintf(tmp, sizeof(tmp), "%.*f", prec, value);
-    else
-        n = std::snprintf(tmp, sizeof(tmp), "%g", value);
-
-    std::string body(tmp, n > 0 ? static_cast<std::size_t>(n) : 0U);
-    if (!std::signbit(value)) {
+    // The sign of a NaN depends on how the program was optimized.
+    const bool is_nan = std::isnan(value);
+    const double shown = is_nan ? std::copysign(value, 1.0) : value;
+    const auto print = [&](char* out, std::size_t size) {
+        if (s.type == 'e')
+            return std::snprintf(out, size, "%.*e", prec, shown);
+        if (s.type == 'E')
+            return std::snprintf(out, size, "%.*E", prec, shown);
+        if (s.type == 'f' || s.precision.has_value())
+            return std::snprintf(out, size, "%.*f", prec, shown);
+        return std::snprintf(out, size, "%g", shown);
+    };
+    std::string body(static_cast<std::size_t>(std::max(print(nullptr, 0), 0)), '\0');
+    print(body.data(), body.size() + 1);
+    if (is_nan || !std::signbit(value)) {
         if (s.sign == '+') body.insert(body.begin(), '+');
         else if (s.sign == ' ') body.insert(body.begin(), ' ');
     }
