@@ -17,6 +17,34 @@ struct ErrorPage {
     std::string_view text; ///< Markdown, as in `docs/errors`.
 };
 
+/// @brief Writes a line of text with links as a terminal can show them.
+/// @param line Markdown; `[text](dir/file.md#heading)` becomes `text (file.md)`.
+/// @param out Receives the line.
+void print_line(std::string_view line, std::ostream& out)
+{
+    // `Vec![i64](3)` looks like a link, but stands between backquotes.
+    bool in_code = false;
+    std::size_t at = 0;
+    while (at < line.size()) {
+        const std::size_t middle = line.find("](", at);
+        const std::size_t close = line.find(')', std::min(middle, line.size()));
+        if (line[at] == '`')
+            in_code = !in_code;
+        if (line[at] != '[' || in_code || close == std::string_view::npos) {
+            ++at;
+            continue;
+        }
+        std::string_view file = line.substr(middle + 2, close - middle - 2);
+        file = file.substr(0, file.find('#'));
+        file.remove_prefix(file.rfind('/') + 1);
+        out << line.substr(0, at) << line.substr(at + 1, middle - at - 1) << " ("
+            << file << ')';
+        line.remove_prefix(close + 1);
+        at = 0;
+    }
+    out << line << '\n';
+}
+
 /// Sorted by the name of the code; generated when the compiler is built.
 constexpr std::array kPages{
 /// @cond
@@ -42,20 +70,18 @@ void explain(Code code, std::ostream& out)
         rest.remove_prefix(std::min(end + 1, rest.size()));
         if (line.starts_with("```")) {
             in_block = !in_block;
-            // The marks of a block are for the tests; say what they mean.
-            if (line.contains("reject=") || line.contains("trap="))
-                out << "Wrong:\n\n";
-            else if (line.starts_with("```slang"))
-                out << "Right:\n\n";
-            else if (in_block)
+            // "Cause" and "Fix" say whether an example is wrong or right.
+            if (line == "```text output")
                 out << "Output:\n\n";
             continue;
         }
-        if (!in_block && line.starts_with("# "))
-            line.remove_prefix(2);
-        if (in_block && !line.empty())
-            out << "    ";
-        out << line << '\n';
+        if (in_block) {
+            out << (line.empty() ? "" : "    ") << line << '\n';
+            continue;
+        }
+        if (line.starts_with('#'))
+            line.remove_prefix(line.find(' ') + 1);
+        print_line(line, out);
     }
 }
 

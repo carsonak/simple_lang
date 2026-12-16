@@ -1,4 +1,4 @@
-file(GLOB error_pages CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/errors/*.md)
+file(GLOB error_pages CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/errors/[A-Z]*.md)
 set(error_pages_inc ${CMAKE_CURRENT_BINARY_DIR}/error_pages.inc)
 add_custom_command(
     OUTPUT ${error_pages_inc}

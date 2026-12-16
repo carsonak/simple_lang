@@ -226,9 +226,11 @@ TEST_CASE("explain prints the page of a code", "[driver][diag]")
     const Outcome one = explain({"s0041"});
     CHECK(one.status == 0);
     CHECK(one.out.starts_with("S0041: "));
-    CHECK(one.out.contains("Wrong:\n\n    fun "));
-    CHECK(one.out.contains("Right:\n\n    fun "));
+    CHECK(one.out.contains(":\n\n    fun "));
+    CHECK(one.out.contains("\nFix\n"));
     CHECK_FALSE(one.out.contains("```"));
+    CHECK(one.out.contains("\nCause\n"));
+    CHECK(one.out.ends_with("\nRule: ref.outlive (specification.md)\n"));
 
     const Outcome mixed = explain({"S9999", "RT0010"});
     CHECK(mixed.status == 1);

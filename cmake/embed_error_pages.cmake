@@ -2,7 +2,8 @@
 # can print them without the repository.
 # cmake -DPAGES_DIR=<docs/errors> -DOUTPUT=<file> -P embed_error_pages.cmake
 
-file(GLOB pages "${PAGES_DIR}/*.md")
+# The names of codes start with a capital; index.md lists them.
+file(GLOB pages "${PAGES_DIR}/[A-Z]*.md")
 list(SORT pages)
 set(content "// Made from docs/errors by embed_error_pages.cmake\n")
 foreach(page IN LISTS pages)
