@@ -82,6 +82,7 @@ constexpr std::string_view kPrelude =
     R"(fun pick![T](first: bool, a: T, b: T) -> T { if first { return a; } return b; }
 fun larger![T: Numeric + Ord](a: T, b: T) -> T { if a > b { return a; } return b; }
 struct Both![A, B] { a: A; b: B; fun swap(self: *Self) -> Both![B, A] { return Both![B, A].{ a: self.b, b: self.a }; } }
+fun Both![A: Numeric + Ord, B].least(self: *Self, other: A) -> A { if self.a < other { return self.a; } return other; }
 )";
 
 /// @brief Writes one program.
@@ -417,29 +418,62 @@ private:
         }
         if (type.shape != Shape::Int)
             return {};
-        switch (const std::uint32_t kind = choices_.below(16)) {
+        // Results that do not fit stop a checked build, so `+` and the like get
+        // small operands, and the methods get any.
+        const auto small = [&] { return std::format("({} & 7)", value(id, depth)); };
+        switch (choices_.below(20)) {
         case 0: return std::format("(~{})", value(id, depth));
-        case 1: return std::format("(-{})", value(id, depth));
+        case 1: return std::format("{}.wrapping_neg()", value(id, depth));
         case 2:
         case 3: {
             // Any scalar converts to an integer.
             const TypeId from = choices_.below(static_cast<std::uint32_t>(scalars_));
             return std::format("({} as {})", value(from, depth), type.name);
         }
-        case 4:
-            return std::format("({} ** {})", value(id, depth), choices_.below(6));
+        case 4: return std::format("({} ** {})", small(), choices_.below(3));
         case 5:
             return std::format("larger![{}]({}, {})", type.name, value(id, depth),
                                value(id, depth));
         case 6:
+            // Neither 0 nor -1.
+            return std::format("({} / ({} | 2 & 3))", value(id, depth), small());
         case 7:
             // An odd number is not 0.
-            return std::format("({} {} ({} | 1))", value(id, depth),
-                               kind == 6 ? "/" : "%", value(id, depth));
+            return std::format("({} % ({} | 1))", value(id, depth),
+                               value(id, depth));
+        case 8:
+            return std::format("({} {} {})", small(),
+                               choices_.below(2) != 0 ? "+" : "*", small());
+        case 9: return std::format("(({} | 8) - {})", small(), small());
+        case 10: {
+            constexpr std::array kMethods{"add", "sub", "mul"};
+            return std::format("{}.wrapping_{}({})", value(id, depth),
+                               kMethods[choices_.below(3)], value(id, depth));
+        }
+        case 11:
+        case 12: {
+            constexpr std::array kMethods{"add", "sub", "mul", "div"};
+            return std::format("{}.checked_{}({}).unwrap_or({})",
+                               value(id, depth), kMethods[choices_.below(4)],
+                               value(id, depth), value(id, depth));
+        }
+        case 13:
+            return std::format("{}.checked_neg().unwrap_or({})",
+                               value(id, depth), value(id, depth));
+        case 14:
+            return std::format("{}.checked_as![{}]().unwrap_or({})",
+                               value(int_type(), depth), type.name,
+                               value(id, depth));
+        case 15: {
+            const TypeId other = any_type();
+            return std::format("Both![{0}, {1}].{{ a: {2}, b: {3} }}.least({4})",
+                               type.name, types_[other].name, value(id, depth),
+                               value(other, depth), value(id, depth));
+        }
         default: {
-            constexpr std::array kOperators{"+", "-", "*", "&", "|", "^", "<<", ">>"};
+            constexpr std::array kOperators{"&", "|", "^", "<<", ">>"};
             return std::format("({} {} {})", value(id, depth),
-                               kOperators[kind - 8], value(id, depth));
+                               kOperators[choices_.below(5)], value(id, depth));
         }
         }
     }
@@ -459,10 +493,10 @@ private:
         constexpr std::array kCompare{">", "<", ">=", "<=", "==", "!="};
         const std::string_view compare = kCompare[choices_.below(6)];
         switch (choices_.below(5)) {
-        case 0: return std::format("(({} + {}) {} {})", x, by, compare, x);
-        case 1: return std::format("(({} - {}) {} {})", x, by, compare, x);
-        case 2: return std::format("(({0} * {1}) / {1} {2} {0})", x, by, compare);
-        case 3: return std::format("((-{}) {} {})", x, compare, by);
+        case 0: return std::format("({}.wrapping_add({}) {} {})", x, by, compare, x);
+        case 1: return std::format("({}.wrapping_sub({}) {} {})", x, by, compare, x);
+        case 2: return std::format("({0}.wrapping_mul({1}) / {1} {2} {0})", x, by, compare);
+        case 3: return std::format("({}.wrapping_neg() {} {})", x, compare, by);
         default: return std::format("(({0} << {1}) >> {1} {2} {0})", x, by, compare);
         }
     }
@@ -601,6 +635,11 @@ private:
         const TypeId type = any_type();
         const bool can_change = choices_.below(3) != 0;
         const std::string name = fresh("v");
+        if (has_zero(type) && choices_.chance(15)) {
+            line(std::format("var {}: {};", name, types_[type].name));
+            variables_.push_back({name, type, true});
+            return;
+        }
         std::string init = value(type);
         const bool with_type = choices_.below(2) != 0;
         line(std::format("{} {}{} = {};", can_change ? "var" : "const", name,
@@ -619,11 +658,41 @@ private:
             constexpr std::array kOperators{"=",  "+=", "-=",  "*=", "&=",
                                             "|=", "^=", "<<=", ">>="};
             op = kOperators[choices_.below(kOperators.size())];
+            if (op == "+=" || op == "-=" || op == "*=")
+                return calculate_into(to, type, op);
         } else if (types_[type].shape == Shape::Float) {
             constexpr std::array kOperators{"=", "+=", "-=", "*=", "/="};
             op = kOperators[choices_.below(kOperators.size())];
         }
         line(std::format("{} {} {};", to, op, value(type)));
+    }
+
+    /// @brief Writes `to += x` with operands small enough for the result to fit,
+    ///        or the method that wraps.
+    void calculate_into(const std::string& to, TypeId type, std::string_view op)
+    {
+        if (choices_.below(2) != 0) {
+            line(std::format("{0} = {0}.wrapping_{1}({2});", to,
+                             op == "+="   ? "add"
+                             : op == "-=" ? "sub"
+                                          : "mul",
+                             value(type)));
+            return;
+        }
+        line(std::format("{} &= 7;", to));
+        if (op == "-=")
+            line(std::format("{} |= 8;", to));
+        line(std::format("{} {} {} & 7;", to, op, value(type)));
+    }
+
+    /// @brief Returns whether a variable of a type may be declared without a value.
+    bool has_zero(TypeId id) const
+    {
+        const Type& type = types_[id];
+        if (type.shape == Shape::Enum && !type.variants[0].empty())
+            return false;
+        return std::ranges::all_of(type.parts,
+                                   [this](TypeId part) { return has_zero(part); });
     }
 
     /// @brief Leaves a loop or goes on with it, under a condition.

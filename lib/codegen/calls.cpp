@@ -40,6 +40,8 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
         return *done;
     if (const auto done = emit_big_builtin(call))
         return *done;
+    if (const auto done = emit_integer_builtin(call, res_ty))
+        return *done;
 
     // `cor foo(args...)`: synthesize a thunk unpacking heap-allocated env and spawn onto M:N scheduler.
     if (call.is_coro_spawn && (call.callee_expr != nullptr ||

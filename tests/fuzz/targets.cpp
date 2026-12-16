@@ -82,6 +82,24 @@ std::string compare(std::string_view how, const std::string& out,
     }
 }
 
+/// @brief Builds an executable and runs it.
+/// @param flags How to build it.
+/// @param source The program.
+/// @return How the compiler ended if it failed, otherwise the program.
+Outcome build_and_run(std::vector<std::string> flags, const std::string& source)
+{
+    const fs::path exe = fs::temp_directory_path() /
+                         ("slang_fuzz_" + std::to_string(::getpid()));
+    flags.insert(flags.begin(), {SLANG_FUZZ_SLANGC, "build"});
+    flags.insert(flags.end(), {"-o", exe.string(), "-"});
+    auto outcome = run(std::move(flags), source);
+    if (outcome.failure.empty())
+        outcome = run({exe.string()}, {});
+    std::error_code ec;
+    fs::remove(exe, ec);
+    return outcome;
+}
+
 /// @brief Splits a text into tokens, each with the blanks before it.
 /// @param text Any text.
 /// @return Parts that together are the text.
@@ -136,7 +154,8 @@ std::string check_program(const std::string& source)
     const auto plain = run({slangc, "run", "-O0", "-"}, source);
     if (!plain.failure.empty())
         return plain.failure;
-    const auto optimized = run({slangc, "run", "-O3", "-"}, source);
+    // An executable, because `slangc run` also checks for overflow with `-O3`.
+    const auto optimized = build_and_run({"-O3"}, source);
     if (!optimized.failure.empty())
         return optimized.failure;
     if (std::string wrong =
@@ -145,15 +164,7 @@ std::string check_program(const std::string& source)
         return wrong;
     if (std::hash<std::string>{}(source) % 16 != 0)
         return {};
-
-    const fs::path exe = fs::temp_directory_path() /
-                         ("slang_fuzz_" + std::to_string(::getpid()));
-    auto checked =
-        run({slangc, "build", "--asan", "-O1", "-o", exe.string(), "-"}, source);
-    if (checked.failure.empty())
-        checked = run({exe.string()}, {});
-    std::error_code ec;
-    fs::remove(exe, ec);
+    const auto checked = build_and_run({"--asan", "-O1"}, source);
     if (!checked.failure.empty())
         return checked.failure;
     return compare("--asan", checked.result.out, plain.result.out);

@@ -10,6 +10,8 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 
+#include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -51,7 +53,9 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty)
         }
         if (is_float_type(u.operand->type))
             return builder_.CreateFNeg(val);
-        return builder_.CreateNeg(val);
+        return emit_arithmetic(ast::BinaryOp::Sub, u.operand->type,
+                               llvm::Constant::getNullValue(val->getType()),
+                               val, "-");
     }
     if (u.op == ast::UnaryOp::BitNot && is_bigint_type(res_ty))
         return builder_.CreateCall(
@@ -210,12 +214,17 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
         }
     }
     switch (op) {
-    case ast::BinaryOp::Add: return builder_.CreateAdd(lhs, rhs);
-    case ast::BinaryOp::Sub: return builder_.CreateSub(lhs, rhs);
-    case ast::BinaryOp::Mul: return builder_.CreateMul(lhs, rhs);
-    case ast::BinaryOp::Div: return emit_int_divide(lhs, rhs, is_u, false);
-    case ast::BinaryOp::Mod: return emit_int_divide(lhs, rhs, is_u, true);
-    case ast::BinaryOp::Pow: return emit_int_power(lhs, rhs, is_u);
+    case ast::BinaryOp::Add:
+        return emit_arithmetic(op, operand_ty, lhs, rhs, "+");
+    case ast::BinaryOp::Sub:
+        return emit_arithmetic(op, operand_ty, lhs, rhs, "-");
+    case ast::BinaryOp::Mul:
+        return emit_arithmetic(op, operand_ty, lhs, rhs, "*");
+    case ast::BinaryOp::Div:
+        return emit_int_divide(lhs, rhs, operand_ty, false);
+    case ast::BinaryOp::Mod:
+        return emit_int_divide(lhs, rhs, operand_ty, true);
+    case ast::BinaryOp::Pow: return emit_int_power(lhs, rhs, operand_ty);
     case ast::BinaryOp::BitAnd: return builder_.CreateAnd(lhs, rhs);
     case ast::BinaryOp::BitOr: return builder_.CreateOr(lhs, rhs);
     case ast::BinaryOp::BitXor: return builder_.CreateXor(lhs, rhs);
@@ -239,20 +248,64 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
     }
 }
 
+IrEmitter::Overflowing
+IrEmitter::emit_overflowing(ast::BinaryOp op, bool is_unsigned,
+                            llvm::Value* lhs, llvm::Value* rhs)
+{
+    using enum llvm::Intrinsic::IndependentIntrinsics;
+    const auto intrinsic =
+        op == ast::BinaryOp::Add
+            ? (is_unsigned ? uadd_with_overflow : sadd_with_overflow)
+        : op == ast::BinaryOp::Sub
+            ? (is_unsigned ? usub_with_overflow : ssub_with_overflow)
+            : (is_unsigned ? umul_with_overflow : smul_with_overflow);
+    llvm::Value* both = builder_.CreateBinaryIntrinsic(intrinsic, lhs, rhs);
+    return Overflowing{.value = builder_.CreateExtractValue(both, 0),
+                       .overflows = builder_.CreateExtractValue(both, 1)};
+}
+
+void IrEmitter::emit_overflow_trap(llvm::Value* overflows, TypeId type,
+                                   std::string_view symbol)
+{
+    emit_trap_if(overflows, diag::Code::RT0016,
+                 support::format("the result of '{}' does not fit in '{}'",
+                                 symbol, hir_.types.to_string(type)));
+}
+
+llvm::Value* IrEmitter::emit_arithmetic(ast::BinaryOp op, TypeId type,
+                                        llvm::Value* lhs, llvm::Value* rhs,
+                                        std::string_view symbol)
+{
+    if (opts_.overflow_checks) {
+        const auto [value, overflows] =
+            emit_overflowing(op, is_unsigned_type(type), lhs, rhs);
+        emit_overflow_trap(overflows, type, symbol);
+        return value;
+    }
+    switch (op) {
+    case ast::BinaryOp::Add: return builder_.CreateAdd(lhs, rhs);
+    case ast::BinaryOp::Sub: return builder_.CreateSub(lhs, rhs);
+    default: return builder_.CreateMul(lhs, rhs);
+    }
+}
+
 llvm::Value* IrEmitter::emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
-                                        bool is_unsigned, bool remainder)
+                                        TypeId operand_ty, bool remainder)
 {
     llvm::Type* type = rhs->getType();
     llvm::Value* zero = llvm::ConstantInt::get(type, 0);
     emit_trap_if(builder_.CreateICmpEQ(rhs, zero), diag::Code::RT0001,
                  "integer division by zero");
-    if (is_unsigned) {
+    if (is_unsigned_type(operand_ty)) {
         return remainder ? builder_.CreateURem(lhs, rhs)
                          : builder_.CreateUDiv(lhs, rhs);
     }
     // LLVM leaves `MIN / -1` undefined, so -1 never reaches it.
     llvm::Value* negates = builder_.CreateICmpEQ(
         rhs, llvm::Constant::getAllOnesValue(type));
+    if (opts_.overflow_checks && !remainder)
+        emit_overflow_trap(
+            builder_.CreateAnd(negates, emit_is_least(lhs)), operand_ty, "/");
     llvm::Value* safe = builder_.CreateSelect(
         negates, llvm::ConstantInt::get(type, 1), rhs);
     if (remainder) {
@@ -263,21 +316,39 @@ llvm::Value* IrEmitter::emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
                                  builder_.CreateSDiv(lhs, safe));
 }
 
+llvm::Value* IrEmitter::emit_is_least(llvm::Value* value)
+{
+    llvm::Type* type = value->getType();
+    return builder_.CreateICmpEQ(
+        value, llvm::ConstantInt::get(type, llvm::APInt::getSignedMinValue(
+                                                type->getIntegerBitWidth())));
+}
+
 llvm::Value* IrEmitter::emit_int_power(llvm::Value* base, llvm::Value* exp,
-                                       bool is_unsigned)
+                                       TypeId operand_ty)
 {
     llvm::Type* type = base->getType();
+    const bool is_unsigned = is_unsigned_type(operand_ty);
+    const bool checks = opts_.overflow_checks;
+    llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+    if (!is_unsigned)
+        emit_trap_if(builder_.CreateICmpSLT(exp, zero), diag::Code::RT0005,
+                     "negative integer exponent");
     const std::string name =
         support::format("__slang_pow_{}{}", is_unsigned ? 'u' : 'i',
                         type->getIntegerBitWidth());
     llvm::Function* power = mod_.getFunction(name);
     if (power == nullptr) {
-        power = emit_helper_fn(name, type, {type, type}, [&](llvm::Function* fn) {
-            llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+        // Returns the power, and whether it did not fit.
+        llvm::Type* both = llvm::StructType::get(ctx_, {type, i1_ty_});
+        power = emit_helper_fn(name, both, {type, type}, [&](llvm::Function* fn) {
             llvm::Value* one = llvm::ConstantInt::get(type, 1);
-            if (!is_unsigned)
-                emit_trap_if(builder_.CreateICmpSLT(fn->getArg(1), zero),
-                             diag::Code::RT0005, "negative integer exponent");
+            const auto times = [&](llvm::Value* a, llvm::Value* b) {
+                return checks ? emit_overflowing(ast::BinaryOp::Mul,
+                                                 is_unsigned, a, b)
+                              : Overflowing{.value = builder_.CreateMul(a, b),
+                                            .overflows = builder_.getFalse()};
+            };
             // Square and multiply, one bit of the exponent at a time.
             auto* entry = builder_.GetInsertBlock();
             auto* loop = llvm::BasicBlock::Create(ctx_, "pow.loop", fn);
@@ -288,23 +359,119 @@ llvm::Value* IrEmitter::emit_int_power(llvm::Value* base, llvm::Value* exp,
             auto* result = builder_.CreatePHI(type, 2, "result");
             auto* square = builder_.CreatePHI(type, 2, "square");
             auto* left = builder_.CreatePHI(type, 2, "left");
+            auto* lost = builder_.CreatePHI(i1_ty_, 2, "lost");
             builder_.CreateCondBr(builder_.CreateICmpEQ(left, zero), done, body);
             builder_.SetInsertPoint(body);
-            llvm::Value* odd = builder_.CreateTrunc(left, builder_.getInt1Ty());
-            llvm::Value* next = builder_.CreateSelect(
-                odd, builder_.CreateMul(result, square), result);
+            llvm::Value* odd = builder_.CreateTrunc(left, i1_ty_);
+            const Overflowing product = times(result, square);
+            const Overflowing squared = times(square, square);
+            llvm::Value* rest = builder_.CreateLShr(left, one);
+            // A square that does not fit matters only if it is used later.
+            llvm::Value* lost_now = builder_.CreateOr(
+                builder_.CreateAnd(odd, product.overflows),
+                builder_.CreateAnd(builder_.CreateICmpNE(rest, zero),
+                                   squared.overflows));
             result->addIncoming(one, entry);
-            result->addIncoming(next, body);
+            result->addIncoming(
+                builder_.CreateSelect(odd, product.value, result), body);
             square->addIncoming(fn->getArg(0), entry);
-            square->addIncoming(builder_.CreateMul(square, square), body);
+            square->addIncoming(squared.value, body);
             left->addIncoming(fn->getArg(1), entry);
-            left->addIncoming(builder_.CreateLShr(left, one), body);
+            left->addIncoming(rest, body);
+            lost->addIncoming(builder_.getFalse(), entry);
+            lost->addIncoming(builder_.CreateOr(lost, lost_now), body);
             builder_.CreateBr(loop);
             builder_.SetInsertPoint(done);
-            builder_.CreateRet(result);
+            builder_.CreateAggregateRet(
+                std::array<llvm::Value*, 2>{result, lost}.data(), 2);
         });
     }
-    return builder_.CreateCall(power, {base, exp});
+    llvm::Value* both = builder_.CreateCall(power, {base, exp});
+    if (checks)
+        emit_overflow_trap(builder_.CreateExtractValue(both, 1), operand_ty,
+                           "**");
+    return builder_.CreateExtractValue(both, 0);
+}
+
+llvm::Value* IrEmitter::emit_option(TypeId option, llvm::Value* value,
+                                    llvm::Value* is_none)
+{
+    const auto& type = std::get<EnumType>(hir_.types.get(option).kind);
+    const auto& variants = hir_.enums[type.enum_id].variants;
+    const std::uint32_t some = variants[0].name == "Some" ? 0 : 1;
+    llvm::Type* ety = enum_types_[type.enum_id];
+    llvm::AllocaInst* slot =
+        spill(llvm::Constant::getNullValue(ety), "option");
+    builder_.CreateStore(
+        builder_.CreateSelect(is_none, llvm::ConstantInt::get(i32_ty_, 1 - some),
+                              llvm::ConstantInt::get(i32_ty_, some)),
+        builder_.CreateStructGEP(ety, slot, 0));
+    store_enum_payload(slot, type.enum_id, some, 0, value);
+    return builder_.CreateLoad(ety, slot);
+}
+
+std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call,
+                                                            TypeId res_ty)
+{
+    std::string_view name = call.callee_name;
+    if (!name.starts_with("__slang_"))
+        return std::nullopt;
+    name.remove_prefix(std::string_view("__slang_").size());
+    const bool wraps = name.starts_with("wrapping_");
+    if (!wraps && !name.starts_with("checked_"))
+        return std::nullopt;
+    const std::string_view op = name.substr(name.find('_') + 1);
+
+    const TypeId type = call.args[0]->type;
+    const bool is_unsigned = is_unsigned_type(type);
+    const auto operands = emit_operands(call.args);
+    llvm::Value* a = operands[0];
+    if (op == "as") {
+        // Both ways in a type that holds every value of either.
+        const auto& option = std::get<EnumType>(hir_.types.get(res_ty).kind);
+        const TypeId to = hir_.enums[option.enum_id].type_args[0];
+        llvm::Type* target = lower_type(to);
+        const bool to_unsigned = is_unsigned_type(to);
+        llvm::Type* wide = builder_.getIntNTy(
+            std::max(a->getType()->getIntegerBitWidth(),
+                     target->getIntegerBitWidth()) + 1);
+        llvm::Value* value = builder_.CreateIntCast(a, target, !is_unsigned);
+        llvm::Value* differs = builder_.CreateICmpNE(
+            builder_.CreateIntCast(a, wide, !is_unsigned),
+            builder_.CreateIntCast(value, wide, !to_unsigned));
+        return emit_option(res_ty, value, differs);
+    }
+    if (op == "div") {
+        llvm::Value* b = operands[1];
+        llvm::Value* bad = builder_.CreateIsNull(b);
+        if (!is_unsigned)
+            bad = builder_.CreateOr(
+                bad, builder_.CreateAnd(
+                         emit_is_least(a),
+                         builder_.CreateICmpEQ(
+                             b, llvm::Constant::getAllOnesValue(b->getType()))));
+        llvm::Value* safe = builder_.CreateSelect(
+            bad, llvm::ConstantInt::get(b->getType(), 1), b);
+        return emit_option(res_ty,
+                           is_unsigned ? builder_.CreateUDiv(a, safe)
+                                       : builder_.CreateSDiv(a, safe),
+                           bad);
+    }
+    // `-a` is `0 - a`.
+    llvm::Value* lhs =
+        op == "neg" ? llvm::Constant::getNullValue(a->getType()) : a;
+    llvm::Value* rhs = op == "neg" ? a : operands[1];
+    const auto kind = op == "add"   ? ast::BinaryOp::Add
+                      : op == "mul" ? ast::BinaryOp::Mul
+                                    : ast::BinaryOp::Sub;
+    if (wraps) {
+        return kind == ast::BinaryOp::Add   ? builder_.CreateAdd(lhs, rhs)
+               : kind == ast::BinaryOp::Mul ? builder_.CreateMul(lhs, rhs)
+                                            : builder_.CreateSub(lhs, rhs);
+    }
+    const auto [value, overflows] =
+        emit_overflowing(kind, is_unsigned, lhs, rhs);
+    return emit_option(res_ty, value, overflows);
 }
 
 llvm::Value* IrEmitter::emit_shift(llvm::Value* lhs, llvm::Value* rhs,

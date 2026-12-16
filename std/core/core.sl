@@ -221,13 +221,13 @@ pub struct FnvHasher {
         const n = bytes.len();
         for var i: usize = 0; i < n; i += 1 {
             self.state = self.state ^ (bytes[i] as u64);
-            self.state = self.state * 1099511628211;
+            self.state = self.state.wrapping_mul(1099511628211);
         }
     }
 
     pub fun write_u64(self: *mut Self, v: u64) {
         self.state = self.state ^ v;
-        self.state = self.state * 1099511628211;
+        self.state = self.state.wrapping_mul(1099511628211);
     }
 
     pub fun finish(self: *Self) -> u64 {

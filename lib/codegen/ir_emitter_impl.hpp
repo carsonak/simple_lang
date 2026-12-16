@@ -598,17 +598,56 @@ private:
     llvm::Value* emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
                                     llvm::Value* lhs, llvm::Value* rhs);
 
-    /// @brief Integer `/` or `%`. A zero divisor stops the program. The smallest
-    ///        value divided by -1 wraps, like the other operators.
-    llvm::Value* emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
-                                 bool is_unsigned, bool remainder);
+    /// @brief A result, and whether it is the wrong one.
+    struct Overflowing {
+        llvm::Value* value;     ///< Low bits of the result.
+        llvm::Value* overflows; ///< `i1`: the result did not fit.
+    };
 
-    /// @brief Integer `**`, which wraps. A negative exponent stops the program.
+    /// @brief `+`, `-`, or `*` of integers, with whether the result fits.
+    Overflowing emit_overflowing(ast::BinaryOp op, bool is_unsigned,
+                                 llvm::Value* lhs, llvm::Value* rhs);
+
+    /// @brief Stops the program when a result does not fit.
+    /// @param overflows `i1` condition.
+    /// @param type Integer type of the result.
+    /// @param symbol Operator as written.
+    void emit_overflow_trap(llvm::Value* overflows, TypeId type,
+                            std::string_view symbol);
+
+    /// @brief `+`, `-`, or `*` of integers as the operator means it: checked
+    ///        with EmitOptions::overflow_checks, otherwise it wraps.
+    llvm::Value* emit_arithmetic(ast::BinaryOp op, TypeId type,
+                                 llvm::Value* lhs, llvm::Value* rhs,
+                                 std::string_view symbol);
+
+    /// @brief Integer `/` or `%`. A zero divisor stops the program. The smallest
+    ///        value divided by -1 is an overflow, as for the other operators.
+    llvm::Value* emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
+                                 TypeId operand_ty, bool remainder);
+
+    /// @brief Tells whether a signed integer is the smallest of its type.
+    llvm::Value* emit_is_least(llvm::Value* value);
+
+    /// @brief Integer `**`. A negative exponent stops the program, and so does a
+    ///        result that does not fit, as for emit_arithmetic().
     /// @param base Value of any width.
     /// @param exp Exponent of the same type.
-    /// @param is_unsigned Whether the type has no negative values.
+    /// @param operand_ty Type of both.
     llvm::Value* emit_int_power(llvm::Value* base, llvm::Value* exp,
-                                bool is_unsigned);
+                                TypeId operand_ty);
+
+    /// @brief Makes an `Option`.
+    /// @param option Type `Option![T]`.
+    /// @param value The `T`; not read when @p is_none.
+    /// @param is_none `i1`: make a `None`.
+    llvm::Value* emit_option(TypeId option, llvm::Value* value,
+                             llvm::Value* is_none);
+
+    /// @brief Emits `checked_add`, `wrapping_add`, `checked_as` and so on.
+    /// @return `std::nullopt` for a call of something else.
+    std::optional<llvm::Value*> emit_integer_builtin(const HirCall& call,
+                                                     TypeId res_ty);
 
     /// @brief Shift by any amount. Amounts of the width or more (negative ones
     ///        count as huge) shift everything out, leaving 0 or the sign.

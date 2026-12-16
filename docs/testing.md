@@ -40,7 +40,7 @@ The name says what must happen:
 | `x.ir.sl` | have LLVM IR that satisfies its `// CHECK` lines |
 | a directory with `slang.toml` | the same for a program of several modules |
 
-- `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same.
+- `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same. The executable of a `.trap` is built with `--overflow-checks`; that of a `.run` is not, so a `.run` that relies on either way shows it.
 - Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
 - Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
 - `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.

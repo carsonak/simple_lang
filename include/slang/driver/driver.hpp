@@ -51,6 +51,7 @@ struct DriverOptions {
     diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
+    bool overflow_checks = false;      ///< `--overflow-checks`; see checks_overflow().
     bool frame_pointers = false;       ///< Preserve frame pointers (`--frame-pointers`).
     bool profile_alloc = false;        ///< Enable allocation telemetry (`--profile=alloc`).
     bool profile_region = false;       ///< Enable region telemetry (`--profile=region`).
@@ -59,6 +60,17 @@ struct DriverOptions {
     support::LogLevel log_level = support::LogLevel::Off; ///< Active logging severity threshold.
     support::LogCategory log_categories = support::LogCategory::All; ///< Enabled logging subsystem filter.
 };
+
+/// @brief Tells whether integer arithmetic stops the program when a result
+///        does not fit, instead of wrapping.
+/// @param options Command line.
+/// @return `true` for `run`, `test`, `-O0`, and `--overflow-checks`.
+[[nodiscard]] constexpr bool checks_overflow(const DriverOptions& options)
+{
+    return options.overflow_checks || options.command == Command::Run ||
+           options.command == Command::Test ||
+           options.opt_level == codegen::OptLevel::O0;
+}
 
 /// @brief Parses CLI arguments into DriverOptions.
 /// @param argc Argument count (including program name at index `0`).

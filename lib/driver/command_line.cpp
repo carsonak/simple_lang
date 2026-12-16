@@ -205,6 +205,8 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
         opts.opt_level = codegen::OptLevel::O3;
     } else if (arg == "-g") {
         opts.emit_debug_info = true;
+    } else if (arg == "--overflow-checks") {
+        opts.overflow_checks = true;
     } else if (arg == "--frame-pointers") {
         opts.frame_pointers = true;
     } else if (arg == "--instrument-functions") {
@@ -370,6 +372,8 @@ A file named '-' is read from standard input.
 Options:
   -O0 | -O1 | -O2 | -O3     How much to optimise (default -O0)
   -g                        Add debug information
+  --overflow-checks         Stop when a result does not fit its integer type.
+                            run, test, and -O0 always do; otherwise it wraps
   --error-format=full|short
                             'short' prints each error on one line, for tools
   --std-path=<dir>          Use the standard library in <dir>

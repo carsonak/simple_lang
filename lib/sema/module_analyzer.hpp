@@ -901,6 +901,21 @@ private:
         std::unique_ptr<HirExpr>& recv, TypeId recv_ty, std::string_view method,
         const ast::CallExpr& call, source::SourceSpan span);
 
+    // integer_methods.cpp
+
+    /// @brief Returns `Option![value]`.
+    /// @return The error type, after reporting, when std.core is not loaded.
+    TypeId option_of(TypeId value, source::SourceSpan span);
+
+    /// @brief Lowers `checked_add`, `wrapping_add`, `checked_as![T]` and so on.
+    /// @param recv Lowered receiver; taken only when a method is found.
+    /// @param recv_ty Type of the receiver, behind a pointer if it is one.
+    /// @return Null when @p recv_ty is no fixed-width integer or has no such method.
+    std::unique_ptr<HirExpr> lower_integer_method(
+        std::unique_ptr<HirExpr>& recv, TypeId recv_ty,
+        const ast::FieldExpr& fld, const ast::CallExpr& call,
+        source::SourceSpan span);
+
     /// @brief Lowers a method of `String`; those of `str` work on it too.
     /// @param recv The `String` or a pointer to it; taken when handled.
     /// @return The call, or null when `String` has no method of that name.

@@ -37,7 +37,7 @@ TEST_CASE("Invalid indexes, slices, and divisors stop the program",
     CHECK(run_std_program("slang_arith_edge_test", R"SL(fun main() -> i32 {
     var min: i8 = -128;
     var minus: i8 = -1;
-    if min / minus != min or min % minus != 0 { return 1; }
+    if min.checked_div(minus).is_some() or min % minus != 0 { return 1; }
     var one: i64 = 1;
     var far: i64 = 70;
     var back: i64 = -1;

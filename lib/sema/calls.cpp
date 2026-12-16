@@ -462,6 +462,8 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     }
     if (auto e = lower_builtin_method(recv, recv_ty, fld.field, call, span))
         return e;
+    if (auto e = lower_integer_method(recv, recv_ty, fld, call, span))
+        return e;
 
     if (is_type_param(recv_ty))
         return lower_bound_call(recv_ty, std::move(recv), fld.field,

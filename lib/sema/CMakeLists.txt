@@ -13,6 +13,7 @@ add_library(
     declarations.cpp
     expressions.cpp
     generics.cpp
+    integer_methods.cpp
     json_derive.cpp
     literals.cpp
     module_analyzer.cpp

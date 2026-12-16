@@ -371,6 +371,7 @@ private:
         codegen::EmitOptions emit_opts{
             .emit_debug_info = options_.emit_debug_info,
             .frame_pointers = options_.frame_pointers,
+            .overflow_checks = checks_overflow(options_),
             .profile_alloc = options_.profile_alloc,
             .profile_region = options_.profile_region,
             .profile_coro = options_.profile_coro,

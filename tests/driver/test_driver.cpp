@@ -687,3 +687,20 @@ TEST_CASE("Imports that cannot be loaded are reported where they stand",
     CHECK(std::ranges::count(errors, '\n') == 1);
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("run, test, and -O0 check for overflow, other builds when told",
+          "[driver]")
+{
+    const auto checks = [](std::vector<const char*> args) {
+        args.push_back("a.sl");
+        const auto options = parse(std::move(args));
+        REQUIRE(options.has_value());
+        return checks_overflow(*options);
+    };
+    CHECK(checks({"run"}));
+    CHECK(checks({"run", "-O3"}));
+    CHECK(checks({"build"}));
+    CHECK(checks({"build", "-O2", "--overflow-checks"}));
+    CHECK_FALSE(checks({"build", "-O1"}));
+    CHECK_FALSE(checks({"dump", "ir", "-O3"}));
+}

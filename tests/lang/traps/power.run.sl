@@ -6,8 +6,8 @@ fun unsigned(a: u64, n: u64) -> u64 { return a ** n; }
 fun big(a: bigint, n: bigint) -> bigint { return a ** n; }
 fun big_small(a: bigint, n: i8) -> bigint { return a ** n; }
 fun main() {
-    println(f"{pow(3, 4)} {pow(0, 0)} {pow(-2, 63)} {pow(2, 64)} {2.0 ** -1.0}");
-    println(f"{pow8(-3, 3)} {pow8(2, 7)} {pow8(3, 127)}");
+    println(f"{pow(3, 4)} {pow(0, 0)} {pow(-2, 63)} {pow(2, 62)} {2.0 ** -1.0}");
+    println(f"{pow8(-3, 3)} {pow8(-2, 7)} {pow8(-1, 127)}");
     println(f"{wide(3, 70)}");
     println(f"{unsigned(1, 18446744073709551615)}");
     println(f"{big(3, 70)} {big(-1, 18446744073709551617)} {big(0, 0)} {big_small(-2, 3)}");

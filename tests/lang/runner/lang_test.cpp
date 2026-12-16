@@ -460,6 +460,9 @@ private:
         const std::string how = "built with " + flags.back();
         const fs::path exe = dir_.path() / "program";
         flags.insert(flags.begin(), {"build", "-o", exe.string()});
+        // Arithmetic that does not fit wraps in an optimised build, unless told.
+        if (test_.kind == Kind::Trap)
+            flags.push_back("--overflow-checks");
         const auto built = compile(std::move(flags));
         if (!built)
             return;
