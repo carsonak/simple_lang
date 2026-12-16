@@ -298,6 +298,17 @@ public:
             return;
         test_.entry = dir_.path() /
                       (test_.is_test_files ? "example_test.sl" : "example.sl");
+        if (!test_.files.empty()) {
+            test_.entry.replace_filename("main.sl");
+            test_.files.push_back({.name = "slang.toml",
+                                   .source = "[package]\nname = \"example\"\n"});
+        }
+        for (const ExampleFile& file : test_.files) {
+            const fs::path path = dir_.path() / file.name;
+            std::error_code ec;
+            fs::create_directories(path.parent_path(), ec);
+            std::ofstream(path, std::ios::binary) << file.source;
+        }
         std::ofstream(test_.entry, std::ios::binary) << test_.source;
     }
 
@@ -685,6 +696,8 @@ TestList doc_tests(const fs::path& path)
     if (path.extension() == ".sl")
         text = doc_comments(text);
     LangTest test;
+    std::vector<ExampleFile> files; // Of the next example.
+    std::string file_name;          // Of the block that is such a file.
     bool in_example = false; // Inside a block of simple_lang.
     bool in_output = false;  // Inside what the last example prints.
     bool in_other = false;   // Inside a block of something else.
@@ -704,8 +717,13 @@ TestList doc_tests(const fs::path& path)
         }
         if (in_example || in_output || in_other) {
             takes_output = in_example && test.kind == Kind::Run;
-            if (in_example)
+            if (in_example && !file_name.empty()) {
+                files.push_back({.name = std::exchange(file_name, {}),
+                                 .source = std::exchange(test, {}).source});
+            } else if (in_example) {
+                test.files = std::exchange(files, {});
                 found.tests.push_back(std::exchange(test, {}));
+            }
             in_example = in_output = in_other = false;
             continue;
         }
@@ -731,6 +749,8 @@ TestList doc_tests(const fs::path& path)
             test.kind = Kind::Run;
         } else if (marks.size() == 2 && marks[1] == "test") {
             test.is_test_files = true;
+        } else if (marks.size() == 2 && marks[1].starts_with("file=")) {
+            file_name = value("file=");
         } else if (marks.size() == 2 && marks[1].starts_with("trap=")) {
             test.kind = Kind::Trap;
             test.trap = value("trap=");
@@ -743,10 +763,13 @@ TestList doc_tests(const fs::path& path)
                                              std::string_view(code))});
         } else {
             found.problems.push_back(std::format(
-                "{}: unknown mark in '{}'; use reject=, trap=, run, test, or ignore=",
+                "{}: unknown mark in '{}'; use reject=, trap=, run, test, file=, or ignore=",
                 test.path.string(), bare));
         }
     }
+    if (!files.empty())
+        found.problems.push_back(std::format(
+            "{}: no example uses '{}'", path.string(), files.front().name.string()));
     return found;
 }
 

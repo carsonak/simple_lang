@@ -242,6 +242,14 @@ TEST_CASE("Examples in documents are tests", "[lang]")
     CHECK(report(print + "Prints:\n").empty());
     CHECK(report(print + "\n```text output\n1\n```\n").empty());
     CHECK(report(print + "\n```text output\n2\n```\n").contains("line 1 of the"));
+    const std::string file = "```slang file=a/b.sl\npub fun one() -> i64 { return "
+                             "1; }\n```\n";
+    const std::string uses =
+        "import a;\nfun main() { println(f\"{a.one()}\"); }\n```\n";
+    CHECK(report(file + "Then:\n```slang run\n" + uses + "```text output\n1\n```\n")
+              .empty());
+    CHECK(report("```slang reject=M0001\n" + uses).empty());
+    CHECK(report(file).contains("no example uses 'a/b.sl'"));
     CHECK(report("```slang trap=RT0001\nfun main() { var z = 0; _ = 1 / z; }\n"
                  "```\n")
               .empty());

@@ -34,6 +34,12 @@ struct Finding {
     auto operator<=>(const Finding&) const = default;
 };
 
+/// @brief A file that an example needs beside its own.
+struct ExampleFile {
+    std::filesystem::path name; ///< Where it lies, e.g. `shapes/area.sl`.
+    std::string source;         ///< Its content.
+};
+
 /// @brief One test: a file, a directory with a `slang.toml`, or an example in
 ///        a document.
 struct LangTest {
@@ -50,6 +56,7 @@ struct LangTest {
     bool is_test_files = false; ///< Compiled and run with `slangc test`.
     std::vector<Finding> expected = {};      ///< Codes marked with `//~`.
     std::string source = {};                 ///< Program of an example.
+    std::vector<ExampleFile> files = {};     ///< Other files of that program.
     std::string output = {};                 ///< What an example prints, when it says so.
 };
 
@@ -89,7 +96,9 @@ read_test(const std::filesystem::path& path);
 /// The words after "slang" on the first line of a block say what it must do:
 /// `reject=S0041,S0042` gives exactly these codes, `run` runs to its end and
 /// prints what a block "text output" after it shows, `trap=RT0010` stops with
-/// that code, `test` is a test file whose tests pass, and `ignore=reason` is left out. Without any it compiles.
+/// that code, `test` is a test file whose tests pass, and `ignore=reason` is left
+/// out. Without any it compiles. `file=shapes/area.sl` is a file of the next example
+/// that has no such mark, which is then the `main.sl` of a project.
 /// @param path A Markdown file, or a `.sl` file with examples in its `///`
 ///             comments.
 /// @return Tests named `file.md:line`, and blocks with a wrong mark.
