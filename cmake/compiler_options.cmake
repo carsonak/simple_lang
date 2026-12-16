@@ -14,13 +14,16 @@ option(
     "Prefer mold or lld over the default linker when available"
     ON
 )
-option(SIMPLE_LANG_ENABLE_LTO "Link-time optimization outside Debug builds" OFF)
+option(SIMPLE_LANG_ENABLE_LTO "Link-time optimization in Release builds" ON)
 
 if(SIMPLE_LANG_ENABLE_LTO)
     check_ipo_supported(RESULT _slang_lto_supported OUTPUT _slang_lto_msg)
     if(_slang_lto_supported)
+        # Not ..._RELEASE ON: that would win over the targets that turn it off
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+        foreach(config IN ITEMS DEBUG RELWITHDEBINFO MINSIZEREL)
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_${config} OFF)
+        endforeach()
     else()
         message(WARNING "LTO is not supported: ${_slang_lto_msg}")
     endif()
@@ -158,6 +161,27 @@ target_compile_options(
         "$<$<CONFIG:Release>:${_slang_release_flags}>"
         "$<$<CONFIG:Debug>:-Og>"
 )
+
+# The compiler tells the fuzzers which of its code an input reaches
+if(SIMPLE_LANG_ENABLE_FUZZING)
+    set(CMAKE_REQUIRED_FLAGS "-fsanitize=fuzzer")
+    check_cxx_source_compiles(
+        "#include <cstddef>
+        extern \"C\" int LLVMFuzzerTestOneInput(const unsigned char*, std::size_t);
+        int LLVMFuzzerTestOneInput(const unsigned char*, std::size_t) { return 0; }"
+        SLANG_HAS_FUZZER
+    )
+    unset(CMAKE_REQUIRED_FLAGS)
+    if(NOT SLANG_HAS_FUZZER)
+        message(FATAL_ERROR "SIMPLE_LANG_ENABLE_FUZZING needs Clang's libFuzzer")
+    endif()
+    target_compile_options(
+        slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link
+    )
+    target_link_options(
+        slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link
+    )
+endif()
 
 # _GLIBCXX_ASSERTIONS checks indexes and empty containers in libstdc++. Unlike
 # _GLIBCXX_DEBUG it keeps the layout of types, so prebuilt LLVM and Catch2 fit.
