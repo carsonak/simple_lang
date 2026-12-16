@@ -32,6 +32,7 @@ need valgrind "instruction counts"
 want g++-15 "the second compiler, whose warnings differ"
 want go "the Go side of the benchmarks"
 want rustc "the Rust side of the benchmarks"
+want cargo "the Rust kernels that need crates"
 want /usr/bin/time "peak memory in the benchmarks"
 exit $missing
 """

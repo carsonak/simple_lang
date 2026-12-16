@@ -64,7 +64,7 @@ def main() -> int:
         note = "  TOO MANY" if is_worse else ""
         if before is None:
             note = "  not in the baseline"
-        print(f"{name:8} {now:13,} {change:+7.1%}{note}")
+        print(f"{name:12} {now:13,} {change:+7.1%}{note}")
     if options.update:
         BASELINE.write_text(json.dumps(counts, indent=4) + "\n")
     elif min(now / baseline.get(name, now) for name, now in counts.items()) < 1 - ALLOWED:

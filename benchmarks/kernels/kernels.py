@@ -13,6 +13,7 @@ SMALL = {
     "chan": 20_000,
     "json": 2_000,
     "loop": 1_000_000,
+    "loop_modules": 1_000_000,
     "map": 20_000,
     "slice": 5,
     "sort": 1_000,
@@ -22,6 +23,8 @@ SMALL = {
 }
 # Objects in the file that the json kernel reads (about 13.5 MB)
 JSON_OBJECTS = 300_000
+# Rust kernels that need crates; rustc alone builds the others
+CARGO = {"big", "json", "spawn"}
 
 
 def write_json(path: Path, objects: int) -> None:
@@ -39,6 +42,23 @@ def write_json(path: Path, objects: int) -> None:
         )
 
 
+def build_with_cargo(name: str, out: Path) -> list[str] | None:
+    """Builds a Rust kernel that needs crates, in the versions of Cargo.lock.
+
+    Returns the command that runs it, or None when Cargo is not installed.
+    """
+    if shutil.which("cargo") is None:
+        return None
+    target = out / "cargo"
+    subprocess.run(
+        ["cargo", "build", "--quiet", "--release", "--locked", "--bin", name,
+         "--manifest-path", str(HERE / "rust/Cargo.toml"),
+         "--target-dir", str(target)],
+        check=True,
+    )
+    return [str(target / "release" / name)]
+
+
 def build(language: str, name: str, out: Path, slangc: Path) -> list[str] | None:
     """Builds a kernel.
 
@@ -52,8 +72,12 @@ def build(language: str, name: str, out: Path, slangc: Path) -> list[str] | None
         return [python, str(source)] if python else None
     suffix = {"slang": "sl", "go": "go", "rust": "rs"}[language]
     source = HERE / language / f"{name}.{suffix}"
+    if language == "slang" and not source.exists():
+        source = HERE / language / name / "main.sl"  # A kernel of several modules
     if not source.exists():
         return None
+    if language == "rust" and name in CARGO:
+        return build_with_cargo(name, out)
     program = out / f"{language}-{name}"
     if language == "slang":
         command = [str(slangc), "build", "-O3", "-o", str(program), str(source)]
