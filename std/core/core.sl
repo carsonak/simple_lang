@@ -17,6 +17,13 @@ fun __core_atomic_add(p: *mut i64, v: i64) -> i64;
 @[intrinsic("atomic_sub_i64")]
 fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
 
+/// Bytes that `count` values of a type take. More than a `usize` can say gives
+/// the largest number, for which no memory is found (RT0003) in any build.
+@[inline]
+pub fun bytes_of![T](count: usize) -> usize {
+    return count.checked_mul(size_of![T]()).unwrap_or(-1 as usize);
+}
+
 /// Where a container keeps its memory: the region that was active when the
 /// container was created, or the heap when there was none.
 ///

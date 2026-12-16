@@ -82,6 +82,16 @@ int32_t ret_errno(ssize_t rc) noexcept
     return static_cast<int32_t>(rc);
 }
 
+/// @brief Turns a size that a program computed into one for `malloc`.
+/// @param size Bytes; negative when the program asked for more than there can be.
+/// @return At least 1. The program stops when @p size is negative.
+size_t byte_count(int64_t size)
+{
+    if (size < 0)
+        slang_rt_panic("RT0003", "out of memory: the size is too large");
+    return size > 0 ? static_cast<size_t>(size) : 1U;
+}
+
 } // namespace
 
 /// @cond
@@ -304,7 +314,7 @@ int64_t slang_rt_os_clock_ns(void)
 
 void* slang_rt_mem_alloc(int64_t size)
 {
-    const size_t sz = size > 0 ? static_cast<size_t>(size) : 1U;
+    const size_t sz = byte_count(size);
     slang_rt_profile_record_alloc(sz);
     void* out = std::calloc(1U, sz);
     if (out == nullptr)
@@ -314,7 +324,7 @@ void* slang_rt_mem_alloc(int64_t size)
 
 void* slang_rt_mem_realloc(void* ptr, int64_t new_size)
 {
-    const size_t sz = new_size > 0 ? static_cast<size_t>(new_size) : 1U;
+    const size_t sz = byte_count(new_size);
     slang_rt_profile_record_alloc(sz);
     void* out = std::realloc(ptr, sz);
     if (out == nullptr)

@@ -218,7 +218,7 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 
 ### 3.2 `std.collections`
 All containers have `len()`, `is_empty()`, and room for `cap` elements from the start with `Vec![T](cap: n)`, and allocate from the active region. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
-- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)`, `swap(i, j)`, `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
+- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)` and `swap(i, j)` (a missing element stops the program, `RT0010`), `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
 - **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`.
 - **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: K) -> Option![*V]`, `get_mut(k: K) -> Option![*mut V]`, `remove(k: K) -> Option![V]`, `contains(k: K) -> bool`, `entry_from(slot: usize) -> Option![(usize, *K, *V)]` (walks the entries: start at 0, go on from the returned slot + 1, stop at `None`), `len() -> usize`.
 - **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`.

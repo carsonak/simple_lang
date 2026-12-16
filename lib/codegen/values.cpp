@@ -78,7 +78,7 @@ llvm::Value* IrEmitter::encode_word(llvm::Value* val, TypeId id)
     llvm::Type* ty = val->getType();
     if (is_boxed_word(id)) {
         llvm::Value* box = builder_.CreateCall(
-            rt_fn("malloc", ptr_ty_, {i64_ty_}),
+            rt_fn("slang_rt_mem_alloc", ptr_ty_, {i64_ty_}),
             {llvm::ConstantInt::get(
                 i64_ty_, mod_.getDataLayout().getTypeAllocSize(ty))});
         builder_.CreateStore(val, box);

@@ -143,12 +143,12 @@ struct Vec2 {
 - **Operand types**: Both sides of an operator have the same type; convert one with `as` (`a as i64 + b`). Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool`, and pointers. Structs, enums, tuples, arrays, slices, unions, and `Any` have no built-in operators (`S0028`). `bigint` also has `&`, `|`, `^`, `~`, `<<`, and `>>`. <!-- rule: expr.operands -->
 - **What stops the program**: some mistakes show only while a program runs. It then ends with a code and a message:
   - Integer `/` and `%` by zero, also of `bigint`, `bigrat`, and `bigfloat` (`RT0001`). A float gives infinity or NaN. <!-- rule: trap.division -->
-  - An index outside an array or slice (`RT0010`). <!-- rule: trap.index -->
+  - An index outside an array or slice, or a `Vec.set` or `swap` of an element that is not there (`RT0010`). <!-- rule: trap.index -->
   - Slice bounds that are outside the array or slice, or out of order (`RT0011`). <!-- rule: trap.slice -->
   - A negative exponent of an integer, or one that gives a `bigint` of more than 2^30 bits (`RT0005`). <!-- rule: trap.power -->
   - Shifting a `bigint` by a negative amount, or left by more than 2^30 (`RT0005`). Shifting a fixed-width integer by its width or more, or by a negative amount, leaves `0`, or the sign when a signed number is shifted right. <!-- rule: trap.shift -->
   - Converting NaN or infinity to `bigint`, and the square root of a negative `bigfloat` (`RT0006`). <!-- rule: trap.number -->
-  - No memory left (`RT0003`). <!-- rule: trap.memory -->
+  - No memory left, or a size that no memory can have, such as `Vec![i64](1 << 61)` (`RT0003`). <!-- rule: trap.memory -->
   - Taking the result of a task a second time when it can only be moved (`RT0008`). <!-- rule: trap.task -->
   - Using a container whose region has ended (`RT0002`). <!-- rule: trap.region -->
   - Text from bytes that are not UTF-8, where a function does not return a `Result` (`RT0012`). <!-- rule: trap.utf8 -->

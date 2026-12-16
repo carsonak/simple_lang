@@ -36,6 +36,8 @@ constexpr size_t kMaxPooledSlabBytes = 256 * 1024;
 constexpr size_t kMadviseThreshold = 64 * 1024;
 constexpr size_t kNumSizeClasses = 11; // 256, 512, 1K, 2K, 4K, 8K, 16K, 32K, 64K, 128K, 256K
 constexpr size_t kPageBytes = 4096;
+/// Largest size that a program can ask for; a pointer difference holds it.
+constexpr size_t kMaxBytes = PTRDIFF_MAX;
 
 /// Blocks of up to this many bytes are recycled through a free list.
 constexpr size_t kMaxListedBlock = size_t{16} << (SLANG_REGION_FREE_LISTS - 1U);
@@ -87,6 +89,8 @@ std::pair<size_t, size_t> classify_slab(size_t bytes) noexcept
 /// @return Newly allocated Slab header.
 Slab* alloc_raw_slab(size_t cls, size_t payload_cap)
 {
+    if (payload_cap > kMaxBytes)
+        return nullptr;
     const size_t total = offsetof(Slab, payload) + payload_cap;
     if (payload_cap >= kMadviseThreshold) {
         void* mem =
@@ -424,6 +428,10 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
         size = 1;
     if (align < 8)
         align = 8;
+    if (size > kMaxBytes) {
+        slang_rt_panic("RT0003", "out of memory: the size is too large");
+        return nullptr;
+    }
 
     if (kBlocksOnHeap) {
         void* const memory = heap_block_alloc(region, size, align);

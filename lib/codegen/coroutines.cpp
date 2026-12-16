@@ -48,7 +48,7 @@ void IrEmitter::emit_coro_dual_entry(const HirFunction& fn)
         rt_fn("llvm.coro.free", ptr_ty_, {token_ty, ptr_ty_});
     auto coro_end_fn =
         rt_fn("llvm.coro.end", i1_ty_, {ptr_ty_, i1_ty_, token_ty});
-    auto malloc_fn = rt_fn("malloc", ptr_ty_, {i64_ty_});
+    auto malloc_fn = rt_fn("slang_rt_mem_alloc", ptr_ty_, {i64_ty_});
     auto free_fn = rt_fn("free", void_ty_, {ptr_ty_});
 
     auto* null_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
@@ -129,7 +129,7 @@ llvm::Value* IrEmitter::emit_coro_spawn(const HirCall& call, TypeId ret)
         const std::uint64_t sz =
             mod_.getDataLayout().getTypeAllocSize(env_ty);
         env_ptr = builder_.CreateCall(
-            rt_fn("malloc", ptr_ty_, {i64_ty_}),
+            rt_fn("slang_rt_mem_alloc", ptr_ty_, {i64_ty_}),
             {llvm::ConstantInt::get(i64_ty_, sz == 0 ? 8 : sz)});
         for (std::uint32_t i = 0; i < arg_vals.size(); ++i) {
             llvm::Value* slot = builder_.CreateStructGEP(env_ty, env_ptr, i);

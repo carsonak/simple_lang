@@ -20,6 +20,13 @@ extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
 extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: RawPtr, len: i64, spec: RawPtr);
 
+/// Capacity for at least `needed` elements. It at least doubles, so that adding
+/// elements one by one copies each only a few times.
+fun grown(cap: usize, needed: usize) -> usize {
+    const twice = cap.checked_mul(2).unwrap_or(needed);
+    return if twice < needed { yield needed; } else { yield twice; };
+}
+
 @[coroutines(any)]
 pub struct Vec![T] {
     data: RawPtr;
@@ -31,7 +38,7 @@ pub struct Vec![T] {
     pub fun new(cap: usize = 0) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Vec![T].{
-            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap * size_of![T]()); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap)); },
             length: 0,
             cap: cap,
             arena: arena,
@@ -70,11 +77,8 @@ pub struct Vec![T] {
         if min_cap <= self.cap {
             return;
         }
-        var new_cap: usize = if self.cap == 0 { yield 8; } else { yield self.cap * 2; };
-        for new_cap < min_cap {
-            new_cap = new_cap * 2;
-        }
-        const fresh = self.arena.alloc(new_cap * size_of![T]());
+        const new_cap = grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
+        const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
         if self.length > 0 {
             slang_rt_mem_copy(fresh, self.data, (self.length * size_of![T]()) as i64);
         }
@@ -132,26 +136,35 @@ pub struct Vec![T] {
         return self.slot(idx) as *T;
     }
 
-    /// Replaces element `idx`; does nothing when it is out of range.
+    /// Whether there is an element `idx`; the program stops when there is none.
+    @[unsafe]
+    fun has(self: *Self, idx: usize) -> bool {
+        if idx >= self.length {
+            slang_rt_panic(str_ptr("RT0010"), str_ptr("index past the end of a Vec"));
+            return false;
+        }
+        return true;
+    }
+
+    /// Replaces element `idx`. The program stops when there is none (RT0010).
     @[unsafe]
     pub fun set(self: *mut Self, idx: usize, val: T) {
         self.arena.check();
-        if idx >= self.length {
-            return;
+        if self.has(idx) {
+            drop_in_place![T](self.slot(idx));
+            ptr_write![T](self.slot(idx), move val);
         }
-        drop_in_place![T](self.slot(idx));
-        ptr_write![T](self.slot(idx), move val);
     }
 
+    /// Exchanges two elements. The program stops when one is missing (RT0010).
     @[unsafe]
     pub fun swap(self: *mut Self, i: usize, j: usize) {
         self.arena.check();
-        if i == j or i >= self.length or j >= self.length {
-            return;
+        if self.has(i) and self.has(j) and i != j {
+            const a = ptr_read![T](self.slot(i));
+            ptr_write![T](self.slot(i), ptr_read![T](self.slot(j)));
+            ptr_write![T](self.slot(j), move a);
         }
-        const a = ptr_read![T](self.slot(i));
-        ptr_write![T](self.slot(i), ptr_read![T](self.slot(j)));
-        ptr_write![T](self.slot(j), move a);
     }
 
     /// Destroys the elements from `new_len` on.
@@ -251,14 +264,11 @@ pub struct ByteBuf {
 
     @[unsafe]
     pub fun reserve(self: *mut Self, extra: usize) {
-        const needed = self.length + extra;
+        const needed = self.length.checked_add(extra).unwrap_or(-1 as usize);
         if needed <= self.cap {
             return;
         }
-        var new_cap: usize = if self.cap == 0 { yield 64; } else { yield self.cap * 2; };
-        for new_cap < needed {
-            new_cap = new_cap * 2;
-        }
+        const new_cap = grown(self.cap, if needed < 64 { yield 64; } else { yield needed; });
         self.data = slang_rt_mem_realloc(self.data, new_cap as i64);
         self.cap = new_cap;
     }
@@ -386,7 +396,7 @@ pub struct Deque![T] {
     pub fun new(cap: usize = 8) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Deque![T].{
-            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap * size_of![T]()); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap)); },
             head: 0,
             length: 0,
             cap: cap,
@@ -425,9 +435,9 @@ pub struct Deque![T] {
 
     @[unsafe]
     fun grow(self: *mut Self) {
-        const new_cap: usize = if self.cap == 0 { yield 8; } else { yield self.cap * 2; };
+        const new_cap = grown(self.cap, 8);
         const elem_sz = size_of![T]();
-        const fresh = self.arena.alloc(new_cap * elem_sz);
+        const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
         for var i: usize = 0; i < self.length; i += 1 {
             slang_rt_mem_copy(ptr_offset(fresh, i * elem_sz), self.slot(i), elem_sz as i64);
         }
@@ -602,8 +612,8 @@ pub struct HashMap![K: Eq + Hash, V] {
         slang_rt_mem_set(states, 0, init_cap as i64);
         return HashMap![K, V].{
             states: states,
-            keys: arena.alloc(init_cap * size_of![K]()),
-            vals: arena.alloc(init_cap * size_of![V]()),
+            keys: arena.alloc(core.bytes_of![K](init_cap)),
+            vals: arena.alloc(core.bytes_of![V](init_cap)),
             length: 0,
             tombstones: 0,
             cap: init_cap,
@@ -686,8 +696,8 @@ pub struct HashMap![K: Eq + Hash, V] {
 
         self.states = self.arena.alloc(new_cap);
         slang_rt_mem_set(self.states, 0, new_cap as i64);
-        self.keys = self.arena.alloc(new_cap * ksz);
-        self.vals = self.arena.alloc(new_cap * vsz);
+        self.keys = self.arena.alloc(core.bytes_of![K](new_cap));
+        self.vals = self.arena.alloc(core.bytes_of![V](new_cap));
         self.cap = new_cap;
         self.length = 0;
         self.tombstones = 0;

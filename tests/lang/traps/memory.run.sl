@@ -1,6 +1,9 @@
 //@ rule: trap.memory
 import std.collections;
 fun main() {
-    const v = collections.Vec![i64](1000);
-    println(f"{v.len()}");
+    var b = collections.ByteBuf();
+    b.reserve(100);
+    b.push_str("abc");
+    const none = collections.Vec![i64](0);
+    println(f"{b.len()} {none.cap()}");
 }
