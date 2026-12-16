@@ -11,6 +11,7 @@
 #include <llvm/IR/PassManager.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/Passes/StandardInstrumentations.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Transforms/Coroutines/CoroCleanup.h>
 #include <llvm/Transforms/Coroutines/CoroEarly.h>
@@ -20,6 +21,8 @@
 #include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
+
+#include <optional>
 
 namespace slang::codegen {
 
@@ -87,7 +90,13 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
     llvm::CGSCCAnalysisManager cgam;
     llvm::ModuleAnalysisManager mam;
 
-    llvm::PassBuilder pb;
+    llvm::PassInstrumentationCallbacks callbacks;
+    llvm::StandardInstrumentations instrumentations(
+        module.getContext(), false, SLANG_VERIFY_EACH_PASS);
+    if (SLANG_VERIFY_EACH_PASS)
+        instrumentations.registerCallbacks(callbacks, &mam);
+    llvm::PassBuilder pb(nullptr, llvm::PipelineTuningOptions(), std::nullopt,
+                         &callbacks);
     pb.registerModuleAnalyses(mam);
     pb.registerCGSCCAnalyses(cgam);
     pb.registerFunctionAnalyses(fam);

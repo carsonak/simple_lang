@@ -36,5 +36,8 @@ target_compile_definitions(
     slang_codegen
     PRIVATE
         SLANG_HOST_CXX="${CMAKE_CXX_COMPILER}"
+        # Names the LLVM pass that breaks the IR. Takes up to five times as long,
+        # so only where programs are small: in the fuzzers
+        SLANG_VERIFY_EACH_PASS=$<IF:$<CONFIG:RelWithDebInfo>,true,false>
         "SLANG_RUNTIME_LINK_FLAGS=\"$<$<CONFIG:Debug,RelWithDebInfo>:${SLANG_SANITIZE_FLAG}>\""
 )
