@@ -113,13 +113,13 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
     });
 }
 
-void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
+bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                                     source::SourceSpan span)
 {
     using enum ast::BinaryOp;
     const TypeId error = mod_.types.error_ty();
     if (lhs == error || rhs == error || op == And || op == Or)
-        return;
+        return true;
     const auto is_pointer = [this](TypeId ty) {
         return std::holds_alternative<PointerType>(mod_.types.get(ty).kind);
     };
@@ -146,8 +146,9 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                 is_bit ? "no bound promises bit operators"
                        : support::format("declare '{}: {}'",
                                      mod_.types.to_string(lhs), name));
+            return false;
         }
-        return;
+        return true;
     }
     bool ok = false;
     if (op == Eq || op == Ne || op == Lt || op == Le || op == Gt || op == Ge)
@@ -165,7 +166,7 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
     else
         ok = lhs == rhs && mod_.types.is_numeric(lhs);
     if (ok)
-        return;
+        return true;
     const bool both_numbers =
         mod_.types.is_numeric(lhs) && mod_.types.is_numeric(rhs);
     diag_.report(
@@ -176,6 +177,7 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
         both_numbers       ? "convert one side with 'as'"
         : is_compound(lhs) ? "compare the parts, or use 'match'"
                            : "");
+    return false;
 }
 
 std::unique_ptr<HirExpr>
@@ -210,7 +212,7 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
         lhs = lend_string(std::move(lhs));
         rhs = lend_string(std::move(rhs));
     }
-    check_operands(b.op, lhs->type, rhs->type, span);
+    const bool is_defined = check_operands(b.op, lhs->type, rhs->type, span);
     if (b.op == ast::BinaryOp::Pow && lhs->type == mod_.types.bigint_ty() &&
         mod_.types.is_fixed_int(rhs->type)) {
         rhs = std::make_unique<HirExpr>(HirExpr{
@@ -219,8 +221,9 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
             .kind = HirCast{.operand = std::move(rhs)},
         });
     }
-    const TypeId out_ty = (is_logic || is_cmp) ? mod_.types.bool_ty()
-                                               : lhs->type;
+    const TypeId out_ty = is_logic || is_cmp ? mod_.types.bool_ty()
+                          : is_defined       ? lhs->type
+                                             : mod_.types.error_ty();
     return std::make_unique<HirExpr>(HirExpr{
         .type = out_ty,
         .span = span,

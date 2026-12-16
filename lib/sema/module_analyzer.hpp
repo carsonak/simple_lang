@@ -666,7 +666,8 @@ private:
     /// @param lhs Type of the left operand.
     /// @param rhs Type of the right operand.
     /// @param span Source span of the whole expression.
-    void check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
+    /// @return `false` when they have none.
+    bool check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                         source::SourceSpan span);
 
     std::unique_ptr<HirExpr> lower_binary_expr(const ast::BinaryExpr& b,
