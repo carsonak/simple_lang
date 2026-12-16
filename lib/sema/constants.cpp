@@ -351,12 +351,12 @@ std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
 }
 
 std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
-                                                          TypeId /*expected*/)
+                                                          TypeId expected)
 {
     if (expr == nullptr)
         return std::nullopt;
     return std::visit(
-        [this](const auto& e) -> std::optional<ConstValue> {
+        [this, expected](const auto& e) -> std::optional<ConstValue> {
             using T = std::decay_t<decltype(e)>;
             if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
                 return ConstValue{e.value};
@@ -388,7 +388,7 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                 }
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
-                auto inner = eval_const_expr(e.operand, kInvalidTypeId);
+                auto inner = eval_const_expr(e.operand, expected);
                 if (!inner) return std::nullopt;
                 if (e.op == ast::UnaryOp::Neg) {
                     if (auto* bi = std::get_if<BigInt>(&*inner))
@@ -400,11 +400,28 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                 } else if (e.op == ast::UnaryOp::Not) {
                     if (auto* b = std::get_if<bool>(&*inner))
                         return ConstValue{!(*b)};
+                } else if (e.op == ast::UnaryOp::BitNot &&
+                           expected != kInvalidTypeId) {
+                    const auto* bits = std::get_if<BigInt>(&*inner);
+                    if (bits == nullptr)
+                        return std::nullopt;
+                    const auto* u = std::get_if<UnsignedIntType>(
+                        &mod_.types.get(expected).kind);
+                    // Flips the bits that the type has.
+                    return u == nullptr
+                               ? ConstValue{~*bits}
+                               : ConstValue{(BigInt(1) << u->bits) -
+                                            BigInt(1) - *bits};
                 }
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, ast::BinaryExpr>) {
-                auto lv = eval_const_expr(e.lhs, kInvalidTypeId);
-                auto rv = eval_const_expr(e.rhs, kInvalidTypeId);
+                const bool compares =
+                    e.op == ast::BinaryOp::Eq || e.op == ast::BinaryOp::Ne ||
+                    e.op == ast::BinaryOp::Lt || e.op == ast::BinaryOp::Le ||
+                    e.op == ast::BinaryOp::Gt || e.op == ast::BinaryOp::Ge;
+                const TypeId operand = compares ? kInvalidTypeId : expected;
+                auto lv = eval_const_expr(e.lhs, operand);
+                auto rv = eval_const_expr(e.rhs, operand);
                 if (!lv || !rv) return std::nullopt;
                 if (auto* l = std::get_if<BigInt>(&*lv)) {
                     if (auto* r = std::get_if<BigInt>(&*rv)) {
@@ -433,6 +450,19 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                         case ast::BinaryOp::Le: return ConstValue{*l <= *r};
                         case ast::BinaryOp::Gt: return ConstValue{*l > *r};
                         case ast::BinaryOp::Ge: return ConstValue{*l >= *r};
+                        case ast::BinaryOp::BitAnd: return ConstValue{*l & *r};
+                        case ast::BinaryOp::BitOr: return ConstValue{*l | *r};
+                        case ast::BinaryOp::BitXor: return ConstValue{*l ^ *r};
+                        case ast::BinaryOp::Shl:
+                        case ast::BinaryOp::Shr: {
+                            if (r->is_negative() || *r > BigInt(kMaxConstBits))
+                                return std::nullopt;
+                            const std::size_t count =
+                                std::stoull(r->to_string());
+                            return ConstValue{e.op == ast::BinaryOp::Shl
+                                                  ? *l << count
+                                                  : *l >> count};
+                        }
                         default: return std::nullopt;
                         }
                     }
