@@ -190,6 +190,10 @@ std::optional<llvm::Value*> IrEmitter::emit_memory_builtin(const HirCall& call,
         call.args.size() == 1) {
         return emit_borrow(call.args[0].get());
     }
+    if (call.callee_name == "__slang_zero") {
+        llvm::Type* type = lower_type(res_ty);
+        return type->isVoidTy() ? nullptr : llvm::Constant::getNullValue(type);
+    }
     if (call.callee_name == "__slang_active_region")
         return builder_.CreateLoad(ptr_ty_, active_region_slot_);
     if (call.callee_name == "__slang_hash_value" && call.args.size() == 1)

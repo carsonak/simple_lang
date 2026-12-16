@@ -1,6 +1,6 @@
 //@ rule: syntax.region
 fun f() {
-    var pool = Region.new();
+    var pool = Region();
     region r { _ = r.&; }
     region r(cap: 64) { _ = r.&; }
     region { }

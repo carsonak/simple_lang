@@ -127,7 +127,10 @@ private:
 
     const ast::Expr* parse_expr(ast::BumpArena& arena, int min_bp = 1);
     const ast::Expr* parse_prefix(ast::BumpArena& arena);
-    const ast::Expr* parse_postfix(ast::BumpArena& arena, const ast::Expr* lhs);
+    /// @brief Parses what follows a value: calls, indexes, fields, and `?`.
+    /// @param takes_try `false` leaves a `?` to the caller.
+    const ast::Expr* parse_postfix(ast::BumpArena& arena, const ast::Expr* lhs,
+                                   bool takes_try = true);
     const ast::Expr* parse_fstring(ast::BumpArena& arena);
     const ast::Expr* parse_closure(ast::BumpArena& arena,
                                    source::SourceLocation start);

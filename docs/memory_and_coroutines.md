@@ -38,7 +38,7 @@ fun main() {
         yield :sum f"{all.len()} squares";      // copied out of `work`
     }; // `work` and everything in it are gone
     println(text);
-    var c = Conn.{ pool: Region.new() };
+    var c = Conn.{ pool: Region() };
     println(f"{id_of(c.&mut, "{\"id\":7}")} {id_of(c.&mut, "{}")}");
 }
 ```
@@ -49,10 +49,10 @@ fun main() {
 ```
 
 - Opening `region { ... }` or `region r(cap: N) { ... }` makes a fresh region, active for that lexical scope, and frees it at the end.
-- **Stored regions**: `Region.new()` and `Region.with_capacity(n)` give a `Region` that holds memory but no objects. It is an ordinary owned value: it can be stored in a struct, returned, or sent, and is freed with its owner. `region r(from: pool.&mut) { ... }` activates it for one block; when the block ends, its objects are destroyed and the memory is kept for the next block, so repeated work (one request, one parse) takes no new memory after the first time.
+- **Stored regions**: `Region()` and `Region.with_cap(n)` give a `Region` that holds memory but no objects. It is an ordinary owned value: it can be stored in a struct, returned, or sent, and is freed with its owner. `region r(from: pool.&mut) { ... }` activates it for one block; when the block ends, its objects are destroyed and the memory is kept for the next block, so repeated work (one request, one parse) takes no new memory after the first time.
 - **The active region stays in its block**: inside the block, `r` is a `*mut Region`. It can be lent to calls with `f@(region: r)(...)` or passed as `*Region`, but returning, yielding, moving, or capturing it with `move` is an error (`S0039`). A stored `Region` cannot take allocations before it is activated (`S0039`).
 - **Reuse inside a region**: a region keeps blocks of up to 2048 bytes that are freed (when a `Vec`, `HashMap`, `Deque`, or `String` grows) on free lists by size class, and its next allocations of that size take them first. Larger blocks are kept until the region ends or is reset.
-- **What uses a region**: `Type(...)`, `Type.new(...)`, `f"..."`, and closures written directly in a region block use that region. Inside a function, they use the region the caller passed, or else the heap.
+- **What uses a region**: `Type(...)`, `f"..."`, and closures written directly in a region block use that region. Inside a function, they use the region the caller passed, or else the heap.
 - **Calls pass nothing by default**: a call hands over a region only when it says `f@(region: r)(...)`. A function hands on its own with `f@(region: active_region())(...)`.
 - **Leaving a region**: a `String`, `Vec`, `Deque`, `HashMap`, or a struct, enum, or tuple holding one is copied out of the region when `yield`, `return`, or `?` takes it out of the block, and when it is assigned to a variable declared outside the block. The copy goes to the region the destination lives in; a place reached through a pointer or slice gets the heap. Values already in the destination's memory are not copied, so such a move stays $O(1)$. References (`str`, `*T`, slices) are never copied: they do not own what they point to.
 - **Leaving through a call**: a value handed to a function that keeps it elsewhere, as in `outer.push(move s)`, is copied out of the region too. **Not yet checked**: a closure or `Any` that holds memory of a region is not copied. Using a container in it after the block traps (`RT0002`); the compiler will reject this.
@@ -102,7 +102,7 @@ Instead of Python/JS "function coloring" (`async fn` vs `fn`), **every function 
 
 - Calling `foo(x)` executes synchronously on the caller's stack/frame.
 - Calling `let t = cor foo(x);` launches `foo` as a concurrent coroutine task returning a first-class **`Task![T]`**:
-  - `t.wait()` -> awaits completion and yields `T` (or `Option![T]`/`Result![T, E]`).
+  - `wait t` waits until it is done and yields `T` (or `Option![T]`/`Result![T, E]`).
   - `t.wait_timeout(dur)`, `t.is_done()`, `t.cancel()`, `t.detach()`.
   - Structured combinators: `Task.all(tasks)`, `Task.race(tasks)`, and `Task.opts(...)`.
   - **Cancel-on-drop**: Dropping an un-waited, un-detached `Task![T]` cancels the child cleanly and waits for its deterministic `Drop` cleanup before returning.

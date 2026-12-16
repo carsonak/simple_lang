@@ -498,8 +498,9 @@ private:
 
     /// @brief Stores the value of `[value; count]` into every element at
     ///        @p slot.
+    /// @param each_anew Evaluates @p value once for each element.
     void fill_array(llvm::Value* slot, const HirExpr& value,
-                    std::uint64_t count);
+                    std::uint64_t count, bool each_anew);
 
     // control_flow.cpp
 

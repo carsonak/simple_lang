@@ -169,6 +169,8 @@ struct HirArrayLit {
     std::vector<std::unique_ptr<HirExpr>> elements; ///< Element expressions.
     /// Non-zero for `[value; repeat]`: the single element fills every slot.
     std::uint64_t repeat = 0;
+    /// The element is evaluated for each slot, not once for all of them.
+    bool each_anew = false;
 };
 
 /// @brief Typed tuple literal (`(a, b)`).

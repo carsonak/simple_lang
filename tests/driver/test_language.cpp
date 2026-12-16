@@ -146,7 +146,7 @@ fun main() -> i32 {
     fill(a, 2);
     if sum(a) != 8 { return 2; }
 
-    var v = collections.Vec![i64].new();
+    var v = collections.Vec![i64]();
     v.push(1);
     v.push(2);
     fill(v.as_mut_slice(), 7);
@@ -446,7 +446,7 @@ fun main() -> i32 {
     if total != 6 { return 3; }
     // A stored pool reuses its memory; heap values moved in are freed with
     // each use (LSan reports them otherwise).
-    var pool = Region.new();
+    var pool = Region();
     for i <- 0..50 {
         region r(from: pool.&mut) {
             const s = String("on the heap");

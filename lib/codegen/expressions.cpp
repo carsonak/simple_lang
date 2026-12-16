@@ -281,7 +281,7 @@ llvm::Value* IrEmitter::emit_array_lit(const HirArrayLit& e, TypeId type)
         llvm::Type* array_ty = lower_type(type);
         llvm::AllocaInst* slot =
             create_entry_alloca(array_ty, "repeat");
-        fill_array(slot, *e.elements.front(), e.repeat);
+        fill_array(slot, *e.elements.front(), e.repeat, e.each_anew);
         return builder_.CreateLoad(array_ty, slot);
     }
     llvm::Type* aty = lower_type(type);

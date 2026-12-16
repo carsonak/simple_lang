@@ -70,6 +70,16 @@ const std::string* ModuleAnalyzer::find_import(std::string_view name,
 }
 
 std::unique_ptr<HirExpr>
+ModuleAnalyzer::lower_name_or_value(const ast::Expr* expr)
+{
+    if (const auto* id = std::get_if<ast::IdentExpr>(&expr->kind))
+        return lower_ident_expr(*id, expr->span);
+    if (const auto* field = std::get_if<ast::FieldExpr>(&expr->kind))
+        return lower_field_expr(*field, kInvalidTypeId, expr->span);
+    return lower_expr(expr, kInvalidTypeId);
+}
+
+std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
                                  source::SourceSpan span)
 {
@@ -233,7 +243,7 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
             }
             if (fn_sigs_.contains(qname) && lookup_local(id->name) == nullptr)
                 return lower_function_ref(qname, f.generic_args, span);
-            if (enum_name_to_id_.contains(qname) ||
+            if (enum_decls_.contains(qname) ||
                 struct_decls_.contains(qname)) {
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = mod_.types.void_ty(),
@@ -260,7 +270,7 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
         }
     }
 
-    auto tgt = lower_expr(f.target, kInvalidTypeId);
+    auto tgt = lower_name_or_value(f.target);
     TypeId base_ty = tgt->type;
     bool auto_deref = false;
     if (const auto* pt =

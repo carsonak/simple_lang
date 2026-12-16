@@ -25,6 +25,15 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr(const ast::Expr* expr,
                                                     TypeId expected)
 {
     auto res = lower_expr_inner(expr, expected);
+    // Modules, types, and functions such as `print` have no type of their own.
+    if (const auto* name = std::get_if<HirGlobalRef>(&res->kind);
+        name != nullptr && !name->is_const &&
+        res->type == mod_.types.void_ty()) {
+        report_once(Code::S0047,
+                    support::format("'{}' is a name, not a value", name->name),
+                    expr->span);
+        return error_expr(expr->span);
+    }
     return wrap_implicit_conversion(std::move(res), expected);
 }
 

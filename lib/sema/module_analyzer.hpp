@@ -469,9 +469,20 @@ private:
     std::optional<std::size_t>
     find_target_scope(std::string_view label, bool must_be_loop,
                       source::SourceSpan span, std::string_view kw);
-    bool is_zero_initializable(TypeId ty) const;
-    std::unique_ptr<HirExpr> synthesize_default_init(TypeId ty,
-                                                     source::SourceSpan span);
+
+    /// @brief Says why a type has no zero value, or nothing if it has one.
+    [[nodiscard]] std::string missing_zero(TypeId ty) const;
+
+    /// @brief Tells whether a zero value is more than zero bytes, because a
+    ///        constructor or the runtime makes a part of it.
+    [[nodiscard]] bool zero_takes_code(TypeId ty) const;
+
+    /// @brief Builds the zero value of a type that has one.
+    std::unique_ptr<HirExpr> build_zero(TypeId ty, source::SourceSpan span);
+
+    /// @brief Builds the value of `Type()` and `var x: Type;`.
+    /// @return The value, or an error expression if there is none (`S0020`).
+    std::unique_ptr<HirExpr> zero_value(TypeId ty, source::SourceSpan span);
 
     /// @brief Reports that the active region of a `region` block would leave it.
     void report_active_region(source::SourceSpan span);
@@ -637,6 +648,10 @@ private:
                                                 const TypeNodes& generic_args,
                                                 source::SourceSpan span);
 
+    /// @brief Lowers a name in front of `.` or `(`, where types, modules, and
+    ///        built-in functions may stand as well as values.
+    std::unique_ptr<HirExpr> lower_name_or_value(const ast::Expr* expr);
+
     std::unique_ptr<HirExpr> lower_ident_expr(const ast::IdentExpr& id,
                                               source::SourceSpan span);
 
@@ -722,12 +737,35 @@ private:
     std::unique_ptr<HirExpr> pass_receiver(std::unique_ptr<HirExpr> recv,
                                            const FnSig& sig);
 
-    /// @brief Lowers `Type(args...)` to `Type.new(args...)`, inferring type arguments if omitted.
+    /// @brief Lowers `Type(args...)`: a call of `Type.new`, inferring type
+    ///        arguments if omitted, or the zero value of a type without one.
     /// @param base Canonical struct name in `struct_decls_`.
     /// @param site Call being lowered; `generic_args` applies to the struct.
-    /// @return Constructor call, or `nullptr` when the struct has no `new`.
+    /// @return The new value.
     std::unique_ptr<HirExpr> lower_constructor_call(const std::string& base,
                                                     CallSite site);
+
+    /// @brief Tells whether @p expr, such as `Vec` or `col.Vec![i64]`, names a type.
+    [[nodiscard]] bool names_type(const ast::Expr* expr);
+
+    /// @brief Tells whether a name without a module in front names a type.
+    /// @param written Name as written.
+    /// @param qualified Name with the module it is declared in.
+    [[nodiscard]] bool names_type(std::string_view written,
+                                  const std::string& qualified) const;
+
+    /// @brief Lowers `Type(args...)` for a name that `names_type` accepts.
+    /// @param path Name as written, after the module's if there is one.
+    /// @param qualified Name with the module it is declared in.
+    std::unique_ptr<HirExpr> lower_type_call(std::span<std::string_view> path,
+                                             const std::string& qualified,
+                                             CallSite site);
+
+    /// @brief Calls `new` of @p type, or gives the zero value if there is none.
+    std::unique_ptr<HirExpr> construct(TypeId type, CallSite site);
+
+    /// @brief Says why @p callee cannot be called, or nothing if it can.
+    [[nodiscard]] std::string_view not_callable(const HirExpr& callee) const;
 
     /// @brief Lowers `Enum.Variant(args...)`.
     /// @return Enum literal, or `nullptr` when @p variant does not exist.
@@ -801,7 +839,7 @@ private:
     std::unique_ptr<HirExpr> lower_drop_call(const ast::CallExpr& call,
                                              source::SourceSpan span);
 
-    /// @brief Lowers the static functions of built-in types, such as `Region.new()`.
+    /// @brief Lowers the static functions of built-in types, such as `Region.with_cap(n)`.
     /// @return Null when @p id and @p method name none.
     std::unique_ptr<HirExpr> lower_static_builtin_call(
         const ast::IdentExpr& id, std::string_view method,

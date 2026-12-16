@@ -198,7 +198,7 @@ TEST_CASE("Sema rejects uninitialized non-nullable pointers and resource handles
 
     const std::string bad_reg = R"(
         fun main() -> i64 {
-            var r: Region;
+            var r: Task![i64];
             return 0;
         }
     )";
@@ -331,7 +331,7 @@ TEST_CASE("Values given to a region live as long as the region",
     CHECK(error_codes(in_fun("region r { const a = r.alloc(5); "
                              "const b = r.alloc(6); const c = a.* + b.*; }")) ==
           "");
-    CHECK(error_codes(in_fun("const p = Region.new(); const a = p.alloc(1);")) ==
+    CHECK(error_codes(in_fun("const p = Region(); const a = p.alloc(1);")) ==
           "S0039");
     // A destructor could reach a value the region already destroyed.
     CHECK(error_codes("struct D { p: *i64; fun drop(self: *mut Self) {} } "
@@ -571,20 +571,20 @@ TEST_CASE("Raw memory and C functions need @[unsafe]", "[sema][diag][unsafe]")
 TEST_CASE("A Region is an ordinary value until a block activates it",
           "[sema][diag][regions]")
 {
-    const std::string r = "const r = Region.new(); ";
+    const std::string r = "const r = Region(); ";
     // A stored Region holds no objects, so it moves like any owned value.
     CHECK(error_codes("fun f() -> Region { " + r + "return r; }") == "");
     CHECK(error_codes("struct S { r: Region; } "
-                      "fun f() -> S { return S.{ r: Region.new() }; }") == "");
-    CHECK(error_codes("fun f(c: Chan![Region]) { c <- Region.new(); }") == "");
+                      "fun f() -> S { return S.{ r: Region() }; }") == "");
+    CHECK(error_codes("fun f(c: Chan![Region]) { c <- Region(); }") == "");
     CHECK(error_codes("fun id![T](x: T) -> T { return x; } "
                       "fun f() { " + r + "const q = id(move r); }") == "");
     // It takes allocations only once a block activates it.
     CHECK(error_codes("fun g() {} fun f() { " + r + "g@(region: r)(); }") ==
           "S0039");
-    CHECK(error_codes("fun g() {} fun f() { var p = Region.new(); "
+    CHECK(error_codes("fun g() {} fun f() { var p = Region(); "
                       "region r(from: p.&mut) { g@(region: r)(); } }") == "");
-    CHECK(error_codes("fun f() { var p = Region.new(); "
+    CHECK(error_codes("fun f() { var p = Region(); "
                       "region r(from: p) { } }") == "S0010");
     // The active region stays in its block.
     CHECK(error_codes("fun f() { const q = region p { yield p; }; }") ==

@@ -23,12 +23,9 @@ For native AOT builds (`slangc build`), the compiler emits a C-ABI `int main(int
 ### 1.2 Constructors & Safe Zero-Initialization
 `simple_lang` keeps `:` for explicit type annotations (`var v: Vec![i28];`).
 
-- **Type Constructors (`Type(args...)`)**: Calling a type name like a function (`Vec![i64](1024)`, `BufReader(f)`, `HashMap![str, i64]()`) invokes `Type.new(args...) -> Self`.
+- **Type Constructors (`Type(args...)`)**: calling a type (`Vec![i64](1024)`, `BufReader(f)`, `HashMap![str, i64]()`) runs its `new`. A type has a `new` when its values must start in a special way.
 - **Default Parameter Values**: Function and method parameters may specify default values (`fun new(cap: usize = 0) -> Self`), filled by the compiler when trailing arguments are omitted.
-- **Safe Zero-Initialization**: An uninitialized declaration (`var v: Vec![i64];` or `const z: Point;`) is initialized deterministically:
-  1. If `T` defines a zero-argument `new()`, the compiler calls `T.new()`.
-  2. Otherwise, primitives (`0`, `0.0`, `false`, `'\0'`), slices (empty `{ null, 0 }`), fixed arrays, and structs whose fields are all zero-initializable are zero-initialized.
-  3. **Compile-time safety check (`S0020`)**: Uninitialized non-null pointers (`*T`, `*mut T`), function pointers, or move-only resource handles without a 0-arg `new()` (such as `fs.File` or `Task`) are rejected at compile time—wrap them in `Option![T]` (which zero-initializes to `Option.None`) when deferred initialization is needed.
+- **Zero values**: `var v: Vec![i64];` and `Vec![i64]()` mean the same. A type without `new` starts as all zero. Types with no sensible start (`*T`, functions, `Task`, `fs.File`) are rejected (`S0020`); wrap them in `Option![T]`, which starts as `None`.
 
 ---
 
@@ -62,7 +59,7 @@ Regions support optional names and an optional number of bytes to reserve, which
 ```slang run
 fun main() {
     const n = 4;
-    var pool = Region.new();
+    var pool = Region();
     region { println(f"anonymous, default capacity"); }
     region big(cap: 65_536) { println(f"64 KiB at first"); }
     region scratch { println(f"named"); }
@@ -72,7 +69,7 @@ fun main() {
 ```
 A container or `String` constructed directly in a region block lives in that region. Other calls use the heap unless given one: `json.parse@(region: active_region())(src)`, or `@(region: r)` for a `Region` handle. Exiting the block reclaims the entire arena in $O(1)$.
 
-**Coroutines Returning Values**: `const t = cor work(x);` returns a `Task![T]`, and `const val = wait t;` (or `t.wait()`) moves `T` directly into the parent coroutine without needing an extra channel. Moving (`move`) in `simple_lang` is always an $O(1)$ shallow handle transfer (e.g., a 24-byte `Vec` header).
+**Coroutines Returning Values**: `const t = cor work(x);` returns a `Task![T]`, and `const val = wait t;` moves `T` directly into the parent coroutine without needing an extra channel. Moving (`move`) in `simple_lang` is always an $O(1)$ shallow handle transfer (e.g., a 24-byte `Vec` header).
 
 ---
 

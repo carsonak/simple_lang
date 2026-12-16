@@ -6,6 +6,7 @@
 #include "slang/support/format.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -155,18 +156,24 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_constructor_call(const std::string& base, CallSite site)
 {
     const ast::StructDecl* decl = struct_decls_.at(base);
-    std::string target = base;
     if (!decl->generics.empty()) {
         const auto ctor_it = std::ranges::find_if(
             decl->methods,
             [](const ast::FunDecl* m) { return m->name == "new"; });
-        if (ctor_it == decl->methods.end())
-            return nullptr;
         TypeId sty = kInvalidTypeId;
         if (!site.generic_args.empty()) {
             sty = instantiate_generic_struct(
                 base, decl, site.generic_args, *cur_type_env_,
                 cur_owner_struct_, site.span);
+        } else if (ctor_it == decl->methods.end()) {
+            diag_.report(
+                Code::S0022,
+                support::format("the type arguments of '{}' cannot be "
+                                "inferred here",
+                                decl->name),
+                site.span,
+                support::format("write '{}![...]()'", decl->name));
+            return error_expr(site.span);
         } else if (auto inferred = infer_generic_args(
                        decl->generics, (*ctor_it)->params, site,
                        decl->name)) {
@@ -175,16 +182,95 @@ ModuleAnalyzer::lower_constructor_call(const std::string& base, CallSite site)
         } else {
             return error_expr(site.span);
         }
-        const auto* st = std::get_if<StructType>(&mod_.types.get(sty).kind);
-        if (st == nullptr)
-            return error_expr(site.span);
-        target = st->name;
         site.generic_args = {};
+        return construct(sty, std::move(site));
     }
-    const std::string ctor = support::format("{}.new", target);
-    if (!fn_sigs_.contains(ctor))
-        return nullptr;
-    return build_direct_call(ctor, nullptr, std::move(site));
+    return construct(struct_name_to_type_.at(base), std::move(site));
+}
+
+bool ModuleAnalyzer::names_type(const ast::Expr* expr)
+{
+    if (const auto* id = std::get_if<ast::IdentExpr>(&expr->kind))
+        return lookup_local(id->name) == nullptr &&
+               names_type(id->name, resolve_local_or_qualified(id->name));
+    const auto* field = std::get_if<ast::FieldExpr>(&expr->kind);
+    const auto* mod =
+        field == nullptr ? nullptr
+                         : std::get_if<ast::IdentExpr>(&field->target->kind);
+    const std::string* imported =
+        mod == nullptr || lookup_local(mod->name) != nullptr
+            ? nullptr
+            : find_import(mod->name, expr->span);
+    if (imported == nullptr)
+        return false;
+    const std::string name = support::format("{}.{}", *imported, field->field);
+    return struct_decls_.contains(name) || enum_decls_.contains(name) ||
+           alias_decls_.contains(name);
+}
+
+bool ModuleAnalyzer::names_type(std::string_view written,
+                                const std::string& qualified) const
+{
+    return struct_decls_.contains(qualified) ||
+           enum_decls_.contains(qualified) ||
+           alias_decls_.contains(qualified) || written == "Region" ||
+           written == "String" || written == "Chan" || written == "Task" ||
+           cur_type_env_->contains(std::string(written)) ||
+           (written == "Self" && !cur_owner_struct_.empty());
+}
+
+std::unique_ptr<HirExpr>
+ModuleAnalyzer::lower_type_call(std::span<std::string_view> path,
+                                const std::string& qualified, CallSite site)
+{
+    if (const auto decl = struct_decls_.find(qualified);
+        decl != struct_decls_.end())
+        return lower_constructor_call(qualified, std::move(site));
+    const bool is_chan = path.back() == "Chan";
+    if ((is_chan || path.back() == "Task") && site.generic_args.size() != 1) {
+        diag_.report(Code::S0022,
+                     support::format("'{}' needs the type of its value",
+                                     path.back()),
+                     site.span,
+                     is_chan ? "write 'Chan![T]()'"
+                             : "'cor f()' starts a task");
+        return error_expr(site.span);
+    }
+    const ast::TypeNode node{
+        .span = site.span,
+        .kind = ast::NamedType{.path = path,
+                               .generic_args = site.generic_args}};
+    const TypeId type = resolve_type(&node, *cur_type_env_, cur_owner_struct_);
+    site.generic_args = {};
+    return construct(type, std::move(site));
+}
+
+std::unique_ptr<HirExpr> ModuleAnalyzer::construct(TypeId type, CallSite site)
+{
+    if (type == mod_.types.error_ty())
+        return error_expr(site.span);
+    if (const auto* st =
+            std::get_if<StructType>(&mod_.types.get(type).kind)) {
+        const std::string ctor = support::format("{}.new", st->name);
+        if (fn_sigs_.contains(ctor))
+            return build_direct_call(ctor, nullptr, std::move(site));
+    }
+    if (!site.args.empty()) {
+        const std::string name = mod_.types.to_string(type);
+        const bool is_struct =
+            std::holds_alternative<StructType>(mod_.types.get(type).kind);
+        diag_.report(
+            Code::S0016,
+            support::format("'{}' has no 'new', so '{}()' takes no arguments",
+                            name, name),
+            site.span,
+            is_struct ? "name the fields: 'Type.{ field: value }'"
+                      : "write the value itself, or convert it with 'as'");
+        for (const ast::Expr* arg : site.args)
+            lower_expr(arg, kInvalidTypeId);
+        return error_expr(site.span);
+    }
+    return zero_value(type, site.span);
 }
 
 std::unique_ptr<HirExpr>
@@ -249,7 +335,8 @@ ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
     const std::string sname(id.name);
-    if (sname == "Chan" && id.generic_args.size() == 1) {
+    if (sname == "Chan" && id.generic_args.size() == 1 &&
+        call.args.size() <= 1) {
         const TypeId elem_ty = resolve_type(
             id.generic_args[0], *cur_type_env_, cur_owner_struct_);
         HirCall hc;
@@ -280,11 +367,11 @@ ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
                   .span = span,
                   .is_coro_spawn = is_coro_spawn};
     if (lookup_local(sname) == nullptr) {
-        if (struct_decls_.contains(q_sname)) {
-            if (auto ctor =
-                    lower_constructor_call(q_sname, std::move(site)))
-                return ctor;
-        } else if (fn_sigs_.contains(q_sname) &&
+        if (names_type(sname, q_sname)) {
+            std::string_view path = id.name;
+            return lower_type_call({&path, 1}, q_sname, std::move(site));
+        }
+        if (fn_sigs_.contains(q_sname) &&
                    !resolved_consts_.contains(q_sname)) {
             return build_direct_call(q_sname, nullptr, std::move(site));
         }
@@ -302,6 +389,12 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
                   .options = call.options,
                   .span = span,
                   .is_coro_spawn = is_coro_spawn};
+    if (fld.field == "new" && names_type(fld.target)) {
+        diag_.report(Code::S0046,
+                     "'new' runs when the type is called, not by its name",
+                     span, "write 'Type(...)'");
+        return error_expr(span);
+    }
     // Static struct method `Struct.method(...)` / `mod.Struct![T].method(...)`.
     if (auto st_ref = resolve_static_owner(fld.target)) {
         std::string owner = st_ref->first;
@@ -342,11 +435,12 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
         if (const std::string* imported = find_import(id->name, span)) {
             const std::string qname =
                 support::format("{}.{}", *imported, fld.field);
-            if (struct_decls_.contains(qname)) {
-                if (auto ctor =
-                        lower_constructor_call(qname, std::move(site)))
-                    return ctor;
-            } else if (fn_sigs_.contains(qname)) {
+            if (struct_decls_.contains(qname) || enum_decls_.contains(qname) ||
+                alias_decls_.contains(qname)) {
+                std::array<std::string_view, 2> path{id->name, fld.field};
+                return lower_type_call(path, qname, std::move(site));
+            }
+            if (fn_sigs_.contains(qname)) {
                 return build_direct_call(qname, nullptr,
                                          std::move(site));
             }
@@ -355,8 +449,8 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
             return e;
     }
 
-    // Receiver method call (`x.norm_sq()`, `t.wait()`, `r.absorb(move c)`)
-    auto recv = lower_expr(fld.target, kInvalidTypeId);
+    // Receiver method call (`x.norm_sq()`)
+    auto recv = lower_name_or_value(fld.target);
     TypeId recv_ty = recv->type;
     if (const auto* pt =
             std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
@@ -394,11 +488,31 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     return nullptr;
 }
 
+std::string_view ModuleAnalyzer::not_callable(const HirExpr& callee) const
+{
+    if (callee.type == mod_.types.error_ty() ||
+        std::holds_alternative<FunctionType>(mod_.types.get(callee.type).kind))
+        return "";
+    const auto* name = std::get_if<HirGlobalRef>(&callee.kind);
+    if (name == nullptr || name->is_const ||
+        callee.type != mod_.types.void_ty())
+        return "this value is not a function, so it cannot be called";
+    static constexpr std::array<std::string_view, 5> kPrinters{
+        "print", "println", "eprint", "eprintln", "dbg"};
+    if (std::ranges::find(kPrinters, name->name) != kPrinters.end())
+        return "";
+    return "this name is not a function, so it cannot be called";
+}
+
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_value_call(const ast::CallExpr& call,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
-    auto callee = lower_expr(call.callee, kInvalidTypeId);
+    auto callee = lower_name_or_value(call.callee);
+    if (const std::string_view why = not_callable(*callee); !why.empty()) {
+        report_once(Code::S0013, std::string(why), span);
+        callee = error_expr(span);
+    }
     HirCall hc;
     hc.is_coro_spawn = is_coro_spawn;
     for (const auto& opt : call.options) {

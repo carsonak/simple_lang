@@ -139,7 +139,11 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
     }
     if (uop.has_value()) {
         advance();
-        const ast::Expr* operand = parse_expr(arena, 22);
+        // `wait t?` is `(wait t)?`: a task itself cannot fail.
+        const ast::Expr* operand =
+            uop == ast::UnaryOp::Wait
+                ? parse_postfix(arena, parse_prefix(arena), false)
+                : parse_expr(arena, 22);
         return arena.make<ast::Expr>(ast::Expr{
             .span = merge_span(start, operand->span),
             .kind = ast::UnaryExpr{.op = *uop, .operand = operand},
@@ -332,7 +336,7 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
 }
 
 const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
-                                       const ast::Expr* lhs)
+                                       const ast::Expr* lhs, bool takes_try)
 {
     while (true) {
         if (match(lexer::TokenKind::LParen)) {
@@ -524,7 +528,7 @@ const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
             }
         }
 
-        if (match(lexer::TokenKind::Question)) {
+        if (takes_try && match(lexer::TokenKind::Question)) {
             lhs = arena.make<ast::Expr>(ast::Expr{
                 .span = merge_span(lhs->span.start, previous().span),
                 .kind = ast::TryExpr{.target = lhs},

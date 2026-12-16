@@ -21,6 +21,7 @@ add_library(
     ownership.cpp
     patterns.cpp
     scopes.cpp
+    zero_values.cpp
     sema.cpp
     statements.cpp
     syntax_queries.cpp

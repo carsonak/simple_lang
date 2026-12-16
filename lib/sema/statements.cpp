@@ -78,7 +78,11 @@ ModuleAnalyzer::lower_var_decl(const ast::VarDeclStmt& s,
         final_ty =
             expected != kInvalidTypeId ? expected : init->type;
     } else {
-        init = synthesize_default_init(expected, span);
+        init = zero_value(expected, span);
+        // Zero bytes are written in place.
+        if (const auto* zero = std::get_if<HirCall>(&init->kind);
+            zero != nullptr && zero->callee_name == "__slang_zero")
+            init = nullptr;
     }
     if (final_ty == mod_.types.untyped_float_ty())
         final_ty = mod_.types.f64_ty();
@@ -316,6 +320,18 @@ ModuleAnalyzer::lower_expr_stmt(const ast::ExprStmt& s, source::SourceSpan span)
                  : lower_expr(s.expr, kInvalidTypeId);
     if (me == nullptr)
         check_used_result(*e);
+    const bool is_construct = std::holds_alternative<ast::IfExpr>(s.expr->kind) ||
+                              std::holds_alternative<ast::BlockExpr>(s.expr->kind) ||
+                              std::holds_alternative<ast::RegionExpr>(s.expr->kind);
+    if (is_construct && e->type != mod_.types.void_ty() &&
+        e->type != mod_.types.never_ty() && e->type != mod_.types.error_ty())
+        report_once(Code::S0048,
+                    support::format("this yields a '{}' that nothing uses",
+                                    mod_.types.to_string(e->type)),
+                    span,
+                    "'yield' ends the innermost block, 'if', or 'match'; to "
+                    "yield from an outer one, label it: ':out { ... yield "
+                    ":out value; }'");
     return std::make_unique<HirStmt>(HirStmt{
         .span = span,
         .kind = HirExprStmt{.expr = std::move(e)},

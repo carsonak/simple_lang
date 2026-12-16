@@ -300,13 +300,10 @@ ModuleAnalyzer::lower_static_builtin_call(const ast::IdentExpr& id,
                                           source::SourceSpan span)
 {
     const std::string ename = resolve_local_or_qualified(id.name);
-    // Static Region.new() / Region.with_cap(n)
-    if (ename == "Region" &&
-        (method == "new" || method == "with_cap")) {
+    if (ename == "Region" && method == "with_cap") {
         cur_fn_->allocates = true;
         HirCall hc;
-        hc.callee_name =
-            support::format("slang_rt_region_{}", method);
+        hc.callee_name = "slang_rt_region_with_cap";
         for (const ast::Expr* a : call.args)
             hc.args.push_back(lower_expr(a, mod_.types.usize_ty()));
         return std::make_unique<HirExpr>(HirExpr{
@@ -402,21 +399,25 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
             .kind = std::move(hc),
         });
     }
-    if (const auto* tt =
-            std::get_if<TaskType>(&mod_.types.get(recv_ty).kind)) {
-        if (method == "wait" || method == "wait_timeout")
-            cur_fn_->is_suspending = true;
+    if (std::holds_alternative<TaskType>(mod_.types.get(recv_ty).kind)) {
+        static constexpr std::array<std::string_view, 3> kMethods{
+            "is_done", "cancel", "detach"};
+        if (std::ranges::find(kMethods, method) == kMethods.end() ||
+            !call.args.empty()) {
+            report_once(Code::S0030,
+                        support::format("a task has no method '{}'", method),
+                        span,
+                        method == "wait" ? "write 'wait task'"
+                                         : "it has is_done(), cancel(), and "
+                                           "detach()");
+            return error_expr(span);
+        }
         HirCall hc;
         hc.callee_name = support::format("slang_rt_task_{}", method);
         hc.args.push_back(std::move(recv));
-        for (const ast::Expr* a : call.args)
-            hc.args.push_back(lower_expr(a, kInvalidTypeId));
-        TypeId ret = method == "wait"
-                         ? tt->result
-                         : (method == "is_done" ? mod_.types.bool_ty()
-                                                    : mod_.types.void_ty());
         return std::make_unique<HirExpr>(HirExpr{
-            .type = ret,
+            .type = method == "is_done" ? mod_.types.bool_ty()
+                                        : mod_.types.void_ty(),
             .span = span,
             .kind = std::move(hc),
         });
