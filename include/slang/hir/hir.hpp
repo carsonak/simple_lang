@@ -5,6 +5,7 @@
 #define SLANG_HIR_HIR_HPP
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -494,11 +495,12 @@ struct HirFunction {
 struct HirModule {
     std::string name;                       ///< Canonical module name.
     TypeTable types;                        ///< Interned semantic type table.
-    std::vector<HirStruct> structs;         ///< All concrete & monomorphized structs.
-    std::vector<HirEnum> enums;             ///< All concrete enums.
+    // Deques: instances are added while references to others are in use.
+    std::deque<HirStruct> structs;          ///< All concrete & monomorphized structs.
+    std::deque<HirEnum> enums;              ///< All concrete enums.
     std::vector<HirInterface> interfaces;   ///< All structural interfaces.
     std::vector<HirConst> consts;           ///< All compile-time constants.
-    std::vector<HirFunction> functions;     ///< All concrete & monomorphized functions.
+    std::deque<HirFunction> functions;      ///< All concrete & monomorphized functions.
 };
 
 } // namespace slang::hir

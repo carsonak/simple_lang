@@ -5,6 +5,7 @@
 #define SLANG_HIR_TYPES_HPP
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -338,7 +339,7 @@ public:
 private:
     TypeId push(Type::Kind kind);
 
-    std::vector<Type> types_;
+    std::deque<Type> types_; ///< Callers keep references while it grows.
     TypeId error_id_ = 0;
     TypeId void_id_ = 0;
     TypeId never_id_ = 0;
