@@ -18,6 +18,7 @@
 ├── include/slang/          # Public C++23 headers (support, diag, source, bigint, lexer, driver, codegen)
 ├── lib/                    # Modular C++23 library implementations
 ├── tools/slangc/           # compiler CLI binary entry point
+├── benchmarks/kernels/     # Small programs in simple_lang, Go, Rust and Python, to compare speed
 ├── scripts/                # Standalone helper & encoding scripts
 └── tests/                  # Tests of the compiler's parts (Catch2) and micro-benchmarks
     └── lang/               # Programs that say in comments what must happen
@@ -39,7 +40,10 @@ mise run verify       # everything a change must pass before it is merged
 | `configure`, `build`, `test` | The `debug` preset |
 | `test:lang [path]` | The programs in `tests/lang`, or those in a directory or file of it |
 | `test:gcc`, `test:release` | The same tests with GCC, and optimised |
-| `verify` | Debug tests three times, GCC, release, and the documentation. `QUICK=1` runs the debug tests once |
+| `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs` or `frontend` |
+| `bench:count` | Fails when the kernels run more instructions than the stored counts |
+| `bench:compare [kernels]` | Time and memory of the kernels beside Go and Rust |
+| `verify` | Debug tests three times, sanitizers, GCC, release, instruction counts, and the documentation. `QUICK=1` runs the debug tests once |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 
@@ -78,5 +82,6 @@ A file named `-` is read from standard input. `slangc help` lists the options.
 
 - [Consolidated Language Specification](docs/specification.md)
 - [Memory Model & Coroutines Architecture](docs/memory_and_coroutines.md)
+- [How simple_lang is tested](docs/testing.md)
 - [Compiler Architecture & Bootstrap Roadmap](docs/architecture_and_bootstrap.md)
 - [ANTLR4 Formal Grammar](docs/simple_lang.g4)

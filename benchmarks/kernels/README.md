@@ -1,0 +1,52 @@
+# Kernels
+
+Ten small programs, each written the same way in simple_lang, Go, Rust and Python.
+Each one works one part of the language or its library, and all versions print the
+same result.
+
+| Kernel | What it does |
+| --- | --- |
+| `big` | adds to a `bigint` 100,000 times |
+| `chan` | sends 3,000,000 integers through a channel |
+| `json` | reads a file of 13.5 MB three times |
+| `loop` | does arithmetic 500,000,000 times |
+| `map` | puts 2,000,000 integers in a hash map and looks them up |
+| `slice` | sums 1,000,000 integers 1,000 times |
+| `sort` | sorts 50,000 integers with the standard library |
+| `spawn` | starts 500,000 tasks and waits for each |
+| `strs` | formats 5,000,000 strings |
+| `vecpush` | fills growing arrays 100 times |
+
+There is no Rust version of `big`, `json` and `spawn`: Rust's standard library has no
+big integers, no JSON and no tasks.
+
+Both scripts need a release build (`cmake --preset release`, then
+`cmake --build --preset release`), or the path of a compiler after `--slangc`.
+
+## Is a change slower?
+
+```
+mise run bench:count
+```
+
+This counts the instructions that the simple_lang kernels run on small inputs, with
+valgrind. Counts repeat from run to run, so a loss of a few percent shows. The check
+fails when a kernel takes over 3% more than `baseline.json` says. If the cost is
+intended, or if a count fell, store the new counts with
+`benchmarks/kernels/count.py --update` and say why in the commit.
+
+Counts depend on the processor and on the versions of LLVM and libc. On another
+machine, store counts from a commit you trust first, and do not commit those.
+
+`chan` and `spawn` run on several threads and are not counted: how often a thread
+waits changes from run to run.
+
+## How does it compare?
+
+```
+mise run bench:compare map sort
+```
+
+This prints the median time of ten runs after a warm-up, half the distance between
+the slowest and the fastest run, and the most memory used. Run it on an idle
+machine. `compare.py --languages slang,go,rust,python` adds Python, which takes long.

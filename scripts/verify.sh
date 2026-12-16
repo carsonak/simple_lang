@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every check a change must pass before it is merged: both compilers, the release
-# build, compiled programs with sanitizers, and the documentation. Run it with `mise run verify`.
+# build, compiled programs with sanitizers, the instructions that the kernels take,
+# and the documentation. Run it with `mise run verify`.
 #
 # Usage: scripts/verify.sh [ctest arguments]
 #   QUICK=1     run the debug tests once instead of three times
@@ -68,6 +69,7 @@ else
 fi
 # Without precompiled headers, so that every file includes what it uses
 preset release 1 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+check "instruction counts" counts benchmarks/kernels/count.py
 check "documentation" doxygen doxygen Doxyfile
 
 exit $failed

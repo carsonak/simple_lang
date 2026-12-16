@@ -31,7 +31,8 @@ need doxygen "the documentation check"
 need valgrind "instruction counts"
 want g++-15 "the second compiler, whose warnings differ"
 want go "the Go side of the benchmarks"
-want cargo "the Rust side of the benchmarks"
+want rustc "the Rust side of the benchmarks"
+want /usr/bin/time "peak memory in the benchmarks"
 exit $missing
 """
 
@@ -93,6 +94,15 @@ CXX="${CXX:-clang++-21}" cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=
 cmake --build --preset release
 ./release/tests/slang_benchmarks "[!benchmark]"
 """
+
+[tasks."bench:compare"]
+description = "Compare simple_lang with Go and Rust on an idle machine: mise run bench:compare map sort"
+usage = 'arg "[kernels]" var=#true help="which kernels; all by default"'
+run = "benchmarks/kernels/compare.py ${usage_kernels:-}"
+
+[tasks."bench:count"]
+description = "Compare the instructions that the kernels take with the stored counts"
+run = "benchmarks/kernels/count.py"
 
 [tasks.docs]
 description = "Generate API documentation with Doxygen (fails on warnings)"
