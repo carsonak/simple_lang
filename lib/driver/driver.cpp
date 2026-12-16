@@ -41,12 +41,16 @@ namespace {
 
 /// @brief Checks that a program has a `main` with a supported signature (`S0036`).
 /// @param mod Analyzed entry module.
+/// @param is_program Whether it has to have a `main`.
 /// @param diag Sink for the error.
-void check_entry_point(const hir::HirModule& mod, diag::DiagnosticEngine& diag)
+void check_entry_point(const hir::HirModule& mod, bool is_program,
+                       diag::DiagnosticEngine& diag)
 {
     const auto main_fn =
         std::ranges::find(mod.functions, "main", &hir::HirFunction::name);
     if (main_fn == mod.functions.end()) {
+        if (!is_program)
+            return;
         diag.report(Code::S0036, "the program has no 'main' function", {},
                     "add 'fun main() { ... }'");
         return;
@@ -226,8 +230,8 @@ private:
         const bool needs_main =
             options_.command == Command::Run ||
             (options_.command == Command::Build && !options_.emit_obj);
-        if (needs_main && !diags_.has_errors())
-            check_entry_point(hir, diags_);
+        if (!diags_.has_errors())
+            check_entry_point(hir, needs_main, diags_);
         return hir;
     }
 
