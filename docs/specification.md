@@ -227,6 +227,7 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 - Copies of a function value share one environment, destroyed with the last copy, so a closure may outlive the function that created it. One that refers to a variable in place holds a reference to it, and follows the rules below. <!-- rule: fun.environment accept-only -->
 - Copies of an `Any` share its content in the same way. Values that can only be moved do not fit in it (`S0025`); use `Union![...]`. <!-- rule: any.copy -->
 - Moving an owned value out of a `region` block copies what it owns into the destination's memory (`yield`, `return`, `?`, and assignment to an outer variable). `str` never owns its bytes. `f"..."` gives a `String`, which takes its memory from the active region or else the heap and is destroyed with its owner. Formatting straight into `print`, `println`, or `buf.write_str` builds no string. <!-- rule: region.move_out accept-only -->
+- `cor` starts a call of a function, a method, or a function value. Calls that the compiler provides itself, such as `println(...)` and `String(...)`, run in place and cannot be started (`S0013`). <!-- rule: coro.spawn -->
 - A bare `cor f(...);` statement runs the task detached. A `Task![T]` that is kept and then dropped un-awaited is cancelled.
 
 ### References (`*T`, `*mut T`, `[]T`, `str`)

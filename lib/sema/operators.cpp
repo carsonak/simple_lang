@@ -20,8 +20,21 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
                                  source::SourceSpan span)
 {
     if (u.op == ast::UnaryOp::Cor) {
-        if (const auto* call = std::get_if<ast::CallExpr>(&u.operand->kind))
-            return lower_call_expr(*call, expected, span, true);
+        const auto* call = std::get_if<ast::CallExpr>(&u.operand->kind);
+        auto started = call != nullptr
+                           ? lower_call_expr(*call, expected, span, true)
+                           : lower_expr(u.operand, kInvalidTypeId);
+        const auto* hc = std::get_if<HirCall>(&started->kind);
+        const bool is_function =
+            hc != nullptr && hc->is_coro_spawn &&
+            (hc->callee_expr != nullptr || fn_sigs_.contains(hc->callee_name));
+        if (is_function || started->type == mod_.types.error_ty())
+            return started;
+        report_once(Code::S0013,
+                    "'cor' needs a call of a function; this runs in place",
+                    span,
+                    "put it in a function: 'cor fun() { ... }()'");
+        return error_expr(span);
     }
 
     if (u.op == ast::UnaryOp::Move) {
@@ -208,6 +221,14 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
         rhs = lower_expr(b.rhs, lhs->type);
     }
 
+    // `panic` gives no value, so it takes the type of the other side.
+    const TypeId never = mod_.types.never_ty();
+    if (lhs->type == never && !is_logic)
+        lhs->type = rhs->type;
+    if (rhs->type == never && !is_logic)
+        rhs->type = lhs->type;
+    if (lhs->type == never && !is_logic)
+        return lhs;
     if (is_cmp) {
         lhs = lend_string(std::move(lhs));
         rhs = lend_string(std::move(rhs));
