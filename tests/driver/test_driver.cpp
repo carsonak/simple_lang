@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -87,6 +88,10 @@ TEST_CASE("The command line names a command and its files", "[driver]")
     CHECK_FALSE(build->profile_region);
     CHECK(build->profile_coro);
 
+    CHECK(build->error_format == slang::diag::ErrorFormat::Full);
+    CHECK(parse({"check", "--error-format=short", "a.sl"})->error_format ==
+          slang::diag::ErrorFormat::Short);
+
     CHECK(parse({"build"}).has_value());
     CHECK(parse({"check", "a.sl", "b.sl"}).has_value());
     CHECK(parse({"check", "-"}).has_value());
@@ -116,6 +121,7 @@ TEST_CASE("Wrong command lines are rejected", "[driver]")
         {"build", "a.sl", "--", "x"},
         {"check"},
         {"check", "--emit-obj", "a.sl"},
+        {"check", "--error-format=bogus", "a.sl"},
         {"dump"},
         {"dump", "bogus", "a.sl"},
         {"dump", "ast"},
@@ -600,5 +606,45 @@ TEST_CASE("build without a file builds the project around it",
     const int rc = std::system((tmp / "program").string().c_str());
     CHECK(WIFEXITED(rc));
     CHECK(WEXITSTATUS(rc) == 7);
+    fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("Imports that cannot be loaded are reported where they stand",
+          "[driver][modules][diag]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_bad_import_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "a", ec);
+    fs::create_directories(tmp / "b", ec);
+
+    const auto check = [&tmp] {
+        DriverOptions opts;
+        opts.command = Command::Check;
+        opts.error_format = slang::diag::ErrorFormat::Short;
+        opts.input_files = {(tmp / "main.sl").string()};
+        Driver driver(opts);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(driver.run(in, out, err) == 1);
+        return err.str();
+    };
+
+    // Every missing module and every error of syntax, not only the first.
+    std::ofstream(tmp / "main.sl") << "import a;\nimport gone;\n";
+    std::ofstream(tmp / "a/a.sl") << "\nimport lost;\nfun ) {}\n";
+    std::string errors = check();
+    CHECK(errors.contains("main.sl:2:1: error[M0001]"));
+    CHECK(errors.contains("a.sl:2:1: error[M0001]"));
+    CHECK(errors.contains("a.sl:3:5: error[P0001]"));
+
+    std::ofstream(tmp / "main.sl") << "import a;\n";
+    std::ofstream(tmp / "a/a.sl") << "import b;\n";
+    std::ofstream(tmp / "b/b.sl") << "\nimport a;\n";
+    errors = check();
+    CHECK(errors.contains("b.sl:2:1: error[M0002]"));
+    CHECK(std::ranges::count(errors, '\n') == 1);
     fs::remove_all(tmp, ec);
 }

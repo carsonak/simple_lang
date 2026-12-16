@@ -248,7 +248,7 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
         llvm::Value* i_val =
             widen_index(emit_expr(idx->index.get()), idx->index->type);
         const auto checked = [&](llvm::Value* length) {
-            emit_trap_if(emit_past(i_val, length, false), "RT0010",
+            emit_trap_if(emit_past(i_val, length, false), diag::Code::RT0010,
                          "index out of bounds");
             return builder_.CreateTrunc(i_val, i64_ty_);
         };

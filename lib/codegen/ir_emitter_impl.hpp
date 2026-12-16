@@ -5,6 +5,7 @@
 #ifndef SLANG_LIB_CODEGEN_IR_EMITTER_IMPL_HPP
 #define SLANG_LIB_CODEGEN_IR_EMITTER_IMPL_HPP
 
+#include "slang/diag/codes.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 
 #include <llvm/IR/BasicBlock.h>
@@ -251,7 +252,7 @@ private:
     /// @param bad `i1` that is true for an invalid operation.
     /// @param code Run-time error code.
     /// @param why Message printed with the code.
-    void emit_trap_if(llvm::Value* bad, std::string_view code,
+    void emit_trap_if(llvm::Value* bad, diag::Code code,
                       std::string_view why);
 
     /// @brief Widens an index or slice bound so that it compares unsigned

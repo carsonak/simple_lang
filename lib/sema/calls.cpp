@@ -113,8 +113,8 @@ ModuleAnalyzer::build_direct_call(std::string target,
             ++missing;
     }
     if (missing > 0 || site.args.size() + self_count > formal_count) {
-        diag_.report_error(
-            "S0016",
+        diag_.report(
+            Code::S0016,
             support::format("'{}' expects {} argument(s), got {}", target,
                         formal_count - std::min(self_count, formal_count),
                         site.args.size()),
@@ -205,8 +205,8 @@ ModuleAnalyzer::lower_variant_call(TypeId ety, std::string_view variant,
     // Copy: lowering arguments can instantiate enums and move this storage.
     const HirEnumVariant v = *it;
     if (args.size() != v.payload.size()) {
-        diag_.report_error(
-            "S0016",
+        diag_.report(
+            Code::S0016,
             support::format("variant '{}' expects {} value(s), got {}", v.name,
                         v.payload.size(), args.size()),
             span);
@@ -382,8 +382,8 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
         if (fn_sigs_.contains(mname)) {
             if (fld.field == "drop") {
                 // The owner would run the destructor a second time.
-                diag_.report_error(
-                    "S0026",
+                diag_.report(
+                    Code::S0026,
                     "destructors cannot be called as methods", span,
                     "write 'drop(move value)'");
                 return error_expr(span);
@@ -418,8 +418,8 @@ ModuleAnalyzer::lower_value_call(const ast::CallExpr& call,
         hc.callee_name = gref->name;
         if (gref->name == "dbg") {
             if (call.args.size() != 1) {
-                diag_.report_error(
-                    "S0016", "dbg() expects exactly 1 argument", span);
+                diag_.report(
+                    Code::S0016, "dbg() expects exactly 1 argument", span);
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = mod_.types.error_ty(),
                     .span = span,
@@ -497,7 +497,7 @@ ModuleAnalyzer::lower_bound_call(TypeId self, std::unique_ptr<HirExpr> recv,
         hc.callee_name = "__slang_bound_method";
         hc.args.push_back(std::move(recv));
         if (call.args.size() != found->params.size()) {
-            report_once("S0016",
+            report_once(Code::S0016,
                         support::format("'{}' expects {} argument(s), got {}",
                                     method, found->params.size(),
                                     call.args.size()),
@@ -516,7 +516,7 @@ ModuleAnalyzer::lower_bound_call(TypeId self, std::unique_ptr<HirExpr> recv,
             .kind = std::move(hc),
         });
     }
-    report_once("S0030",
+    report_once(Code::S0030,
                 support::format("'{}' has no method '{}'",
                             mod_.types.to_string(self), method),
                 span, "only a bound on the type parameter can promise one");

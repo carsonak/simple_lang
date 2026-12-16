@@ -14,6 +14,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 const ast::Expr* Parser::parse_fstring(ast::BumpArena& arena)
 {
     const auto start = advance().span.start; // FStringStart
@@ -100,10 +102,10 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
     if (i < raw.size() && raw[i] == '.') {
         ++i;
         if (i >= raw.size() || raw[i] < '0' || raw[i] > '9') {
-            diag_.report_error("P0012",
-                               support::format("invalid precision in format spec ':{}'",
-                                           raw),
-                               spec_tok.span);
+            diag_.report(Code::P0012,
+                         support::format("invalid precision in format spec ':{}'",
+                                     raw),
+                         spec_tok.span);
             return out;
         }
         std::uint32_t prec = 0;
@@ -121,8 +123,8 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
             t == 'r') {
             out.type = t;
         } else {
-            diag_.report_error(
-                "P0012",
+            diag_.report(
+                Code::P0012,
                 support::format("unknown format type '{}' in ':{}'", t, raw),
                 spec_tok.span,
                 "supported format types: d, x, X, b, o, z, f, e, E, s, r");
@@ -131,8 +133,8 @@ Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
     }
 
     if (i != raw.size()) {
-        diag_.report_error(
-            "P0012",
+        diag_.report(
+            Code::P0012,
             support::format("unexpected trailing characters in format spec ':{}'",
                         raw),
             spec_tok.span);

@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "slang/diag/codes.hpp"
 #include "slang/source/source_buffer.hpp"
 
 namespace slang {
@@ -27,7 +28,7 @@ enum class DiagnosticSeverity : std::uint8_t {
 /// @brief Structured compiler diagnostic anchored to a source span.
 struct Diagnostic {
     DiagnosticSeverity severity = DiagnosticSeverity::Error; ///< Severity level.
-    std::string code;         ///< Stable diagnostic code (e.g., `"L0001"`).
+    Code code;                ///< What was found, e.g. `Code::L0001`.
     std::string message;      ///< Primary human-readable error message.
     source::SourceSpan span;  ///< Offending source span to highlight.
     std::string hint;         ///< Optional actionable remediation hint.
@@ -44,21 +45,13 @@ public:
     /// @param diag Diagnostic value to append.
     void report(Diagnostic diag);
 
-    /// @brief Convenience helper to record an Error diagnostic.
-    /// @param code Diagnostic error code (e.g., `"L0004"`).
-    /// @param message Human-readable error description.
+    /// @brief Records a diagnostic; `codes.def` says whether it is an error.
+    /// @param code What was found.
+    /// @param message Human-readable description of this case.
     /// @param span Source span to highlight.
     /// @param hint Optional suggestion printed below the snippet.
-    void report_error(std::string code, std::string message,
-                      source::SourceSpan span, std::string hint = {});
-
-    /// @brief Convenience helper to record a Warning diagnostic.
-    /// @param code Diagnostic warning code.
-    /// @param message Human-readable warning description.
-    /// @param span Source span to highlight.
-    /// @param hint Optional suggestion printed below the snippet.
-    void report_warning(std::string code, std::string message,
-                        source::SourceSpan span, std::string hint = {});
+    void report(Code code, std::string message, source::SourceSpan span,
+                std::string hint = {});
 
     /// @brief Reports whether any Error diagnostics have been recorded.
     /// @return `true` if error_count() is non-zero.
@@ -111,6 +104,19 @@ private:
 void render_diagnostic(const Diagnostic& diag,
                        const source::SourceBuffer& source, std::ostream& out,
                        std::size_t context_lines = 1);
+
+/// @brief Writes a diagnostic on one line: `file:line:col: error[S0041]: text`.
+/// @param diag Diagnostic to format.
+/// @param source File it belongs to.
+/// @param out Destination output stream.
+void render_short(const Diagnostic& diag, const source::SourceBuffer& source,
+                  std::ostream& out);
+
+/// @brief How diagnostics are printed.
+enum class ErrorFormat : std::uint8_t {
+    Full,  ///< With the source lines around the place, for people.
+    Short, ///< One line each, for other programs.
+};
 
 } // namespace diag
 } // namespace slang

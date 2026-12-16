@@ -14,6 +14,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 const ast::Expr* Parser::parse_region_expr(ast::BumpArena& arena,
                                            std::string_view label)
 {
@@ -31,8 +33,8 @@ const ast::Expr* Parser::parse_region_expr(ast::BumpArena& arena,
                             peek().lexeme == "capacity")) {
                 advance();
             } else {
-                diag_.report_error(
-                    "P0006", "expected 'capacity' or 'from' in region header",
+                diag_.report(
+                    Code::P0006, "expected 'capacity' or 'from' in region header",
                     peek().span);
             }
             expect(lexer::TokenKind::Colon, "':' after the region option");
@@ -301,8 +303,8 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
         });
     }
 
-    diag_.report_error(
-        "P0007",
+    diag_.report(
+        Code::P0007,
         support::format("expected pattern, found '{}'", lexer::to_string(tok.kind)),
         tok.span);
     advance();

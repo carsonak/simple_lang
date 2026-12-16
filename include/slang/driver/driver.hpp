@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "slang/codegen/pass_pipeline.hpp"
+#include "slang/diag/diagnostic.hpp"
 #include "slang/support/logger.hpp"
 
 namespace slang {
@@ -41,6 +42,7 @@ struct DriverOptions {
     std::string std_path;                 ///< Value of `--std-path`, or empty.
     bool emit_obj = false;      ///< `build` stops at an object file and its `.slmod`.
     bool emit_comments = false; ///< `dump tokens` prints comments too.
+    diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
     bool frame_pointers = false;       ///< Preserve frame pointers (`--frame-pointers`).

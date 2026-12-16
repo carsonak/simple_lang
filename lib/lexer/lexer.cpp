@@ -17,6 +17,8 @@
 
 namespace slang::lexer {
 
+using diag::Code;
+
 namespace {
 
 /// @brief Maps a scanned identifier spelling to its keyword TokenKind if reserved.
@@ -154,8 +156,8 @@ Token Lexer::lex_comment_block(source::SourceLocation start)
         auto ch = reader_.advance();
         if (!ch.has_value()) {
             unclosed_block_comment_ = true;
-            diag_.report_error(
-                "L0001", "unterminated block comment",
+            diag_.report(
+                Code::L0001, "unterminated block comment",
                 source::SourceSpan{start, 2},
                 "add closing '*/' before end of file");
             return make_token(TokenKind::Invalid, start);
@@ -300,9 +302,9 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
             return make_token(TokenKind::BangEqual, start);
         if (consume_if('['))
             return make_token(TokenKind::GenericOpen, start);
-        diag_.report_error("L0005", "unexpected character '!'",
-                           source::SourceSpan{start, 1},
-                           "use 'not' for logical negation, '!=', or '!['");
+        diag_.report(Code::L0005, "unexpected character '!'",
+                     source::SourceSpan{start, 1},
+                     "use 'not' for logical negation, '!=', or '!['");
         return make_token(TokenKind::Invalid, start, "!");
     case '.':
         if (consume_if('{'))
@@ -323,8 +325,8 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
     case ';': return make_token(TokenKind::Semicolon, start);
     case '\\': return make_token(TokenKind::Backslash, start);
     default:
-        diag_.report_error(
-            "L0006", support::format("unexpected character '{}'", first),
+        diag_.report(
+            Code::L0006, support::format("unexpected character '{}'", first),
             source::SourceSpan{start, 1});
         return make_token(TokenKind::Invalid, start, std::string(1, first));
     }
@@ -342,9 +344,9 @@ Token Lexer::next_token()
         if (!ch.has_value()) {
             if (!fstring_stack_.empty()) {
                 fstring_stack_.clear();
-                diag_.report_error("L0004", "unterminated format string expression",
-                                   source::SourceSpan{start, 1},
-                                   "close interpolated expression with '}' and '\"'");
+                diag_.report(Code::L0004, "unterminated format string expression",
+                             source::SourceSpan{start, 1},
+                             "close interpolated expression with '}' and '\"'");
             }
             return make_token(TokenKind::EndOfFile, start);
         }

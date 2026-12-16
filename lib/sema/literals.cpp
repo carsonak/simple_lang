@@ -147,7 +147,7 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
         length = array_length(e.repeat);
         hal.repeat = length;
         if (type_needs_drop(mod_, elem_ty)) {
-            report_once("S0025",
+            report_once(Code::S0025,
                         support::format("'[value; length]' copies "
                                     "its value, and '{}' can "
                                     "only be moved",
@@ -245,8 +245,8 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         });
     }
     if (st == nullptr) {
-        diag_.report_error("S0016", "cannot infer struct type for struct literal",
-                           span);
+        diag_.report(Code::S0016, "cannot infer struct type for struct literal",
+                     span);
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.error_ty(),
             .span = span,
@@ -263,8 +263,8 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         for (std::size_t i = 0; i < hs.fields.size(); ++i) {
             if (hs.fields[i].name == f.name) {
                 if (hsl.fields[i] != nullptr)
-                    diag_.report_error(
-                        "S0017",
+                    diag_.report(
+                        Code::S0017,
                         support::format("field '{}' is set twice", f.name),
                         f.span);
                 hsl.fields[i] = lower_expr(f.value, hs.fields[i].type);
@@ -273,16 +273,16 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
             }
         }
         if (!found) {
-            diag_.report_error(
-                "S0017",
+            diag_.report(
+                Code::S0017,
                 support::format("struct '{}' has no field '{}'", hs.name, f.name),
                 f.span);
         }
     }
     for (std::size_t i = 0; i < hsl.fields.size(); ++i) {
         if (hsl.fields[i] == nullptr) {
-            diag_.report_error(
-                "S0017",
+            diag_.report(
+                Code::S0017,
                 support::format("field '{}' of '{}' is missing",
                             hs.fields[i].name, hs.name),
                 span);

@@ -111,8 +111,8 @@ void ModuleAnalyzer::resolve_top_const(const std::string& name,
     if (resolved_consts_.contains(name))
         return;
     if (!resolving_consts_.insert(name).second) {
-        diag_.report_error(
-            "S0002", support::format("cyclic const initializer for '{}'", name),
+        diag_.report(
+            Code::S0002, support::format("cyclic const initializer for '{}'", name),
             decl->span);
         return;
     }
@@ -168,10 +168,10 @@ void ModuleAnalyzer::require_const_type(const ConstValue& value, TypeId type,
         },
         value);
     if (!fits) {
-        diag_.report_error("S0010",
-                           support::format("{} is not a '{}'", what,
-                                       mod_.types.to_string(type)),
-                           span);
+        diag_.report(Code::S0010,
+                     support::format("{} is not a '{}'", what,
+                                 mod_.types.to_string(type)),
+                     span);
     } else if (const auto* number = std::get_if<BigInt>(&value)) {
         validate_int_fits_type(*number, type, span);
     }
@@ -191,8 +191,8 @@ void ModuleAnalyzer::define_const(const std::string& name,
 
     auto val = eval_const_expr(decl->init, expected);
     if (!val.has_value()) {
-        diag_.report_error(
-            "S0003",
+        diag_.report(
+            Code::S0003,
             support::format("module const '{}' requires a compile-time constant initializer",
                         name),
             decl->span);
@@ -226,8 +226,8 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         const auto* array =
             std::get_if<ArrayType>(&mod_.types.get(expected).kind);
         if (array == nullptr) {
-            diag_.report_error(
-                "S0010",
+            diag_.report(
+                Code::S0010,
                 support::format("'{}' is given an array, not a '{}'", name,
                             mod_.types.to_string(expected)),
                 decl->init->span, "write its type as '[N]T'");
@@ -250,8 +250,8 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         }
         auto folded = eval_const_expr(value, elem);
         if (!folded.has_value()) {
-            diag_.report_error(
-                "S0003",
+            diag_.report(
+                Code::S0003,
                 support::format("module const '{}' requires a compile-time constant initializer",
                             name),
                 item->span);
@@ -265,9 +265,9 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         values.push_back(std::move(*folded));
     }
     if (elem == kInvalidTypeId) {
-        diag_.report_error("S0010",
-                           support::format("'{}' needs a type", name),
-                           decl->span, "write its type as '[0]T'");
+        diag_.report(Code::S0010,
+                     support::format("'{}' needs a type", name),
+                     decl->span, "write its type as '[0]T'");
         return;
     }
     const auto& kind = mod_.types.get(elem).kind;
@@ -277,8 +277,8 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         elem != mod_.types.bool_ty() && elem != mod_.types.char_ty() &&
         elem != mod_.types.str_ty()) {
         if (elem != mod_.types.error_ty())
-            diag_.report_error(
-                "S0003",
+            diag_.report(
+                Code::S0003,
                 support::format("a constant array cannot hold '{}'",
                             mod_.types.to_string(elem)),
                 decl->init->span,
@@ -290,8 +290,8 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
                                      ? array_length(list.repeat)
                                      : values.size();
     if (wanted.has_value() && *wanted != length) {
-        diag_.report_error(
-            "S0010",
+        diag_.report(
+            Code::S0010,
             support::format("'{}' has {} element(s), not {}", name, length,
                         *wanted),
             decl->init->span);
@@ -316,11 +316,11 @@ std::uint64_t ModuleAnalyzer::array_length(const ast::Expr* expr)
         const auto& number = std::get<BigInt>(*value);
         if (!number.is_negative() && fits_unsigned_bits(number, 32))
             return std::stoull(number.to_string());
-        report_once("S0007", "array length must be a non-negative u32",
+        report_once(Code::S0007, "array length must be a non-negative u32",
                     expr->span);
         return 0;
     }
-    report_once("S0007",
+    report_once(Code::S0007,
                 "array length must be a compile-time constant integer",
                 expr->span);
     return 0;
@@ -444,16 +444,16 @@ void ModuleAnalyzer::validate_int_fits_type(const BigInt& val, TypeId target,
     const auto& tk = mod_.types.get(target).kind;
     if (const auto* s = std::get_if<SignedIntType>(&tk)) {
         if (!fits_signed_bits(val, s->bits)) {
-            diag_.report_error(
-                "S0004",
+            diag_.report(
+                Code::S0004,
                 support::format("integer literal {} overflows signed type '{}'",
                             val.to_string(), mod_.types.to_string(target)),
                 span);
         }
     } else if (const auto* u = std::get_if<UnsignedIntType>(&tk)) {
         if (!fits_unsigned_bits(val, u->bits)) {
-            diag_.report_error(
-                "S0004",
+            diag_.report(
+                Code::S0004,
                 support::format("integer literal {} does not fit unsigned type '{}'",
                             val.to_string(), mod_.types.to_string(target)),
                 span);
@@ -465,7 +465,7 @@ void ModuleAnalyzer::require_text(std::string_view text,
                                   source::SourceSpan span)
 {
     if (!is_utf8(text))
-        report_once("S0040", "a 'str' holds text, and these bytes are not "
+        report_once(Code::S0040, "a 'str' holds text, and these bytes are not "
                     "UTF-8", span, "write 'b\"...\"' for arbitrary bytes");
 }
 

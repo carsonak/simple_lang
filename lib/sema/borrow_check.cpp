@@ -81,15 +81,15 @@ bool BorrowPass::holds_ref_local(LocalId id) const
     return id < holds_ref_.size() && holds_ref_[id] != 0;
 }
 
-void BorrowPass::report(std::string code, std::string message,
+void BorrowPass::report(Code code, std::string message,
                         source::SourceSpan span, std::string hint)
 {
     if (reported_
             .emplace(code, span.start.file, span.start.offset, span.length,
                      message)
             .second) {
-        diag_.report_error(std::move(code), std::move(message), span,
-                           std::move(hint));
+        diag_.report(code, std::move(message), span,
+                     std::move(hint));
     }
 }
 
@@ -126,7 +126,7 @@ void BorrowPass::report_ended(const Loan& l, std::string_view what,
     const std::string target = target_name(l);
     switch (l.ended) {
     case Ended::Gone:
-        report("S0041",
+        report(Code::S0041,
                support::format("{} refers to {}, which no longer exists", what,
                            target),
                span,
@@ -139,7 +139,7 @@ void BorrowPass::report_ended(const Loan& l, std::string_view what,
                                  target, line_of(l.ended_at)));
         return;
     case Ended::Changed:
-        report("S0042",
+        report(Code::S0042,
                support::format("{} refers to {}, which was changed while it was "
                            "still in use",
                            what, target),
@@ -149,7 +149,7 @@ void BorrowPass::report_ended(const Loan& l, std::string_view what,
                            target, line_of(l.ended_at)));
         return;
     case Ended::Used:
-        report("S0042",
+        report(Code::S0042,
                support::format("{} can change {}, which was used elsewhere "
                            "while it was still in use",
                            what, target),
@@ -169,7 +169,7 @@ void BorrowPass::check_escape(const Loans& loans, source::SourceSpan span,
     for (const Loan& l : loans) {
         if (!l.is_local())
             continue;
-        report("S0041",
+        report(Code::S0041,
                support::format("{} refers to {}, which ends with this function",
                            where, target_name(l)),
                span,
@@ -210,7 +210,7 @@ void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
 void BorrowPass::report_task_conflict(const Loan& l, std::size_t task,
                                       source::SourceSpan span)
 {
-    report("S0043",
+    report(Code::S0043,
            support::format("{} is used here while task '{}' may still be "
                        "using it",
                        target_name(l), fn_->locals[task].name),
@@ -404,7 +404,7 @@ void BorrowPass::check_sendable(const Loans& loans, source::SourceSpan span,
 {
     if (loans.empty())
         return;
-    report("S0043",
+    report(Code::S0043,
            support::format("{} cannot hold a reference", what),
            span,
            "send an owned value; to share one, use Arc![Mutex![T]]");
@@ -441,7 +441,7 @@ void BorrowPass::check_call_conflicts(const std::vector<Loans>& args,
                     continue;
                 for (const Loan& b : args[j]) {
                     if (b.kind == OriginKind::Local && b.id == a.id) {
-                        report("S0042",
+                        report(Code::S0042,
                                support::format("{} is lent as '*mut' and also "
                                            "lent to the same call",
                                            target_name(a)),

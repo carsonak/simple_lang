@@ -53,8 +53,8 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                         interface_name_to_type_.contains(self_struct)) {
                         return interface_name_to_type_.at(self_struct);
                     }
-                    diag_.report_error("S0006", "'Self' used outside struct/enum/interface",
-                                       node->span);
+                    diag_.report(Code::S0006, "'Self' used outside struct/enum/interface",
+                                 node->span);
                     return mod_.types.error_ty();
                 }
 
@@ -94,8 +94,8 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
 
                 if (alias_decls_.contains(name)) {
                     if (!resolving_aliases_.insert(name).second) {
-                        diag_.report_error(
-                            "S0002",
+                        diag_.report(
+                            Code::S0002,
                             support::format("cyclic type alias '{}'", name),
                             node->span);
                         return mod_.types.error_ty();
@@ -139,9 +139,9 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 if (interface_name_to_type_.contains(name))
                     return interface_name_to_type_.at(name);
 
-                diag_.report_error("S0006",
-                                   support::format("unknown type '{}'", name),
-                                   node->span);
+                diag_.report(Code::S0006,
+                             support::format("unknown type '{}'", name),
+                             node->span);
                 return mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::PointerType>) {
                 const TypeId inner =

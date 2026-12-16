@@ -259,7 +259,7 @@ llvm::Value* IrEmitter::emit_int_divide(llvm::Value* lhs, llvm::Value* rhs,
 {
     llvm::Type* type = rhs->getType();
     llvm::Value* zero = llvm::ConstantInt::get(type, 0);
-    emit_trap_if(builder_.CreateICmpEQ(rhs, zero), "RT0001",
+    emit_trap_if(builder_.CreateICmpEQ(rhs, zero), diag::Code::RT0001,
                  "integer division by zero");
     if (is_unsigned) {
         return remainder ? builder_.CreateURem(lhs, rhs)

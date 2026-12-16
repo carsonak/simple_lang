@@ -24,6 +24,13 @@ struct ModuleNode {
     std::vector<std::string> imports = {};          ///< Direct imported module names.
 };
 
+/// @brief An import that makes it impossible to order the modules.
+struct ImportError {
+    std::string message; ///< What is wrong.
+    std::string from;    ///< Module with the import.
+    std::string to;      ///< Module it names.
+};
+
 /// @brief Resolved acyclic dependency graph of modules in topological compile order.
 struct ModuleGraph {
     std::map<std::string, ModuleNode> modules; ///< All discovered modules keyed by canonical name.
@@ -38,8 +45,8 @@ discover_module_files(const std::filesystem::path& dir);
 
 /// @brief Computes a leaves-first topological order for @p modules and rejects circular imports.
 /// @param modules Map of canonical module name to ModuleNode (with `imports` populated).
-/// @return Topological compile order on success, or an error describing the import cycle or missing module.
-[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+/// @return Topological compile order on success, or the import that closes a cycle or names an unknown module.
+[[nodiscard]] std::expected<std::vector<std::string>, ImportError>
 resolve_module_order(const std::map<std::string, ModuleNode>& modules);
 
 /// @brief Configuration roots and manifests used to locate imported modules.

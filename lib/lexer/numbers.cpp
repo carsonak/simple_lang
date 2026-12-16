@@ -13,6 +13,8 @@
 
 namespace slang::lexer {
 
+using diag::Code;
+
 namespace {
 
 /// @brief Validates whether @p ch is a legal digit for a supported literal base.
@@ -173,8 +175,8 @@ Token Lexer::lex_number(source::SourceLocation start, char first)
     if (digit_count == 0 || prev_underscore || invalid) {
         const std::size_t len =
             std::max<std::size_t>(1, reader_.location().offset - start.offset);
-        diag_.report_error(
-            "L0002",
+        diag_.report(
+            Code::L0002,
             support::format("invalid {} literal '{}'",
                         is_float ? "floating-point" : "integer", lexeme),
             source::SourceSpan{start, len},

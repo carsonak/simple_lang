@@ -155,12 +155,12 @@ void IrEmitter::emit_require_word(llvm::Value* word, TypeId id,
     builder_.SetInsertPoint(none_bb);
     builder_.CreateCall(
         rt_fn("slang_rt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
-        {make_global_cstr("RT0009"), make_global_cstr(why)});
+        {make_global_cstr(to_string(diag::Code::RT0009)), make_global_cstr(why)});
     builder_.CreateUnreachable();
     builder_.SetInsertPoint(some_bb);
 }
 
-void IrEmitter::emit_trap_if(llvm::Value* bad, std::string_view code,
+void IrEmitter::emit_trap_if(llvm::Value* bad, diag::Code code,
                              std::string_view why)
 {
     auto* trap_bb =
@@ -170,7 +170,7 @@ void IrEmitter::emit_trap_if(llvm::Value* bad, std::string_view code,
     builder_.SetInsertPoint(trap_bb);
     builder_.CreateCall(
         rt_fn("slang_rt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
-        {make_global_cstr(code), make_global_cstr(why)});
+        {make_global_cstr(to_string(code)), make_global_cstr(why)});
     builder_.CreateUnreachable();
     builder_.SetInsertPoint(ok_bb);
 }

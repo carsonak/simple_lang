@@ -157,8 +157,8 @@ void ModuleAnalyzer::check_duplicate(std::string_view name,
 {
     const std::string key(name);
     if (!top_symbols_.insert(key).second) {
-        diag_.report_error(
-            "S0001", support::format("duplicate top-level symbol '{}'", name),
+        diag_.report(
+            Code::S0001, support::format("duplicate top-level symbol '{}'", name),
             span);
     }
 }
@@ -401,8 +401,8 @@ ModuleAnalyzer::populate_concrete_enum(
         register_methods(canonical_name, mod_pref, decl->methods, type_env);
     for (const ast::FunDecl* m : decl->methods) {
         if (m->name == "drop") {
-            diag_.report_error(
-                "S0029", "an enum cannot define its own destructor", m->span,
+            diag_.report(
+                Code::S0029, "an enum cannot define its own destructor", m->span,
                 "payloads are destroyed automatically; put the destructor on a payload type");
         }
     }

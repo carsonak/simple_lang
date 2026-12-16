@@ -56,7 +56,7 @@ ModuleAnalyzer::declare_local(std::string_view name, TypeId type, bool is_const,
         !name.starts_with("__")) {
         for (const LocalId other : scopes_.back().declared_locals) {
             if (local_states_[other].name == name)
-                report_once("S0001",
+                report_once(Code::S0001,
                             support::format("'{}' is already declared in this "
                                         "scope",
                                         name),
@@ -167,8 +167,8 @@ ModuleAnalyzer::find_target_scope(std::string_view label, bool must_be_loop,
         if (is_target && (label.empty() || f.label == label))
             return s - 1;
     }
-    diag_.report_error(
-        "S0011",
+    diag_.report(
+        Code::S0011,
         label.empty()
             ? support::format("'{}' used outside enclosing target block/loop", kw)
             : support::format("'{}' references unknown label ':{}'", kw, label),
@@ -272,8 +272,8 @@ ModuleAnalyzer::synthesize_default_init(TypeId ty, source::SourceSpan span)
         }
     }
     if (!is_zero_initializable(ty)) {
-        diag_.report_error(
-            "S0020",
+        diag_.report(
+            Code::S0020,
             support::format(
                 "type '{}' cannot be zero-initialized; provide an explicit initializer or wrap in Option![T]",
                 mod_.types.to_string(ty)),
@@ -284,7 +284,7 @@ ModuleAnalyzer::synthesize_default_init(TypeId ty, source::SourceSpan span)
 
 void ModuleAnalyzer::report_active_region(source::SourceSpan span)
 {
-    report_once("S0039",
+    report_once(Code::S0039,
                 "the region of a 'region' block stays in that block: it "
                 "cannot be returned, yielded, moved, or stored",
                 span,
@@ -317,7 +317,7 @@ ModuleAnalyzer::lower_region_option(const ast::Expr* value)
         });
     }
     if (reg->type == region) {
-        report_once("S0039",
+        report_once(Code::S0039,
                     "a stored 'Region' must be activated before it can "
                     "take allocations",
                     reg->span,
@@ -330,7 +330,7 @@ void ModuleAnalyzer::require_unsafe(std::string_view what,
                                     source::SourceSpan span)
 {
     if (!cur_unsafe_)
-        report_once("S0038",
+        report_once(Code::S0038,
                     support::format("{} needs a function marked '@[unsafe]'",
                                 what),
                     span,

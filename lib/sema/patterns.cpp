@@ -30,8 +30,8 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
         return;
     const auto reject = [&](std::string message, std::string hint = {}) {
         if (scrut_ty != mod_.types.error_ty())
-            diag_.report_error("S0027", std::move(message), pat->span,
-                               std::move(hint));
+            diag_.report(Code::S0027, std::move(message), pat->span,
+                         std::move(hint));
     };
     // A plain name matches everything and refers to the whole value.
     const auto bind_whole = [&](std::string_view name) {
@@ -188,8 +188,8 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                                 if (!std::holds_alternative<
                                         ast::WildcardPattern>(
                                         p.subpatterns[i]->kind)) {
-                                    diag_.report_error(
-                                        "S0027",
+                                    diag_.report(
+                                        Code::S0027,
                                         "a variant payload pattern must be a name or '_'",
                                         span,
                                         "bind the payload and match on it separately");
@@ -367,8 +367,8 @@ void ModuleAnalyzer::check_match_arms(const HirMatch& hm,
     for (const auto& arm : hm.arms) {
         if (catch_all ||
             (arm.tag_value && !seen.insert(*arm.tag_value).second)) {
-            diag_.report_error("S0033", "an earlier arm already matches this",
-                               arm.ast_pattern->span);
+            diag_.report(Code::S0033, "an earlier arm already matches this",
+                         arm.ast_pattern->span);
         }
         catch_all = catch_all || arm.is_wildcard;
     }
@@ -396,8 +396,8 @@ void ModuleAnalyzer::check_match_arms(const HirMatch& hm,
         missing = support::format("all values of type '{}'",
                               mod_.types.to_string(type));
     if (!missing.empty()) {
-        diag_.report_error(
-            "S0033", support::format("'match' does not handle {}", missing), span,
+        diag_.report(
+            Code::S0033, support::format("'match' does not handle {}", missing), span,
             "add the missing arms, or '_' for everything else");
     }
 }

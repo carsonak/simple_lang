@@ -153,6 +153,14 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
         if (!val)
             return std::unexpected(val.error());
         opts.std_path = *val;
+    } else if (is("--error-format")) {
+        auto val = consume_flag_value(argc, argv, i, arg, "--error-format");
+        if (!val)
+            return std::unexpected(val.error());
+        if (*val != "short" && *val != "full")
+            return std::unexpected("--error-format is 'full' or 'short'");
+        opts.error_format = *val == "short" ? diag::ErrorFormat::Short
+                                            : diag::ErrorFormat::Full;
     } else if (arg == "-O0") {
         opts.opt_level = codegen::OptLevel::O0;
     } else if (arg == "-O1") {
@@ -309,6 +317,8 @@ A file named '-' is read from standard input.
 Options:
   -O0 | -O1 | -O2 | -O3     How much to optimise (default -O0)
   -g                        Add debug information
+  --error-format=full|short
+                            'short' prints each error on one line, for tools
   --std-path=<dir>          Use the standard library in <dir>
   --frame-pointers          Keep frame pointers in all functions
   --profile[=alloc,region,coro]

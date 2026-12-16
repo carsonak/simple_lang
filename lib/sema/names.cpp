@@ -36,8 +36,8 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
         if (target.empty())
             return error_expr(span);
     } else if (fn_sigs_.at(name).is_generic) {
-        diag_.report_error(
-            "S0022",
+        diag_.report(
+            Code::S0022,
             support::format("generic function '{}' needs type arguments here",
                         name),
             span, support::format("write '{}![...]'", name));
@@ -103,8 +103,8 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
         });
     }
 
-    diag_.report_error(
-        "S0006", support::format("unresolved identifier '{}'", name), span);
+    diag_.report(
+        Code::S0006, support::format("unresolved identifier '{}'", name), span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),
         .span = span,
@@ -175,8 +175,8 @@ ModuleAnalyzer::resolve_enum_name(const std::string& name,
     if (const auto it = generic_origins_.find(expected);
         it != generic_origins_.end() && it->second.base == name)
         return expected;
-    diag_.report_error(
-        "S0022",
+    diag_.report(
+        Code::S0022,
         support::format("cannot infer the type arguments of '{}' here", name),
         span, "write them out as '![...]', or annotate the expected type");
     return mod_.types.error_ty();
@@ -304,8 +304,8 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
     if (base_ty != mod_.types.error_ty()) {
         // A type or module name lowers to a void global reference.
         const auto* ref = std::get_if<HirGlobalRef>(&tgt->kind);
-        diag_.report_error(
-            "S0030",
+        diag_.report(
+            Code::S0030,
             support::format("'{}' has no field or method '{}'",
                         ref != nullptr ? ref->name
                                        : mod_.types.to_string(base_ty),

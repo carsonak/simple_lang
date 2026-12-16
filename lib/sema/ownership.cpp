@@ -21,6 +21,8 @@
 
 namespace slang::sema {
 
+using diag::Code;
+
 namespace {
 
 using namespace slang::hir;
@@ -94,7 +96,7 @@ private:
         if (fn.body != nullptr && flow_.reachable &&
             fn.ret_type != mod_.types.void_ty() &&
             fn.ret_type != mod_.types.error_ty()) {
-            report("S0032",
+            report(Code::S0032,
                    support::format("'{}' can end without returning a '{}'", fn.name,
                                mod_.types.to_string(fn.ret_type)),
                    fn.span, "every path must end in 'return'");
@@ -111,7 +113,7 @@ private:
         if (flow_.reachable && &expr != discarded_ &&
             expr.type != mod_.types.void_ty() &&
             expr.type != mod_.types.error_ty()) {
-            report("S0032",
+            report(Code::S0032,
                    support::format("this can end without yielding a '{}'",
                                mod_.types.to_string(expr.type)),
                    expr.span,
@@ -143,15 +145,15 @@ private:
     /// @brief Reports an error once, however often its code is revisited.
     ///
     /// Loops are walked twice, and generic bodies once per instantiation.
-    void report(std::string code, std::string message, source::SourceSpan span,
+    void report(Code code, std::string message, source::SourceSpan span,
                 std::string hint = {})
     {
         if (reported_
                 .emplace(code, span.start.file, span.start.offset, span.length,
                          message)
                 .second) {
-            diag_.report_error(std::move(code), std::move(message), span,
-                               std::move(hint));
+            diag_.report(code, std::move(message), span,
+                         std::move(hint));
         }
     }
 
@@ -426,7 +428,7 @@ private:
         } else if (!loc.needs_drop) {
             report_borrowed_move(ref.name, expr->span);
         } else {
-            report("S0023",
+            report(Code::S0023,
                    support::format("'{}' of type '{}' owns a resource and must be "
                                "moved explicitly here",
                                ref.name, mod_.types.to_string(loc.type)),
@@ -651,7 +653,7 @@ private:
         if (type_needs_drop(mod_, e.source_type) &&
             !is_clonable(e.source_type)) {
             visit(e.value, Use::Borrow);
-            report("S0025",
+            report(Code::S0025,
                    support::format("cannot store '{}' in Any: copies of an Any "
                                "share its content",
                                mod_.types.to_string(e.source_type)),
@@ -699,7 +701,7 @@ private:
                          source::SourceSpan span)
     {
         if (flow_.reachable && flow_.moved[id])
-            report("S0012", support::format("use of moved value '{}'", name), span);
+            report(Code::S0012, support::format("use of moved value '{}'", name), span);
     }
 
     /// @brief Applies the by-value rules to a field, element, or pointee.
@@ -715,7 +717,7 @@ private:
 
     void report_place_move(TypeId type, source::SourceSpan span)
     {
-        report("S0024",
+        report(Code::S0024,
                support::format("cannot move a value of type '{}' out of a field, "
                            "element, or pointer",
                            mod_.types.to_string(type)),
@@ -724,7 +726,7 @@ private:
 
     void report_borrowed_move(std::string_view name, source::SourceSpan span)
     {
-        report("S0024",
+        report(Code::S0024,
                support::format("cannot move '{}': it only borrows its value", name),
                span,
                "match on 'move value', or capture with 'move', to take "
@@ -734,7 +736,7 @@ private:
     HirModule& mod_;
     diag::DiagnosticEngine& diag_;
     std::unordered_map<std::string_view, const HirFunction*> functions_;
-    std::set<std::tuple<std::string, std::uint32_t, std::size_t, std::size_t,
+    std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t,
                         std::string>>
         reported_;
     HirFunction* fn_ = nullptr;

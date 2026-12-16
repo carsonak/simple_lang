@@ -22,8 +22,8 @@ enum class VisitState : std::uint8_t { Unvisited, Visiting, Visited };
 /// @param state Per-module visit color table.
 /// @param stack Active DFS path for formatting cycle diagnostics.
 /// @param out Output topological order (leaves first).
-/// @return Empty expected on success, or error message naming the cycle or missing import.
-std::expected<void, std::string>
+/// @return Empty expected on success, or the import that closes a cycle or is missing.
+std::expected<void, ImportError>
 dfs_visit(const std::string& name,
           const std::map<std::string, ModuleNode>& modules,
           std::map<std::string, VisitState>& state,
@@ -31,7 +31,11 @@ dfs_visit(const std::string& name,
 {
     const auto mod_it = modules.find(name);
     if (mod_it == modules.end())
-        return std::unexpected(support::format("unknown imported module '{}'", name));
+        return std::unexpected(ImportError{
+            .message = support::format("unknown imported module '{}'", name),
+            .from = stack.empty() ? std::string{} : stack.back(),
+            .to = name,
+        });
 
     state[name] = VisitState::Visiting;
     stack.push_back(name);
@@ -47,8 +51,12 @@ dfs_visit(const std::string& name,
                 cycle += " -> ";
             }
             cycle += dep;
-            return std::unexpected(
-                support::format("circular module import detected: {}", cycle));
+            return std::unexpected(ImportError{
+                .message =
+                    support::format("modules import each other: {}", cycle),
+                .from = name,
+                .to = dep,
+            });
         }
         if (dep_state == VisitState::Unvisited) {
             auto res = dfs_visit(dep, modules, state, stack, out);
@@ -91,7 +99,7 @@ discover_module_files(const std::filesystem::path& dir)
     return files;
 }
 
-std::expected<std::vector<std::string>, std::string>
+std::expected<std::vector<std::string>, ImportError>
 resolve_module_order(const std::map<std::string, ModuleNode>& modules)
 {
     std::map<std::string, VisitState> state;

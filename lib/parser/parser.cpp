@@ -15,6 +15,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 Parser::Parser(const source::SourceBuffer& buffer, diag::DiagnosticEngine& diag,
                support::Logger* logger)
     : diag_(diag), logger_(logger)
@@ -95,8 +97,8 @@ bool Parser::expect(lexer::TokenKind kind, std::string_view expected_desc)
         return true;
     }
     const auto& tok = peek();
-    diag_.report_error(
-        "P0001",
+    diag_.report(
+        Code::P0001,
         support::format("expected {}, found '{}'", expected_desc,
                     lexer::to_string(tok.kind)),
         tok.span);

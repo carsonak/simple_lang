@@ -14,6 +14,8 @@
 
 namespace slang::lexer {
 
+using diag::Code;
+
 namespace {
 
 /// @brief Encodes a validated Unicode scalar value (`0..0x10FFFF`, non-surrogate) as UTF-8.
@@ -81,8 +83,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
         const int v1 = h1 ? hex_digit_value(*h1) : -1;
         const int v2 = h2 ? hex_digit_value(*h2) : -1;
         if (v1 < 0 || v2 < 0) {
-            diag_.report_error(
-                "L0003", "invalid hexadecimal escape sequence",
+            diag_.report(
+                Code::L0003, "invalid hexadecimal escape sequence",
                 source::SourceSpan{esc_start, 2},
                 "expected two hex digits after '\\x' (e.g. '\\x7F')");
             return false;
@@ -99,8 +101,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
     }
     case 'u': {
         if (reader_.peek() != '{') {
-            diag_.report_error(
-                "L0003", "invalid unicode escape sequence",
+            diag_.report(
+                Code::L0003, "invalid unicode escape sequence",
                 source::SourceSpan{esc_start, 2},
                 "expected braced hex code point '\\u{...}'");
             return false;
@@ -116,8 +118,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
                     cp > 0x10FFFFU || (cp >= 0xD800U && cp <= 0xDFFFU)) {
                     const std::size_t len = std::max<std::size_t>(
                         2, reader_.location().offset - esc_start.offset);
-                    diag_.report_error(
-                        "L0003", "invalid unicode scalar value in '\\u{...}'",
+                    diag_.report(
+                        Code::L0003, "invalid unicode scalar value in '\\u{...}'",
                         source::SourceSpan{esc_start, len},
                         "use 1..6 hex digits in 0..10FFFF excluding surrogates");
                     return false;
@@ -138,8 +140,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
         }
         const std::size_t len = std::max<std::size_t>(
             2, reader_.location().offset - esc_start.offset);
-        diag_.report_error(
-            "L0003", "unterminated unicode escape sequence",
+        diag_.report(
+            Code::L0003, "unterminated unicode escape sequence",
             source::SourceSpan{esc_start, len},
             "close unicode escape with '}'");
         return false;
@@ -147,8 +149,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal)
     default: break;
     }
 
-    diag_.report_error(
-        "L0003", support::format("unknown escape sequence '\\{}'", e),
+    diag_.report(
+        Code::L0003, support::format("unknown escape sequence '\\{}'", e),
         source::SourceSpan{esc_start, 2},
         "supported escapes: \\\", \\', \\\\, \\n, \\t, \\r, \\0, \\xNN, \\u{...}");
     return false;
@@ -183,9 +185,9 @@ Token Lexer::lex_string(source::SourceLocation start)
 
     const std::size_t len =
         std::max<std::size_t>(1, reader_.location().offset - start.offset);
-    diag_.report_error("L0004", "unterminated string literal",
-                       source::SourceSpan{start, len},
-                       "add closing '\"' before end of line");
+    diag_.report(Code::L0004, "unterminated string literal",
+                 source::SourceSpan{start, len},
+                 "add closing '\"' before end of line");
     return make_token(TokenKind::Invalid, start);
 }
 
@@ -213,9 +215,9 @@ Token Lexer::lex_raw_string(source::SourceLocation start,
 
     const std::size_t len =
         std::max<std::size_t>(1, reader_.location().offset - start.offset);
-    diag_.report_error("L0007", "unterminated raw string literal",
-                       source::SourceSpan{start, len},
-                       "close raw string with matching '\"' and '#' delimiters");
+    diag_.report(Code::L0007, "unterminated raw string literal",
+                 source::SourceSpan{start, len},
+                 "close raw string with matching '\"' and '#' delimiters");
     return make_token(TokenKind::Invalid, start);
 }
 
@@ -225,16 +227,16 @@ Token Lexer::lex_char(source::SourceLocation start)
     if (!first.has_value() || *first == '\n') {
         const std::size_t len =
             std::max<std::size_t>(1, reader_.location().offset - start.offset);
-        diag_.report_error("L0008", "unterminated character literal",
-                           source::SourceSpan{start, len},
-                           "add closing '\\'' for character literal");
+        diag_.report(Code::L0008, "unterminated character literal",
+                     source::SourceSpan{start, len},
+                     "add closing '\\'' for character literal");
         return make_token(TokenKind::Invalid, start);
     }
     if (*first == '\'') {
         reader_.advance();
-        diag_.report_error("L0008", "empty character literal",
-                           source::SourceSpan{start, 2},
-                           "character literals must contain exactly one Unicode scalar");
+        diag_.report(Code::L0008, "empty character literal",
+                     source::SourceSpan{start, 2},
+                     "character literals must contain exactly one Unicode scalar");
         return make_token(TokenKind::Invalid, start);
     }
 
@@ -286,14 +288,14 @@ Token Lexer::lex_char(source::SourceLocation start)
     const std::size_t len =
         std::max<std::size_t>(1, reader_.location().offset - start.offset);
     if (found_close) {
-        diag_.report_error(
-            "L0008", "character literal contains multiple characters",
+        diag_.report(
+            Code::L0008, "character literal contains multiple characters",
             source::SourceSpan{start, len},
             "use double quotes \"...\" for multi-character strings");
     } else {
-        diag_.report_error("L0008", "unterminated character literal",
-                           source::SourceSpan{start, len},
-                           "add closing '\\'' before end of line");
+        diag_.report(Code::L0008, "unterminated character literal",
+                     source::SourceSpan{start, len},
+                     "add closing '\\'' before end of line");
     }
     return make_token(TokenKind::Invalid, start);
 }
@@ -304,9 +306,9 @@ Token Lexer::lex_fstring_text()
     auto ch = reader_.peek();
     if (!ch.has_value() || *ch == '\n') {
         fstring_stack_.pop_back();
-        diag_.report_error("L0004", "unterminated format string literal",
-                           source::SourceSpan{start, 1},
-                           "add closing '\"' before end of line");
+        diag_.report(Code::L0004, "unterminated format string literal",
+                     source::SourceSpan{start, 1},
+                     "add closing '\"' before end of line");
         return make_token(TokenKind::Invalid, start);
     }
 
@@ -325,8 +327,8 @@ Token Lexer::lex_fstring_text()
 
     if (*ch == '}' && reader_.peek(1) != '}') {
         reader_.advance();
-        diag_.report_error(
-            "L0009", "unmatched '}' in format string",
+        diag_.report(
+            Code::L0009, "unmatched '}' in format string",
             source::SourceSpan{start, 1},
             "use '}}' to emit a literal '}' character");
         return make_token(TokenKind::Invalid, start, "}");
@@ -363,9 +365,9 @@ Token Lexer::lex_fstring_text()
                 fstring_stack_.pop_back();
                 const std::size_t len = std::max<std::size_t>(
                     1, reader_.location().offset - start.offset);
-                diag_.report_error("L0004", "unterminated format string literal",
-                                   source::SourceSpan{start, len},
-                                   "add closing '\"' before end of line");
+                diag_.report(Code::L0004, "unterminated format string literal",
+                             source::SourceSpan{start, len},
+                             "add closing '\"' before end of line");
                 return make_token(TokenKind::Invalid, start);
             }
             if (!decode_escape_sequence(text, false))
@@ -395,9 +397,9 @@ Token Lexer::lex_fstring_format_spec(source::SourceLocation start)
         fstring_stack_.pop_back();
     const std::size_t len =
         std::max<std::size_t>(1, reader_.location().offset - start.offset);
-    diag_.report_error("L0010", "unterminated format specifier",
-                       source::SourceSpan{start, len},
-                       "close format specifier with '}'");
+    diag_.report(Code::L0010, "unterminated format specifier",
+                 source::SourceSpan{start, len},
+                 "close format specifier with '}'");
     return make_token(TokenKind::Invalid, start, std::move(spec));
 }
 

@@ -12,6 +12,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 std::span<ast::GenericParam>
 Parser::parse_generic_params(ast::BumpArena& arena)
 {
@@ -156,8 +158,8 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena)
     }
 
     const auto& tok = peek();
-    diag_.report_error(
-        "P0004",
+    diag_.report(
+        Code::P0004,
         support::format("expected type, found '{}'", lexer::to_string(tok.kind)),
         tok.span);
     return arena.make<ast::TypeNode>(

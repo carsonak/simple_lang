@@ -26,6 +26,8 @@
 
 namespace slang::sema {
 
+using diag::Code;
+
 using namespace slang::hir;
 
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
@@ -81,7 +83,7 @@ private:
         for (const auto& item : items) {
             const auto& decl = deref_item(item);
             if (decl.name != "_" && !seen.insert(decl.name).second)
-                report_once("S0001",
+                report_once(Code::S0001,
                             support::format("duplicate {} '{}'", what, decl.name),
                             decl.span);
         }
@@ -113,7 +115,7 @@ private:
     void propagate_call_graph_effects();
 
     /// @brief Reports an error once, however often a generic body is lowered.
-    void report_once(std::string code, std::string message,
+    void report_once(Code code, std::string message,
                      source::SourceSpan span, std::string hint = {});
 
     // declarations.cpp

@@ -20,6 +20,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 namespace {
 
 /// @brief Pratt binding powers `{left_bp, right_bp}` and ast::BinaryOp for infix tokens.
@@ -236,8 +238,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
                 .kind = ast::BlockExpr{.label = label, .block = blk},
             });
         }
-        diag_.report_error(
-            "P0008", "expected 'if', 'match', 'region', or '{' after expression label",
+        diag_.report(
+            Code::P0008, "expected 'if', 'match', 'region', or '{' after expression label",
             peek().span);
         return arena.make<ast::Expr>(
             ast::Expr{.span = tok.span, .kind = ast::ErrorExpr{}});
@@ -315,8 +317,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
         });
     }
 
-    diag_.report_error(
-        "P0009",
+    diag_.report(
+        Code::P0009,
         support::format("expected expression, found '{}'",
                     lexer::to_string(tok.kind)),
         tok.span);

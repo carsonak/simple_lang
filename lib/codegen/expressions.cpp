@@ -158,7 +158,7 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e)
                            llvm::Value* limit) {
         llvm::Value* value =
             widen_index(emit_expr(at), at->type);
-        emit_trap_if(emit_past(value, limit, true), "RT0011",
+        emit_trap_if(emit_past(value, limit, true), diag::Code::RT0011,
                      "slice bounds out of range");
         return builder_.CreateTrunc(value, i64_ty_);
     };

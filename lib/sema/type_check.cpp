@@ -18,6 +18,8 @@
 
 namespace slang::sema {
 
+using diag::Code;
+
 namespace {
 
 using namespace slang::hir;
@@ -54,20 +56,20 @@ private:
     void mismatch(std::string message, source::SourceSpan span,
                   std::string hint = {})
     {
-        report("S0010", std::move(message), span, std::move(hint));
+        report(Code::S0010, std::move(message), span, std::move(hint));
     }
 
     /// @copydoc mismatch
     /// @param code Diagnostic code.
-    void report(std::string code, std::string message, source::SourceSpan span,
+    void report(Code code, std::string message, source::SourceSpan span,
                 std::string hint = {})
     {
         if (reported_
                 .emplace(span.start.file, span.start.offset, span.length,
                          message)
                 .second)
-            diag_.report_error(std::move(code), std::move(message), span,
-                               std::move(hint));
+            diag_.report(code, std::move(message), span,
+                         std::move(hint));
     }
 
     /// @brief Checks a value against the type its receiver needs.
@@ -116,7 +118,7 @@ private:
     void reject(const HirExpr* operand, std::string_view action)
     {
         if (!is_error(operand))
-            report("S0013",
+            report(Code::S0013,
                    support::format("cannot {} a value of type '{}'", action,
                                mod_.types.to_string(operand->type)),
                    operand->span);
@@ -138,14 +140,14 @@ private:
     {
         const ReadOnly why = find_read_only(mod_.types, *fn_, place);
         if (why.constant != nullptr) {
-            report("S0005",
+            report(Code::S0005,
                    support::format("cannot change '{}': it is immutable",
                                *why.constant),
                    span,
                    why.is_global ? "copy it into a 'var' to change the copy"
                                  : "declare it with 'var'");
         } else if (why.through != nullptr) {
-            report("S0005",
+            report(Code::S0005,
                    support::format("cannot change a value through a '{}'",
                                mod_.types.to_string(why.through->type)),
                    span,
@@ -209,7 +211,7 @@ private:
         visit(s.value.get());
         if (s.target != nullptr && !is_error(s.target.get())) {
             if (!is_borrowed_value(*s.target))
-                report("S0005", "only a variable, field, element, or pointee "
+                report(Code::S0005, "only a variable, field, element, or pointee "
                                 "can be assigned to",
                        s.target->span);
             else if (!std::holds_alternative<HirLocalRef>(s.target->kind))
@@ -384,7 +386,7 @@ private:
             if (ft == nullptr)
                 reject(e.callee_expr.get(), "call");
             else if (e.args.size() != ft->params.size())
-                report("S0016",
+                report(Code::S0016,
                        support::format("expected {} argument(s), got {}",
                                    ft->params.size(), e.args.size()),
                        expr.span);

@@ -121,8 +121,8 @@ ModuleAnalyzer::lower_tuple_decl(const ast::VarDeclStmt& s,
         &mod_.types.get(tup_ty).kind);
     if (tt == nullptr ||
         tt->elems.size() != s.tuple_names.size()) {
-        diag_.report_error(
-            "S0010",
+        diag_.report(
+            Code::S0010,
             support::format(
                 "cannot destructure type '{}' into {} bindings",
                 mod_.types.to_string(tup_ty),
@@ -194,8 +194,8 @@ ModuleAnalyzer::lower_assign_stmt(const ast::AssignStmt& s,
             std::get_if<HirLocalRef>(&target->kind)) {
         auto& loc = local_states_[lref->local_id];
         if (loc.is_const) {
-            diag_.report_error(
-                "S0005",
+            diag_.report(
+                Code::S0005,
                 support::format("cannot assign to immutable const binding '{}'",
                             loc.name),
                 span,
@@ -245,7 +245,7 @@ ModuleAnalyzer::lower_return_stmt(const ast::ReturnStmt& s,
         reject_region(*val);
         if (!cur_declares_return_) {
             report_once(
-                "S0010",
+                Code::S0010,
                 "a function without a return type cannot "
                 "return a value",
                 span,
@@ -265,8 +265,8 @@ ModuleAnalyzer::lower_break_stmt(const ast::BreakStmt& s,
 {
     find_target_scope(s.label, true, span, "break");
     if (s.value != nullptr) {
-        diag_.report_error(
-            "S0011", "a loop has no value, so 'break' cannot carry one",
+        diag_.report(
+            Code::S0011, "a loop has no value, so 'break' cannot carry one",
             span,
             "assign to a variable, or 'yield' from a labelled block");
     }
@@ -356,7 +356,7 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
                     }
                     elem_ty = hf.iterable->type;
                     if (!cl.index_var.empty()) {
-                        report_once("S0016",
+                        report_once(Code::S0016,
                                     "a 'start..end' loop has one variable",
                                     span);
                     }

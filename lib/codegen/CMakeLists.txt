@@ -23,7 +23,7 @@ add_library(
 )
 target_link_libraries(
     slang_codegen
-    PUBLIC slang_hir slang_rt slang_support slang_llvm
+    PUBLIC slang_diag slang_hir slang_rt slang_support slang_llvm
     PRIVATE slang_compiler_options
 )
 target_include_directories(

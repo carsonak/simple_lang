@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <iterator>
+#include <utility>
 
 namespace slang::diag {
 
@@ -42,25 +44,14 @@ void DiagnosticEngine::report(Diagnostic diag)
     diagnostics_.push_back(std::move(diag));
 }
 
-void DiagnosticEngine::report_error(std::string code, std::string message,
-                                    source::SourceSpan span, std::string hint)
+void DiagnosticEngine::report(Code code, std::string message,
+                              source::SourceSpan span, std::string hint)
 {
     report(Diagnostic{
-        .severity = DiagnosticSeverity::Error,
-        .code = std::move(code),
-        .message = std::move(message),
-        .span = span,
-        .hint = std::move(hint),
-    });
-}
-
-void DiagnosticEngine::report_warning(std::string code, std::string message,
-                                      source::SourceSpan span,
-                                      std::string hint)
-{
-    report(Diagnostic{
-        .severity = DiagnosticSeverity::Warning,
-        .code = std::move(code),
+        .severity = info(code).kind == CodeKind::Warning
+                        ? DiagnosticSeverity::Warning
+                        : DiagnosticSeverity::Error,
+        .code = code,
         .message = std::move(message),
         .span = span,
         .hint = std::move(hint),
@@ -88,10 +79,8 @@ void render_diagnostic(const Diagnostic& diag,
                        const source::SourceBuffer& source, std::ostream& out,
                        std::size_t context_lines)
 {
-    out << to_string(diag.severity);
-    if (!diag.code.empty())
-        out << '[' << diag.code << ']';
-    out << ": " << diag.message << '\n';
+    out << to_string(diag.severity) << '[' << to_string(diag.code)
+        << "]: " << diag.message << '\n';
 
     const std::size_t target_line =
         std::clamp<std::size_t>(diag.span.start.line, 1,
@@ -141,6 +130,19 @@ void render_diagnostic(const Diagnostic& diag,
         out << ' ' << blank_gutter << " |\n";
         out << ' ' << blank_gutter << " = hint: " << diag.hint << '\n';
     }
+}
+
+void render_short(const Diagnostic& diag, const source::SourceBuffer& source,
+                  std::ostream& out)
+{
+    out << source.name() << ':' << std::max<std::size_t>(diag.span.start.line, 1)
+        << ':' << std::max<std::size_t>(diag.span.start.column, 1) << ": "
+        << to_string(diag.severity) << '[' << to_string(diag.code)
+        << "]: ";
+    // A message of several lines would look like several diagnostics.
+    std::ranges::replace_copy(diag.message, std::ostreambuf_iterator<char>(out),
+                              '\n', ' ');
+    out << '\n';
 }
 
 } // namespace slang::diag

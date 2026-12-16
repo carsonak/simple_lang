@@ -115,7 +115,7 @@ void BorrowPass::check_one_coroutine(TypeId type, source::SourceSpan span)
     std::set<TypeId> seen;
     if (const std::string name = single_coroutine_type(type, seen);
         !name.empty()) {
-        report("S0043",
+        report(Code::S0043,
                support::format("'{}' belongs to one coroutine and cannot reach "
                            "another",
                            name),

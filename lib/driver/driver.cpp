@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <iterator>
 #include <memory>
-#include <optional>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -36,6 +35,8 @@
 
 namespace slang::driver {
 
+using diag::Code;
+
 namespace {
 
 /// @brief Checks that a program has a `main` with a supported signature (`S0036`).
@@ -46,8 +47,8 @@ void check_entry_point(const hir::HirModule& mod, diag::DiagnosticEngine& diag)
     const auto main_fn =
         std::ranges::find(mod.functions, "main", &hir::HirFunction::name);
     if (main_fn == mod.functions.end()) {
-        diag.report_error("S0036", "the program has no 'main' function", {},
-                          "add 'fun main() { ... }'");
+        diag.report(Code::S0036, "the program has no 'main' function", {},
+                    "add 'fun main() { ... }'");
         return;
     }
     const hir::TypeTable& types = mod.types;
@@ -65,10 +66,10 @@ void check_entry_point(const hir::HirModule& mod, diag::DiagnosticEngine& diag)
                        variants[1].payload.size() == 1;
     }
     if (!is_supported || !main_fn->params.empty())
-        diag.report_error("S0036", "unsupported signature for 'main'",
-                          main_fn->span,
-                          "it takes no parameters and returns nothing, 'i32', "
-                          "'i64', or 'Result![(), E]'");
+        diag.report(Code::S0036, "unsupported signature for 'main'",
+                    main_fn->span,
+                    "it takes no parameters and returns nothing, 'i32', "
+                    "'i64', or 'Result![(), E]'");
 }
 
 /// @brief Locates `libslang_rt.a` and `libslang_bigint.a` for AOT linking.
@@ -145,18 +146,23 @@ public:
             return report();
         }
 
+        const std::filesystem::path entry_dir =
+            std::filesystem::path(buffer_.name()).parent_path();
+        load_imported_modules(parsed.program, entry_dir, options_.std_path,
+                              &logger_, diags_, modules_);
+        if (diags_.has_errors())
+            return report();
+
         const auto hir = analyze(parsed.program);
-        if (!hir)
-            return 1;
         // Before the program runs, so that warnings come first.
         if (report() != 0)
             return 1;
         if (options_.command == Command::DumpHir)
-            hir::print_hir(*hir, out_);
+            hir::print_hir(hir, out_);
         if (options_.command == Command::Check ||
             options_.command == Command::DumpHir)
             return 0;
-        return generate(*hir);
+        return generate(hir);
     }
 
 private:
@@ -176,8 +182,12 @@ private:
     {
         for (const auto& d : diags_.diagnostics()) {
             const std::uint32_t file = d.span.start.file;
-            diag::render_diagnostic(
-                d, file == 0 ? buffer_ : *modules_.buffers.at(file - 1), err_);
+            const source::SourceBuffer& source =
+                file == 0 ? buffer_ : *modules_.buffers.at(file - 1);
+            if (options_.error_format == diag::ErrorFormat::Short)
+                diag::render_short(d, source, err_);
+            else
+                diag::render_diagnostic(d, source, err_);
         }
         return diags_.has_errors() ? 1 : 0;
     }
@@ -199,18 +209,11 @@ private:
         return 0;
     }
 
-    /// @brief Loads the imported modules and checks the program.
+    /// @brief Checks the program.
     /// @param program Parsed entry file.
-    /// @return The HIR, not usable when an error was reported; `std::nullopt`
-    ///         when a module could not be loaded.
-    std::optional<hir::HirModule> analyze(const ast::Program& program)
+    /// @return The HIR, not usable when an error was reported.
+    hir::HirModule analyze(const ast::Program& program)
     {
-        const std::filesystem::path entry_dir =
-            std::filesystem::path(buffer_.name()).parent_path();
-        if (!load_imported_modules(program, entry_dir, options_.std_path,
-                                   &logger_, err_, modules_))
-            return std::nullopt;
-
         sema::SemanticAnalyzer analyzer(diags_, &logger_);
         const ast::Program* entry = &program;
         auto hir =

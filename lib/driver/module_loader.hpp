@@ -7,12 +7,12 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
-#include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "slang/ast/ast.hpp"
+#include "slang/diag/diagnostic.hpp"
 #include "slang/module/module_graph.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/sema/sema.hpp"
@@ -52,14 +52,13 @@ struct LoadedModules {
 /// @param entry_dir Directory of the entry file.
 /// @param std_override Value of `--std-path`, or empty.
 /// @param logger Receives trace messages; may be null.
-/// @param err Receives the errors.
-/// @param out Receives the modules.
-/// @return `false` when an error was written.
-[[nodiscard]] bool load_imported_modules(const ast::Program& entry_prog,
-                                         const std::filesystem::path& entry_dir,
-                                         std::string_view std_override,
-                                         support::Logger* logger,
-                                         std::ostream& err, LoadedModules& out);
+/// @param diag Receives the errors, located in the files of @p out.
+/// @param out Receives the modules; incomplete when there was an error.
+void load_imported_modules(const ast::Program& entry_prog,
+                           const std::filesystem::path& entry_dir,
+                           std::string_view std_override,
+                           support::Logger* logger,
+                           diag::DiagnosticEngine& diag, LoadedModules& out);
 
 } // namespace slang::driver
 

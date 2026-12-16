@@ -8,7 +8,6 @@
 #include <fstream>
 #include <iterator>
 #include <map>
-#include <set>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -93,115 +92,155 @@ build_search_config(const std::filesystem::path& entry_dir,
     return cfg;
 }
 
-bool load_imported_modules(const ast::Program& entry_prog,
-                           const std::filesystem::path& entry_dir,
-                           std::string_view std_override,
-                           support::Logger* logger, std::ostream& err,
-                           LoadedModules& out)
-{
-    if (entry_prog.imports.empty())
-        return true;
+namespace {
 
-    const auto cfg = build_search_config(entry_dir, std_override);
-    std::map<std::string, module::ModuleNode> graph;
-    std::map<std::string, std::string> alias_for_mod;
-    std::map<std::string, std::vector<const ast::Program*>> mod_progs;
+/// Stands for the entry file in the graph of modules.
+constexpr std::string_view kEntryModule = "__entry__";
 
-    auto join_path = [](std::span<const std::string_view> segs) {
-        std::string s;
-        for (std::size_t i = 0; i < segs.size(); ++i) {
-            if (i > 0) s.push_back('.');
-            s += segs[i];
+/// @brief Reads the modules of one program, one after the other.
+class ModuleLoader {
+public:
+    /// @brief Prepares the loading of one program's modules.
+    /// @param cfg Where imports are looked up.
+    /// @param logger Receives trace messages; may be null.
+    /// @param diag Receives the errors.
+    /// @param out Receives the modules.
+    ModuleLoader(const module::ModuleSearchConfig& cfg, support::Logger* logger,
+                 diag::DiagnosticEngine& diag, LoadedModules& out)
+        : cfg_(cfg), logger_(logger), diag_(diag), out_(out)
+    {
+    }
+
+    /// @brief Loads what the entry file needs, however indirectly.
+    /// @param entry Parsed entry file.
+    void run(const ast::Program& entry)
+    {
+        module::ModuleNode root{.name = std::string(kEntryModule)};
+        add_imports(root, entry);
+        graph_[root.name] = std::move(root);
+        // Loading a module adds its imports to the queue.
+        for (std::size_t i = 0; i < queue_.size(); ++i) {
+            const Import import = queue_[i];
+            if (!graph_.contains(import.to))
+                load(import);
         }
-        return s;
+        if (!diag_.has_errors())
+            order_modules();
+    }
+
+private:
+    /// @brief One `import` in a source file.
+    struct Import {
+        std::string from;        ///< Module with the import.
+        std::string to;          ///< Module it names.
+        source::SourceSpan span; ///< Where it stands.
     };
 
-    std::vector<std::string> queue;
-    module::ModuleNode root_node;
-    root_node.name = "__entry__";
-    for (const auto& imp : entry_prog.imports) {
-        const std::string cname = join_path(imp.path);
-        root_node.imports.push_back(cname);
-        const std::string alias = imp.alias.empty()
-                                      ? std::string(imp.path.back())
-                                      : std::string(imp.alias);
-        alias_for_mod[cname] = alias;
-        queue.push_back(cname);
-    }
-    graph["__entry__"] = std::move(root_node);
-
-    std::set<std::string> visited;
-    std::size_t qi = 0;
-    while (qi < queue.size()) {
-        const std::string mod_name = queue[qi++];
-        if (!visited.insert(mod_name).second)
-            continue;
-        auto dir_res = module::resolve_import_directory(mod_name, cfg);
-        if (!dir_res) {
-            err << "error[module]: " << dir_res.error() << '\n';
-            return false;
-        }
-        auto files_res = module::discover_module_files(*dir_res);
-        if (!files_res) {
-            err << "error[module]: " << files_res.error() << '\n';
-            return false;
-        }
-        module::ModuleNode node;
-        node.name = mod_name;
-        node.directory = *dir_res;
-        node.files = *files_res;
-
-        for (const auto& fpath : node.files) {
-            auto txt = read_file_contents(fpath.string());
-            if (!txt) {
-                err << "error[module]: " << txt.error() << '\n';
-                return false;
+    /// @brief Queues the imports of a file.
+    /// @param node Module that the file belongs to.
+    /// @param file Parsed file.
+    void add_imports(module::ModuleNode& node, const ast::Program& file)
+    {
+        for (const auto& import : file.imports) {
+            std::string name;
+            for (const std::string_view part : import.path) {
+                if (!name.empty())
+                    name += '.';
+                name += part;
             }
-            out.buffers.push_back(std::make_unique<source::SourceBuffer>(
-                fpath.string(), std::move(*txt),
-                static_cast<std::uint32_t>(out.buffers.size() + 1)));
-            diag::DiagnosticEngine fdiag;
-            parser::Parser fp(*out.buffers.back(), fdiag, logger);
-            out.parsed.push_back(
-                std::make_unique<parser::ParseResult>(fp.parse_program()));
-            if (fdiag.has_errors()) {
-                for (const auto& d : fdiag.diagnostics())
-                    diag::render_diagnostic(d, *out.buffers.back(), err, 1);
-                return false;
-            }
-            const auto& prog = out.parsed.back()->program;
-            mod_progs[mod_name].push_back(&prog);
-            for (const auto& sub_imp : prog.imports) {
-                const std::string sub_name = join_path(sub_imp.path);
-                node.imports.push_back(sub_name);
-                if (!alias_for_mod.contains(sub_name)) {
-                    alias_for_mod[sub_name] = sub_imp.alias.empty()
-                                                  ? std::string(sub_imp.path.back())
-                                                  : std::string(sub_imp.alias);
-                }
-                queue.push_back(sub_name);
-            }
+            aliases_.try_emplace(name, import.alias.empty()
+                                           ? import.path.back()
+                                           : import.alias);
+            node.imports.push_back(name);
+            queue_.push_back(Import{
+                .from = node.name, .to = std::move(name), .span = import.span});
         }
-        graph[mod_name] = std::move(node);
     }
 
-    auto order_res = module::resolve_module_order(graph);
-    if (!order_res) {
-        err << "error[module]: " << order_res.error() << '\n';
-        return false;
+    /// @brief Finds, reads, and parses the files of a module.
+    /// @param import The import that needs it.
+    void load(const Import& import)
+    {
+        module::ModuleNode node{.name = import.to};
+        const auto fail = [&](std::string message) {
+            diag_.report(diag::Code::M0001, std::move(message), import.span);
+        };
+        const auto dir = module::resolve_import_directory(import.to, cfg_);
+        auto files = dir.and_then(module::discover_module_files);
+        if (files) {
+            node.directory = *dir;
+            node.files = *std::move(files);
+        } else {
+            fail(std::move(files.error()));
+        }
+        for (const auto& path : node.files) {
+            auto text = read_file_contents(path.string());
+            if (!text) {
+                fail(std::move(text.error()));
+                continue;
+            }
+            out_.buffers.push_back(std::make_unique<source::SourceBuffer>(
+                path.string(), std::move(*text),
+                static_cast<std::uint32_t>(out_.buffers.size() + 1)));
+            parser::Parser parser(*out_.buffers.back(), diag_, logger_);
+            out_.parsed.push_back(
+                std::make_unique<parser::ParseResult>(parser.parse_program()));
+            const ast::Program& program = out_.parsed.back()->program;
+            programs_[import.to].push_back(&program);
+            add_imports(node, program);
+        }
+        graph_[import.to] = std::move(node);
     }
 
-    for (const std::string& mname : *order_res) {
-        if (mname == "__entry__")
-            continue;
-        out.imports.push_back(sema::ImportedModule{
-            .canonical_name = mname,
-            .alias = alias_for_mod.contains(mname) ? alias_for_mod.at(mname)
-                                                   : mname,
-            .programs = std::move(mod_progs[mname]),
-        });
+    /// @brief Lists the modules so that each comes after the ones it imports.
+    void order_modules()
+    {
+        const auto order = module::resolve_module_order(graph_);
+        if (!order) {
+            const auto& [message, from, to] = order.error();
+            const auto import =
+                std::ranges::find_if(queue_, [&](const Import& i) {
+                    return i.from == from && i.to == to;
+                });
+            diag_.report(diag::Code::M0002, message,
+                         import != queue_.end() ? import->span
+                                                : source::SourceSpan{},
+                         "move what both need to a third module");
+            return;
+        }
+        for (const std::string& name : *order) {
+            if (name == kEntryModule)
+                continue;
+            out_.imports.push_back(sema::ImportedModule{
+                .canonical_name = name,
+                .alias = aliases_.at(name),
+                .programs = std::move(programs_[name]),
+            });
+        }
     }
-    return true;
+
+    const module::ModuleSearchConfig& cfg_;
+    support::Logger* logger_;
+    diag::DiagnosticEngine& diag_;
+    LoadedModules& out_;
+    std::vector<Import> queue_; ///< Every import, in the order it was found.
+    std::map<std::string, module::ModuleNode> graph_;
+    std::map<std::string, std::string> aliases_; ///< By canonical name.
+    std::map<std::string, std::vector<const ast::Program*>> programs_;
+};
+
+} // namespace
+
+void load_imported_modules(const ast::Program& entry_prog,
+                           const std::filesystem::path& entry_dir,
+                           std::string_view std_override,
+                           support::Logger* logger,
+                           diag::DiagnosticEngine& diag, LoadedModules& out)
+{
+    if (entry_prog.imports.empty())
+        return;
+    const auto cfg = build_search_config(entry_dir, std_override);
+    ModuleLoader(cfg, logger, diag, out).run(entry_prog);
 }
 
 } // namespace slang::driver

@@ -99,7 +99,7 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
     if ((u.op == ast::UnaryOp::Neg || u.op == ast::UnaryOp::Pos) &&
         is_type_param(inner->type) &&
         !has_bound(inner->type, Bound::Numeric)) {
-        report_once("S0013",
+        report_once(Code::S0013,
                     support::format("cannot negate a value of type '{}'",
                                 mod_.types.to_string(inner->type)),
                     span,
@@ -139,7 +139,7 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                                           : need == Bound::Ord ? "Ord"
                                                                : "Numeric";
             report_once(
-                "S0028",
+                Code::S0028,
                 support::format("operator is not defined for '{}'",
                             mod_.types.to_string(lhs)),
                 span,
@@ -168,8 +168,8 @@ void ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
         return;
     const bool both_numbers =
         mod_.types.is_numeric(lhs) && mod_.types.is_numeric(rhs);
-    diag_.report_error(
-        "S0028",
+    diag_.report(
+        Code::S0028,
         support::format("operator is not defined for '{}' and '{}'",
                     mod_.types.to_string(lhs), mod_.types.to_string(rhs)),
         span,

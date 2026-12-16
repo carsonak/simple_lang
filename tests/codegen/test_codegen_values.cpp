@@ -338,7 +338,7 @@ TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]"
         (void)sema.analyze("own", parsed.program);
         std::vector<std::string> out;
         for (const auto& d : diag.diagnostics())
-            out.push_back(d.code);
+            out.emplace_back(to_string(d.code));
         return out;
     };
     using V = std::vector<std::string>;

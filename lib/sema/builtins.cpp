@@ -68,8 +68,8 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
             val->type != mod_.types.bool_ty() &&
             !std::holds_alternative<SignedIntType>(k) &&
             !std::holds_alternative<UnsignedIntType>(k)) {
-            diag_.report_error(
-                "S0028",
+            diag_.report(
+                Code::S0028,
                 support::format("values of type '{}' cannot be hashed",
                             mod_.types.to_string(val->type)),
                 span, "use str, bool, or a fixed-width integer as key");
@@ -237,8 +237,8 @@ ModuleAnalyzer::lower_drop_call(const ast::CallExpr& call,
     if (arg->type != mod_.types.error_ty() &&
         !is_type_param(arg->type) &&
         !type_needs_drop(mod_, arg->type)) {
-        diag_.report_error(
-            "S0015",
+        diag_.report(
+            Code::S0015,
             support::format(
                 "cannot call drop() on trivial type '{}' (does not implement Drop)",
                 mod_.types.to_string(arg->type)),
@@ -427,7 +427,7 @@ ModuleAnalyzer::lower_string_method(std::string_view name,
         const ReadOnly why =
             find_read_only(mod_.types, *cur_fn_, target.get());
         if (!why.writable())
-            report_once("S0005",
+            report_once(Code::S0005,
                         support::format("'{}' changes a String that cannot be "
                                     "changed here", name),
                         span, "take a 'var' or a '*mut String'");
@@ -468,7 +468,7 @@ ModuleAnalyzer::lower_region_alloc(std::unique_ptr<HirExpr> recv,
 {
     if (!std::holds_alternative<PointerType>(
             mod_.types.get(recv->type).kind)) {
-        report_once("S0039",
+        report_once(Code::S0039,
                     "a stored Region must be activated before it can take "
                     "allocations",
                     span, "write 'region r(from: pool.&mut) { ... }'");
@@ -478,7 +478,7 @@ ModuleAnalyzer::lower_region_alloc(std::unique_ptr<HirExpr> recv,
     const TypeId type = value->type;
     std::set<TypeId> seen;
     if (drop_sees_reference(type, seen))
-        report_once("S0044",
+        report_once(Code::S0044,
                     support::format("'{}' has a destructor and holds "
                                 "references, so it cannot be kept in a "
                                 "region",
@@ -527,8 +527,8 @@ ModuleAnalyzer::lower_derive_to_json(const ast::CallExpr& call,
     const auto derived = derive_json(derived_code_, mod_, queries,
                                      call.args[0], call.args[1], type, span);
     if (derived.code == nullptr) {
-        diag_.report_error(
-            "S0031",
+        diag_.report(
+            Code::S0031,
             support::format("type '{}' cannot be written as JSON",
                         mod_.types.to_string(type)),
             span,

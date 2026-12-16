@@ -126,7 +126,7 @@ ModuleAnalyzer::lower_self_expr(source::SourceSpan span)
                                 .name = loc->name},
         });
     }
-    diag_.report_error("S0006", "'self' not in scope", span);
+    diag_.report(Code::S0006, "'self' not in scope", span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),
         .span = span,
@@ -158,8 +158,8 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
             return op;
     }
     if (!is_castable(op->type, dst)) {
-        diag_.report_error(
-            "S0034",
+        diag_.report(
+            Code::S0034,
             support::format("cannot convert '{}' to '{}'",
                         mod_.types.to_string(op->type),
                         mod_.types.to_string(dst)),
@@ -228,8 +228,8 @@ ModuleAnalyzer::lower_slice_expr(const ast::SliceExpr& e,
             find_read_only(mod_.types, *cur_fn_, tgt.get())
                 .writable());
     } else {
-        diag_.report_error(
-            "S0013",
+        diag_.report(
+            Code::S0013,
             support::format("cannot slice value of type '{}'",
                         mod_.types.to_string(tgt->type)),
             span);
@@ -267,8 +267,8 @@ ModuleAnalyzer::lower_deref_expr(const ast::DerefExpr& e,
             }
         }
     } else if (tgt->type != mod_.types.error_ty()) {
-        diag_.report_error(
-            "S0013",
+        diag_.report(
+            Code::S0013,
             support::format("cannot dereference non-pointer type '{}'",
                         mod_.types.to_string(tgt->type)),
             span);
@@ -321,15 +321,15 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_try_expr(const ast::TryExpr& e,
             }
         }
         if (!found_ok) {
-            diag_.report_error(
-                "S0018",
+            diag_.report(
+                Code::S0018,
                 support::format("'?' requires Option or Result enum, got '{}'",
                             he.name),
                 span);
         }
     } else if (tgt->type != mod_.types.error_ty()) {
-        diag_.report_error(
-            "S0018",
+        diag_.report(
+            Code::S0018,
             support::format("'?' requires Option or Result, got '{}'",
                         mod_.types.to_string(tgt->type)),
             span);
@@ -415,7 +415,7 @@ ModuleAnalyzer::lower_region_expr(const ast::RegionExpr& e, TypeId expected,
         if (hre.from->type != lent_region &&
             hre.from->type != mod_.types.error_ty()) {
             report_once(
-                "S0010",
+                Code::S0010,
                 support::format("'from' takes a '*mut Region', not '{}'",
                             mod_.types.to_string(hre.from->type)),
                 hre.from->span, "write 'region r(from: pool.&mut)'");
@@ -464,8 +464,8 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
             hc.capture_types.push_back(loc->type);
             cap_names.emplace_back(cap.name);
         } else {
-            diag_.report_error(
-                "S0006",
+            diag_.report(
+                Code::S0006,
                 support::format("closure captures unresolved identifier '{}'",
                             cap.name),
                 cap.span);

@@ -42,7 +42,7 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
     const auto* iface =
         std::get_if<InterfaceType>(&mod_.types.get(type).kind);
     if (iface == nullptr) {
-        report_once("S0008",
+        report_once(Code::S0008,
                     support::format("'{}' is not an interface",
                                 mod_.types.to_string(type)),
                     node->span);
@@ -295,7 +295,7 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
                              name);
     }
     if (!ok) {
-        report_once("S0008",
+        report_once(Code::S0008,
                     support::format("type '{}' does not satisfy '{}'",
                                 mod_.types.to_string(type), name),
                     span, std::move(detail));

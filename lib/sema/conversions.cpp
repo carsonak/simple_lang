@@ -221,7 +221,7 @@ std::optional<TypeId> ModuleAnalyzer::result_error_type(TypeId type) const
 void ModuleAnalyzer::check_used_result(const HirExpr& value)
 {
     if (result_error_type(value.type))
-        report_once("S0037", "this Result is ignored", value.span,
+        report_once(Code::S0037, "this Result is ignored", value.span,
                     "handle it with 'match' or '?', or discard it with "
                     "'_ = ...;'");
 }
@@ -242,17 +242,17 @@ void ModuleAnalyzer::check_try_propagation(TypeId source, bool is_option,
                                     return v.name == "None";
                                 }))
             return;
-        report_once("S0018",
+        report_once(Code::S0018,
                     "'?' on an Option needs a function that returns an "
                     "Option",
                     span);
     } else if (from && !into) {
-        report_once("S0018",
+        report_once(Code::S0018,
                     "'?' on a Result needs a function that returns a Result",
                     span);
     } else if (from && into && *from != *into) {
         report_once(
-            "S0018",
+            Code::S0018,
             support::format("'?' cannot return a '{}' from a function that "
                         "fails with '{}'",
                         mod_.types.to_string(*from),

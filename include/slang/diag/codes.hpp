@@ -1,0 +1,60 @@
+/// @file
+/// @brief The list of every diagnostic and trap code (`codes.def`) as C++.
+
+#ifndef SLANG_DIAG_CODES_HPP
+#define SLANG_DIAG_CODES_HPP
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace slang::diag {
+
+/// @brief A code from `codes.def`. Reporting one that is not listed there does
+///        not compile.
+enum class Code : std::uint8_t {
+/// @cond
+#define SLANG_CODE(code, kind, title) code,
+#include "slang/diag/codes.def"
+#undef SLANG_CODE
+    /// @endcond
+};
+
+/// @brief Who reports a code, and what it does.
+enum class CodeKind : std::uint8_t {
+    Error,   ///< Found by the compiler, which then makes nothing.
+    Warning, ///< Found by the compiler, which carries on.
+    Trap,    ///< Stops a running program.
+};
+
+/// @brief One line of `codes.def`.
+struct CodeInfo {
+    Code code;              ///< The code.
+    std::string_view name;  ///< How it is written, e.g. `S0041`.
+    CodeKind kind;          ///< Who reports it.
+    std::string_view title; ///< What it means, in a few words.
+};
+
+/// @brief Returns every code, in the order of `codes.def`.
+/// @return One entry per code.
+[[nodiscard]] std::span<const CodeInfo> all_codes() noexcept;
+
+/// @brief Returns what is known about a code.
+/// @param code Code to look up.
+/// @return Its entry.
+[[nodiscard]] const CodeInfo& info(Code code) noexcept;
+
+/// @brief Returns how a code is written.
+/// @param code Code to name.
+/// @return Its name, e.g. `S0041`.
+[[nodiscard]] std::string_view to_string(Code code) noexcept;
+
+/// @brief Finds a code by its name.
+/// @param name For example `S0041`.
+/// @return The code, or `std::nullopt` when there is none of that name.
+[[nodiscard]] std::optional<Code> find_code(std::string_view name) noexcept;
+
+} // namespace slang::diag
+
+#endif // SLANG_DIAG_CODES_HPP

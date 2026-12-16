@@ -33,7 +33,7 @@ std::string error_codes(const std::string& src)
     (void)analyze_src(src, diag);
     std::string codes;
     for (const auto& d : diag.diagnostics())
-        codes += (codes.empty() ? "" : " ") + d.code;
+        codes += (codes.empty() ? "" : " ") + std::string(to_string(d.code));
     return codes;
 }
 
@@ -194,7 +194,7 @@ TEST_CASE("Sema rejects uninitialized non-nullable pointers and resource handles
     (void)analyze_src(bad_ptr, d1);
     CHECK(d1.has_errors());
     REQUIRE(!d1.diagnostics().empty());
-    CHECK(d1.diagnostics().front().code == "S0020");
+    CHECK(d1.diagnostics().front().code == slang::diag::Code::S0020);
 
     const std::string bad_reg = R"(
         fun main() -> i64 {
@@ -206,7 +206,7 @@ TEST_CASE("Sema rejects uninitialized non-nullable pointers and resource handles
     (void)analyze_src(bad_reg, d2);
     CHECK(d2.has_errors());
     REQUIRE(!d2.diagnostics().empty());
-    CHECK(d2.diagnostics().front().code == "S0020");
+    CHECK(d2.diagnostics().front().code == slang::diag::Code::S0020);
 }
 
 TEST_CASE("Every way out of a function produces a value of the declared type",
@@ -540,7 +540,7 @@ TEST_CASE("An unmet interface lists what is wrong, once", "[sema][diag]")
                 diag);
     REQUIRE(diag.diagnostics().size() == 1);
     const auto& d = diag.diagnostics().front();
-    CHECK(d.code == "S0008");
+    CHECK(d.code == slang::diag::Code::S0008);
     CHECK(d.hint.find("missing method 'area': fun() -> i64") !=
           std::string::npos);
     CHECK(d.hint.find("'name' is fun() -> i64, not fun() -> str") !=

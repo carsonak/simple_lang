@@ -21,6 +21,8 @@
 
 namespace slang::sema {
 
+using diag::Code;
+
 using namespace slang::hir;
 
 /// @brief What a reference points into.
@@ -175,7 +177,7 @@ private:
     [[nodiscard]] bool holds_ref_local(LocalId id) const;
 
     /// @brief Reports an error once, however often its code is revisited.
-    void report(std::string code, std::string message, source::SourceSpan span,
+    void report(Code code, std::string message, source::SourceSpan span,
                 std::string hint = {});
 
     /// @brief Names what a loan points into, for messages.
@@ -364,7 +366,7 @@ private:
     const HirModule& mod_;
     diag::DiagnosticEngine& diag_;
     std::unordered_map<std::string_view, const HirFunction*> functions_;
-    std::set<std::tuple<std::string, std::uint32_t, std::size_t, std::size_t,
+    std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t,
                         std::string>>
         reported_;
     const HirFunction* fn_ = nullptr;

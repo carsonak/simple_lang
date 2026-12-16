@@ -31,11 +31,11 @@ All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic
 | Component | Headers (`include/slang/`) | Implementation (`lib/`) | Responsibility |
 |---|---|---|---|
 | **Support** | `support/logger.hpp` | `support/logger.cpp` | Dependency-injected `Logger` (`Trace..Off`), category bitmask filtering (`Driver`, `Source`, `Lexer`, `BigInt`, `Codegen`), CLI flag parsers, and `ScopedPhaseTimer` microsecond timing (`Off` by default with single-branch cost). |
-| **Diagnostics** | `diag/diagnostic.hpp` | `diag/diagnostic.cpp` | Structured `DiagnosticEngine` and `render_diagnostic(...)` rendering `--> file:line:col`, surrounding line context, tab-aligned `^~~~` carets, and actionable hints. |
+| **Diagnostics** | `diag/codes.def`, `diag/codes.hpp`, `diag/diagnostic.hpp` | `diag/codes.cpp`, `diag/diagnostic.cpp` | Every code is listed once in `codes.def`; reporting one that is not there does not compile. `DiagnosticEngine` collects diagnostics, and `render_diagnostic` prints them with source lines, carets, and hints, or `render_short` on one line (`--error-format=short`). |
 | **Source** | `source/source_buffer.hpp`, `source/source_reader.hpp` | `source/source_buffer.cpp`, `source/source_reader.cpp` | Pre-indexed `O(1)` line slicing and `O(log N)` byte-offset lookup (`SourceBuffer`), plus byte-safe `0xFF` zero-copy/stream `SourceReader`. |
 | **BigInt** | `bigint/bigint.hpp` | `bigint/bigint_{core,parse,add_sub,mul,div_pow}.cpp` | Base-$10^9$ arbitrary-precision integer value type with radices `2..62`, auto-prefixes `0b`/`0o`/`0x`/`0z`, Karatsuba multiplication, normalized Knuth Algorithm D division (`checked_divmod` & `checked_divmod_floor`), and `checked_pow`. |
 | **Lexer** | `lexer/token.hpp`, `lexer/lexer.hpp` | `lexer/token.cpp`, `lexer/lexer.cpp` | Tokenizes `//` line comments, nested `/* ... */` block comments (`emit_comments` toggle), `0b`/`0o`/`0x`/`0z` integers, escaped strings, keywords (`fun`, `for`, `and`, `or`, `not`), `!=`, accurate `SourceSpan`s, and caret errors. |
-| **Driver & CLI** | `driver/driver.hpp` | `driver/driver.cpp`, `tools/slangc/main.cpp` | Parses `--log-level`, `--log-filter`, `--emit-comments`, `--no-tokens`, runs file/stdin/multiline-interactive sessions. |
+| **Driver & CLI** | `driver/driver.hpp` | `driver/{command_line,module_loader,driver,repl}.cpp`, `tools/slangc/main.cpp` | Parses the command line, loads the imported modules, and takes a program through the stages that the command needs: `run`, `build`, `check`, `repl`, `dump tokens\|ast\|hir\|ir`. |
 | **Codegen** | `codegen/llvm_context.hpp` | `codegen/llvm_context.cpp` | Wraps LLVM 21 target initialization, `LLVMContext`, `Module` creation, `llvm::verifyModule`, and IR printing (`i64` + arbitrary `iN` types). |
 
 ### How files are divided
@@ -67,7 +67,7 @@ Every library component is pure, stateless-global-free, and accepts explicit `Lo
   ```
 - Inspect phase timing and token traces on any input file with `slangc`:
   ```bash
-  slangc --log-level=debug --log-filter=driver,lexer example.sl
+  slangc check --log-level=debug --log-filter=driver,lexer example.sl
   ```
 
 ---

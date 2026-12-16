@@ -114,16 +114,16 @@ TEST_CASE("DiagnosticEngine and renderer highlight source context with carets",
                      "return x;\n");
 
     DiagnosticEngine engine;
-    engine.report_error("E0001", "unterminated string literal",
-                        SourceSpan{SourceLocation{2, 12, 25}, 6},
-                        "add a closing '\"' before the end of the line");
+    engine.report(Code::L0004, "unterminated string literal",
+                  SourceSpan{SourceLocation{2, 12, 25}, 6},
+                  "add a closing '\"' before the end of the line");
     REQUIRE(engine.has_errors());
     CHECK(engine.error_count() == 1);
 
     std::ostringstream out;
     render_diagnostic(engine.diagnostics().front(), buf, out, 1);
     CHECK(out.str() ==
-          "error[E0001]: unterminated string literal\n"
+          "error[L0004]: unterminated string literal\n"
           "  --> example.sl:2:12\n"
           "   |\n"
           " 1 | const x = 42;\n"
@@ -132,4 +132,37 @@ TEST_CASE("DiagnosticEngine and renderer highlight source context with carets",
           " 3 | return x;\n"
           "   |\n"
           "   = hint: add a closing '\"' before the end of the line\n");
+}
+
+TEST_CASE("The short format is one line for each diagnostic", "[diag]")
+{
+    const SourceBuffer buf("example.sl", "one\ntwo\n");
+    const auto render = [&buf](DiagnosticSeverity severity, std::string message,
+                               SourceSpan span) {
+        std::ostringstream out;
+        render_short(Diagnostic{.severity = severity,
+                                .code = Code::S0041,
+                                .message = std::move(message),
+                                .span = span,
+                                .hint = "not shown"},
+                     buf, out);
+        return out.str();
+    };
+    CHECK(render(DiagnosticSeverity::Error, "first\nsecond",
+                 SourceSpan{SourceLocation{2, 3, 6}, 1}) ==
+          "example.sl:2:3: error[S0041]: first second\n");
+    CHECK(render(DiagnosticSeverity::Warning, "no place", SourceSpan{}) ==
+          "example.sl:1:1: warning[S0041]: no place\n");
+}
+
+TEST_CASE("Every code is found by its name", "[diag]")
+{
+    for (const CodeInfo& entry : all_codes()) {
+        CHECK(find_code(entry.name) == entry.code);
+        CHECK(&info(entry.code) == &entry);
+        CHECK_FALSE(entry.title.empty());
+        CHECK(entry.name.starts_with("RT") == (entry.kind == CodeKind::Trap));
+    }
+    CHECK_FALSE(find_code("S9999").has_value());
+    CHECK_FALSE(find_code("").has_value());
 }

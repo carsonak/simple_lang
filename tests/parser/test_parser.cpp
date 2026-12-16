@@ -204,7 +204,8 @@ math = "0.1.0"
     cyclic["b"] = ModuleNode{.name = "b", .imports = {"a"}};
     auto bad = resolve_module_order(cyclic);
     REQUIRE_FALSE(bad.has_value());
-    CHECK(bad.error().find("circular module import") != std::string::npos);
+    CHECK(bad.error().from == "b");
+    CHECK(bad.error().to == "a");
 }
 
 TEST_CASE("Lockfile parser and deterministic import directory resolver work accurately",

@@ -31,8 +31,8 @@ ModuleAnalyzer::instantiate_generic_struct(
     const std::string& self_struct, source::SourceSpan span)
 {
     if (ast_args.size() != decl->generics.size()) {
-        diag_.report_error(
-            "S0009",
+        diag_.report(
+            Code::S0009,
             support::format("struct '{}' expects {} generic arguments, got {}",
                         base_name, decl->generics.size(), ast_args.size()),
             span);
@@ -88,8 +88,8 @@ ModuleAnalyzer::instantiate_generic_enum(
     const std::string& self_struct, source::SourceSpan span)
 {
     if (ast_args.size() != decl->generics.size()) {
-        diag_.report_error(
-            "S0009",
+        diag_.report(
+            Code::S0009,
             support::format("enum '{}' expects {} generic arguments, got {}",
                         base_name, decl->generics.size(), ast_args.size()),
             span);
@@ -137,8 +137,8 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
 {
     const auto& tmpl = fn_sigs_.at(base_name);
     if (gargs.size() != tmpl.ast->generics.size()) {
-        diag_.report_error(
-            "S0009",
+        diag_.report(
+            Code::S0009,
             support::format("function '{}' expects {} generic arguments, got {}",
                         base_name, tmpl.ast->generics.size(), gargs.size()),
             span);
@@ -279,8 +279,8 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
                     return a != nullptr && a->type == mod_.types.error_ty();
                 }))
                 return std::nullopt;
-            diag_.report_error(
-                "S0022",
+            diag_.report(
+                Code::S0022,
                 support::format("cannot infer type parameter '{}' of '{}'",
                             g.name, what),
                 site.span,

@@ -13,6 +13,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 namespace {
 
 /// @brief Maps an assignment TokenKind to its corresponding ast::AssignOp.
@@ -140,8 +142,8 @@ const ast::Stmt* Parser::parse_stmt(ast::BumpArena& arena)
                 .kind = *blk,
             });
         }
-        diag_.report_error(
-            "P0005", "expected 'for', 'if', 'match', 'region', or '{' after label",
+        diag_.report(
+            Code::P0005, "expected 'for', 'if', 'match', 'region', or '{' after label",
             peek().span);
         synchronize_stmt();
         return arena.make<ast::Stmt>(

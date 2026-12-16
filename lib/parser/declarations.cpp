@@ -12,6 +12,8 @@
 
 namespace slang::parser {
 
+using diag::Code;
+
 ast::ImportDecl Parser::parse_import(ast::BumpArena& arena)
 {
     const auto start = advance().span.start; // 'import'
@@ -160,8 +162,8 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     }
 
     const auto& tok = peek();
-    diag_.report_error(
-        "P0002",
+    diag_.report(
+        Code::P0002,
         support::format("unexpected token '{}' at top level",
                     lexer::to_string(tok.kind)),
         tok.span,
@@ -316,8 +318,8 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
             });
         } else {
             const auto& tok = peek();
-            diag_.report_error(
-                "P0003",
+            diag_.report(
+                Code::P0003,
                 support::format("unexpected token '{}' in struct body",
                             lexer::to_string(tok.kind)),
                 tok.span, "expected field declaration or 'fun' method");

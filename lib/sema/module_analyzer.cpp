@@ -208,8 +208,8 @@ void ModuleAnalyzer::check_finite_layouts()
             if (mark == Mark::Black)
                 return;
             if (mark == Mark::Grey) {
-                diag_.report_error(
-                    "S0021",
+                diag_.report(
+                    Code::S0021,
                     support::format("type '{}' contains itself by value and has infinite size",
                                 mod_.types.to_string(id)),
                     type_decl_span(mod_.types.to_string(id)),
@@ -275,15 +275,15 @@ void ModuleAnalyzer::propagate_call_graph_effects()
     spread(call_edges_, &HirFunction::is_suspending);
 }
 
-void ModuleAnalyzer::report_once(std::string code, std::string message,
+void ModuleAnalyzer::report_once(Code code, std::string message,
                                  source::SourceSpan span, std::string hint)
 {
     if (reported_
             .emplace(span.start.file, span.start.offset, span.length,
                      message)
             .second)
-        diag_.report_error(std::move(code), std::move(message), span,
-                           std::move(hint));
+        diag_.report(code, std::move(message), span,
+                     std::move(hint));
 }
 
 } // namespace slang::sema
