@@ -6,7 +6,7 @@
 
 #include "slang/sema/sema.hpp"
 
-#include "analyzer_state.hpp"
+#include "name_lookup.hpp"
 #include "analyzer_types.hpp"
 #include "slang/ast/arena.hpp"
 #include "slang/support/format.hpp"
@@ -27,12 +27,10 @@
 
 namespace slang::sema {
 
-using diag::Code;
-
 using namespace slang::hir;
 
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
-class ModuleAnalyzer : private AnalyzerState {
+class ModuleAnalyzer : private NameLookup {
 public:
     /// @brief Prepares the analysis of one module.
     /// @param module_name Canonical name of the module.
@@ -106,22 +104,8 @@ private:
     /// @param prog Parsed file; may be null.
     void index_imports(const ast::Program* prog);
 
-    /// @brief Finds the module that a name stands for.
-    /// @param name Name as written.
-    /// @param span Where it is written, which decides whose imports count.
-    /// @return Full module name, or null when the file imports no such name.
-    [[nodiscard]] const std::string* find_import(std::string_view name,
-                                                 source::SourceSpan span) const;
-
-    /// @brief Reports an error once, however often a generic body is lowered.
-    void report_once(Code code, std::string message,
-                     source::SourceSpan span, std::string hint = {});
-
     // declarations.cpp
 
-    std::string qualify_name(std::string_view prefix,
-                             std::string_view name) const;
-    std::string resolve_local_or_qualified(std::string_view name) const;
     void index_program_items(const ast::Program* prog,
                              std::string_view prefix);
     void pass1_index_symbols(std::span<const ast::Program* const> programs,

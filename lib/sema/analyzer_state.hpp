@@ -100,8 +100,7 @@ struct AnalyzerState {
     /// Whether it is marked `@[unsafe]`; its closures count as part of it.
     bool cur_unsafe_ = false;
     /// Place and message of each error that `report_once` has reported.
-    std::set<std::tuple<std::uint32_t, std::size_t, std::size_t, std::string>>
-        reported_;
+    std::set<std::tuple<std::uint32_t, std::size_t, std::string>> reported_;
     /// Places where `require_unsafe` has reported an error.
     std::set<std::tuple<std::uint32_t, std::size_t, std::size_t>>
         unsafe_reported_;

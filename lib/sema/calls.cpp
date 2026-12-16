@@ -57,6 +57,7 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::build_direct_call(std::string target,
                                   std::unique_ptr<HirExpr> recv, CallSite site)
 {
+    require_visible_method(fn_sigs_.at(target), site.span);
     if (const auto* decl = fn_sigs_.at(target).ast;
         decl != nullptr && has_owner_bounds(*decl) &&
         !meets_owner_bounds(target, site.span))
@@ -459,9 +460,12 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     }
     // `mod.fn(args...)` / `mod.Struct(args...)`
     if (const auto* id = std::get_if<ast::IdentExpr>(&fld.target->kind)) {
-        if (const std::string* imported = find_import(id->name, span)) {
+        const std::string* imported = lookup_local(id->name) == nullptr
+                                          ? find_import(id->name, span)
+                                          : nullptr;
+        if (imported != nullptr) {
             const std::string qname =
-                support::format("{}.{}", *imported, fld.field);
+                imported_item(*imported, fld.field, fld.target->span);
             if (struct_decls_.contains(qname) || enum_decls_.contains(qname) ||
                 alias_decls_.contains(qname)) {
                 std::array<std::string_view, 2> path{id->name, fld.field};

@@ -30,7 +30,7 @@ using namespace slang::hir;
 ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name,
                                diag::DiagnosticEngine& diag,
                                support::Logger* logger)
-    : AnalyzerState(diag, logger)
+    : NameLookup(diag, logger)
 {
     mod_.name = std::string(module_name);
 }
@@ -286,17 +286,6 @@ void ModuleAnalyzer::propagate_call_graph_effects()
     };
     spread(ctor_edges_, &HirFunction::allocates);
     spread(call_edges_, &HirFunction::is_suspending);
-}
-
-void ModuleAnalyzer::report_once(Code code, std::string message,
-                                 source::SourceSpan span, std::string hint)
-{
-    if (reported_
-            .emplace(span.start.file, span.start.offset, span.length,
-                     message)
-            .second)
-        diag_.report(code, std::move(message), span,
-                     std::move(hint));
 }
 
 } // namespace slang::sema

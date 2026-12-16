@@ -4,6 +4,7 @@
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
+#include "syntax_queries.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -57,16 +58,6 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
         .span = span,
         .kind = HirGlobalRef{.name = target, .is_const = false},
     });
-}
-
-const std::string* ModuleAnalyzer::find_import(std::string_view name,
-                                               source::SourceSpan span) const
-{
-    const auto file = import_aliases_.find(span.start.file);
-    if (file == import_aliases_.end())
-        return nullptr;
-    const auto module = file->second.find(std::string(name));
-    return module != file->second.end() ? &module->second : nullptr;
 }
 
 std::unique_ptr<HirExpr>
@@ -155,7 +146,7 @@ ModuleAnalyzer::resolve_enum_target_type(const ast::Expr* target,
     if (imported == nullptr)
         return std::nullopt;
     return resolve_enum_name(
-        support::format("{}.{}", *imported, outer->field),
+        imported_item(*imported, outer->field, target->span),
         outer->generic_args, expected, span);
 }
 
@@ -173,6 +164,8 @@ ModuleAnalyzer::resolve_enum_name(const std::string& name,
             env[std::string(it->second->generics[i].name)] = resolve_type(
                 generic_args[i], *cur_type_env_, cur_owner_struct_);
         }
+        const ScopedModulePrefix in_module(cur_module_prefix_,
+                                           module_prefix_of(name));
         const TypeId ty =
             resolve_type(it->second->target, env, cur_owner_struct_);
         if (std::holds_alternative<EnumType>(mod_.types.get(ty).kind))
@@ -227,9 +220,11 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
     }
     // Enum variant constructor path `Enum.Variant` or `mod.CONST`.
     if (const auto* id = std::get_if<ast::IdentExpr>(&f.target->kind)) {
-        if (const std::string* imported = find_import(id->name, span)) {
-            const std::string qname =
-                support::format("{}.{}", *imported, f.field);
+        const std::string* imported = lookup_local(id->name) == nullptr
+                                          ? find_import(id->name, span)
+                                          : nullptr;
+        if (imported != nullptr) {
+            const std::string qname = imported_item(*imported, f.field, span);
             if (const_decls_.contains(qname)) {
                 resolve_top_const(qname, const_decls_.at(qname));
                 // The failure was reported at the declaration.
@@ -241,7 +236,7 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
                     .kind = HirGlobalRef{.name = qname, .is_const = true},
                 });
             }
-            if (fn_sigs_.contains(qname) && lookup_local(id->name) == nullptr)
+            if (fn_sigs_.contains(qname))
                 return lower_function_ref(qname, f.generic_args, span);
             if (enum_decls_.contains(qname) ||
                 struct_decls_.contains(qname)) {
@@ -308,6 +303,8 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
         const auto& hs = mod_.structs[st->struct_id];
         for (std::uint32_t i = 0; i < hs.fields.size(); ++i) {
             if (hs.fields[i].name == f.field) {
+                require_visible_field(hs, hs.fields[i], span,
+                                      FieldUse::Access);
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = hs.fields[i].type,
                     .span = span,
@@ -351,7 +348,7 @@ ModuleAnalyzer::resolve_static_owner(const ast::Expr* target)
         if (imported == nullptr)
             return std::nullopt;
         const std::string name =
-            support::format("{}.{}", *imported, outer->field);
+            imported_item(*imported, outer->field, target->span);
         if (struct_decls_.contains(name) || enum_decls_.contains(name))
             return std::pair{name, outer->generic_args};
     }

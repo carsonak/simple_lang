@@ -21,6 +21,7 @@ add_library(
     operators.cpp
     ownership.cpp
     patterns.cpp
+    name_lookup.cpp
     outside_methods.cpp
     scopes.cpp
     zero_values.cpp

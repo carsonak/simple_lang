@@ -51,6 +51,12 @@ pub struct Arena {
         return (self.reg as usize) != 0;
     }
 
+    /// Whether its memory comes from the region `r`.
+    @[unsafe]
+    pub fun uses(self: *Self, r: RawPtr) -> bool {
+        return self.reg == r;
+    }
+
     /// False once the region is gone, along with everything allocated from it.
     @[unsafe]
     pub fun is_live(self: *Self) -> bool {
@@ -410,8 +416,8 @@ pub struct Owned![T] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
-        if self.arena.reg == from {
+    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
+        if self.arena.uses(from) {
             const dest = Arena.of(to);
             self.raw = dest.copy_in(self.raw, size_of![T]());
             self.arena = dest;

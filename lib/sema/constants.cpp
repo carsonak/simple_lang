@@ -403,8 +403,8 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                     find_import(base->name, e.target->span);
                 return imported == nullptr
                            ? std::nullopt
-                           : const_value_of(support::format("{}.{}", *imported,
-                                                            e.field));
+                           : const_value_of(imported_item(*imported, e.field,
+                                                          e.target->span));
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
                 auto inner = eval_const_expr(e.operand, expected);
                 if (!inner) return std::nullopt;

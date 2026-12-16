@@ -248,6 +248,13 @@ pub struct BufReader![R: Reader] {
         return Result.Ok(ptr_read![u8](ptr_offset(self.buf, self.pos)) as i32);
     }
 
+    /// Passes over the byte that `peek_byte` has just returned.
+    pub fun skip_byte(self: *mut Self) {
+        if self.pos < self.filled {
+            self.pos += 1;
+        }
+    }
+
     /// Consumes and returns the next byte, or returns `-1` at end of input.
     pub fun read_byte(self: *mut Self) -> Result![i32, IoError] {
         const b = self.peek_byte()?;
@@ -294,7 +301,7 @@ pub struct BufReader![R: Reader] {
             b = self.read_byte()?;
         }
         if b == 10 and line.len() > 0 and line.as_bytes()[line.len() - 1] == 13 {
-            line.length -= 1;
+            line.resize(line.len() - 1);
         }
         const bytes = line.as_bytes();
         if slang_rt_utf8_valid(slice_ptr(bytes), bytes.len() as i64) == 0 {

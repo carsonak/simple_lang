@@ -27,37 +27,40 @@ pub fun arg(idx: usize) -> Option![str] {
 /// The environment variable `name`; `None` when it is unset or not UTF-8.
 @[unsafe]
 pub fun get(name: str) -> Option![String] {
-    var buf = collections.ByteBuf(256);
-    var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
-    if n >= 0 and (n as usize) > buf.cap {
-        buf.reserve(n as usize);
-        n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, buf.data, buf.cap as i64);
+    var buf = collections.ByteBuf();
+    buf.resize(256);
+    var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf.as_bytes()), buf.len() as i64);
+    if n >= 0 and (n as usize) > buf.len() {
+        buf.resize(n as usize);
+        n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf.as_bytes()), buf.len() as i64);
     }
-    if n < 0 or slang_rt_utf8_valid(buf.data, n) == 0 {
+    // Another thread may have made the value longer in between.
+    if n < 0 or (n as usize) > buf.len() or slang_rt_utf8_valid(slice_ptr(buf.as_bytes()), n) == 0 {
         return Option![String].None;
     }
-    buf.length = n as usize;
+    buf.resize(n as usize);
     return Option![String].Some(String(buf.as_str()));
 }
 
 /// The current working directory.
 @[unsafe]
 pub fun cwd() -> Result![String, io.IoError] {
-    var buf = collections.ByteBuf(512);
+    var buf = collections.ByteBuf();
+    buf.resize(512);
     for {
-        const n = slang_rt_os_getcwd(buf.data, buf.cap as i64);
+        const n = slang_rt_os_getcwd(slice_ptr(buf.as_bytes()), buf.len() as i64);
         if n >= 0 {
-            if slang_rt_utf8_valid(buf.data, n) == 0 {
+            if slang_rt_utf8_valid(slice_ptr(buf.as_bytes()), n) == 0 {
                 break;
             }
-            buf.length = n as usize;
+            buf.resize(n as usize);
             return Result![String, io.IoError].Ok(String(buf.as_str()));
         }
         // ERANGE: the path is longer than the buffer.
         if n != -34 {
             return Result![String, io.IoError].Err(io.io_error_from_errno(n as i32));
         }
-        buf.reserve(buf.cap * 2);
+        buf.resize(buf.len() * 2);
     }
     return Result![String, io.IoError].Err(io.IoError.InvalidInput);
 }

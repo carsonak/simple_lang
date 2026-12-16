@@ -22,42 +22,6 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-std::string ModuleAnalyzer::qualify_name(std::string_view prefix,
-                                         std::string_view name) const
-{
-    if (prefix.empty())
-        return std::string(name);
-    return support::format("{}.{}", prefix, name);
-}
-
-std::string
-ModuleAnalyzer::resolve_local_or_qualified(std::string_view name) const
-{
-    const auto declared = [this](const std::string& key) {
-        return fn_sigs_.contains(key) || struct_decls_.contains(key) ||
-               enum_decls_.contains(key) || const_decls_.contains(key) ||
-               alias_decls_.contains(key) || interface_decls_.contains(key);
-    };
-    const std::string own = qualify_name(cur_module_prefix_, name);
-    if (declared(own))
-        return own;
-    if (ast::is_prelude_name(name)) {
-        if (std::string core = support::format("std.core.{}", name);
-            declared(core))
-            return core;
-    }
-    // Names without a prefix belong to the program, whose modules do not see
-    // them. `extern` functions have no module, and built-in names stay.
-    std::string bare(name);
-    const auto fn = fn_sigs_.find(bare);
-    const bool external =
-        fn != fn_sigs_.end() && fn->second.ast != nullptr &&
-        fn->second.ast->is_extern;
-    if (declared(bare) && !external && !is_builtin_type_name(name))
-        return own;
-    return bare;
-}
-
 void ModuleAnalyzer::index_program_items(const ast::Program* prog,
                                          std::string_view prefix)
 {

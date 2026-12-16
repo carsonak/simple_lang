@@ -4,6 +4,7 @@
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
+#include "syntax_queries.hpp"
 
 #include <cstddef>
 #include <map>
@@ -53,7 +54,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 if (t.path.size() >= 2) {
                     if (const std::string* imported =
                             find_import(t.path[0], node->span))
-                        name = support::format("{}.{}", *imported, t.path[1]);
+                        name = imported_item(*imported, t.path[1], node->span);
                 }
 
                 if (name == "Self") {
@@ -115,6 +116,9 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                             resolve_type(t.generic_args[i], type_env,
                                          self_struct);
                     }
+                    // The names in it are those of the alias's own module.
+                    const ScopedModulePrefix in_module(cur_module_prefix_,
+                                                       module_prefix_of(name));
                     const TypeId res =
                         resolve_type(adecl->target, sub_env, self_struct);
                     resolving_aliases_.erase(name);

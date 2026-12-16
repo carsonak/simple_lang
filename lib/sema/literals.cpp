@@ -268,6 +268,8 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         bool found = false;
         for (std::size_t i = 0; i < hs.fields.size(); ++i) {
             if (hs.fields[i].name == f.name) {
+                require_visible_field(hs, hs.fields[i], f.span,
+                                      FieldUse::Literal);
                 if (hsl.fields[i] != nullptr)
                     diag_.report(
                         Code::S0017,

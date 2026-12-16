@@ -39,8 +39,8 @@ pub struct Vec![T] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
-        if self.arena.reg == from {
+    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
+        if self.arena.uses(from) {
             const dest = core.Arena.of(to);
             if self.cap > 0 {
                 self.data = dest.copy_in(self.data, self.cap * size_of![T]());
@@ -127,7 +127,7 @@ pub struct Vec![T] {
 
     /// Like `get`, but the caller guarantees `idx < len()`.
     @[unsafe]
-    pub fun get_unchecked(self: *Self, idx: usize) -> *T {
+    fun get_unchecked(self: *Self, idx: usize) -> *T {
         return self.slot(idx) as *T;
     }
 
@@ -297,6 +297,23 @@ pub struct ByteBuf {
         return str_from_raw(self.data, self.length);
     }
 
+    /// The bytes, to be changed in place.
+    @[unsafe]
+    pub fun as_bytes_mut(self: *mut Self) -> []mut u8 {
+        return slice_from_raw![u8](self.data, self.length);
+    }
+
+    /// Cuts the buffer to `new_len` bytes, or fills it up with zeros.
+    @[unsafe]
+    pub fun resize(self: *mut Self, new_len: usize) {
+        if new_len > self.length {
+            const extra = new_len - self.length;
+            self.reserve(extra);
+            slang_rt_mem_set(ptr_offset(self.data, self.length), 0, extra as i64);
+        }
+        self.length = new_len;
+    }
+
     pub fun clear(self: *mut Self) {
         self.length = 0;
     }
@@ -376,8 +393,8 @@ pub struct Deque![T] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
-        if self.arena.reg == from {
+    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
+        if self.arena.uses(from) {
             const dest = core.Arena.of(to);
             if self.cap > 0 {
                 self.data = dest.copy_in(self.data, self.cap * size_of![T]());
@@ -592,8 +609,8 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
     @[unsafe]
-    pub fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
-        if self.arena.reg == from {
+    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
+        if self.arena.uses(from) {
             const dest = core.Arena.of(to);
             self.states = dest.copy_in(self.states, self.cap);
             self.keys = dest.copy_in(self.keys, self.cap * size_of![K]());
@@ -610,6 +627,11 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     pub fun len(self: *Self) -> usize {
         return self.length;
+    }
+
+    /// Number of slots.
+    pub fun cap(self: *Self) -> usize {
+        return self.cap;
     }
 
     pub fun is_empty(self: *Self) -> bool {
@@ -739,26 +761,17 @@ pub struct HashMap![K: Eq + Hash, V] {
         return Option![V].Some(ptr_read![V](self.val_slot(idx)));
     }
 
-    /// Returns the first occupied slot at or after `from`, or `cap` when
-    /// there is none. Walks the map together with `key_at` and `val_at`:
-    /// `for var i = m.next_slot(0); i < m.cap; i = m.next_slot(i + 1) { .. }`
-    pub fun next_slot(self: *Self, from: usize) -> usize {
+    /// The first entry at slot `from` or after it, as `(slot, key, value)`;
+    /// `None` when there is none left. Start at 0, then go on from `slot + 1`.
+    @[unsafe]
+    pub fun entry_from(self: *Self, from: usize) -> Option![(usize, *K, *V)] {
         self.arena.check();
-        var i = from;
-        for i < self.cap and self.state(i) != 1 {
-            i += 1;
+        for var i = from; i < self.cap; i += 1 {
+            if self.state(i) == 1 {
+                return Option![(usize, *K, *V)].Some((i, self.key_slot(i) as *K, self.val_slot(i) as *V));
+            }
         }
-        return if i < self.cap { yield i; } else { yield self.cap; };
-    }
-
-    @[unsafe]
-    pub fun key_at(self: *Self, slot: usize) -> *K {
-        return self.key_slot(slot) as *K;
-    }
-
-    @[unsafe]
-    pub fun val_at(self: *Self, slot: usize) -> *V {
-        return self.val_slot(slot) as *V;
+        return Option![(usize, *K, *V)].None;
     }
 
     @[unsafe]

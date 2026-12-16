@@ -141,3 +141,52 @@ fun is_empty_follows_len() {
     _ = set.insert(1);
     assert(not list.is_empty() and not deque.is_empty() and not heap.is_empty() and not map.is_empty() and not set.is_empty());
 }
+
+struct Dropped {
+    log: *mut i64;
+    fun drop(self: *mut Self) { self.log.* += 1; }
+}
+
+fun table(n: i64) -> HashMap![i64, Vec![i64]] {
+    var m = HashMap![i64, Vec![i64]]();
+    for i <- 0..n {
+        var v = Vec![i64]();
+        for j <- 0..i { v.push(j); }
+        m.insert(i, move v);
+    }
+    return m;
+}
+
+fun report_len(out: Chan![i64]) {
+    const v = numbers(1000);
+    out <- if v.arena.is_region() { yield -1; } else { yield v.len() as i64; };
+}
+
+@[test]
+fun containers_allocate_from_the_active_region() {
+    var log: i64 = 0;
+    var outer = Vec![i64]();
+    region {
+        // A callee gets a region only when the call hands it one.
+        const plain = table(2);
+        assert(not plain.arena.is_region());
+        const m = table@(region: active_region())(50);
+        assert(m.arena.is_region());
+        match m.get(40) {
+            Option.Some(v) => { assert(v.arena.is_region() and v.len() == 40); }
+            Option.None => { assert(false); }
+        }
+        // Elements are still destroyed, and a container from outside stays there.
+        var d = Vec![Dropped]();
+        for i <- 0..20 { d.push(Dropped.{ log: log.&mut }); outer.push(i); }
+        assert(not outer.arena.is_region());
+        var q = Deque![i64](2);
+        for i <- 0..9 { q.push_front(i); }
+        assert(q.pop_back().unwrap_or(-1) == 0);
+        // A coroutine must not allocate from the region of its spawner.
+        const ch = Chan![i64](1);
+        cor report_len(ch);
+        assert(<-ch == 1000);
+    }
+    assert(log == 20 and outer.len() == 20);
+}

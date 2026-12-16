@@ -151,7 +151,7 @@ fun main() -> i64 {
 
     var h = collections.HashMap![i64, i64]();
     for var i: i64 = 0; i < 2000; i += 1 { h.insert(i, i * 2); h.remove(i - 3); }
-    if h.len() != 3 or h.cap > 64 { return 13; }
+    if h.len() != 3 or h.cap() > 64 { return 13; }
 
     log.set(0);
     {
@@ -176,7 +176,7 @@ fun main() -> i64 {
     var nums = collections.Vec![i64]();
     nums.push(2); nums.push(1);
     collections.sort(nums.&mut);
-    if nums.get_unchecked(0).* != 1 { return 19; }
+    match nums.get(0) { core.Option.Some(x) => { if x.* != 1 { return 19; } } core.Option.None => { return 20; } }
     return 0;
 }
 )SL") == 0);
@@ -273,77 +273,6 @@ fun main() -> i64 {
 )SL") == 0);
 }
 
-TEST_CASE("std containers allocate from the active region",
-          "[driver][std][e2e][regions]")
-{
-    CHECK(run_std_program("slang_std_region_test", R"SL(import std.core;
-import std.collections;
-
-struct D {
-    log: *mut i64;
-    fun drop(self: *mut Self) { self.log.* += 1; }
-}
-fun build(n: i64) -> collections.HashMap![i64, collections.Vec![i64]] {
-    var m = collections.HashMap![i64, collections.Vec![i64]]();
-    for var i: i64 = 0; i < n; i += 1 {
-        var v = collections.Vec![i64]();
-        for var j: i64 = 0; j < i; j += 1 { v.push(j); }
-        m.insert(i, move v);
-    }
-    return m;
-}
-fun work(out: Chan![i64]) {
-    var v = collections.Vec![i64]();
-    for var i: i64 = 0; i < 1000; i += 1 { v.push(i); }
-    out <- if v.arena.is_region() { yield -1; } else { yield v.len() as i64; };
-}
-
-fun main() -> i64 {
-    var log: i64 = 0;
-    var outer = collections.Vec![i64]();
-    region {
-        // A callee gets a region only when the call hands it one.
-        const plain = build(2);
-        if plain.arena.is_region() { return 9; }
-        const m = build@(region: active_region())(50);
-        if not m.arena.is_region() { return 1; }
-        match m.get(40) {
-            core.Option.Some(v) => { if not v.arena.is_region() or v.len() != 40 { return 2; } }
-            core.Option.None => { return 3; }
-        }
-        // Elements are still destroyed, and a container from outside stays there.
-        var d = collections.Vec![D]();
-        for var i = 0; i < 20; i += 1 { d.push(D.{ log: log.&mut }); outer.push(i as i64); }
-        if outer.arena.is_region() { return 4; }
-        var q = collections.Deque![i64](2);
-        for var i: i64 = 0; i < 9; i += 1 { q.push_front(i); }
-        match q.pop_back() { core.Option.Some(x) => { if x != 0 { return 5; } } core.Option.None => { return 6; } }
-        // A coroutine must not allocate from the region of its spawner.
-        const ch = Chan![i64](1);
-        cor work(ch);
-        const n = <-ch;
-        if n != 1000 { return 7; }
-    }
-    if log != 20 or outer.len() != 20 { return 8; }
-    return 0;
-}
-)SL") == 0);
-
-    // A container moved into one that lives longer is copied out of the
-    // region, since the callee may keep it.
-    CHECK(run_std_program("slang_std_region_stale_test", R"SL(import std.core;
-import std.collections;
-fun main() -> i64 {
-    var outer = collections.Vec![collections.Vec![i64]]();
-    region { var t = collections.Vec![i64](); t.push(7); outer.push(move t); }
-    match outer.get(0) {
-        core.Option.Some(v) => { return v.as_slice().len() as i64; }
-        core.Option.None => { return 0; }
-    }
-}
-)SL") == 1);
-}
-
 TEST_CASE("Buffered readers and writers wrap any reader or writer",
           "[driver][std][e2e][io]")
 {
@@ -360,10 +289,10 @@ struct Trickle {
 /// Accepts two bytes per write and fails once `left` runs out.
 struct Choppy {
     out: *mut collections.ByteBuf;
-    left: i64;
+    left: *core.Cell![i64];
     pub fun write(self: *mut Self, src: []u8) -> core.Result![usize, io.IoError] {
-        if self.left == 0 { return core.Result.Err(io.IoError.BrokenPipe); }
-        self.left -= 1;
+        if self.left.get() == 0 { return core.Result.Err(io.IoError.BrokenPipe); }
+        self.left.set(self.left.get() - 1);
         const n: usize = if src.len() < 2 { yield src.len(); } else { yield 2; };
         self.out.push_bytes(src[0..n]);
         return core.Result.Ok(n);
@@ -386,17 +315,19 @@ fun run() -> core.Result![i64, io.IoError] {
     match br.read_exact(got[0..1]) { core.Result.Ok(_) => { return core.Result.Ok(3); } core.Result.Err(_) => {} }
 
     var sink = collections.ByteBuf();
+    const left = core.Cell(100);
     {
-        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: 100 }, 8);
+        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: left.& }, 8);
         w.write_str("hello ")?; w.write_str("wide world, ")?; w.write_str("bye")?;
     }
     if sink.as_str() != "hello wide world, bye" { return core.Result.Ok(4); }
     sink.clear();
+    left.set(2);
     {
-        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: 2 }, 8);
+        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: left.& }, 8);
         w.write_str("abcdef")?;
         match w.flush() { core.Result.Ok(_) => { return core.Result.Ok(5); } core.Result.Err(_) => {} }
-        w.inner.left = 9;
+        left.set(9);
         w.flush()?;
     }
     if sink.as_str() != "abcdef" { return core.Result.Ok(6); }

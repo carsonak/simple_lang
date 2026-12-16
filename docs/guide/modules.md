@@ -46,7 +46,20 @@ fun main() {
 420
 ```
 
-`pub` marks what is meant for other modules. Leave it out for everything else.
+`pub` marks what is meant for other modules: functions, types, constants, methods, and each field of a struct. Leave it out for everything else. Using a private name of another module is an error (`S0051`).
+
+A struct whose fields are private can promise something about them, because only its own module changes them:
+
+```slang
+/// A share of something, from 0 to 100.
+pub struct Percent {
+    value: i64;
+    pub fun new(value: i64) -> Self {
+        return Percent.{ value: if value > 100 { yield 100; } else { yield value; } };
+    }
+    pub fun get(self: *Self) -> i64 { return self.value; }
+}
+```
 
 - A module in `a/b/c` is imported with `import a.b.c;` and used as `c`.
 - `import a.b.c as other;` gives it another name in this file.

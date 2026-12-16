@@ -89,6 +89,7 @@
     - [S0048: yielded value that nothing uses](errors/S0048.md)
     - [S0049: method that cannot stand outside its type](errors/S0049.md)
     - [S0050: unknown or repeated call option](errors/S0050.md)
+    - [S0051: use of a name that is private to its module](errors/S0051.md)
     - [RT0000: fault in the compiler or its runtime](errors/RT0000.md)
     - [RT0001: division by zero](errors/RT0001.md)
     - [RT0002: reference into a region that was reset](errors/RT0002.md)

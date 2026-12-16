@@ -53,13 +53,13 @@ pub struct Permissions {
 }
 
 pub struct Metadata {
-    size: u64;
+    pub size: u64;
     /// Permission bits only; the file type is in `is_file` and `is_dir`.
-    mode: u32;
+    pub mode: u32;
     /// Last modification, in nanoseconds since the Unix epoch.
-    mtime_ns: i64;
-    is_file: bool;
-    is_dir: bool;
+    pub mtime_ns: i64;
+    pub is_file: bool;
+    pub is_dir: bool;
 }
 
 /// How to open a file. Start from `read`, `create`, `append`, or `rw`, then
@@ -145,16 +145,15 @@ pub struct File {
     }
 
     /// Appends everything from the current position on to `out`.
-    @[unsafe]
     pub fun read_to_end(self: *mut Self, out: *mut collections.ByteBuf) -> Result![usize, io.IoError] {
         const before = out.len();
+        var chunk: [4096]u8;
         for {
-            out.reserve(4096);
-            const n = self.read(slice_from_raw![u8](ptr_offset(out.data, out.length), 4096))?;
+            const n = self.read(chunk[..])?;
             if n == 0 {
                 break;
             }
-            out.length += n;
+            out.push_bytes(chunk[0..n]);
         }
         return Result![usize, io.IoError].Ok(out.len() - before);
     }

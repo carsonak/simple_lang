@@ -36,9 +36,9 @@ pub enum JsonErrorKind {
 }
 
 pub struct JsonError {
-    kind: JsonErrorKind;
+    pub kind: JsonErrorKind;
     /// Byte offset in the input.
-    pos: usize;
+    pub pos: usize;
 }
 
 /// One step of a document. A `Key` or `Str` points into the reader and is only
@@ -107,7 +107,7 @@ pub struct JsonReader![R: io.Reader] {
     }
 
     fun skip(self: *mut Self) {
-        self.input.pos += 1;
+        self.input.skip_byte();
         self.pos += 1;
     }
 
@@ -149,7 +149,7 @@ pub struct JsonReader![R: io.Reader] {
                 return self.close(b);
             }
             self.skip();
-            self.expect = if self.open.get_unchecked(depth - 1).* == IN_OBJECT { yield READ_KEY; } else { yield READ_VALUE; };
+            self.expect = if self.open.as_slice()[depth - 1] == IN_OBJECT { yield READ_KEY; } else { yield READ_VALUE; };
             b = self.peek_token()?;
         }
         if self.expect == READ_KEY or self.expect == READ_KEY_OR_END {
@@ -176,7 +176,7 @@ pub struct JsonReader![R: io.Reader] {
 
     /// Ends the innermost container, whose closing bracket `b` must be.
     fun close(self: *mut Self, b: i32) -> Result![JsonToken, JsonError] {
-        const in_object = self.open.get_unchecked(self.open.len() - 1).* == IN_OBJECT;
+        const in_object = self.open.as_slice()[self.open.len() - 1] == IN_OBJECT;
         const closing: i32 = if in_object { yield 125; } else { yield 93; };
         if b != closing {
             return Result.Err(self.unexpected(b));
@@ -746,14 +746,14 @@ pub struct JsonWriter![W: io.Writer] {
     @[unsafe]
     pub fun write_bigint(self: *mut Self, n: bigint) -> Written {
         self.before_value()?;
-        var buf = collections.ByteBuf(64);
-        var len = slang_rt_bigint_to_decimal(n, buf.data, buf.cap as i64) as usize;
-        if len > buf.cap {
-            buf.reserve(len);
-            len = slang_rt_bigint_to_decimal(n, buf.data, buf.cap as i64) as usize;
+        var buf = collections.ByteBuf();
+        buf.resize(64);
+        const len = slang_rt_bigint_to_decimal(n, slice_ptr(buf.as_bytes()), buf.len() as i64) as usize;
+        if len > buf.len() {
+            buf.resize(len);
+            _ = slang_rt_bigint_to_decimal(n, slice_ptr(buf.as_bytes()), buf.len() as i64);
         }
-        buf.length = len;
-        return self.raw(buf.as_bytes());
+        return self.raw(buf.as_bytes()[0..len]);
     }
 
     /// Writes a number that reads back as the same `f64`. JSON has no NaN or
@@ -814,16 +814,28 @@ fun write_vec![W: io.Writer, T](w: *mut JsonWriter![W], items: *collections.Vec!
 
 fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![String, V]) -> Written {
     w.begin_object()?;
-    for var i = map.next_slot(0); i < map.cap; i = map.next_slot(i + 1) {
-        w.field(map.key_at(i).*.as_str(), map.val_at(i))?;
+    var at: usize = 0;
+    for {
+        if const Option.Some(entry) = map.entry_from(at) {
+            w.field(entry.1.*.as_str(), entry.2)?;
+            at = entry.0 + 1;
+        } else {
+            break;
+        }
     }
     return w.end_object();
 }
 
 fun write_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![str, V]) -> Written {
     w.begin_object()?;
-    for var i = map.next_slot(0); i < map.cap; i = map.next_slot(i + 1) {
-        w.field(map.key_at(i).*, map.val_at(i))?;
+    var at: usize = 0;
+    for {
+        if const Option.Some(entry) = map.entry_from(at) {
+            w.field(entry.1.*, entry.2)?;
+            at = entry.0 + 1;
+        } else {
+            break;
+        }
     }
     return w.end_object();
 }

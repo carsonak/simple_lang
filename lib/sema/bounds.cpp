@@ -406,7 +406,7 @@ void ModuleAnalyzer::check_body(const std::string& name,
                                 const std::map<std::string, TypeId>& env)
 {
     if (decl->body != nullptr)
-        lower_function(name, decl, owner, env, true);
+        lower_function(name, decl, owner, env, false);
 }
 
 void

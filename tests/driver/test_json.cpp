@@ -330,7 +330,7 @@ fun write_rows(path: str, n: i64) -> core.Result![(), io.IoError] {
 
 /// Sums the ids without building a document.
 fun sum_ids(path: str) -> core.Result![i64, json.JsonError] {
-    var file = fs.File.open(path).unwrap_or(fs.File.{ fd: -1 });
+    var file = match fs.File.open(path) { core.Result.Ok(f) => f, core.Result.Err(_) => { return core.Result.Ok(-1); } };
     var r = json.JsonReader(file.&mut, 2);
     var sum = 0;
     var next_is_id = false;
@@ -351,7 +351,7 @@ fun main() -> i64 {
     // Arrays inside rows make this three levels deep.
     if sum_ids(path).is_ok() { return 2; }
     const total = :r region {
-        var file = fs.File.open(path).unwrap_or(fs.File.{ fd: -1 });
+        var file = match fs.File.open(path) { core.Result.Ok(f) => f, core.Result.Err(_) => { yield :r -3; } };
         match json.parse_reader(file.&mut) {
             core.Result.Err(_) => { yield :r -1; }
             core.Result.Ok(doc) => {
