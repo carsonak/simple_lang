@@ -172,14 +172,14 @@ int64_t slang_rt_os_clock_ns(void);
 
 /// @brief Allocates @p size bytes on the C heap (profile-tracked when `--profile=alloc`).
 /// @param size Byte count (`>= 1`).
-/// @return Newly allocated pointer, or `NULL` on OOM.
+/// @return Newly allocated, zeroed memory. Without any left the program stops (`RT0003`).
 void* slang_rt_mem_alloc(int64_t size)
     SLANG_ALLOC_SIZE(1);
 
 /// @brief Reallocates @p ptr to @p new_size bytes.
 /// @param ptr Existing heap pointer (or `NULL`).
 /// @param new_size Target byte size.
-/// @return Reallocated pointer.
+/// @return Reallocated pointer. Without memory left the program stops (`RT0003`).
 void* slang_rt_mem_realloc(void* ptr, int64_t new_size)
     SLANG_ALLOC_SIZE(2);
 

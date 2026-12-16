@@ -39,6 +39,15 @@ int main(int argc, char* argv[])
 {
     using namespace slang::lang_test;
 
+    // A compiler built with AddressSanitizer runs programs in itself. Running
+    // out of memory must reach them, as it does without the sanitizer.
+    const char* asan = std::getenv("ASAN_OPTIONS");
+    setenv("ASAN_OPTIONS",
+           (std::string(asan != nullptr ? asan : "") +
+            ":allocator_may_return_null=1")
+               .c_str(),
+           1);
+
     Tools tools{
         .slangc = SLANG_TEST_SLANGC,
         .filecheck = SLANG_TEST_FILECHECK,

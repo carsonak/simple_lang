@@ -3,6 +3,7 @@
 
 #include "slang/runtime/rt_bigint.h"
 #include "slang/runtime/rt_os.h"
+#include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_profile.h"
 
 #include <cerrno>
@@ -305,14 +306,20 @@ void* slang_rt_mem_alloc(int64_t size)
 {
     const size_t sz = size > 0 ? static_cast<size_t>(size) : 1U;
     slang_rt_profile_record_alloc(sz);
-    return std::calloc(1U, sz);
+    void* out = std::calloc(1U, sz);
+    if (out == nullptr)
+        slang_rt_panic("RT0003", "out of memory");
+    return out;
 }
 
 void* slang_rt_mem_realloc(void* ptr, int64_t new_size)
 {
     const size_t sz = new_size > 0 ? static_cast<size_t>(new_size) : 1U;
     slang_rt_profile_record_alloc(sz);
-    return std::realloc(ptr, sz);
+    void* out = std::realloc(ptr, sz);
+    if (out == nullptr)
+        slang_rt_panic("RT0003", "out of memory");
+    return out;
 }
 
 void slang_rt_mem_free(void* ptr) { std::free(ptr); }
