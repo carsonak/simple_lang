@@ -55,6 +55,7 @@
   - A string without a closing quote (`L0004`). <!-- rule: lex.string -->
   - Something other than a declaration outside of functions (`P0002`). <!-- rule: syntax.declaration -->
   - Something other than a field or method in a struct (`P0003`). <!-- rule: syntax.struct -->
+  - `self` outside of a method, or after another parameter (`P0013`), or with a type other than `Self`, `*Self`, or `*mut Self` (`P0001`). <!-- rule: syntax.receiver -->
   - Variants that no comma separates (`P0001`). The comma after the last one is optional. <!-- rule: syntax.enum -->
   - Statements that no `;` ends (`P0001`). <!-- rule: syntax.semicolon -->
   - Something else where a type (`P0004`) <!-- rule: syntax.type -->, a pattern (`P0007`) <!-- rule: syntax.pattern -->, or an expression (`P0009`) <!-- rule: syntax.expression --> belongs.

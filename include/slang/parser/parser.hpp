@@ -90,12 +90,18 @@ private:
 
     ast::ImportDecl parse_import(ast::BumpArena& arena);
     const ast::Item* parse_top_item(ast::BumpArena& arena);
+    /// @brief Where a function stands, which decides what it may look like.
+    enum class FunPlace : std::uint8_t {
+        Type,     ///< In a struct, enum, or interface: may take `self`.
+        TopLevel, ///< May be `fun Type.method(...)`, which may take `self`.
+        Extern,   ///< Declares a C function.
+    };
+
     /// @brief Parses a function from `fun` on.
     /// @param require_body `false` for a signature that ends in `;`.
-    /// @param may_have_owner Accepts `fun Type.method(...)`.
     ast::FunDecl parse_fun_decl(ast::BumpArena& arena, bool is_pub,
                                 std::string_view doc, bool require_body,
-                                bool may_have_owner = false);
+                                FunPlace place = FunPlace::Type);
     ast::StructDecl parse_struct_decl(ast::BumpArena& arena, bool is_pub,
                                       bool is_packed, std::string_view doc);
     ast::EnumDecl parse_enum_decl(ast::BumpArena& arena, bool is_pub,
@@ -110,7 +116,9 @@ private:
     std::span<ast::Attribute> parse_attributes(ast::BumpArena& arena);
     std::span<ast::GenericParam> parse_generic_params(ast::BumpArena& arena);
     std::span<const ast::TypeNode*> parse_generic_args(ast::BumpArena& arena);
-    std::span<ast::Param> parse_param_list(ast::BumpArena& arena);
+    /// @brief Parses what stands between the parentheses of a function.
+    /// @param is_method Whether the first parameter may be `self`.
+    std::span<ast::Param> parse_param_list(ast::BumpArena& arena, bool is_method);
     const ast::TypeNode* parse_type(ast::BumpArena& arena);
 
     const ast::BlockStmt* parse_block(ast::BumpArena& arena,

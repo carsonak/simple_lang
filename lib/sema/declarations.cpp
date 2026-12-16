@@ -361,7 +361,7 @@ ModuleAnalyzer::populate_concrete_struct(
     for (const auto& f : decl->fields) {
         fields.push_back(HirStructField{
             .name = std::string(f.name),
-            .type = resolve_part(f.type, type_env, canonical_name),
+            .type = resolve_type(f.type, type_env, canonical_name),
             .is_pub = f.is_pub,
             .is_raw = is_raw_ptr_name(f.type),
         });
@@ -468,7 +468,7 @@ ModuleAnalyzer::populate_concrete_enum(
     for (const auto& v : decl->variants) {
         HirEnumVariant hv{.name = std::string(v.name), .tag = tag++};
         for (const ast::TypeNode* fty : v.fields)
-            hv.payload.push_back(resolve_part(fty, type_env, canonical_name));
+            hv.payload.push_back(resolve_type(fty, type_env, canonical_name));
         variants.push_back(std::move(hv));
     }
     mod_.enums[eid].variants = std::move(variants);
@@ -531,16 +531,14 @@ ModuleAnalyzer::resolve_fun_signature(
                 self_ty = en->second;
             if (p.is_ptr_self)
                 self_ty = mod_.types.intern_pointer(self_ty, p.is_mut_self);
-            else if (p.type != nullptr)
-                self_ty = resolve_type(p.type, type_env, self_struct);
             sig.param_types.push_back(self_ty);
         } else {
             sig.param_types.push_back(
-                resolve_part(p.type, type_env, self_struct));
+                resolve_type(p.type, type_env, self_struct));
         }
     }
     sig.ret_type = sig.ast->ret_type != nullptr
-                       ? resolve_part(sig.ast->ret_type, type_env, self_struct)
+                       ? resolve_type(sig.ast->ret_type, type_env, self_struct)
                        : mod_.types.void_ty();
 }
 

@@ -477,7 +477,7 @@ private:
             const auto& p = params[i];
             if (p.is_move) out_ << "move ";
             out_ << p.name << ": ";
-            if (p.is_self && p.type == nullptr) {
+            if (p.is_self) {
                 if (p.is_ptr_self)
                     out_ << (p.is_mut_self ? "*mut Self" : "*Self");
                 else

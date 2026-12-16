@@ -42,7 +42,22 @@ typeBound
     ;
 
 funDecl
-    : 'fun' (IDENT genericParams? '.')? IDENT genericParams? '(' paramList? ')' ('->' typeRef)? block
+    : 'fun' IDENT genericParams? '(' paramList? ')' ('->' typeRef)? block
+    | 'fun' IDENT genericParams? '.' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
+    ;
+
+// In a struct or an enum
+methodDecl
+    : 'fun' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
+    ;
+
+methodParams
+    : receiver (',' paramList?)?
+    | paramList
+    ;
+
+receiver
+    : 'self' ':' ('*' 'mut'? 'Self' | 'move'? 'Self')
     ;
 
 paramList
@@ -51,7 +66,6 @@ paramList
 
 param
     : 'move'? IDENT ':' typeRef ('=' expr)?
-    | 'self' ':' ('*' 'mut'? 'Self' | 'move'? 'Self')
     ;
 
 structDecl
@@ -60,11 +74,15 @@ structDecl
 
 structMember
     : directive* 'pub'? IDENT ':' typeRef ';'
-    | directive* 'pub'? funDecl
+    | method
+    ;
+
+method
+    : directive* 'pub'? methodDecl
     ;
 
 enumDecl
-    : 'enum' IDENT genericParams? '{' enumVariant (',' enumVariant)* ','? '}'
+    : 'enum' IDENT genericParams? '{' enumVariant (',' enumVariant)* ','? method* '}'
     ;
 
 enumVariant
@@ -76,7 +94,7 @@ interfaceDecl
     ;
 
 interfaceMethod
-    : 'fun' IDENT '(' paramList? ')' ('->' typeRef)? ';'
+    : 'fun' IDENT '(' methodParams? ')' ('->' typeRef)? ';'
     ;
 
 typeAlias

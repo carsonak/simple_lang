@@ -30,6 +30,7 @@ SLANG_CODE(P0007, Error, "a pattern was expected")
 SLANG_CODE(P0008, Error, "label in front of an expression that takes none")
 SLANG_CODE(P0009, Error, "an expression was expected")
 SLANG_CODE(P0012, Error, "malformed format specifier")
+SLANG_CODE(P0013, Error, "misplaced 'self'")
 
 // Modules
 SLANG_CODE(M0001, Error, "imported module not found")

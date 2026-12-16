@@ -270,7 +270,7 @@ struct Param {
     bool is_mut_self = false; ///< `true` for `self: *mut Self`.
     bool is_ptr_self = false; ///< `true` for `self: *Self` or `self: *mut Self`.
     std::string_view name;   ///< Parameter identifier (`"self"` if `is_self`).
-    const TypeNode* type = nullptr; ///< Explicit parameter type (optional for `self`).
+    const TypeNode* type = nullptr; ///< Its type; null for `self`.
     const Expr* default_value = nullptr; ///< Optional default parameter expression (`= expr`).
     source::SourceSpan span; ///< Source span.
 };

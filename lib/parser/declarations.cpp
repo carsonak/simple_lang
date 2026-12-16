@@ -100,7 +100,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
             expect(lexer::TokenKind::KwFun, "'fun' after extern ABI");
             return nullptr;
         }
-        auto fn = parse_fun_decl(arena, is_pub, doc, false);
+        auto fn = parse_fun_decl(arena, is_pub, doc, false, FunPlace::Extern);
         fn.is_extern = true;
         fn.extern_abi = abi;
         fn.attrs = attrs;
@@ -116,7 +116,8 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
                 break;
             }
         }
-        auto fn = parse_fun_decl(arena, is_pub, doc, !has_intrinsic, true);
+        auto fn = parse_fun_decl(arena, is_pub, doc, !has_intrinsic,
+                                 FunPlace::TopLevel);
         fn.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, fn.span), .kind = fn});
@@ -170,7 +171,8 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     return nullptr;
 }
 
-std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
+std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
+                                              bool is_method)
 {
     std::vector<ast::Param> params;
     while (!at_eof() && !check(lexer::TokenKind::RParen)) {
@@ -179,18 +181,24 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
             bool is_ptr = false;
             bool is_mut = false;
             bool is_move = false;
-            const ast::TypeNode* explicit_ty = nullptr;
 
+            if (!is_method || !params.empty()) {
+                diag_.report(
+                    Code::P0013,
+                    is_method ? "'self' must be the first parameter"
+                              : "'self' belongs to a method, and this function "
+                                "is not part of a type",
+                    previous().span,
+                    is_method ? "" : "give the parameter another name and a type");
+            }
             expect(lexer::TokenKind::Colon, "':' after 'self'");
             if (match(lexer::TokenKind::Star)) {
                 is_ptr = true;
                 is_mut = match(lexer::TokenKind::KwMut);
-                expect(lexer::TokenKind::KwSelfType, "'Self'");
             } else {
                 is_move = match(lexer::TokenKind::KwMove);
-                if (!match(lexer::TokenKind::KwSelfType))
-                    explicit_ty = parse_type(arena);
             }
+            expect(lexer::TokenKind::KwSelfType, "'Self'");
 
             params.push_back(ast::Param{
                 .is_self = true,
@@ -198,7 +206,6 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
                 .is_mut_self = is_mut,
                 .is_ptr_self = is_ptr,
                 .name = arena.intern("self"),
-                .type = explicit_ty,
                 .span = merge_span(pstart, previous().span),
             });
         } else {
@@ -235,7 +242,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena)
 
 ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
                                     std::string_view doc, bool require_body,
-                                    bool may_have_owner)
+                                    FunPlace place)
 {
     const auto start = advance().span.start; // 'fun'
     std::string_view name;
@@ -247,7 +254,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
     auto generics = parse_generic_params(arena);
     std::string owner;
     std::span<ast::GenericParam> owner_generics;
-    while (may_have_owner && match(lexer::TokenKind::Dot)) {
+    while (place == FunPlace::TopLevel && match(lexer::TokenKind::Dot)) {
         owner += owner.empty() ? "" : ".";
         owner += name;
         owner_generics = generics;
@@ -259,7 +266,8 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         generics = parse_generic_params(arena);
     }
     expect(lexer::TokenKind::LParen, "'(' for parameter list");
-    auto params = parse_param_list(arena);
+    const bool is_method = place == FunPlace::Type || !owner.empty();
+    auto params = parse_param_list(arena, is_method);
     expect(lexer::TokenKind::RParen, "')' closing parameter list");
 
     const ast::TypeNode* ret_type = nullptr;

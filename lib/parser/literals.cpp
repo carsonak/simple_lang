@@ -173,7 +173,7 @@ const ast::Expr* Parser::parse_closure(ast::BumpArena& arena,
     }
 
     expect(lexer::TokenKind::LParen, "'(' for closure parameter list");
-    auto params = parse_param_list(arena);
+    auto params = parse_param_list(arena, false);
     expect(lexer::TokenKind::RParen, "')' closing closure parameter list");
 
     const ast::TypeNode* ret = nullptr;
