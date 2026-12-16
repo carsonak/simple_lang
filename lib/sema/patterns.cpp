@@ -29,9 +29,8 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
     if (pat == nullptr)
         return;
     const auto reject = [&](std::string message, std::string hint = {}) {
-        if (scrut_ty != mod_.types.error_ty())
-            diag_.report(Code::S0027, std::move(message), pat->span,
-                         std::move(hint));
+        diag_.report(Code::S0027, std::move(message), pat->span,
+                     std::move(hint));
     };
     // A plain name matches everything and refers to the whole value.
     const auto bind_whole = [&](std::string_view name) {
@@ -40,6 +39,23 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
             declare_local(name, scrut_ty, is_const, false, span,
                           std::nullopt, std::nullopt, std::nullopt));
     };
+    if (scrut_ty == mod_.types.error_ty()) {
+        // Nothing is known about the value, so neither is about its parts.
+        const auto bind_names = [&](const auto& self,
+                                    const ast::Pattern& p) -> void {
+            if (const auto* typed = std::get_if<ast::TypePattern>(&p.kind)) {
+                bind_whole(typed->binding);
+            } else if (const auto* path =
+                           std::get_if<ast::PathPattern>(&p.kind)) {
+                if (path->path.size() == 1 && !path->has_parens)
+                    bind_whole(path->path[0]);
+                for (const ast::Pattern* sub : path->subpatterns)
+                    self(self, *sub);
+            }
+        };
+        bind_names(bind_names, *pat);
+        return;
+    }
     const auto reject_type = [&](std::string_view what) {
         reject(support::format("{} cannot match a value of type '{}'", what,
                            mod_.types.to_string(scrut_ty)));
@@ -363,10 +379,21 @@ void ModuleAnalyzer::check_match_arms(const HirMatch& hm,
     if (type == mod_.types.error_ty())
         return;
     std::set<std::int64_t> seen;
+    std::set<std::string> seen_literals;
+    const auto is_repeated = [&](const HirMatchArm& arm) {
+        if (arm.tag_value)
+            return !seen.insert(*arm.tag_value).second;
+        if (arm.literal == nullptr)
+            return false;
+        if (const auto* text = std::get_if<HirStringLit>(&arm.literal->kind))
+            return !seen_literals.insert(text->value).second;
+        const auto* number = std::get_if<HirIntLit>(&arm.literal->kind);
+        return number != nullptr &&
+               !seen_literals.insert(number->value.to_string()).second;
+    };
     bool catch_all = false;
     for (const auto& arm : hm.arms) {
-        if (catch_all ||
-            (arm.tag_value && !seen.insert(*arm.tag_value).second)) {
+        if (catch_all || is_repeated(arm)) {
             diag_.report(Code::S0033, "an earlier arm already matches this",
                          arm.ast_pattern->span);
         }

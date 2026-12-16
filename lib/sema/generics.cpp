@@ -288,6 +288,9 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
                 support::format("pass it explicitly: `{}![...](...)`", what));
             return std::nullopt;
         }
+        // An argument whose type is unknown has been reported.
+        if (it->second == mod_.types.error_ty())
+            return std::nullopt;
         out.push_back(it->second);
     }
     return out;
