@@ -33,7 +33,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref)
 Loans BorrowPass::eval_kind(const HirExpr&, const HirIndex& e)
 {
     Loans target = eval(e.target.get());
-    (void)eval(e.index.get());
+    (void)eval_beside(target, e.target.get(), e.index.get());
     if (e.target != nullptr && !is_array(e.target->type))
         return through(target);
     return target;
@@ -57,8 +57,8 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirSlice& e)
         out = place_loans(*e.target, target_of(expr.type).is_mut);
     else
         out = eval(e.target.get());
-    (void)eval(e.start.get());
-    (void)eval(e.end.get());
+    (void)eval_beside(out, e.target.get(), e.start.get());
+    (void)eval_beside(out, e.target.get(), e.end.get());
     return out;
 }
 
@@ -122,10 +122,12 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write)
     }
     if (const auto* index = std::get_if<HirIndex>(&expr.kind);
         index != nullptr && index->target != nullptr) {
-        (void)eval(index->index.get());
-        if (is_array(index->target->type))
-            return eval_place(*index->target, write);
-        return behind(eval(index->target.get()));
+        Place place = is_array(index->target->type)
+                          ? eval_place(*index->target, write)
+                          : behind(eval(index->target.get()));
+        (void)eval_beside(place.behind, index->target.get(),
+                          index->index.get());
+        return place;
     }
     if (const auto* deref = std::get_if<HirDeref>(&expr.kind))
         return behind(eval(deref->target.get()));
@@ -144,6 +146,8 @@ Loans BorrowPass::place_value(const Place& place) const
 {
     if (place.local.has_value())
         return flow_.loans[*place.local];
+    if (place.is_temp)
+        return through(place.temp);
     return through(place.behind);
 }
 

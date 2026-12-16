@@ -106,10 +106,10 @@ void IrEmitter::emit_packed_assign(const HirAssign& a)
         owner = outer;
         offset += packed_offset(hir_, *owner, field->field_index);
     }
-    llvm::Value* place = field_base(*field);
     const bool is_compound = a.op != ast::AssignOp::Assign;
     llvm::Value* value = is_compound ? emit_borrow(a.value.get())
                                      : emit_expr(a.value.get());
+    llvm::Value* place = field_base(*field);
     if (place == nullptr || value == nullptr)
         return;
 

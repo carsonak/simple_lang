@@ -168,21 +168,19 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e)
         total_len = builder_.CreateExtractValue(sv, 1);
     }
     // Both bounds must lie in `0..=len`, in order.
-    const auto bound = [&](const HirExpr* at,
-                           llvm::Value* limit) {
-        llvm::Value* value =
-            widen_index(emit_expr(at), at->type);
+    const auto value_of = [&](const HirExpr* at) -> llvm::Value* {
+        return at != nullptr ? widen_index(emit_expr(at), at->type) : nullptr;
+    };
+    llvm::Value* start = value_of(e.start.get());
+    llvm::Value* end = value_of(e.end.get());
+    const auto bound = [&](llvm::Value* value, llvm::Value* limit) {
         emit_trap_if(emit_past(value, limit, true), diag::Code::RT0011,
                      "slice bounds out of range");
         return builder_.CreateTrunc(value, i64_ty_);
     };
-    llvm::Value* hi = e.end != nullptr
-                          ? bound(e.end.get(), total_len)
-                          : total_len;
-    llvm::Value* lo =
-        e.start != nullptr
-            ? bound(e.start.get(), hi)
-            : llvm::ConstantInt::get(i64_ty_, 0);
+    llvm::Value* hi = end != nullptr ? bound(end, total_len) : total_len;
+    llvm::Value* lo = start != nullptr ? bound(start, hi)
+                                       : llvm::ConstantInt::get(i64_ty_, 0);
     llvm::Value* new_ptr =
         builder_.CreateGEP(elem_llvm_ty, base_ptr, {lo});
     llvm::Value* new_len = builder_.CreateSub(hi, lo);

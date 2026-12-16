@@ -97,7 +97,10 @@ void BorrowPass::visit_stmt_kind(const HirAssign& s)
         return;
     }
     // A field or element: the place keeps its other references too.
+    pending_.push_back(&value);
     const Place place = eval_place(target, true);
+    pending_.pop_back();
+    check_use(value, "the stored value", target.span);
     if (!holds_reference(target.type))
         return;
     store_into(place, value, target.span);
@@ -225,18 +228,21 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
     const std::uint32_t temps = next_temp_;
     if (f.init != nullptr)
         visit_stmt(*f.init);
-    Loans items;
-    std::optional<Loans> items_place;
+    Place items;
+    // What a slice or pointer refers to must last from round to round.
+    std::optional<std::uint32_t> items_held;
     const bool in_place = f.item_local.has_value() &&
                           !f.iterable_is_channel && f.range_end == nullptr &&
                           f.iterable != nullptr;
     if (in_place) {
         // Items of an array or slice are named where they are.
-        const Place place = is_array(f.iterable->type)
-                                ? eval_place(*f.iterable, false)
-                                : behind(eval(f.iterable.get()));
-        items = place_value(place);
-        items_place = place_as_loans(place);
+        items = is_array(f.iterable->type)
+                    ? eval_place(*f.iterable, false)
+                    : behind(eval(f.iterable.get()));
+        if (!items.behind.empty()) {
+            items_held = next_temp_++;
+            flow_.temps[*items_held] = {.loans = items.behind, .ends = true};
+        }
     } else {
         (void)eval(f.iterable.get());
     }
@@ -260,8 +266,16 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
         if (f.mode != HirFor::Mode::Infinite &&
             (f.condition != nullptr || f.mode == HirFor::Mode::Range))
             normal_exit.merge(flow_);
-        if (f.item_local.has_value() && flow_.reachable)
-            bind_in_place(*f.item_local, items_place, items);
+        if (items_held.has_value() && flow_.reachable) {
+            Loans& held = flow_.temps[*items_held].loans;
+            check_use(held, "this loop", f.iterable->span);
+            items.behind = held;
+        }
+        if (in_place && flow_.reachable)
+            bind_in_place(*f.item_local, place_as_loans(items),
+                          place_value(items));
+        else if (f.item_local.has_value() && flow_.reachable)
+            bind_in_place(*f.item_local, std::nullopt, {});
         visit_block(f.body.get());
         flow_.merge(frames_.back().continues);
         // The next iteration puts another item in the variable.

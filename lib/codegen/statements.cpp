@@ -238,10 +238,10 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
     if (const HirConst* array = const_array(*expr))
         return const_array_global(*array);
     if (const auto* idx = std::get_if<HirIndex>(&expr->kind)) {
-        // Extended by its own type; GEP would read a `u8` as signed.
-        llvm::Value* i_val =
-            widen_index(emit_expr(idx->index.get()), idx->index->type);
         const auto checked = [&](llvm::Value* length) {
+            // Extended by its own type; GEP would read a `u8` as signed.
+            llvm::Value* i_val =
+                widen_index(emit_expr(idx->index.get()), idx->index->type);
             emit_trap_if(emit_past(i_val, length, false), diag::Code::RT0010,
                          "index out of bounds");
             return builder_.CreateTrunc(i_val, i64_ty_);
@@ -295,9 +295,10 @@ void IrEmitter::emit_assign(const HirAssign& a)
         emit_packed_assign(a);
         return;
     }
-    llvm::Value* ptr = emit_lvalue_ptr(a.target.get());
+    // The value first: making it may move what the place is in.
     if (a.op == ast::AssignOp::Assign) {
         llvm::Value* val = emit_expr(a.value.get());
+        llvm::Value* ptr = emit_lvalue_ptr(a.target.get());
         if (ptr == nullptr || val == nullptr)
             return;
         val = relocate_for_store(val, a.value->type, *a.target);
@@ -305,6 +306,7 @@ void IrEmitter::emit_assign(const HirAssign& a)
         return;
     }
     llvm::Value* rhs = emit_borrow(a.value.get());
+    llvm::Value* ptr = emit_lvalue_ptr(a.target.get());
     if (ptr == nullptr || rhs == nullptr)
         return;
 

@@ -246,15 +246,15 @@ private:
                                ? std::get_if<HirLocalRef>(&s.target->kind)
                                : nullptr;
         if (s.op != ast::AssignOp::Assign) {
-            visit(s.target, Use::Borrow);
             visit(s.value, Use::Borrow);
+            visit(s.target, Use::Borrow);
         } else if (lref != nullptr) {
             visit(s.value, Use::Consume);
             if (lref->local_id < flow_.moved.size())
                 flow_.moved[lref->local_id] = false;
         } else {
-            visit(s.target, Use::Borrow);
             visit(s.value, Use::Consume);
+            visit(s.target, Use::Borrow);
         }
     }
 

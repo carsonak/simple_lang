@@ -87,15 +87,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     if (in_place)
         eval_callee();
     pending_.resize(pending_.size() - values.size());
-
-    // Two-phase: what one argument reads does not end what another,
-    // made in this same call, borrowed.
-    for (PassedValue& v : values) {
-        for (Loan& l : v.loans) {
-            if (l.stamp >= start && l.ended == Ended::Used)
-                l.ended = Ended::No;
-        }
-    }
+    allow_earlier_reads(values, start);
     // Allocating in a region leaves what it already holds in place.
     if (call.callee_name != "__slang_region_alloc")
         hand_on_mut(values);
@@ -133,6 +125,43 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     return out;
 }
 
+void BorrowPass::allow_earlier_reads(std::vector<PassedValue>& values,
+                                     std::uint32_t start)
+{
+    for (PassedValue& v : values) {
+        for (Loan& l : v.loans) {
+            if (l.stamp >= start && l.ended == Ended::Used)
+                l.ended = Ended::No;
+        }
+    }
+}
+
+Loans BorrowPass::eval_together(std::span<const std::unique_ptr<HirExpr>> exprs)
+{
+    const std::uint32_t start = stamp_;
+    std::vector<PassedValue> values(exprs.size());
+    for (std::size_t i = 0; i < exprs.size(); ++i) {
+        pending_.push_back(&values[i].loans);
+        if (exprs[i] != nullptr)
+            values[i] = {.expr = exprs[i].get(),
+                         .type = exprs[i]->type,
+                         .loans = eval(exprs[i].get())};
+    }
+    pending_.resize(pending_.size() - values.size());
+    allow_earlier_reads(values, start);
+    for (PassedValue& v : values) {
+        if (v.expr != nullptr)
+            check_use(v.loans, "this value", v.expr->span);
+    }
+    Loans out;
+    for (const PassedValue& v : values) {
+        if (out.empty() && v.expr != nullptr)
+            check_call_conflicts(values, v.expr->span);
+        add_loans(out, v.loans);
+    }
+    return out;
+}
+
 bool BorrowPass::may_change(TypeId type) const
 {
     RefTypes refs;
@@ -158,7 +187,13 @@ void BorrowPass::hand_on_mut(std::vector<PassedValue>& values)
             if (j != i)
                 pending_.push_back(&values[j].loans);
         }
-        const std::vector<LocalId> owners = holders(*value.expr);
+        std::vector<LocalId> owners = holders(*value.expr);
+        // So does what they were made from, such as the guard in
+        // `guard.get_mut()`: it is the way to what is changed.
+        for (const Loan& l : value.loans) {
+            if (l.kind == OriginKind::Local && l.is_mut)
+                owners.push_back(l.id);
+        }
         for (const Loan& l : value.loans) {
             if ((l.kind == OriginKind::Local ||
                  l.kind == OriginKind::Outside) &&

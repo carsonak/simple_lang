@@ -48,9 +48,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirUnary& u)
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirBinary& b)
 {
-    (void)eval(b.lhs.get());
+    Loans left = eval(b.lhs.get());
     if (b.op != ast::BinaryOp::And && b.op != ast::BinaryOp::Or) {
-        (void)eval(b.rhs.get());
+        eval_beside(left, b.lhs.get(), b.rhs.get());
         return {};
     }
     const Flow skipped = flow_;
@@ -72,32 +72,35 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirTry& e)
     return v;
 }
 
-Loans BorrowPass::eval_all(const std::vector<std::unique_ptr<HirExpr>>& exprs)
+Loans BorrowPass::eval_beside(Loans& first, const HirExpr* made,
+                              const HirExpr* next)
 {
-    Loans out;
-    for (const auto& e : exprs)
-        add_loans(out, eval(e.get()));
+    pending_.push_back(&first);
+    Loans out = eval(next);
+    pending_.pop_back();
+    if (made != nullptr)
+        check_use(first, "this value", made->span);
     return out;
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirStructLit& e)
 {
-    return eval_all(e.fields);
+    return eval_together(e.fields);
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirEnumLit& e)
 {
-    return eval_all(e.payload);
+    return eval_together(e.payload);
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirArrayLit& e)
 {
-    return eval_all(e.elements);
+    return eval_together(e.elements);
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirTupleLit& e)
 {
-    return eval_all(e.elements);
+    return eval_together(e.elements);
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirFormatExpr& e)
@@ -109,11 +112,17 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirFormatExpr& e)
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e)
 {
-    std::vector<PassedValue> captured;
-    for (const auto& capture : e.captures)
-        captured.push_back({.expr = capture.get(),
-                            .type = capture->type,
-                            .loans = eval(capture.get())});
+    std::vector<PassedValue> captured(e.captures.size());
+    for (std::size_t i = 0; i < captured.size(); ++i) {
+        const HirExpr* capture = e.captures[i].get();
+        pending_.push_back(&captured[i].loans);
+        captured[i] = {.expr = capture,
+                       .type = capture->type,
+                       .loans = eval(capture)};
+    }
+    pending_.resize(pending_.size() - captured.size());
+    for (PassedValue& c : captured)
+        check_use(c.loans, "this capture", c.expr->span);
     // Its body may store one captured reference behind another.
     check_call_conflicts(captured, expr.span);
     store_passed(captured);

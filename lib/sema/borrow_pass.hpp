@@ -212,8 +212,8 @@ private:
 
     [[nodiscard]] static std::string line_of(source::SourceSpan span);
 
-    /// @brief Reports the loans of @p loans that have ended, then forgets them
-    ///        so that each is reported once.
+    /// @brief Reports the first loan of @p loans that has ended, then forgets all
+    ///        that have, so that one mistake gives one error.
     /// @param loans Loans of the value being used.
     /// @param what Name of the value, for the message.
     /// @param span Where it is used.
@@ -376,7 +376,14 @@ private:
     Loans eval_kind(const HirExpr&, const HirBinary& b);
     Loans eval_kind(const HirExpr&, const HirCast& c);
     Loans eval_kind(const HirExpr& expr, const HirTry& e);
-    Loans eval_all(const std::vector<std::unique_ptr<HirExpr>>& exprs);
+
+    /// @brief Evaluates @p next while a value made before it waits to be used.
+    /// @param first Loans of that value; those that @p next ends are reported.
+    /// @param made Expression that made it, or null.
+    /// @param next What is evaluated, or null.
+    /// @return Loans of the value of @p next.
+    Loans eval_beside(Loans& first, const HirExpr* made, const HirExpr* next);
+
     Loans eval_kind(const HirExpr&, const HirStructLit& e);
     Loans eval_kind(const HirExpr&, const HirEnumLit& e);
     Loans eval_kind(const HirExpr&, const HirArrayLit& e);
@@ -447,6 +454,21 @@ private:
     [[nodiscard]] static bool changes_first_arg(std::string_view name);
 
     Loans eval_kind(const HirExpr& expr, const HirCall& call);
+
+    /// @brief Evaluates values that are put in one literal.
+    ///
+    /// The same holds for them as for the arguments of a call: a later one may
+    /// not change what an earlier one refers to.
+    /// @param exprs The values, in order.
+    /// @return Loans of all of them.
+    Loans eval_together(std::span<const std::unique_ptr<HirExpr>> exprs);
+
+    /// @brief Takes back the end of `*mut` loans that only reading ended while
+    ///        the values beside them were made, as in `v.push(v.len())`.
+    /// @param values The values.
+    /// @param start Loans from this stamp on were made for them.
+    static void allow_earlier_reads(std::vector<PassedValue>& values,
+                                    std::uint32_t start);
 
     /// @brief What a reference type leads to.
     struct Target {

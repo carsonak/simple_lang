@@ -173,12 +173,13 @@ std::string BorrowPass::line_of(source::SourceSpan span)
 void BorrowPass::check_use(Loans& loans, std::string_view what,
                            source::SourceSpan span)
 {
-    std::erase_if(loans, [&](const Loan& l) {
-        if (l.ended == Ended::No)
-            return false;
-        report_ended(l, what, span);
-        return true;
-    });
+    const auto ended = std::ranges::find_if(
+        loans, [](const Loan& l) { return l.ended != Ended::No; });
+    if (ended == loans.end())
+        return;
+    // One reason is enough to see what is wrong.
+    report_ended(*ended, what, span);
+    std::erase_if(loans, [](const Loan& l) { return l.ended != Ended::No; });
 }
 
 void BorrowPass::report_ended(const Loan& l, std::string_view what,
@@ -608,7 +609,7 @@ void BorrowPass::check_call_conflicts(const std::vector<PassedValue>& values,
                     if (b.kind == OriginKind::Local && b.id == a.id) {
                         report(Code::S0042,
                                support::format("{} is lent as '*mut' and also "
-                                           "lent to the same call",
+                                           "lent beside it",
                                            target_name(a)),
                                span,
                                "a '*mut' reference must be the only way "
