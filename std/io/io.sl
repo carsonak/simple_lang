@@ -196,6 +196,7 @@ pub struct MemWriter {
 
 /// Buffers reads from another reader, given by value (`BufReader(file)`) or
 /// borrowed (`BufReader(file.&mut)`).
+@[coroutines(any)]
 pub struct BufReader![R: Reader] {
     inner: R;
     buf: RawPtr;
@@ -320,6 +321,7 @@ pub struct BufReader![R: Reader] {
 /// Buffers writes to another writer, given by value or borrowed.
 ///
 /// Dropping flushes but has to ignore errors, so call `flush` to see them.
+@[coroutines(any)]
 pub struct BufWriter![W: Writer] {
     inner: W;
     buf: RawPtr;

@@ -20,6 +20,20 @@ std::string module_prefix_of(std::string_view canonical)
                : std::string(canonical.substr(0, dot));
 }
 
+bool has_mark(const ast::StructDecl& decl, std::string_view name)
+{
+    return std::ranges::contains(decl.attrs, name, &ast::Attribute::name);
+}
+
+hir::CoroutineUse coroutine_use(const ast::StructDecl& decl)
+{
+    const auto mark =
+        std::ranges::find(decl.attrs, "coroutines", &ast::Attribute::name);
+    if (mark == decl.attrs.end())
+        return hir::CoroutineUse::ByFields;
+    return mark->arg == "one" ? hir::CoroutineUse::One : hir::CoroutineUse::Any;
+}
+
 std::optional<Bound::Kind> builtin_bound(std::string_view name)
 {
     if (name.starts_with("std.core."))

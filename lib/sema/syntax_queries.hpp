@@ -19,6 +19,17 @@ namespace slang::sema {
 /// @return The module, or an empty string for a name without one.
 [[nodiscard]] std::string module_prefix_of(std::string_view canonical);
 
+/// @brief Returns whether a struct has a mark such as `@[cell]`.
+/// @param decl The struct.
+/// @param name Name of the mark.
+/// @return `true` when it is there.
+[[nodiscard]] bool has_mark(const ast::StructDecl& decl, std::string_view name);
+
+/// @brief Reads `@[coroutines(any)]` or `@[coroutines(one)]`.
+/// @param decl The struct.
+/// @return What the mark says; `ByFields` without one.
+[[nodiscard]] hir::CoroutineUse coroutine_use(const ast::StructDecl& decl);
+
 /// @brief Returns the built-in bound that @p name stands for.
 /// @param name Name of a bound, with or without `std.core.`.
 /// @return The bound, or `std::nullopt` when @p name is not built in.

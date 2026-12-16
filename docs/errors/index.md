@@ -94,6 +94,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0049](S0049.md) | method that cannot stand outside its type |
 | [S0050](S0050.md) | unknown or repeated call option |
 | [S0051](S0051.md) | use of a name that is private to its module |
+| [S0052](S0052.md) | mark that does not fit the struct |
 
 ## Programs that were stopped
 

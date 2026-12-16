@@ -20,6 +20,7 @@ extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
 extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: RawPtr, len: i64, spec: RawPtr);
 
+@[coroutines(any)]
 pub struct Vec![T] {
     data: RawPtr;
     length: usize;
@@ -226,6 +227,7 @@ pub fun sort![T: Ord](v: *mut Vec![T]) {
     v.sort_by(core.compare![T]);
 }
 
+@[coroutines(any)]
 pub struct ByteBuf {
     data: RawPtr;
     length: usize;
@@ -372,6 +374,7 @@ pub struct List {
     }
 }
 
+@[coroutines(any)]
 pub struct Deque![T] {
     data: RawPtr;
     head: usize;
@@ -581,6 +584,7 @@ pub struct BinaryHeap![T: Ord] {
 }
 
 /// Keys are `str`, `bool`, or fixed-width integers. The iteration order is unspecified.
+@[coroutines(any)]
 pub struct HashMap![K: Eq + Hash, V] {
     states: RawPtr;
     keys: RawPtr;

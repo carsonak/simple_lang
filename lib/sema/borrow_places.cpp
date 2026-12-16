@@ -133,13 +133,11 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write)
     if (std::holds_alternative<HirGlobalRef>(expr.kind) ||
         std::holds_alternative<HirStringLit>(expr.kind))
         return behind({});
-    (void)eval(&expr);
-    const bool ends = type_needs_drop(mod_, expr.type);
+    Loans held = eval(&expr);
     return Place{.local = std::nullopt,
                  .behind = {},
                  .is_temp = true,
-                 .temp = {ends ? new_temp()
-                               : new_loan(OriginKind::Frame, 0, false)}};
+                 .temp = {new_temp(expr.type, std::move(held))}};
 }
 
 Loans BorrowPass::place_value(const Place& place) const

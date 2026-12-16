@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -32,8 +33,10 @@ enum class OriginKind : std::uint8_t {
     Temp,    ///< A temporary, which ends with its statement.
     Outside, ///< What a parameter refers to; outlives the function.
     Region,  ///< The memory of a region block, named by its LocalId.
-    Frame,   ///< A temporary with nothing to destroy: its stack slot lasts
-             ///< until the function returns.
+    Frame,   ///< A temporary with nothing to destroy, by its number: its
+             ///< stack slot lasts until the function returns.
+    OneCoroutine, ///< No reference: the value holds one of the type `id`
+                  ///< where its own type does not tell, as in a closure.
 };
 
 /// @brief Why a loan ended.
@@ -69,7 +72,8 @@ struct Loan {
     /// @return `false` for what a parameter refers to.
     [[nodiscard]] bool is_local() const
     {
-        return kind != OriginKind::Outside;
+        return kind != OriginKind::Outside &&
+               kind != OriginKind::OneCoroutine;
     }
 };
 
@@ -108,10 +112,17 @@ inline bool add_loans(Loans& to, const Loans& from)
     return more;
 }
 
+/// @brief What a temporary holds while something refers to it.
+struct TempValue {
+    Loans loans;       ///< Loans of the value.
+    bool ends = false; ///< Destroyed with its statement.
+};
+
 /// @brief Loans of every variable at one program point.
 struct Flow {
     /// Indexed by LocalId; after those, by `BorrowPass::place_slot`.
     std::vector<Loans> loans;
+    std::map<std::uint32_t, TempValue> temps; ///< By temporary number.
     bool reachable = false;   ///< `false` when no path gets here.
 
     /// @brief Joins the state of another path into this one.
@@ -128,6 +139,11 @@ struct Flow {
         bool more = false;
         for (std::size_t i = 0; i < loans.size(); ++i)
             more = add_loans(loans[i], other.loans[i]) || more;
+        for (const auto& [id, temp] : other.temps) {
+            TempValue& own = temps[id];
+            own.ends = temp.ends;
+            more = add_loans(own.loans, temp.loans) || more;
+        }
         return more;
     }
 };
@@ -234,7 +250,12 @@ private:
     void write_local(LocalId id, source::SourceSpan span);
 
     [[nodiscard]] Loan new_loan(OriginKind kind, std::uint32_t id, bool is_mut);
-    [[nodiscard]] Loan new_temp();
+
+    /// @brief Makes a temporary that something refers to.
+    /// @param type Its type.
+    /// @param held Loans of its value.
+    /// @return Loan on it.
+    [[nodiscard]] Loan new_temp(TypeId type, Loans held);
 
     /// @brief Returns what a value read through a pointer with @p ptr may
     ///        refer to: what the pointed-to variables refer to.
@@ -268,9 +289,21 @@ private:
     void check_kept(const Loan& place, const Loans& value,
                     source::SourceSpan span);
 
+    /// @brief Returns whether a variable is a second handle on what another
+    ///        value shares, like a copy of an `Rc`.
+    ///
+    /// Its type then has no reference that would explain the loan.
+    /// @param id The variable.
+    /// @param made_from A loan that it holds.
+    [[nodiscard]] bool shares_with(LocalId id, const Loan& made_from) const;
+
     /// @brief Adds @p value's loans to what the place may refer to.
     void store_into(const Place& place, const Loans& value,
                     source::SourceSpan span);
+
+    /// @brief Adds @p value's loans to those of a variable.
+    void store_in_local(LocalId id, const Loans& value,
+                        source::SourceSpan span);
 
     /// @brief Finds a cell or `Rc` reachable from a value of type @p id,
     ///        through pointers too; returns its name, or an empty string.
@@ -308,7 +341,22 @@ private:
 
     /// @brief Rejects values that belong to one coroutine, such as cells and
     ///        `Rc`, in or behind a value another coroutine receives.
-    void check_one_coroutine(TypeId type, source::SourceSpan span);
+    /// @param type Type of the value.
+    /// @param loans Its loans.
+    /// @param span Where it is passed on.
+    void check_one_coroutine(TypeId type, const Loans& loans,
+                             source::SourceSpan span);
+
+    /// @brief Adds to a value's loans what its type will no longer tell, once
+    ///        it is in a closure or `Any`: that it belongs to one coroutine, or
+    ///        may have memory of a region.
+    /// @param type Type of the value.
+    /// @param loans Its loans.
+    void remember_hidden(TypeId type, Loans& loans);
+
+    /// @brief Puts the innermost open region in place of an unknown one.
+    /// @param hidden Loans from `remember_hidden` in another function.
+    [[nodiscard]] Loans in_open_region(const Loans& hidden);
 
     void visit_stmt_kind(const HirReturn& s);
     void visit_stmt_kind(const HirBreak& s);
@@ -437,9 +485,8 @@ private:
     /// @brief Follows the references of a value, and those that they lead to.
     /// @param type Type of the value.
     /// @param loans Loans of the value.
-    /// @param only_mut Only follow references that can change their target.
     [[nodiscard]] std::vector<Level>
-    levels_of(TypeId type, const Loans& loans, bool only_mut) const;
+    levels_of(TypeId type, const Loans& loans) const;
 
     /// @brief Returns the types of the references that can be stored in what
     ///        @p refs lead to.
@@ -463,12 +510,28 @@ private:
                                        const Loan& value) const;
 
     void collect_ref_types(TypeId id, RefTypes& out) const;
+
+    /// @brief Collects the reference types in the cells of a value, which can
+    ///        be stored there through a `*T`.
+    void collect_cell_types(TypeId id, RefTypes& out) const;
+
+    /// @brief Loans for what a called function may put in a function value or
+    ///        `Any` that it returns, which its signature does not show.
+    [[nodiscard]] Loans hidden_values(const HirCall& call);
+
+    /// @brief Fills `hidden_`: follows the calls from each function to the
+    ///        closures and `Any`s made there.
+    void find_hidden_values();
+
     const HirModule& mod_;
     diag::DiagnosticEngine& diag_;
     std::unordered_map<std::string_view, const HirFunction*> functions_;
     std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t,
                         std::string>>
         reported_;
+    /// For each function, the values that it or what it calls puts where a type
+    /// does not show them.
+    std::unordered_map<std::string_view, Loans> hidden_;
     const HirFunction* fn_ = nullptr;
     std::vector<char> holds_ref_; ///< Per local: its type holds a reference.
     std::vector<char> is_task_;   ///< Per local: it is a Task.
@@ -478,6 +541,10 @@ private:
     std::vector<char> is_alias_;
     Flow flow_;
     std::vector<Frame> frames_;
+    std::vector<LocalId> open_regions_; ///< Region blocks around this point.
+    /// Numbers of the region blocks without a name, after those of the locals
+    /// and of their places.
+    std::unordered_map<const HirRegionExpr*, LocalId> unnamed_regions_;
     std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.
     std::vector<Loans*> pending_;   ///< Loans not yet stored in a variable.
     std::uint32_t next_temp_ = 0;

@@ -407,12 +407,24 @@ struct HirStructField {
     bool is_pub = false;          ///< Public visibility flag.
 };
 
+/// @brief Which coroutines may reach a value of a struct.
+enum class CoroutineUse : std::uint8_t {
+    ByFields, ///< One if it has a `RawPtr`, whose use nothing checks; else as
+              ///< its fields allow.
+    Any,      ///< `@[coroutines(any)]`: as its other fields allow.
+    One,      ///< `@[coroutines(one)]`.
+};
+
 /// @brief Typed struct (or monomorphized generic struct) declaration.
 struct HirStruct {
     std::uint32_t id = 0;                     ///< Index in `HirModule::structs`.
     std::string name = {};                    ///< Canonical (or mangled monomorphic) name.
     bool is_pub = false;                      ///< Public visibility flag.
     bool is_packed = false;                   ///< Bit-packed layout flag.
+    /// Marked `@[cell]`: a `*T` is enough to change it.
+    bool is_cell = false;
+    /// Which coroutines may reach one value of it.
+    CoroutineUse coroutines = CoroutineUse::ByFields;
     bool implements_drop = false;             ///< `true` when `fun drop(self: *mut Self)` is defined.
     std::string drop_fn_name = {};            ///< Canonical drop method name when `implements_drop == true`.
     std::string relocate_fn_name = {};        ///< Method that moves a container out of a region, or empty.

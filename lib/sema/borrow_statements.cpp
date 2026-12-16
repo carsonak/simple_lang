@@ -3,6 +3,7 @@
 
 #include "borrow_pass.hpp"
 
+#include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
 
 #include <algorithm>
@@ -108,21 +109,66 @@ void BorrowPass::visit_stmt_kind(const HirChanSend& s)
     const Loans value = eval(s.value.get());
     if (s.value != nullptr) {
         check_sendable(value, s.value->span, "a value sent on a channel");
-        check_one_coroutine(s.value->type, s.value->span);
+        check_one_coroutine(s.value->type, value, s.value->span);
     }
 }
 
-void BorrowPass::check_one_coroutine(TypeId type, source::SourceSpan span)
+void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans,
+                                     source::SourceSpan span)
 {
     std::set<TypeId> seen;
-    if (const std::string name = single_coroutine_type(type, seen);
-        !name.empty()) {
+    std::string name = single_coroutine_type(type, seen);
+    RefTypes refs;
+    collect_ref_types(type, refs);
+    for (const Loan& l : loans) {
+        if (!name.empty())
+            break;
+        if (l.kind == OriginKind::OneCoroutine)
+            name = mod_.types.to_string(l.id);
+        else if (l.kind == OriginKind::Outside && refs.any) {
+            report(Code::S0043,
+                   support::format("{} may hold a value that belongs to one "
+                                   "coroutine",
+                                   target_name(l)),
+                   span,
+                   "the type of a function value does not tell what it "
+                   "captured; write the closure where the coroutine starts");
+            return;
+        }
+    }
+    if (!name.empty()) {
         report(Code::S0043,
                support::format("'{}' belongs to one coroutine and cannot reach "
                            "another",
                            name),
                span, "share a Mutex or atomics through Arc instead");
     }
+}
+
+void BorrowPass::remember_hidden(TypeId type, Loans& loans)
+{
+    std::set<TypeId> seen;
+    if (!single_coroutine_type(type, seen).empty())
+        add_loan(loans, new_loan(OriginKind::OneCoroutine, type, false));
+    // It may have its memory from the region of the innermost block, and
+    // nothing can move that memory once the type does not show it.
+    if (type_needs_relocate(mod_, type)) {
+        Loans memory{new_loan(OriginKind::Region, kInvalidLocalId, false)};
+        add_loans(loans, fn_ != nullptr ? in_open_region(memory) : memory);
+    }
+}
+
+Loans BorrowPass::in_open_region(const Loans& hidden)
+{
+    Loans out;
+    for (const Loan& l : hidden) {
+        if (l.kind != OriginKind::Region)
+            add_loan(out, l);
+        else if (!open_regions_.empty())
+            add_loan(out, new_loan(OriginKind::Region, open_regions_.back(),
+                                   false));
+    }
+    return out;
 }
 
 void BorrowPass::visit_stmt_kind(const HirReturn& s)

@@ -22,6 +22,7 @@ fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
 ///
 /// Region memory goes away with its region. The region's generation is recorded
 /// so that using a container afterwards traps instead of reading freed memory.
+@[coroutines(any)]
 pub struct Arena {
     reg: RawPtr;
     gen: u64;
@@ -281,6 +282,8 @@ pub fun guard(f: fun() -> ()) -> ScopeGuard {
 /// It never lends what it holds, so any number of `*Cell` may exist while it
 /// changes. `get` copies the value out, if it can be copied; `replace` works for
 /// every type. A Cell belongs to one coroutine.
+@[cell]
+@[coroutines(one)]
 pub struct Cell![T] {
     value: T;
 
@@ -314,6 +317,8 @@ pub fun Cell![T: Copy].get(self: *Self) -> T {
 /// guards, or one `borrow_mut()` guard, at a time. Breaking that stops the
 /// program (RT0013). Suits lists of neighbours in a graph
 /// (`RefCell![Vec![*Node]]`). A RefCell belongs to one coroutine.
+@[cell]
+@[coroutines(one)]
 pub struct RefCell![T] {
     value: T;
     /// Readers lent, or -1 while lent to a writer.
@@ -381,6 +386,7 @@ pub struct RefMut![T] {
 /// with its owner. Recursive types use it (`left: Option![Owned![Node]]`),
 /// since they cannot hold themselves by value. Made directly in a region
 /// block, it lives in that region; elsewhere it uses the heap.
+@[coroutines(any)]
 pub struct Owned![T] {
     raw: RawPtr;
     arena: Arena;
@@ -478,6 +484,7 @@ pub struct Rc![T] {
     }
 }
 
+@[coroutines(any)]
 pub struct Arc![T] {
     raw: RawPtr;
 

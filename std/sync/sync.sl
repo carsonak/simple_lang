@@ -169,6 +169,8 @@ pub struct MutexGuard![T] {
     }
 }
 
+@[cell]
+@[coroutines(any)]
 pub struct Mutex![T] {
     handle: RawPtr;
     value: T;
@@ -195,6 +197,7 @@ pub struct Mutex![T] {
     }
 }
 
+@[coroutines(any)]
 pub struct Semaphore {
     handle: RawPtr;
 
@@ -227,6 +230,7 @@ pub struct Semaphore {
     }
 }
 
+@[coroutines(any)]
 pub struct WaitGroup {
     handle: RawPtr;
 

@@ -104,6 +104,10 @@ private:
     /// @param prog Parsed file; may be null.
     void index_imports(const ast::Program* prog);
 
+    /// @brief Reports marks on a struct that are unknown or change nothing.
+    /// @param decl The struct.
+    void check_struct_marks(const ast::StructDecl& decl);
+
     // declarations.cpp
 
     void index_program_items(const ast::Program* prog,

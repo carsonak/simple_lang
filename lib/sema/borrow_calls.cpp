@@ -113,9 +113,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     store_passed(values);
 
     if (call.is_coro_spawn) {
-        for (const auto& arg : call.args) {
-            if (arg != nullptr)
-                check_one_coroutine(arg->type, arg->span);
+        for (const PassedValue& v : values) {
+            if (v.expr != nullptr)
+                check_one_coroutine(v.expr->type, v.loans, v.expr->span);
         }
     }
     Loans out;
@@ -123,6 +123,8 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         return out;
     RefTypes returned;
     collect_ref_types(expr.type, returned);
+    if (returned.any)
+        add_loans(out, hidden_values(call));
     for (const PassedValue& v : values) {
         add_loans(out, v.loans);
         // What an argument refers to may itself hold what is returned.
@@ -225,7 +227,7 @@ void BorrowPass::store_passed(const std::vector<PassedValue>& values)
         const PassedValue& into = values[i];
         if (into.expr == nullptr)
             continue;
-        for (const auto& level : levels_of(into.type, into.loans, true)) {
+        for (const auto& level : levels_of(into.type, into.loans)) {
             const RefTypes storable = storable_types(level.refs);
             if (storable.types.empty() && !storable.any)
                 continue;
@@ -254,7 +256,7 @@ BorrowPass::Target BorrowPass::target_of(TypeId type) const
 }
 
 std::vector<BorrowPass::Level>
-BorrowPass::levels_of(TypeId type, const Loans& loans, bool only_mut) const
+BorrowPass::levels_of(TypeId type, const Loans& loans) const
 {
     std::vector<Level> levels;
     std::set<TypeId> seen;
@@ -265,7 +267,6 @@ BorrowPass::levels_of(TypeId type, const Loans& loans, bool only_mut) const
         for (const TypeId ref : level.refs.types) {
             const Target target = target_of(ref);
             if (target.type != kInvalidTypeId &&
-                (target.is_mut || !only_mut) &&
                 seen.insert(target.type).second)
                 collect_ref_types(target.type, next.refs);
         }
@@ -279,8 +280,11 @@ RefTypes BorrowPass::storable_types(const RefTypes& refs) const
 {
     RefTypes out;
     for (const TypeId ref : refs.types) {
-        if (const Target target = target_of(ref); target.is_mut)
+        const Target target = target_of(ref);
+        if (target.is_mut)
             collect_ref_types(target.type, out);
+        else if (target.type != kInvalidTypeId)
+            collect_cell_types(target.type, out);
     }
     return out;
 }
@@ -305,7 +309,7 @@ Loans BorrowPass::fitting_loans(const RefTypes& place, TypeId type,
                                 const Loans& loans) const
 {
     Loans out;
-    for (const Level& level : levels_of(type, loans, false)) {
+    for (const Level& level : levels_of(type, loans)) {
         if (fits(place, level.refs))
             add_loans(out, level.loans);
     }
@@ -320,23 +324,67 @@ bool BorrowPass::signature_shows(const Loan& place, const Loan& value) const
     // Who calls a closure does not see what it captured.
     if (is_captured(place) && !is_captured(value))
         return false;
+    // What a region holds may point at the rest of it: they end together.
     if (place.id == value.id)
-        return value.deep;
-    const auto levels = [this](const Loan& l, bool only_mut) {
-        auto all = levels_of(fn_->locals[l.id].type, {}, only_mut);
+        return value.deep ||
+               target_of(fn_->locals[place.id].type).type ==
+                   mod_.types.region_ty();
+    const auto levels = [this](const Loan& l) {
+        auto all = levels_of(fn_->locals[l.id].type, {});
         if (l.deep && !all.empty())
             all.erase(all.begin());
         else
             all.resize(std::min<std::size_t>(all.size(), 1));
         return all;
     };
-    const auto from = levels(value, false);
-    return std::ranges::any_of(levels(place, true), [&](const Level& to) {
+    const auto from = levels(value);
+    return std::ranges::any_of(levels(place), [&](const Level& to) {
         const RefTypes storable = storable_types(to.refs);
         return std::ranges::any_of(from, [&](const Level& level) {
             return fits(storable, level.refs);
         });
     });
+}
+
+void BorrowPass::collect_cell_types(TypeId id, RefTypes& out) const
+{
+    std::vector<TypeId> parts{id};
+    std::set<TypeId> seen;
+    while (!parts.empty()) {
+        const TypeId part = parts.back();
+        parts.pop_back();
+        if (part == kInvalidTypeId || !seen.insert(part).second)
+            continue;
+        const auto& kind = mod_.types.get(part).kind;
+        if (const auto* st = std::get_if<StructType>(&kind)) {
+            const auto& hs = mod_.structs[st->struct_id];
+            if (hs.is_cell) {
+                collect_ref_types(part, out);
+                continue;
+            }
+            parts.insert(parts.end(), hs.type_args.begin(),
+                         hs.type_args.end());
+            for (const auto& f : hs.fields)
+                parts.push_back(f.type);
+        } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+            for (const auto& v : mod_.enums[et->enum_id].variants)
+                parts.insert(parts.end(), v.payload.begin(), v.payload.end());
+        } else if (const auto* tuple = std::get_if<TupleType>(&kind)) {
+            parts.insert(parts.end(), tuple->elems.begin(),
+                         tuple->elems.end());
+        } else if (const auto* sum = std::get_if<UnionType>(&kind)) {
+            parts.insert(parts.end(), sum->members.begin(),
+                         sum->members.end());
+        } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
+            parts.push_back(array->elem);
+        }
+    }
+}
+
+Loans BorrowPass::hidden_values(const HirCall& call)
+{
+    const auto found = hidden_.find(call.callee_name);
+    return found != hidden_.end() ? in_open_region(found->second) : Loans{};
 }
 
 void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const

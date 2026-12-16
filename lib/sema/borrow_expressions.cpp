@@ -118,8 +118,13 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e)
     check_call_conflicts(captured, expr.span);
     store_passed(captured);
     Loans out;
-    for (const PassedValue& c : captured)
+    for (const PassedValue& c : captured) {
         add_loans(out, c.loans);
+        remember_hidden(c.type, out);
+    }
+    if (const auto hidden = hidden_.find(e.lifted_fn_name);
+        hidden != hidden_.end())
+        add_loans(out, in_open_region(hidden->second));
     return out;
 }
 
@@ -198,7 +203,10 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirSelect& e)
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirBoxAny& e)
 {
-    return eval(e.value.get());
+    Loans out = eval(e.value.get());
+    if (e.value != nullptr)
+        remember_hidden(e.value->type, out);
+    return out;
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirUnionWrap& e)
@@ -218,17 +226,20 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirRegionExpr& e)
     (void)eval(e.cap.get());
     Loans pool = eval(e.from.get());
     push_frame(e.label);
-    if (e.region_local.has_value() &&
-        *e.region_local < flow_.loans.size()) {
+    // A block without a name has a number after the locals and their places.
+    const bool is_named = e.region_local.has_value();
+    const LocalId r = is_named ? *e.region_local : unnamed_regions_.at(&e);
+    declare(r);
+    is_region_[r] = 1;
+    open_regions_.push_back(r);
+    if (is_named) {
         // `r` points at this block's region, and at the pool it borrows.
-        const LocalId r = *e.region_local;
-        declare(r);
         Loans own = std::move(pool);
-        is_region_[r] = 1;
         add_loan(own, new_loan(OriginKind::Region, r, false));
         flow_.loans[r] = std::move(own);
     }
     visit_block(e.body.get());
+    open_regions_.pop_back();
     return pop_frame(expr.span);
 }
 

@@ -5,8 +5,10 @@
 
 #include "borrow_check.hpp"
 #include "slang/hir/drop_info.hpp"
+#include "slang/hir/walk.hpp"
 #include "slang/support/format.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -31,9 +33,53 @@ BorrowPass::BorrowPass(const HirModule& mod, diag::DiagnosticEngine& diag)
 
 void BorrowPass::run()
 {
+    find_hidden_values();
     for (const auto& fn : mod_.functions) {
         if (fn.body != nullptr && !fn.is_extern)
             visit_function(fn);
+    }
+}
+
+void BorrowPass::find_hidden_values()
+{
+    // By name: the functions that call it or make a closure of it.
+    std::unordered_map<std::string_view, std::vector<std::string_view>> users;
+    for (const auto& fn : mod_.functions) {
+        Loans& own = hidden_[fn.name];
+        for_each_expression(fn.body.get(), [&](const HirExpr& expr) {
+            const auto keep = [&](const HirExpr* value) {
+                if (value != nullptr)
+                    remember_hidden(value->type, own);
+            };
+            if (const auto* closure = std::get_if<HirClosure>(&expr.kind)) {
+                for (const auto& capture : closure->captures)
+                    keep(capture.get());
+                users[closure->lifted_fn_name].push_back(fn.name);
+            } else if (const auto* any = std::get_if<HirBoxAny>(&expr.kind)) {
+                keep(any->value.get());
+            } else if (const auto* call = std::get_if<HirCall>(&expr.kind)) {
+                users[call->callee_name].push_back(fn.name);
+            } else if (const auto* ref = std::get_if<HirGlobalRef>(&expr.kind)) {
+                users[ref->name].push_back(fn.name);
+            }
+        });
+    }
+    std::vector<std::string_view> changed;
+    for (const auto& [name, values] : hidden_) {
+        if (!values.empty())
+            changed.push_back(name);
+    }
+    while (!changed.empty()) {
+        const std::string_view name = changed.back();
+        changed.pop_back();
+        const Loans values = hidden_[name];
+        for (const std::string_view user : users[name]) {
+            Loans& theirs = hidden_[user];
+            const std::size_t before = theirs.size();
+            add_loans(theirs, values);
+            if (theirs.size() != before)
+                changed.push_back(user);
+        }
     }
 }
 
@@ -47,7 +93,6 @@ void BorrowPass::visit_function(const HirFunction& fn)
     stamp_ = 0;
     holds_ref_.assign(fn.locals.size(), 0);
     is_alias_.assign(fn.locals.size(), 0);
-    is_region_.assign(fn.locals.size(), 0);
     is_task_.assign(fn.locals.size(), 0);
     for (std::size_t i = 0; i < fn.locals.size(); ++i) {
         holds_ref_[i] = holds_reference(fn.locals[i].type) ? 1 : 0;
@@ -56,8 +101,20 @@ void BorrowPass::visit_function(const HirFunction& fn)
                           ? 1
                           : 0;
     }
-    flow_ = Flow{.loans = std::vector<Loans>(fn.locals.size() * 2),
+    open_regions_.clear();
+    unnamed_regions_.clear();
+    for_each_expression(fn.body.get(), [this](const HirExpr& expr) {
+        const auto* region = std::get_if<HirRegionExpr>(&expr.kind);
+        if (region != nullptr && !region->region_local.has_value())
+            unnamed_regions_.emplace(
+                region, static_cast<LocalId>(fn_->locals.size() * 2 +
+                                             unnamed_regions_.size()));
+    });
+    flow_ = Flow{.loans = std::vector<Loans>(fn.locals.size() * 2 +
+                                             unnamed_regions_.size()),
+                 .temps = {},
                  .reachable = true};
+    is_region_.assign(flow_.loans.size(), 0);
     // What the caller passes in lives longer than this call.
     const auto outside = [&](LocalId id) {
         if (id < fn.locals.size() && holds_ref_[id] != 0)
@@ -103,6 +160,8 @@ std::string BorrowPass::target_name(const Loan& l) const
         return support::format("region '{}'", fn_->locals[l.id].name);
     if (l.kind == OriginKind::Outside && l.id < fn_->locals.size())
         return support::format("what '{}' points to", fn_->locals[l.id].name);
+    if (l.kind == OriginKind::Region)
+        return "the 'region' block";
     return "a temporary value";
 }
 
@@ -207,8 +266,11 @@ void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
     };
     for (std::size_t i = 0; i < flow_.loans.size(); ++i)
         end_in(flow_.loans[i], i);
+    constexpr auto kNoHolder = static_cast<std::size_t>(-1);
+    for (auto& [id_of_temp, temp] : flow_.temps)
+        end_in(temp.loans, kNoHolder);
     for (Loans* set : pending_)
-        end_in(*set, static_cast<std::size_t>(-1));
+        end_in(*set, kNoHolder);
 }
 
 void BorrowPass::report_task_conflict(const Loan& l, std::size_t task,
@@ -239,9 +301,13 @@ Loan BorrowPass::new_loan(OriginKind kind, std::uint32_t id, bool is_mut)
     return Loan{.kind = kind, .id = id, .is_mut = is_mut, .stamp = stamp_++};
 }
 
-Loan BorrowPass::new_temp()
+Loan BorrowPass::new_temp(TypeId type, Loans held)
 {
-    return new_loan(OriginKind::Temp, next_temp_++, false);
+    const std::uint32_t id = next_temp_++;
+    const bool ends = type_needs_drop(mod_, type);
+    if (!held.empty())
+        flow_.temps[id] = {.loans = std::move(held), .ends = ends};
+    return new_loan(ends ? OriginKind::Temp : OriginKind::Frame, id, false);
 }
 
 Loans BorrowPass::through(const Loans& ptr) const
@@ -256,8 +322,16 @@ Loans BorrowPass::through(const Loans& ptr) const
             d.deep = true;
             add_loan(out, d);
         } else if (l.kind == OriginKind::Region) {
-            // What a region holds points into the region.
+            // What a region holds points into the region, or to what was
+            // stored there.
             add_loan(out, l);
+            if (l.id < flow_.loans.size())
+                add_loans(out, flow_.loans[l.id]);
+        } else if (const auto temp = flow_.temps.find(l.id);
+                   temp != flow_.temps.end() &&
+                   (l.kind == OriginKind::Temp ||
+                    l.kind == OriginKind::Frame)) {
+            add_loans(out, temp->second.loans);
         }
     }
     return out;
@@ -277,6 +351,9 @@ void BorrowPass::end_temps(std::uint32_t mark, source::SourceSpan span)
 {
     for (std::uint32_t t = mark; t < next_temp_; ++t)
         end_loans(OriginKind::Temp, t, true, Ended::Gone, span);
+    std::erase_if(flow_.temps, [mark](const auto& temp) {
+        return temp.first >= mark && temp.second.ends;
+    });
 }
 
 void BorrowPass::declare(LocalId id)
@@ -359,18 +436,83 @@ void BorrowPass::check_kept(const Loan& place, const Loans& value,
 void BorrowPass::store_into(const Place& place, const Loans& value,
                             source::SourceSpan span)
 {
+    if (value.empty())
+        return;
     if (place.local.has_value()) {
-        add_loans(flow_.loans[*place.local], value);
+        store_in_local(*place.local, value, span);
         return;
     }
-    for (const Loan& l : place.behind) {
-        if (l.kind == OriginKind::Local && l.id < flow_.loans.size())
-            add_loans(flow_.loans[l.id], value);
-        else if (l.kind == OriginKind::Outside) {
+    std::set<std::uint32_t> seen;
+    Loans targets = place.behind;
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const Loan l = targets[i];
+        if (l.kind == OriginKind::Outside) {
             check_escape(value, span, "the stored value");
             check_kept(l, value, span);
+        } else if (l.kind == OriginKind::Temp || l.kind == OriginKind::Frame) {
+            if (const auto temp = flow_.temps.find(l.id);
+                temp != flow_.temps.end())
+                add_loans(temp->second.loans, value);
         }
+        if ((l.kind != OriginKind::Local && l.kind != OriginKind::Region) ||
+            l.id >= flow_.loans.size() || !seen.insert(l.id).second)
+            continue;
+        if (l.kind == OriginKind::Local && l.id < fn_->locals.size()) {
+            for (const Loan& next : flow_.loans[l.id]) {
+                if (shares_with(l.id, next))
+                    targets.push_back(next);
+            }
+        }
+        store_in_local(l.id, value, span);
     }
+}
+
+bool BorrowPass::shares_with(LocalId id, const Loan& made_from) const
+{
+    if ((made_from.kind != OriginKind::Local &&
+         made_from.kind != OriginKind::Outside) ||
+        made_from.id >= fn_->locals.size())
+        return false;
+    RefTypes own;
+    collect_ref_types(fn_->locals[id].type, own);
+    const TypeId source = fn_->locals[made_from.id].type;
+    if (made_from.kind == OriginKind::Outside &&
+        target_of(source).type == kInvalidTypeId) {
+        RefTypes theirs;
+        collect_ref_types(source, theirs);
+        return !fits(own, theirs);
+    }
+    const TypeId target = made_from.kind == OriginKind::Local
+                              ? source
+                              : target_of(source).type;
+    return std::ranges::none_of(own.types, [&](TypeId ref) {
+        return target_of(ref).type == target;
+    });
+}
+
+void BorrowPass::store_in_local(LocalId id, const Loans& value,
+                                source::SourceSpan span)
+{
+    if (!holds_ref_local(id))
+        return;
+    const bool is_captured =
+        std::ranges::contains(fn_->capture_unpack_locals, id);
+    const bool is_shared =
+        std::holds_alternative<AnyType>(mod_.types.get(fn_->locals[id].type).kind);
+    const auto is_passed = [&](const Loan& l) {
+        return l.is_local() ||
+               (l.kind == OriginKind::Outside &&
+                !std::ranges::contains(fn_->capture_unpack_locals, l.id));
+    };
+    if ((is_captured || is_shared) && std::ranges::any_of(value, is_passed)) {
+        report(Code::S0041,
+               support::format("every copy of '{}' would hold this reference, "
+                               "also after its target is gone",
+                               fn_->locals[id].name),
+               span, "store an owned value instead");
+        return;
+    }
+    add_loans(flow_.loans[id], value);
 }
 
 std::string BorrowPass::single_coroutine_type(TypeId id,
@@ -389,14 +531,12 @@ std::string BorrowPass::single_coroutine_type(TypeId id,
         [&](const auto& k) -> std::string {
             using T = std::decay_t<decltype(k)>;
             if constexpr (std::is_same_v<T, StructType>) {
-                for (const std::string_view prefix :
-                     {"std.core.Cell", "std.core.RefCell", "std.core.Rc"}) {
-                    if (k.name.starts_with(prefix) &&
-                        (k.name.size() == prefix.size() ||
-                         k.name.substr(prefix.size()).starts_with("__")))
-                        return mod_.types.to_string(id);
-                }
                 const auto& hs = mod_.structs[k.struct_id];
+                const bool has_raw = std::ranges::contains(
+                    hs.fields, mod_.types.raw_ptr_ty(), &HirStructField::type);
+                if (hs.coroutines == CoroutineUse::One ||
+                    (has_raw && hs.coroutines == CoroutineUse::ByFields))
+                    return mod_.types.to_string(id);
                 std::vector<TypeId> parts = hs.type_args;
                 for (const auto& f : hs.fields)
                     parts.push_back(f.type);

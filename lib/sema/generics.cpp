@@ -65,6 +65,8 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
         .name = mangled,
         .is_pub = decl->is_pub,
         .is_packed = decl->is_packed,
+        .is_cell = has_mark(*decl, "cell"),
+        .coroutines = coroutine_use(*decl),
     });
     struct_name_to_id_[mangled] = sid;
     const TypeId tid = mod_.types.intern_struct(sid, mangled);

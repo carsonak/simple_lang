@@ -209,6 +209,7 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
         check_signature_names(*m);
         check_test_marks(*m, false);
     }
+    check_struct_marks(*decl);
     struct_decls_[name] = decl;
     if (decl->generics.empty()) {
         const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
@@ -217,9 +218,48 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
             .name = name,
             .is_pub = decl->is_pub,
             .is_packed = decl->is_packed,
+            .is_cell = has_mark(*decl, "cell"),
+            .coroutines = coroutine_use(*decl),
         });
         struct_name_to_id_[name] = sid;
         struct_name_to_type_[name] = mod_.types.intern_struct(sid, name);
+    }
+}
+
+void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
+{
+    const auto names = [](const ast::TypeNode* type, std::string_view name) {
+        const auto* named = std::get_if<ast::NamedType>(&type->kind);
+        return named != nullptr && named->path.size() == 1 &&
+               named->path[0] == name;
+    };
+    const bool has_raw = std::ranges::any_of(
+        decl.fields, [&](const auto& f) { return names(f.type, "RawPtr"); });
+    const bool is_unsafe_author = std::ranges::any_of(
+        decl.methods, [](const ast::FunDecl* m) {
+            return std::ranges::contains(m->attrs, "unsafe",
+                                         &ast::Attribute::name);
+        });
+    for (const ast::Attribute& mark : decl.attrs) {
+        std::string why;
+        if (mark.name == "cell") {
+            if (!is_unsafe_author)
+                why = "only a struct with '@[unsafe]' methods can change "
+                      "through a '*T'";
+        } else if (mark.name == "repr") {
+            continue;
+        } else if (mark.name != "coroutines") {
+            why = support::format("a struct has no mark '{}'", mark.name);
+        } else if (mark.arg != "any" && mark.arg != "one") {
+            why = "write '@[coroutines(any)]' or '@[coroutines(one)]'";
+        } else if (has_raw == (mark.arg == "one")) {
+            why = has_raw ? "a struct with a 'RawPtr' stays in one coroutine "
+                            "without this mark"
+                          : "this mark only changes a struct with a 'RawPtr' "
+                            "field";
+        }
+        if (!why.empty())
+            diag_.report(Code::S0052, std::move(why), mark.span);
     }
 }
 
