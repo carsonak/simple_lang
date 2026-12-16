@@ -30,10 +30,9 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
 {
     const auto* named = std::get_if<ast::NamedType>(&node->kind);
     if (named != nullptr && named->path.size() == 1) {
-        const std::string name =
-            resolve_local_or_qualified(named->path[0]);
-        const auto built_in = builtin_bound(name);
-        if (built_in && !interface_decls_.contains(name))
+        const auto built_in = builtin_bound(named->path[0]);
+        if (built_in && !interface_decls_.contains(
+                            resolve_local_or_qualified(named->path[0])))
             return Bound{.kind = *built_in};
     }
     const TypeId type = resolve_type(node, env, {});

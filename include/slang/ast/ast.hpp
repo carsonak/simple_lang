@@ -730,12 +730,23 @@ struct Item {
     Kind kind;               ///< Concrete top-level item variant.
 };
 
+/// @brief Tells whether a name of `std.core` is known without an import.
+/// @param name Name of a type.
+/// @return `true` for `Option`, `Result`, and `Ordering`.
+[[nodiscard]] constexpr bool is_prelude_name(std::string_view name)
+{
+    return name == "Option" || name == "Result" || name == "Ordering";
+}
+
 /// @brief Root AST node representing a single parsed `.sl` source file.
 struct Program {
     std::span<ImportDecl> imports;   ///< Top-of-file module imports.
     std::span<const Item*> items;    ///< Top-level declarations.
     source::SourceSpan span;         ///< Full file span.
     bool is_test_file = false;       ///< `true` for a file named `*_test.sl`.
+    /// First name that needs `std.core` without an import of it: `Option`,
+    /// `Result`, `Ordering`, or a method `checked_...`, which gives an `Option`.
+    std::optional<source::SourceSpan> core_use = std::nullopt;
 };
 
 } // namespace slang::ast

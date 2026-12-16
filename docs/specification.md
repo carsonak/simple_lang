@@ -264,6 +264,8 @@ A reference does not own what it points to. The compiler checks each function on
   - Each test runs in a process of its own, in the directory of its file, for 10 seconds at most.
 - Imports form an **acyclic module DAG**; circular module imports are rejected (`M0002`). <!-- rule: module.cycle -->
 - A name from `import` counts in its own file only: each file imports what it uses, and may call a module something else with `import a.b as c;`. Two imports of one file cannot share a name (`S0001`). <!-- rule: module.alias -->
+- `Option`, `Result`, and `Ordering` need no import. A declaration of the same name comes first; `core.Option`, after `import std.core;`, always means the one in `std.core`. <!-- rule: module.prelude -->
+- A module sees its own names, its imports, and the built-in names. It does not see what the program that imports it declares. <!-- rule: module.own -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->
 - Each compiled module emits a relocatable object file (`module.o`) alongside a compact binary interface artifact (`.slmod`) storing exported signatures, generic AST/HIR templates, `allocates` flags, and dual-entry coroutine metadata for fast partial and incremental builds.
 

@@ -45,6 +45,13 @@ std::optional<Bound::Kind> builtin_bound(std::string_view name)
     return std::nullopt;
 }
 
+bool is_builtin_type_name(std::string_view name)
+{
+    return name == "Task" || name == "Chan" || name == "String" ||
+           name == "RawPtr" || name == "Union" ||
+           hir::TypeTable().resolve_builtin(name).has_value();
+}
+
 bool is_number_literal(const ast::Expr* e)
 {
     if (const auto* u = std::get_if<ast::UnaryExpr>(&e->kind);

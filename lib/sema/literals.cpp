@@ -247,6 +247,9 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
             .kind = std::move(hsl),
         });
     }
+    // An unknown type has had its error.
+    if (sty == mod_.types.error_ty())
+        return error_expr(span);
     if (st == nullptr) {
         diag_.report(Code::S0016, "cannot infer struct type for struct literal",
                      span);

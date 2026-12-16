@@ -115,7 +115,7 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
         name == "drop" || name == "guard" || name == "print" ||
         name == "println" || name == "eprint" || name == "eprintln" ||
         name == "dbg" || name == "bigrat" || name == "bigfloat" ||
-        enum_name_to_id_.contains(name)) {
+        enum_decls_.contains(name) || struct_decls_.contains(name)) {
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
             .span = span,

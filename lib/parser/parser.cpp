@@ -8,6 +8,7 @@
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -270,6 +271,19 @@ bool Parser::recover(Boundary boundary) noexcept
     return !failed_;
 }
 
+namespace {
+
+/// @brief Tells whether a name is found in `std.core` without an import.
+/// @param name Identifier from the source.
+/// @return `true` for the types every file knows, and for the methods of
+///   numbers that give an `Option`.
+bool needs_core(std::string_view name)
+{
+    return ast::is_prelude_name(name) || name.starts_with("checked_");
+}
+
+} // namespace
+
 ParseResult Parser::parse_program()
 {
     support::ScopedPhaseTimer timer(logger_, support::LogCategory::Parser,
@@ -298,6 +312,12 @@ ParseResult Parser::parse_program()
     result.program.items = result.arena.alloc_span(items);
     result.program.span = merge_span(start, peek().span);
     result.program.is_test_file = is_test_file_;
+    const auto core = std::ranges::find_if(tokens_, [](const auto& token) {
+        return token.kind == lexer::TokenKind::Identifier &&
+               needs_core(token.lexeme);
+    });
+    if (core != tokens_.end())
+        result.program.core_use = core->span;
 
     if (logger_ != nullptr) {
         logger_->log_lazy(support::LogLevel::Debug,

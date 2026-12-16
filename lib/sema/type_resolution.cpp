@@ -32,6 +32,12 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             if constexpr (std::is_same_v<T, ast::NamedType>) {
                 if (t.path.empty())
                     return mod_.types.error_ty();
+                // A type parameter hides a declaration of the same name.
+                if (t.path.size() == 1) {
+                    const auto param = type_env.find(std::string(t.path[0]));
+                    if (param != type_env.end())
+                        return param->second;
+                }
                 std::string name = resolve_local_or_qualified(t.path.back());
                 if (t.path.size() >= 2) {
                     if (const std::string* imported =
@@ -56,9 +62,6 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                                  node->span);
                     return mod_.types.error_ty();
                 }
-
-                if (type_env.contains(name))
-                    return type_env.at(name);
 
                 // Built-in generic handles: Task![T], Chan![T]
                 if (name == "Task" && t.generic_args.size() == 1) {

@@ -29,6 +29,11 @@ namespace slang::sema {
 /// @return The bound, or `std::nullopt` when @p name is not built in.
 [[nodiscard]] std::optional<Bound::Kind> builtin_bound(std::string_view name);
 
+/// @brief Returns whether the compiler itself defines a type of this name.
+/// @param name Name of a type.
+/// @return `true` for numbers, `str`, `String`, `Task`, and the like.
+[[nodiscard]] bool is_builtin_type_name(std::string_view name);
+
 /// @brief Returns whether @p e is a number literal, possibly negated.
 /// @param e Expression to look at.
 /// @return `true` for an integer or float literal, or the negation of one.
