@@ -20,7 +20,8 @@ using diag::Code;
 
 Parser::Parser(const source::SourceBuffer& buffer, diag::DiagnosticEngine& diag,
                support::Logger* logger)
-    : diag_(diag), logger_(logger)
+    : diag_(diag), logger_(logger),
+      is_test_file_(buffer.name().ends_with("_test.sl"))
 {
     lexer::Lexer lex(buffer, diag_, logger_,
                      lexer::LexerOptions{.emit_comments = false,
@@ -269,6 +270,7 @@ ParseResult Parser::parse_program()
     result.program.imports = result.arena.alloc_span(imports);
     result.program.items = result.arena.alloc_span(items);
     result.program.span = merge_span(start, peek().span);
+    result.program.is_test_file = is_test_file_;
 
     if (logger_ != nullptr) {
         logger_->log_lazy(support::LogLevel::Debug,

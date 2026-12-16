@@ -1,0 +1,194 @@
+/// @file
+/// @brief Tests of `slangc test`: what it finds, runs, and reports.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <unistd.h>
+
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "slang/driver/driver.hpp"
+#include "slang/module/module_graph.hpp"
+
+namespace {
+
+namespace fs = std::filesystem;
+using slang::driver::Command;
+using slang::driver::DriverOptions;
+
+/// @brief A project in a directory that is removed with its scope.
+class Project {
+public:
+    Project()
+        : path_(fs::temp_directory_path() /
+                std::format("slang-test-command-{}", ::getpid()))
+    {
+        fs::remove_all(path_);
+        write("slang.toml", "[package]\nname = \"p\"\nentry = \"src\"\n");
+    }
+    Project(const Project&) = delete;
+    Project& operator=(const Project&) = delete;
+    ~Project()
+    {
+        std::error_code ec;
+        fs::remove_all(path_, ec);
+    }
+
+    /// @brief Writes a file, with the directories it needs.
+    /// @param name Path in the project.
+    /// @param text Its content.
+    void write(const std::string& name, std::string_view text) const
+    {
+        fs::create_directories((path_ / name).parent_path());
+        std::ofstream(path_ / name) << text;
+    }
+
+    /// @brief Returns the path of a file of the project.
+    /// @param name Path in the project.
+    [[nodiscard]] std::string at(const std::string& name) const
+    {
+        return (path_ / name).string();
+    }
+
+private:
+    fs::path path_;
+};
+
+/// @brief What `slangc test` printed.
+struct Outcome {
+    int status = 0;  ///< Exit status.
+    std::string out; ///< Standard output.
+    std::string err; ///< Standard error.
+};
+
+/// @brief Runs `slangc test`.
+/// @param paths Its arguments.
+/// @param filter Value of `--filter`.
+/// @param timeout Value of `--timeout`.
+Outcome run_tests(std::vector<std::string> paths, std::string filter = {},
+                  std::chrono::seconds timeout = std::chrono::seconds(10))
+{
+    DriverOptions options;
+    options.command = Command::Test;
+    options.input_files = std::move(paths);
+    options.test_filter = std::move(filter);
+    options.test_timeout = timeout;
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const int status = slang::driver::Driver(options).run(in, out, err);
+    return {.status = status, .out = out.str(), .err = err.str()};
+}
+
+} // namespace
+
+TEST_CASE("slangc test reports each failing test and counts them",
+          "[driver][test_command]")
+{
+    const Project project;
+    project.write("src/util/util.sl", "fun two() -> i64 { return 2; }\n");
+    project.write("src/util/util_test.sl", R"(import std.core;
+import std.io;
+@[test] fun passes() { assert(two() == 2); }
+@[test] fun asserts() { println("before"); assert(two() == 3); }
+@[test] fun errs() -> core.Result![(), str] { return core.Result.Err("bad"); }
+@[test] @[traps("RT0010")] fun no_trap() { }
+@[test] @[traps("RT0010")] fun other_trap() { panic("x"); }
+@[test] @[traps("RT0014")] fun right_trap() { panic("x"); }
+@[test] fun endless() { for { println("again"); } }
+)");
+    const Outcome all =
+        run_tests({project.at("")}, {}, std::chrono::seconds(1));
+    CHECK(all.status == 1);
+    CHECK(all.err.empty());
+    CHECK(all.out.ends_with("\n2 passed, 5 failed\n"));
+    const auto reports = [&all](std::string_view name, std::string_view how) {
+        const std::size_t at =
+            all.out.find(std::format("FAILED util.{} (", name));
+        return at != std::string::npos &&
+               std::string_view(all.out)
+                   .substr(at, all.out.find('\n', at) - at)
+                   .ends_with(how);
+    };
+    CHECK(reports("asserts", ":4): stopped with RT0015"));
+    CHECK(all.out.contains("\n    before\n"));
+    CHECK(reports("errs", ":5): ended with exit status 1"));
+    CHECK(reports("no_trap", "ended with exit status 0, not with RT0010"));
+    CHECK(reports("other_trap", "stopped with RT0014, not with RT0010"));
+    CHECK(reports("endless", "ran for more than 1 s"));
+    CHECK(all.out.size() < 10'000);
+
+    const Outcome one = run_tests({project.at("src")}, "util.passes");
+    CHECK(one.status == 0);
+    CHECK(one.out == "1 passed\n");
+}
+
+TEST_CASE("slangc test finds the tests that its arguments name",
+          "[driver][test_command]")
+{
+    const Project project;
+    project.write("src/main.sl", "fun main() { }\n");
+    project.write("src/main_test.sl", "@[test] fun a() { main(); }\n");
+    project.write("src/b/b.sl", "pub fun b() -> i64 { return 1; }\n");
+    project.write("src/b/one_test.sl", "@[test] fun c() { assert(b() == 1); }\n");
+    project.write("src/b/two_test.sl", "@[test] fun d() { }\n@[test] fun e() { }\n");
+    // Not part of this project
+    project.write("src/inner/slang.toml", "[package]\nname = \"i\"\n");
+    project.write("src/inner/x_test.sl", "broken");
+    project.write("src/.hidden/x_test.sl", "broken");
+    const auto passed = [](std::vector<std::string> paths) {
+        const Outcome result = run_tests(std::move(paths));
+        CHECK(result.err.empty());
+        return result.out;
+    };
+    CHECK(passed({project.at("")}) == "4 passed\n");
+    CHECK(passed({project.at("src/b")}) == "3 passed\n");
+    CHECK(passed({project.at("src/b/two_test.sl")}) == "2 passed\n");
+    CHECK(passed({project.at("src/b/two_test.sl"), project.at("src/main_test.sl")}) ==
+          "3 passed\n");
+    // Other commands do not see test files.
+    const auto files = slang::module::discover_module_files(project.at("src/b"));
+    REQUIRE(files.has_value());
+    CHECK(files->size() == 1);
+
+    CHECK(run_tests({project.at("src/b")}, "nothing").status == 1);
+    CHECK(run_tests({project.at("src/b/b.sl")}).status == 1);
+    CHECK(run_tests({project.at("missing")}).status == 1);
+    CHECK(run_tests({project.at("src/inner")}).status == 1);
+
+    project.write("none/none.sl", "");
+    const Outcome none = run_tests({project.at("none")});
+    CHECK(none.status == 0);
+    CHECK(none.out == "no tests found\n");
+}
+
+TEST_CASE("Only slangc test takes test files and their options",
+          "[driver][test_command]")
+{
+    const auto parse = [](std::vector<const char*> args) {
+        args.insert(args.begin(), "slangc");
+        return slang::driver::parse_cli_args(static_cast<int>(args.size()),
+                                             args.data());
+    };
+    const auto options =
+        parse({"test", "a", "b_test.sl", "--filter=x", "--timeout", "3", "-O3"});
+    REQUIRE(options.has_value());
+    CHECK(options->command == Command::Test);
+    CHECK(options->input_files.size() == 2);
+    CHECK(options->test_filter == "x");
+    CHECK(options->test_timeout == std::chrono::seconds(3));
+    CHECK(parse({"test"}).has_value());
+    for (const char* time : {"--timeout=", "--timeout=1s", "--timeout=-1"})
+        CHECK_FALSE(parse({"test", time}).has_value());
+    CHECK_FALSE(parse({"run", "a.sl", "--filter=x"}).has_value());
+    for (const char* command : {"run", "build", "check"})
+        CHECK_FALSE(parse({command, "a_test.sl"}).has_value());
+}

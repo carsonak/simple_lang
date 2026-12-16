@@ -4,6 +4,7 @@
 #ifndef SLANG_DRIVER_DRIVER_HPP
 #define SLANG_DRIVER_DRIVER_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <istream>
@@ -26,6 +27,7 @@ enum class Command : std::uint8_t {
     Run,        ///< `run`: compile in memory and execute `main()`.
     Build,      ///< `build`: make an executable or an object file.
     Check,      ///< `check`: report errors only.
+    Test,       ///< `test`: build and run the functions marked `@[test]`.
     Repl,       ///< `repl`: read, evaluate, print.
     DumpTokens, ///< `dump tokens`: print the tokens.
     DumpAst,    ///< `dump ast`: print the syntax tree.
@@ -40,6 +42,8 @@ struct DriverOptions {
     std::vector<std::string> run_args;    ///< Arguments after `--`, for the program.
     std::string output_path;              ///< Value of `-o`, or empty.
     std::string std_path;                 ///< Value of `--std-path`, or empty.
+    std::string test_filter;              ///< `--filter`: part of the names of the tests to run.
+    std::chrono::seconds test_timeout{10}; ///< `--timeout` of each test; 0 for none.
     bool emit_obj = false;      ///< `build` stops at an object file and its `.slmod`.
     bool emit_comments = false; ///< `dump tokens` prints comments too.
     diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.

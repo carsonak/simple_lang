@@ -143,6 +143,11 @@ private:
                              std::span<const ImportedModule> imports);
     void check_duplicate(std::string_view name, source::SourceSpan span);
 
+    /// @brief Checks where `@[test]` and `@[traps]` stand (`S0045`).
+    /// @param decl Function that may have them.
+    /// @param may_test Whether a test is allowed here.
+    void check_test_marks(const ast::FunDecl& decl, bool may_test);
+
     /// @brief Checks the type and value parameter names of one function.
     void check_signature_names(const ast::FunDecl& decl);
 

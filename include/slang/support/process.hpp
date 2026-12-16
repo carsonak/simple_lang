@@ -5,6 +5,7 @@
 #define SLANG_SUPPORT_PROCESS_HPP
 
 #include <chrono>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -20,6 +21,7 @@ struct ProcessRequest {
     std::string input = {};                   ///< Standard input of the program.
     std::filesystem::path directory = {};     ///< Where it runs; empty for here.
     std::chrono::milliseconds timeout{0};     ///< Time before it is killed; 0 for no limit.
+    std::size_t output_limit = 0; ///< Bytes kept of each output stream; 0 for all.
 };
 
 /// @brief How a program ended.

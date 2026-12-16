@@ -74,6 +74,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_json.cpp
             driver/test_language.cpp
             driver/test_std.cpp
+            driver/test_test_command.cpp
         LIBRARIES slang_driver
     )
     slang_add_test(

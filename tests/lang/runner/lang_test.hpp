@@ -47,6 +47,7 @@ struct LangTest {
     std::string trap = {};                   ///< `trap:` code.
     int exit_status = 0;                ///< `exit:` status.
     std::chrono::seconds timeout{10};   ///< `timeout:` of each process.
+    bool is_test_files = false; ///< Compiled and run with `slangc test`.
     std::vector<Finding> expected = {};      ///< Codes marked with `//~`.
     std::string source = {};                 ///< Program of an example.
     std::string output = {};                 ///< What an example prints, when it says so.
@@ -75,6 +76,8 @@ struct TestList {
 [[nodiscard]] TestList find_tests(const std::filesystem::path& root);
 
 /// @brief Reads what a test file expects.
+///
+/// A project with files named `*_test.sl` is given to `slangc test`.
 /// @param path A test file, or a directory with a `slang.toml`.
 /// @return The test, or what is wrong with it.
 [[nodiscard]] std::expected<LangTest, std::string>
@@ -85,7 +88,7 @@ read_test(const std::filesystem::path& path);
 /// The words after "slang" on the first line of a block say what it must do:
 /// `reject=S0041,S0042` gives exactly these codes, `run` runs to its end and
 /// prints what a block "text output" after it shows, `trap=RT0010` stops with
-/// that code, and `ignore=reason` is left out. Without any it compiles.
+/// that code, `test` is a test file whose tests pass, and `ignore=reason` is left out. Without any it compiles.
 /// @param path A Markdown file.
 /// @return Tests named `file.md:line`, and blocks with a wrong mark.
 [[nodiscard]] TestList doc_tests(const std::filesystem::path& path);

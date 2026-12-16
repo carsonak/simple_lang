@@ -29,6 +29,7 @@ inline constexpr const char* kRunEntry = "__slang_run";
 struct EmitOptions {
     bool emit_entry_shim = false;      ///< Wrap user `main` in C-ABI `int main(int argc, char** argv)`.
     bool emit_run_entry = false;       ///< Emit kRunEntry, which the JIT calls to run the program.
+    std::vector<std::string> tests = {}; ///< Functions that kRunEntry can call: the program's first argument is the index of one. Empty for `main`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`) via `llvm::DIBuilder`.
     bool frame_pointers = false;       ///< Preserve frame pointers (`"frame-pointer"="all"`).
     bool profile_alloc = false;        ///< Enable allocation counters (`--profile=alloc`).

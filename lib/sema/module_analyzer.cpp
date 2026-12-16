@@ -160,7 +160,18 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
             fn.is_no_profile = true;
         else if (attr.name == "intrinsic")
             fn.intrinsic_name = std::string(attr.arg);
+        else if (attr.name == "test")
+            fn.is_test = true;
+        else if (attr.name == "traps")
+            fn.traps = std::string(attr.arg);
     }
+    if (fn.is_test && sig.ret_type != mod_.types.void_ty() &&
+        sig.ret_type != mod_.types.error_ty() &&
+        !result_error_type(sig.ret_type))
+        diag_.report(Code::S0045,
+                     support::format("a test returns nothing or a Result, not '{}'",
+                                     mod_.types.to_string(sig.ret_type)),
+                     decl->span);
     fn.is_monomorphized = is_monomorphized;
     fn.ret_type = sig.ret_type;
     fn.span = decl->span;

@@ -76,6 +76,14 @@ TEST_CASE("Processes that run too long are killed with their children",
     CHECK_FALSE(slow.succeeded());
     CHECK(slow.out == "begun\n");
 
+    // Also when it never stops printing.
+    const auto noisy = run_process({.args = {"yes"},
+                                    .timeout = 200ms,
+                                    .output_limit = 1000});
+    REQUIRE(noisy.has_value());
+    CHECK(noisy->timed_out);
+    CHECK(noisy->out.size() == 1000);
+
     // A program has ended even when a child of it still holds the output open.
     const ProcessResult left = run_script("sleep 5 & echo done");
     CHECK(left.succeeded());

@@ -51,7 +51,7 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
         return;
     for (const ast::Item* item : prog->items) {
         std::visit(
-            [this, prefix](const auto& decl) {
+            [this, prefix, prog](const auto& decl) {
                 using T = std::decay_t<decltype(decl)>;
                 if constexpr (std::is_same_v<T, ast::StructDecl>) {
                     register_struct_decl(&decl, prefix);
@@ -66,6 +66,7 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
                 } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
                     register_const_decl(&decl, prefix);
                 } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
+                    check_test_marks(decl, prog->is_test_file);
                     register_fun_decl(&decl, prefix);
                 }
             },
@@ -177,6 +178,38 @@ void ModuleAnalyzer::check_signature_names(const ast::FunDecl& decl)
     check_unique(decl.params, "parameter");
 }
 
+void ModuleAnalyzer::check_test_marks(const ast::FunDecl& decl, bool may_test)
+{
+    const auto find = [&decl](std::string_view name) {
+        return std::ranges::find(decl.attrs, name, &ast::Attribute::name);
+    };
+    const auto test = find("test");
+    const auto traps = find("traps");
+    if (traps != decl.attrs.end()) {
+        const auto code = diag::find_code(traps->arg);
+        if (test == decl.attrs.end())
+            diag_.report(Code::S0045, "'@[traps]' is only for tests",
+                         traps->span, "add '@[test]'");
+        else if (!code || diag::info(*code).kind != diag::CodeKind::Trap)
+            diag_.report(Code::S0045,
+                         support::format("'{}' is not the code of a trap",
+                                         traps->arg),
+                         traps->span, "write for example '@[traps(\"RT0010\")]'");
+    }
+    if (test == decl.attrs.end())
+        return;
+    if (!may_test)
+        diag_.report(Code::S0045,
+                     "a test is a function of its own in a file named "
+                     "'*_test.sl'",
+                     test->span);
+    else if (!decl.generics.empty())
+        diag_.report(Code::S0045, "a test cannot have type parameters",
+                     test->span, "call the generic function from a test");
+    else if (!decl.params.empty())
+        diag_.report(Code::S0045, "a test takes no parameters", test->span);
+}
+
 void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
                                           std::string_view prefix)
 {
@@ -185,8 +218,10 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
     check_unique(decl->generics, "type parameter");
     check_unique(decl->fields, "field");
     check_unique(decl->methods, "method");
-    for (const ast::FunDecl* m : decl->methods)
+    for (const ast::FunDecl* m : decl->methods) {
         check_signature_names(*m);
+        check_test_marks(*m, false);
+    }
     struct_decls_[name] = decl;
     if (decl->generics.empty()) {
         const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
@@ -209,8 +244,10 @@ void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
     check_unique(decl->generics, "type parameter");
     check_unique(decl->variants, "variant");
     check_unique(decl->methods, "method");
-    for (const ast::FunDecl* m : decl->methods)
+    for (const ast::FunDecl* m : decl->methods) {
         check_signature_names(*m);
+        check_test_marks(*m, false);
+    }
     enum_decls_[name] = decl;
     if (decl->generics.empty()) {
         const auto eid = static_cast<std::uint32_t>(mod_.enums.size());

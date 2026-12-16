@@ -66,17 +66,24 @@ std::unexpected<std::string> system_error(std::string_view what)
     return std::unexpected(support::format("{}: {}", what, std::strerror(errno)));
 }
 
-/// @brief Moves what is waiting in a pipe to a string.
+/// @brief Moves what is waiting in a pipe to a string, up to 4 MiB a call.
 /// @param pipe Non-blocking read end; closed at the end of the output.
 /// @param text String to extend.
-void drain(Fd& pipe, std::string& text)
+/// @param limit Most bytes to keep, 0 for all. The rest is read and dropped.
+void drain(Fd& pipe, std::string& text, std::size_t limit)
 {
     std::array<char, 65536> chunk;
-    while (pipe.get() >= 0) {
+    // Not until it is empty: a program that never stops printing would keep
+    // the caller from looking at the time.
+    constexpr int kMostReads = 64;
+    for (int i = 0; i < kMostReads && pipe.get() >= 0; ++i) {
         const ssize_t n = ::read(pipe.get(), chunk.data(), chunk.size());
-        if (n > 0)
-            text.append(chunk.data(), static_cast<std::size_t>(n));
-        else if (n == 0 || (errno != EINTR && errno != EAGAIN))
+        if (n > 0) {
+            const auto got = static_cast<std::size_t>(n);
+            text.append(chunk.data(), limit == 0
+                                          ? got
+                                          : std::min(got, limit - text.size()));
+        } else if (n == 0 || (errno != EINTR && errno != EAGAIN))
             pipe.reset();
         else if (errno == EAGAIN)
             return;
@@ -197,8 +204,8 @@ run_process(const ProcessRequest& request)
         // Without output to wait for, the end is near: look more often.
         ::poll(pipes.data(), pipes.size(),
                open ? static_cast<int>(kCheckInterval.count()) : 1);
-        drain(out_read, result.out);
-        drain(err_read, result.err);
+        drain(out_read, result.out, request.output_limit);
+        drain(err_read, result.err, request.output_limit);
 
         const pid_t ended = ::waitpid(*pid, &wait_status, WNOHANG);
         if (ended == *pid)
@@ -212,8 +219,8 @@ run_process(const ProcessRequest& request)
         }
     }
     // What it wrote just before its end.
-    drain(out_read, result.out);
-    drain(err_read, result.err);
+    drain(out_read, result.out, request.output_limit);
+    drain(err_read, result.err, request.output_limit);
     if (WIFSIGNALED(wait_status))
         result.signal = WTERMSIG(wait_status);
     else

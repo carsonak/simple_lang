@@ -7,10 +7,12 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "test_command.hpp"
 #include "slang/ast/ast.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/module/module_graph.hpp"
@@ -59,6 +61,17 @@ void load_imported_modules(const ast::Program& entry_prog,
                            std::string_view std_override,
                            support::Logger* logger,
                            diag::DiagnosticEngine& diag, LoadedModules& out);
+
+/// @brief Reads and parses modules with their test files, and what they need.
+/// @param tests Modules to test.
+/// @param cfg Where imports are looked up.
+/// @param logger Receives trace messages; may be null.
+/// @param diag Receives the errors, located in the files of @p out.
+/// @param out Receives the modules; incomplete when there was an error.
+void load_test_modules(std::span<const TestModule> tests,
+                       const module::ModuleSearchConfig& cfg,
+                       support::Logger* logger, diag::DiagnosticEngine& diag,
+                       LoadedModules& out);
 
 } // namespace slang::driver
 

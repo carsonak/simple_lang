@@ -103,13 +103,14 @@ std::expected<void, std::string> IrEmitter::emit()
 
     // Step 4: Optional C-ABI `int main(int argc, char** argv)` entry shim for AOT binaries.
     llvm::Function* run_entry = nullptr;
-    if ((opts_.emit_entry_shim || opts_.emit_run_entry) &&
-        fn_map_.contains("main"))
+    if (opts_.emit_entry_shim || opts_.emit_run_entry)
         run_entry = emit_run_entry();
     if (opts_.emit_entry_shim && run_entry != nullptr) {
-        llvm::Function* user_main = fn_map_.at("main");
-        user_main->setName("__slang_main");
-        user_main->setLinkage(llvm::Function::InternalLinkage);
+        if (const auto user_main = fn_map_.find("main");
+            user_main != fn_map_.end()) {
+            user_main->second->setName("__slang_main");
+            user_main->second->setLinkage(llvm::Function::InternalLinkage);
+        }
 
         auto* entry_ft =
             llvm::FunctionType::get(i32_ty_, {i32_ty_, ptr_ty_}, false);
@@ -156,15 +157,51 @@ std::expected<void, std::string> IrEmitter::emit()
 
 llvm::Function* IrEmitter::emit_run_entry()
 {
-    const TypeId ret = fn_meta_.at("main")->ret_type;
-    llvm::Function* entry = emit_helper_fn(
-        kRunEntry, i64_ty_, {}, [&](llvm::Function*) {
+    llvm::Function* entry = nullptr;
+    if (opts_.tests.empty()) {
+        if (!fn_map_.contains("main"))
+            return nullptr;
+        entry = emit_status_function(kRunEntry, "main");
+    } else {
+        std::vector<llvm::Function*> tests;
+        for (const std::string& test : opts_.tests)
+            tests.push_back(emit_status_function("__slang_test." + test, test));
+        entry = emit_helper_fn(kRunEntry, i64_ty_, {}, [&](llvm::Function* fn) {
+            llvm::Value* index = builder_.CreateCall(
+                rt_fn("slang_rt_test_index", i64_ty_, {}), {});
+            auto* none = llvm::BasicBlock::Create(ctx_, "none", fn);
+            auto* choice = builder_.CreateSwitch(
+                index, none, static_cast<unsigned>(tests.size()));
+            for (std::size_t i = 0; i < tests.size(); ++i) {
+                auto* block = llvm::BasicBlock::Create(ctx_, "test", fn);
+                choice->addCase(llvm::ConstantInt::get(i64_ty_, i), block);
+                builder_.SetInsertPoint(block);
+                builder_.CreateRet(builder_.CreateCall(tests[i], {}));
+            }
+            builder_.SetInsertPoint(none);
+            builder_.CreateRet(llvm::ConstantInt::get(i64_ty_, 2));
+        });
+    }
+    entry->setLinkage(llvm::Function::ExternalLinkage);
+    return entry;
+}
+
+llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
+                                                const std::string& target)
+{
+    const HirFunction& meta = *fn_meta_.at(target);
+    const TypeId ret = meta.ret_type;
+    return emit_helper_fn(
+        symbol, i64_ty_, {}, [&](llvm::Function*) {
             active_region_slot_ =
                 create_entry_alloca(ptr_ty_, "__active_region");
             llvm::Value* no_region =
                 llvm::ConstantPointerNull::get(ptr_ty_);
             builder_.CreateStore(no_region, active_region_slot_);
-            llvm::Value* res = builder_.CreateCall(fn_map_.at("main"), {});
+            std::vector<llvm::Value*> args;
+            if (meta.allocates && target != "main")
+                args.push_back(no_region);
+            llvm::Value* res = builder_.CreateCall(fn_map_.at(target), args);
 
             const auto* result =
                 std::get_if<EnumType>(&hir_.types.get(ret).kind);
@@ -177,8 +214,6 @@ llvm::Function* IrEmitter::emit_run_entry()
             }
             emit_error_status(res, ret, result->enum_id);
         });
-    entry->setLinkage(llvm::Function::ExternalLinkage);
-    return entry;
 }
 
 void IrEmitter::emit_error_status(llvm::Value* res, TypeId type,

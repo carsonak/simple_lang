@@ -71,10 +71,29 @@ dfs_visit(const std::string& name,
     return {};
 }
 
+/// @brief Lists the directories that hold a project's own modules.
+/// @param cfg Project root and manifest.
+/// @return Roots in the order in which they are searched.
+std::vector<std::filesystem::path> local_roots(const ModuleSearchConfig& cfg)
+{
+    std::vector<std::filesystem::path> roots;
+    if (!cfg.project_root.empty())
+        roots.push_back(cfg.project_root);
+    for (const auto& path : cfg.manifest.search_paths) {
+        std::filesystem::path root = path;
+        if (root.is_relative() && !cfg.project_root.empty())
+            root = cfg.project_root / root;
+        roots.push_back(std::move(root));
+    }
+    if (!cfg.manifest.entry.empty() && !cfg.project_root.empty())
+        roots.push_back(cfg.project_root / cfg.manifest.entry);
+    return roots;
+}
+
 } // namespace
 
 std::expected<std::vector<std::filesystem::path>, std::string>
-discover_module_files(const std::filesystem::path& dir)
+discover_module_files(const std::filesystem::path& dir, bool with_tests)
 {
     std::error_code ec;
     if (!std::filesystem::exists(dir, ec) ||
@@ -86,7 +105,8 @@ discover_module_files(const std::filesystem::path& dir)
     std::vector<std::filesystem::path> files;
     for (std::filesystem::directory_iterator it(dir, ec);
          !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
-        if (it->is_regular_file(ec) && it->path().extension() == ".sl")
+        if (it->is_regular_file(ec) && it->path().extension() == ".sl" &&
+            (with_tests || !is_test_file(it->path())))
             files.push_back(it->path());
     }
     if (ec) {
@@ -117,6 +137,49 @@ resolve_module_order(const std::map<std::string, ModuleNode>& modules)
     return order;
 }
 
+bool is_test_file(const std::filesystem::path& file)
+{
+    return file.filename().string().ends_with("_test.sl");
+}
+
+std::string module_name_of(const std::filesystem::path& dir,
+                           const ModuleSearchConfig& cfg)
+{
+    std::error_code ec;
+    const auto path = std::filesystem::canonical(dir, ec);
+    // Path below a root, or empty when the directory is not below it.
+    const auto below = [&](const std::filesystem::path& root) {
+        const auto base = std::filesystem::weakly_canonical(root, ec);
+        const auto rel = path.lexically_relative(base);
+        return rel.empty() || rel == "." || *rel.begin() == ".."
+                   ? std::filesystem::path{}
+                   : rel;
+    };
+    const auto dotted = [](const std::filesystem::path& rel) {
+        std::string name;
+        for (const auto& part : rel) {
+            if (!name.empty())
+                name += '.';
+            name += part.string();
+        }
+        return name;
+    };
+    if (!cfg.std_root.empty()) {
+        if (const auto rel = below(cfg.std_root); !rel.empty())
+            return "std." + dotted(rel);
+    }
+    // The innermost root gives the shortest name.
+    std::filesystem::path shortest;
+    for (const auto& root : local_roots(cfg)) {
+        const auto rel = below(root);
+        if (!rel.empty() &&
+            (shortest.empty() || std::ranges::distance(rel) <
+                                     std::ranges::distance(shortest)))
+            shortest = rel;
+    }
+    return shortest.empty() ? path.filename().string() : dotted(shortest);
+}
+
 std::expected<std::filesystem::path, std::string>
 resolve_import_directory(std::string_view import_path,
                          const ModuleSearchConfig& cfg)
@@ -145,7 +208,8 @@ resolve_import_directory(std::string_view import_path,
         for (std::filesystem::directory_iterator it(dir, ec);
              !ec && it != std::filesystem::directory_iterator{};
              it.increment(ec)) {
-            if (it->is_regular_file(ec) && it->path().extension() == ".sl")
+            if (it->is_regular_file(ec) && it->path().extension() == ".sl" &&
+                !is_test_file(it->path()))
                 return true;
         }
         return false;
@@ -172,20 +236,7 @@ resolve_import_directory(std::string_view import_path,
     for (std::string_view s : segs)
         rel /= s;
 
-    std::vector<std::filesystem::path> candidate_roots;
-    if (!cfg.project_root.empty())
-        candidate_roots.push_back(cfg.project_root);
-    for (const auto& sp : cfg.manifest.search_paths) {
-        std::filesystem::path root = sp;
-        if (root.is_relative() && !cfg.project_root.empty())
-            root = cfg.project_root / root;
-        candidate_roots.push_back(std::move(root));
-    }
-    if (!cfg.manifest.entry.empty() && !cfg.project_root.empty()) {
-        candidate_roots.push_back(cfg.project_root / cfg.manifest.entry);
-    }
-
-    for (const auto& root : candidate_roots) {
+    for (const auto& root : local_roots(cfg)) {
         const auto cand = root / rel;
         if (has_sl_files(cand))
             return cand;

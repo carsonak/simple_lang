@@ -117,6 +117,27 @@ public:
     {
         module::ModuleNode root{.name = std::string(kEntryModule)};
         add_imports(root, entry);
+        load_all(std::move(root));
+    }
+
+    /// @brief Loads modules with their test files, and what those need.
+    /// @param tests Modules to test.
+    void run(std::span<const TestModule> tests)
+    {
+        module::ModuleNode root{.name = std::string(kEntryModule)};
+        for (const TestModule& test : tests) {
+            test_directories_[test.name] = test.directory;
+            root.imports.push_back(test.name);
+            queue_.push_back(Import{.from = root.name, .to = test.name, .span = {}});
+        }
+        load_all(std::move(root));
+    }
+
+private:
+    /// @brief Loads everything in the queue, and what it imports in turn.
+    /// @param root Stands for what is compiled.
+    void load_all(module::ModuleNode root)
+    {
         graph_[root.name] = std::move(root);
         // Loading a module adds its imports to the queue.
         for (std::size_t i = 0; i < queue_.size(); ++i) {
@@ -128,7 +149,6 @@ public:
             order_modules();
     }
 
-private:
     /// @brief One `import` in a source file.
     struct Import {
         std::string from;        ///< Module with the import.
@@ -162,8 +182,14 @@ private:
         const auto fail = [&](std::string message) {
             diag_.report(diag::Code::M0001, std::move(message), import.span);
         };
-        const auto dir = module::resolve_import_directory(import.to, cfg_);
-        auto files = dir.and_then(module::discover_module_files);
+        const auto tested = test_directories_.find(import.to);
+        const bool with_tests = tested != test_directories_.end();
+        const std::expected<std::filesystem::path, std::string> dir =
+            with_tests ? tested->second
+                       : module::resolve_import_directory(import.to, cfg_);
+        auto files = dir.and_then([&](const std::filesystem::path& path) {
+            return module::discover_module_files(path, with_tests);
+        });
         if (files) {
             node.directory = *dir;
             node.files = *std::move(files);
@@ -221,6 +247,8 @@ private:
     LoadedModules& out_;
     std::vector<Import> queue_; ///< Every import, in the order it was found.
     std::map<std::string, module::ModuleNode> graph_;
+    /// Directories of the modules whose test files are compiled too.
+    std::map<std::string, std::filesystem::path> test_directories_;
     std::map<std::string, std::vector<const ast::Program*>> programs_;
 };
 
@@ -236,6 +264,14 @@ void load_imported_modules(const ast::Program& entry_prog,
         return;
     const auto cfg = build_search_config(entry_dir, std_override);
     ModuleLoader(cfg, logger, diag, out).run(entry_prog);
+}
+
+void load_test_modules(std::span<const TestModule> tests,
+                       const module::ModuleSearchConfig& cfg,
+                       support::Logger* logger, diag::DiagnosticEngine& diag,
+                       LoadedModules& out)
+{
+    ModuleLoader(cfg, logger, diag, out).run(tests);
 }
 
 } // namespace slang::driver

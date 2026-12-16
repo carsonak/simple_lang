@@ -142,6 +142,7 @@ private:
     std::size_t failed_at_ = 0; ///< Token with that error.
     diag::DiagnosticEngine& diag_;
     support::Logger* logger_;
+    bool is_test_file_ = false; ///< The file is named `*_test.sl`.
 };
 
 } // namespace parser

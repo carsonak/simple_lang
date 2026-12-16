@@ -251,6 +251,9 @@ A reference does not own what it points to. The compiler checks each function on
 
 - A `slang.toml` manifest at the workspace root defines package name, toolchain edition, module search paths, and dependencies.
 - Every `.sl` file in a directory shares the same module namespace; symbols are indexed across a **two-pass frontend** so functions, structs, and constants may reference each other regardless of declaration order inside the module. <!-- rule: module.order accept-only -->
+- **Tests** are functions marked `@[test]` in files named `*_test.sl`. These files belong to the module of their directory, so tests reach its private names, but only `slangc test` compiles them. <!-- rule: test.files -->
+  - A test has no parameters or type parameters and returns nothing or a `Result` (`S0045`). It fails when it stops, or returns an `Err`. With `@[traps("RT0010")]` it passes only if it stops with that code. <!-- rule: test.form -->
+  - Each test runs in a process of its own, in the directory of its file, for 10 seconds at most.
 - Imports form an **acyclic module DAG**; circular module imports are rejected (`M0002`). <!-- rule: module.cycle -->
 - A name from `import` counts in its own file only: each file imports what it uses, and may call a module something else with `import a.b as c;`. Two imports of one file cannot share a name (`S0001`). <!-- rule: module.alias -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->

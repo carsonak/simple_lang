@@ -37,11 +37,17 @@ struct ModuleGraph {
     std::vector<std::string> topo_order;       ///< Leaves-first topological compilation order.
 };
 
-/// @brief Lists all `.sl` source files directly inside @p dir in deterministic sorted order.
+/// @brief Returns whether a file holds tests, which only `slangc test` compiles.
+/// @param file Path or name of a file.
+/// @return `true` for `*_test.sl`.
+[[nodiscard]] bool is_test_file(const std::filesystem::path& file);
+
+/// @brief Lists the `.sl` files directly inside @p dir, sorted.
 /// @param dir Module directory to scan.
+/// @param with_tests Whether to list test files too.
 /// @return Sorted file paths on success, or a filesystem error message.
 [[nodiscard]] std::expected<std::vector<std::filesystem::path>, std::string>
-discover_module_files(const std::filesystem::path& dir);
+discover_module_files(const std::filesystem::path& dir, bool with_tests = false);
 
 /// @brief Computes a leaves-first topological order for @p modules and rejects circular imports.
 /// @param modules Map of canonical module name to ModuleNode (with `imports` populated).
@@ -66,6 +72,14 @@ struct ModuleSearchConfig {
 [[nodiscard]] std::expected<std::filesystem::path, std::string>
 resolve_import_directory(std::string_view import_path,
                          const ModuleSearchConfig& cfg);
+
+/// @brief Returns the name under which other modules import a directory.
+/// @param dir Existing directory.
+/// @param cfg Search roots and manifest.
+/// @return Dot-separated name; for the root of a project, or a directory
+///         outside all roots, the name of the directory itself.
+[[nodiscard]] std::string module_name_of(const std::filesystem::path& dir,
+                                         const ModuleSearchConfig& cfg);
 
 } // namespace slang::module
 

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <optional>
 #include <span>
 #include <utility>
@@ -24,7 +25,8 @@ struct CommandName {
 /// @brief Commands that stand on their own.
 constexpr std::array kCommands{
     CommandName{"run", Command::Run},     CommandName{"build", Command::Build},
-    CommandName{"check", Command::Check}, CommandName{"repl", Command::Repl},
+    CommandName{"check", Command::Check}, CommandName{"test", Command::Test},
+    CommandName{"repl", Command::Repl},
     CommandName{"help", Command::Help},   CommandName{"-h", Command::Help},
     CommandName{"--help", Command::Help},
 };
@@ -148,6 +150,25 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
         if (!val)
             return std::unexpected(val.error());
         opts.output_path = *val;
+    } else if (is("--filter") || is("--timeout")) {
+        const bool is_filter = is("--filter");
+        const std::string_view name = is_filter ? "--filter" : "--timeout";
+        if (opts.command != Command::Test)
+            return std::unexpected(
+                support::format("'{}' is for 'slangc test'", name));
+        auto val = consume_flag_value(argc, argv, i, arg, name);
+        if (!val)
+            return std::unexpected(val.error());
+        if (is_filter) {
+            opts.test_filter = *std::move(val);
+            return {};
+        }
+        std::uint32_t seconds = 0;
+        const char* const last = val->data() + val->size();
+        const auto [end, error] = std::from_chars(val->data(), last, seconds);
+        if (error != std::errc{} || end != last)
+            return std::unexpected("'--timeout' takes a whole number of seconds");
+        opts.test_timeout = std::chrono::seconds(seconds);
     } else if (is("--std-path")) {
         auto val = consume_flag_value(argc, argv, i, arg, "--std-path");
         if (!val)
@@ -209,6 +230,14 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
 std::expected<void, std::string> check_files(const DriverOptions& opts)
 {
     const std::size_t count = opts.input_files.size();
+    if (opts.command == Command::Run || opts.command == Command::Build ||
+        opts.command == Command::Check) {
+        for (const std::string& file : opts.input_files) {
+            if (file.ends_with("_test.sl"))
+                return std::unexpected(support::format(
+                    "'{0}' holds tests; 'slangc test {0}' runs them", file));
+        }
+    }
     switch (opts.command) {
     case Command::Help:
         return {};
@@ -219,6 +248,9 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
     case Command::Check:
         if (count == 0)
             return std::unexpected("no input file");
+        return {};
+    case Command::Test:
+        // Without a path, the driver takes the project's root.
         return {};
     case Command::Build:
         // Without a file, the driver looks for the project's.
@@ -307,6 +339,8 @@ Commands:
   build [file] [-o out]     Make an executable. Without a file, builds main.sl
                             in the entry directory that slang.toml names
   check <files>             Report errors without making anything
+  test [paths]              Run the functions marked @[test] in the files
+                            *_test.sl of these directories, or of the project
   repl                      Read, evaluate, and print, one line at a time
   dump tokens|ast|hir|ir <file>
                             Print what one stage of the compiler made
@@ -331,6 +365,10 @@ Options:
 Options of build:
   -o <path>                 Where to write (default a.out, or module.o)
   --emit-obj                Make an object file and its .slmod instead
+
+Options of test:
+  --filter=<text>           Only tests with <text> in their full name
+  --timeout=<seconds>       Time for each test (default 10, 0 for no limit)
 
 Options of dump tokens:
   --emit-comments           Print comments too

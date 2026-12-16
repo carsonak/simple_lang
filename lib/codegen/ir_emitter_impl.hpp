@@ -135,11 +135,18 @@ private:
 
     // module_emitter.cpp
 
+    /// @brief Emits an `i64()` function that calls a function of the program and
+    ///        turns its result into an exit status.
+    /// @param symbol Name of the new function.
+    /// @param target `main` or a test.
+    llvm::Function* emit_status_function(const std::string& symbol,
+                                         const std::string& target);
+
     /// @brief Emits kRunEntry.
-    /// @return `i64()` function that turns the result of `main` into a status.
+    /// @return It, or `nullptr` when there is nothing to run.
     llvm::Function* emit_run_entry();
 
-    /// @brief Ends kRunEntry for a `main` that returns a `Result`.
+    /// @brief Ends a status function whose target returns a `Result`.
     /// @param res Result value, destroyed here.
     /// @param type Type of @p res.
     /// @param enum_id Enum of @p res.

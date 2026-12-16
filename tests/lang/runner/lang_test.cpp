@@ -279,7 +279,8 @@ public:
     {
         if (test_.source.empty())
             return;
-        test_.entry = dir_.path() / "example.sl";
+        test_.entry = dir_.path() /
+                      (test_.is_test_files ? "example_test.sl" : "example.sl");
         std::ofstream(test_.entry, std::ios::binary) << test_.source;
     }
 
@@ -363,8 +364,23 @@ private:
         }
     }
 
+    /// @brief Compiles the test files of a project, and runs their tests.
+    void run_test_files()
+    {
+        test_.entry = test_.entry.parent_path();
+        const auto result = compile({"test"});
+        if (!result)
+            return;
+        test_.entry /= "main.sl";
+        compare_findings(*result);
+        if (!report_.empty())
+            quote("stdout", result->out, report_);
+    }
+
     void accept()
     {
+        if (test_.is_test_files)
+            return run_test_files();
         // Up to the IR, which LLVM's verifier checks.
         if (const auto result = compile({"dump", "ir"}))
             compare_findings(*result);
@@ -372,6 +388,8 @@ private:
 
     void reject()
     {
+        if (test_.is_test_files)
+            return run_test_files();
         const auto result = compile({"check"});
         if (!result)
             return;
@@ -541,6 +559,8 @@ std::expected<LangTest, std::string> read_test(const fs::path& path)
         for (const auto& file : fs::recursive_directory_iterator(test.path)) {
             if (file.path().extension() == ".sl")
                 files.push_back(file.path());
+            if (file.path().filename().string().ends_with("_test.sl"))
+                test.is_test_files = true;
         }
     } else {
         files.push_back(test.entry);
@@ -669,6 +689,8 @@ TestList doc_tests(const fs::path& path)
             continue;
         if (marks.size() == 2 && marks[1] == "run") {
             test.kind = Kind::Run;
+        } else if (marks.size() == 2 && marks[1] == "test") {
+            test.is_test_files = true;
         } else if (marks.size() == 2 && marks[1].starts_with("trap=")) {
             test.kind = Kind::Trap;
             test.trap = value("trap=");
@@ -681,7 +703,7 @@ TestList doc_tests(const fs::path& path)
                                              std::string_view(code))});
         } else {
             found.problems.push_back(std::format(
-                "{}: unknown mark in '{}'; use reject=, trap=, run, or ignore=",
+                "{}: unknown mark in '{}'; use reject=, trap=, run, test, or ignore=",
                 test.path.string(), bare));
         }
     }

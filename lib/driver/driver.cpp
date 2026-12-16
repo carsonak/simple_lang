@@ -7,6 +7,7 @@
 #include <llvm/IR/Module.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <iterator>
@@ -17,6 +18,7 @@
 #include <variant>
 
 #include "module_loader.hpp"
+#include "test_command.hpp"
 #include "slang/ast/ast_printer.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
@@ -140,6 +142,8 @@ public:
     {
         if (options_.command == Command::DumpTokens)
             return dump_tokens();
+        if (options_.command == Command::Test)
+            return test();
 
         parser::Parser parser(buffer_, diags_, &logger_);
         const auto parsed = parser.parse_program();
@@ -213,6 +217,84 @@ private:
         return 0;
     }
 
+    /// @brief Builds and runs the tests that the command line names.
+    /// @return Exit status.
+    int test()
+    {
+        std::vector<std::string> paths = options_.input_files;
+        const bool whole_project = paths.empty();
+        std::filesystem::path first = whole_project ? "." : paths.front();
+        std::error_code ec;
+        if (!std::filesystem::is_directory(first, ec))
+            first = first.parent_path();
+        const auto cfg = build_search_config(first, options_.std_path);
+        if (whole_project)
+            paths.push_back(
+                std::filesystem::relative(cfg.project_root, ec).string());
+        const auto selection = find_test_modules(paths, cfg);
+        if (!selection) {
+            err_ << "error: " << selection.error() << '\n';
+            return 1;
+        }
+        load_test_modules(selection->modules, cfg, &logger_, diags_, modules_);
+        if (diags_.has_errors())
+            return report();
+        const auto hir = analyze(ast::Program{});
+        if (report() != 0)
+            return 1;
+
+        std::vector<TestCase> tests;
+        for (const auto& fn : hir.functions) {
+            if (!fn.is_test || !fn.name.contains(options_.test_filter))
+                continue;
+            const auto& file = *modules_.buffers.at(fn.span.start.file - 1);
+            const std::filesystem::path path(file.name());
+            if (!selection->files.empty() &&
+                !selection->files.contains(std::filesystem::canonical(path, ec)))
+                continue;
+            tests.push_back(TestCase{.name = fn.name,
+                                     .file = path,
+                                     .line = fn.span.start.line,
+                                     .traps = fn.traps});
+        }
+        if (tests.empty()) {
+            // A filter that matches nothing is most likely a typing error.
+            (options_.test_filter.empty() ? out_ : err_) << "no tests found\n";
+            return options_.test_filter.empty() ? 0 : 1;
+        }
+        std::ranges::sort(tests, {}, [](const TestCase& t) {
+            return std::pair(t.file, t.line);
+        });
+        std::string directory =
+            (std::filesystem::temp_directory_path(ec) / "slangc-test-XXXXXX")
+                .string();
+        if (::mkdtemp(directory.data()) == nullptr)
+            return fail("test", "cannot make a temporary directory");
+        const auto exe = std::filesystem::path(directory) / "tests";
+        int status = build_tests(hir, tests, exe);
+        if (status == 0)
+            status = run_test_cases(exe, tests, options_.test_timeout, out_);
+        std::filesystem::remove_all(directory, ec);
+        return status;
+    }
+
+    /// @brief Writes an executable that runs the test whose index it is given.
+    /// @param hir Checked modules.
+    /// @param tests Tests, in the order of their index.
+    /// @param exe Where to write it.
+    /// @return Exit status.
+    int build_tests(const hir::HirModule& hir, std::span<const TestCase> tests,
+                    const std::filesystem::path& exe)
+    {
+        codegen::LlvmBackendContext backend(&logger_);
+        auto emit_opts = emit_options();
+        emit_opts.emit_entry_shim = true;
+        for (const TestCase& test : tests)
+            emit_opts.tests.push_back(test.name);
+        const auto module = make_ir(backend, hir, emit_opts);
+        return module != nullptr ? write_executable(*module, exe) : 1;
+    }
+
     /// @brief Checks the program.
     /// @param program Parsed entry file.
     /// @return The HIR, not usable when an error was reported.
@@ -241,10 +323,31 @@ private:
     int generate(const hir::HirModule& hir)
     {
         codegen::LlvmBackendContext backend(&logger_);
+        auto emit_opts = emit_options();
+        emit_opts.emit_entry_shim =
+            options_.command == Command::Build && !options_.emit_obj;
+        emit_opts.emit_run_entry = options_.command == Command::Run;
+        auto module = make_ir(backend, hir, emit_opts);
+        if (module == nullptr)
+            return 1;
+
+        if (options_.command == Command::DumpIr) {
+            out_ << backend.emit_ir_string(*module);
+            return 0;
+        }
+        if (options_.command == Command::Run)
+            return execute(backend, std::move(module));
+        if (options_.emit_obj)
+            return write_object(hir, *module);
+        return write_executable(*module, options_.output_path.empty()
+                                             ? "a.out"
+                                             : options_.output_path);
+    }
+
+    /// @brief Returns how to emit IR, as far as the command line says.
+    codegen::EmitOptions emit_options() const
+    {
         codegen::EmitOptions emit_opts{
-            .emit_entry_shim =
-                options_.command == Command::Build && !options_.emit_obj,
-            .emit_run_entry = options_.command == Command::Run,
             .emit_debug_info = options_.emit_debug_info,
             .frame_pointers = options_.frame_pointers,
             .profile_alloc = options_.profile_alloc,
@@ -255,22 +358,30 @@ private:
         };
         for (const auto& file : modules_.buffers)
             emit_opts.sources.push_back(file.get());
+        return emit_opts;
+    }
+
+    /// @brief Makes the optimised IR of the program.
+    /// @param backend Owner of the LLVM context.
+    /// @param hir Checked program.
+    /// @param emit_opts What to emit.
+    /// @return The IR, or null after reporting a fault.
+    std::unique_ptr<llvm::Module>
+    make_ir(codegen::LlvmBackendContext& backend, const hir::HirModule& hir,
+            const codegen::EmitOptions& emit_opts)
+    {
         auto module = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
-        if (!module)
-            return fail("codegen", module.error());
+        if (!module) {
+            fail("codegen", module.error());
+            return nullptr;
+        }
         if (auto res = codegen::run_optimization_pipeline(
                 **module, options_.opt_level, &logger_);
-            !res)
-            return fail("opt", res.error());
-
-        if (options_.command == Command::DumpIr) {
-            out_ << backend.emit_ir_string(**module);
-            return 0;
+            !res) {
+            fail("opt", res.error());
+            return nullptr;
         }
-        if (options_.command == Command::Run)
-            return execute(backend, std::move(*module));
-        return options_.emit_obj ? write_object(hir, **module)
-                                 : write_executable(**module);
+        return std::move(*module);
     }
 
     /// @brief Writes an object file and the `.slmod` beside it.
@@ -296,11 +407,10 @@ private:
 
     /// @brief Writes an executable.
     /// @param module LLVM IR of the program.
+    /// @param exe Where to write it.
     /// @return Exit status.
-    int write_executable(llvm::Module& module)
+    int write_executable(llvm::Module& module, const std::filesystem::path& exe)
     {
-        const std::filesystem::path exe =
-            options_.output_path.empty() ? "a.out" : options_.output_path;
         std::filesystem::path runtime;
         std::filesystem::path bigint;
         if (!find_runtime_archives(runtime, bigint))
@@ -400,6 +510,11 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     if (options_.command == Command::Repl) {
         ReplSession repl(&logger);
         return repl.run(in, out, err);
+    }
+
+    if (options_.command == Command::Test) {
+        const source::SourceBuffer none("", "");
+        return Compilation(options_, none, out, err, logger).run();
     }
 
     std::vector<std::string> files = options_.input_files;
