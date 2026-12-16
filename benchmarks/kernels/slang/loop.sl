@@ -15,7 +15,7 @@ fun size(usual: i64) -> i64 {
 
 fun mix(rounds: i64) -> u64 {
     var acc: u64 = 88172645463325252;
-    for i <- 0..rounds { acc = (acc ^ (acc >> 13)) * 0xBF58_476D_1CE4_E5B9 + (i as u64); }
+    for i <- 0..rounds { acc = (acc ^ (acc >> 13)).wrapping_mul(0xBF58_476D_1CE4_E5B9).wrapping_add(i as u64); }
     return acc;
 }
 

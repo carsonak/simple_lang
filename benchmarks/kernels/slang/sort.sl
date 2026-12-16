@@ -25,6 +25,6 @@ fun main() {
     }
     collections.sort(values.&mut);
     var check: u64 = 0;
-    for value <- values.as_slice() { check = check * 31 + (value as u64); }
+    for value <- values.as_slice() { check = check.wrapping_mul(31).wrapping_add(value as u64); }
     println(f"{check}");
 }
