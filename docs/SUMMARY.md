@@ -39,6 +39,7 @@
     - [P0009: an expression was expected](errors/P0009.md)
     - [P0012: malformed format specifier](errors/P0012.md)
     - [P0013: misplaced 'self'](errors/P0013.md)
+    - [P0014: parameter without a default after one that has one](errors/P0014.md)
     - [M0001: imported module not found](errors/M0001.md)
     - [M0002: modules that import each other](errors/M0002.md)
     - [S0001: name declared twice](errors/S0001.md)

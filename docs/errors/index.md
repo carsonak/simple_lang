@@ -32,6 +32,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0009](P0009.md) | an expression was expected |
 | [P0012](P0012.md) | malformed format specifier |
 | [P0013](P0013.md) | misplaced 'self' |
+| [P0014](P0014.md) | parameter without a default after one that has one |
 
 ## Modules
 

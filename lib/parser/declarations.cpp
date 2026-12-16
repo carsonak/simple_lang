@@ -222,6 +222,12 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
             const ast::Expr* def_val = nullptr;
             if (match(lexer::TokenKind::Equal))
                 def_val = parse_expr(arena);
+            else if (!params.empty() && params.back().default_value != nullptr)
+                fail(Code::P0014,
+                     support::format("'{}' needs a default, or a place before "
+                                     "the parameters that have one",
+                                     name),
+                     merge_span(pstart, previous().span));
             params.push_back(ast::Param{
                 .is_self = false,
                 .is_move = is_move,
