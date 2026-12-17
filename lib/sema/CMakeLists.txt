@@ -18,6 +18,7 @@ add_library(
     integer_methods.cpp
     json_derive.cpp
     format_specs.cpp
+    lengths.cpp
     literals.cpp
     loop_items.cpp
     module_analyzer.cpp

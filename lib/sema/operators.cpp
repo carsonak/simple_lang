@@ -244,6 +244,21 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
     if (is_cmp) {
         lhs = operators.borrowed(std::move(lhs));
         rhs = operators.borrowed(std::move(rhs));
+        // Comparing only reads, so a '[]mut T' is as good as a '[]T'.
+        for (auto* side : {&lhs, &rhs}) {
+            const auto* slice = std::get_if<SliceType>(
+                &mod_.types.get((*side)->type).kind);
+            if (lhs->type == rhs->type || slice == nullptr || !slice->is_mut)
+                continue;
+            const TypeId shared = mod_.types.intern_slice(slice->elem, false);
+            const auto at = (*side)->span;
+            *side = std::make_unique<HirExpr>(
+                HirExpr{.type = shared,
+                        .span = at,
+                        .kind = HirSlice{.target = std::move(*side),
+                                         .start = nullptr,
+                                         .end = nullptr}});
+        }
     }
     if (auto call = operators.lower_binary(b.op, lhs, rhs, span))
         return call;

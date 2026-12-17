@@ -123,7 +123,22 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     collect_ref_types(expr.type, returned);
     if (returned.any)
         add_loans(out, hidden_values(call));
+    // A function value among the arguments may return a view into another one.
+    const bool is_held =
+        call.returns_held &&
+        std::ranges::none_of(values, [this](const PassedValue& v) {
+            return std::ranges::any_of(
+                levels_of(v.type, v.loans), [](const Level& level) {
+                    return level.refs.any || level.refs.is_open ||
+                           !level.refs.functions.empty();
+                });
+        });
     for (const PassedValue& v : values) {
+        if (is_held) {
+            add_loans(out, fitting_loans(returned, v.type, v.loans,
+                                         Handing::Returned));
+            continue;
+        }
         // What an argument refers to may itself refer to the place.
         const auto levels = levels_of(v.type, v.loans);
         if (levels.empty())

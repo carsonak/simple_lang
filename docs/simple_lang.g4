@@ -54,7 +54,7 @@ methodDecl
 
 // `!=` follows from `==`, and `<` from `<=>`
 operatorSymbol
-    : 'hash' | 'borrow' | 'deref' | 'deref_mut' | 'iter'    // Ordinary names elsewhere
+    : 'hash' | 'borrow' | 'deref' | 'deref_mut' | 'iter' | 'iter_move'    // Ordinary names elsewhere
     | '[' ']' 'mut'? | '[' '..' ']' 'mut'?
     | '==' | '<=>' | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>' | '~'
     | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>='
@@ -133,7 +133,12 @@ qualifiedType
     ;
 
 genericArgs
-    : SYM_GENERIC_L typeRef (',' typeRef)* ','? ']'
+    : SYM_GENERIC_L genericArg (',' genericArg)* ','? ']'
+    ;
+
+genericArg
+    : typeRef
+    | INT_LITERAL    // The length of an array
     ;
 
 // ============================================================================

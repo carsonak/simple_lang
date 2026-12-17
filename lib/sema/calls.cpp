@@ -3,6 +3,7 @@
 
 #include "arguments.hpp"
 #include "integer_methods.hpp"
+#include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "syntax_queries.hpp"
@@ -55,6 +56,23 @@ std::string_view shown_name(std::string_view target, std::string_view name)
     // An instance is named after its type arguments too.
     target = target.substr(0, target.find("__"));
     return target.substr(target.rfind('.') + 1);
+}
+
+/// @brief Tells whether a function makes a value of the type that it belongs to.
+/// @param sig Its signature.
+/// @param types Table with the types in it.
+/// @return `true` for `new`, and for any other function without `self` that
+///         returns `Self`, such as `Vec.from`.
+bool is_constructor(const FnSig& sig, const TypeTable& types)
+{
+    if (sig.ast == nullptr || sig.owner_struct.empty() ||
+        std::ranges::any_of(sig.ast->params, &ast::Param::is_self))
+        return false;
+    const auto& made = types.get(sig.ret_type).kind;
+    if (const auto* st = std::get_if<StructType>(&made))
+        return st->name == sig.owner_struct;
+    const auto* en = std::get_if<EnumType>(&made);
+    return en != nullptr && en->name == sig.owner_struct;
 }
 
 } // namespace
@@ -116,6 +134,32 @@ ModuleAnalyzer::lower_default(const FnSig& callee, std::size_t index)
     cur_owner_struct_ = std::move(outer_owner);
     cur_type_env_ = outer_env;
     return lowered;
+}
+
+bool ModuleAnalyzer::returns_held(const FnSig& sig) const
+{
+    const auto env = method_type_envs_.find(sig.name);
+    if (sig.ast == nullptr || env == method_type_envs_.end() ||
+        env->second.empty() ||
+        !is_made_of_params(sig.ast->ret_type, env->second))
+        return false;
+    // A method of an interface could return a view into what it is called on.
+    const auto is_plain = [](const ast::GenericParam& param) {
+        return std::ranges::all_of(param.bounds, [](const ast::TypeNode* b) {
+            const auto* named = std::get_if<ast::NamedType>(&b->kind);
+            return named != nullptr && named->path.size() == 1 &&
+                   (named->path[0] == "usize" ||
+                    builtin_bound(named->path[0]).has_value());
+        });
+    };
+    if (!std::ranges::all_of(sig.ast->generics, is_plain))
+        return false;
+    const std::string owner = sig.owner_struct.substr(0, sig.owner_struct.find("__"));
+    if (const auto st = struct_decls_.find(owner); st != struct_decls_.end())
+        return std::ranges::all_of(st->second->generics, is_plain);
+    const auto en = enum_decls_.find(owner);
+    return en == enum_decls_.end() ||
+           std::ranges::all_of(en->second->generics, is_plain);
 }
 
 std::string ModuleAnalyzer::declare_default(const std::string& function,
@@ -219,7 +263,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
         if (!site.generic_args.empty()) {
             for (const ast::TypeNode* a : site.generic_args) {
                 gargs.push_back(
-                    resolve_type(a, *cur_type_env_, cur_owner_struct_));
+                    Lengths(*this).argument(a, *cur_type_env_, cur_owner_struct_));
             }
         } else if (auto inferred = infer_generic_args(
                        tmpl.ast->generics, tmpl.ast->params, site,
@@ -246,6 +290,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
     hc.is_coro_spawn = site.is_coro_spawn;
     hc.returns_nothing = !site.is_coro_spawn && sig.ast != nullptr &&
                          sig.ast->ret_type == nullptr;
+    hc.returns_held = !site.is_coro_spawn && returns_held(sig);
     for (const auto& opt : site.options) {
         if (opt.name == "region") {
             hc.region_override = lower_region_option(opt.value);
@@ -254,7 +299,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
     // A constructor uses the region its call is written in.
     if (hc.region_override == nullptr && recv == nullptr &&
         !site.is_coro_spawn &&
-        (target.ends_with(".new") || target == "std.core.String.of")) {
+        is_constructor(sig, mod_.types)) {
         hc.region_override = region_of_construction(target, site.span);
     }
 
@@ -570,6 +615,45 @@ ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
     return nullptr;
 }
 
+std::optional<std::string>
+ModuleAnalyzer::infer_owner(const std::string& owner, std::string_view method,
+                            CallSite& site)
+{
+    const auto st = struct_decls_.find(owner);
+    const auto en = enum_decls_.find(owner);
+    const auto generics = st != struct_decls_.end()   ? st->second->generics
+                          : en != enum_decls_.end() ? en->second->generics
+                                                    : std::span<ast::GenericParam>{};
+    if (generics.empty())
+        return owner;
+    const auto methods = methods_of(
+        owner, st != struct_decls_.end() ? st->second->methods
+                                         : en->second->methods);
+    const auto called = std::ranges::find(methods, method, &ast::FunDecl::name);
+    if (called == methods.end() ||
+        std::ranges::any_of((*called)->params, &ast::Param::is_self))
+        return owner; // Such as a variant, which finds its type itself.
+    const std::string what = support::format(
+        "{}.{}",
+        st != struct_decls_.end() ? st->second->name : en->second->name, method);
+    if (!bind_arguments(site, (*called)->params, false, what, derived_code_,
+                        diag_))
+        return std::nullopt;
+    const auto args =
+        infer_generic_args(generics, (*called)->params, site, what);
+    if (!args)
+        return std::nullopt;
+    const TypeId type =
+        st != struct_decls_.end()
+            ? instantiate_generic_struct(owner, st->second, *args, site.span)
+            : instantiate_generic_enum(owner, en->second, *args, site.span);
+    if (type == mod_.types.error_ty())
+        return std::nullopt;
+    const auto& kind = mod_.types.get(type).kind;
+    const auto* made = std::get_if<StructType>(&kind);
+    return made != nullptr ? made->name : std::get<EnumType>(kind).name;
+}
+
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
                                  const ast::CallExpr& call, TypeId expected,
@@ -589,17 +673,20 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     // Static struct method `Struct.method(...)` / `mod.Struct![T].method(...)`.
     if (auto st_ref = resolve_static_owner(fld.target)) {
         std::string owner = st_ref->first;
-        if (const auto en = enum_decls_.find(owner);
+        if (st_ref->second.empty()) {
+            const auto made = infer_owner(owner, fld.field, site);
+            if (!made)
+                return error_expr(span);
+            owner = *made;
+        } else if (const auto en = enum_decls_.find(owner);
             en != enum_decls_.end()) {
-            if (!st_ref->second.empty()) {
-                const TypeId ety = instantiate_generic_enum(
-                    owner, en->second, st_ref->second, *cur_type_env_,
-                    cur_owner_struct_, span);
-                if (const auto* et = std::get_if<EnumType>(
-                        &mod_.types.get(ety).kind))
-                    owner = et->name;
-            }
-        } else if (!st_ref->second.empty()) {
+            const TypeId ety = instantiate_generic_enum(
+                owner, en->second, st_ref->second, *cur_type_env_,
+                cur_owner_struct_, span);
+            if (const auto* et =
+                    std::get_if<EnumType>(&mod_.types.get(ety).kind))
+                owner = et->name;
+        } else {
             const TypeId sty = instantiate_generic_struct(
                 owner, struct_decls_.at(owner), st_ref->second,
                 *cur_type_env_, cur_owner_struct_, span);

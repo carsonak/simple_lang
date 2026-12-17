@@ -504,6 +504,47 @@ pub fun is_same_key![K, Q](key: *K, wanted: *Q) -> bool {
     return __core_key_same(key, wanted);
 }
 
+/// Elements that lie side by side and belong to nobody else: what `for x <- move a`
+/// goes through for an array. Destroys those that are left.
+pub struct Items![T] {
+    at: RawPtr;
+    pub left: usize;
+
+    /// Takes over `count` values at `at`, which their owner then must not destroy.
+    /// The memory has to stay for as long as this is used.
+    @[unsafe]
+    pub fun over(at: RawPtr, count: usize) -> Self {
+        return Items![T].{ at: at, left: count };
+    }
+
+    @[unsafe]
+    @[inline]
+    pub fun next(self: *mut Self) -> Option![T] {
+        if self.left == 0 {
+            return Option![T].None;
+        }
+        const at = self.at;
+        self.at = ptr_offset(at, size_of![T]());
+        self.left -= 1;
+        return Option![T].Some(ptr_read![T](at));
+    }
+
+    /// Moves what is left to `to`, where there must be room for it.
+    @[unsafe]
+    pub fun move_to(self: Self, to: RawPtr) {
+        slang_rt_mem_copy(to, self.at, (self.left * size_of![T]()) as i64);
+        forget(move self);
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        for self.left > 0 {
+            self.left -= 1;
+            drop_in_place![T](ptr_offset(self.at, self.left * size_of![T]()));
+        }
+    }
+}
+
 pub interface Display {
     fun fmt(self: *Self, buf: *mut FmtBuf);
 }

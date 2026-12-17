@@ -59,7 +59,14 @@ Parser::parse_generic_args(ast::BumpArena& arena)
 
     std::vector<const ast::TypeNode*> args;
     while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
-        args.push_back(parse_type(arena));
+        if (check(lexer::TokenKind::Integer)) {
+            // Only a literal: 'SIZE * 2' would start like a type.
+            const ast::Expr* value = parse_expr(arena, 100);
+            args.push_back(arena.make<ast::TypeNode>(ast::TypeNode{
+                .span = value->span, .kind = ast::LengthArg{.value = value}}));
+        } else {
+            args.push_back(parse_type(arena));
+        }
         if (!match(lexer::TokenKind::Comma))
             break;
     }

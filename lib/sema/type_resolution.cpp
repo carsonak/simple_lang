@@ -1,6 +1,7 @@
 /// @file
 /// @brief Resolution of written types.
 
+#include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -48,8 +49,15 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 // A type parameter hides a declaration of the same name.
                 if (t.path.size() == 1) {
                     const auto param = type_env.find(std::string(t.path[0]));
-                    if (param != type_env.end())
-                        return param->second;
+                    if (param != type_env.end()) {
+                        if (!Lengths(*this).is_length(param->second))
+                            return param->second;
+                        report_once(Code::S0008,
+                                    support::format("'{}' is a length, not a type",
+                                                    t.path[0]),
+                                    node->span);
+                        return mod_.types.error_ty();
+                    }
                 }
                 std::string name = resolve_local_or_qualified(t.path.back());
                 if (t.path.size() >= 2) {
@@ -115,8 +123,8 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                          i < t.generic_args.size();
                          ++i) {
                         sub_env[std::string(adecl->generics[i].name)] =
-                            resolve_type(t.generic_args[i], type_env,
-                                         self_struct);
+                            Lengths(*this).argument(t.generic_args[i],
+                                                    type_env, self_struct);
                     }
                     // The names in it are those of the alias's own module.
                     const ScopedModulePrefix in_module(cur_module_prefix_,
@@ -161,9 +169,14 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 return whole(mod_.types.intern_slice(part(t.elem), t.is_mut));
             } else if constexpr (std::is_same_v<T, ast::ArrayType>) {
                 const TypeId elem = part(t.elem);
-                const auto length = array_length(t.length);
-                return length ? whole(mod_.types.intern_array(elem, *length))
-                              : mod_.types.error_ty();
+                const auto array =
+                    Lengths(*this).array_of(elem, t.length, type_env);
+                return array ? whole(*array) : mod_.types.error_ty();
+            } else if constexpr (std::is_same_v<T, ast::LengthArg>) {
+                report_once(Code::S0008,
+                            "a number stands where a type is expected",
+                            node->span);
+                return mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::FunType>) {
                 FunctionType ft;
                 for (const ast::TypeNode* p : t.params)

@@ -3,6 +3,7 @@
 
 #include "loop_items.hpp"
 
+#include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
 #include "syntax_queries.hpp"
 
@@ -19,9 +20,54 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value)
+std::unique_ptr<HirExpr>
+LoopItems::take_array(std::unique_ptr<HirExpr> array, TypeId elem)
 {
     auto& types = sema_.mod_.types;
+    const auto span = array->span;
+    const TypeId items = sema_.instantiate_generic_struct(
+        "std.core.Items", sema_.struct_decls_.at("std.core.Items"),
+        std::vector{elem}, span);
+    const auto* length = std::get_if<ArrayType>(&types.get(array->type).kind);
+    auto count = std::make_unique<HirExpr>(HirExpr{
+        .type = types.usize_ty(),
+        .span = span,
+        .kind = HirIntLit{
+            .value = BigInt(static_cast<std::int64_t>(length->length))}});
+
+    const auto source = hidden("loop source", array->type, span);
+    sema_.cur_fn_->locals[std::get<HirLocalRef>(source->kind).local_id]
+        .gives_parts = true;
+    before_.push_back(first_value(*source, std::move(array)));
+    auto lent = operators_.lend(again(*source), false);
+    std::vector<std::unique_ptr<HirExpr>> args;
+    args.push_back(std::make_unique<HirExpr>(
+        HirExpr{.type = types.raw_ptr_ty(),
+                .span = span,
+                .kind = HirCast{.operand = std::move(lent)}}));
+    args.push_back(std::move(count));
+    return operators_.call(operators_.find(items, "over").name, std::move(args),
+                           span);
+}
+
+bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value, bool is_given)
+{
+    auto& types = sema_.mod_.types;
+    if (is_given) {
+        const auto* array = std::get_if<ArrayType>(&types.get(value->type).kind);
+        if (array != nullptr && type_needs_drop(sema_.mod_, array->elem)) {
+            value = take_array(std::move(value), array->elem);
+            return true;
+        }
+        if (const auto iter = operators_.find(value->type, "op iter_move");
+            !iter.name.empty()) {
+            const auto span = value->span;
+            std::vector<std::unique_ptr<HirExpr>> args;
+            args.push_back(std::move(value));
+            value = operators_.call(iter.name, std::move(args), span);
+            return operators_.item_of(value->type, true) != kInvalidTypeId;
+        }
+    }
     // At most a pointer to a guard: no value leads on for ever.
     for (int step = 0; step < 4; ++step) {
         const auto span = value->span;
@@ -158,7 +204,9 @@ bool LoopItems::open(std::unique_ptr<HirExpr>& iterable,
                      const ast::ForRange& names, HirFor& loop,
                      source::SourceSpan span)
 {
-    if (!find_iterator(iterable))
+    const auto* written = std::get_if<ast::UnaryExpr>(&names.iterable->kind);
+    if (!find_iterator(iterable, written != nullptr &&
+                                     written->op == ast::UnaryOp::Move))
         return false;
     const TypeId owner = iterable->type;
     const TypeId item = operators_.item_of(owner, true);
@@ -169,6 +217,13 @@ bool LoopItems::open(std::unique_ptr<HirExpr>& iterable,
     found_ = hidden("loop item", found_type, where);
     before_.push_back(first_value(*found_, nullptr)); // Zero bytes are `None`.
 
+    if (const auto* moved = std::get_if<HirLocalRef>(&iterable->kind);
+        moved != nullptr && moved->is_move) {
+        // The loop owns it, so the variable may have been a constant.
+        auto owned = hidden("loop source", owner, where);
+        before_.push_back(first_value(*owned, std::move(iterable)));
+        iterable = std::move(owned);
+    }
     auto lent = operators_.lend(std::move(iterable), true);
     const auto iterator = hidden("loop iterator", lent->type, where);
     loop.mode = HirFor::Mode::ThreeClause;

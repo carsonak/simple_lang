@@ -119,10 +119,10 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
                                       const ast::CallExpr& call,
                                       source::SourceSpan span)
 {
-    static constexpr std::array<std::string_view, 9> kRawMemory{
+    static constexpr std::array<std::string_view, 10> kRawMemory{
         "ptr_offset", "ptr_read",       "ptr_write",    "drop_in_place",
         "slice_from_raw", "str_from_raw", "slice_ptr", "str_ptr",
-        "relocate_in_place"};
+        "relocate_in_place", "forget"};
     if (std::ranges::find(kRawMemory, id.name) == kRawMemory.end())
         return nullptr;
     if (!require_unsafe(support::format("'{}'", id.name), span))
@@ -185,6 +185,17 @@ ModuleAnalyzer::lower_raw_memory_call(const ast::IdentExpr& id,
         hc.args.push_back(address(call.args[0]));
         hc.type_arg = resolve_type(id.generic_args[0], *cur_type_env_,
                                    cur_owner_struct_);
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = mod_.types.void_ty(),
+            .span = span,
+            .kind = std::move(hc),
+        });
+    }
+    if (id.name == "forget" && call.args.size() == 1) {
+        HirCall hc;
+        hc.callee_name = "__slang_forget";
+        hc.args.push_back(lower_expr(call.args[0], kInvalidTypeId));
+        hc.returns_nothing = true;
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
             .span = span,

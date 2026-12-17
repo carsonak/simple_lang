@@ -1,6 +1,7 @@
 /// @file
 /// @brief Instances of generic types and functions, and inference of their arguments.
 
+#include "lengths.hpp"
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
@@ -34,6 +35,18 @@ bool is_empty_list(const ast::Expr& arg)
     return list != nullptr && list->elements.empty();
 }
 
+/// @brief Returns the parameter that stands for the length of an array.
+/// @param array Type of a parameter, as written.
+/// @param names Type parameters to look for.
+/// @return Its name, or nothing when the length is something else.
+std::string_view length_name(const ast::ArrayType& array,
+                             const std::set<std::string_view>& names)
+{
+    const auto* name = std::get_if<ast::IdentExpr>(&array.length->kind);
+    return name != nullptr && names.contains(name->name) ? name->name
+                                                         : std::string_view{};
+}
+
 } // namespace
 
 TypeId
@@ -53,7 +66,7 @@ ModuleAnalyzer::instantiate_generic_struct(
     }
     std::vector<TypeId> args;
     for (const ast::TypeNode* a : ast_args)
-        args.push_back(resolve_type(a, type_env, self_struct));
+        args.push_back(Lengths(*this).argument(a, type_env, self_struct));
     return instantiate_generic_struct(base_name, decl, args, span);
 }
 
@@ -113,7 +126,7 @@ ModuleAnalyzer::instantiate_generic_enum(
     }
     std::vector<TypeId> args;
     for (const ast::TypeNode* a : ast_args)
-        args.push_back(resolve_type(a, type_env, self_struct));
+        args.push_back(Lengths(*this).argument(a, type_env, self_struct));
     return instantiate_generic_enum(base_name, decl, args, span);
 }
 
@@ -156,6 +169,8 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
                                         const std::vector<TypeId>& gargs,
                                         source::SourceSpan span)
 {
+    if (std::ranges::contains(gargs, mod_.types.error_ty()))
+        return {};
     const auto& tmpl = fn_sigs_.at(base_name);
     if (tmpl.ast->generics.empty())
         return make_bounded_method(base_name, span);
@@ -206,11 +221,12 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
 void
 ModuleAnalyzer::unify_generic(const ast::TypeNode* pat, TypeId actual,
                               const std::set<std::string_view>& names,
-                              std::map<std::string_view, TypeId>& out) const
+                              std::map<std::string_view, TypeId>& out)
 {
     if (pat == nullptr)
         return;
-    const auto& kind = mod_.types.get(actual).kind;
+    // Copied, since interning a length can move the storage.
+    const auto kind = mod_.types.get(actual).kind;
     if (const auto* nt = std::get_if<ast::NamedType>(&pat->kind)) {
         if (nt->path.size() == 1 && names.contains(nt->path[0])) {
             out.try_emplace(nt->path[0], actual);
@@ -238,8 +254,12 @@ ModuleAnalyzer::unify_generic(const ast::TypeNode* pat, TypeId actual,
         else if (const auto* aa = std::get_if<ArrayType>(&kind))
             unify_generic(st->elem, aa->elem, names, out);
     } else if (const auto* at = std::get_if<ast::ArrayType>(&pat->kind)) {
-        if (const auto* aa = std::get_if<ArrayType>(&kind))
-            unify_generic(at->elem, aa->elem, names, out);
+        if (const auto* aa = std::get_if<ArrayType>(&kind)) {
+            const ArrayType array = *aa; // Interning can move the storage.
+            unify_generic(at->elem, array.elem, names, out);
+            if (const auto name = length_name(*at, names); !name.empty())
+                out.try_emplace(name, Lengths(*this).of(array));
+        }
     } else if (const auto* ft = std::get_if<ast::FunType>(&pat->kind)) {
         if (const auto* af = std::get_if<FunctionType>(&kind)) {
             for (std::size_t i = 0;
@@ -274,7 +294,7 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
     site.lowered.resize(site.args.size());
     std::vector<std::size_t> literals;
     for (std::size_t i = 0; i < site.args.size() && i < formals.size(); ++i) {
-        if (site.args[i] == nullptr || is_empty_list(*site.args[i]))
+        if (site.args[i] == nullptr)
             continue;
         if (!mentions_generic(formals[i]->type, names))
             continue;
@@ -284,8 +304,22 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
             literals.push_back(i);
             continue;
         }
-        site.lowered[i] =
-            to_plain_pointer(lower_expr(site.args[i], kInvalidTypeId));
+        const auto* list = std::get_if<ast::ArrayLitExpr>(&ak);
+        const auto* array = std::get_if<ast::ArrayType>(&formals[i]->type->kind);
+        if (list != nullptr && array != nullptr && list->repeat == nullptr &&
+            site.lowered[i] == nullptr) {
+            // The number of its elements is known before their type.
+            if (const auto name = length_name(*array, names); !name.empty())
+                found.try_emplace(name,
+                                  mod_.types.intern_length(list->elements.size()));
+            if (!mentions_generic(array->elem, names))
+                continue;
+        }
+        if (is_empty_list(*site.args[i]))
+            continue;
+        if (site.lowered[i] == nullptr)
+            site.lowered[i] =
+                to_plain_pointer(lower_expr(site.args[i], kInvalidTypeId));
         unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
     }
     for (const std::size_t i : literals) {

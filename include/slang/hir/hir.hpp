@@ -127,6 +127,7 @@ struct HirCall {
     bool callee_allocates = false;           ///< `true` when callee expects implicit `Region*`.
     bool callee_suspends = false;            ///< `true` when callee has dual `$sync`/`$coro` entry.
     bool returns_nothing = false;            ///< `true` when the callee has no return type, so the call is only a statement.
+    bool returns_held = false;     ///< References in the result are some that the arguments held, none into the arguments.
 };
 
 /// @brief An argument of the call around the call that this is an argument of.
@@ -429,7 +430,7 @@ struct HirLocal {
     bool is_const = false;        ///< `true` for immutable `const` bindings.
     bool is_param = false;        ///< `true` for formal parameters.
     bool needs_drop = false;      ///< `true` when this binding owns a value that must be destroyed.
-    bool gives_parts = false;     ///< A tuple that hands each element to a variable of its own, as in `const (a, b) = f();`.
+    bool gives_parts = false;     ///< Hands its elements out and destroys none, as in `const (a, b) = f();` or `for x <- move a`.
     source::SourceSpan span;      ///< Declaration span.
 };
 

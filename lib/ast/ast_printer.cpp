@@ -428,6 +428,8 @@ private:
                         write_type(node.elems[i], indent);
                     }
                     out_ << ')';
+                } else if constexpr (std::is_same_v<T, LengthArg>) {
+                    write_expr(node.value, indent);
                 } else if constexpr (std::is_same_v<T, ErrorType>) {
                     out_ << "<error-type>";
                 }

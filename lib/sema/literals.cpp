@@ -1,11 +1,14 @@
 /// @file
 /// @brief Literals: numbers, text, arrays, tuples, and structs.
 
+#include "lengths.hpp"
 #include "module_analyzer.hpp"
+#include "syntax_queries.hpp"
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -140,20 +143,33 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
     TypeId elem_ty = elem_expected != kInvalidTypeId
                          ? elem_expected
                          : mod_.types.i64_ty();
-    for (std::size_t i = 0; i < e.elements.size(); ++i) {
-        auto el = lower_expr(e.elements[i],
-                             i == 0 ? elem_expected : elem_ty);
-        if (i == 0 && elem_expected == kInvalidTypeId)
-            elem_ty = el->type;
-        hal.elements.push_back(std::move(el));
+    // Without a type from outside, the first element that is no number literal
+    // says what the numbers around it are.
+    std::size_t leader = 0;
+    if (elem_expected == kInvalidTypeId) {
+        const auto typed = std::ranges::find_if_not(e.elements, is_number_literal);
+        if (typed != e.elements.end())
+            leader = static_cast<std::size_t>(typed - e.elements.begin());
     }
-    std::uint64_t length = hal.elements.size();
-    if (e.repeat != nullptr) {
-        const auto repeat = array_length(e.repeat);
-        if (!repeat)
+    std::unique_ptr<HirExpr> first;
+    if (leader < e.elements.size()) {
+        first = lower_expr(e.elements[leader], elem_expected);
+        if (elem_expected == kInvalidTypeId)
+            elem_ty = first->type;
+    }
+    for (std::size_t i = 0; i < e.elements.size(); ++i)
+        hal.elements.push_back(i == leader ? std::move(first)
+                                           : lower_expr(e.elements[i], elem_ty));
+    TypeId arr_ty = kInvalidTypeId;
+    if (e.repeat == nullptr) {
+        arr_ty = mod_.types.intern_array(elem_ty, hal.elements.size());
+    } else {
+        const auto repeated =
+            Lengths(*this).array_of(elem_ty, e.repeat, *cur_type_env_);
+        if (!repeated)
             return error_expr(span);
-        length = *repeat;
-        hal.repeat = length;
+        arr_ty = *repeated;
+        hal.repeat = std::get<ArrayType>(mod_.types.get(arr_ty).kind).length;
         if (type_needs_drop(mod_, elem_ty)) {
             report_once(Code::S0025,
                         support::format("'[value; length]' copies "
@@ -163,11 +179,9 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
                                         elem_ty)),
                         span);
         }
-        if (length == 0)
+        if (hal.repeat == 0)
             hal.elements.clear();
     }
-    const TypeId arr_ty =
-        mod_.types.intern_array(elem_ty, length);
     return std::make_unique<HirExpr>(HirExpr{
         .type = arr_ty,
         .span = span,

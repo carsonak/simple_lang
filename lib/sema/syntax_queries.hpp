@@ -8,6 +8,7 @@
 #include "slang/ast/ast.hpp"
 
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -61,6 +62,17 @@ namespace slang::sema {
 /// @return A sentence for a message.
 [[nodiscard]] std::string why_unusable(std::span<const ast::Param> later,
                                        const ast::Param& used);
+
+/// @brief Tells whether all references in a type come from type parameters.
+///
+/// A generic body cannot make a `T` out of an address. So what it returns as such
+/// a type was a `T` before, in one of its arguments.
+/// @param node Type as written; null for none.
+/// @param params Type parameters by name.
+/// @return `true` for `T`, `Option![T]`, and `(T, i64)`; `false` for `*T` and for
+///         types that could hide a reference.
+[[nodiscard]] bool is_made_of_params(const ast::TypeNode* node,
+                                     const std::map<std::string, hir::TypeId>& params);
 
 /// @brief Returns whether @p node mentions any of the type parameters in @p names.
 /// @param node Type annotation, searched with everything nested in it.

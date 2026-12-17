@@ -1,6 +1,7 @@
 /// @file
 /// @brief Constants and the literals they are made of.
 
+#include "lengths.hpp"
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
@@ -339,7 +340,9 @@ std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
     if (number == nullptr) {
         report_once(Code::S0007,
                     "array length must be a compile-time constant integer",
-                    expr->span);
+                    expr->span,
+                    "write a number, a constant, or a length parameter on its "
+                    "own");
         return std::nullopt;
     }
     if (number->is_negative() || !fits_unsigned_bits(*number, 32)) {
@@ -392,6 +395,8 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                     // Also without a value: it hides a constant of that name.
                     return loc->is_const ? loc->const_val : std::nullopt;
                 }
+                if (auto length = Lengths(*this).number(name))
+                    return ConstValue{std::move(*length)};
                 return const_value_of(resolve_local_or_qualified(name));
             } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
                 // `module.NAME`; a local of that name hides the module.

@@ -52,8 +52,16 @@ public:
 private:
     /// @brief Follows pointers and `op deref` to what can be gone through.
     /// @param value The value as written.
+    /// @param is_given Written as `move v`: its elements go to the rounds.
     /// @return Whether @p value is now an iterator, as a place or a value.
-    bool find_iterator(std::unique_ptr<HirExpr>& value);
+    bool find_iterator(std::unique_ptr<HirExpr>& value, bool is_given);
+
+    /// @brief Makes the iterator that hands out the elements of an array.
+    /// @param array The array, moved.
+    /// @param elem Type of its elements, which have destructors.
+    /// @return A `core.Items![T]` over a hidden variable that holds the array.
+    std::unique_ptr<HirExpr> take_array(std::unique_ptr<HirExpr> array,
+                                        TypeId elem);
 
     /// @brief Declares the index and the item, or the two parts of the item.
     void declare_names(TypeId item, const ast::ForRange& names,

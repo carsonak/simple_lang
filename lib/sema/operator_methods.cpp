@@ -106,13 +106,18 @@ void OperatorMethods::check_signature(const FnSig& sig)
                              (slice != nullptr && !slice->is_mut);
         form = {{shared}, is_view ? sig.ret_type : kInvalidTypeId,
                 "(self: *Self) -> str', or '-> []T"};
-    } else if (m.name == "op iter") {
+    } else if (m.name.starts_with("op iter")) {
+        const bool is_given = m.name == "op iter_move";
         // Whether it has 'next' is checked once all methods are known.
         const auto& made = types.get(sig.ret_type).kind;
         const bool has_methods = std::holds_alternative<StructType>(made) ||
                                  std::holds_alternative<EnumType>(made);
-        form = {{shared}, has_methods ? sig.ret_type : kInvalidTypeId,
-                "(self: *Self) -> I', where 'I' has 'next(self: *mut I) -> "
+        form = {{is_given ? self : shared},
+                has_methods ? sig.ret_type : kInvalidTypeId,
+                is_given
+                    ? "(self: Self) -> I', where 'I' has 'next(self: *mut I) -> "
+                      "Option![T]"
+                    : "(self: *Self) -> I', where 'I' has 'next(self: *mut I) -> "
                 "Option![T]"};
     } else if (m.name == "op []" || m.name == "op []mut" ||
                m.name.starts_with("op deref")) {
@@ -389,7 +394,7 @@ void OperatorMethods::check_borrowed(
     for (const ast::FunDecl* m : all) {
         const auto sig =
             sema_.fn_sigs_.find(support::format("{}.{}", type, m->name));
-        if (m->name == "op iter" && sig != sema_.fn_sigs_.end() &&
+        if (m->name.starts_with("op iter") && sig != sema_.fn_sigs_.end() &&
             !sig->second.is_generic &&
             (std::holds_alternative<StructType>(
                  sema_.mod_.types.get(sig->second.ret_type).kind) ||
@@ -512,6 +517,7 @@ OperatorMethods::call(const std::string& method,
     call.callee_name = method;
     call.args = std::move(args);
     call.returns_nothing = sig.ast->ret_type == nullptr;
+    call.returns_held = sema_.returns_held(sig);
     sema_.call_edges_[sema_.cur_fn_->name].insert(method);
     return std::make_unique<HirExpr>(
         HirExpr{.type = sig.ret_type, .span = span, .kind = std::move(call)});

@@ -310,8 +310,9 @@ std::string_view Parser::parse_operator()
         }
     }
     if (symbol.kind == Identifier) {
-        constexpr std::array<std::string_view, 5> kWords{
-            "op hash", "op borrow", "op deref", "op deref_mut", "op iter"};
+        constexpr std::array<std::string_view, 6> kWords{
+            "op hash",      "op borrow", "op deref",
+            "op deref_mut", "op iter",   "op iter_move"};
         const auto word = std::ranges::find_if(kWords, [&](std::string_view w) {
             return w.substr(3) == symbol.lexeme;
         });
@@ -331,7 +332,7 @@ std::string_view Parser::parse_operator()
              ? "define '<=>', which says how two values are ordered"
              : "a type can define '== <=> + - * / % & | ^ << >> ~', the "
                "forms with '=' such as '+=', '[]', '[]mut', '[..]', '[..]mut', "
-               "'deref', 'deref_mut', 'iter', 'hash', and 'borrow'");
+               "'deref', 'deref_mut', 'iter', 'iter_move', 'hash', and 'borrow'");
     return "op ?";
 }
 

@@ -107,6 +107,16 @@ IrEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
 {
     if (call.callee_name == "__slang_clone" && call.args.size() == 1)
         return emit_clone(emit_borrow(call.args[0].get()), res_ty);
+    if (call.callee_name == "__slang_forget" && call.args.size() == 1) {
+        // Nothing reads the value, so a moved variable only loses its flag.
+        const auto* moved =
+            std::get_if<HirLocalRef>(&call.args[0]->kind);
+        if (moved != nullptr && moved->is_move)
+            set_flag(local_flags_[moved->local_id], false);
+        else
+            (void)emit_expr(call.args[0].get());
+        return nullptr;
+    }
     if (call.callee_name == "__slang_drop" && call.args.size() == 1) {
         const TypeId type = call.args[0]->type;
         if (llvm::Value* v = emit_expr(call.args[0].get())) {

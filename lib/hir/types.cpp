@@ -135,15 +135,28 @@ TypeId TypeTable::intern_slice(TypeId elem, bool is_mut)
     return push(SliceType{.elem = elem, .is_mut = is_mut});
 }
 
-TypeId TypeTable::intern_array(TypeId elem, std::uint64_t length)
+TypeId TypeTable::intern_array(TypeId elem, std::uint64_t length,
+                               TypeId length_param)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
         if (const auto* a = std::get_if<ArrayType>(&types_[id].kind)) {
-            if (a->elem == elem && a->length == length)
+            if (a->elem == elem && a->length == length &&
+                a->length_param == length_param)
                 return id;
         }
     }
-    return push(ArrayType{.elem = elem, .length = length});
+    return push(ArrayType{
+        .elem = elem, .length = length, .length_param = length_param});
+}
+
+TypeId TypeTable::intern_length(std::uint64_t value)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        const auto* known = std::get_if<LengthType>(&types_[id].kind);
+        if (known != nullptr && known->value == value)
+            return id;
+    }
+    return push(LengthType{.value = value});
 }
 
 TypeId TypeTable::intern_tuple(std::vector<TypeId> elems)
@@ -336,7 +349,13 @@ std::string TypeTable::to_string(TypeId id) const
             } else if constexpr (std::is_same_v<T, SliceType>) {
                 return (t.is_mut ? "[]mut " : "[]") + to_string(t.elem);
             } else if constexpr (std::is_same_v<T, ArrayType>) {
-                return support::format("[{}]{}", t.length, to_string(t.elem));
+                return support::format("[{}]{}",
+                                       t.length_param != kInvalidTypeId
+                                           ? to_string(t.length_param)
+                                           : std::to_string(t.length),
+                                       to_string(t.elem));
+            } else if constexpr (std::is_same_v<T, LengthType>) {
+                return std::to_string(t.value);
             } else if constexpr (std::is_same_v<T, TupleType>) {
                 std::string out = "(";
                 for (std::size_t i = 0; i < t.elems.size(); ++i) {

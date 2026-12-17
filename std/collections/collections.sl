@@ -1,5 +1,6 @@
 /// @file std/collections/collections.sl
-/// @brief Pure-simple_lang collections: Vec, List, Deque, BinaryHeap, HashMap, HashSet, ByteBuf.
+/// @brief Pure-simple_lang collections: Vec, List, Deque, BinaryHeap, ByteBuf. HashMap
+/// and HashSet are in map.sl.
 ///
 /// Containers own their elements. Adding takes ownership, `pop`/`remove` hand it
 /// back, `get`/`peek` lend a pointer that is valid until the container changes,
@@ -18,7 +19,6 @@ extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, new_size: i64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
-extern "C" fun slang_rt_hash_seed() -> u64;
 
 @[coroutines(any)]
 pub struct Vec![T] {
@@ -36,6 +36,23 @@ pub struct Vec![T] {
             cap: cap,
             arena: arena,
         };
+    }
+
+    /// Takes over the elements of an array, in their order.
+    @[unsafe]
+    pub fun from![N: usize](items: [N]T) -> Self {
+        const all = core.Items![T].over(items.& as RawPtr, N);
+        forget(move items);
+        return Vec![T].from_items(move all);
+    }
+
+    /// One copy of the memory, whatever the length; so `from` stays small.
+    @[unsafe]
+    fun from_items(items: core.Items![T]) -> Self {
+        var out = Vec![T](cap: items.left);
+        out.length = items.left;
+        (move items).move_to(out.data);
+        return out;
     }
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
@@ -398,7 +415,7 @@ pub struct Deque![T] {
     arena: core.Arena;
 
     @[unsafe]
-    pub fun new(cap: usize = 8) -> Self {
+    pub fun new(cap: usize = 0) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Deque![T].{
             data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap)); },
@@ -407,6 +424,22 @@ pub struct Deque![T] {
             cap: cap,
             arena: arena,
         };
+    }
+
+    /// Takes over the elements of an array; the first becomes the front.
+    @[unsafe]
+    pub fun from![N: usize](items: [N]T) -> Self {
+        const all = core.Items![T].over(items.& as RawPtr, N);
+        forget(move items);
+        return Deque![T].from_items(move all);
+    }
+
+    @[unsafe]
+    fun from_items(items: core.Items![T]) -> Self {
+        var out = Deque![T](cap: items.left);
+        out.length = items.left;
+        (move items).move_to(out.data);
+        return out;
     }
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
@@ -587,6 +620,22 @@ pub struct BinaryHeap![T: Ord] {
         return BinaryHeap![T].{ data: Vec![T](cap: cap) };
     }
 
+    /// Takes over the elements of an array.
+    @[unsafe]
+    pub fun from![N: usize](items: [N]T) -> Self {
+        const all = core.Items![T].over(items.& as RawPtr, N);
+        forget(move items);
+        return BinaryHeap![T].from_items(move all);
+    }
+
+    fun from_items(items: core.Items![T]) -> Self {
+        var out = BinaryHeap![T](cap: items.left);
+        for item <- move items {
+            out.push(move item);
+        }
+        return out;
+    }
+
     pub fun len(self: *Self) -> usize {
         return self.data.len();
     }
@@ -642,311 +691,5 @@ pub struct BinaryHeap![T: Ord] {
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         buf.write_str(f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})");
-    }
-}
-
-/// A lookup only looks at its key, so `map.get("a")` works with `String` keys too; see
-/// `core.Lent`. The iteration order is unspecified, and differs between runs.
-@[coroutines(any)]
-pub struct HashMap![K: Eq + Hash, V] {
-    states: RawPtr;
-    keys: RawPtr;
-    vals: RawPtr;
-    length: usize;
-    tombstones: usize;
-    cap: usize;
-    seed: u64;
-    arena: core.Arena;
-
-    @[unsafe]
-    pub fun new(cap: usize = 16) -> Self {
-        const init_cap: usize = if cap < 8 { yield 8; } else { yield cap; };
-        const arena = core.Arena.current@(region: active_region())();
-        const states = arena.alloc(init_cap);
-        slang_rt_mem_set(states, 0, init_cap as i64);
-        return HashMap![K, V].{
-            states: states,
-            keys: arena.alloc(core.bytes_of![K](init_cap)),
-            vals: arena.alloc(core.bytes_of![V](init_cap)),
-            length: 0,
-            tombstones: 0,
-            cap: init_cap,
-            seed: slang_rt_hash_seed(),
-            arena: arena,
-        };
-    }
-
-    /// Moves what lives in the region `from`, which is about to end, into `to`.
-    @[unsafe]
-    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
-        if self.arena.uses(from) {
-            const dest = core.Arena.of(to);
-            self.states = dest.copy_in(self.states, self.cap);
-            self.keys = dest.copy_in(self.keys, self.cap * size_of![K]());
-            self.vals = dest.copy_in(self.vals, self.cap * size_of![V]());
-            self.arena = dest;
-        }
-        for var i: usize = 0; i < self.cap; i += 1 {
-            if self.state(i) == 1 {
-                relocate_in_place![K](ptr_offset(self.keys, i * size_of![K]()), from, to);
-                relocate_in_place![V](ptr_offset(self.vals, i * size_of![V]()), from, to);
-            }
-        }
-    }
-
-    pub fun len(self: *Self) -> usize {
-        return self.length;
-    }
-
-    /// Number of slots.
-    pub fun cap(self: *Self) -> usize {
-        return self.cap;
-    }
-
-    pub fun is_empty(self: *Self) -> bool {
-        return self.len() == 0;
-    }
-
-    @[unsafe]
-    fun state(self: *Self, idx: usize) -> u8 {
-        return ptr_read![u8](ptr_offset(self.states, idx));
-    }
-
-    @[unsafe]
-    fun key_slot(self: *Self, idx: usize) -> RawPtr {
-        return ptr_offset(self.keys, idx * size_of![K]());
-    }
-
-    @[unsafe]
-    fun val_slot(self: *Self, idx: usize) -> RawPtr {
-        return ptr_offset(self.vals, idx * size_of![V]());
-    }
-
-    /// Returns the slot holding `key`, or `cap` when it is absent.
-    @[unsafe]
-    fun find![Q](self: *Self, key: *Q) -> usize {
-        self.arena.check();
-        var idx = (core.hash_of_key(key, self.seed) as usize) % self.cap;
-        for var step: usize = 0; step < self.cap; step += 1 {
-            const st = self.state(idx);
-            if st == 0 {
-                break;
-            }
-            if st == 1 and core.is_same_key(self.key_slot(idx) as *K, key) {
-                return idx;
-            }
-            idx = (idx + 1) % self.cap;
-        }
-        return self.cap;
-    }
-
-    @[unsafe]
-    fun rehash(self: *mut Self, new_cap: usize) {
-        const ksz = size_of![K]();
-        const vsz = size_of![V]();
-        const old_states = self.states;
-        const old_keys = self.keys;
-        const old_vals = self.vals;
-        const old_cap = self.cap;
-
-        self.states = self.arena.alloc(new_cap);
-        slang_rt_mem_set(self.states, 0, new_cap as i64);
-        self.keys = self.arena.alloc(core.bytes_of![K](new_cap));
-        self.vals = self.arena.alloc(core.bytes_of![V](new_cap));
-        self.cap = new_cap;
-        self.length = 0;
-        self.tombstones = 0;
-
-        for var i: usize = 0; i < old_cap; i += 1 {
-            if ptr_read![u8](ptr_offset(old_states, i)) == 1 {
-                _ = self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
-            }
-        }
-        self.arena.free(old_states, old_cap);
-        self.arena.free(old_keys, old_cap * ksz);
-        self.arena.free(old_vals, old_cap * vsz);
-    }
-
-    /// Adds or replaces the value of `key` and returns the replaced value.
-    @[unsafe]
-    pub fun insert(self: *mut Self, key: K, val: V) -> Option![V] {
-        const found = self.find(key.&);
-        if found < self.cap {
-            const old = ptr_read![V](self.val_slot(found));
-            ptr_write![V](self.val_slot(found), move val);
-            return Option![V].Some(old);
-        }
-        // Tombstones count too: lookups only stop at a never-used slot.
-        if (self.length + self.tombstones + 1) * 10 >= self.cap * 7 {
-            self.rehash(if self.length * 2 >= self.cap { yield self.cap * 2; } else { yield self.cap; });
-        }
-        var idx = (core.hash_of_key(key.&, self.seed) as usize) % self.cap;
-        for self.state(idx) == 1 {
-            idx = (idx + 1) % self.cap;
-        }
-        if self.state(idx) == 2 {
-            self.tombstones -= 1;
-        }
-        ptr_write![u8](ptr_offset(self.states, idx), 1);
-        ptr_write![K](self.key_slot(idx), move key);
-        ptr_write![V](self.val_slot(idx), move val);
-        self.length += 1;
-        return Option![V].None;
-    }
-
-    @[unsafe]
-    pub fun get(self: *Self, key: core.Lent![K]) -> Option![*V] {
-        const idx = self.find(key.&);
-        if idx == self.cap {
-            return Option![*V].None;
-        }
-        return Option![*V].Some(self.val_slot(idx) as *V);
-    }
-
-    @[unsafe]
-    pub fun get_mut(self: *mut Self, key: core.Lent![K]) -> Option![*mut V] {
-        const idx = self.find(key.&);
-        if idx == self.cap {
-            return Option![*mut V].None;
-        }
-        return Option![*mut V].Some(self.val_slot(idx) as *mut V);
-    }
-
-    /// The address of the value of `key`; the program stops when there is none.
-    @[unsafe]
-    fun checked_slot(self: *Self, key: core.Lent![K]) -> RawPtr {
-        const idx = self.find(key.&);
-        if idx == self.cap {
-            slang_rt_panic(str_ptr("RT0019"), str_ptr("the HashMap has no such key"));
-        }
-        return self.val_slot(idx);
-    }
-
-    @[unsafe]
-    op [](self: *Self, key: core.Lent![K]) -> *V {
-        return self.checked_slot(key) as *V;
-    }
-
-    /// Only replaces a value that is there; `insert` adds one.
-    @[unsafe]
-    op []mut(self: *mut Self, key: core.Lent![K]) -> *mut V {
-        return self.checked_slot(key) as *mut V;
-    }
-
-    pub fun contains(self: *Self, key: core.Lent![K]) -> bool {
-        return self.find(key.&) < self.cap;
-    }
-
-    /// Removes `key` and returns its value.
-    @[unsafe]
-    pub fun remove(self: *mut Self, key: core.Lent![K]) -> Option![V] {
-        const idx = self.find(key.&);
-        if idx == self.cap {
-            return Option![V].None;
-        }
-        ptr_write![u8](ptr_offset(self.states, idx), 2);
-        self.length -= 1;
-        self.tombstones += 1;
-        drop_in_place![K](self.key_slot(idx));
-        return Option![V].Some(ptr_read![V](self.val_slot(idx)));
-    }
-
-    @[unsafe]
-    pub fun clear(self: *mut Self) {
-        self.arena.check();
-        for var i: usize = 0; i < self.cap; i += 1 {
-            if self.state(i) == 1 {
-                drop_in_place![K](self.key_slot(i));
-                drop_in_place![V](self.val_slot(i));
-            }
-        }
-        slang_rt_mem_set(self.states, 0, self.cap as i64);
-        self.length = 0;
-        self.tombstones = 0;
-    }
-
-    @[unsafe]
-    pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap})");
-    }
-
-    @[unsafe]
-    pub fun drop(self: *mut Self) {
-        if self.cap != 0 and self.arena.is_live() {
-            self.clear();
-            self.arena.free(self.states, self.cap);
-            self.arena.free(self.keys, self.cap * size_of![K]());
-            self.arena.free(self.vals, self.cap * size_of![V]());
-        }
-        self.length = 0;
-        self.cap = 0;
-    }
-}
-
-/// A copy of the value of `key`, or `fallback` when there is none.
-pub fun HashMap![K: Eq + Hash, V: Copy].get_or(self: *Self, key: core.Lent![K], fallback: V) -> V {
-    return match self.get(key) {
-        Some(value) => value.*,
-        None => fallback,
-    };
-}
-
-/// Whether both have the same keys with equal values.
-@[unsafe]
-op HashMap![K: Eq + Hash, V: Eq].==(self: *Self, other: *Self) -> bool {
-    self.arena.check();
-    if self.length != other.length {
-        return false;
-    }
-    for var i: usize = 0; i < self.cap; i += 1 {
-        if self.state(i) == 1 and not other.holds(self.key_slot(i) as *K, self.val_slot(i) as *V) {
-            return false;
-        }
-    }
-    return true;
-}
-
-@[unsafe]
-fun HashMap![K: Eq + Hash, V: Eq].holds(self: *Self, key: *K, value: *V) -> bool {
-    const idx = self.find(key);
-    return idx < self.cap and (self.val_slot(idx) as *V).* == value.*;
-}
-
-pub struct HashSet![T: Eq + Hash] {
-    inner: HashMap![T, u8];
-
-    pub fun new(cap: usize = 16) -> Self {
-        return HashSet![T].{ inner: HashMap![T, u8](cap: cap) };
-    }
-
-    pub fun len(self: *Self) -> usize {
-        return self.inner.len();
-    }
-
-    pub fun is_empty(self: *Self) -> bool {
-        return self.len() == 0;
-    }
-
-    pub fun insert(self: *mut Self, val: T) -> bool {
-        return match self.inner.insert(move val, 1) {
-            Option.Some(_) => false,
-            Option.None => true,
-        };
-    }
-
-    pub fun contains(self: *Self, val: core.Lent![T]) -> bool {
-        return self.inner.contains(val);
-    }
-
-    pub fun remove(self: *mut Self, val: core.Lent![T]) -> bool {
-        return match self.inner.remove(val) {
-            Option.Some(_) => true,
-            Option.None => false,
-        };
-    }
-
-    @[unsafe]
-    pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![HashSet![T]]()}(cap: {self.inner.cap})");
     }
 }

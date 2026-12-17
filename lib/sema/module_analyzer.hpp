@@ -57,6 +57,7 @@ public:
 
 private:
     friend class IntegerMethods;
+    friend class Lengths;
     friend class LoopItems;
     friend class OperatorMethods;
 
@@ -336,7 +337,7 @@ private:
     /// @param out Bindings found so far; the first binding of a name wins.
     void unify_generic(const ast::TypeNode* pat, TypeId actual,
                        const std::set<std::string_view>& names,
-                       std::map<std::string_view, TypeId>& out) const;
+                       std::map<std::string_view, TypeId>& out);
 
     /// @brief Infers type arguments for a generic callee from its call arguments.
     ///
@@ -762,14 +763,17 @@ private:
 
     /// @brief The active region, as the region argument of a constructor call.
     ///
-    /// Constructors are the only calls that receive a region without asking:
-    /// what is written in a region block is built in that region. The caller
-    /// takes a region of its own only if @p ctor turns out to allocate.
+    /// Only constructors receive a region without asking. The caller takes one of
+    /// its own only if @p ctor turns out to allocate.
     /// @param ctor Constructor being called.
     /// @param span Source span of the call.
     /// @return Expression reading the active region.
     std::unique_ptr<HirExpr> region_of_construction(const std::string& ctor,
                                                     source::SourceSpan span);
+
+    /// @brief Returns whether a result can only hold references that the arguments
+    ///        held before, see `HirCall::returns_held`.
+    [[nodiscard]] bool returns_held(const FnSig& sig) const;
 
     /// @brief Lowers the default value of a parameter for a call that leaves it
     ///        out, with the names that its function sees, not its caller.
@@ -790,9 +794,7 @@ private:
                                         source::SourceSpan span);
 
     /// @brief Lowers a call to the known function, method, or constructor @p target.
-    ///
-    /// Every direct call syntax ends here, so generic inference, default
-    /// arguments, arity checks, and call options behave the same everywhere.
+    ///        Every direct call syntax ends here, so all behave the same.
     /// @param target Canonical callee name in `fn_sigs_`.
     /// @param recv Lowered `self` argument, or `nullptr`.
     /// @param site Call being lowered.
@@ -809,7 +811,6 @@ private:
     ///        arguments if omitted, or the zero value of a type without one.
     /// @param base Canonical struct name in `struct_decls_`.
     /// @param site Call being lowered; `generic_args` applies to the struct.
-    /// @return The new value.
     std::unique_ptr<HirExpr> lower_constructor_call(const std::string& base,
                                                     CallSite site);
 
@@ -853,6 +854,12 @@ private:
                                               const ast::CallExpr& call,
                                               source::SourceSpan span,
                                               bool is_coro_spawn);
+
+    /// @brief Infers the type arguments of `Type` in `Type.method(args...)`.
+    /// @return Canonical name of the type, or nothing after an error.
+    std::optional<std::string> infer_owner(const std::string& owner,
+                                           std::string_view method,
+                                           CallSite& site);
 
     /// @brief Lowers `target.name(args...)`: a static method, an enum variant, a
     ///        function of a module, or a method of a value.

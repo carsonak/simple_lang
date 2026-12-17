@@ -112,12 +112,45 @@ bool mentions_generic(const ast::TypeNode* node,
     if (const auto* st = std::get_if<ast::SliceType>(&node->kind))
         return mentions_generic(st->elem, names);
     if (const auto* at = std::get_if<ast::ArrayType>(&node->kind))
-        return mentions_generic(at->elem, names);
+    {
+        const auto* length = std::get_if<ast::IdentExpr>(&at->length->kind);
+        return (length != nullptr && names.contains(length->name)) ||
+               mentions_generic(at->elem, names);
+    }
     if (const auto* ft = std::get_if<ast::FunType>(&node->kind))
         return any(ft->params) || mentions_generic(ft->ret, names);
     if (const auto* tt = std::get_if<ast::TupleType>(&node->kind))
         return any(tt->elems);
     return false;
+}
+
+bool is_made_of_params(const ast::TypeNode* node,
+                       const std::map<std::string, hir::TypeId>& params)
+{
+    if (node == nullptr)
+        return true;
+    const auto each = [&params](const auto& nodes) {
+        return std::ranges::all_of(nodes, [&params](const ast::TypeNode* n) {
+            return is_made_of_params(n, params);
+        });
+    };
+    if (const auto* tuple = std::get_if<ast::TupleType>(&node->kind))
+        return each(tuple->elems);
+    if (const auto* array = std::get_if<ast::ArrayType>(&node->kind))
+        return is_made_of_params(array->elem, params);
+    const auto* named = std::get_if<ast::NamedType>(&node->kind);
+    if (named == nullptr || named->path.empty())
+        return false;
+    const std::string_view name = named->path.back();
+    if (named->path.size() == 1 && params.contains(std::string(name)))
+        return true;
+    if (name == "Option" || name == "Result")
+        return each(named->generic_args);
+    hir::TypeTable types;
+    const auto plain = types.resolve_builtin(name);
+    return named->path.size() == 1 && plain &&
+           (types.is_fixed_int(*plain) || *plain == types.bool_ty() ||
+            *plain == types.char_ty());
 }
 
 } // namespace slang::sema

@@ -168,11 +168,16 @@ struct TupleType {
 /// @brief Error placeholder type used during syntax error recovery.
 struct ErrorType {};
 
+/// @brief A number among type arguments (`f![3]`), which is an array length.
+struct LengthArg {
+    const Expr* value = nullptr; ///< The literal.
+};
+
 /// @brief Variant wrapper for all AST type nodes anchored to a SourceSpan.
 struct TypeNode {
     /// @brief Variant type enumerating all AST type node kinds.
     using Kind = std::variant<NamedType, PointerType, SliceType, ArrayType,
-                              FunType, TupleType, ErrorType>;
+                              FunType, TupleType, LengthArg, ErrorType>;
 
     source::SourceSpan span; ///< Source span covering this type annotation.
     Kind kind;               ///< Concrete type syntax variant.

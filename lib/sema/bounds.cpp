@@ -1,6 +1,7 @@
 /// @file
 /// @brief Bounds on type parameters, and the check of generic bodies.
 
+#include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -39,13 +40,18 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
     const TypeId type = resolve_type(node, env, {});
     if (type == mod_.types.error_ty())
         return std::nullopt;
+    if (type == mod_.types.usize_ty())
+        return Bound{.kind = Bound::Length};
     const auto* iface =
         std::get_if<InterfaceType>(&mod_.types.get(type).kind);
     if (iface == nullptr) {
         report_once(Code::S0008,
                     support::format("'{}' is not an interface",
                                 mod_.types.to_string(type)),
-                    node->span);
+                    node->span,
+                    mod_.types.is_fixed_int(type)
+                        ? "only 'usize' can stand here, for an array length"
+                        : "");
         return std::nullopt;
     }
     if (iface->name.starts_with("std.core.")) {
@@ -76,7 +82,7 @@ bool ModuleAnalyzer::mentions_param(TypeId type) const
     if (const auto* sl = std::get_if<SliceType>(&kind))
         return mentions_param(sl->elem);
     if (const auto* a = std::get_if<ArrayType>(&kind))
-        return mentions_param(a->elem);
+        return a->length_param != kInvalidTypeId || mentions_param(a->elem);
     if (const auto* t = std::get_if<TupleType>(&kind))
         return std::ranges::any_of(
             t->elems, [this](TypeId e) { return mentions_param(e); });
@@ -115,7 +121,19 @@ TypeId ModuleAnalyzer::substitute(TypeId type, TypeId self, TypeId iface,
     if (const auto* sl = std::get_if<SliceType>(&kind))
         return mod_.types.intern_slice(sub(sl->elem), sl->is_mut);
     if (const auto* a = std::get_if<ArrayType>(&kind))
-        return mod_.types.intern_array(sub(a->elem), a->length);
+    {
+        const TypeId elem = sub(a->elem);
+        const TypeId length = a->length_param == kInvalidTypeId
+                                  ? kInvalidTypeId
+                                  : sub(a->length_param);
+        const auto* known = length == kInvalidTypeId
+                                ? nullptr
+                                : std::get_if<LengthType>(
+                                      &mod_.types.get(length).kind);
+        return known != nullptr
+                   ? mod_.types.intern_array(elem, known->value)
+                   : mod_.types.intern_array(elem, a->length, length);
+    }
     if (const auto* t = std::get_if<TupleType>(&kind)) {
         std::vector<TypeId> elems;
         for (const TypeId e : t->elems)
@@ -313,6 +331,12 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
                  "'bool', and 'char' in one step; use a 'Mutex' for others";
         break;
     }
+    case Bound::Length:
+        name = "usize";
+        ok = std::holds_alternative<LengthType>(kind);
+        detail = "an array length is expected here: a number, a constant, or a "
+                 "parameter declared with ': usize'";
+        break;
     case Bound::Interface:
         name = types.to_string(bound.iface);
         if (!is_type_param(type)) {
@@ -357,9 +381,21 @@ ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
         env[std::string(gparams[i].name)] = gargs[i];
     bool ok = true;
     for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
+        bool takes_length = false;
         for (const ast::TypeNode* node : gparams[i].bounds) {
             const auto bound = resolve_bound(node, env);
+            takes_length |= bound && bound->kind == Bound::Length;
             ok = bound && check_bound(gargs[i], *bound, span) && ok;
+        }
+        if (ok && !takes_length && Lengths(*this).is_length(gargs[i])) {
+            ok = false;
+            if (span)
+                report_once(
+                    Code::S0008,
+                    support::format("'{}' is a length, but '{}' stands for a type",
+                                    mod_.types.to_string(gargs[i]),
+                                    gparams[i].name),
+                    *span);
         }
     }
     return ok;

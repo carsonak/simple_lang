@@ -11,6 +11,7 @@
 - [Structs, enums, and interfaces](guide/structs_and_enums.md)
 - [Operators](guide/operators.md)
 - [Ownership and references](guide/ownership.md)
+- [Collections](guide/collections.md)
 - [Missing values and errors](guide/errors.md)
 - [Modules and tests](guide/modules.md)
 

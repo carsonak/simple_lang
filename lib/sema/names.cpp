@@ -3,6 +3,7 @@
 
 #include "module_analyzer.hpp"
 
+#include "lengths.hpp"
 #include "operator_methods.hpp"
 #include "slang/support/format.hpp"
 #include "syntax_queries.hpp"
@@ -33,7 +34,7 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
         std::vector<TypeId> gargs;
         for (const ast::TypeNode* a : generic_args)
             gargs.push_back(
-                resolve_type(a, *cur_type_env_, cur_owner_struct_));
+                Lengths(*this).argument(a, *cur_type_env_, cur_owner_struct_));
         target = instantiate_generic_fun(name, gargs, span);
         if (target.empty())
             return error_expr(span);
@@ -103,6 +104,8 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
     const std::string raw_name(id.name);
     if (const auto* loc = lookup_local(raw_name))
         return read_local(*loc, span);
+    if (auto length = Lengths(*this).read(raw_name, span))
+        return length;
     if (const std::string* imported = find_import(raw_name, span)) {
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),
@@ -182,7 +185,7 @@ ModuleAnalyzer::resolve_enum_name(const std::string& name,
         it->second->generics.size() == generic_args.size()) {
         std::map<std::string, TypeId> env = *cur_type_env_;
         for (std::size_t i = 0; i < generic_args.size(); ++i) {
-            env[std::string(it->second->generics[i].name)] = resolve_type(
+            env[std::string(it->second->generics[i].name)] = Lengths(*this).argument(
                 generic_args[i], *cur_type_env_, cur_owner_struct_);
         }
         const ScopedModulePrefix in_module(cur_module_prefix_,

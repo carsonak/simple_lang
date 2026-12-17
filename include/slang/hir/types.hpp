@@ -84,6 +84,15 @@ struct SliceType {
 struct ArrayType {
     TypeId elem = kInvalidTypeId; ///< Element type.
     std::uint64_t length = 0;     ///< Compile-time element count.
+    /// The parameter that is the length, while the body of a generic function is
+    /// checked as written; `length` is then 0. Otherwise invalid.
+    TypeId length_param = kInvalidTypeId;
+};
+
+/// @brief An array length as a type argument, such as the `3` of `f![3]`. No value
+///        has this type.
+struct LengthType {
+    std::uint64_t value = 0; ///< The number.
 };
 
 /// @brief Tuple type (`(A, B)`).
@@ -159,7 +168,7 @@ struct Type {
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
         BigFloatType, UntypedIntType, UntypedFloatType, PointerType,
         RawPtrType, SliceType, ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
-        TypeParamType, RegionType,
+        TypeParamType, LengthType, RegionType,
         TaskType, ChanType, AnyType, UnionType>;
 
     Kind kind; ///< Concrete semantic type variant.
@@ -267,8 +276,15 @@ public:
     /// @brief Interns a fixed-size array type `[N]T`.
     /// @param elem Element TypeId.
     /// @param length Compile-time element count.
+    /// @param length_param Parameter that stands for the length, if one does.
     /// @return Interned TypeId.
-    [[nodiscard]] TypeId intern_array(TypeId elem, std::uint64_t length);
+    [[nodiscard]] TypeId intern_array(TypeId elem, std::uint64_t length,
+                                      TypeId length_param = kInvalidTypeId);
+
+    /// @brief Interns an array length that is a type argument.
+    /// @param value The number.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_length(std::uint64_t value);
 
     /// @brief Interns a tuple type `(T1, T2, ...)`.
     /// @param elems Ordered element TypeIds.
