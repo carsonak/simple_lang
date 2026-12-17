@@ -2,6 +2,7 @@
 /// @brief Implementation of slang::hir::TypeTable.
 
 #include "slang/hir/types.hpp"
+#include "slang/hir/hir.hpp"
 
 #include "slang/ast/ast.hpp"
 
@@ -444,6 +445,35 @@ std::string TypeTable::to_code(TypeId id) const
         if (end < full.size())
             out += full[end];
         i = end + 1;
+    }
+    return out;
+}
+
+std::string written_name(const HirFunction& fn, const TypeTable& types)
+{
+    const std::string_view name = fn.name;
+    const auto member = name.rfind('.');
+    // A method of an instance: its owner is the type of `self`.
+    if (member != std::string_view::npos &&
+        name.substr(0, member).contains("__") && !fn.params.empty() &&
+        fn.locals[fn.params[0]].name == "self") {
+        TypeId owner = fn.locals[fn.params[0]].type;
+        if (const auto* ptr = std::get_if<PointerType>(&types.get(owner).kind))
+            owner = ptr->pointee;
+        return types.to_string(owner) + std::string(name.substr(member));
+    }
+    // An instance of a generic function: the part after `__` names its
+    // arguments, which the source does not write at the call.
+    std::string out;
+    for (std::size_t i = 0; i < name.size();) {
+        const auto mark = name.find("__", i);
+        if (mark == std::string_view::npos) {
+            out += name.substr(i);
+            break;
+        }
+        out += name.substr(i, mark - i);
+        const auto next = name.find('.', mark);
+        i = next == std::string_view::npos ? name.size() : next;
     }
     return out;
 }

@@ -118,6 +118,104 @@ std::string_view to_string(TokenKind kind) noexcept
     return "INVALID";
 }
 
+namespace {
+
+/// @brief Gives the text that stands for a punctuation token in source.
+/// @param kind Token kind of an operator or symbol.
+/// @return The source text, or an empty view for other kinds.
+std::string_view punctuation(TokenKind kind) noexcept
+{
+    switch (kind) {
+    case TokenKind::Plus: return "+";
+    case TokenKind::Minus: return "-";
+    case TokenKind::Star: return "*";
+    case TokenKind::StarStar: return "**";
+    case TokenKind::Slash: return "/";
+    case TokenKind::Percent: return "%";
+    case TokenKind::Amp: return "&";
+    case TokenKind::Pipe: return "|";
+    case TokenKind::Caret: return "^";
+    case TokenKind::Tilde: return "~";
+    case TokenKind::LessLess: return "<<";
+    case TokenKind::GreaterGreater: return ">>";
+    case TokenKind::Equal: return "=";
+    case TokenKind::EqualEqual: return "==";
+    case TokenKind::BangEqual: return "!=";
+    case TokenKind::Less: return "<";
+    case TokenKind::LessEqual: return "<=";
+    case TokenKind::Spaceship: return "<=>";
+    case TokenKind::Greater: return ">";
+    case TokenKind::GreaterEqual: return ">=";
+    case TokenKind::PlusEqual: return "+=";
+    case TokenKind::MinusEqual: return "-=";
+    case TokenKind::StarEqual: return "*=";
+    case TokenKind::StarStarEqual: return "**=";
+    case TokenKind::SlashEqual: return "/=";
+    case TokenKind::PercentEqual: return "%=";
+    case TokenKind::AmpEqual: return "&=";
+    case TokenKind::PipeEqual: return "|=";
+    case TokenKind::CaretEqual: return "^=";
+    case TokenKind::LessLessEqual: return "<<=";
+    case TokenKind::GreaterGreaterEqual: return ">>=";
+    case TokenKind::Arrow: return "->";
+    case TokenKind::FatArrow: return "=>";
+    case TokenKind::LeftArrow: return "<-";
+    case TokenKind::GenericOpen: return "![";
+    case TokenKind::DotLBrace: return ".{";
+    case TokenKind::DotDot: return "..";
+    case TokenKind::DotDotDot: return "...";
+    case TokenKind::Dot: return ".";
+    case TokenKind::Colon: return ":";
+    case TokenKind::Question: return "?";
+    case TokenKind::At: return "@";
+    case TokenKind::LParen: return "(";
+    case TokenKind::RParen: return ")";
+    case TokenKind::LBrace: return "{";
+    case TokenKind::RBrace: return "}";
+    case TokenKind::LBracket: return "[";
+    case TokenKind::RBracket: return "]";
+    case TokenKind::Comma: return ",";
+    case TokenKind::Semicolon: return ";";
+    case TokenKind::Backslash: return "\\";
+    default: return {};
+    }
+}
+
+} // namespace
+
+std::string describe(const Token& token)
+{
+    const auto kind = token.kind;
+    if (const auto text = punctuation(kind); !text.empty())
+        return support::format("'{}'", text);
+    const auto name = to_string(kind);
+    if (kind == TokenKind::KwSelfType)
+        return "'Self'";
+    if (name.starts_with("KW_")) {
+        std::string word(name.substr(3));
+        for (auto& c : word)
+            c = static_cast<char>(c - 'A' + 'a');
+        return support::format("'{}'", word);
+    }
+    switch (kind) {
+    case TokenKind::EndOfFile: return "the end of the file";
+    case TokenKind::Identifier:
+        return support::format("the name '{}'", token.lexeme);
+    case TokenKind::Integer:
+    case TokenKind::Float:
+        return support::format("the number {}", token.lexeme);
+    case TokenKind::Char: return "a character";
+    case TokenKind::String:
+    case TokenKind::ByteString:
+    case TokenKind::FStringStart: return "a text";
+    case TokenKind::CommentLine:
+    case TokenKind::CommentBlock:
+    case TokenKind::DocCommentLine:
+    case TokenKind::DocCommentBlock: return "a comment";
+    default: return "a part of a text";
+    }
+}
+
 std::string format_token(const Token& token)
 {
     const auto line = token.span.start.line;

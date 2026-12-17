@@ -3,6 +3,8 @@
 
 #include "name_lookup.hpp"
 
+#include "slang/support/spelling.hpp"
+
 #include "slang/support/format.hpp"
 #include "syntax_queries.hpp"
 
@@ -139,6 +141,77 @@ void NameLookup::require_visible_field(const HirStruct& owner,
                 span,
                 hint.empty() ? "only fields marked 'pub' can be used here"
                              : std::move(hint));
+}
+
+namespace {
+
+/// @brief Offers each name of a map whose key starts with @p prefix and has
+///        no further `.` after it, without the prefix.
+/// @param map Declarations by qualified name.
+/// @param prefix Module or type and a trailing `.`.
+/// @param out Collects the names.
+template <typename Map>
+void offer_members(const Map& map, const std::string& prefix,
+                   support::Closest& out)
+{
+    for (auto it = map.lower_bound(prefix);
+         it != map.end() && it->first.starts_with(prefix); ++it) {
+        const std::string_view rest =
+            std::string_view(it->first).substr(prefix.size());
+        if (!rest.contains('.'))
+            out.offer(rest);
+    }
+}
+
+} // namespace
+
+std::string NameLookup::near_name(std::string_view name,
+                                  source::SourceSpan span) const
+{
+    support::Closest near(name);
+    for (std::size_t s = scopes_.size(); s > 0; --s)
+        for (const LocalId id : scopes_[s - 1].declared_locals)
+            near.offer(local_states_[id].name);
+    const std::string own =
+        cur_module_prefix_.empty() ? std::string{} : cur_module_prefix_ + ".";
+    offer_members(fn_sigs_, own, near);
+    offer_members(const_decls_, own, near);
+    offer_members(struct_decls_, own, near);
+    offer_members(enum_decls_, own, near);
+    offer_members(interface_decls_, own, near);
+    offer_members(alias_decls_, own, near);
+    if (const auto file = import_aliases_.find(span.start.file);
+        file != import_aliases_.end())
+        for (const auto& [alias, _] : file->second)
+            near.offer(alias);
+    for (const std::string_view builtin :
+         {"Region", "Task", "Chan", "drop", "guard", "print", "println",
+          "eprint", "eprintln", "dbg", "bigrat", "bigfloat", "Option", "Result",
+          "Ordering", "FmtBuf", "panic", "assert", "check"})
+        near.offer(builtin);
+    return near.hint();
+}
+
+std::string NameLookup::near_member(TypeId owner,
+                                    std::string_view member) const
+{
+    if (const auto* ptr = std::get_if<PointerType>(&mod_.types.get(owner).kind))
+        owner = ptr->pointee;
+    support::Closest near(member);
+    const auto& kind = mod_.types.get(owner).kind;
+    if (const auto* st = std::get_if<StructType>(&kind)) {
+        if (st->struct_id < mod_.structs.size())
+            for (const auto& field : mod_.structs[st->struct_id].fields)
+                near.offer(field.name);
+        offer_members(fn_sigs_, st->name + ".", near);
+        if (!st->origin.base.empty())
+            offer_members(fn_sigs_, st->origin.base + ".", near);
+    } else if (const auto* en = std::get_if<EnumType>(&kind)) {
+        offer_members(fn_sigs_, en->name + ".", near);
+        if (!en->origin.base.empty())
+            offer_members(fn_sigs_, en->origin.base + ".", near);
+    }
+    return near.hint();
 }
 
 } // namespace slang::sema

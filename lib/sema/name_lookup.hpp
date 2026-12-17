@@ -77,6 +77,20 @@ struct NameLookup : AnalyzerState {
     void report_once(Code code, std::string message, source::SourceSpan span,
                      std::string hint = {});
 
+    /// @brief Finds a name in reach that an unknown one was perhaps meant to be.
+    /// @param name The name as written, which names nothing.
+    /// @param span Where it is written, which decides whose imports count.
+    /// @return A hint such as `did you mean 'count'?`, or an empty string.
+    [[nodiscard]] std::string near_name(std::string_view name,
+                                        source::SourceSpan span) const;
+
+    /// @brief Finds a field or method of a type near a misspelled one.
+    /// @param owner Type whose member was asked for; a pointer is looked through.
+    /// @param member The member as written.
+    /// @return A hint such as `did you mean 'push'?`, or an empty string.
+    [[nodiscard]] std::string near_member(TypeId owner,
+                                          std::string_view member) const;
+
 private:
     /// @brief Tells whether an item is declared without `pub`.
     /// @param name Its qualified name.

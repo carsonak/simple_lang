@@ -59,6 +59,11 @@ private:
     bool match(lexer::TokenKind kind) noexcept;
     bool expect(lexer::TokenKind kind, std::string_view expected_desc);
 
+    /// @brief Finds where the bracket that @p closing would close was opened.
+    /// @param closing `)`, `]` or `}`.
+    /// @return A hint naming its line when that is not the current one, else empty.
+    [[nodiscard]] std::string opened_at(lexer::TokenKind closing) const;
+
     std::string_view take_doc_comments(ast::BumpArena& arena);
     void skip_trivia() noexcept;
 

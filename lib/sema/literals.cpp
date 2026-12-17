@@ -7,6 +7,7 @@
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -302,10 +303,13 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
             }
         }
         if (!found) {
+            support::Closest near(f.name);
+            for (const auto& field : hs.fields)
+                near.offer(field.name);
             diag_.report(
                 Code::S0017,
                 support::format("struct '{}' has no field '{}'", hs.name, f.name),
-                f.span);
+                f.span, near.hint());
         }
     }
     for (std::size_t i = 0; i < hsl.fields.size(); ++i) {

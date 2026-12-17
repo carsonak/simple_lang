@@ -685,3 +685,28 @@ TEST_CASE("A String changes only where it may, and moves like other values",
     CHECK(error_codes(in_fun("const a = String(); const n: i64 = move a;")) ==
           "S0010");
 }
+
+TEST_CASE("A misspelled name gets the nearest one as a hint", "[sema][diag]")
+{
+    const auto hint_of = [](const char* src) {
+        DiagnosticEngine diag;
+        analyze_src(src, diag);
+        REQUIRE(!diag.diagnostics().empty());
+        return diag.diagnostics().front().hint;
+    };
+    CHECK(hint_of("fun f() -> i64 { const count = 1; return cuont; }") ==
+          "did you mean 'count'?");
+    CHECK(hint_of("fun f() { prnitln(\"x\"); }") == "did you mean 'println'?");
+    CHECK(hint_of("struct P { width: i64; } "
+                  "fun f(p: P) -> i64 { return p.widht; }") ==
+          "did you mean 'width'?");
+    CHECK(hint_of("struct P { width: i64; "
+                  "fun area(self: *Self) -> i64 { return self.width; } } "
+                  "fun f(p: P) -> i64 { return p.aera(); }") ==
+          "did you mean 'area'?");
+    CHECK(hint_of("struct P { width: i64; } "
+                  "fun f() -> P { return P.{ widht: 1 }; }") ==
+          "did you mean 'width'?");
+    // Nothing near: no hint.
+    CHECK(hint_of("fun f() -> i64 { const count = 1; return total; }").empty());
+}

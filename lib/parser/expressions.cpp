@@ -328,8 +328,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
 
     fail(
         Code::P0009,
-        support::format("expected expression, found '{}'",
-                    lexer::to_string(tok.kind)),
+        support::format("expected expression, found {}",
+                    lexer::describe(tok)),
         tok.span);
     if (!at_eof() && tok.kind != lexer::TokenKind::Semicolon &&
         tok.kind != lexer::TokenKind::RBrace &&

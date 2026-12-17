@@ -315,7 +315,7 @@ const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
 
     fail(
         Code::P0007,
-        support::format("expected pattern, found '{}'", lexer::to_string(tok.kind)),
+        support::format("expected pattern, found {}", lexer::describe(tok)),
         tok.span);
     advance();
     return arena.make<ast::Pattern>(

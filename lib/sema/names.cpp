@@ -139,7 +139,8 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
     }
 
     report_once(
-        Code::S0006, support::format("unresolved identifier '{}'", name), span);
+        Code::S0006, support::format("unresolved identifier '{}'", name), span,
+        near_name(id.name, span));
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),
         .span = span,
@@ -358,7 +359,7 @@ ModuleAnalyzer::lower_member(std::unique_ptr<HirExpr> tgt,
                         ref != nullptr ? ref->name
                                        : mod_.types.to_string(base_ty),
                         f.field),
-            span);
+            span, near_member(base_ty, f.field));
     }
     return error_expr(span);
 }

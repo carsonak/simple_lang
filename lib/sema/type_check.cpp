@@ -444,7 +444,8 @@ private:
                  ++i) {
                 const HirLocal& param = fn.locals[fn.params[i]];
                 require(e.args[i].get(), param.type,
-                        support::format("'{}' of '{}'", param.name, fn.name));
+                        support::format("'{}' of '{}'", param.name,
+                                        written_name(fn, mod_.types)));
             }
         } else if (e.callee_expr != nullptr || e.callee_name == kInterfaceCall) {
             const auto* ft = std::get_if<FunctionType>(

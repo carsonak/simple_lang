@@ -116,6 +116,11 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         SOURCES support/test_process.cpp
         LIBRARIES slang_support
     )
+    slang_add_test(
+        test_spelling
+        SOURCES support/test_spelling.cpp
+        LIBRARIES slang_support
+    )
     add_subdirectory(lang)
     target_compile_definitions(
         test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"

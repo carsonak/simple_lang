@@ -373,6 +373,12 @@ private:
                                         test_.expected.end());
         const fs::path root = test_.entry.parent_path();
         for (const std::string_view line : lines(result.err)) {
+            // A message speaks the language of the source: no token kinds and
+            // no mangled names.
+            // The lexer's messages (L codes) quote the source as it is.
+            for (const std::string_view inner : {"SYM_", "OP_", "KW_", "__"})
+                if (line.contains(inner) && !line.contains("error[L"))
+                    report_.push_back(std::format("internal name: {}", line));
             const auto finding = read_finding(line, root);
             auto it = finding ? expected.find(*finding) : expected.end();
             if (finding && it == expected.end())

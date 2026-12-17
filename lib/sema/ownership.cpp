@@ -99,8 +99,9 @@ private:
             fn.ret_type != mod_.types.void_ty() &&
             fn.ret_type != mod_.types.error_ty()) {
             report(Code::S0032,
-                   support::format("'{}' can end without returning a '{}'", fn.name,
-                               mod_.types.to_string(fn.ret_type)),
+                   support::format("'{}' can end without returning a '{}'",
+                                   written_name(fn, mod_.types),
+                                   mod_.types.to_string(fn.ret_type)),
                    fn.span, "every path must end in 'return'");
         }
     }

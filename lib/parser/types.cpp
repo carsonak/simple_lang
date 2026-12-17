@@ -176,7 +176,7 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena)
     const auto& tok = peek();
     fail(
         Code::P0004,
-        support::format("expected type, found '{}'", lexer::to_string(tok.kind)),
+        support::format("expected type, found {}", lexer::describe(tok)),
         tok.span);
     return arena.make<ast::TypeNode>(
         ast::TypeNode{.span = tok.span, .kind = ast::ErrorType{}});

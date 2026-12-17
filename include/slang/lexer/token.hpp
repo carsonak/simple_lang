@@ -162,6 +162,11 @@ struct Token {
 /// @return Static string view naming @p kind.
 [[nodiscard]] std::string_view to_string(TokenKind kind) noexcept;
 
+/// @brief Describes a token as a message to the user names it, by its source text.
+/// @param token Token to describe, such as `')'`, `'fun'` or `the name 'x'`.
+/// @return The description, quoted where it is source text.
+[[nodiscard]] std::string describe(const Token& token);
+
 /// @brief Formats a Token for human-readable CLI or trace output (`:line:col KIND`).
 /// @param token Token to format.
 /// @return Formatted single-line token description.

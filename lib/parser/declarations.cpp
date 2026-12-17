@@ -169,7 +169,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     fail(
         Code::P0002,
         support::format("unexpected token '{}' at top level",
-                    lexer::to_string(tok.kind)),
+                    lexer::describe(tok)),
         tok.span,
         "expected 'import', 'fun', 'struct', 'enum', 'interface', 'type', or 'const'");
     advance();
@@ -464,7 +464,7 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
             fail(
                 Code::P0003,
                 support::format("unexpected token '{}' in struct body",
-                            lexer::to_string(tok.kind)),
+                            lexer::describe(tok)),
                 tok.span, "expected field declaration or 'fun' method");
             advance();
         }

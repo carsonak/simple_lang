@@ -113,10 +113,39 @@ bool Parser::expect(lexer::TokenKind kind, std::string_view expected_desc)
         return false;
     }
     fail(Code::P0001,
-         support::format("expected {}, found '{}'", expected_desc,
-                         lexer::to_string(tok.kind)),
-         tok.span);
+         support::format("expected {}, found {}", expected_desc,
+                         lexer::describe(tok)),
+         tok.span, opened_at(kind));
     return false;
+}
+
+std::string Parser::opened_at(lexer::TokenKind closing) const
+{
+    using lexer::TokenKind;
+    const auto opens = [closing](TokenKind k) {
+        switch (closing) {
+        case TokenKind::RParen: return k == TokenKind::LParen;
+        case TokenKind::RBracket:
+            return k == TokenKind::LBracket || k == TokenKind::GenericOpen;
+        case TokenKind::RBrace:
+            return k == TokenKind::LBrace || k == TokenKind::DotLBrace;
+        default: return false;
+        }
+    };
+    // Walk back over pairs that are closed already.
+    std::size_t depth = 0;
+    for (std::size_t i = std::min(pos_, tokens_.size()); i > 0; --i) {
+        const lexer::Token& tok = tokens_[i - 1];
+        if (tok.kind == closing)
+            ++depth;
+        else if (opens(tok.kind) && depth-- == 0) {
+            if (tok.span.start.line == peek().span.start.line)
+                return {};
+            return support::format("the {} it closes is on line {}",
+                                   lexer::describe(tok), tok.span.start.line);
+        }
+    }
+    return {};
 }
 
 void Parser::fail(diag::Code code, std::string message, source::SourceSpan span,

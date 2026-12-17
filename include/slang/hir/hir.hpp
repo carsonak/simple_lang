@@ -555,6 +555,13 @@ struct HirFunction {
     source::SourceSpan span;       ///< Source span.
 };
 
+/// @brief Names a function as its source writes it, for messages.
+/// @param fn Function, perhaps an instance of a generic one or a method.
+/// @param types Type table that holds the types of @p fn.
+/// @return `std.collections.Vec![i64].push` for a method of an instance,
+///         `same` for an instance of the generic function `same`.
+[[nodiscard]] std::string written_name(const HirFunction& fn, const TypeTable& types);
+
 /// @brief Complete typed HIR output for a compiled module ready for LLVM codegen and `.slmod` export.
 struct HirModule {
     std::string name;                       ///< Canonical module name.

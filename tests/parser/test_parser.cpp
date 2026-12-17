@@ -272,3 +272,27 @@ deps = ["acme_crypto"]
 
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("Parser errors name tokens as written and where a bracket opened",
+          "[parser][diag]")
+{
+    DiagnosticEngine diag;
+    (void)parse_src("fun main() {\n    if true {\n        println(1);\n\n}\n",
+                    diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    const auto& open = diag.diagnostics().front();
+    CHECK(open.message == "expected '}' closing block, found the end of the file");
+    CHECK(open.hint == "the '{' it closes is on line 1");
+
+    DiagnosticEngine same_line;
+    (void)parse_src("fun main() { println(1, 2; }\n", same_line);
+    REQUIRE(same_line.diagnostics().size() == 1);
+    CHECK(same_line.diagnostics().front().message ==
+          "expected ')' closing call arguments, found ';'");
+    CHECK(same_line.diagnostics().front().hint.empty());
+
+    DiagnosticEngine name;
+    (void)parse_src("fun main() { const x = 1 y; }\n", name);
+    REQUIRE(!name.diagnostics().empty());
+    CHECK(name.diagnostics().front().message.contains("the name 'y'"));
+}
