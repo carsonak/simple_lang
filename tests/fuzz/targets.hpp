@@ -8,6 +8,8 @@
 #include <string_view>
 
 #include "generator.hpp"
+#include "mistakes.hpp"
+#include "tally.hpp"
 
 namespace slang::fuzz {
 
@@ -33,13 +35,23 @@ namespace slang::fuzz {
 /// @return What is wrong, or an empty string.
 [[nodiscard]] std::string check_references(const std::string& source);
 
+/// @brief Checks that the compiler finds a mistake: that it rejects the program
+///        with the right code on the right line, and nothing else, and accepts it
+///        without the mistake.
+/// @param mistake Programs from make_mistake().
+/// @return What is wrong, or an empty string.
+[[nodiscard]] std::string check_rejected(const Mistake& mistake);
+
 /// @brief Compiles any text, in this process, up to verified LLVM IR.
 ///
 /// The compiler may reject it, but must not crash, hang, or accept it and then
 /// fail to make correct IR. A crash ends this process.
 /// @param text Anything.
+/// @param stages If not null, counts the stage that rejected the text, to see
+///        how far the inputs get.
 /// @return What is wrong, or an empty string.
-[[nodiscard]] std::string check_text(const std::string& text);
+[[nodiscard]] std::string check_text(const std::string& text,
+                                     Tally* stages = nullptr);
 
 /// @brief Changes the tokens of a text: removes, repeats, swaps, or replaces
 ///        some, or inserts tokens of another text.

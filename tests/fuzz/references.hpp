@@ -4,21 +4,16 @@
 #ifndef SLANG_TESTS_FUZZ_REFERENCES_HPP
 #define SLANG_TESTS_FUZZ_REFERENCES_HPP
 
-#include <cstddef>
 #include <functional>
-#include <map>
 #include <string>
-#include <string_view>
 
 #include "generator.hpp"
+#include "tally.hpp"
 
 namespace slang::fuzz {
 
 /// @brief Answers whether the compiler accepts a program.
 using Accepts = std::function<bool(const std::string&)>;
-
-/// @brief How often the compiler accepted each entry of the generator's tables.
-using Tally = std::map<std::string_view, std::size_t>;
 
 /// @brief Returns a tally with every entry at 0. An entry that stays there is
 ///        never tried in a valid place, so it is wrong or useless.

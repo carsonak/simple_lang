@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "mistakes.hpp"
 #include "references.hpp"
 #include "targets.hpp"
 
@@ -115,19 +116,22 @@ std::vector<std::uint8_t> random_bytes(std::uint32_t seed, std::size_t count)
 
 /// @brief Checks files, then random inputs.
 /// @param argc Number of arguments.
-/// @param argv `programs`, `references` or `frontend`, files or directories,
+/// @param argv `programs`, `references`, `rejected` or `frontend`, files or
+///             directories (not for `rejected`),
 ///             `--random=N` for N random inputs, `--seed=N` for the first of
 ///             them, and `--print` to write each input. `--unused` names the
-///             table entries of `references` that no program contained.
+///             table entries of `references` and `rejected` that no program
+///             contained.
 /// @return 0 when nothing was wrong.
 int main(int argc, char* argv[])
 {
     using namespace slang::fuzz;
     const std::span<char*> args(argv, static_cast<std::size_t>(argc));
     const std::string_view target = args.size() > 1 ? args[1] : "";
-    if (target != "programs" && target != "references" && target != "frontend") {
-        std::cerr << "usage: slang_fuzz_replay programs|references|frontend "
-                     "[--random=N] [--seed=N] [--print] [--unused] [files]\n";
+    if (target != "programs" && target != "references" &&
+        target != "rejected" && target != "frontend") {
+        std::cerr << "usage: slang_fuzz_replay "
+                     "programs|references|rejected|frontend [--random=N] [--seed=N] [--print] [--unused] [files]\n";
         return 2;
     }
     std::vector<std::string> inputs;
@@ -151,10 +155,13 @@ int main(int argc, char* argv[])
     }
     const std::size_t files = inputs.size();
     int failures = 0;
-    Tally tally = empty_tally();
+    Tally tally = target == "references" ? empty_tally()
+                  : target == "rejected" ? empty_mistake_tally()
+                                         : Tally{};
     Watchdog watchdog;
     for (std::size_t i = 0; i < files + count; ++i) {
         std::string input;
+        Mistake mistake;
         std::string name = "input " + std::to_string(i + 1);
         if (i < files) {
             input = inputs[i];
@@ -168,6 +175,9 @@ int main(int argc, char* argv[])
             } else if (target == "references") {
                 watchdog.start(name);
                 input = generate_references(choices, is_accepted, tally);
+            } else if (target == "rejected") {
+                mistake = make_mistake(choices, tally);
+                input = mistake.wrong;
             } else if (files != 0) {
                 std::mt19937 random(number);
                 input = change_tokens(inputs[random() % files],
@@ -180,11 +190,16 @@ int main(int argc, char* argv[])
         const std::string wrong =
             target == "programs"     ? check_program(input)
             : target == "references" ? check_references(input)
-                                     : check_text(input);
+            : target == "rejected"   ? check_rejected(mistake)
+                                     : check_text(input, &tally);
         if (!wrong.empty()) {
             ++failures;
             std::cout << "FAILED " << name << '\n' << wrong << std::endl;
         }
+    }
+    if (target == "frontend") {
+        for (const auto& [stage, number] : tally)
+            std::cout << number << ' ' << stage << '\n';
     }
     if (unused) {
         for (const auto& [entry, uses] : tally) {

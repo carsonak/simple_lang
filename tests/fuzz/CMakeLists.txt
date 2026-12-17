@@ -2,7 +2,8 @@
 # only) they are fuzzers; the ordinary suite makes the same checks on the stored
 # inputs and on a few random ones.
 
-add_library(slang_fuzz_targets STATIC generator.cpp references.cpp targets.cpp)
+add_library(slang_fuzz_targets STATIC generator.cpp mistakes.cpp references.cpp
+                                      targets.cpp)
 target_link_libraries(
     slang_fuzz_targets PUBLIC slang_driver slang_support
                        PRIVATE slang_compiler_options
@@ -17,7 +18,8 @@ target_compile_definitions(
 add_dependencies(slang_fuzz_targets slangc)
 
 if(SIMPLE_LANG_ENABLE_FUZZING)
-    foreach(name IN ITEMS fuzz_programs fuzz_references fuzz_frontend)
+    foreach(name IN ITEMS fuzz_programs fuzz_references fuzz_rejected
+                          fuzz_frontend)
         add_executable(${name} ${name}.cpp)
         target_link_libraries(
             ${name} PRIVATE slang_fuzz_targets slang_compiler_options
@@ -41,12 +43,17 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         COMMAND slang_fuzz_replay references --random=6
     )
     add_test(
+        NAME fuzz.rejected
+        COMMAND slang_fuzz_replay rejected --random=100
+    )
+    add_test(
         NAME fuzz.frontend
         COMMAND slang_fuzz_replay frontend --random=200
                 ${CMAKE_CURRENT_SOURCE_DIR}/corpus/frontend
                 ${PROJECT_SOURCE_DIR}/tests/lang
     )
     set_tests_properties(
-        fuzz.programs fuzz.references fuzz.frontend PROPERTIES TIMEOUT 600
+        fuzz.programs fuzz.references fuzz.rejected fuzz.frontend
+        PROPERTIES TIMEOUT 600
     )
 endif()
