@@ -10,6 +10,7 @@ add_library(
     dynamic_values.cpp
     expressions.cpp
     formatting.cpp
+    hashing.cpp
     ir_emitter.cpp
     jit_engine.cpp
     layout.cpp

@@ -221,6 +221,7 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
     // A literal on the left takes the type of the right side.
     const bool lhs_is_lit =
         is_number_literal(b.lhs) && !is_number_literal(b.rhs);
+    OperatorMethods operators(*this);
     std::unique_ptr<HirExpr> lhs;
     std::unique_ptr<HirExpr> rhs;
     if (lhs_is_lit) {
@@ -228,7 +229,8 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
         lhs = lower_expr(b.lhs, rhs->type);
     } else {
         lhs = lower_expr(b.lhs, op_expected);
-        rhs = lower_expr(b.rhs, lhs->type);
+        rhs = lower_expr(b.rhs, is_cmp ? operators.borrowed_type(lhs->type)
+                                       : lhs->type);
     }
 
     // `panic` gives no value, so it takes the type of the other side.
@@ -240,10 +242,10 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
     if (lhs->type == never && !is_logic)
         return lhs;
     if (is_cmp) {
-        lhs = lend_string(std::move(lhs));
-        rhs = lend_string(std::move(rhs));
+        lhs = operators.borrowed(std::move(lhs));
+        rhs = operators.borrowed(std::move(rhs));
     }
-    if (auto call = OperatorMethods(*this).lower_binary(b.op, lhs, rhs, span))
+    if (auto call = operators.lower_binary(b.op, lhs, rhs, span))
         return call;
     const bool is_defined = check_operands(b.op, lhs->type, rhs->type, span);
     if (b.op == ast::BinaryOp::Pow && lhs->type == mod_.types.bigint_ty() &&

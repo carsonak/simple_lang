@@ -187,12 +187,9 @@ pub interface Drop { fun drop(self: *mut Self); }
 // `Eq`, `Ord`, `Hash` and `Copy` as bounds (`T: Ord`) are built in: the types that have
 // `==`, `<=>` or a hash, or that can be copied.
 
-pub interface Hasher {
-    fun write_bytes(self: *mut Self, bytes: []u8);
-    fun write_u64(self: *mut Self, v: u64);
-    fun finish(self: *Self) -> u64;
-}
-pub interface Hash { fun hash![H: Hasher](self: *Self, state: *mut H); }
+pub struct Hasher { ... }                  // new, add(value.&), finish; what `op hash` gets
+pub type Lent![K] = K;                     // how a lookup takes a key: `K`, `str` or `[]T`, or `*K`
+pub fun lent![K](key: *K) -> Lent![K];     // for functions that work for any `K`
 
 pub interface Iterable![T] {
     fun iter_len(self: *Self) -> usize;
@@ -217,7 +214,7 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 All containers have `len()`, `is_empty()`, and room for `cap` elements from the start with `Vec![T](cap: n)`, and allocate from the active region. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
 - **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)` and `swap(i, j)` (a missing element stops the program, `RT0010`), `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
 - **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`.
-- **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: K) -> Option![*V]`, `get_mut(k: K) -> Option![*mut V]`, `remove(k: K) -> Option![V]`, `contains(k: K) -> bool`, `entry_from(slot: usize) -> Option![(usize, *K, *V)]` (walks the entries: start at 0, go on from the returned slot + 1, stop at `None`), `len() -> usize`.
+- **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: Lent![K]) -> Option![*V]`, `get_mut(k: Lent![K]) -> Option![*mut V]`, `remove(k: Lent![K]) -> Option![V]`, `contains(k: Lent![K]) -> bool`, `entry_from(slot: usize) -> Option![(usize, *K, *V)]` (walks the entries: start at 0, go on from the returned slot + 1, stop at `None`), `len() -> usize`.
 - **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`.
 - **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `len() -> usize`.
 - **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`.

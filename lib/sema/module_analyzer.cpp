@@ -45,8 +45,8 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
                                     "analyze_module");
     pass1_index_symbols(programs, imports);
     OperatorMethods operators(*this);
-    operators.check_derived(struct_decls_, struct_name_to_type_);
-    operators.check_derived(enum_decls_, enum_name_to_type_);
+    operators.check_declared(struct_decls_, struct_name_to_type_);
+    operators.check_declared(enum_decls_, enum_name_to_type_);
     pass2_lower_bodies();
     check_finite_layouts();
     check_packed_structs();

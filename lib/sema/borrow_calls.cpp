@@ -124,7 +124,8 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     if (returned.any)
         add_loans(out, hidden_values(call));
     for (const PassedValue& v : values) {
-        add_loans(out, v.loans);
+        if (may_point_into(returned, v.type))
+            add_loans(out, v.loans);
         // What an argument refers to may itself hold what is returned.
         add_loans(out, fitting_loans(returned, v.type, v.loans,
                                      Handing::Returned));
@@ -455,6 +456,67 @@ void BorrowPass::collect_cell_types(TypeId id, RefTypes& out) const
             parts.push_back(array->elem);
         }
     }
+}
+
+bool BorrowPass::may_point_into(const RefTypes& returned, TypeId type) const
+{
+    RefTypes given;
+    collect_ref_types(type, given);
+    // A value without references is one that a builtin was lent.
+    if (returned.any || given.any || given.types.empty())
+        return true;
+    const auto is_byte = [this](TypeId id) {
+        const auto* number = std::get_if<UnsignedIntType>(&mod_.types.get(id).kind);
+        return number != nullptr && number->bits == 8;
+    };
+    std::vector<TypeId> parts;
+    for (const TypeId ref : given.types)
+        parts.push_back(ref);
+    std::set<TypeId> held;
+    bool holds_bytes = false;
+    while (!parts.empty()) {
+        const TypeId part = parts.back();
+        parts.pop_back();
+        if (part == kInvalidTypeId || !held.insert(part).second)
+            continue;
+        const auto& kind = mod_.types.get(part).kind;
+        if (part == mod_.types.str_ty() || part == mod_.types.string_ty()) {
+            holds_bytes = true;
+        } else if (const auto* pointer = std::get_if<PointerType>(&kind)) {
+            parts.push_back(pointer->pointee);
+        } else if (const auto* slice = std::get_if<SliceType>(&kind)) {
+            parts.push_back(slice->elem);
+        } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
+            parts.push_back(array->elem);
+        } else if (const auto* st = std::get_if<StructType>(&kind)) {
+            const auto& hs = mod_.structs[st->struct_id];
+            parts.insert(parts.end(), hs.type_args.begin(), hs.type_args.end());
+            for (const auto& field : hs.fields) {
+                // Only type arguments tell what is behind a raw pointer.
+                if (field.type == mod_.types.raw_ptr_ty() && hs.type_args.empty())
+                    return true;
+                parts.push_back(field.type);
+            }
+        } else if (const auto* en = std::get_if<EnumType>(&kind)) {
+            for (const auto& v : mod_.enums[en->enum_id].variants)
+                parts.insert(parts.end(), v.payload.begin(), v.payload.end());
+        } else if (const auto* tuple = std::get_if<TupleType>(&kind)) {
+            parts.insert(parts.end(), tuple->elems.begin(), tuple->elems.end());
+        } else if (const auto* sum = std::get_if<UnionType>(&kind)) {
+            parts.insert(parts.end(), sum->members.begin(), sum->members.end());
+        } else if (!mod_.types.is_numeric(part) && part != mod_.types.bool_ty() &&
+                   part != mod_.types.char_ty() &&
+                   part != mod_.types.void_ty() &&
+                   part != mod_.types.raw_ptr_ty()) {
+            return true;
+        }
+    }
+    return std::ranges::any_of(returned.types, [&](TypeId ref) {
+        const TypeId target = target_of(ref).type;
+        if (target == kInvalidTypeId || is_byte(target))
+            return holds_bytes || std::ranges::any_of(held, is_byte);
+        return held.contains(target);
+    });
 }
 
 Loans BorrowPass::hidden_values(const HirCall& call)

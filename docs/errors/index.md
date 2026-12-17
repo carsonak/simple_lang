@@ -105,6 +105,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0058](S0058.md) | format specifier that does not fit the type |
 | [S0059](S0059.md) | default that uses a later parameter |
 | [S0060](S0060.md) | operator method with a wrong signature |
+| [S0061](S0061.md) | comparison beside 'op borrow' |
 
 ## Programs that were stopped
 

@@ -79,6 +79,8 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
 
     if (!call.callee_name.empty() && fn_meta_.contains(call.callee_name)) {
         const auto* meta = fn_meta_.at(call.callee_name);
+        if (meta->intrinsic_name.starts_with("key_"))
+            return emit_key_call(call, meta->intrinsic_name, args, res_ty);
         if (!meta->intrinsic_name.empty())
             return emit_intrinsic_call(meta->intrinsic_name, args, res_ty);
     }
@@ -205,9 +207,6 @@ std::optional<llvm::Value*> IrEmitter::emit_memory_builtin(const HirCall& call,
     }
     if (call.callee_name == "__slang_active_region")
         return builder_.CreateLoad(ptr_ty_, active_region_slot_);
-    if (call.callee_name == "__slang_hash_value" && call.args.size() == 1)
-        return emit_hash(emit_borrow(call.args[0].get()),
-                         call.args[0]->type);
     if (call.callee_name == "__slang_size_of") {
         llvm::Type* ty = lower_type(call.type_arg);
         const std::uint64_t sz =
@@ -312,25 +311,6 @@ IrEmitter::emit_indirect_call(llvm::Value* fn_val,
     return builder_.CreateCall(
         llvm::FunctionType::get(lower_type(ret), params, false),
         builder_.CreateExtractValue(fn_val, 0), full_args);
-}
-
-llvm::Value* IrEmitter::emit_hash(llvm::Value* v, TypeId type)
-{
-    if (type == hir_.types.str_ty()) {
-        return builder_.CreateCall(
-            rt_fn("slang_rt_hash_bytes", i64_ty_, {ptr_ty_, i64_ty_}),
-            {builder_.CreateExtractValue(v, 0),
-             builder_.CreateExtractValue(v, 1)});
-    }
-    if (!v->getType()->isIntegerTy(64))
-        v = is_unsigned_type(type) || v->getType()->isIntegerTy(1)
-                ? builder_.CreateZExtOrTrunc(v, i64_ty_)
-                : builder_.CreateSExtOrTrunc(v, i64_ty_);
-    // Multiplying only carries entropy upwards; fold the high half back down
-    // so that keys sharing their low bits do not share a slot.
-    llvm::Value* h = builder_.CreateMul(
-        v, llvm::ConstantInt::get(i64_ty_, 0x9E3779B97F4A7C15ULL));
-    return builder_.CreateXor(h, builder_.CreateLShr(h, 32));
 }
 
 llvm::Value* IrEmitter::emit_region_argument(const HirCall& call)

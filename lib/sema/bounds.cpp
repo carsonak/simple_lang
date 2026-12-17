@@ -292,10 +292,8 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         break;
     case Bound::Hash:
         name = "Hash";
-        ok = types.is_fixed_int(type) || type == types.str_ty() ||
-             type == types.string_ty() || type == types.bool_ty();
-        detail = "fixed-width integers, 'bool', 'str', and 'String' can be "
-                 "hashed";
+        ok = OperatorMethods(*this).is_hashable(type);
+        detail = OperatorMethods(*this).hash_hint(type);
         break;
     case Bound::Copy:
         name = "Copy";

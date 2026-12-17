@@ -2,6 +2,7 @@
 /// @brief Resolution of written types.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "slang/support/format.hpp"
 #include "syntax_queries.hpp"
@@ -94,6 +95,10 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
 
                 if (auto bi = mod_.types.resolve_builtin(name))
                     return *bi;
+
+                if (name == "std.core.Lent" && t.generic_args.size() == 1)
+                    return OperatorMethods(*this).lent_type(
+                        part(t.generic_args[0]));
 
                 if (alias_decls_.contains(name)) {
                     if (!resolving_aliases_.insert(name).second) {

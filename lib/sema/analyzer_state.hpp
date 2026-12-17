@@ -64,6 +64,9 @@ struct AnalyzerState {
     std::set<const ast::FunDecl*> checked_defaults_;
     /// For each instance of a generic type, what it was made from.
     std::unordered_map<TypeId, GenericOrigin> generic_origins_;
+    /// What is being found out about types (OperatorMethods), to end in a type
+    /// that contains itself.
+    std::set<std::pair<TypeId, int>> deciding_;
     /// Bounds of the type parameters of the generic being checked.
     std::map<TypeId, std::vector<Bound>> param_bounds_;
     /// Index in `mod_` of each struct that has a type, by qualified name.

@@ -18,6 +18,7 @@ extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, new_size: i64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
+extern "C" fun slang_rt_hash_seed() -> u64;
 
 @[coroutines(any)]
 pub struct Vec![T] {
@@ -191,6 +192,10 @@ pub struct Vec![T] {
         return slice_from_raw![T](self.data, self.length);
     }
 
+    op borrow(self: *Self) -> []T {
+        return self.as_slice();
+    }
+
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
     @[unsafe]
     pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> Ordering) {
@@ -303,6 +308,10 @@ pub struct ByteBuf {
     @[unsafe]
     pub fun as_bytes(self: *Self) -> []u8 {
         return slice_from_raw![u8](self.data, self.length);
+    }
+
+    op borrow(self: *Self) -> []u8 {
+        return self.as_bytes();
     }
 
     /// The bytes as text. Stops the program when they are not UTF-8.
@@ -529,6 +538,21 @@ pub struct Deque![T] {
     }
 }
 
+@[unsafe]
+op Deque![T: Eq].==(self: *Self, other: *Self) -> bool {
+    self.arena.check();
+    other.arena.check();
+    if self.length != other.length {
+        return false;
+    }
+    for var i: usize = 0; i < self.length; i += 1 {
+        if (self.slot(i) as *T).* != (other.slot(i) as *T).* {
+            return false;
+        }
+    }
+    return true;
+}
+
 pub struct BinaryHeap![T: Ord] {
     data: Vec![T];
 
@@ -594,7 +618,8 @@ pub struct BinaryHeap![T: Ord] {
     }
 }
 
-/// Keys are `str`, `bool`, or fixed-width integers. The iteration order is unspecified.
+/// A lookup only looks at its key, so `map.get("a")` works with `String` keys too; see
+/// `core.Lent`. The iteration order is unspecified, and differs between runs.
 @[coroutines(any)]
 pub struct HashMap![K: Eq + Hash, V] {
     states: RawPtr;
@@ -603,6 +628,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     length: usize;
     tombstones: usize;
     cap: usize;
+    seed: u64;
     arena: core.Arena;
 
     @[unsafe]
@@ -618,6 +644,7 @@ pub struct HashMap![K: Eq + Hash, V] {
             length: 0,
             tombstones: 0,
             cap: init_cap,
+            seed: slang_rt_hash_seed(),
             arena: arena,
         };
     }
@@ -670,15 +697,15 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     /// Returns the slot holding `key`, or `cap` when it is absent.
     @[unsafe]
-    fun find(self: *Self, key: *K) -> usize {
+    fun find![Q](self: *Self, key: *Q) -> usize {
         self.arena.check();
-        var idx = (hash_value(key.*) as usize) % self.cap;
+        var idx = (core.hash_of_key(key, self.seed) as usize) % self.cap;
         for var step: usize = 0; step < self.cap; step += 1 {
             const st = self.state(idx);
             if st == 0 {
                 break;
             }
-            if st == 1 and (self.key_slot(idx) as *K).* == key.* {
+            if st == 1 and core.is_same_key(self.key_slot(idx) as *K, key) {
                 return idx;
             }
             idx = (idx + 1) % self.cap;
@@ -726,7 +753,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         if (self.length + self.tombstones + 1) * 10 >= self.cap * 7 {
             self.rehash(if self.length * 2 >= self.cap { yield self.cap * 2; } else { yield self.cap; });
         }
-        var idx = (hash_value(key) as usize) % self.cap;
+        var idx = (core.hash_of_key(key.&, self.seed) as usize) % self.cap;
         for self.state(idx) == 1 {
             idx = (idx + 1) % self.cap;
         }
@@ -741,7 +768,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     }
 
     @[unsafe]
-    pub fun get(self: *Self, key: K) -> Option![*V] {
+    pub fun get(self: *Self, key: core.Lent![K]) -> Option![*V] {
         const idx = self.find(key.&);
         if idx == self.cap {
             return Option![*V].None;
@@ -750,7 +777,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     }
 
     @[unsafe]
-    pub fun get_mut(self: *mut Self, key: K) -> Option![*mut V] {
+    pub fun get_mut(self: *mut Self, key: core.Lent![K]) -> Option![*mut V] {
         const idx = self.find(key.&);
         if idx == self.cap {
             return Option![*mut V].None;
@@ -758,13 +785,13 @@ pub struct HashMap![K: Eq + Hash, V] {
         return Option![*mut V].Some(self.val_slot(idx) as *mut V);
     }
 
-    pub fun contains(self: *Self, key: K) -> bool {
+    pub fun contains(self: *Self, key: core.Lent![K]) -> bool {
         return self.find(key.&) < self.cap;
     }
 
     /// Removes `key` and returns its value.
     @[unsafe]
-    pub fun remove(self: *mut Self, key: K) -> Option![V] {
+    pub fun remove(self: *mut Self, key: core.Lent![K]) -> Option![V] {
         const idx = self.find(key.&);
         if idx == self.cap {
             return Option![V].None;
@@ -821,6 +848,27 @@ pub struct HashMap![K: Eq + Hash, V] {
     }
 }
 
+/// Whether both have the same keys with equal values.
+@[unsafe]
+op HashMap![K: Eq + Hash, V: Eq].==(self: *Self, other: *Self) -> bool {
+    self.arena.check();
+    if self.length != other.length {
+        return false;
+    }
+    for var i: usize = 0; i < self.cap; i += 1 {
+        if self.state(i) == 1 and not other.holds(self.key_slot(i) as *K, self.val_slot(i) as *V) {
+            return false;
+        }
+    }
+    return true;
+}
+
+@[unsafe]
+fun HashMap![K: Eq + Hash, V: Eq].holds(self: *Self, key: *K, value: *V) -> bool {
+    const idx = self.find(key);
+    return idx < self.cap and (self.val_slot(idx) as *V).* == value.*;
+}
+
 pub struct HashSet![T: Eq + Hash] {
     inner: HashMap![T, u8];
 
@@ -843,12 +891,12 @@ pub struct HashSet![T: Eq + Hash] {
         };
     }
 
-    pub fun contains(self: *Self, val: T) -> bool {
-        return self.inner.contains(move val);
+    pub fun contains(self: *Self, val: core.Lent![T]) -> bool {
+        return self.inner.contains(val);
     }
 
-    pub fun remove(self: *mut Self, val: T) -> bool {
-        return match self.inner.remove(move val) {
+    pub fun remove(self: *mut Self, val: core.Lent![T]) -> bool {
+        return match self.inner.remove(val) {
             Option.Some(_) => true,
             Option.None => false,
         };

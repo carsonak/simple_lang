@@ -216,12 +216,19 @@ void slang_rt_mem_set(void* dst, int32_t val, int64_t n)
 int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n)
     SLANG_ACCESS(read_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
 
+/// @brief Returns the number that the hashes of this process start from.
+///
+/// It is random, so that nobody can choose keys in advance that all fall together.
+/// @return The same number at each call.
+uint64_t slang_rt_hash_seed(void);
+
 /// @brief Hashes @p len bytes at @p ptr with 64-bit FNV-1a.
+/// @param start Hash of what comes before, or a seed.
 /// @param ptr Bytes to hash.
 /// @param len Byte count.
 /// @return Hash value.
-uint64_t slang_rt_hash_bytes(const char* ptr, int64_t len)
-    SLANG_ACCESS(read_only, 1, 2);
+uint64_t slang_rt_hash_bytes(uint64_t start, const char* ptr, int64_t len)
+    SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Orders two strings byte by byte; a prefix sorts before the longer string.
 /// @param a Bytes of the first string.

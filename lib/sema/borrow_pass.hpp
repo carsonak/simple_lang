@@ -557,6 +557,13 @@ private:
     [[nodiscard]] bool signature_shows(const Loan& place,
                                        const Loan& value) const;
 
+    /// @brief Returns whether a returned reference can point into what an argument
+    ///        refers to, going by what is found there.
+    /// @param returned Types of the references that a call returns.
+    /// @param type Type of the argument.
+    /// @return `false` for a `*i64` and an argument of type `str`.
+    [[nodiscard]] bool may_point_into(const RefTypes& returned, TypeId type) const;
+
     void collect_ref_types(TypeId id, RefTypes& out) const;
 
     /// @brief Collects the reference types in the cells of a value, which can

@@ -3,13 +3,13 @@
 
 #include "operator_methods.hpp"
 
+#include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
+#include "syntax_queries.hpp"
 
 #include <algorithm>
-#include <cstddef>
-#include <cstdint>
 #include <memory>
-#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,6 +26,13 @@ namespace {
 constexpr std::string_view kPrefix = "op ";
 /// Name of `op -` with one operand.
 constexpr std::string_view kNegate = "op unary -";
+
+/// @brief The signature that an operator must have.
+struct Form {
+    std::vector<TypeId> params = {}; ///< Types of the parameters.
+    TypeId ret = kInvalidTypeId;     ///< Type of the result.
+    std::string_view text = {};      ///< As it is written.
+};
 
 /// @brief Returns whether evaluating an expression twice is the same as once.
 /// @param expr Target of an assignment, or an index in it.
@@ -73,38 +80,49 @@ void OperatorMethods::check_signature(const FnSig& sig)
     if (self == kInvalidTypeId)
         self = type_of(sema_.enum_name_to_type_, sig.owner_struct);
 
-    const bool is_unary = m.name == kNegate || m.name == "op ~";
-    const bool is_equal = m.name == "op ==";
-    const bool is_order = m.name == "op <=>";
-    const bool changes = !is_equal && !is_order && m.name.ends_with('=');
-    const std::string_view symbol =
-        m.name == kNegate ? "-" : m.name.substr(kPrefix.size());
-
     auto& types = sema_.mod_.types;
-    const TypeId ret =
-        is_equal   ? types.bool_ty()
-        : is_order ? type_of(sema_.enum_name_to_type_, "std.core.Ordering")
-        : changes  ? types.void_ty()
-                   : self;
-    std::vector<TypeId> params{types.intern_pointer(self, changes)};
-    if (!is_unary)
-        params.push_back(types.intern_pointer(self, false));
+    const TypeId shared = types.intern_pointer(self, false);
+    const TypeId changed = types.intern_pointer(self, true);
+    Form form;
+    if (m.name == "op ==") {
+        form = {{shared, shared}, types.bool_ty(),
+                "(self: *Self, other: *Self) -> bool"};
+    } else if (m.name == "op <=>") {
+        form = {{shared, shared},
+                type_of(sema_.enum_name_to_type_, "std.core.Ordering"),
+                "(self: *Self, other: *Self) -> Ordering"};
+    } else if (m.name == "op hash") {
+        const TypeId hasher =
+            type_of(sema_.struct_name_to_type_, "std.core.Hasher");
+        form = {{shared, types.intern_pointer(hasher, true)}, types.void_ty(),
+                "(self: *Self, h: *mut Hasher)"};
+    } else if (m.name == "op borrow") {
+        const auto* slice = std::get_if<SliceType>(&types.get(sig.ret_type).kind);
+        const bool is_view = sig.ret_type == types.str_ty() ||
+                             (slice != nullptr && !slice->is_mut);
+        form = {{shared}, is_view ? sig.ret_type : kInvalidTypeId,
+                "(self: *Self) -> str', or '-> []T"};
+    } else if (m.name == kNegate || m.name == "op ~") {
+        form = {{shared}, self, "(self: *Self) -> Self"};
+    } else if (m.name.ends_with('=')) {
+        form = {{changed, shared}, types.void_ty(),
+                "(self: *mut Self, other: *Self)"};
+    } else {
+        form = {{shared, shared}, self, "(self: *Self, other: *Self) -> Self"};
+    }
     const auto has_default = [](const ast::Param& p) {
         return p.default_value != nullptr;
     };
     if (m.generics.empty() && !m.params.empty() && m.params[0].is_self &&
-        sig.param_types == params && sig.ret_type == ret &&
+        sig.param_types == form.params && sig.ret_type == form.ret &&
         std::ranges::none_of(m.params, has_default))
         return;
+    const std::string_view symbol =
+        m.name == kNegate ? "-" : m.name.substr(kPrefix.size());
     sema_.report_once(
         Code::S0060,
         support::format("'op {}' cannot have this signature", symbol), m.span,
-        support::format("write 'op {}(self: *{}Self{}){}'", symbol,
-                        changes ? "mut " : "", is_unary ? "" : ", other: *Self",
-                        is_equal   ? " -> bool"
-                        : is_order ? " -> Ordering"
-                        : changes  ? ""
-                                   : " -> Self"));
+        support::format("write 'op {}{}'", symbol, form.text));
 }
 
 OperatorMethods::Method OperatorMethods::find(TypeId type, std::string_view name)
@@ -160,33 +178,62 @@ bool OperatorMethods::hides_content(TypeId type) const
                                  &HirStructField::type);
 }
 
-bool OperatorMethods::meets(TypeId type, Need need, std::set<TypeId>& seen)
+TypeId OperatorMethods::result_of(const Method& method) const
+{
+    return method.name.empty() ? kInvalidTypeId
+                               : sema_.fn_sigs_.at(method.name).ret_type;
+}
+
+bool OperatorMethods::meets(TypeId type, Need need)
 {
     const auto& types = sema_.mod_.types;
     if (type == types.error_ty() || type == types.void_ty() ||
         type == types.bool_ty() || type == types.char_ty() ||
-        type == types.str_ty() || type == types.string_ty())
+        type == types.str_ty())
         return true;
     if (sema_.is_type_param(type))
-        return sema_.has_bound(type, need == Need::Equal ? Bound::Eq : Bound::Ord);
+        return sema_.has_bound(type, need == Need::Equal   ? Bound::Eq
+                                     : need == Need::Order ? Bound::Ord
+                                                           : Bound::Hash);
+    if (types.is_fixed_int(type))
+        return true;
     if (types.is_numeric(type))
-        return need == Need::Equal || !types.is_float(type);
+        return need == Need::Equal ||
+               (need == Need::Order && !types.is_float(type));
     const auto& kind = types.get(type).kind;
     if (type == types.raw_ptr_ty() || std::holds_alternative<PointerType>(kind))
         return need == Need::Equal;
-
-    const bool is_struct = std::holds_alternative<StructType>(kind);
-    const bool is_enum = std::holds_alternative<EnumType>(kind);
-    if (!is_struct && !is_enum && !std::holds_alternative<TupleType>(kind) &&
+    if (!std::holds_alternative<StructType>(kind) &&
+        !std::holds_alternative<EnumType>(kind) &&
+        !std::holds_alternative<TupleType>(kind) &&
         !std::holds_alternative<ArrayType>(kind) &&
         !std::holds_alternative<SliceType>(kind))
         return false;
-    const Method own = find(type, need == Need::Equal ? "op ==" : "op <=>");
+    // A type inside itself is as comparable as the rest of it.
+    const auto entry = sema_.deciding_.emplace(type, static_cast<int>(need));
+    if (!entry.second)
+        return true;
+    const bool result = meets_by_parts(type, need);
+    sema_.deciding_.erase(entry.first);
+    return result;
+}
+
+bool OperatorMethods::meets_by_parts(TypeId type, Need need)
+{
+    if (const Method form = find(type, "op borrow"); form.is_declared)
+        return !form.name.empty() && meets(result_of(form), need);
+    const Method own = find(type, need == Need::Equal   ? "op =="
+                                  : need == Need::Order ? "op <=>"
+                                                        : "op hash");
     if (own.is_declared)
         return !own.name.empty();
-    if (need == Need::Equal && hides_content(type))
+    // Equal values must have equal hashes, which only their type can promise.
+    if (need == Need::Hash && find(type, "op ==").is_declared)
+        return false;
+    if (need != Need::Order && hides_content(type))
         return false;
     if (need == Need::Order) {
+        const auto& kind = sema_.mod_.types.get(type).kind;
         if (const auto* st = std::get_if<StructType>(&kind);
             st != nullptr && !sema_.mod_.structs[st->struct_id].derives_order)
             return false;
@@ -194,60 +241,148 @@ bool OperatorMethods::meets(TypeId type, Need need, std::set<TypeId>& seen)
             en != nullptr && !sema_.mod_.enums[en->enum_id].derives_order)
             return false;
     }
-    // A type inside itself is as comparable as the rest of it.
-    if (!seen.insert(type).second)
-        return true;
     return std::ranges::all_of(
-        parts_of(type), [&](TypeId part) { return meets(part, need, seen); });
+        parts_of(type), [&](TypeId part) { return meets(part, need); });
 }
 
 bool OperatorMethods::is_equatable(TypeId type)
 {
-    std::set<TypeId> seen;
-    return type != sema_.mod_.types.void_ty() && meets(type, Need::Equal, seen);
+    return type != sema_.mod_.types.void_ty() && meets(type, Need::Equal);
 }
 
 bool OperatorMethods::is_ordered(TypeId type)
 {
-    std::set<TypeId> seen;
-    return type != sema_.mod_.types.void_ty() && meets(type, Need::Order, seen);
+    return type != sema_.mod_.types.void_ty() && meets(type, Need::Order);
+}
+
+bool OperatorMethods::is_hashable(TypeId type)
+{
+    return type != sema_.mod_.types.void_ty() && meets(type, Need::Hash);
+}
+
+TypeId OperatorMethods::borrowed_type(TypeId type)
+{
+    const TypeId form = result_of(find(type, "op borrow"));
+    if (form != kInvalidTypeId)
+        return form;
+    // Comparing only looks at the elements.
+    const auto* slice =
+        std::get_if<SliceType>(&sema_.mod_.types.get(type).kind);
+    return slice != nullptr && slice->is_mut
+               ? sema_.mod_.types.intern_slice(slice->elem, false)
+               : type;
+}
+
+std::unique_ptr<HirExpr>
+OperatorMethods::borrowed(std::unique_ptr<HirExpr> value)
+{
+    const Method form = find(value->type, "op borrow");
+    if (form.name.empty()) {
+        const TypeId type = borrowed_type(value->type);
+        return sema_.wrap_implicit_conversion(std::move(value), type);
+    }
+    const auto span = value->span;
+    std::vector<std::unique_ptr<HirExpr>> args;
+    args.push_back(lend(std::move(value), false));
+    return call(form.name, std::move(args), span);
+}
+
+TypeId OperatorMethods::lent_type(TypeId key)
+{
+    auto& types = sema_.mod_.types;
+    if (key == types.error_ty())
+        return key;
+    if (sema_.is_type_param(key)) {
+        if (sema_.has_bound(key, Bound::Copy))
+            return key;
+        return types.intern_type_param(
+            support::format("Lent![{}]", types.to_string(key)));
+    }
+    if (!type_needs_drop(sema_.mod_, key) && !type_holds_mut(sema_.mod_, key))
+        return key;
+    const TypeId form = borrowed_type(key);
+    return form != key ? form : types.intern_pointer(key, false);
+}
+
+void OperatorMethods::check_borrowed(
+    const std::string& type, std::span<const ast::FunDecl* const> methods)
+{
+    if (module_prefix_of(type) != sema_.cur_module_prefix_)
+        return;
+    const auto all = sema_.methods_of(type, methods);
+    if (!std::ranges::contains(all, "op borrow", &ast::FunDecl::name))
+        return;
+    for (const ast::FunDecl* m : all) {
+        if (m->name == "op ==" || m->name == "op <=>" || m->name == "op hash")
+            sema_.report_once(
+                Code::S0061,
+                support::format("'{}' beside 'op borrow'", m->name), m->span,
+                "a type with 'op borrow' is compared by what that returns; "
+                "leave out one of them");
+    }
 }
 
 std::string OperatorMethods::hint(ast::BinaryOp op, TypeId type)
 {
     using enum ast::BinaryOp;
+    if (op == Eq || op == Ne)
+        return why_not(type, Need::Equal);
+    if (op == Lt || op == Le || op == Gt || op == Ge || op == Order)
+        return why_not(type, Need::Order);
     const auto& types = sema_.mod_.types;
     const auto& kind = types.get(type).kind;
     const bool is_own = std::holds_alternative<StructType>(kind) ||
                         std::holds_alternative<EnumType>(kind);
-    const bool is_equal = op == Eq || op == Ne;
-    const bool is_order =
-        op == Lt || op == Le || op == Gt || op == Ge || op == Order;
-    if (!is_equal && !is_order)
-        return is_own ? support::format("'{}' has no 'op {}'",
-                                        types.to_string(type), ast::to_string(op))
-                      : "";
-    if (is_order && types.is_float(type))
+    return is_own ? support::format("'{}' has no 'op {}'", types.to_string(type),
+                                    ast::to_string(op))
+                  : "";
+}
+
+std::string OperatorMethods::hash_hint(TypeId type)
+{
+    return why_not(type, Need::Hash);
+}
+
+std::string OperatorMethods::why_not(TypeId type, Need need)
+{
+    const auto& types = sema_.mod_.types;
+    const auto& kind = types.get(type).kind;
+    if (types.is_float(type) && need == Need::Order)
         return "a float may be NaN, which has no place in an order";
-    const std::string_view name = is_equal ? "op ==" : "op <=>";
-    if (find(type, name).is_declared)
-        return support::format("its '{}' asks for more of the type parameters",
+    if (types.is_float(type) && need == Need::Hash)
+        return "a float may be NaN, which is not even equal to itself";
+    if (std::holds_alternative<PointerType>(kind) && need == Need::Hash)
+        return "a pointer is an address; use what it leads to";
+    const std::string_view name = need == Need::Equal   ? "op =="
+                                  : need == Need::Order ? "op <=>"
+                                                        : "op hash";
+    if (find(type, name).is_declared || find(type, "op borrow").is_declared)
+        return "its operator asks for more of the type parameters";
+    if (need == Need::Hash && find(type, "op ==").is_declared)
+        return "it has an 'op ==' of its own, so it needs an 'op hash' that "
+               "gives equal values the same hash";
+    if (need != Need::Order && hides_content(type))
+        return support::format("its fields do not say whether two values are "
+                               "equal; give it an '{}'",
                                name);
-    if (is_equal && hides_content(type))
-        return "its fields do not say whether two values are equal; "
-               "give it an 'op =='";
+    const auto entry = sema_.deciding_.emplace(type, static_cast<int>(need));
+    std::string hint;
     for (const TypeId part : parts_of(type)) {
-        std::set<TypeId> seen{type};
-        if (!meets(part, is_equal ? Need::Equal : Need::Order, seen)) {
-            const std::string deeper = hint(op, part);
-            return support::format("it contains '{}'{}{}", types.to_string(part),
-                                   deeper.empty() ? "" : ": ", deeper);
-        }
+        if (!entry.second || meets(part, need))
+            continue;
+        const std::string deeper = why_not(part, need);
+        hint = support::format("it contains '{}'{}{}", types.to_string(part),
+                               deeper.empty() ? "" : ": ", deeper);
+        break;
     }
-    if (is_order && is_own)
+    if (entry.second)
+        sema_.deciding_.erase(entry.first);
+    const bool is_own = std::holds_alternative<StructType>(kind) ||
+                        std::holds_alternative<EnumType>(kind);
+    if (hint.empty() && need == Need::Order && is_own)
         return "give it an 'op <=>', or mark it '@[derive(Ord)]' to compare its "
                "parts in order";
-    return "";
+    return hint;
 }
 
 std::unique_ptr<HirExpr> OperatorMethods::lend(std::unique_ptr<HirExpr> place,

@@ -8,7 +8,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,13 +31,15 @@ public:
     void check_signature(const FnSig& sig);
 
     /// @brief Reports `@[derive(Ord)]` on a type with a part that has no order
-    ///        (`S0052`).
-    /// @param decls Structs or enums that are not generic, by canonical name.
-    /// @param types Their types, by canonical name.
+    ///        (`S0052`), and comparisons of a type that has `op borrow`
+    ///        (`S0061`).
+    /// @param decls Structs or enums, by canonical name.
+    /// @param types Types of those that are not generic, by canonical name.
     template <typename Decls, typename Types>
-    void check_derived(const Decls& decls, const Types& types)
+    void check_declared(const Decls& decls, const Types& types)
     {
         for (const auto& [name, decl] : decls) {
+            check_borrowed(name, decl->methods);
             const auto mark = derive_mark(decl->attrs);
             if (mark == nullptr || !decl->generics.empty())
                 continue;
@@ -56,6 +57,32 @@ public:
     /// @param type Any type.
     /// @return `true` for a type that meets `Ord`.
     [[nodiscard]] bool is_ordered(TypeId type);
+
+    /// @brief Returns whether values of a type can be keys of a hash map.
+    /// @param type Any type.
+    /// @return `true` for a type that meets `Hash`.
+    [[nodiscard]] bool is_hashable(TypeId type);
+
+    /// @brief Returns the type that stands for another one in comparisons.
+    /// @param type Any type.
+    /// @return What its `op borrow` returns, or @p type itself.
+    [[nodiscard]] TypeId borrowed_type(TypeId type);
+
+    /// @brief Turns a value into its borrowed_type().
+    /// @param value Any value.
+    /// @return A call of `op borrow`, or @p value itself.
+    std::unique_ptr<HirExpr> borrowed(std::unique_ptr<HirExpr> value);
+
+    /// @brief Returns what `core.Lent![K]` is: how a key is given to a lookup.
+    /// @param key Type of the key.
+    /// @return @p key when it can be copied, else its borrowed type, else a
+    ///         pointer to it.
+    [[nodiscard]] TypeId lent_type(TypeId key);
+
+    /// @brief Says why a type does not meet `Hash`.
+    /// @param type The type.
+    /// @return A hint.
+    [[nodiscard]] std::string hash_hint(TypeId type);
 
     /// @brief Says how to make an operator work for a type that has none.
     /// @param op The operator.
@@ -103,7 +130,7 @@ private:
     };
 
     /// @brief What comparing a type by its parts asks of each of them.
-    enum class Need : std::uint8_t { Equal, Order };
+    enum class Need : std::uint8_t { Equal, Order, Hash };
 
     /// @brief Finds the `derive` mark.
     static const ast::Attribute* derive_mark(std::span<const ast::Attribute> attrs);
@@ -117,9 +144,21 @@ private:
     /// @return What was found. Its body is compiled from now on.
     Method find(TypeId type, std::string_view name);
 
-    /// @brief Implements is_equatable() and is_ordered().
-    /// @param seen Types already looked at, to end in a recursive one.
-    bool meets(TypeId type, Need need, std::set<TypeId>& seen);
+    /// @brief Reports `op ==` and its like on a type with `op borrow`.
+    void check_borrowed(const std::string& type,
+                        std::span<const ast::FunDecl* const> methods);
+
+    /// @brief Returns the type of a method's result, if the type has the method.
+    TypeId result_of(const Method& method) const;
+
+    /// @brief Implements is_equatable(), is_ordered(), and is_hashable().
+    bool meets(TypeId type, Need need);
+
+    /// @brief Implements meets() for a type that has parts or operators.
+    bool meets_by_parts(TypeId type, Need need);
+
+    /// @brief Says why a type lacks something.
+    std::string why_not(TypeId type, Need need);
 
     /// @brief Returns the types that a value consists of.
     [[nodiscard]] std::vector<TypeId> parts_of(TypeId type) const;

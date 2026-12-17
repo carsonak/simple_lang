@@ -22,7 +22,6 @@
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/Instructions.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -715,12 +714,6 @@ private:
                                     const std::vector<llvm::Value*>& args,
                                     TypeId ret);
 
-    /// @brief Emits a 64-bit hash whose low bits depend on the whole value.
-    /// @param v String, boolean, or integer value.
-    /// @param type Type of @p v.
-    /// @return `i64` hash.
-    llvm::Value* emit_hash(llvm::Value* v, TypeId type);
-
     /// @brief Returns the region a call hands to its callee.
     /// @return The `@(region: r)` argument, or the current region for a
     ///         constructor, otherwise null: a callee never inherits a region,
@@ -757,25 +750,56 @@ private:
     llvm::Value* emit_compare_values(TypeId type, llvm::Value* a, llvm::Value* b,
                                      bool is_order);
 
-    /// @brief Ends a comparison with the `op ==` or `op <=>` of @p type.
-    /// @return `false` when the type has none, and nothing was emitted.
-    bool emit_own_comparison(TypeId type, llvm::Value* a, llvm::Value* b,
-                             bool is_order);
+    /// @brief Calls an operator that the language uses by itself.
+    /// @param type Any type.
+    /// @param name Such as `op ==`.
+    /// @param args Arguments of the method.
+    /// @return Its result, or nothing when @p type has no such method.
+    std::optional<llvm::Value*> emit_operator(TypeId type, std::string_view name,
+                                              std::vector<llvm::Value*> args);
 
-    /// @brief Compares the fields of two packed structs.
-    void emit_compare_packed(const HirStruct& owner, llvm::Value* a,
-                             llvm::Value* b, bool is_order);
+    /// @brief Finds what stands for a value in comparisons and hashes.
+    /// @param type Type of the values; becomes that of what `op borrow` returns.
+    /// @param places Their addresses; likewise.
+    void emit_borrowed_forms(TypeId& type, std::vector<llvm::Value*>& places);
 
     /// @brief Compares the parts of two values in turn, up to the first difference.
     void emit_compare_parts(TypeId type, llvm::Value* a, llvm::Value* b,
                             bool is_order);
 
-    /// @brief Compares the elements of two sequences.
-    void emit_compare_elements(TypeId elem, std::array<llvm::Value*, 2> data,
-                               std::array<llvm::Value*, 2> count, bool is_order);
+    /// @brief Goes through the parts of one value, or of several values of one type.
+    ///
+    /// Emits into the current function, which `part` and `count` may leave.
+    /// @param type Type that is_compared_by_parts().
+    /// @param places Addresses of the values.
+    /// @param visit What to do with the parts.
+    void emit_each_part(TypeId type, const std::vector<llvm::Value*>& places,
+                        const PartVisitor& visit);
+
+    /// @brief Goes through the elements of sequences of equal length.
+    /// @param elem Type of an element.
+    /// @param data Address of the first one, for each sequence.
+    /// @param count Number of elements, an `i64`.
+    void emit_each_element(TypeId elem, const std::vector<llvm::Value*>& data,
+                           llvm::Value* count, const PartVisitor& visit);
 
     /// @brief Returns from a comparison when @p order is not 0.
     void emit_return_difference(llvm::Value* order);
+
+    // hashing.cpp
+
+    /// @brief Adds the value at an address to a `std.core.Hasher`.
+    void emit_hash_at(TypeId type, llvm::Value* place, llvm::Value* hasher,
+                      llvm::MaybeAlign align = {});
+
+    /// @brief Adds a number, which is zero-extended, to a `Hasher`.
+    void emit_hash_word(llvm::Value* word, llvm::Value* hasher);
+
+    /// @brief Emits one of the functions of `std.core` that look at a key as a
+    ///        lookup does, see `core.Lent`.
+    llvm::Value* emit_key_call(const HirCall& call, std::string_view name,
+                               const std::vector<llvm::Value*>& args,
+                               TypeId res_ty);
 
     // formatting.cpp
 

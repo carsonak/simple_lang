@@ -413,9 +413,19 @@ int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len)
     return 1;
 }
 
-uint64_t slang_rt_hash_bytes(const char* ptr, int64_t len)
+uint64_t slang_rt_hash_seed(void)
 {
-    uint64_t h = 14695981039346656037ULL;
+    static const uint64_t seed = [] {
+        uint64_t value = 0;
+        slang_rt_os_getrandom(reinterpret_cast<uint8_t*>(&value), sizeof value);
+        return value;
+    }();
+    return seed;
+}
+
+uint64_t slang_rt_hash_bytes(uint64_t start, const char* ptr, int64_t len)
+{
+    uint64_t h = start;
     for (int64_t i = 0; i < len; ++i)
         h = (h ^ static_cast<unsigned char>(ptr[i])) * 1099511628211ULL;
     return h;

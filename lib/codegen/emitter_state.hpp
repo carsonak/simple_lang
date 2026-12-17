@@ -16,8 +16,10 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Support/Alignment.h>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -26,6 +28,18 @@
 namespace slang::codegen {
 
 using namespace slang::hir;
+
+/// @brief What to do with each part of the values that emit_each_part() is given.
+struct PartVisitor {
+    /// A member, payload or element: its type, its address in each value, and how
+    /// it is aligned.
+    std::function<void(TypeId, const std::vector<llvm::Value*>&, llvm::MaybeAlign)>
+        part;
+    /// Which variant each enum is, or how many elements each slice has. Parts
+    /// follow only where these are equal, or up to the smaller number.
+    std::function<void(const std::vector<llvm::Value*>&)> count;
+    bool is_count_last = false; ///< Elements come before their number.
+};
 
 /// @brief The module being emitted, the types and functions made for it so far,
 ///        and the place in the function being emitted.
@@ -117,7 +131,7 @@ struct EmitterState {
     const HirExpr* block_lived_ = nullptr; ///< Temporary extended to its block.
     /// Functions that destroy a type.
     std::unordered_map<TypeId, llvm::Function*> drop_glue_;
-    /// Functions that compare two values of a type, by their names.
+    /// Functions that compare or hash values of a type, by their names.
     std::unordered_map<std::string, llvm::Function*> compare_glue_;
     /// Functions that move a type out of a region.
     std::unordered_map<TypeId, llvm::Function*> relocate_glue_;

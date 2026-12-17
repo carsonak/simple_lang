@@ -10,6 +10,8 @@ extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
 extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
+extern "C" fun slang_rt_hash_seed() -> u64;
+extern "C" fun slang_rt_hash_bytes(start: u64, ptr: RawPtr, len: i64) -> u64;
 
 @[intrinsic("atomic_load")]
 fun __core_atomic_load(p: *i64) -> i64;
@@ -173,6 +175,11 @@ pub struct String {
         return str_from_raw(self.data, self.length);
     }
 
+    @[inline]
+    op borrow(self: *Self) -> str {
+        return self.as_str();
+    }
+
     pub fun as_bytes(self: *Self) -> []u8 {
         return self.as_str().as_bytes();
     }
@@ -305,6 +312,7 @@ pub struct FmtBuf {
 
 /// The helpers take the option by value: call them on a temporary, or write
 /// `(move opt).unwrap_or(x)` for a variable whose payload owns something.
+@[derive(Ord)]
 pub enum Option![T] {
     None,
     Some(T),
@@ -394,14 +402,81 @@ pub interface Drop {
     fun drop(self: *mut Self);
 }
 
-pub interface Hasher {
-    fun write_bytes(self: *mut Self, bytes: []u8);
-    fun write_u64(self: *mut Self, v: u64);
-    fun finish(self: *Self) -> u64;
+/// Turns values into one number, for hash maps. An `op hash` gives it the parts
+/// that make two values equal: `h.add(self.name.&);`.
+///
+/// The numbers differ from one run of a program to the next, so they are nothing
+/// to store.
+pub struct Hasher {
+    state: u64;
+
+    @[unsafe]
+    pub fun new() -> Self {
+        return Hasher.{ state: slang_rt_hash_seed() };
+    }
+
+    /// Continues from `state`, the seed of a map.
+    @[inline]
+    fun from_seed(state: u64) -> Self {
+        return Hasher.{ state: state };
+    }
+
+    @[inline]
+    pub fun add![T: Hash](self: *mut Self, value: *T) {
+        __core_key_hash(value, self);
+    }
+
+    pub fun finish(self: *Self) -> u64 {
+        return self.state;
+    }
+
+    @[inline]
+    fun write_u64(self: *mut Self, v: u64) {
+        // Multiplying carries changes upwards only; the high half goes back down,
+        // so that keys sharing their low bits do not share a slot.
+        const h = (self.state ^ v).wrapping_mul(0x9E3779B97F4A7C15);
+        self.state = h ^ (h >> 32);
+    }
+
+    @[unsafe]
+    fun write_bytes(self: *mut Self, bytes: []u8) {
+        const h = slang_rt_hash_bytes(self.state, slice_ptr(bytes), bytes.len() as i64);
+        self.state = h;
+        self.write_u64(bytes.len() as u64);
+    }
 }
 
-pub interface Hash {
-    fun hash![H: Hasher](self: *Self, state: *mut H);
+/// How a key of type `K` is given to a lookup such as `map.get(key)`, which only
+/// looks at it: as it is when it can be copied, as `str` for a `String` (what
+/// `op borrow` returns), and as `*K` for any other.
+pub type Lent![K] = K;
+
+@[intrinsic("key_hash")]
+fun __core_key_hash![Q](key: *Q, h: *mut Hasher);
+@[intrinsic("key_same")]
+fun __core_key_same![K, Q](key: *K, wanted: *Q) -> bool;
+@[intrinsic("key_lend")]
+fun __core_key_lend![K](key: *K) -> Lent![K];
+
+/// Lends a key to a lookup, in functions that work for any `K`.
+@[inline]
+pub fun lent![K](key: *K) -> Lent![K] {
+    return __core_key_lend(key);
+}
+
+/// Hash of a `K`, or of a `Lent![K]`, which is the same. For containers.
+@[inline]
+pub fun hash_of_key![Q](key: *Q, seed: u64) -> u64 {
+    var h = Hasher.from_seed(seed);
+    __core_key_hash(key, h.&mut);
+    return h.finish();
+}
+
+/// Whether `key` is the one that is looked for, a `K` or a `Lent![K]`. For
+/// containers.
+@[inline]
+pub fun is_same_key![K, Q](key: *K, wanted: *Q) -> bool {
+    return __core_key_same(key, wanted);
 }
 
 pub interface Display {

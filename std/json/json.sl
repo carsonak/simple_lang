@@ -479,7 +479,7 @@ pub enum JsonValue {
 
     /// Member `key` of an object; `None` for anything else.
     pub fun get(self: *Self, key: str) -> Option![*JsonValue] {
-        return match self.* { JsonValue.Object(o) => o.get(String(key)), _ => Option![*JsonValue].None, };
+        return match self.* { JsonValue.Object(o) => o.get(key), _ => Option![*JsonValue].None, };
     }
 
     /// Element `idx` of an array; `None` for anything else.

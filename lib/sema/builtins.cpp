@@ -66,31 +66,6 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
         return lower_stop_call(id.name, call, span);
     if (id.name == "derive_to_json" && call.args.size() == 2)
         return lower_derive_to_json(call, span);
-    if (id.name == "hash_value" && call.args.size() == 1) {
-        auto val =
-            lend_string(lower_expr(call.args[0], kInvalidTypeId));
-        const auto& k = mod_.types.get(val->type).kind;
-        if (val->type != mod_.types.error_ty() &&
-            !has_bound(val->type, Bound::Hash) &&
-            val->type != mod_.types.str_ty() &&
-            val->type != mod_.types.bool_ty() &&
-            !std::holds_alternative<SignedIntType>(k) &&
-            !std::holds_alternative<UnsignedIntType>(k)) {
-            diag_.report(
-                Code::S0028,
-                support::format("values of type '{}' cannot be hashed",
-                            mod_.types.to_string(val->type)),
-                span, "use str, bool, or a fixed-width integer as key");
-        }
-        HirCall hc;
-        hc.callee_name = "__slang_hash_value";
-        hc.args.push_back(std::move(val));
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.u64_ty(),
-            .span = span,
-            .kind = std::move(hc),
-        });
-    }
     return nullptr;
 }
 

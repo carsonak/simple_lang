@@ -294,6 +294,10 @@ std::string_view Parser::parse_operator()
         Entry{GreaterGreaterEqual, "op >>="},
     };
     const lexer::Token symbol = advance();
+    if (symbol.kind == Identifier && symbol.lexeme == "hash")
+        return "op hash";
+    if (symbol.kind == Identifier && symbol.lexeme == "borrow")
+        return "op borrow";
     if (const auto it = std::ranges::find(kNames, symbol.kind, &Entry::first);
         it != kNames.end())
         return it->second;
@@ -305,8 +309,8 @@ std::string_view Parser::parse_operator()
              ? "define '==', and '!=' is its opposite"
          : is_compared
              ? "define '<=>', which says how two values are ordered"
-             : "a type can define '== <=> + - * / % & | ^ << >> ~', and the "
-               "forms with '=' such as '+='");
+             : "a type can define '== <=> + - * / % & | ^ << >> ~', the "
+               "forms with '=' such as '+=', 'hash', and 'borrow'");
     return "op ?";
 }
 
@@ -340,7 +344,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         owner += owner.empty() ? "" : ".";
         owner += name;
         owner_generics = generics;
-        if (is_operator && !check(lexer::TokenKind::Identifier)) {
+        if (is_operator) {
             name = parse_operator();
             generics = {};
             break;

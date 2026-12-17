@@ -91,3 +91,61 @@ true
 - `==`, `<=>`, `+ - * / %`, `& | ^ << >>` and `-` or `~` before a value can be defined. `!=` follows from `==`, and `<` from `<=>`, so they can never disagree.
 - `a += b` is `a = a + b`. If `a` can be changed in place, which saves making a new value, define `op +=(self: *mut Self, other: *Self)` too.
 - Where an operator needs something of a type parameter, write it outside: `op Pair![A: Ord, B].<=>(self: *Self, other: *Self) -> Ordering { ... }`.
+
+## Keys of a hash map
+
+A struct or an enum can be the key of a `HashMap` as it is, if all its parts can. Floats and references cannot.
+
+```slang run
+import std.collections;
+
+struct Square { file: char; rank: i64; }
+struct User { name: String; id: i64; }
+
+fun main() {
+    var pieces = collections.HashMap![Square, str]();
+    _ = pieces.insert(Square.{ file: 'e', rank: 1 }, "king");
+    println(f"{pieces.contains(Square.{ file: 'e', rank: 1 })}");
+
+    var ages = collections.HashMap![String, i64]();
+    _ = ages.insert(String("ann"), 41);
+    println(f"{ages.contains("ann")}");
+
+    var online = collections.HashSet![User]();
+    _ = online.insert(User.{ name: String("ann"), id: 1 });
+    const ann = User.{ name: String("ann"), id: 1 };
+    println(f"{online.contains(ann.&)}");
+}
+```
+
+```text output
+true
+true
+true
+```
+
+Inserting gives the key away. A lookup only looks at it, so it takes a `str` for a `String`, and a reference to a key that cannot be copied.
+
+A type with an `op ==` of its own says what its hash depends on, because two equal values must have the same hash:
+
+```slang run
+import std.core;
+
+struct Page {
+    number: i64;
+    visits: i64; // Says nothing about which page it is.
+
+    op ==(self: *Self, other: *Self) -> bool { return self.number == other.number; }
+    op hash(self: *Self, h: *mut core.Hasher) { h.add(self.number.&); }
+}
+
+fun main() {
+    println(f"{Page.{ number: 3, visits: 0 } == Page.{ number: 3, visits: 9 }}");
+}
+```
+
+```text output
+true
+```
+
+If a type is little more than a text or a list, `op borrow(self: *Self) -> str` makes it compare, hash and be looked up like that text.
