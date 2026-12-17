@@ -2,7 +2,9 @@
 /// @brief What the executable of `slangc test` needs at run time.
 ///
 /// Its arguments are the number of the test, the path of a directory that the
-/// test may make, and `1` when the first failure ends everything.
+/// test may make, and `1` when the first failure ends everything. Each failed check
+/// adds a byte to the file with the name of that directory and `.checks`, so that
+/// `slangc test` can count them however much the test prints.
 
 #ifndef SLANG_RUNTIME_RT_TEST_H
 #define SLANG_RUNTIME_RT_TEST_H

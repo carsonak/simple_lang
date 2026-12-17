@@ -170,6 +170,30 @@ fun one(n: i64) { check(n == 1, msg: f"n is {n}"); }
     CHECK(all.out.contains("error: bad\n"));
 }
 
+TEST_CASE("A lot of output hides neither a failed check nor the reason of a stop",
+          "[driver][test_command]")
+{
+    const Project project;
+    project.write("src/c/c_test.sl", R"(import std.core;
+fun noise() { for i <- 0..20000 { eprintln(f"line {i}"); } }
+fun many() { for i <- 0..200 { check(i < 0); } }
+@[test] @[traps("RT0015")] fun hidden() { noise(); check(false); assert(false); }
+@[test] fun reason() { noise(); assert(1 == 2); }
+@[test] fun threads() {
+    const a = cor many(); const b = cor many(); const c = cor many();
+    wait a; wait b; wait c;
+}
+@[test] fun only_text() { eprintln("check failed: not really"); }
+)");
+    const Outcome all = run_tests({project.at("")});
+    INFO(all.out << all.err);
+    CHECK(all.out.contains(":4): 1 check failed\n"));
+    CHECK(all.out.contains(":5): stopped with RT0015\n"));
+    CHECK(all.out.contains("assertion failed: 1 == 2"));
+    CHECK(all.out.contains(":6): 600 checks failed\n"));
+    CHECK(all.out.ends_with("\n1 passed, 3 failed\n"));
+}
+
 TEST_CASE("With --fail-fast the first failure ends all tests", "[driver][test_command]")
 {
     const Project project;

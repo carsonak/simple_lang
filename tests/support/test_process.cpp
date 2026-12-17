@@ -84,6 +84,12 @@ TEST_CASE("Processes that run too long are killed with their children",
     CHECK(noisy->timed_out);
     CHECK(noisy->out.size() == 1000);
 
+    // The end is what tells why it stopped.
+    const auto last = run_process({.args = {"sh", "-c", "seq 100000; echo end"},
+                                   .output_limit = 10});
+    REQUIRE(last.has_value());
+    CHECK(last->out == "00000\nend\n");
+
     // A program has ended even when a child of it still holds the output open.
     const ProcessResult left = run_script("sleep 5 & echo done");
     CHECK(left.succeeded());

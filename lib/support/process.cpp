@@ -69,7 +69,8 @@ std::unexpected<std::string> system_error(std::string_view what)
 /// @brief Moves what is waiting in a pipe to a string, up to 4 MiB a call.
 /// @param pipe Non-blocking read end; closed at the end of the output.
 /// @param text String to extend.
-/// @param limit Most bytes to keep, 0 for all. The rest is read and dropped.
+/// @param limit Most bytes to keep, 0 for all. The last ones are kept, since they
+///              tell how the program ended.
 void drain(Fd& pipe, std::string& text, std::size_t limit)
 {
     std::array<char, 65536> chunk;
@@ -79,10 +80,9 @@ void drain(Fd& pipe, std::string& text, std::size_t limit)
     for (int i = 0; i < kMostReads && pipe.get() >= 0; ++i) {
         const ssize_t n = ::read(pipe.get(), chunk.data(), chunk.size());
         if (n > 0) {
-            const auto got = static_cast<std::size_t>(n);
-            text.append(chunk.data(), limit == 0
-                                          ? got
-                                          : std::min(got, limit - text.size()));
+            text.append(chunk.data(), static_cast<std::size_t>(n));
+            if (limit != 0 && text.size() > limit)
+                text.erase(0, text.size() - limit);
         } else if (n == 0 || (errno != EINTR && errno != EAGAIN))
             pipe.reset();
         else if (errno == EAGAIN)

@@ -63,31 +63,16 @@ std::string_view trap_code(const support::ProcessResult& result)
                                          : text.substr(at, end - at);
 }
 
-/// @brief Counts the checks of a test that did not hold.
-/// @param err What the test wrote to stderr.
-/// @return Number of lines that report one.
-std::size_t count_failed_checks(std::string_view err)
-{
-    constexpr std::string_view kStart = "check failed: ";
-    std::size_t count = 0;
-    while (!err.empty()) {
-        if (err.starts_with(kStart))
-            ++count;
-        err.remove_prefix(std::min(err.find('\n'), err.size() - 1) + 1);
-    }
-    return count;
-}
-
 /// @brief Says what is wrong with the way in which a test ended.
 /// @param test Test that ran.
 /// @param result How it ended.
+/// @param checks Number of its checks that did not hold.
 /// @param timeout Its time limit.
 /// @return The reason, or an empty string when it passed.
 std::string find_failure(const TestCase& test,
                          const support::ProcessResult& result,
-                         std::chrono::seconds timeout)
+                         std::uintmax_t checks, std::chrono::seconds timeout)
 {
-    const std::size_t checks = count_failed_checks(result.err);
     const std::string failed =
         checks == 0 ? ""
                     : support::format("{} check{} failed", checks,
@@ -189,6 +174,12 @@ int run_test_cases(const std::filesystem::path& exe,
             });
             std::error_code ec;
             fs::remove_all(own, ec);
+            // The runtime adds a byte to this file for each failed check. Without
+            // one there is no file.
+            const fs::path record = own.string() + ".checks";
+            const std::uintmax_t size = fs::file_size(record, ec);
+            const std::uintmax_t checks = ec ? 0 : size;
+            fs::remove(record, ec);
             // It was ended because of another test, which says nothing about it.
             if (stop && !(result && result->succeeded()))
                 continue;
@@ -197,7 +188,7 @@ int run_test_cases(const std::filesystem::path& exe,
                 outcomes[i].failure = std::move(result.error());
             } else {
                 outcomes[i].failure =
-                    find_failure(tests[i], *result, limits.timeout);
+                    find_failure(tests[i], *result, checks, limits.timeout);
                 if (!outcomes[i].failure.empty())
                     outcomes[i].result = *std::move(result);
             }
