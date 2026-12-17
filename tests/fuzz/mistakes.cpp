@@ -65,9 +65,9 @@ constexpr std::array kRules{
     Rule{"S0051", R"({ const q = collections.Vec![i64](); _ = q.<%length%len()%>; })"},
     Rule{"S0056", R"({ const q = collections.Vec![i64](<%size%cap%>: 1); _ = q.len(); })"},
     Rule{"S0056", R"({ const q = fun(s: i64) -> i64 { return s; }; _ = q(<%s: %%>1); })"},
-    Rule{"S0057", R"({ const q = fun(s: []i64) -> usize { return s.len(); }; const s = [1, 2]; _ = q(<%...%%>s[..]); })"},
     Rule{"S0058", R"({ const q = 1; println(f"{q:<%.2f%>8x%>}"); })"},
     Rule{"S0058", R"({ const q = String("a"); println(f"{q:<%+%*^%>9}"); })"},
+    Rule{"P0017", R"({ const q = fun(s: []i64) -> usize { return s.len(); }; const s = [1, 2]; _ = q(<%...%%>s[..]); })"},
     Rule{"P0016", R"({ const q = fun(s: i64<% = 1%%>) -> i64 { return s; }; _ = q(1); })"},
 };
 

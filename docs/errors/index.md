@@ -34,7 +34,8 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0013](P0013.md) | misplaced 'self' |
 | [P0014](P0014.md) | parameter without a default after one that has one |
 | [P0015](P0015.md) | capture that is not a variable |
-| [P0016](P0016.md) | misplaced default or '...' of a parameter |
+| [P0016](P0016.md) | default of a function that gets every argument |
+| [P0017](P0017.md) | '...' before a parameter or an argument |
 
 ## Modules
 
@@ -100,7 +101,6 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0054](S0054.md) | reference to a field of a packed struct |
 | [S0055](S0055.md) | 'drop', 'fmt' or 'repr' with other parameters |
 | [S0056](S0056.md) | argument name that does not fit |
-| [S0057](S0057.md) | misplaced '...' of an argument |
 | [S0058](S0058.md) | format specifier that does not fit the type |
 
 ## Programs that were stopped

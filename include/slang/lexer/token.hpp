@@ -109,7 +109,7 @@ enum class TokenKind : std::uint8_t {
     GenericOpen,         ///< `![` bang-bracket generic parameter/argument opener.
     DotLBrace,           ///< `.{` struct literal opener.
     DotDot,              ///< `..` slice range operator.
-    DotDotDot,           ///< `...` for any number of arguments.
+    DotDotDot,           ///< `...`, which only errors mention.
     Dot,                 ///< `.` member access / postfix deref-addr prefix.
     Colon,               ///< `:` type annotation / `:label` / field separator.
     Question,            ///< `?` postfix error-propagation operator.

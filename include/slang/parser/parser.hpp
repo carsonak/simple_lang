@@ -119,13 +119,13 @@ private:
     /// @brief Parses what stands between the parentheses of a function.
     /// @param is_method Whether the first parameter may be `self`.
     /// @param is_called_by_name Whether calls see the declaration, so that
-    ///        parameters may have defaults or take any number of arguments.
+    ///        parameters may have defaults.
     std::span<ast::Param> parse_param_list(ast::BumpArena& arena, bool is_method,
                                            bool is_called_by_name);
-    /// @brief Reports a default or a `...` that a parameter cannot have.
-    /// @param is_last Whether no parameter follows.
-    void check_param_form(const ast::Param& param, bool is_last,
-                          bool is_called_by_name);
+    /// @brief Reports a `...` before a parameter or an argument.
+    /// @param span The `...`.
+    /// @param hint What to write instead.
+    void reject_dots(source::SourceSpan span, std::string_view hint);
     const ast::TypeNode* parse_type(ast::BumpArena& arena);
 
     const ast::BlockStmt* parse_block(ast::BumpArena& arena,

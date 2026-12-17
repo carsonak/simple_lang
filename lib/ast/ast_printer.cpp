@@ -332,9 +332,6 @@ public:
                 } else if constexpr (std::is_same_v<T, NamedArgExpr>) {
                     out_ << node.name << ": ";
                     write_expr(node.value, indent + 1);
-                } else if constexpr (std::is_same_v<T, SpreadExpr>) {
-                    out_ << "...";
-                    write_expr(node.value, indent + 1);
                 } else if constexpr (std::is_same_v<T, ErrorExpr>) {
                     out_ << "(error-expr)";
                 }
@@ -481,7 +478,7 @@ private:
             if (i > 0) out_ << ", ";
             const auto& p = params[i];
             if (p.is_move) out_ << "move ";
-            out_ << (p.is_variadic ? "..." : "") << p.name << ": ";
+            out_ << p.name << ": ";
             if (p.is_self) {
                 if (p.is_ptr_self)
                     out_ << (p.is_mut_self ? "*mut Self" : "*Self");

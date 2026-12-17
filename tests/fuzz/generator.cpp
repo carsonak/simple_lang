@@ -14,7 +14,6 @@
 #include <cstdlib>
 #include <format>
 #include <iterator>
-#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -78,7 +77,6 @@ struct Param {
 struct Function {
     std::string name;
     std::vector<Param> params;
-    std::optional<TypeId> rest; ///< Type of any number of further arguments.
     TypeId result = 0;
     std::uint64_t cost = 1; ///< Steps that one call takes at most.
 };
@@ -590,15 +588,6 @@ private:
             else
                 by_place.push_back(value(p.type, depth));
         }
-        // Without names for the others, the rest can follow.
-        const bool all_placed = std::ranges::count(f.params, false, &Param::has_default) ==
-                                std::ranges::ssize(by_place);
-        if (f.rest && all_placed) {
-            const std::string more =
-                values(std::vector(choices_.below(4), *f.rest), depth);
-            if (!more.empty())
-                by_place.push_back(choices_.chance(30) ? "...[" + more + "]" : more);
-        }
         for (std::size_t i = by_name.size(); i > 1; --i)
             std::swap(by_name[i - 1],
                       by_name[choices_.below(static_cast<std::uint32_t>(i))]);
@@ -849,7 +838,6 @@ private:
     {
         Function f{.name = fresh("f"),
                    .params = {},
-                   .rest = {},
                    .result = any_type()};
         variables_.clear();
         cost_ = 1;
@@ -866,24 +854,12 @@ private:
         }
         for (const Param& p : f.params)
             variables_.push_back({p.name, p.type, false});
-        if (choices_.chance(25)) {
-            f.rest = any_type();
-            params += std::format("{}...rest: []{}", params.empty() ? "" : ", ",
-                                  types_[*f.rest].name);
-        }
         // Where it is not inlined, the optimizer cannot know the arguments.
         if (choices_.below(2) != 0)
             line("@[noinline]");
         line(std::format("fun {}({}) -> {} {{", f.name, params,
                          types_[f.result].name));
         ++indent_;
-        if (f.rest) {
-            const std::string last = fresh("v");
-            line(std::format("var {}: {} = {};", last, types_[*f.rest].name,
-                             literal(*f.rest, kMostDepth)));
-            line(std::format("for x <- rest {{ {} = x; }}", last));
-            variables_.push_back({last, *f.rest, true});
-        }
         statements();
         line(std::format("return {};", value(f.result)));
         --indent_;

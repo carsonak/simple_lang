@@ -345,10 +345,9 @@ std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena)
                 ast::Expr{.span = merge_span(start, previous().span),
                           .kind = std::move(kind)}));
         };
-        if (match(lexer::TokenKind::DotDotDot)) {
-            const ast::Expr* value = parse_expr(arena);
-            add(ast::SpreadExpr{.value = value});
-        } else if (check(lexer::TokenKind::Identifier) &&
+        if (match(lexer::TokenKind::DotDotDot))
+            reject_dots(previous().span, "give the slice itself, without '...'");
+        if (check(lexer::TokenKind::Identifier) &&
                    peek(1).kind == lexer::TokenKind::Colon) {
             const std::string_view name = arena.intern(advance().lexeme);
             advance(); // ':'

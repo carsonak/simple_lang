@@ -171,43 +171,10 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     return nullptr;
 }
 
-void Parser::check_param_form(const ast::Param& param, bool is_last,
-                              bool is_called_by_name)
+void Parser::reject_dots(source::SourceSpan span, std::string_view hint)
 {
-    const bool has_default = param.default_value != nullptr;
-    if (!param.is_variadic && (!has_default || is_called_by_name))
-        return;
-    if (!is_called_by_name && param.is_variadic)
-        diag_.report(Code::P0016,
-                     support::format("'...{}' needs a function that is called by "
-                                     "its name",
-                                     param.name),
-                     param.span, "take a slice, such as '[]i64'");
-    else if (!is_called_by_name)
-        diag_.report(Code::P0016,
-                     support::format("'{}' has a default, but this function gets "
-                                     "every argument",
-                                     param.name),
-                     param.span, "leave the default out");
-    else if (!is_last)
-        diag_.report(Code::P0016,
-                     support::format("'...{}' takes all arguments that are left, "
-                                     "so it comes last",
-                                     param.name),
-                     param.span);
-    else if (has_default)
-        diag_.report(Code::P0016,
-                     support::format("'...{}' has no default: without "
-                                     "arguments it is empty",
-                                     param.name),
-                     param.span);
-    else if (param.type == nullptr ||
-             !std::holds_alternative<ast::SliceType>(param.type->kind))
-        diag_.report(Code::P0016,
-                     support::format("'...{}' is a slice of the arguments, so "
-                                     "its type is written '[]T'",
-                                     param.name),
-                     param.span);
+    diag_.report(Code::P0017, "'...' means nothing here", span,
+                 std::string(hint));
 }
 
 std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
@@ -249,7 +216,10 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
                 .span = merge_span(pstart, previous().span),
             });
         } else {
-            const bool is_variadic = match(lexer::TokenKind::DotDotDot);
+            if (match(lexer::TokenKind::DotDotDot))
+                reject_dots(previous().span,
+                            "take a slice, 'items: []T', which a call gives as a "
+                            "list: 'f([a, b])'");
             const bool is_move = match(lexer::TokenKind::KwMove);
             std::string_view name;
             if (check(lexer::TokenKind::Identifier)) {
@@ -261,21 +231,29 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
             expect(lexer::TokenKind::Colon, "':' after parameter name");
             const ast::TypeNode* ty = parse_type(arena);
             const ast::Expr* def_val = nullptr;
-            if (match(lexer::TokenKind::Equal))
+            if (match(lexer::TokenKind::Equal)) {
                 def_val = parse_expr(arena);
-            else if (!is_variadic && !params.empty() &&
-                     params.back().default_value != nullptr)
+                if (!is_called_by_name)
+                    diag_.report(
+                        Code::P0016,
+                        support::format("'{}' has a default, but this function "
+                                        "gets every argument",
+                                        name),
+                        merge_span(pstart, previous().span),
+                        "leave the default out");
+            } else if (!params.empty() &&
+                       params.back().default_value != nullptr) {
                 fail(Code::P0014,
                      support::format("'{}' needs a default, or a place before "
                                      "the parameters that have one",
                                      name),
                      merge_span(pstart, previous().span));
+            }
             params.push_back(ast::Param{
                 .is_self = false,
                 .is_move = is_move,
                 .is_mut_self = false,
                 .is_ptr_self = false,
-                .is_variadic = is_variadic,
                 .name = name,
                 .type = ty,
                 .default_value = def_val,
@@ -286,8 +264,6 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
         if (!match(lexer::TokenKind::Comma))
             break;
     }
-    for (std::size_t i = 0; i < params.size(); ++i)
-        check_param_form(params[i], i + 1 == params.size(), is_called_by_name);
     return arena.alloc_span(params);
 }
 

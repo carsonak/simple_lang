@@ -32,23 +32,18 @@ public:
           bound_(params_.size(), nullptr)
     {
         for (std::size_t i = 0; i < params_.size(); ++i) {
-            if (params_[i]->is_variadic)
-                rest_at_ = i;
-            else if (params_[i]->default_value == nullptr)
+            if (params_[i]->default_value == nullptr)
                 required_.push_back(i);
         }
     }
 
     /// @brief Binds every argument.
-    /// @param arena Where the slice of a `...rest` is made.
     /// @return Whether all fit.
-    bool run(ast::BumpArena& arena)
+    bool run()
     {
         for (const ast::Expr* arg : site_.args) {
             if (const auto* named = std::get_if<ast::NamedArgExpr>(&arg->kind))
                 bind_name(*named, arg->span);
-            else if (const auto* spread = std::get_if<ast::SpreadExpr>(&arg->kind))
-                bind_spread(*spread, arg->span);
             else
                 bind_place(arg);
             if (!is_right_)
@@ -62,18 +57,6 @@ public:
                                   params_[*missing]->name),
                   site_.span);
             return false;
-        }
-        if (rest_at_ < params_.size() && !has_spread_) {
-            bound_[rest_at_] = arena.make<ast::Expr>(ast::Expr{
-                .span = rest_.empty() ? site_.span
-                                      : source::SourceSpan{
-                                            rest_.front()->span.start,
-                                            rest_.back()->span.start.offset +
-                                                rest_.back()->span.length -
-                                                rest_.front()->span.start.offset},
-                .kind = ast::ArrayLitExpr{.elements = arena.alloc_span(rest_)}});
-            if (rest_.empty())
-                order_.push_back(static_cast<std::uint32_t>(rest_at_));
         }
         return true;
     }
@@ -105,39 +88,10 @@ private:
                                          arg.name),
                          span);
         const auto at = static_cast<std::size_t>(found - params_.begin());
-        if (at == rest_at_)
-            return error(Code::S0056,
-                         support::format("'{}' takes the arguments without a "
-                                         "name",
-                                         arg.name),
-                         span, "write '...items' to give a slice");
         if (bound_[at] != nullptr)
             return error(Code::S0056,
                          support::format("'{}' is given twice", arg.name), span);
         give(at, arg.value);
-    }
-
-    void bind_spread(const ast::SpreadExpr& arg, source::SourceSpan span)
-    {
-        if (rest_at_ == kNone)
-            return error(Code::S0057,
-                         support::format("'{}' does not take any number of "
-                                         "arguments",
-                                         name_),
-                         span);
-        if (has_spread_ || !rest_.empty())
-            return error(Code::S0057,
-                         support::format("'...{}' is one slice: either of these "
-                                         "arguments, or given with '...'",
-                                         params_[rest_at_]->name),
-                         span, "put all of them in one list");
-        if (has_name_ || next_ < required_.size())
-            return error(Code::S0057,
-                         "'...' comes after the arguments for single parameters, "
-                         "and before those with a name",
-                         span);
-        has_spread_ = true;
-        give(rest_at_, arg.value);
     }
 
     void bind_place(const ast::Expr* arg)
@@ -149,17 +103,6 @@ private:
                          arg->span);
         if (next_ < required_.size())
             return give(required_[next_++], arg);
-        if (has_spread_)
-            return error(Code::S0057,
-                         "nothing can be added to a slice that is given with "
-                         "'...'",
-                         arg->span, "put all of them in one list");
-        if (rest_at_ != kNone) {
-            if (rest_.empty())
-                order_.push_back(static_cast<std::uint32_t>(rest_at_));
-            rest_.push_back(arg);
-            return;
-        }
         const auto optional = std::ranges::find_if(params_, [](const auto* p) {
             return p->default_value != nullptr;
         });
@@ -178,8 +121,6 @@ private:
               site_.span);
     }
 
-    static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
-
     const CallSite& site_;
     std::vector<const ast::Param*> params_;
     std::string_view name_;
@@ -188,11 +129,8 @@ private:
     std::vector<const ast::Expr*> bound_;  ///< For each parameter.
     std::vector<std::uint32_t> order_;     ///< Parameters, as written.
     std::vector<std::size_t> required_;    ///< Parameters without a default.
-    std::vector<const ast::Expr*> rest_;   ///< Elements of the last one.
-    std::size_t rest_at_ = kNone;          ///< Index of `...rest`.
     std::size_t next_ = 0;                 ///< In `required_`.
     bool has_name_ = false;
-    bool has_spread_ = false;
     bool is_right_ = true;
 };
 
@@ -210,7 +148,7 @@ bool bind_arguments(CallSite& site, std::span<const ast::Param> params,
             formals.push_back(&p);
     }
     Binder binder(site, std::move(formals), name, diag);
-    if (!binder.run(arena))
+    if (!binder.run())
         return false;
     site.args = arena.alloc_span(binder.bound());
     site.order = binder.order();
