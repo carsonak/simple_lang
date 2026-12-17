@@ -3,6 +3,7 @@ add_library(
     calls.cpp
     cleanup.cpp
     closures.cpp
+    comparison.cpp
     constants.cpp
     control_flow.cpp
     coroutines.cpp

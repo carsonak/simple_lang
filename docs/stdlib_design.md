@@ -184,10 +184,8 @@ pub enum Result![T, E] { Ok(T), Err(E) }
 pub enum Ordering { Less, Equal, Greater }
 
 pub interface Drop { fun drop(self: *mut Self); }
-// `Eq`, `Ord`, `Hash` and `Copy` as bounds (`T: Ord`) are built in: the types that the
-// operators, or `hash_value`, work on. A type's own `eq`, `cmp` or `hash` does not count yet.
-pub interface Eq { fun eq(self: *Self, other: *Self) -> bool; }
-pub interface Ord { fun cmp(self: *Self, other: *Self) -> Ordering; }
+// `Eq`, `Ord`, `Hash` and `Copy` as bounds (`T: Ord`) are built in: the types that have
+// `==`, `<=>` or a hash, or that can be copied.
 
 pub interface Hasher {
     fun write_bytes(self: *mut Self, bytes: []u8);

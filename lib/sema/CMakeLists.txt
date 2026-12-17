@@ -20,6 +20,7 @@ add_library(
     literals.cpp
     module_analyzer.cpp
     names.cpp
+    operator_methods.cpp
     operators.cpp
     ownership.cpp
     patterns.cpp

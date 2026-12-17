@@ -3,7 +3,7 @@
 5 1 text true
 1 0 5
 0 5 0 5
-Color.Red Color.Red Nested.First core.Option![i64].None
+Color.Red Color.Red Nested.First Option![i64].None
 1 0 0 ''
 3
 5

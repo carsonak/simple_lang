@@ -97,6 +97,10 @@ private:
         Extern,   ///< Declares a C function.
     };
 
+    /// @brief Reads the symbol after `op`.
+    /// @return Name of the method, such as `op ==`, which no program can spell.
+    std::string_view parse_operator();
+
     /// @brief Parses a function from `fun` on.
     /// @param require_body `false` for a signature that ends in `;`.
     ast::FunDecl parse_fun_decl(ast::BumpArena& arena, bool is_pub,

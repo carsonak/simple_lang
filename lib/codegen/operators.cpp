@@ -65,7 +65,7 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty)
     return val;
 }
 
-llvm::Value* IrEmitter::emit_binary(const HirBinary& b)
+llvm::Value* IrEmitter::emit_binary(const HirBinary& b, TypeId res_ty)
 {
     // Short-circuiting `and` / `or` via basic blocks + PHI.
     if (b.op == ast::BinaryOp::And || b.op == ast::BinaryOp::Or) {
@@ -95,6 +95,9 @@ llvm::Value* IrEmitter::emit_binary(const HirBinary& b)
         return phi;
     }
 
+    if (b.op == ast::BinaryOp::Order || is_compared_by_parts(b.lhs->type))
+        return emit_comparison(b, res_ty);
+
     llvm::Value* lhs = emit_borrow(b.lhs.get());
     llvm::Value* rhs = emit_borrow(b.rhs.get());
     return emit_binary_values(b.op, b.lhs->type, lhs, rhs);
@@ -110,6 +113,7 @@ llvm::Value* IrEmitter::emit_ordering(ast::BinaryOp op, llvm::Value* cmp)
     case ast::BinaryOp::Le: return builder_.CreateICmpSLE(cmp, zero);
     case ast::BinaryOp::Gt: return builder_.CreateICmpSGT(cmp, zero);
     case ast::BinaryOp::Ge: return builder_.CreateICmpSGE(cmp, zero);
+    case ast::BinaryOp::Order: return cmp;
     default: return zero;
     }
 }
@@ -200,7 +204,9 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
         }
     }
 
-    const bool is_u = is_unsigned_type(operand_ty);
+    // One bit that is set is 1, not -1.
+    const bool is_u =
+        is_unsigned_type(operand_ty) || operand_ty == hir_.types.bool_ty();
     if (lhs->getType()->isIntegerTy() && rhs->getType()->isIntegerTy() &&
         lhs->getType() != rhs->getType()) {
         const unsigned lw = lhs->getType()->getIntegerBitWidth();
@@ -244,6 +250,10 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
     case ast::BinaryOp::Ge:
         return is_u ? builder_.CreateICmpUGE(lhs, rhs)
                     : builder_.CreateICmpSGE(lhs, rhs);
+    case ast::BinaryOp::Order:
+        return builder_.CreateIntrinsic(
+            i32_ty_, is_u ? llvm::Intrinsic::ucmp : llvm::Intrinsic::scmp,
+            {lhs, rhs});
     default: return lhs;
     }
 }

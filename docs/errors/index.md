@@ -36,6 +36,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0015](P0015.md) | capture that is not a variable |
 | [P0016](P0016.md) | default of a function that gets every argument |
 | [P0017](P0017.md) | '...' before a parameter or an argument |
+| [P0018](P0018.md) | operator that a type cannot define |
 
 ## Modules
 
@@ -96,13 +97,14 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0049](S0049.md) | method that cannot stand outside its type |
 | [S0050](S0050.md) | unknown or repeated call option |
 | [S0051](S0051.md) | use of a name that is private to its module |
-| [S0052](S0052.md) | mark that does not fit the struct |
+| [S0052](S0052.md) | mark that does not fit the type |
 | [S0053](S0053.md) | field type that a packed struct cannot hold |
 | [S0054](S0054.md) | reference to a field of a packed struct |
 | [S0055](S0055.md) | 'drop', 'fmt' or 'repr' with other parameters |
 | [S0056](S0056.md) | argument name that does not fit |
 | [S0058](S0058.md) | format specifier that does not fit the type |
 | [S0059](S0059.md) | default that uses a later parameter |
+| [S0060](S0060.md) | operator method with a wrong signature |
 
 ## Programs that were stopped
 

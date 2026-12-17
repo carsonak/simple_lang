@@ -7,6 +7,7 @@
 
 #include "slang/diag/codes.hpp"
 #include "slang/codegen/ir_emitter.hpp"
+#include "emitter_state.hpp"
 #include "scope_exits.hpp"
 
 #include <llvm/IR/BasicBlock.h>
@@ -21,6 +22,7 @@
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/Instructions.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -38,7 +40,7 @@ namespace slang::codegen {
 using namespace slang::hir;
 
 /// @brief Stateful HIR-to-LLVM IR lowering engine for one HirModule.
-class IrEmitter {
+class IrEmitter : private EmitterState {
 public:
     /// @brief Prepares the lowering of one module.
     /// @param ctx LLVM context that owns the types.
@@ -600,7 +602,7 @@ private:
     // operators.cpp
 
     llvm::Value* emit_unary(const HirUnary& u, TypeId res_ty);
-    llvm::Value* emit_binary(const HirBinary& b);
+    llvm::Value* emit_binary(const HirBinary& b, TypeId res_ty);
 
     /// @brief Turns a three-way comparison result into a boolean.
     /// @param op Comparison operator.
@@ -731,6 +733,49 @@ private:
     llvm::Value* emit_intrinsic_call(std::string_view iname,
                                      const std::vector<llvm::Value*>& args,
                                      TypeId res_ty);
+
+    // comparison.cpp
+
+    /// @brief Compares values part by part, or gives an `Ordering`.
+    /// @param b The comparison.
+    /// @param res_ty `bool` or `Ordering`.
+    llvm::Value* emit_comparison(const HirBinary& b, TypeId res_ty);
+
+    /// @brief Compares two values in memory.
+    /// @param is_order Whether the result says which one is less.
+    /// @param align How the values are aligned; by default as their type asks.
+    /// @return `i32`: 0 when they are equal, and negative when the first is less.
+    ///         Without @p is_order any other number stands for different.
+    llvm::Value* emit_compare_at(TypeId type, llvm::Value* a, llvm::Value* b,
+                                 bool is_order, llvm::MaybeAlign align = {});
+
+    /// @brief Returns whether values of @p type are compared through their
+    ///        addresses, part by part.
+    [[nodiscard]] bool is_compared_by_parts(TypeId type) const;
+
+    /// @brief Like emit_compare_at(), for loaded values without parts.
+    llvm::Value* emit_compare_values(TypeId type, llvm::Value* a, llvm::Value* b,
+                                     bool is_order);
+
+    /// @brief Ends a comparison with the `op ==` or `op <=>` of @p type.
+    /// @return `false` when the type has none, and nothing was emitted.
+    bool emit_own_comparison(TypeId type, llvm::Value* a, llvm::Value* b,
+                             bool is_order);
+
+    /// @brief Compares the fields of two packed structs.
+    void emit_compare_packed(const HirStruct& owner, llvm::Value* a,
+                             llvm::Value* b, bool is_order);
+
+    /// @brief Compares the parts of two values in turn, up to the first difference.
+    void emit_compare_parts(TypeId type, llvm::Value* a, llvm::Value* b,
+                            bool is_order);
+
+    /// @brief Compares the elements of two sequences.
+    void emit_compare_elements(TypeId elem, std::array<llvm::Value*, 2> data,
+                               std::array<llvm::Value*, 2> count, bool is_order);
+
+    /// @brief Returns from a comparison when @p order is not 0.
+    void emit_return_difference(llvm::Value* order);
 
     // formatting.cpp
 
@@ -910,57 +955,8 @@ private:
     llvm::Value* emit_box_any(const HirBoxAny& box);
     llvm::Value* emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty);
 
-    llvm::LLVMContext& ctx_;
-    llvm::Module& mod_;
-    const HirModule& hir_;
-    const EmitOptions& opts_;
-    llvm::IRBuilder<> builder_;
-    std::unique_ptr<llvm::DIBuilder> dib_;
-    std::vector<llvm::DIFile*> di_files_; ///< Indexed by `SourceLocation::file`.
-    source::SourceSpan cur_span_{}; ///< Innermost expression being emitted.
-    llvm::DICompileUnit* di_cu_ = nullptr;
-    llvm::DISubprogram* cur_di_sp_ = nullptr;
-    llvm::PointerType* ptr_ty_ = nullptr;
-    llvm::IntegerType* i1_ty_ = nullptr;
-    llvm::IntegerType* i8_ty_ = nullptr;
-    llvm::IntegerType* i32_ty_ = nullptr;
-    llvm::IntegerType* i64_ty_ = nullptr;
-    llvm::Type* f32_ty_ = nullptr;
-    llvm::Type* f64_ty_ = nullptr;
-    llvm::Type* void_ty_ = nullptr;
-    llvm::StructType* str_ty_ = nullptr;
-    llvm::StructType* fat_ptr_ty_ = nullptr;
-    llvm::StructType* closure_ty_ = nullptr;
-    llvm::StructType* any_ty_ = nullptr;
-    std::vector<llvm::StructType*> struct_types_;
-    std::vector<llvm::StructType*> enum_types_;
-    std::vector<bool> struct_defined_;
-    std::vector<bool> enum_defined_;
-    std::string internal_error_;
-    std::unordered_map<TypeId, llvm::StructType*> union_types_;
-    std::unordered_map<std::string, llvm::Value*> type_desc_cache_;
-    std::unordered_map<std::string, const HirConst*> const_map_;
-    /// Globals made for constant arrays, on first use.
-    std::unordered_map<std::string, llvm::GlobalVariable*> const_arrays_;
-    std::unordered_map<std::string, llvm::Function*> fn_map_;
-    std::unordered_map<std::string, const HirFunction*> fn_meta_;
-    const HirFunction* cur_hir_fn_ = nullptr;
-    llvm::Function* cur_llvm_fn_ = nullptr;
-    std::vector<llvm::AllocaInst*> local_slots_;
-    std::vector<llvm::AllocaInst*> alias_slots_; ///< Address of borrowed locals.
-    std::vector<llvm::AllocaInst*> local_flags_; ///< Ownership flag per local.
-    std::vector<Cleanup> cleanups_;              ///< Pending scope-exit work.
-    const HirExpr* block_lived_ = nullptr; ///< Temporary extended to its block.
-    std::unordered_map<TypeId, llvm::Function*> drop_glue_;
-    std::unordered_map<TypeId, llvm::Function*> relocate_glue_;
-    /// Region blocks around each local's declaration.
-    std::vector<std::size_t> local_region_depth_;
-    std::vector<llvm::Type*> local_types_;
-    llvm::AllocaInst* active_region_slot_ = nullptr;
-    std::vector<ControlTarget> control_stack_;
     struct Operands;
     std::vector<Operands*> operands_; ///< Those being computed, outermost first.
-    std::size_t thunk_counter_ = 0;
 };
 
 } // namespace slang::codegen

@@ -6,6 +6,8 @@
 
 #include "parser_internal.hpp"
 
+#include <algorithm>
+#include <array>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -109,7 +111,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
             ast::Item{.span = merge_span(start, fn.span), .kind = fn});
     }
 
-    if (check(lexer::TokenKind::KwFun)) {
+    if (check(lexer::TokenKind::KwFun) || check(lexer::TokenKind::KwOp)) {
         bool has_intrinsic = false;
         for (const auto& a : attrs) {
             if (a.name == "intrinsic") {
@@ -142,6 +144,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     }
     if (check(lexer::TokenKind::KwEnum)) {
         auto en = parse_enum_decl(arena, is_pub, doc);
+        en.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, en.span), .kind = en});
     }
@@ -272,14 +275,61 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
     return arena.alloc_span(params);
 }
 
+std::string_view Parser::parse_operator()
+{
+    using enum lexer::TokenKind;
+    using Entry = std::pair<lexer::TokenKind, std::string_view>;
+    constexpr std::array kNames{
+        Entry{EqualEqual, "op =="},     Entry{Spaceship, "op <=>"},
+        Entry{Plus, "op +"},            Entry{Minus, "op -"},
+        Entry{Star, "op *"},            Entry{Slash, "op /"},
+        Entry{Percent, "op %"},         Entry{Amp, "op &"},
+        Entry{Pipe, "op |"},            Entry{Caret, "op ^"},
+        Entry{LessLess, "op <<"},       Entry{GreaterGreater, "op >>"},
+        Entry{Tilde, "op ~"},           Entry{PlusEqual, "op +="},
+        Entry{MinusEqual, "op -="},     Entry{StarEqual, "op *="},
+        Entry{SlashEqual, "op /="},     Entry{PercentEqual, "op %="},
+        Entry{AmpEqual, "op &="},       Entry{PipeEqual, "op |="},
+        Entry{CaretEqual, "op ^="},     Entry{LessLessEqual, "op <<="},
+        Entry{GreaterGreaterEqual, "op >>="},
+    };
+    const lexer::Token symbol = advance();
+    if (const auto it = std::ranges::find(kNames, symbol.kind, &Entry::first);
+        it != kNames.end())
+        return it->second;
+    const bool is_compared = symbol.kind == Less || symbol.kind == LessEqual ||
+                             symbol.kind == Greater ||
+                             symbol.kind == GreaterEqual;
+    fail(Code::P0018, "a type cannot define this operator", symbol.span,
+         symbol.kind == BangEqual
+             ? "define '==', and '!=' is its opposite"
+         : is_compared
+             ? "define '<=>', which says how two values are ordered"
+             : "a type can define '== <=> + - * / % & | ^ << >> ~', and the "
+               "forms with '=' such as '+='");
+    return "op ?";
+}
+
 ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
                                     std::string_view doc, bool require_body,
                                     FunPlace place)
 {
-    const auto start = advance().span.start; // 'fun'
+    const bool is_operator = check(lexer::TokenKind::KwOp);
+    const auto start = advance().span.start; // 'fun' or 'op'
+    if (is_operator && is_pub)
+        diag_.report(Code::P0018, "an operator needs no 'pub'",
+                     merge_span(start, previous().span),
+                     "whoever can use the type can use its operators");
+    constexpr const char* kOwner =
+        "write 'op Type.==(self: *Self, other: *Self) -> bool'";
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    const bool has_owner = is_operator && place == FunPlace::TopLevel;
+    if (is_operator && !has_owner)
+        name = parse_operator();
+    else if (check(lexer::TokenKind::Identifier))
         name = arena.intern(advance().lexeme);
+    else if (is_operator)
+        fail(Code::P0018, "an operator belongs to a type", peek().span, kOwner);
     else
         expect(lexer::TokenKind::Identifier, "function name");
 
@@ -290,6 +340,11 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         owner += owner.empty() ? "" : ".";
         owner += name;
         owner_generics = generics;
+        if (is_operator && !check(lexer::TokenKind::Identifier)) {
+            name = parse_operator();
+            generics = {};
+            break;
+        }
         if (!check(lexer::TokenKind::Identifier)) {
             expect(lexer::TokenKind::Identifier, "method name");
             break;
@@ -302,6 +357,13 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
     auto params = parse_param_list(arena, is_method,
                                    require_body || place == FunPlace::TopLevel);
     expect(lexer::TokenKind::RParen, "')' closing parameter list");
+    // With one operand, `-` is another operator.
+    if (name == "op -" && params.size() == 1)
+        name = "op unary -";
+    if (has_owner && owner.empty())
+        fail(Code::P0018, "an operator belongs to a type",
+             merge_span(start, previous().span),
+             kOwner);
 
     const ast::TypeNode* ret_type = nullptr;
     if (match(lexer::TokenKind::Arrow))
@@ -314,7 +376,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         expect(lexer::TokenKind::Semicolon, "';' after interface method signature");
 
     return ast::FunDecl{
-        .is_pub = is_pub,
+        .is_pub = is_pub || is_operator,
         .is_extern = false,
         .extern_abi = {},
         .attrs = {},
@@ -354,7 +416,7 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
         auto mattrs = parse_attributes(arena);
         const bool mpub = match(lexer::TokenKind::KwPub);
 
-        if (check(lexer::TokenKind::KwFun)) {
+        if (check(lexer::TokenKind::KwFun) || check(lexer::TokenKind::KwOp)) {
             auto fn = parse_fun_decl(arena, mpub, member_doc, true);
             fn.attrs = mattrs;
             methods.push_back(arena.make<ast::FunDecl>(fn));
@@ -418,10 +480,10 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
             break;
         // Methods follow the variants, each ended by its own body.
         if (check(lexer::TokenKind::KwPub) || check(lexer::TokenKind::KwFun) ||
-            check(lexer::TokenKind::At)) {
+            check(lexer::TokenKind::KwOp) || check(lexer::TokenKind::At)) {
             auto mattrs = parse_attributes(arena);
             const bool mpub = match(lexer::TokenKind::KwPub);
-            if (!check(lexer::TokenKind::KwFun)) {
+            if (!check(lexer::TokenKind::KwFun) && !check(lexer::TokenKind::KwOp)) {
                 expect(lexer::TokenKind::KwFun, "'fun' starting enum method");
                 advance();
                 if (!recover(Boundary::Member))
@@ -469,7 +531,7 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
         // The comma after the last variant is optional, also before a method.
         if (!match(lexer::TokenKind::Comma) &&
             !check(lexer::TokenKind::KwPub) && !check(lexer::TokenKind::KwFun) &&
-            !check(lexer::TokenKind::At) && !check(lexer::TokenKind::RBrace)) {
+            !check(lexer::TokenKind::KwOp) && !check(lexer::TokenKind::At) && !check(lexer::TokenKind::RBrace)) {
             expect(lexer::TokenKind::Comma, "',' after enum variant");
             if (!recover(Boundary::Member))
                 break;
@@ -479,6 +541,7 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
     expect(lexer::TokenKind::RBrace, "'}' closing enum body");
     return ast::EnumDecl{
         .is_pub = is_pub,
+        .attrs = {},
         .doc_comment = doc,
         .name = name,
         .generics = generics,

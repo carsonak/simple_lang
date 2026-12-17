@@ -35,6 +35,7 @@ SLANG_CODE(P0014, Error, "parameter without a default after one that has one")
 SLANG_CODE(P0015, Error, "capture that is not a variable")
 SLANG_CODE(P0016, Error, "default of a function that gets every argument")
 SLANG_CODE(P0017, Error, "'...' before a parameter or an argument")
+SLANG_CODE(P0018, Error, "operator that a type cannot define")
 
 // Modules
 SLANG_CODE(M0001, Error, "imported module not found")
@@ -89,13 +90,14 @@ SLANG_CODE(S0048, Error, "yielded value that nothing uses")
 SLANG_CODE(S0049, Error, "method that cannot stand outside its type")
 SLANG_CODE(S0050, Error, "unknown or repeated call option")
 SLANG_CODE(S0051, Error, "use of a name that is private to its module")
-SLANG_CODE(S0052, Error, "mark that does not fit the struct")
+SLANG_CODE(S0052, Error, "mark that does not fit the type")
 SLANG_CODE(S0053, Error, "field type that a packed struct cannot hold")
 SLANG_CODE(S0054, Error, "reference to a field of a packed struct")
 SLANG_CODE(S0055, Error, "'drop', 'fmt' or 'repr' with other parameters")
 SLANG_CODE(S0056, Error, "argument name that does not fit")
 SLANG_CODE(S0058, Error, "format specifier that does not fit the type")
 SLANG_CODE(S0059, Error, "default that uses a later parameter")
+SLANG_CODE(S0060, Error, "operator method with a wrong signature")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

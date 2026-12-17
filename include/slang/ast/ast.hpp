@@ -45,6 +45,7 @@ enum class BinaryOp : std::uint8_t {
     Le,     ///< `<=` less-or-equal.
     Gt,     ///< `>` greater-than.
     Ge,     ///< `>=` greater-or-equal.
+    Order,  ///< `<=>` three-way comparison, an `Ordering`.
     BitOr,  ///< `|` bitwise OR.
     BitXor, ///< `^` bitwise XOR.
     BitAnd, ///< `&` bitwise AND.
@@ -692,6 +693,7 @@ struct EnumVariant {
 /// @brief Algebraic sum-type `enum` declaration.
 struct EnumDecl {
     bool is_pub = false;              ///< `true` when marked `pub`.
+    std::span<Attribute> attrs;       ///< Marks such as `@[derive(Ord)]`.
     std::string_view doc_comment;     ///< Attached doc comment, if any.
     std::string_view name;            ///< Enum identifier.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.

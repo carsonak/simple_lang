@@ -2,6 +2,7 @@
 /// @brief The passes over one module.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 #include "syntax_queries.hpp"
 
 #include "slang/hir/packed.hpp"
@@ -43,6 +44,9 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
     support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema,
                                     "analyze_module");
     pass1_index_symbols(programs, imports);
+    OperatorMethods operators(*this);
+    operators.check_derived(struct_decls_, struct_name_to_type_);
+    operators.check_derived(enum_decls_, enum_name_to_type_);
     pass2_lower_bodies();
     check_finite_layouts();
     check_packed_structs();

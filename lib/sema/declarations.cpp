@@ -2,6 +2,7 @@
 /// @brief Module symbol indexing: declarations, signatures, and methods.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
@@ -220,7 +221,8 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
             .name = name,
             .is_pub = decl->is_pub,
             .is_packed = decl->is_packed,
-            .is_cell = has_mark(*decl, "cell"),
+            .is_cell = has_mark(decl->attrs, "cell"),
+            .derives_order = has_mark(decl->attrs, "derive"),
             .coroutines = coroutine_use(*decl),
         });
         struct_name_to_id_[name] = sid;
@@ -250,6 +252,10 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
                       "through a '*T'";
         } else if (mark.name == "repr") {
             continue;
+        } else if (mark.name == "derive") {
+            if (mark.arg != "Ord")
+                why = "write '@[derive(Ord)]', for '<' and '<=>' by fields; "
+                      "'==' needs no mark";
         } else if (mark.name != "coroutines") {
             why = support::format("a struct has no mark '{}'", mark.name);
         } else if (mark.arg != "any" && mark.arg != "one") {
@@ -277,6 +283,12 @@ void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
         check_signature_names(*m);
         check_test_marks(*m, false);
     }
+    for (const ast::Attribute& mark : decl->attrs) {
+        if (mark.name != "derive" || mark.arg != "Ord")
+            diag_.report(Code::S0052,
+                         support::format("an enum has no mark '{}'", mark.name),
+                         mark.span, "the only one is '@[derive(Ord)]'");
+    }
     enum_decls_[name] = decl;
     if (decl->generics.empty()) {
         const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
@@ -284,6 +296,7 @@ void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
             .id = eid,
             .name = name,
             .is_pub = decl->is_pub,
+            .derives_order = has_mark(decl->attrs, "derive"),
         });
         enum_name_to_id_[name] = eid;
         enum_name_to_type_[name] = mod_.types.intern_enum(eid, name);
@@ -424,6 +437,8 @@ ModuleAnalyzer::register_methods(const std::string& owner,
         if (!sig.is_generic)
             resolve_fun_signature(sig, env, owner);
         check_called_by_language(sig);
+        if (!sig.is_generic || !m->generics.empty())
+            OperatorMethods(*this).check_signature(sig);
         fn_sigs_[mname] = std::move(sig);
         method_type_envs_[mname] = std::move(env);
     }

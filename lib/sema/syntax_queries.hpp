@@ -21,11 +21,12 @@ namespace slang::sema {
 /// @return The module, or an empty string for a name without one.
 [[nodiscard]] std::string module_prefix_of(std::string_view canonical);
 
-/// @brief Returns whether a struct has a mark such as `@[cell]`.
-/// @param decl The struct.
+/// @brief Returns whether a declaration has a mark such as `@[cell]`.
+/// @param marks Marks of the declaration.
 /// @param name Name of the mark.
 /// @return `true` when it is there.
-[[nodiscard]] bool has_mark(const ast::StructDecl& decl, std::string_view name);
+[[nodiscard]] bool has_mark(std::span<const ast::Attribute> marks,
+                            std::string_view name);
 
 /// @brief Reads `@[coroutines(any)]` or `@[coroutines(one)]`.
 /// @param decl The struct.

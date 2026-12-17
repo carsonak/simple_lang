@@ -29,7 +29,7 @@ using namespace slang::hir;
 
 IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod,
                      const HirModule& hir, const EmitOptions& opts)
-    : ctx_(ctx), mod_(mod), hir_(hir), opts_(opts), builder_(ctx)
+    : EmitterState(ctx, mod, hir, opts)
 {
     ptr_ty_ = llvm::PointerType::getUnqual(ctx_);
     i1_ty_ = llvm::Type::getInt1Ty(ctx_);

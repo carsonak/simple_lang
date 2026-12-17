@@ -2,6 +2,7 @@
 /// @brief Methods written outside the body of their type.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "slang/support/format.hpp"
 
@@ -140,6 +141,7 @@ std::string ModuleAnalyzer::make_bounded_method(const std::string& method,
         const ScopedModulePrefix in_module(cur_module_prefix_, sig.module_prefix);
         resolve_fun_signature(sig, env, sig.owner_struct);
     }
+    OperatorMethods(*this).check_signature(sig);
     pending_mono_funs_.push_back(
         PendingMonoFun{method, sig.ast, sig.owner_struct, env,
                        requested_at_.value_or(span)});

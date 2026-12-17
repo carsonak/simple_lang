@@ -78,7 +78,8 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
         .name = mangled,
         .is_pub = decl->is_pub,
         .is_packed = decl->is_packed,
-        .is_cell = has_mark(*decl, "cell"),
+        .is_cell = has_mark(decl->attrs, "cell"),
+        .derives_order = has_mark(decl->attrs, "derive"),
         .coroutines = coroutine_use(*decl),
     });
     struct_name_to_id_[mangled] = sid;
@@ -132,7 +133,11 @@ TypeId ModuleAnalyzer::instantiate_generic_enum(const std::string& base_name,
 
     const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
     mod_.enums.push_back(HirEnum{
-        .id = eid, .name = mangled, .is_pub = decl->is_pub});
+        .id = eid,
+                                 .name = mangled,
+                                 .is_pub = decl->is_pub,
+                                 .derives_order =
+                                     has_mark(decl->attrs, "derive")});
     enum_name_to_id_[mangled] = eid;
     const TypeId tid = mod_.types.intern_enum(eid, mangled, {base_name, args});
     enum_name_to_type_[mangled] = tid;

@@ -414,7 +414,7 @@ fun main() -> i64 { const x = Opt.None; return 0; }
 )").has_value());
 }
 
-TEST_CASE("Comparison operators cover strings and NaN and reject compound types",
+TEST_CASE("Comparison operators cover strings and NaN and reject functions",
           "[codegen][jit][e2e]")
 {
     auto res = jit_run_i64(R"(
@@ -433,7 +433,7 @@ fun main() -> i64 {
     CHECK(*res == 111);
 
     for (const char* body :
-         {"const p = (1, 2); const q = (1, 2); if p == q { return 1; }",
+         {"const p = fun() {}; if p == p { return 1; }",
           "var s = \"a\"; s += \"b\";", "if \"a\" == 1 { return 1; }"}) {
         auto bad = jit_run_i64(std::string("fun main() -> i64 { ") + body +
                                " return 0; }");

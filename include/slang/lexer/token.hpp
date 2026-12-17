@@ -51,6 +51,7 @@ enum class TokenKind : std::uint8_t {
     KwFinally,   ///< `finally` post-loop cleanup clause keyword.
     KwFor,       ///< `for` unified loop keyword.
     KwFun,       ///< `fun` function / closure declaration keyword.
+    KwOp,        ///< `op` operator method declaration keyword.
     KwIf,        ///< `if` conditional keyword.
     KwImport,    ///< `import` module import keyword.
     KwInterface, ///< `interface` structural interface declaration keyword.
@@ -89,6 +90,7 @@ enum class TokenKind : std::uint8_t {
     EqualEqual,          ///< `==` equality operator.
     BangEqual,           ///< `!=` inequality operator.
     Less,                ///< `<` less-than operator.
+    Spaceship,           ///< `<=>` three-way comparison operator.
     LessEqual,           ///< `<=` less-or-equal operator.
     Greater,             ///< `>` greater-than operator.
     GreaterEqual,        ///< `>=` greater-or-equal operator.

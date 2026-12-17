@@ -41,6 +41,7 @@ std::string_view to_string(TokenKind kind) noexcept
     case TokenKind::KwFinally: return "KW_FINALLY";
     case TokenKind::KwFor: return "KW_FOR";
     case TokenKind::KwFun: return "KW_FUN";
+    case TokenKind::KwOp: return "KW_OP";
     case TokenKind::KwIf: return "KW_IF";
     case TokenKind::KwImport: return "KW_IMPORT";
     case TokenKind::KwInterface: return "KW_INTERFACE";
@@ -79,6 +80,7 @@ std::string_view to_string(TokenKind kind) noexcept
     case TokenKind::BangEqual: return "OP_NE";
     case TokenKind::Less: return "OP_LT";
     case TokenKind::LessEqual: return "OP_LE";
+    case TokenKind::Spaceship: return "OP_SPACESHIP";
     case TokenKind::Greater: return "OP_GT";
     case TokenKind::GreaterEqual: return "OP_GE";
     case TokenKind::PlusEqual: return "ASSIGN_ADD";

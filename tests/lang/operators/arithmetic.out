@@ -1,0 +1,6 @@
+Vec2.{ x: 9, y: 18 } Vec2.{ x: -1, y: -2 }
+Vec2.{ x: 0, y: 0 }
+[Vec2.{ x: 11, y: 22 }, Vec2.{ x: 10, y: 20 }] 1
+ab*bab*bb b
+Flag.On Flag.Off
+3

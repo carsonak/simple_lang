@@ -455,6 +455,8 @@ struct HirStruct {
     bool is_packed = false;                   ///< Bit-packed layout flag.
     /// Marked `@[cell]`: a `*T` is enough to change it.
     bool is_cell = false;
+    /// Marked `@[derive(Ord)]`: ordered by its fields.
+    bool derives_order = false;
     /// Which coroutines may reach one value of it.
     CoroutineUse coroutines = CoroutineUse::ByFields;
     bool implements_drop = false;             ///< `true` when `fun drop(self: *mut Self)` is defined.
@@ -477,6 +479,8 @@ struct HirEnum {
     std::uint32_t id = 0;                      ///< Index in `HirModule::enums`.
     std::string name = {};                     ///< Canonical enum name.
     bool is_pub = false;                       ///< Public visibility flag.
+    /// Marked `@[derive(Ord)]`: ordered by variant, then by payload.
+    bool derives_order = false;
     std::vector<HirEnumVariant> variants = {}; ///< Ordered variants.
     std::vector<TypeId> type_args = {};        ///< Generic arguments of an instance.
 };

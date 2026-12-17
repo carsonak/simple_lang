@@ -34,6 +34,7 @@ std::string_view to_string(BinaryOp op) noexcept
     case BinaryOp::Le: return "<=";
     case BinaryOp::Gt: return ">";
     case BinaryOp::Ge: return ">=";
+    case BinaryOp::Order: return "<=>";
     case BinaryOp::BitOr: return "|";
     case BinaryOp::BitXor: return "^";
     case BinaryOp::BitAnd: return "&";

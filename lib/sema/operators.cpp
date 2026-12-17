@@ -3,6 +3,7 @@
 
 #include "module_analyzer.hpp"
 
+#include "operator_methods.hpp"
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
 
@@ -107,6 +108,8 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
     auto inner =
         lower_expr(u.operand,
                    u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : expected);
+    if (auto call = OperatorMethods(*this).lower_unary(u.op, inner, span))
+        return call;
     const TypeId out_ty =
         u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : inner->type;
     if ((u.op == ast::UnaryOp::Neg || u.op == ast::UnaryOp::Pos) &&
@@ -144,7 +147,7 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
     if (lhs == rhs && is_type_param(lhs)) {
         const Bound::Kind need = op == Eq || op == Ne ? Bound::Eq
                                  : op == Lt || op == Le || op == Gt ||
-                                         op == Ge
+                                         op == Ge || op == Order
                                      ? Bound::Ord
                                      : Bound::Numeric;
         if (is_bit || !has_bound(lhs, need)) {
@@ -164,9 +167,15 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
         return true;
     }
     bool ok = false;
-    if (op == Eq || op == Ne || op == Lt || op == Le || op == Gt || op == Ge)
-        ok = lhs == rhs ? !is_compound(lhs)
-                        : is_pointer(lhs) && is_pointer(rhs);
+    OperatorMethods methods(*this);
+    const bool is_order = op == Lt || op == Le || op == Gt || op == Ge;
+    if (op == Order)
+        ok = lhs == rhs && methods.is_ordered(lhs);
+    else if (op == Eq || op == Ne || is_order)
+        ok = lhs != rhs ? is_pointer(lhs) && is_pointer(rhs)
+             : !is_compound(lhs) ? true
+             : is_order          ? methods.is_ordered(lhs)
+                                 : methods.is_equatable(lhs);
     else if (is_bit)
         ok = lhs == rhs &&
              (mod_.types.is_fixed_int(lhs) ||
@@ -188,8 +197,8 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                     mod_.types.to_string(lhs), mod_.types.to_string(rhs)),
         span,
         both_numbers       ? "convert one side with 'as'"
-        : is_compound(lhs) ? "compare the parts, or use 'match'"
-                           : "");
+        : lhs == rhs ? methods.hint(op, lhs)
+                     : "");
     return false;
 }
 
@@ -202,7 +211,8 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
     const bool is_cmp =
         (b.op == ast::BinaryOp::Eq || b.op == ast::BinaryOp::Ne ||
          b.op == ast::BinaryOp::Lt || b.op == ast::BinaryOp::Le ||
-         b.op == ast::BinaryOp::Gt || b.op == ast::BinaryOp::Ge);
+         b.op == ast::BinaryOp::Gt || b.op == ast::BinaryOp::Ge ||
+         b.op == ast::BinaryOp::Order);
 
     TypeId op_expected =
         is_logic ? mod_.types.bool_ty()
@@ -233,6 +243,8 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
         lhs = lend_string(std::move(lhs));
         rhs = lend_string(std::move(rhs));
     }
+    if (auto call = OperatorMethods(*this).lower_binary(b.op, lhs, rhs, span))
+        return call;
     const bool is_defined = check_operands(b.op, lhs->type, rhs->type, span);
     if (b.op == ast::BinaryOp::Pow && lhs->type == mod_.types.bigint_ty() &&
         mod_.types.is_fixed_int(rhs->type)) {
@@ -242,9 +254,12 @@ ModuleAnalyzer::lower_binary_expr(const ast::BinaryExpr& b, TypeId expected,
             .kind = HirCast{.operand = std::move(rhs)},
         });
     }
-    const TypeId out_ty = is_logic || is_cmp ? mod_.types.bool_ty()
-                          : is_defined       ? lhs->type
-                                             : mod_.types.error_ty();
+    const TypeId out_ty =
+        b.op == ast::BinaryOp::Order && is_defined
+            ? enum_name_to_type_.at("std.core.Ordering")
+        : is_logic || is_cmp ? mod_.types.bool_ty()
+        : is_defined         ? lhs->type
+                             : mod_.types.error_ty();
     return std::make_unique<HirExpr>(HirExpr{
         .type = out_ty,
         .span = span,

@@ -161,6 +161,7 @@ bool Parser::recover(Boundary boundary) noexcept
         case TokenKind::KwImport:
         case TokenKind::KwPub:
         case TokenKind::KwFun:
+        case TokenKind::KwOp:
         case TokenKind::KwStruct:
         case TokenKind::KwPacked:
         case TokenKind::KwEnum:
@@ -206,6 +207,7 @@ bool Parser::recover(Boundary boundary) noexcept
         case Boundary::Body: return check(TokenKind::LBrace);
         case Boundary::Member:
             return starts_line() && (ended || check(TokenKind::KwFun) ||
+                                     check(TokenKind::KwOp) ||
                                      check(TokenKind::KwPub));
         case Boundary::Statement: return starts_line() && (ended || starts_stmt());
         case Boundary::Element:

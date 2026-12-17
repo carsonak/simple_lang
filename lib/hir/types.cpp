@@ -3,6 +3,8 @@
 
 #include "slang/hir/types.hpp"
 
+#include "slang/ast/ast.hpp"
+
 #include "slang/support/format.hpp"
 
 #include <charconv>
@@ -410,6 +412,8 @@ std::string TypeTable::to_code(TypeId id) const
                 module != std::string_view::npos)
                 path.remove_prefix(module + 1);
         }
+        if (path.starts_with("core.") && ast::is_prelude_name(path.substr(5)))
+            path.remove_prefix(5);
         out += path;
         if (end < full.size())
             out += full[end];

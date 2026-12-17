@@ -31,7 +31,7 @@ TokenKind classify_keyword(std::string_view text) noexcept
         TokenKind kind;
     };
     // Sorted strictly in ASCII lexicographic order for O(log K) binary search.
-    static constexpr std::array<Entry, 34> kKeywords = {{
+    static constexpr std::array<Entry, 35> kKeywords = {{
         {"Self", TokenKind::KwSelfType},
         {"and", TokenKind::KwAnd},
         {"as", TokenKind::KwAs},
@@ -53,6 +53,7 @@ TokenKind classify_keyword(std::string_view text) noexcept
         {"move", TokenKind::KwMove},
         {"mut", TokenKind::KwMut},
         {"not", TokenKind::KwNot},
+        {"op", TokenKind::KwOp},
         {"or", TokenKind::KwOr},
         {"packed", TokenKind::KwPacked},
         {"pub", TokenKind::KwPub},
@@ -284,7 +285,9 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
                               start);
         }
         if (consume_if('='))
-            return make_token(TokenKind::LessEqual, start);
+            return make_token(consume_if('>') ? TokenKind::Spaceship
+                                              : TokenKind::LessEqual,
+                              start);
         if (consume_if('-'))
             return make_token(TokenKind::LeftArrow, start);
         return make_token(TokenKind::Less, start);

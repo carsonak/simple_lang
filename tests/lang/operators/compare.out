@@ -1,0 +1,15 @@
+true false true true
+true false true true true
+Ordering.Less Ordering.Greater Ordering.Equal Ordering.Less Ordering.Greater
+true true true false
+true false true
+true true
+true false
+true
+true false 2
+true false
+true true false true
+true false true
+true false true
+1 pear
+true Ordering.Greater true

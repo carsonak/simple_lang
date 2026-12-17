@@ -56,6 +56,8 @@ public:
                         std::span<const ImportedModule> imports);
 
 private:
+    friend class OperatorMethods;
+
     /// @brief Reports names that occur twice in @p items (`S0001`).
     /// @param items Declarations with a `name` and a `span`.
     /// @param what Kind of declaration, for the message.

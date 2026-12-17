@@ -166,13 +166,13 @@ fun larger![T](a: T, b: T) -> T {
 | Bound | Allows |
 | --- | --- |
 | `Numeric` | `+ - * /` |
-| `Ord` | `<`, `<=`, `>`, `>=` |
+| `Ord` | `<=>`, `<`, `<=`, `>`, `>=` |
 | `Eq` | `==`, `!=` |
 | `Hash` | a key of a hash map |
 | `Copy` | using a value more than once without `move` |
 | `Word` | being the value of a `sync.Atomic`, which coroutines change at the same time |
 
-`T: Ord + Hash` asks for both. An [interface](structs_and_enums.md#interfaces) can be a bound too.
+`T: Ord + Hash` asks for both. Which types meet `Eq` and `Ord` is told in [Operators](operators.md). An [interface](structs_and_enums.md#interfaces) can be a bound too.
 
 ## Functions as values
 

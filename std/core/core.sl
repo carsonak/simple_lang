@@ -385,27 +385,13 @@ pub enum Ordering {
     Greater,
 }
 
-/// Orders two values with the built-in comparison operators.
+/// Orders two values, as `<=>` does.
 pub fun compare![T: Ord](a: *T, b: *T) -> Ordering {
-    if a.* < b.* {
-        return Ordering.Less;
-    }
-    if a.* > b.* {
-        return Ordering.Greater;
-    }
-    return Ordering.Equal;
+    return a.* <=> b.*;
 }
 
 pub interface Drop {
     fun drop(self: *mut Self);
-}
-
-pub interface Eq {
-    fun eq(self: *Self, other: *Self) -> bool;
-}
-
-pub interface Ord {
-    fun cmp(self: *Self, other: *Self) -> Ordering;
 }
 
 pub interface Hasher {

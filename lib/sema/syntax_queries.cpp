@@ -21,9 +21,9 @@ std::string module_prefix_of(std::string_view canonical)
                : std::string(canonical.substr(0, dot));
 }
 
-bool has_mark(const ast::StructDecl& decl, std::string_view name)
+bool has_mark(std::span<const ast::Attribute> marks, std::string_view name)
 {
-    return std::ranges::contains(decl.attrs, name, &ast::Attribute::name);
+    return std::ranges::contains(marks, name, &ast::Attribute::name);
 }
 
 hir::CoroutineUse coroutine_use(const ast::StructDecl& decl)

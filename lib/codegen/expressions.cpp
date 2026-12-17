@@ -93,7 +93,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
             } else if constexpr (std::is_same_v<T, HirUnary>) {
                 return emit_unary(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirBinary>) {
-                return emit_binary(e);
+                return emit_binary(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirCast>) {
                 return emit_cast(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirCall>) {

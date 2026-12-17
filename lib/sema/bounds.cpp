@@ -2,6 +2,7 @@
 /// @brief Bounds on type parameters, and the check of generic bodies.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
@@ -281,18 +282,13 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         break;
     case Bound::Ord:
         name = "Ord";
-        ok = types.is_numeric(type) || type == types.char_ty() ||
-             type == types.str_ty() || type == types.string_ty();
-        detail = "numbers, 'char', 'str', and 'String' can be ordered";
+        ok = OperatorMethods(*this).is_ordered(type);
+        detail = OperatorMethods(*this).hint(ast::BinaryOp::Lt, type);
         break;
     case Bound::Eq:
         name = "Eq";
-        ok = types.is_numeric(type) || type == types.char_ty() ||
-             type == types.str_ty() || type == types.string_ty() ||
-             type == types.bool_ty() || type == types.raw_ptr_ty() ||
-             std::holds_alternative<PointerType>(kind);
-        detail = "numbers, 'bool', 'char', 'str', 'String', and pointers "
-                 "can be compared";
+        ok = OperatorMethods(*this).is_equatable(type);
+        detail = OperatorMethods(*this).hint(ast::BinaryOp::Eq, type);
         break;
     case Bound::Hash:
         name = "Hash";

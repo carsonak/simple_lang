@@ -47,6 +47,7 @@ std::optional<InfixInfo> lookup_infix(lexer::TokenKind kind) noexcept
     case TokenKind::LessEqual: return InfixInfo{5, 6, BinaryOp::Le};
     case TokenKind::Greater: return InfixInfo{5, 6, BinaryOp::Gt};
     case TokenKind::GreaterEqual: return InfixInfo{5, 6, BinaryOp::Ge};
+    case TokenKind::Spaceship: return InfixInfo{5, 6, BinaryOp::Order};
     case TokenKind::Pipe: return InfixInfo{7, 8, BinaryOp::BitOr};
     case TokenKind::Caret: return InfixInfo{9, 10, BinaryOp::BitXor};
     case TokenKind::Amp: return InfixInfo{11, 12, BinaryOp::BitAnd};

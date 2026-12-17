@@ -2,6 +2,7 @@
 /// @brief Statements and loops.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "place.hpp"
 #include "syntax_queries.hpp"
@@ -212,6 +213,8 @@ ModuleAnalyzer::lower_assign_stmt(const ast::AssignStmt& s,
         }
     }
     auto val = lower_expr(s.value, target->type);
+    if (auto done = OperatorMethods(*this).lower_assign(s, target, val, span))
+        return done;
     if (s.op != ast::AssignOp::Assign)
         check_operands(ast::compound_operator(s.op), target->type,
                        val->type, span);

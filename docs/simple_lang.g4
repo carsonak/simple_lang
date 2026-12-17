@@ -18,7 +18,8 @@ modulePath
     ;
 
 topItem
-    : directive* 'pub'? (funDecl | externFunDecl | structDecl | enumDecl | interfaceDecl | typeAlias | constDecl)
+    : directive* 'op' IDENT genericParams? '.' operatorSymbol '(' methodParams? ')' ('->' typeRef)? block
+    | directive* 'pub'? (funDecl | externFunDecl | structDecl | enumDecl | interfaceDecl | typeAlias | constDecl)
     ;
 
 directive
@@ -51,6 +52,12 @@ methodDecl
     : 'fun' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
     ;
 
+// `!=` follows from `==`, and `<` from `<=>`
+operatorSymbol
+    : '==' | '<=>' | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>' | '~'
+    | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>='
+    ;
+
 methodParams
     : receiver (',' paramList?)?
     | paramList
@@ -79,6 +86,7 @@ structMember
 
 method
     : directive* 'pub'? methodDecl
+    | directive* 'op' operatorSymbol '(' methodParams? ')' ('->' typeRef)? block
     ;
 
 enumDecl
@@ -207,7 +215,7 @@ andExpr
     ;
 
 cmpExpr
-    : bitOrExpr (('==' | '!=' | '<' | '<=' | '>' | '>=') bitOrExpr)*
+    : bitOrExpr (('==' | '!=' | '<' | '<=' | '>' | '>=' | '<=>') bitOrExpr)*
     ;
 
 bitOrExpr
