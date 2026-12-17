@@ -294,6 +294,11 @@ ModuleAnalyzer::lower_static_builtin_call(const ast::IdentExpr& id,
                                           source::SourceSpan span)
 {
     const std::string ename = resolve_local_or_qualified(id.name);
+    if (ename == "str" && method == "from_utf8")
+        return build_direct_call("std.core.text_of", nullptr,
+                                 CallSite{.args = call.args,
+                                          .options = call.options,
+                                          .span = span});
     if (ename == "bigrat" && method == "from_i64" &&
         call.args.size() == 2) {
         HirCall hc;

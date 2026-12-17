@@ -427,6 +427,31 @@ llvm::Value* IrEmitter::emit_option(TypeId option, llvm::Value* value,
     return builder_.CreateLoad(ety, slot);
 }
 
+namespace {
+
+/// @brief Tells whether a number belongs to no character.
+///
+/// Characters are below 0x110000, and none has 0xD800 to 0xDFFF.
+/// @param builder Where the comparison goes.
+/// @param number Integer of any width.
+/// @param is_unsigned Whether its type has no sign.
+/// @return One bit, set when there is no such character.
+llvm::Value* emit_is_no_char(llvm::IRBuilder<>& builder, llvm::Value* number,
+                             bool is_unsigned)
+{
+    if (number->getType()->getIntegerBitWidth() < 32)
+        number = builder.CreateIntCast(number, builder.getInt32Ty(), !is_unsigned);
+    const auto same_type = [&](std::uint64_t n) {
+        return llvm::ConstantInt::get(number->getType(), n);
+    };
+    return builder.CreateOr(
+        builder.CreateICmpUGE(number, same_type(0x110000)),
+        builder.CreateICmpULT(builder.CreateSub(number, same_type(0xD800)),
+                              same_type(0x800)));
+}
+
+} // namespace
+
 std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call,
                                                             TypeId res_ty)
 {
@@ -448,6 +473,10 @@ std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call,
         const auto& option = std::get<EnumType>(hir_.types.get(res_ty).kind);
         const TypeId to = hir_.enums[option.enum_id].type_args[0];
         llvm::Type* target = lower_type(to);
+        if (to == hir_.types.char_ty())
+            return emit_option(res_ty,
+                               builder_.CreateIntCast(a, target, !is_unsigned),
+                               emit_is_no_char(builder_, a, is_unsigned));
         const bool to_unsigned = is_unsigned_type(to);
         llvm::Type* wide = builder_.getIntNTy(
             std::max(a->getType()->getIntegerBitWidth(),
@@ -605,6 +634,11 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
     if (lsrc->isIntegerTy() && ldst->isIntegerTy()) {
         const unsigned sb = lsrc->getIntegerBitWidth();
         const unsigned db = ldst->getIntegerBitWidth();
+        if (dst_ty == hir_.types.char_ty() && sb > 1 &&
+            (sb > 8 || !is_unsigned_type(src_ty))) {
+            emit_trap_if(emit_is_no_char(builder_, src, is_unsigned_type(src_ty)),
+                         diag::Code::RT0021, "no character has this number");
+        }
         if (db == sb) return src;
         if (db == 1)
             return builder_.CreateICmpNE(

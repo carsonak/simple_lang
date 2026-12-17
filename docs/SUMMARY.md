@@ -128,6 +128,8 @@
     - [RT0017: stack overflow](errors/RT0017.md)
     - [RT0018: output that cannot be written](errors/RT0018.md)
     - [RT0019: key that is not there](errors/RT0019.md)
+    - [RT0020: text cut inside a character](errors/RT0020.md)
+    - [RT0021: number that is no character](errors/RT0021.md)
 
 # Inside the compiler
 

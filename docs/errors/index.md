@@ -132,3 +132,5 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0017](RT0017.md) | stack overflow |
 | [RT0018](RT0018.md) | output that cannot be written |
 | [RT0019](RT0019.md) | key that is not there |
+| [RT0020](RT0020.md) | text cut inside a character |
+| [RT0021](RT0021.md) | number that is no character |

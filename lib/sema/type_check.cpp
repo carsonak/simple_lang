@@ -168,8 +168,6 @@ private:
     [[nodiscard]] std::string loop_hint(TypeId type) const
     {
         const auto& kind = mod_.types.get(type).kind;
-        if (type == mod_.types.str_ty())
-            return "'.as_bytes()' gives its bytes";
         if (!std::holds_alternative<StructType>(kind) &&
             !std::holds_alternative<EnumType>(kind))
             return {};

@@ -10,7 +10,6 @@ extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_move(dst: RawPtr, src: RawPtr, n: i64);
-extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 
 pub enum SeekFrom {
     Start(u64),
@@ -311,11 +310,10 @@ pub struct BufReader![R: Reader] {
         if b == 10 and line.len() > 0 and line.as_bytes()[line.len() - 1] == 13 {
             line.resize(line.len() - 1);
         }
-        const bytes = line.as_bytes();
-        if slang_rt_utf8_valid(slice_ptr(bytes), bytes.len() as i64) == 0 {
-            return Result.Err(IoError.InvalidInput);
+        match str.from_utf8(line.as_bytes()) {
+            Result.Ok(text) => { out.push_str(text); },
+            Result.Err(_) => { return Result.Err(IoError.InvalidInput); },
         }
-        out.push_str(line.as_str());
         return Result.Ok(true);
     }
 

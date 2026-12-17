@@ -90,11 +90,12 @@ IntegerMethods::lower(std::unique_ptr<HirExpr>& recv, TypeId recv_ty,
                               sema_.cur_owner_struct_);
         if (number == sema_.mod_.types.error_ty())
             return sema_.error_expr(span);
-        if (!sema_.mod_.types.is_fixed_int(number)) {
+        if (!sema_.mod_.types.is_fixed_int(number) &&
+            number != sema_.mod_.types.char_ty()) {
             sema_.diag_.report(
                 Code::S0034,
                 support::format("'checked_as' converts to a fixed-width "
-                                "integer, not to '{}'",
+                                "integer or a 'char', not to '{}'",
                                 sema_.mod_.types.to_string(number)),
                 span);
             return sema_.error_expr(span);

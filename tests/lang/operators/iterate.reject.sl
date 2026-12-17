@@ -12,7 +12,6 @@ fun main() {
     for x <- c { break; } //~ S0005
     for x <- Bad.{ n: 1 } {} //~ S0013
     for x <- 5 {} //~ S0013
-    for x <- "text" {} //~ S0013
     var m = collections.HashMap![String, i64]();
     for key, value <- m { value = 2; } //~ S0005
     for key, value <- m { const k = move key; } //~ S0024

@@ -117,8 +117,8 @@ pub fun grown(cap: usize, needed: usize) -> usize {
 
 /// Text that owns its bytes and can grow. They are always valid UTF-8.
 ///
-/// `String(text)` copies `text`, `f"..."` makes one, and either is lent wherever
-/// a `str` is wanted. It takes no memory while it is empty.
+/// `String(text)` copies `text`, `f"..."` makes one, and `s as str` or `s[..]`
+/// lends either. It takes no memory while it is empty.
 @[coroutines(any)]
 pub struct String {
     data: RawPtr;

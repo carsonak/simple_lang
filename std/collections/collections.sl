@@ -12,7 +12,6 @@
 
 import std.core;
 
-extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
 extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
 extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, new_size: i64) -> RawPtr;
@@ -323,10 +322,11 @@ pub struct ByteBuf {
     /// The bytes as text. Stops the program when they are not UTF-8.
     @[unsafe]
     pub fun as_str(self: *Self) -> str {
-        if slang_rt_utf8_valid(self.data, self.length as i64) == 0 {
-            slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8"));
+        match str.from_utf8(self.as_bytes()) {
+            Result.Ok(text) => { return text; },
+            Result.Err(e) => { slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8")); },
         }
-        return str_from_raw(self.data, self.length);
+        return "";
     }
 
     /// The bytes, to be changed in place.

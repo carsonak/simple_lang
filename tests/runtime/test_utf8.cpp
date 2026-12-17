@@ -70,9 +70,10 @@ bool is_utf8(Bytes text)
 /// @return Whether they agree.
 bool agree(Bytes text)
 {
-    const bool is_valid =
-        slang_rt_utf8_valid(text.data(), static_cast<std::int64_t>(text.size())) != 0;
-    return is_valid == is_utf8(text);
+    const auto good = static_cast<std::size_t>(slang_rt_utf8_prefix(
+        text.data(), static_cast<std::int64_t>(text.size())));
+    // What comes before the first wrong byte is text, and no more of it is.
+    return (good == text.size()) == is_utf8(text) && is_utf8(text.first(good));
 }
 
 } // namespace

@@ -4,7 +4,6 @@
 import std.collections;
 import std.io;
 
-extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 extern "C" fun slang_rt_os_open(path: RawPtr, path_len: i64, flags: i32, mode: u32) -> i32;
 extern "C" fun slang_rt_os_close(fd: i32) -> i32;
 extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
@@ -291,14 +290,12 @@ pub fun read_all(path: str) -> Result![collections.ByteBuf, io.IoError] {
 }
 
 /// Reads a whole file as text; fails with `InvalidInput` when it is not UTF-8.
-@[unsafe]
 pub fun read_text(path: str) -> Result![String, io.IoError] {
     const data = read_all(path)?;
-    const bytes = data.as_bytes();
-    if slang_rt_utf8_valid(slice_ptr(bytes), bytes.len() as i64) == 0 {
-        return Result![String, io.IoError].Err(io.IoError.InvalidInput);
-    }
-    return Result![String, io.IoError].Ok(String(data.as_str()));
+    return match str.from_utf8(data.as_bytes()) {
+        Result.Ok(text) => Result![String, io.IoError].Ok(String(text)),
+        Result.Err(_) => Result![String, io.IoError].Err(io.IoError.InvalidInput),
+    };
 }
 
 /// Replaces the content of a file, creating it when it is missing. Readers can

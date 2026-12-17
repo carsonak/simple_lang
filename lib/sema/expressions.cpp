@@ -218,6 +218,9 @@ ModuleAnalyzer::lower_index_expr(const ast::IndexExpr& e,
     auto tgt = operators.lower_container(e.target, "op []");
     if (auto place = operators.lower_index(tgt, e.index, span))
         return place;
+    // A text is indexed by its bytes.
+    if (tgt->type == mod_.types.str_ty() || tgt->type == mod_.types.string_ty())
+        tgt = view_string(std::move(tgt), true, e.target->span);
     auto idx = lower_expr(e.index, mod_.types.usize_ty());
     TypeId elem_ty = mod_.types.error_ty();
     const auto& tk = mod_.types.get(tgt->type).kind;

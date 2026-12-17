@@ -157,6 +157,33 @@ fun main() {
 3 2 4
 ```
 
+## Text, bytes, and characters
+
+`str` and `String` hold UTF-8, where a character takes one to four bytes. Lengths and positions count bytes, so that they cost nothing to find. A loop gives characters, and with two names also where each one starts:
+
+```slang run
+fun main() {
+    const name = "Zoë";
+    println(f"{name.len()} bytes, the first is {name[0]}");
+    for i, c <- name {
+        println(f"{i}: {c}");
+    }
+    println(name[..2]);
+}
+```
+
+```text output
+4 bytes, the first is 90
+0: Z
+1: o
+2: ë
+Zo
+```
+
+Cutting a character in two stops the program ([RT0020](../errors/RT0020.md)). Bytes from outside become a text with `str.from_utf8(bytes)`, which answers with an error when they are none.
+
+## Arrays and slices
+
 An array has a fixed length, which is part of its type: `[3]i64`. A slice, `[]i64`, is a view of some elements of an array, whatever its length. `days[..]` is a view of all of them:
 
 ```slang run

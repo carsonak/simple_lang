@@ -56,12 +56,21 @@ int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
 /// @return Number of bytes written.
 int64_t slang_rt_format_f64(double value, uint8_t* buf);
 
-/// @brief Checks that @p len bytes at @p ptr are well-formed UTF-8.
+/// @brief Finds how much of @p len bytes at @p ptr is well-formed UTF-8.
 /// @param ptr Bytes to check.
 /// @param len Byte count.
-/// @return `1` when well-formed, `0` otherwise.
-int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len)
+/// @return Number of bytes before the first that does not belong to a
+///         character; @p len when all do.
+int64_t slang_rt_utf8_prefix(const uint8_t* ptr, int64_t len)
     SLANG_ACCESS(read_only, 1, 2);
+
+/// @brief Stops the program because a text is cut inside a character (`RT0020`).
+/// @param ptr The whole text.
+/// @param len Its byte count.
+/// @param at Where it is cut; not at the start or end of a character.
+/// @param place Where in the source, or an empty string.
+void slang_rt_text_cut(const uint8_t* ptr, int64_t len, int64_t at,
+                       const char* place);
 
 /// @brief Clones an existing SlangBigInt handle.
 /// @param src Source handle.

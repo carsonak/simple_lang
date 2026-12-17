@@ -224,7 +224,8 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_bigint_to_decimal", &slang_rt_bigint_to_decimal);
     bind("slang_rt_parse_f64", &slang_rt_parse_f64);
     bind("slang_rt_format_f64", &slang_rt_format_f64);
-    bind("slang_rt_utf8_valid", &slang_rt_utf8_valid);
+    bind("slang_rt_utf8_prefix", &slang_rt_utf8_prefix);
+    bind("slang_rt_text_cut", &slang_rt_text_cut);
     bind("slang_rt_hash_bytes", &slang_rt_hash_bytes);
     bind("slang_rt_hash_seed", &slang_rt_hash_seed);
     bind("slang_rt_str_cmp", &slang_rt_str_cmp);

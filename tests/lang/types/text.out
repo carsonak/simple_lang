@@ -1,0 +1,24 @@
+13 104 195 99
+h 104
+é 233
+l 108
+l 108
+o 111
+€ 8364
+😀 128512
+0 héllo€😀
+1 éllo€😀
+3 llo€😀
+4 lo€😀
+5 o€😀
+6 €😀
+9 😀
+3
+h|é|hé||
+104
+h
+true
+byte 2 is not UTF-8 2
+byte 0 is not UTF-8
+false false B
+true true È

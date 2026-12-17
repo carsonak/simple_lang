@@ -54,7 +54,8 @@ private:
     /// @param value The value as written.
     /// @param is_given Written as `move v`: its elements go to the rounds.
     /// @return Whether @p value is now an iterator, as a place or a value.
-    bool find_iterator(std::unique_ptr<HirExpr>& value, bool is_given);
+    bool find_iterator(std::unique_ptr<HirExpr>& value, bool is_given,
+                       bool has_index);
 
     /// @brief Makes the iterator that hands out the elements of an array.
     /// @param array The array, moved.

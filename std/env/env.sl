@@ -5,7 +5,6 @@ import std.collections;
 import std.io;
 
 extern "C" fun slang_rt_args_count() -> i64;
-extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 extern "C" fun slang_rt_arg_at(idx: i64) -> str;
 extern "C" fun slang_rt_os_getenv_buf(name: RawPtr, name_len: i64, buf: RawPtr, cap: i64) -> i64;
 extern "C" fun slang_rt_os_getcwd(buf: RawPtr, cap: i64) -> i64;
@@ -35,11 +34,13 @@ pub fun get(name: str) -> Option![String] {
         n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf.as_bytes()), buf.len() as i64);
     }
     // Another thread may have made the value longer in between.
-    if n < 0 or (n as usize) > buf.len() or slang_rt_utf8_valid(slice_ptr(buf.as_bytes()), n) == 0 {
+    if n < 0 or (n as usize) > buf.len() {
         return Option![String].None;
     }
-    buf.resize(n as usize);
-    return Option![String].Some(String(buf.as_str()));
+    return match str.from_utf8(buf.as_bytes()[..n]) {
+        Result.Ok(text) => Option![String].Some(String(text)),
+        Result.Err(_) => Option![String].None,
+    };
 }
 
 /// The current working directory.
@@ -50,11 +51,10 @@ pub fun cwd() -> Result![String, io.IoError] {
     for {
         const n = slang_rt_os_getcwd(slice_ptr(buf.as_bytes()), buf.len() as i64);
         if n >= 0 {
-            if slang_rt_utf8_valid(slice_ptr(buf.as_bytes()), n) == 0 {
-                break;
+            match str.from_utf8(buf.as_bytes()[..n]) {
+                Result.Ok(text) => { return Result![String, io.IoError].Ok(String(text)); },
+                Result.Err(_) => { break; },
             }
-            buf.resize(n as usize);
-            return Result![String, io.IoError].Ok(String(buf.as_str()));
         }
         // ERANGE: the path is longer than the buffer.
         if n != -34 {

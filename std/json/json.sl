@@ -9,7 +9,6 @@ extern "C" fun slang_rt_bigint_from_decimal(text: RawPtr, len: i64) -> bigint;
 extern "C" fun slang_rt_bigint_to_decimal(value: bigint, buf: RawPtr, cap: i64) -> i64;
 extern "C" fun slang_rt_parse_f64(text: RawPtr, len: i64, out: *mut f64) -> i32;
 extern "C" fun slang_rt_format_f64(value: f64, buf: RawPtr) -> i64;
-extern "C" fun slang_rt_utf8_valid(ptr: RawPtr, len: i64) -> i32;
 
 pub enum JsonErrorKind {
     /// A character that does not fit the grammar at this point.
@@ -337,8 +336,7 @@ pub struct JsonReader![R: io.Reader] {
                 self.text.push_byte(c);
             }
         }
-        const bytes = self.text.as_bytes();
-        if slang_rt_utf8_valid(slice_ptr(bytes), bytes.len() as i64) == 0 {
+        if str.from_utf8(self.text.as_bytes()).is_err() {
             return Result.Err(self.error(JsonErrorKind.InvalidUtf8));
         }
         return Result.Ok(());

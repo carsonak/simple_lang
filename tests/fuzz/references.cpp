@@ -215,7 +215,9 @@ constexpr std::array kKinds{
 };
 
 /// Statements.
-constexpr std::array<std::string_view, 86> kActions{
+constexpr std::array<std::string_view, 88> kActions{
+    "println({v:text}[0]);",
+    "for i, c <- {v:str} { println(f\"{i}{c}\"); }",
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
     "{v:text}.push_char('é');",
     "{v:text}.push_str(f\"{{v:text}}\".as_str());",
@@ -343,6 +345,7 @@ constexpr std::array kHeads{
     Head{"for i{#} <- 0..2 {", "", "}"},
     Head{"if {v:str}.len() > 6 {", "", "}"},
     Head{"region {", "", "}"},
+    Head{"for c{#} <- {v:text} {", "", "}"},
     Head{"match {v:opt} { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
     Head{"match {v:both}.more { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
     Head{"match {e:opt} { Option.None => {}, Option.Some({x}) => {", "text", "} }"},

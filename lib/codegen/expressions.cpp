@@ -175,6 +175,37 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
         expr->kind);
 }
 
+void IrEmitter::emit_text_cut(llvm::Value* text, llvm::Value* length,
+                              llvm::Value* at)
+{
+    const auto* known = llvm::dyn_cast<llvm::ConstantInt>(at);
+    if (known != nullptr && known->isZero())
+        return;
+    const auto block = [this](std::string_view name) {
+        return llvm::BasicBlock::Create(ctx_, name, cur_llvm_fn_);
+    };
+    llvm::BasicBlock* look = block("cut.look");
+    llvm::BasicBlock* wrong = block("cut.wrong");
+    llvm::BasicBlock* fine = block("cut.fine");
+    // Every text may be cut at its end, where there is no byte to look at.
+    builder_.CreateCondBr(builder_.CreateICmpULT(at, length), look, fine);
+    builder_.SetInsertPoint(look);
+    llvm::Value* byte = builder_.CreateLoad(
+        i8_ty_, builder_.CreateInBoundsGEP(i8_ty_, text, {at}));
+    // Only the bytes of a character after its first are 0b10xxxxxx.
+    builder_.CreateCondBr(
+        builder_.CreateICmpEQ(
+            builder_.CreateAnd(byte, llvm::ConstantInt::get(i8_ty_, 0xC0)),
+            llvm::ConstantInt::get(i8_ty_, 0x80)),
+        wrong, fine);
+    builder_.SetInsertPoint(wrong);
+    builder_.CreateCall(rt_fn("slang_rt_text_cut", void_ty_,
+                              {ptr_ty_, i64_ty_, i64_ty_, ptr_ty_}),
+                        {text, length, at, make_global_cstr(place_line())});
+    builder_.CreateUnreachable();
+    builder_.SetInsertPoint(fine);
+}
+
 llvm::Value* IrEmitter::emit_slice(const HirSlice& e)
 {
     const auto& tk = hir_.types.get(e.target->type).kind;
@@ -213,6 +244,13 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e)
     llvm::Value* hi = end != nullptr ? bound(end, total_len) : total_len;
     llvm::Value* lo = start != nullptr ? bound(start, hi)
                                        : llvm::ConstantInt::get(i64_ty_, 0);
+    if (std::holds_alternative<StrType>(tk)) {
+        for (llvm::Value* at : {start != nullptr ? lo : nullptr,
+                                end != nullptr ? hi : nullptr}) {
+            if (at != nullptr)
+                emit_text_cut(base_ptr, total_len, at);
+        }
+    }
     llvm::Value* new_ptr =
         builder_.CreateGEP(elem_llvm_ty, base_ptr, {lo});
     llvm::Value* new_len = builder_.CreateSub(hi, lo);

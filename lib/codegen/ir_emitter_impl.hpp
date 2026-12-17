@@ -540,6 +540,8 @@ private:
 
     /// @brief Emits `target[start..end]` with its bounds checks.
     llvm::Value* emit_slice(const HirSlice& e);
+    /// @brief Stops with `RT0020` when byte @p at of a text is inside a character.
+    void emit_text_cut(llvm::Value* text, llvm::Value* length, llvm::Value* at);
 
     /// @brief Emits `place.&`.
     llvm::Value* emit_addr_of(const HirAddrOf& e, TypeId type);

@@ -50,7 +50,8 @@ LoopItems::take_array(std::unique_ptr<HirExpr> array, TypeId elem)
                            span);
 }
 
-bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value, bool is_given)
+bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value, bool is_given,
+                              bool has_index)
 {
     auto& types = sema_.mod_.types;
     if (is_given) {
@@ -75,6 +76,15 @@ bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value, bool is_given)
         if (std::holds_alternative<PointerType>(kind)) {
             value = sema_.deref(std::move(value));
             continue;
+        }
+        if (value->type == types.str_ty() || value->type == types.string_ty()) {
+            // A text gives its characters, and where each one starts.
+            std::vector<std::unique_ptr<HirExpr>> args;
+            args.push_back(sema_.lend_string(std::move(value)));
+            value = operators_.call(has_index ? "std.core.CharPlaces.over"
+                                              : "std.core.Chars.over",
+                                    std::move(args), span);
+            return true;
         }
         if (const auto iter = operators_.find(value->type, "op iter");
             !iter.name.empty()) {
@@ -206,7 +216,8 @@ bool LoopItems::open(std::unique_ptr<HirExpr>& iterable,
 {
     const auto* written = std::get_if<ast::UnaryExpr>(&names.iterable->kind);
     if (!find_iterator(iterable, written != nullptr &&
-                                     written->op == ast::UnaryOp::Move))
+                                     written->op == ast::UnaryOp::Move,
+                       !names.index_var.empty()))
         return false;
     const TypeId owner = iterable->type;
     const TypeId item = operators_.item_of(owner, true);

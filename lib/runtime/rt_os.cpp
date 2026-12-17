@@ -379,7 +379,7 @@ void slang_rt_mem_set(void* dst, int32_t val, int64_t n)
         std::memset(dst, val, static_cast<size_t>(n));
 }
 
-int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len)
+int64_t slang_rt_utf8_prefix(const uint8_t* ptr, int64_t len)
 {
     const auto tail = [&](int64_t at) {
         return at < len && (ptr[at] & 0xC0U) == 0x80U;
@@ -390,27 +390,45 @@ int32_t slang_rt_utf8_valid(const uint8_t* ptr, int64_t len)
             i += 1;
         } else if (b >= 0xC2U && b <= 0xDFU) {
             if (!tail(i + 1))
-                return 0;
+                return i;
             i += 2;
         } else if ((b & 0xF0U) == 0xE0U) {
             // Overlong forms and surrogates are not UTF-8.
             if (!tail(i + 1) || !tail(i + 2) ||
                 (b == 0xE0U && ptr[i + 1] < 0xA0U) ||
                 (b == 0xEDU && ptr[i + 1] > 0x9FU))
-                return 0;
+                return i;
             i += 3;
         } else if (b >= 0xF0U && b <= 0xF4U) {
             // Overlong forms and values past U+10FFFF are not UTF-8.
             if (!tail(i + 1) || !tail(i + 2) || !tail(i + 3) ||
                 (b == 0xF0U && ptr[i + 1] < 0x90U) ||
                 (b == 0xF4U && ptr[i + 1] > 0x8FU))
-                return 0;
+                return i;
             i += 4;
         } else {
-            return 0;
+            return i;
         }
     }
-    return 1;
+    return len;
+}
+
+void slang_rt_text_cut(const uint8_t* ptr, int64_t len, int64_t at,
+                       const char* place)
+{
+    const auto is_inside = [&](int64_t i) {
+        return i < len && (ptr[i] & 0xC0U) == 0x80U;
+    };
+    int64_t before = at;
+    while (before > 0 && is_inside(before))
+        --before;
+    int64_t after = at;
+    while (is_inside(after))
+        ++after;
+    const std::string message =
+        "byte " + std::to_string(at) + " is inside a character, which goes from " +
+        std::to_string(before) + " to " + std::to_string(after) + place;
+    slang_rt_panic("RT0020", message.c_str());
 }
 
 uint64_t slang_rt_hash_seed(void)
