@@ -9,6 +9,7 @@
 - [Functions](guide/functions.md)
 - [Control flow](guide/control_flow.md)
 - [Structs, enums, and interfaces](guide/structs_and_enums.md)
+- [Ownership and references](guide/ownership.md)
 - [Missing values and errors](guide/errors.md)
 - [Modules and tests](guide/modules.md)
 
@@ -95,6 +96,7 @@
     - [S0052: mark that does not fit the struct](errors/S0052.md)
     - [S0053: field type that a packed struct cannot hold](errors/S0053.md)
     - [S0054: reference to a field of a packed struct](errors/S0054.md)
+    - [S0055: 'drop', 'fmt' or 'repr' with other parameters](errors/S0055.md)
     - [RT0000: fault in the compiler or its runtime](errors/RT0000.md)
     - [RT0001: division by zero](errors/RT0001.md)
     - [RT0002: reference into a region that was reset](errors/RT0002.md)
