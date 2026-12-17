@@ -591,7 +591,22 @@ void IrEmitter::emit_assert_call(const HirCall& call)
     llvm::Value* lhs = nullptr;
     llvm::Value* rhs = nullptr;
     llvm::Value* holds = nullptr;
-    if (compares) {
+    const bool has_parts =
+        compares && is_compared_by_parts(binary->lhs->type);
+    if (has_parts) {
+        // Compared where they are, and loaded only to show them.
+        const auto place_of = [&](const HirExpr* expr) {
+            llvm::Value* place = emit_lvalue_ptr(expr);
+            return place != nullptr ? place : emit_referent(expr);
+        };
+        lhs = place_of(binary->lhs.get());
+        rhs = place_of(binary->rhs.get());
+        const bool is_order = binary->op != ast::BinaryOp::Eq &&
+                              binary->op != ast::BinaryOp::Ne;
+        holds = emit_ordering(
+            binary->op,
+            emit_compare_at(binary->lhs->type, lhs, rhs, is_order));
+    } else if (compares) {
         lhs = emit_borrow(binary->lhs.get());
         rhs = emit_borrow(binary->rhs.get());
         holds = emit_binary_values(binary->op, binary->lhs->type, lhs, rhs);
@@ -608,6 +623,11 @@ void IrEmitter::emit_assert_call(const HirCall& call)
     emit_append_cstr(buf, support::format("{} failed: {}",
                                           goes_on ? "check" : "assertion",
                                           source_text(condition.span)));
+    if (has_parts) {
+        llvm::Type* loaded = lower_type(binary->lhs->type);
+        lhs = builder_.CreateLoad(loaded, lhs);
+        rhs = builder_.CreateLoad(loaded, rhs);
+    }
     if (compares) {
         emit_append_cstr(buf, "\n  left:  ");
         emit_value_to_fmt_buf(buf, lhs, binary->lhs->type, true);
