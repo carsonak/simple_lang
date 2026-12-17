@@ -11,6 +11,8 @@
 #include <array>
 #include <cstdlib>
 #include <format>
+#include <iterator>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -63,10 +65,18 @@ struct Variable {
     bool can_change = false;
 };
 
+/// @brief A parameter of a function.
+struct Param {
+    std::string name;
+    TypeId type = 0;
+    bool has_default = false;
+};
+
 /// @brief A function that later ones can call.
 struct Function {
     std::string name;
-    std::vector<TypeId> params;
+    std::vector<Param> params;
+    std::optional<TypeId> rest; ///< Type of any number of further arguments.
     TypeId result = 0;
     std::uint64_t cost = 1; ///< Steps that one call takes at most.
 };
@@ -560,7 +570,42 @@ private:
         const Function& f =
             *fitting[choices_.below(static_cast<std::uint32_t>(fitting.size()))];
         cost_ += f.cost * repeats_;
-        return std::format("{}({})", f.name, values(f.params, depth));
+        return std::format("{}({})", f.name, arguments(f, depth));
+    }
+
+    /// @brief Writes the arguments of a call, some of them by name.
+    std::string arguments(const Function& f, unsigned depth)
+    {
+        std::vector<std::string> by_place;
+        std::vector<std::string> by_name;
+        bool takes_names = false;
+        for (const Param& p : f.params) {
+            if (p.has_default && choices_.below(2) == 0)
+                continue;
+            takes_names = takes_names || p.has_default || choices_.chance(20);
+            if (takes_names)
+                by_name.push_back(std::format("{}: {}", p.name, value(p.type, depth)));
+            else
+                by_place.push_back(value(p.type, depth));
+        }
+        // Without names for the others, the rest can follow.
+        const bool all_placed = std::ranges::count(f.params, false, &Param::has_default) ==
+                                std::ranges::ssize(by_place);
+        if (f.rest && all_placed) {
+            const std::string more =
+                values(std::vector(choices_.below(4), *f.rest), depth);
+            if (!more.empty())
+                by_place.push_back(choices_.chance(30) ? "...[" + more + "]" : more);
+        }
+        for (std::size_t i = by_name.size(); i > 1; --i)
+            std::swap(by_name[i - 1],
+                      by_name[choices_.below(static_cast<std::uint32_t>(i))]);
+        std::string out;
+        for (const auto& list : {by_place, by_name}) {
+            for (const std::string& argument : list)
+                out += (out.empty() ? "" : ", ") + argument;
+        }
+        return out;
     }
 
     // Statements
@@ -800,16 +845,29 @@ private:
 
     void make_function()
     {
-        Function f{.name = fresh("f"), .params = {}, .result = any_type()};
+        Function f{.name = fresh("f"),
+                   .params = {},
+                   .rest = {},
+                   .result = any_type()};
         variables_.clear();
         cost_ = 1;
         std::string params;
+        bool has_default = false;
         for (std::uint32_t i = choices_.below(4); i > 0; --i) {
-            const std::string name = fresh("p");
-            f.params.push_back(any_type());
-            params += std::format("{}{}: {}", params.empty() ? "" : ", ", name,
-                                  types_[f.params.back()].name);
-            variables_.push_back({name, f.params.back(), false});
+            has_default = has_default || choices_.chance(25);
+            f.params.push_back({fresh("p"), any_type(), has_default});
+            const Param& p = f.params.back();
+            params += std::format("{}{}: {}", params.empty() ? "" : ", ", p.name,
+                                  types_[p.type].name);
+            if (has_default)
+                params += " = " + value(p.type, kMostDepth - 1);
+        }
+        for (const Param& p : f.params)
+            variables_.push_back({p.name, p.type, false});
+        if (choices_.chance(25)) {
+            f.rest = any_type();
+            params += std::format("{}...rest: []{}", params.empty() ? "" : ", ",
+                                  types_[*f.rest].name);
         }
         // Where it is not inlined, the optimizer cannot know the arguments.
         if (choices_.below(2) != 0)
@@ -817,6 +875,13 @@ private:
         line(std::format("fun {}({}) -> {} {{", f.name, params,
                          types_[f.result].name));
         ++indent_;
+        if (f.rest) {
+            const std::string last = fresh("v");
+            line(std::format("var {}: {} = {};", last, types_[*f.rest].name,
+                             literal(*f.rest, kMostDepth)));
+            line(std::format("for x <- rest {{ {} = x; }}", last));
+            variables_.push_back({last, *f.rest, true});
+        }
         statements();
         line(std::format("return {};", value(f.result)));
         --indent_;
@@ -866,7 +931,7 @@ private:
                     continue;
                 cost_ += f.cost;
                 line(std::format("println(f\"{{{}({})}}\");", f.name,
-                                 values(f.params, kMostDepth - 1)));
+                                 arguments(f, kMostDepth - 1)));
             }
         }
         body_ += probes_;

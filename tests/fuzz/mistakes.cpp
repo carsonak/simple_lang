@@ -42,6 +42,7 @@ constexpr std::array kRules{
     Rule{"S0012", R"({ const q = String("a"); for _ <- 0..2 { const s = <%move q%String(q)%>; println(s.as_str()); } })"},
     Rule{"S0012", R"({ const q = String("a"); if q.as_str().len() == 2 { const s = <%move q%String(q)%>; println(s.as_str()); } println(q.as_str()); })"},
     Rule{"S0016", R"({ _ = pick![i64](true, 1<%%, 2%>); })"},
+    Rule{"S0016", R"({ const q = collections.Vec![i64](<%%cap: %>1); _ = q.len(); })"},
     Rule{"S0017", R"({ const q = Both![i64, i64].{ a: 1<%%, b: 2%> }; _ = q.a; })"},
     Rule{"S0023", R"({ const q = String("a"); const s = <%q%move q%>; println(s.as_str()); })"},
     Rule{"S0024", R"({ const q = String("a"); const s = fun[move q]() -> String { return <%q%String(q)%>; }; println(s().as_str()); })"},
@@ -51,6 +52,7 @@ constexpr std::array kRules{
     Rule{"S0033", R"({ const q: Option![i64] = Option.None; match q { Option.Some(s) => { _ = s; } <%%Option.None => {}%> } })"},
     Rule{"S0034", R"({ _ = <%"a"%1%> as i64; })"},
     Rule{"S0037", R"({ const q = fun() -> core.Result![i64, str] { return core.Result.Ok(1); }; <%%_ = %>q(); })"},
+    Rule{"S0037", R"({ const q = 1; <%%_ = %>q + 1; })"},
     Rule{"S0041", R"({ var q = "a"; { const s = f"{1}"; <%q = s.as_str();%println(s.as_str());%> } println(q); })"},
     Rule{"S0041", R"({ const q = fun() -> str { <%const s = f"{1}"; return s.as_str();%return "a";%> }; println(q()); })"},
     Rule{"S0041", R"({ var q = collections.Vec![*i64](); { const s = 1; <%q.push(s.&);%_ = s;%> } println(f"{q.len()}"); })"},
@@ -61,6 +63,10 @@ constexpr std::array kRules{
     Rule{"S0042", R"({ var q = collections.Vec![i64](); q.push(1); for s <- q.as_slice() { <%q.push(s)%_ = s%>; } })"},
     Rule{"S0043", R"({ const q = core.Cell(1); const s = fun[<%q.&%%>]() -> i64 { return 1; }; const t = cor s(); _ = wait t; _ = q.get(); })"},
     Rule{"S0051", R"({ const q = collections.Vec![i64](); _ = q.<%length%len()%>; })"},
+    Rule{"S0056", R"({ const q = collections.Vec![i64](<%size%cap%>: 1); _ = q.len(); })"},
+    Rule{"S0056", R"({ const q = fun(s: i64) -> i64 { return s; }; _ = q(<%s: %%>1); })"},
+    Rule{"S0057", R"({ const q = fun(s: []i64) -> usize { return s.len(); }; const s = [1, 2]; _ = q(<%...%%>s[..]); })"},
+    Rule{"P0016", R"({ const q = fun(s: i64<% = 1%%>) -> i64 { return s; }; _ = q(1); })"},
 };
 
 /// @brief A construct with statements in it.
