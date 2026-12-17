@@ -1,6 +1,7 @@
 /// @file
 /// @brief Constants and the literals they are made of.
 
+#include "constant_types.hpp"
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 
@@ -64,6 +65,57 @@ bool fits_unsigned_bits(const BigInt& value, std::uint32_t bits)
     if (!limit)
         return false;
     return value < *limit;
+}
+
+/// @brief Tests whether a value is one of a type; only integers can be too large.
+bool fits_type(const TypeTable& types, const ConstValue& value, TypeId type)
+{
+    const auto* number = std::get_if<BigInt>(&value);
+    const auto& kind = types.get(type).kind;
+    if (number == nullptr)
+        return true;
+    if (const auto* s = std::get_if<SignedIntType>(&kind))
+        return fits_signed_bits(*number, s->bits);
+    const auto* u = std::get_if<UnsignedIntType>(&kind);
+    return u == nullptr || fits_unsigned_bits(*number, u->bits);
+}
+
+/// @brief Computes with floats as the program would.
+/// @param op Operator between the two.
+/// @param lhs A float, or a whole number that is written beside one.
+/// @param rhs As @p lhs.
+/// @param is_f32 Whether the result has the precision of an `f32`.
+/// @return The value; nothing for operators that floats do not have here.
+std::optional<ConstValue> fold_floats(ast::BinaryOp op, const ConstValue& lhs,
+                                      const ConstValue& rhs, bool is_f32)
+{
+    const auto real = [](const ConstValue& value) -> std::optional<double> {
+        if (const auto* number = std::get_if<BigInt>(&value))
+            return number->to_double();
+        const auto* given = std::get_if<double>(&value);
+        return given == nullptr ? std::nullopt : std::optional(*given);
+    };
+    const auto a = real(lhs);
+    const auto b = real(rhs);
+    if (!a || !b)
+        return std::nullopt;
+    const auto rounded = [is_f32](double value) {
+        return ConstValue{is_f32 ? static_cast<double>(static_cast<float>(value))
+                                 : value};
+    };
+    switch (op) {
+    case ast::BinaryOp::Add: return rounded(*a + *b);
+    case ast::BinaryOp::Sub: return rounded(*a - *b);
+    case ast::BinaryOp::Mul: return rounded(*a * *b);
+    case ast::BinaryOp::Div:
+        // What that gives is seldom meant; a program can still compute it.
+        return *b == 0 ? std::nullopt : std::optional(rounded(*a / *b));
+    case ast::BinaryOp::Lt: return ConstValue{*a < *b};
+    case ast::BinaryOp::Le: return ConstValue{*a <= *b};
+    case ast::BinaryOp::Gt: return ConstValue{*a > *b};
+    case ast::BinaryOp::Ge: return ConstValue{*a >= *b};
+    default: return std::nullopt;
+    }
 }
 
 /// @brief Tests whether @p text is well-formed UTF-8, without overlong forms,
@@ -211,13 +263,27 @@ void ModuleAnalyzer::define_const(const std::string& name,
         return;
     }
 
-    auto val = eval_const_expr(decl->init, expected);
+    const TypeId own = ConstantTypes(*this).of(decl->init);
+    if (own == mod_.types.error_ty())
+        return;
+    auto val = eval_const_expr(decl->init,
+                               expected != kInvalidTypeId ? expected : own);
     if (!val.has_value()) {
         report_not_constant(name, decl->span);
         return;
     }
 
+    if (expected != kInvalidTypeId && own != kInvalidTypeId && own != expected) {
+        if (expected != mod_.types.error_ty())
+            diag_.report(Code::S0010,
+                         support::format("'{}' must be '{}', not '{}'", name,
+                                         mod_.types.to_string(expected),
+                                         mod_.types.to_string(own)),
+                         decl->init->span, "convert it with 'as'");
+        return;
+    }
     const TypeId type = expected != kInvalidTypeId ? expected
+                        : own != kInvalidTypeId    ? own
                                                    : const_value_type(*val);
     require_const_type(*val, type,
                        support::format("the value of '{}'", name),
@@ -258,15 +324,20 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
     std::vector<ConstValue> values;
     for (const ast::Expr* item : list.elements) {
         // `0 as u8` states the element type.
-        const ast::Expr* value = item;
-        if (const auto* cast = std::get_if<ast::CastExpr>(&item->kind)) {
-            const TypeId to = resolve_type(cast->target_type, {}, {});
-            if (elem == kInvalidTypeId)
-                elem = to;
-            if (to == elem)
-                value = cast->operand;
+        const TypeId own = ConstantTypes(*this).of(item);
+        if (elem == kInvalidTypeId)
+            elem = own;
+        if (own != kInvalidTypeId && own != elem) {
+            if (own != mod_.types.error_ty() && elem != mod_.types.error_ty())
+                diag_.report(
+                    Code::S0010,
+                    support::format("an element of '{}' must be '{}', not '{}'",
+                                    name, mod_.types.to_string(elem),
+                                    mod_.types.to_string(own)),
+                    item->span, "convert it with 'as'");
+            return;
         }
-        auto folded = eval_const_expr(value, elem);
+        auto folded = eval_const_expr(item, elem);
         if (!folded.has_value()) {
             report_not_constant(name, item->span);
             return;
@@ -380,7 +451,9 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
             if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
                 return ConstValue{e.value};
             } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
-                return ConstValue{e.value};
+                return ConstValue{expected == mod_.types.f32_ty()
+                                      ? static_cast<double>(static_cast<float>(e.value))
+                                      : e.value};
             } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
                 return ConstValue{e.value};
             } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {
@@ -410,6 +483,13 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                            ? std::nullopt
                            : const_value_of(imported_item(*imported, e.field,
                                                           e.target->span));
+            } else if constexpr (std::is_same_v<T, ast::CastExpr>) {
+                ConstantTypes types(*this);
+                const TypeId from = types.of(e.operand);
+                const auto inner = eval_const_expr(e.operand, from);
+                if (!inner || (from != kInvalidTypeId && !fits_type(mod_.types, *inner, from)))
+                    return std::nullopt;
+                return types.cast(*inner, types.target(e.target_type));
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
                 auto inner = eval_const_expr(e.operand, expected);
                 if (!inner) return std::nullopt;
@@ -446,6 +526,10 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                 auto lv = eval_const_expr(e.lhs, operand);
                 auto rv = eval_const_expr(e.rhs, operand);
                 if (!lv || !rv) return std::nullopt;
+                if (std::holds_alternative<double>(*lv) ||
+                    std::holds_alternative<double>(*rv))
+                    return fold_floats(e.op, *lv, *rv,
+                                       expected == mod_.types.f32_ty());
                 if (auto* l = std::get_if<BigInt>(&*lv)) {
                     if (auto* r = std::get_if<BigInt>(&*rv)) {
                         switch (e.op) {

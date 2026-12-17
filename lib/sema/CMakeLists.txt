@@ -10,6 +10,7 @@ add_library(
     bounds.cpp
     builtins.cpp
     calls.cpp
+    constant_types.cpp
     constants.cpp
     conversions.cpp
     declarations.cpp

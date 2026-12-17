@@ -56,6 +56,7 @@ public:
                         std::span<const ImportedModule> imports);
 
 private:
+    friend class ConstantTypes;
     friend class IntegerMethods;
     friend class InterfaceValues;
     friend class Lengths;

@@ -91,6 +91,7 @@
   | `*mut T` | `p as *T` | |
 
   `a[..]` gives a `[]mut T` where one is needed and `a` can be changed. The object of a method call is lent by itself: `v.push(x)` and `v.len()` need neither `.&mut` nor `as`. `panic`, `assert`, and `check` print their message, so they take a `str` or a `String`.
+- **Constants have types** by the rules of any other expression: with `const A: u8 = 5;`, `A + 1` is a `u8`, and a `u16` needs `A as u16`. The compiler computes `as`, the operators of integers and `bool`, and `+ - * /` and comparisons of floats. What would stop the program or divide a float by zero is no constant (`S0003`). <!-- rule: const.type -->
 - **Constants in order**: constants and type aliases may refer to ones declared later, but not to themselves, also not through others (`S0002`). <!-- rule: const.cycle -->
 - **Names are known**: a name that nothing in reach declares (`S0006`) and a field or method that the type does not have (`S0030`) are errors. <!-- rule: name.known -->
 - `_ = expr;` evaluates `expr` and destroys the result at once. <!-- rule: bind.discard accept-only -->
@@ -213,7 +214,7 @@ struct Vec2 {
 ## 5. Unified Control Flow, Labels, `yield` & `with`-Style `Drop`
 
 ### Conditionals & `match`
-- Headers require **no parentheses**: `if cond { ... } elif other { ... } else { ... }`. <!-- rule: flow.if accept-only -->
+- Headers require **no parentheses**: `if cond { ... } elif other { ... } else { ... }`. <!-- rule: flow.if accept-only --> There is no `else if` (`P0001`). <!-- rule: flow.elif -->
 - `match` arms are exhaustive: `bool` and enums need an arm for every value or variant, other types need a `_` arm. A missing value and an arm that can never be reached are errors (`S0033`). <!-- rule: match.exhaustive -->
 - Patterns may be integers (also negative, of any width, and `bigint`), `char`, `str`, and `bool` literals. A pattern must fit the type of the matched value (`S0027`). <!-- rule: match.pattern -->
 - Variant payload patterns are names or `_` (`Some(x)`, `Pair(_, b)`); literal or nested payload patterns such as `Some(3)` are rejected (`S0027`). <!-- rule: match.payload -->
