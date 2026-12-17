@@ -7,10 +7,10 @@ import std.io;
 @[test]
 fun the_directory_is_empty_and_stays_the_same() -> Result![(), str] {
     const path = f"{temp_dir()}/a.txt";
-    check(fs.read_text(path).is_err());
-    fs.write_all(path, b"a").map_err(fun(e: io.IoError) -> str { return "cannot write"; })?;
+    check(fs.read_text(path as str).is_err());
+    fs.write_all(path as str, b"a").map_err(fun(e: io.IoError) -> str { return "cannot write"; })?;
     check(temp_dir() == temp_dir());
-    check(fs.read_text(path).is_ok());
+    check(fs.read_text(path as str).is_ok());
     return Result.Ok(());
 }
 

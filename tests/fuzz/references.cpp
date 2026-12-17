@@ -36,17 +36,17 @@ fun first_text(all: *collections.Vec![String]) -> str { return match all.get(0) 
 fun longer(a: str, b: str) -> str { if a.len() > b.len() { return a; } return b; }
 fun name_of(o: *Option![String]) -> str { return match o.* { Option.Some(s) => s.as_str(), Option.None => "nobody" }; }
 fun list(a: str, b: str) -> collections.Vec![str] { var v = collections.Vec![str](); v.push(a); v.push(b); return v; }
-fun keep(all: *mut collections.Vec![str], s: str) -> str { all.push(s); return first(all); }
+fun keep(all: *mut collections.Vec![str], s: str) -> str { all.push(s); return first(all as *collections.Vec![str]); }
 interface Named { fun name(self: *Self) -> str; fun put(self: *mut Self, s: str); }
-fun Both.name(self: *Self) -> str { return self.text; }
+fun Both.name(self: *Self) -> str { return self.text as str; }
 fun Both.put(self: *mut Self, s: str) { self.text.push_str(s); }
 fun View.name(self: *Self) -> str { return self.s; }
 fun View.put(self: *mut Self, s: str) { self.s = s; }
 fun called(a: *Named, b: str) -> str { if a.name().len() > 3 { return a.name(); } return b; }
-fun put_made(a: *mut Named) { const s = f"put {a.name().len()}"; a.put(s); }
+fun put_made(a: *mut Named) { const s = f"put {a.name().len()}"; a.put(s as str); }
 fun stir(m: *mut collections.HashMap![String, String]) {
     for i <- 0..20 { _ = m.insert(f"more {i}", f"value {i}"); }
-    for i <- 0..20 { println(m.remove(f"more {i}").is_some()); }
+    for i <- 0..20 { println(m.remove(f"more {i}" as str).is_some()); }
 }
 fun link(c: *core.Cell![str], s: str) { c.set(s); }
 )";
@@ -73,7 +73,7 @@ constexpr std::array<std::string_view, 12> kText{
     "{v:both}.more.take().unwrap_or(String(\"no more {#}\"))",
     "{v:map}.remove({e:str}).unwrap_or({e:text})",
     "{v:deque}.pop_front().unwrap_or(String(\"nothing {#}\"))"};
-constexpr std::array<std::string_view, 35> kStr{
+constexpr std::array<std::string_view, 41> kStr{
     "\"word {#}\"", "{v:text}.as_str()", "{v:text}.as_str()", "{v:text}.as_str()[0..2]",
     "{v:ptext}.as_str()", "{v:mtext}.as_str()", "{v:view}.get()", "{v:view}.s",
     "{e:view}.get()", "{v:cell}.get()", "{v:rc}.get()",
@@ -90,7 +90,13 @@ constexpr std::array<std::string_view, 35> kStr{
     "if {e:str} < {e:str} { yield {e:str}; } else { yield {e:str}; }",
     "{v:onamed}.name()",
     "{v:pnamed}.name()",
-    "called({e:pnamed}, {e:str})"};
+    "called({e:pnamed}, {e:str})",
+    "{v:text} as str",
+    "{v:text}[..]",
+    "{v:mtext}.* as str",
+    "{v:box}.* as str",
+    "f\"made {{e:str}}\" as str",
+    "{v:parts}[0]"};
 constexpr std::array<std::string_view, 10> kTextPointer{
     "{v:text}.&", "{v:ptext}", "{v:box}.*.&", "{v:texts}.as_slice()[0].&",
     "{v:mtext} as *String", "{v:array}[0].&", "{v:both}.text.&",
@@ -128,7 +134,7 @@ constexpr std::array<std::string_view, 8> kStrFunction{
     "fun[{v:text}.&]() -> str { return {$}.as_str(); }",
     "fun[move {v:strs}]() -> str { return {$}.as_slice()[0]; }",
     "fun[{v:str}]() -> str { return {$}; }",
-    "fun[{v:strs}.&mut]() -> str { {$}.push(\"pushed\"); return first({$}); }",
+    "fun[{v:strs}.&mut]() -> str { {$}.push(\"pushed\"); return first({$} as *collections.Vec![str]); }",
     "fun[{v:text}.&mut]() -> str { {$}.push_str(\"+\"); return {$}.as_str(); }",
     "fun[{v:fstr}]() -> str { return {$}(); }", "{v:fstr}"};
 constexpr std::array<std::string_view, 9> kAction{
@@ -170,6 +176,10 @@ constexpr std::array<std::string_view, 3> kNamedOwned{
     "core.Owned({e:both}) as core.Owned![Named]", "move {v:onamed}",
     "region { yield core.Owned({e:both}) as core.Owned![Named]; }"};
 
+constexpr std::array<std::string_view, 5> kParts{
+    "{v:strs} as []str", "{v:strs}[..]", "[{e:str}, {e:str}]", "{v:parts}[..]",
+    "{v:guard}[..]"};
+
 /// Every kind. Those without a way that needs no variable come last.
 constexpr std::array kKinds{
     Kind{"text", "String", kText},
@@ -192,6 +202,7 @@ constexpr std::array kKinds{
     Kind{"map", "collections.HashMap![String, String]", kMap},
     Kind{"deque", "collections.Deque![String]", kDeque},
     Kind{"onamed", "core.Owned![Named]", kNamedOwned},
+    Kind{"parts", "[]str", kParts},
     Kind{"pnamed", "*Named", kNamed},
     Kind{"mnamed", "*mut Named", kNamedMut},
     Kind{"ptext", "*String", kTextPointer},
@@ -204,7 +215,7 @@ constexpr std::array kKinds{
 };
 
 /// Statements.
-constexpr std::array<std::string_view, 84> kActions{
+constexpr std::array<std::string_view, 86> kActions{
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
     "{v:text}.push_char('é');",
     "{v:text}.push_str(f\"{{v:text}}\".as_str());",
@@ -289,10 +300,11 @@ constexpr std::array<std::string_view, 84> kActions{
     "println({v:pnamed}.name());",
     "{v:onamed} = {e:onamed};",
     "{v:pnamed} = {e:pnamed};",
-};
+    "{v:parts} = {e:parts};",
+    "println({v:parts});"};
 
 /// What `main` does last with each variable that the compiler still allows.
-constexpr std::array<std::string_view, 24> kUses{
+constexpr std::array<std::string_view, 25> kUses{
     "println({v:str});",
     "println({v:text}.as_str());",
     "println({v:ptext}.as_str());",
@@ -317,7 +329,7 @@ constexpr std::array<std::string_view, 24> kUses{
     "println({v:onamed}.name());",
     "println({v:pnamed}.name());",
     "println({v:mnamed}.name());",
-};
+    "for s <- {v:parts} { println(s); }"};
 
 /// @brief Start of a block, with a name of some kind that holds in it.
 struct Head {

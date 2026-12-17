@@ -137,6 +137,17 @@ OperatorMethods::lower_index(std::unique_ptr<HirExpr>& target,
     return pointed_at(call(own.name, std::move(args), span));
 }
 
+bool OperatorMethods::gives_slice(TypeId target, TypeId slice)
+{
+    const TypeId part = result_of(find(target, "op [..]"));
+    if (part == kInvalidTypeId)
+        return false;
+    const auto& types = sema_.mod_.types;
+    const auto* given = std::get_if<SliceType>(&types.get(part).kind);
+    const auto* wanted = std::get_if<SliceType>(&types.get(slice).kind);
+    return given != nullptr && wanted != nullptr && given->elem == wanted->elem;
+}
+
 std::unique_ptr<HirExpr>
 OperatorMethods::lower_slice(std::unique_ptr<HirExpr>& target,
                              const ast::SliceExpr& range,
@@ -204,9 +215,11 @@ void OperatorMethods::make_writable(HirExpr& place)
                                 ? nullptr
                                 : std::get_if<ArrayType>(
                                       &types.get(slice->target->type).kind);
-        if (array != nullptr && calls_operator(*slice->target)) {
+        if (array != nullptr) {
+            // The type check says it when the array cannot be changed.
             const TypeId elem = array->elem;
-            make_writable(*slice->target);
+            if (calls_operator(*slice->target))
+                make_writable(*slice->target);
             place.type = types.intern_slice(elem, true);
         }
         return;

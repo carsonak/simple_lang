@@ -5,7 +5,7 @@ struct O {
     fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str("O"); }
     fun repr(self: *Self, b: *mut FmtBuf) { b.write_str("O()"); }
 }
-struct G![T] { x: T; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str(f"{self.x}"); } }
+struct G![T] { x: T; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str(f"{self.x}" as str); } }
 enum E { A, fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str("a"); } }
 fun main() {
     const o = O.{ x: 1 };

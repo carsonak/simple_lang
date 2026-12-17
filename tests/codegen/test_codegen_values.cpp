@@ -571,17 +571,17 @@ TEST_CASE("Numbers convert between widths and to arbitrary precision",
     CHECK(*res == 0);
 }
 
-TEST_CASE("An array is usable where a slice is expected", "[codegen][e2e]")
+TEST_CASE("An array is lent as a slice", "[codegen][e2e]")
 {
     const auto res = jit_run_i64(R"SLANG(
         struct S { x: []i64; }
         fun second(x: []i64) -> i64 { return x[1]; }
         fun main() -> i64 {
             const a = [1, 2];
-            const s = S.{ x: a };
+            const s = S.{ x: a[..] };
             const z: []i64 = [7, 8];
             const i: u8 = 1;
-            return second(a) * 1000 + s.x[1] * 100 + second([3, 4]) * 10 + z[i];
+            return second(a as []i64) * 1000 + s.x[1] * 100 + second([3, 4]) * 10 + z[i];
         }
     )SLANG");
     REQUIRE(res.has_value());

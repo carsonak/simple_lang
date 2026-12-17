@@ -19,7 +19,7 @@ fun handed() -> collections.Vec![String] { return collections.Vec.from([f"handed
 fun main() {
     var m = made(4);
     _ = m.insert(String("c"), collections.Vec![i64]());
-    println(f"{m.len()} {m[f"a{4}"].len()} {m[f"b{4}"][0]}");
+    println(f"{m.len()} {m[f"a{4}" as str].len()} {m[f"b{4}" as str][0]}");
     var q = queue();
     q.push_back(String("third"));
     for text <- move q { println(text); }

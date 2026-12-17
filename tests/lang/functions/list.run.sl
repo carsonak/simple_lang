@@ -29,7 +29,7 @@ struct Bag {
 fun main() {
     println(f"{sum([])} {sum([1])} {sum([1, 2, 3])}");
     var xs = [4, 5, 6];
-    println(f"{sum(xs)} {sum(xs[..2])} {passed_on([1, 2, 3])}");
+    println(f"{sum(xs[..])} {sum(xs[..2])} {passed_on([1, 2, 3])}");
     log(1);
     log(2, words: ["a", "bc"]);
     log(end: ".", level: 4, words: ["a"]);
@@ -42,6 +42,6 @@ fun main() {
     println(f"{Bag(xs: [1, 2]).n} {Bag().more([1, 2, 3])}");
     const f = sum;
     println(f"{f(xs[..])}");
-    clear(xs);
+    clear(xs[..]);
     println(f"{xs}");
 }

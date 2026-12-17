@@ -24,7 +24,7 @@ struct Words {
             return Option![String].None;
         }
         self.left -= 1;
-        return Option![String].Some(String(f"word {self.left}"));
+        return Option![String].Some(f"word {self.left}");
     }
 
     pub fun drop(self: *mut Self) {
@@ -48,7 +48,7 @@ struct Part { pair: (i64, String); done: bool;
     pub fun next(self: *mut Self) -> Option![(i64, String)] {
         if self.done { return Option![(i64, String)].None; }
         self.done = true;
-        return Option![(i64, String)].Some((self.pair.0, String(self.pair.1)));
+        return Option![(i64, String)].Some((self.pair.0, String(self.pair.1 as str)));
     }
 }
 

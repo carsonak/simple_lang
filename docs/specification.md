@@ -79,7 +79,18 @@
 - `const x = 10;` declares an **immutable** binding (with optional explicit type `const x: i32 = 10;`). When initialized by a compile-time constant expression it is compile-time folded (and usable in type positions such as `[MAX_SIZE]u8`); module-level `const` declarations require compile-time constant initializers. A module-level `const` may also be an array of numbers, `bool`, `char`, or `str`, written as a list or as `[value; length]` (`const SBOX: [256]u8 = [...];`). It is stored once in read-only memory: indexing and slicing it copy nothing, and `var t = SBOX;` makes a copy that can change. <!-- rule: const.value -->
 - `var count = 0;` declares a **mutable** binding (never-reassigned `var`s optimize identically to `const` under SSA).
 - **Immutable means all of it**: fields and elements of a `const`, a parameter, or a pattern binding cannot be assigned or borrowed with `.&mut`, and nothing can be changed through a `*T` or a `[]T` (`S0005`). Take a `var`, a `*mut T`, or a `[]mut T`. <!-- rule: type.immutable -->
-- **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, `*mut T` is usable as `*T`, `[]mut T` as `[]T`, `[N]T` as `[]T` (or as `[]mut T` if the array can be changed), and any member as its `Union![...]` or `Any`. <!-- rule: type.mismatch -->
+- **Types never convert silently**: an initializer, assignment, argument, field, or sent value must have the declared type (`S0010`). The exceptions lose nothing: number literals take the type they are used as, a list that is written where a slice is needed is a slice (`sum([1, 2])`), and any member serves as its `Union![...]` or `Any`. <!-- rule: type.mismatch -->
+- **Lending as another type** is written with `as`. It copies nothing, and the result is a reference to the same value: <!-- rule: type.lend -->
+
+  | From | To | Also |
+  | --- | --- | --- |
+  | `String` | `s as str` | `s[..]` |
+  | `str`, `String` | `s as []u8` | `s.as_bytes()` |
+  | Array, `Vec`, and other types with `op [..]` | `a as []T`, or `a as []mut T` if `a` can be changed | `a[..]` |
+  | `[]mut T` | `xs as []T` | `xs[..]` |
+  | `*mut T` | `p as *T` | |
+
+  `a[..]` gives a `[]mut T` where one is needed and `a` can be changed. The object of a method call is lent by itself: `v.push(x)` and `v.len()` need neither `.&mut` nor `as`. `panic`, `assert`, and `check` print their message, so they take a `str` or a `String`.
 - **Constants in order**: constants and type aliases may refer to ones declared later, but not to themselves, also not through others (`S0002`). <!-- rule: const.cycle -->
 - **Names are known**: a name that nothing in reach declares (`S0006`) and a field or method that the type does not have (`S0030`) are errors. <!-- rule: name.known -->
 - `_ = expr;` evaluates `expr` and destroys the result at once. <!-- rule: bind.discard accept-only -->
@@ -93,7 +104,7 @@
 - **Signed/Unsigned Integers**: Zig-style `i1..i65535` and `u1..u65535` lowering directly to LLVM `iN` types (for example, `i24`, `u12`, `i64`), plus pointer-sized `isize` and `usize`. <!-- rule: type.wide accept-only -->
 - **Arbitrary-Precision Numbers**: `bigint` (exact arbitrary-precision integer with truncated-toward-zero `/` and `%` matching fixed-width `sdiv`/`srem`), `bigrat` (exact reduced rational $p/q$), and `bigfloat` (configurable-precision floating-point with `sqrt`, `exp`, `ln`, `log2`, `log10`, `log`).
 - **Floats, Chars & Text**: `f32`, `f64`, `bool`, Unicode scalar `char` (`i32`), UTF-8 `str` slice. A `str` only looks at text; `String` owns it.
-- **`String`**: built in, growable, always UTF-8. `String()` is empty and `String(s)` copies a `str`. It has `push_str`, `push_char`, `clear`, `as_str`, `len`, and `as_bytes`, and is lent wherever a `str` is expected, including comparisons and `match`. It moves like other owned values, and is destroyed with its block. <!-- rule: type.string accept-only -->
+- **`String`**: built in, growable, always UTF-8. `String()` is empty and `String(s)` copies a `str`, so `String(s as str)` copies another `String`. It has `push_str`, `push_char`, `clear`, `as_str`, `len`, and `as_bytes`, and is lent as a `str` with `s as str`. Comparisons and `match` look at its text. It moves like other owned values, and is destroyed with its block. <!-- rule: type.string accept-only -->
 - **Compound Prefix Types**:
   - Immutable pointer: `*T`, mutable pointer: `*mut T`
   - Slice: `[]T` (elements can only be read) and `[]mut T`, fixed-size array: `[N]T`. A slice of an array, `a[1..3]`, is `[]mut T` if the array can be changed. <!-- rule: type.slice -->

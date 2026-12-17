@@ -128,7 +128,7 @@ pub struct MutexGuard![T] {
     }
 
     op deref(self: *Self) -> *T {
-        return self.data_ptr;
+        return self.data_ptr as *T;
     }
 
     op deref_mut(self: *mut Self) -> *mut T {

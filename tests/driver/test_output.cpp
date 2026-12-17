@@ -94,7 +94,7 @@ fun show() -> Option![()] {
 }
 struct Wide { n: i64; fun fmt(self: *Self, buf: *mut FmtBuf) {
     println("printed while printing");
-    buf.write_str(f"{self.n:>40}");
+    buf.write_str(f"{self.n:>40}" as str);
 } }
 fun main() -> i32 {
     if make().is_some() or show().is_some() { return 1; }

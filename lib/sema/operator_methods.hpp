@@ -158,6 +158,12 @@ public:
                                          const ast::Expr* index,
                                          source::SourceSpan span);
 
+    /// @brief Tells whether `target[..]` gives elements of a slice type.
+    /// @param target Type of the container.
+    /// @param slice Slice type; whether it allows changes does not matter.
+    /// @return False also when @p target has no such operator.
+    [[nodiscard]] bool gives_slice(TypeId target, TypeId slice);
+
     /// @brief Lowers `target[from..to]` for a type with `op [..]`.
     /// @param target The container, taken only when there is such an operator.
     /// @param range Expression as written; an open end is 0 or `target.len()`.

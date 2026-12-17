@@ -16,7 +16,7 @@ fun list(a: str) -> collections.Vec![str] {
 fun through_closure() {
     var text = String("a");
     var all = list(text.as_str());
-    const read = fun[all.&mut]() -> str { all.push("b"); return first(all); };
+    const read = fun[all.&mut]() -> str { all.push("b"); return first(all as *collections.Vec![str]); };
     text.push_str("b");
     println(read()); //~ S0042
 }
@@ -32,7 +32,7 @@ fun through_silent_closure() {
 fun given_by_closure() {
     var text = String("a");
     var all = list(text.as_str());
-    const view = fun[all.&mut]() -> str { all.push("b"); return first(all); }();
+    const view = fun[all.&mut]() -> str { all.push("b"); return first(all as *collections.Vec![str]); }();
     text.push_str("b");
     println(view); //~ S0042
 }

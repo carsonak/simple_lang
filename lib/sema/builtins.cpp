@@ -96,6 +96,8 @@ ModuleAnalyzer::lower_stop_call(std::string_view name, const ast::CallExpr& call
                                 ? mod_.types.str_ty()
                                 : mod_.types.bool_ty();
         auto value = lower_expr(arg, want);
+        if (want == mod_.types.str_ty())
+            value = lend_string(std::move(value)); // A message is only printed.
         if (!is_type_compatible(value->type, want)) {
             diag_.report(
                 Code::S0010,

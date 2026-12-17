@@ -9,7 +9,7 @@ fun f(n: i64) {
     _ = sum(1, 2);           //~ S0016
     _ = sum();               //~ S0016
     const all = [1, 2];
-    clear(all);              //~ S0005
+    clear(all[..]);          //~ S0005
     const s = String("a");
     const names = [move s];
     println(s.as_str());     //~ S0012

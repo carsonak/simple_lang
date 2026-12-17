@@ -353,7 +353,7 @@ pub struct BufWriter![W: Writer] {
         var off: usize = 0;
         var failed: Option![IoError] = Option.None;
         for off < self.used {
-            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, off), self.used - off)) {
+            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, off), self.used - off)[..]) {
                 Result.Ok(n) => {
                     if n == 0 {
                         failed = Option.Some(IoError.UnexpectedEof);

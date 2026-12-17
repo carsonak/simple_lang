@@ -79,6 +79,35 @@ private:
                                wanted);
     }
 
+    /// @brief Shows the `as` that gives a value the type it needs.
+    /// @param value Value of another type.
+    /// @param want Type where it goes.
+    /// @return A hint, or an empty string.
+    [[nodiscard]] std::string conversion_hint(const HirExpr& value,
+                                              TypeId want) const
+    {
+        const auto& to = mod_.types.get(want).kind;
+        const std::string wanted = mod_.types.to_string(want);
+        if (value.type == mod_.types.string_ty() &&
+            want == mod_.types.str_ty())
+            return "write 'x as str' to lend the text; to hand it out of the "
+                   "function, return a 'String'";
+        if (const auto* slice = std::get_if<SliceType>(&to)) {
+            const auto* array = type_as<ArrayType>(&value);
+            const auto* from = type_as<SliceType>(&value);
+            if ((array != nullptr && array->elem == slice->elem) ||
+                (from != nullptr && from->elem == slice->elem &&
+                 from->is_mut))
+                return support::format("write 'x as {}'", wanted);
+        }
+        const auto* pointer = std::get_if<PointerType>(&to);
+        const auto* from = type_as<PointerType>(&value);
+        if (pointer != nullptr && from != nullptr && from->is_mut &&
+            from->pointee == pointer->pointee)
+            return support::format("write 'x as {}'", wanted);
+        return interface_hint(value.type, want);
+    }
+
     /// @copydoc mismatch
     /// @param code Diagnostic code.
     void report(Code code, std::string message, source::SourceSpan span,
@@ -101,19 +130,12 @@ private:
         if (value == nullptr || want == kInvalidTypeId ||
             value->type == kInvalidTypeId)
             return;
-        if (compatible_(value->type, want)) {
-            // Lending an array as `[]mut T` lets its elements be changed.
-            const auto* slice =
-                std::get_if<SliceType>(&mod_.types.get(want).kind);
-            if (slice != nullptr && slice->is_mut &&
-                type_as<ArrayType>(value) != nullptr)
-                require_mutable(value, value->span);
+        if (compatible_(value->type, want))
             return;
-        }
         mismatch(support::format("{} must be '{}', not '{}'", what,
                              mod_.types.to_string(want),
                              mod_.types.to_string(value->type)),
-                 value->span, interface_hint(value->type, want));
+                 value->span, conversion_hint(*value, want));
     }
 
     template <typename Kind>

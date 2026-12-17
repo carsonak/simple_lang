@@ -277,7 +277,7 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap()})");
+        buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap()})" as str);
     }
 
     @[unsafe]
@@ -374,6 +374,6 @@ pub struct HashSet![T: Eq + Hash] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![HashSet![T]]()}(cap: {self.inner.cap()})");
+        buf.write_str(f"{type_name![HashSet![T]]()}(cap: {self.inner.cap()})" as str);
     }
 }

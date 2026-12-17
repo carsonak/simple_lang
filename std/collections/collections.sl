@@ -190,7 +190,7 @@ pub struct Vec![T] {
     @[unsafe]
     pub fun as_slice(self: *Self) -> []T {
         self.arena.check();
-        return slice_from_raw![T](self.data, self.length);
+        return slice_from_raw![T](self.data, self.length)[..];
     }
 
     @[unsafe]
@@ -227,7 +227,7 @@ pub struct Vec![T] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![Vec![T]]()}(cap: {self.cap})");
+        buf.write_str(f"{type_name![Vec![T]]()}(cap: {self.cap})" as str);
     }
 
     @[unsafe]
@@ -313,7 +313,7 @@ pub struct ByteBuf {
 
     @[unsafe]
     pub fun as_bytes(self: *Self) -> []u8 {
-        return slice_from_raw![u8](self.data, self.length);
+        return slice_from_raw![u8](self.data, self.length)[..];
     }
 
     op borrow(self: *Self) -> []u8 {
@@ -352,7 +352,7 @@ pub struct ByteBuf {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![ByteBuf]()}(cap: {self.cap})");
+        buf.write_str(f"{type_name![ByteBuf]()}(cap: {self.cap})" as str);
     }
 
     @[unsafe]
@@ -402,7 +402,7 @@ pub struct List {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![List]()}(cap: {self.items.cap()})");
+        buf.write_str(f"{type_name![List]()}(cap: {self.items.cap()})" as str);
     }
 }
 
@@ -578,7 +578,7 @@ pub struct Deque![T] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![Deque![T]]()}(cap: {self.cap})");
+        buf.write_str(f"{type_name![Deque![T]]()}(cap: {self.cap})" as str);
     }
 
     @[unsafe]
@@ -690,6 +690,6 @@ pub struct BinaryHeap![T: Ord] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})");
+        buf.write_str(f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})" as str);
     }
 }

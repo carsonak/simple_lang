@@ -14,11 +14,11 @@ fun find(numbers: []i64, wanted: i64) -> Option![usize] {
 
 fun main() {
     const primes = [2, 3, 5, 7];
-    match find(primes, 5) {
+    match find(primes[..], 5) {
         Some(index) => { println(f"at {index}"); }
         None => { println("not there"); }
     }
-    println(f"{find(primes, 6).unwrap_or(99)}");
+    println(f"{find(primes[..], 6).unwrap_or(99)}");
 }
 ```
 

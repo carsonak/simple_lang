@@ -11,7 +11,7 @@ struct Circle {
     label: String;
     fun area(self: *Self) -> f64 { return 3.0 * self.r * self.r; }
     fun grow(self: *mut Self, by: f64) { self.r *= by; }
-    fun name(self: *Self) -> str { return self.label; }
+    fun name(self: *Self) -> str { return self.label as str; }
     fun drop(self: *mut Self) { println(f"drop {self.label}"); }
 }
 enum Flat {
@@ -22,7 +22,7 @@ enum Flat {
     fun name(self: *Self) -> str { return "flat"; }
 }
 fun show(s: *Shape) { println(f"{s.name()} {s.area()}"); }
-fun twice(s: *mut Shape) { s.grow(2.0); show(s); }
+fun twice(s: *mut Shape) { s.grow(2.0); show(s as *Shape); }
 fun circle(r: f64, name: str) -> core.Owned![Shape] {
     return core.Owned(Circle.{ r: r, label: String(name) }) as core.Owned![Shape];
 }

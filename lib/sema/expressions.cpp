@@ -161,9 +161,15 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
         (dst == mod_.types.bigint_ty() ||
          dst == mod_.types.bigrat_ty() ||
          dst == mod_.types.bigfloat_ty());
+    // So does a list that is written where a slice is needed.
+    const bool is_list =
+        std::holds_alternative<SliceType>(mod_.types.get(dst).kind) &&
+        std::holds_alternative<ast::ArrayLitExpr>(e.operand->kind);
     auto op = lower_expr(e.operand,
-                         is_exact ? dst : kInvalidTypeId);
+                         is_exact || is_list ? dst : kInvalidTypeId);
     if (op->type == dst)
+        return op;
+    if (lend_as(op, dst, span) && op->type == dst)
         return op;
     if (dst == mod_.types.any_ty() ||
         std::holds_alternative<UnionType>(
@@ -179,7 +185,7 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
     const bool from_interface =
         InterfaceValues(*this).behind(op->type) != kInvalidTypeId;
     if (from_interface || !is_castable(op->type, dst)) {
-        diag_.report(
+        report_once(
             Code::S0034,
             support::format("cannot convert '{}' to '{}'",
                         mod_.types.to_string(op->type),

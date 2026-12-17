@@ -360,12 +360,11 @@ ModuleAnalyzer::build_direct_call(std::string target,
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig)
 {
-    if (sig.param_types.empty() ||
-        std::holds_alternative<PointerType>(
-            mod_.types.get(recv->type).kind)) {
+    if (sig.param_types.empty())
         return recv;
-    }
     const TypeId self_ty = sig.param_types[0];
+    if (std::holds_alternative<PointerType>(mod_.types.get(recv->type).kind))
+        return to_read_only(std::move(recv), self_ty);
     const auto* pt = std::get_if<PointerType>(&mod_.types.get(self_ty).kind);
     if (pt == nullptr)
         return recv;

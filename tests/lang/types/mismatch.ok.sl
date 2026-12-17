@@ -5,5 +5,5 @@ fun f() -> i64 {
     var a: [2]i64 = [1, 2];
     const u: Union![i64, str] = "text";
     const any: Any = n;
-    return read(n.&mut, a[..]) + read(n.&, a);
+    return read(n.&mut as *i64, a[..]) + read(n.&, a[..]);
 }

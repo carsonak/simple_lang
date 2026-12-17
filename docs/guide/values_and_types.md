@@ -157,7 +157,7 @@ fun main() {
 3 2 4
 ```
 
-An array has a fixed length, which is part of its type: `[3]i64`. A slice, `[]i64`, is a view of some elements of an array, whatever its length:
+An array has a fixed length, which is part of its type: `[3]i64`. A slice, `[]i64`, is a view of some elements of an array, whatever its length. `days[..]` is a view of all of them:
 
 ```slang run
 fun sum(numbers: []i64) -> i64 {
@@ -170,7 +170,7 @@ fun main() {
     const days: [3]i64 = [31, 28, 31];
     const zeros = [0; 100];
     println(f"{days[1]} {days.len()} {zeros.len()}");
-    println(f"{sum(days)} {sum(days[1..3])}");
+    println(f"{sum(days[..])} {sum(days[1..3])}");
 }
 ```
 

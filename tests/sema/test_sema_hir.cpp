@@ -302,9 +302,9 @@ TEST_CASE("A reference cannot outlive its target", "[sema][diag][borrow]")
                              "{ const b = 2; p = b.&; } const c = p.*;")) ==
           "S0041");
     // A temporary ends with its statement.
-    CHECK(error_codes(in_fun("const v: str = f\"a{1}\"; const n = v.len();")) ==
+    CHECK(error_codes(in_fun("const v: str = f\"a{1}\" as str; const n = v.len();")) ==
           "S0041");
-    CHECK(error_codes(in_fun("const s = f\"a{1}\"; const v: str = s; "
+    CHECK(error_codes(in_fun("const s = f\"a{1}\"; const v: str = s as str; "
                              "const n = v.len();")) == "");
     // An array literal without a destructor lasts until the function returns.
     CHECK(error_codes(in_fun("const z: []i64 = [7, 8]; const n = z[1];")) == "");
@@ -319,7 +319,7 @@ TEST_CASE("A reference cannot outlive its target", "[sema][diag][borrow]")
           "S0041");
     // A call does not store what its signature cannot hold.
     CHECK(error_codes(h + "fun put(h: *mut H, s: str) {} "
-                          "fun f(h: *mut H) { const s = f\"x{1}\"; put(h, s); }") ==
+                          "fun f(h: *mut H) { const s = f\"x{1}\"; put(h, s as str); }") ==
           "");
 }
 
@@ -349,7 +349,7 @@ TEST_CASE("A target cannot change while a reference to it is in use",
                              "p.* = 3;")) == "S0042");
     CHECK(error_codes(in_fun("var x = 1; const p = x.&mut; p.* = 3; "
                              "const y = x;")) == "");
-    CHECK(error_codes(in_fun("var a = [1, 2, 3]; const s: []i64 = a; a[0] = 5; "
+    CHECK(error_codes(in_fun("var a = [1, 2, 3]; const s: []i64 = a[..]; a[0] = 5; "
                              "const y = s[0];")) == "S0042");
     // Each iteration sees what the one before changed.
     CHECK(error_codes(in_fun("var x = 1; const p = x.&; "
@@ -363,7 +363,7 @@ TEST_CASE("A target cannot change while a reference to it is in use",
                       "fun g(a: *mut i64, n: i64) {} "
                       "fun f() { var x = 1; g(x.&mut, len(x.&)); }") == "");
     // Handing on a `*mut` ends what was derived from it.
-    CHECK(error_codes("fun at(a: *mut i64) -> *i64 { return a; } "
+    CHECK(error_codes("fun at(a: *mut i64) -> *i64 { return a as *i64; } "
                       "fun touch(a: *mut i64) {} "
                       "fun f(p: *mut i64) -> i64 { const q = at(p); touch(p); "
                       "return q.*; }") == "S0042");
@@ -596,7 +596,7 @@ TEST_CASE("A Region is an ordinary value until a block activates it",
               .find("S0039") != std::string::npos);
     CHECK(error_codes("fun use(r: *Region) {} fun g() {} "
                       "fun f() { " + r + "use(r.&); "
-                      "region s { use(s); g@(region: s)(); } }") == "");
+                      "region s { use(s as *Region); g@(region: s)(); } }") == "");
 }
 
 TEST_CASE("A str is always UTF-8", "[sema][diag]")
@@ -617,10 +617,10 @@ TEST_CASE("Elements can be changed only through []mut T", "[sema][diag]")
         return error_codes(decls + in_fun(body));
     };
 
-    CHECK(codes("var a = [1, 2]; fill(a); fill(a[1..]); const m = a[..]; "
-                "m[1] = 3; fill(m); read(m); const r: []i64 = m; "
-                "const e = m[0].&mut; e.* = 1; read(a);") == "");
-    CHECK(codes("var a = [1, 2]; const m = a[..]; read(a); fill(m);") ==
+    CHECK(codes("var a = [1, 2]; fill(a[..]); fill(a[1..]); const m = a[..]; "
+                "m[1] = 3; fill(m); read(m[..]); const r: []i64 = m[..]; "
+                "const e = m[0].&mut; e.* = 1; read(a[..]);") == "");
+    CHECK(codes("var a = [1, 2]; const m = a[..]; read(a[..]); fill(m);") ==
           "S0042");
     CHECK(codes("fill([1, 2]);") == "");
     CHECK(codes("var ps = [P.{x: 1}]; const s = ps[..]; s[0].x = 2; "
@@ -629,15 +629,15 @@ TEST_CASE("Elements can be changed only through []mut T", "[sema][diag]")
     CHECK(error_codes("fun f(s: []i64) { s[0] = 1; }") == "S0005");
     CHECK(error_codes("fun f(s: []i64) { s[0] += 1; }") == "S0005");
     CHECK(error_codes("fun f(s: []i64) { const e = s[0].&mut; }") == "S0005");
-    CHECK(codes("var ps = [P.{x: 1}]; const s: []P = ps; s[0].x = 2;") ==
+    CHECK(codes("var ps = [P.{x: 1}]; const s: []P = ps[..]; s[0].x = 2;") ==
           "S0005");
-    CHECK(codes("var ps = [P.{x: 1}]; const s: []P = ps; s[0].bump();") ==
+    CHECK(codes("var ps = [P.{x: 1}]; const s: []P = ps[..]; s[0].bump();") ==
           "S0005");
-    CHECK(codes("const a = [1, 2]; fill(a);") == "S0005");
-    CHECK(codes("const a = [1, 2]; const s: []mut i64 = a;") == "S0005");
-    CHECK(codes("const a = [1, 2]; fill(a[..]);") == "S0010");
-    CHECK(codes("var a = [1, 2]; const r: []i64 = a; fill(r);") == "S0010");
-    CHECK(codes("var a = [1, 2]; const r: []i64 = a; fill(r[1..]);") ==
+    CHECK(codes("const a = [1, 2]; fill(a as []mut i64);") == "S0005");
+    CHECK(codes("const a = [1, 2]; const s: []mut i64 = a as []mut i64;") == "S0005");
+    CHECK(codes("const a = [1, 2]; fill(a[..]);") == "S0005");
+    CHECK(codes("var a = [1, 2]; const r: []i64 = a[..]; fill(r);") == "S0010");
+    CHECK(codes("var a = [1, 2]; const r: []i64 = a[..]; fill(r[1..]);") ==
           "S0010");
     CHECK(error_codes("fun f() { const b = b\"ab\"; b[0] = 1; }") == "S0005");
 }
@@ -650,7 +650,7 @@ TEST_CASE("Module constants can be arrays", "[sema][diag]")
 
     CHECK(codes("const N = 2; const A: [N]u32 = [1, 2]; const B = [0 as u8; 8]; "
                 "const C = [\"a\"]; const D: [0]i64 = [];",
-                "const x = A[0] + 1; const s: []u32 = A; var t = A; t[0] = 9; "
+                "const x = A[0] + 1; const s: []u32 = A[..]; var t = A; t[0] = 9; "
                 "const p = A[0].&;") == "");
 
     CHECK(codes("const A: [2]i64 = [1];", "") == "S0010");
@@ -665,9 +665,9 @@ TEST_CASE("Module constants can be arrays", "[sema][diag]")
 
     CHECK(codes("const A = [1, 2];", "A[0] = 3;") == "S0005");
     CHECK(codes("const A = [1, 2];", "const p = A.&mut;") == "S0005");
-    CHECK(codes("const A = [1, 2];", "const s: []mut i64 = A;") == "S0005");
+    CHECK(codes("const A = [1, 2];", "const s: []mut i64 = A as []mut i64;") == "S0005");
     CHECK(codes("const A = [1, 2];", "const s: []mut i64 = A[..];") ==
-          "S0010");
+          "S0005");
     CHECK(codes("const N = 3;", "const p = N.&mut;") == "S0005");
 }
 
@@ -676,7 +676,7 @@ TEST_CASE("A String changes only where it may, and moves like other values",
 {
     CHECK(error_codes("fun take(s: str) {} "
                       "fun f(p: *mut String) { var s = String(\"a\"); "
-                      "s.push_str(\"b\"); p.push_char('c'); take(s); take(p.*); "
+                      "s.push_str(\"b\"); p.push_char('c'); take(s as str); take(p.*[..]); "
                       "const same = s == \"ab\"; s.clear(); }") == "");
     CHECK(error_codes(in_fun("const s = String(); s.push_str(\"a\");")) ==
           "S0005");

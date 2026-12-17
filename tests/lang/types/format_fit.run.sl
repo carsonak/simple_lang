@@ -1,6 +1,6 @@
 //@ rule: format.fit
 struct P { x: i64; }
-struct Own { x: i64; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_char('<'); buf.write_str(f"{self.x:03}"); buf.write_char('>'); } }
+struct Own { x: i64; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_char('<'); buf.write_str(f"{self.x:03}" as str); buf.write_char('>'); } }
 fun show![T](x: T) { println(f"{x:.2f}|{x:>6}"); }
 fun main() {
     const low: i64 = -9223372036854775807 - 1;

@@ -332,11 +332,11 @@ TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run 
             b: i64;
 
             fun fmt(self: *Self, buf: *mut FmtBuf) {
-                buf.write_str(f"({self.a}, {self.b})");
+                buf.write_str(f"({self.a}, {self.b})" as str);
             }
 
             fun repr(self: *Self, buf: *mut FmtBuf) {
-                buf.write_str(f"Pair.{{ a: {self.a}, b: {self.b} }}");
+                buf.write_str(f"Pair.{{ a: {self.a}, b: {self.b} }}" as str);
             }
         }
         fun main() -> String {

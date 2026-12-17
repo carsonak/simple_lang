@@ -4,7 +4,7 @@ fun main() {
     var m = collections.HashMap![String, i64]();
     _ = m.insert(String("a"), 1);
     m["a"] += 4;
-    m[f"{"a"}"] = m["a"] * 2;
+    m[f"{"a"}" as str] = m["a"] * 2;
     println(f"{m["a"]} {m.get_or("a", 0)} {m.get_or("b", -1)}");
     var names = collections.HashMap![i64, String]();
     _ = names.insert(3, String("x"));

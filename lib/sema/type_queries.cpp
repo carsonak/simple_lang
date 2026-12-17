@@ -22,24 +22,11 @@ bool TypeQueries::is_type_compatible(TypeId actual,
         actual == mod_.types.error_ty() || expected == mod_.types.error_ty()) {
         return true;
     }
-    // `*mut T` coerces to `*T`.
+    // Whether a pointer is tracked by a region is not part of what is written.
     const auto* ap = std::get_if<PointerType>(&mod_.types.get(actual).kind);
     const auto* ep =
         std::get_if<PointerType>(&mod_.types.get(expected).kind);
-    if (ap && ep && ap->pointee == ep->pointee && (!ep->is_mut || ap->is_mut))
-        return true;
-    // A `String` is lent as a `str`.
-    if (actual == mod_.types.string_ty() && expected == mod_.types.str_ty())
-        return true;
-    // `[]mut T` coerces to `[]T`.
-    const auto* as = std::get_if<SliceType>(&mod_.types.get(actual).kind);
-    const auto* es = std::get_if<SliceType>(&mod_.types.get(expected).kind);
-    if (as && es && as->elem == es->elem && (!es->is_mut || as->is_mut))
-        return true;
-    // `[N]T` coerces to `[]T` and `[]mut T`; the type pass checks that
-    // an array lent as `[]mut T` may be changed.
-    const auto* aa = std::get_if<ArrayType>(&mod_.types.get(actual).kind);
-    if (aa && es && aa->elem == es->elem)
+    if (ap && ep && ap->pointee == ep->pointee && ap->is_mut == ep->is_mut)
         return true;
     // Any concrete non-void/non-error type coerces to Any.
     if (expected == mod_.types.any_ty() &&

@@ -150,6 +150,15 @@ private:
     void report(Code code, std::string message, source::SourceSpan span,
                 std::string hint = {})
     {
+        // A value of the wrong type is one mistake, not also a missing 'move'.
+        const bool has_wrong_type = std::ranges::any_of(
+            diag_.diagnostics(), [&](const diag::Diagnostic& d) {
+                return d.code == Code::S0010 && d.span.start.file == span.start.file &&
+                       d.span.start.offset == span.start.offset &&
+                       d.span.length == span.length;
+            });
+        if (has_wrong_type && (code == Code::S0023 || code == Code::S0024))
+            return;
         if (reported_
                 .emplace(code, span.start.file, span.start.offset, span.length,
                          message)
@@ -744,7 +753,7 @@ private:
                    support::format("a default cannot take '{}' away from the "
                                    "function",
                                    std::get<HirLocalRef>(deref->target->kind).name),
-                   span, "make a copy, such as 'String(s)'");
+                   span, "make a copy, such as 'String(s as str)'");
             return;
         }
         report(Code::S0024,
@@ -763,7 +772,7 @@ private:
                                    "closure, which can be called again",
                                    name),
                    span,
-                   "return or pass a copy, such as 'String(s)', or lend it with "
+                   "return or pass a copy, such as 'String(s as str)', or lend it with "
                    "'.&'");
             return;
         }

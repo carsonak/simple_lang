@@ -81,7 +81,7 @@ night
 
 ## Any number of values
 
-A function that works on any number of values takes a slice, `[]T`. A call gives it a list, or a slice that it has already. Neither is copied:
+A function that works on any number of values takes a slice, `[]T`. A call gives it a list, or a slice such as `prices[..]`, all elements of an array or a `Vec`. Neither is copied:
 
 ```slang run
 fun total(numbers: []i64) -> i64 {
@@ -93,7 +93,7 @@ fun total(numbers: []i64) -> i64 {
 fun main() {
     println(f"{total([])} {total([1, 2, 3])}");
     const prices = [10, 20];
-    println(f"{total(prices)}");
+    println(f"{total(prices[..])}");
 }
 ```
 

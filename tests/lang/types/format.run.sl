@@ -3,7 +3,7 @@
 import std.collections;
 struct P { x: i64; name: str; }
 struct Empty {}
-struct Own { x: i64; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str(f"own {self.x}"); } }
+struct Own { x: i64; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str(f"own {self.x}" as str); } }
 packed struct Tight { a: u8; b: u32; }
 enum E { A, B(i64, str), C(P) }
 fun twice(x: i64) -> i64 { return 2 * x; }

@@ -289,7 +289,8 @@ std::unique_ptr<HirExpr> InterfaceValues::lend(std::unique_ptr<HirExpr> recv,
 {
     // A place of this type is always behind a pointer.
     if (!is_interface(recv->type))
-        return sema_.wrap_implicit_conversion(std::move(recv), pointer);
+        return sema_.to_read_only(
+            sema_.wrap_implicit_conversion(std::move(recv), pointer), pointer);
     if (is_mut)
         OperatorMethods(sema_).make_writable(*recv);
     auto* place = std::get_if<HirDeref>(&recv->kind);

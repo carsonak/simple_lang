@@ -412,10 +412,10 @@ fun main() -> i32 {
     for i <- 0..40 { _ = table.insert(f"key{i}", i); }
     _ = table.insert(String("key7"), 70);
     if table.len() != 40 { return 1; }
-    const seven = match table.get(String("key7")) { core.Option.Some(p) => p.*, core.Option.None => -1, };
+    const seven = match table.get("key7") { core.Option.Some(p) => p.*, core.Option.None => -1, };
     if seven != 70 { return 2; }
-    _ = table.remove(String("key3"));
-    if table.contains(String("key3")) { return 3; }
+    _ = table.remove("key3");
+    if table.contains("key3") { return 3; }
     const map_json = match json.encode(table.&) { core.Result.Ok(s) => move s, core.Result.Err(_) => String("x"), };
     if map_json.len() < 100 { return 12; }
 

@@ -521,7 +521,7 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
         exec_src += support::format("{};\nreturn 0;\n}}\n", trimmed);
     } else {
         exec_src += "fun __repl_show(out: *mut String) "
-                    "{ out.push_str(__repl_text()); }\n"
+                    "{ out.push_str(__repl_text() as str); }\n"
                     "fun __repl_text() -> String {\n";
         for (const auto& b : bindings_) {
             exec_src += b;

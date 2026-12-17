@@ -454,8 +454,20 @@ private:
     /// @return @p e itself, or a cast that checks that the region is still alive.
     std::unique_ptr<HirExpr> to_plain_pointer(std::unique_ptr<HirExpr> e);
 
+    /// @brief Gives a method with `self: *Self` what a `*mut` object leads to.
+    std::unique_ptr<HirExpr> to_read_only(std::unique_ptr<HirExpr> self,
+                                          TypeId wanted);
+
     /// @brief Views a `String` as a `str`; other values are returned as they are.
     std::unique_ptr<HirExpr> lend_string(std::unique_ptr<HirExpr> value);
+
+    /// @brief Lowers an `as` that lends: to `str`, to bytes, or to a slice.
+    /// @param value Operand; replaced when there is such a conversion.
+    /// @param to Type after `as`.
+    /// @param span Where the conversion is.
+    /// @return False when @p value was left as it is.
+    bool lend_as(std::unique_ptr<HirExpr>& value, TypeId to,
+                 source::SourceSpan span);
 
     std::unique_ptr<HirExpr> wrap_implicit_conversion(
         std::unique_ptr<HirExpr> res, TypeId expected);

@@ -25,7 +25,7 @@ struct Word {
 struct Name {
     text: String;
 
-    op borrow(self: *Self) -> str { return self.text; }
+    op borrow(self: *Self) -> str { return self.text as str; }
 }
 
 fun lower(text: str) -> String {
@@ -77,7 +77,7 @@ fun main() {
     var ages = collections.HashMap![String, i64]();
     _ = ages.insert(String("bob"), 30);
     const bob = String("bob");
-    println(f"{ages.get("bob").unwrap_or(0.&).*} {ages.get(bob).unwrap_or(0.&).*} {ages.contains("eve")}");
+    println(f"{ages.get("bob").unwrap_or(0.&).*} {ages.get(bob as str).unwrap_or(0.&).*} {ages.contains("eve")}");
     var names = collections.HashMap![Name, i64]();
     _ = names.insert(Name.{ text: String("kim") }, 7);
     println(f"{names.get("kim").unwrap_or(0.&).*} {Name.{ text: String("a") } < Name.{ text: String("b") }}");

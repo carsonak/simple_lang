@@ -5,6 +5,6 @@
 fun touch(a: []mut i64) { a[3] = 1; }
 fun main() {
     var large: [8000000]i64;
-    touch(large);
+    touch(large[..]);
     println(f"{large[3]}");
 }

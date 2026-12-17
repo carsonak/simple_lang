@@ -228,6 +228,8 @@ fun same(got: str, want: str) -> bool {
     return got == want;
 }
 
+fun encoded(got: String, want: str) -> bool { return same(got as str, want); }
+
 fun enc![T](val: T) -> String { return json.encode(move val).unwrap_or(String("failed")); }
 
 fun broken(r: core.Result![(), io.IoError]) -> bool {
@@ -242,10 +244,10 @@ fun nan() -> f64 { const z: f64 = 0.0; return z / z; }
 fun main() -> i64 {
     var ok = true;
     region {
-        ok = same(enc(-9223372036854775807 - 1), "-9223372036854775808") and ok;
-        ok = same(enc("q\"\\\n\u{1}"), "\"q\\\"\\\\\\n\\u0001\"") and ok;
-        ok = same(enc((1, "two", 3.0, ())), "[1,\"two\",3.0,null]") and ok;
-        ok = same(enc(.{ id: 7, ok: true }), "{\"id\":7,\"ok\":true}") and ok;
+        ok = encoded(enc(-9223372036854775807 - 1), "-9223372036854775808") and ok;
+        ok = encoded(enc("q\"\\\n\u{1}"), "\"q\\\"\\\\\\n\\u0001\"") and ok;
+        ok = encoded(enc((1, "two", 3.0, ())), "[1,\"two\",3.0,null]") and ok;
+        ok = encoded(enc(.{ id: 7, ok: true }), "{\"id\":7,\"ok\":true}") and ok;
 
         var v = collections.Vec![Point]();
         v.push(Point.{ x: 1, y: 0.5 });
@@ -258,12 +260,12 @@ fun main() -> i64 {
             some: core.Option![i64].Some(4), none: core.Option![i64].None,
             v: move v, m: move m, a: [5, 6], tup: (1, "z"), unit: (), un: "u",
         };
-        ok = same(enc(all.&), "{\"s\":\"hi\",\"b\":false,\"i\":-5,\"u\":18446744073709551615,\"big\":123456789012345678901234567890,\"p\":{\"x\":3,\"y\":1.0},\"t\":\"21C\",\"some\":4,\"none\":null,\"v\":[{\"x\":1,\"y\":0.5},{\"x\":2,\"y\":-2.0}],\"m\":{\"k\":9},\"a\":[5,6],\"tup\":[1,\"z\"],\"unit\":null,\"un\":\"u\"}") and ok;
+        ok = encoded(enc(all.&), "{\"s\":\"hi\",\"b\":false,\"i\":-5,\"u\":18446744073709551615,\"big\":123456789012345678901234567890,\"p\":{\"x\":3,\"y\":1.0},\"t\":\"21C\",\"some\":4,\"none\":null,\"v\":[{\"x\":1,\"y\":0.5},{\"x\":2,\"y\":-2.0}],\"m\":{\"k\":9},\"a\":[5,6],\"tup\":[1,\"z\"],\"unit\":null,\"un\":\"u\"}") and ok;
 
         var root = Node.{ name: "r", kids: collections.Vec![Node]() };
         root.kids.push(Node.{ name: "c", kids: collections.Vec![Node]() });
-        ok = same(enc(root.&), "{\"name\":\"r\",\"kids\":[{\"name\":\"c\",\"kids\":[]}]}") and ok;
-        ok = same(json.encode_pretty(root.&).unwrap_or(String("failed")), "{\n  \"name\": \"r\",\n  \"kids\": [\n    {\n      \"name\": \"c\",\n      \"kids\": []\n    }\n  ]\n}") and ok;
+        ok = encoded(enc(root.&), "{\"name\":\"r\",\"kids\":[{\"name\":\"c\",\"kids\":[]}]}") and ok;
+        ok = encoded(json.encode_pretty(root.&).unwrap_or(String("failed")), "{\n  \"name\": \"r\",\n  \"kids\": [\n    {\n      \"name\": \"c\",\n      \"kids\": []\n    }\n  ]\n}") and ok;
 
         if json.encode(nan()).is_ok() or json.encode((1.0, nan())).is_ok() { ok = false; }
     }

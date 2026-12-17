@@ -237,7 +237,7 @@ void BorrowPass::check_escape(const Loans& loans, source::SourceSpan span,
                            where, target_name(l)),
                span,
                "return or store an owned value instead, such as "
-               "'String(s)', a copy, or 'Owned(value)'");
+               "'String(s as str)', a copy, or 'Owned(value)'");
         return;
     }
 }

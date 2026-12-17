@@ -707,7 +707,7 @@ pub struct RefMut![T] {
     state: *Cell![i64];
 
     op deref(self: *Self) -> *T {
-        return self.value;
+        return self.value as *T;
     }
 
     op deref_mut(self: *mut Self) -> *mut T {

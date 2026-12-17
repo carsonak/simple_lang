@@ -14,8 +14,8 @@ extern "C" fun slang_rt_test_directory() -> str;
 /// @[test]
 /// fun a_file_can_be_read_back() {
 ///     const path = f"{testing.temp_dir()}/note.txt";
-///     assert(fs.write_all(path, b"hello").is_ok());
-///     check(fs.read_all(path).is_ok());
+///     assert(fs.write_all(path as str, b"hello").is_ok());
+///     check(fs.read_all(path as str).is_ok());
 /// }
 /// ```
 @[unsafe]

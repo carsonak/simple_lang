@@ -92,7 +92,7 @@ fun main() -> i32 {
 
     var zeros = [0 as u8; 4096];
     zeros[4095] = 7;
-    if zeros.len() != 4096 or sum(zeros) != 7 { return 2; }
+    if zeros.len() != 4096 or sum(zeros[..]) != 7 { return 2; }
     const sevens = [7; 3];
     if sevens.len() != 3 or sevens[0] + sevens[2] != 14 { return 3; }
     const empty = [1; 0];
@@ -142,9 +142,9 @@ fun sum(s: []i64) -> i64 {
 fun main() -> i32 {
     var a = [1, 2, 3, 4];
     fill(a[1..3], 10);
-    if sum(a) != 25 { return 1; }
-    fill(a, 2);
-    if sum(a) != 8 { return 2; }
+    if sum(a[..]) != 25 { return 1; }
+    fill(a[..], 2);
+    if sum(a[..]) != 8 { return 2; }
 
     var v = collections.Vec![i64]();
     v.push(1);
@@ -181,7 +181,7 @@ fun first_two() -> []u32 { return T[0..2]; }
 fun main() -> i32 {
     var i: usize = 2;
     if T[i] != 0xFFFFFFFF or T.len() != 3 { return 1; }
-    if sum(T) != 3 + 0xFFFFFFFF or sum(T[1..]) != 2 + 0xFFFFFFFF { return 2; }
+    if sum(T[..]) != 3 + 0xFFFFFFFF or sum(T[1..]) != 2 + 0xFFFFFFFF { return 2; }
     if sum(first_two()) != 3 { return 3; }
     var copy = Z;
     copy[9] = 9;
@@ -217,11 +217,11 @@ fun main() -> i32 {
     if s.len() != 0 or s.as_str() != "" { return 1; }
     s.push_str("hello");
     s.push_char(' ');
-    const twice = String(s);
-    s.push_str(twice);
+    const twice = String(s as str);
+    s.push_str(twice as str);
     if s != "hello hello " or "hello hello " != s { return 2; }
     grow(s.&mut);
-    if s.len() != 14 or greet(s) != 14 or s.as_bytes()[13] != '!' as u8 { return 3; }
+    if s.len() != 14 or greet(s as str) != 14 or s.as_bytes()[13] != '!' as u8 { return 3; }
     const m = make(20);
     if m.len() != 43 { return 4; }
     var p = Person.{ name: String("ann"), age: 3 };
@@ -243,11 +243,11 @@ fun main() -> i32 {
     var table = collections.HashMap![str, i64]();
     _ = table.insert("key", 1);
     const k = String("key");
-    if not table.contains(k) { return 9; }
+    if not table.contains(k as str) { return 9; }
     s.clear();
     if s.len() != 0 { return 10; }
     const made = make(3);
-    const view: str = made;
+    const view: str = made as str;
     const tail = made.as_str()[1..];
     const bytes = made.as_bytes();
     if view.len() != 9 or tail.len() != 8 or bytes.len() != 9 { return 12; }
@@ -259,8 +259,8 @@ fun main() -> i32 {
     }
     if r != 1009 { return 11; }
     var built = f"a{1}";
-    built.push_str(tag(2));
-    if built != "a1t2" or greet(f"{built}!") != 5 { return 13; }
+    built.push_str(tag(2) as str);
+    if built != "a1t2" or greet(f"{built}!" as str) != 5 { return 13; }
     return 0;
 }
 )SL") == 0);
@@ -325,7 +325,7 @@ fun main() -> i32 {
         yield (move names, move table, move q);
     };
     if v.0.len() != 20 or v.0.as_slice()[19] != "n19" { return 3; }
-    const hit = v.1.get(String("k13")).unwrap_or(s.&);
+    const hit = v.1.get("k13").unwrap_or(s.&);
     if hit.* != "v13" { return 4; }
     if v.2.len() != 1 { return 5; }
 

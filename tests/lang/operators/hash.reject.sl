@@ -13,7 +13,7 @@ struct User { name: String; id: u32; }
 
 struct Name {
     text: String;
-    op borrow(self: *Self) -> str { return self.text; }
+    op borrow(self: *Self) -> str { return self.text as str; }
     op hash(self: *Self, h: *mut core.Hasher) {}                   //~ S0061
     op ==(self: *Self, other: *Self) -> bool { return true; }      //~ S0061
 }

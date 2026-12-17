@@ -150,7 +150,7 @@ fun one(n: i64) { check(n == 1, msg: f"n is {n}"); }
 @[test] fun moved() {
     const s = String("a");
     const keep = fun(t: String) -> String { return t; };
-    check(1 == 2, msg: keep(String(s)).as_str());
+    check(1 == 2, msg: keep(String(s as str)).as_str());
     println(s.as_str());
 }
 )");
@@ -218,7 +218,7 @@ TEST_CASE("The directory of a test is gone after it", "[driver][test_command]")
 import std.testing;
 fun fill() {
     const path = f"{testing.temp_dir()}/file";
-    assert(fs.write_all(path, b"x").is_ok());
+    assert(fs.write_all(path as str, b"x").is_ok());
     println(f"at {testing.temp_dir()}");
     assert(fs.read_text("missing").is_ok());
 }

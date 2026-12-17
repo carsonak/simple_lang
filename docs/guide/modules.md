@@ -130,7 +130,7 @@ struct Notes {
 
     fun new() -> Notes {
         const path = f"{testing.temp_dir()}/notes.txt";
-        assert(fs.write_all(path, b"first").is_ok());
+        assert(fs.write_all(path as str, b"first").is_ok());
         return Notes.{ path: path };
     }
 

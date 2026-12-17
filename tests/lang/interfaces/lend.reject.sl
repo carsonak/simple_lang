@@ -1,7 +1,7 @@
 //@ rule: interface.lend
 import std.core;
 interface Sink { fun put(self: *mut Self, s: str); fun last(self: *Self) -> str; }
-struct Copies { text: String; fun put(self: *mut Self, s: str) { self.text = String(s); } fun last(self: *Self) -> str { return self.text; } }
+struct Copies { text: String; fun put(self: *mut Self, s: str) { self.text = String(s); } fun last(self: *Self) -> str { return self.text as str; } }
 struct Keeps { text: str; fun put(self: *mut Self, s: str) { self.text = s; } fun last(self: *Self) -> str { return self.text; } }
 fun lent() -> *Sink { const c = Copies.{ text: String("a") }; return c.& as *Sink; } //~ S0041
 fun main() {

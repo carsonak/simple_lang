@@ -460,7 +460,7 @@ pub enum JsonValue {
     }
 
     pub fun as_str(self: *Self) -> Option![str] {
-        return match self.* { JsonValue.Str(s) => Option![str].Some(s), _ => Option![str].None, };
+        return match self.* { JsonValue.Str(s) => Option![str].Some(s as str), _ => Option![str].None, };
     }
 
     pub fun as_array(self: *Self) -> Option![*collections.Vec![JsonValue]] {
@@ -848,7 +848,7 @@ fun write_value![W: io.Writer](w: *mut JsonWriter![W], v: *JsonValue) -> Written
         JsonValue.Int(n) => w.write_i64(n),
         JsonValue.BigInt(n) => w.write_bigint(n),
         JsonValue.Float(x) => w.write_f64(x),
-        JsonValue.Str(s) => w.write_str(s),
+        JsonValue.Str(s) => w.write_str(s as str),
         JsonValue.Array(items) => write_vec(w, items.&),
         JsonValue.Object(members) => write_string_map(w, members.&),
     };
