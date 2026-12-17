@@ -20,7 +20,8 @@
 #endif
 #include <unistd.h>
 
-/// In programs built with `--race`: ThreadSanitizer's note of each call.
+/// @brief ThreadSanitizer's note of each call, in programs built with `--race`.
+/// @param caller Where the call came from.
 extern "C" [[gnu::weak]] void __tsan_func_entry(void* caller);
 
 /// For functions that run when ThreadSanitizer has no room to note a call: they
