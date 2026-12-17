@@ -2,7 +2,9 @@
 /// @brief Calls of functions, methods, constructors, and enum variants.
 
 #include "arguments.hpp"
+#include "integer_methods.hpp"
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 #include "syntax_queries.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -323,6 +325,8 @@ ModuleAnalyzer::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig)
         return recv;
     const bool is_mut = pt->is_mut;
     const auto span = recv->span;
+    if (is_mut)
+        OperatorMethods(*this).make_writable(*recv);
     require_address(*recv);
     return std::make_unique<HirExpr>(HirExpr{
         .type = self_ty,
@@ -641,6 +645,8 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
 
     // Receiver method call (`x.norm_sq()`)
     auto recv = lower_name_or_value(fld.target);
+    if (auto inner = OperatorMethods(*this).look_inside(recv, fld.field, fld.target->span))
+        recv = std::move(inner);
     TypeId recv_ty = recv->type;
     if (const auto* pt =
             std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
@@ -648,7 +654,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     }
     if (auto e = lower_builtin_method(recv, recv_ty, fld.field, call, span))
         return e;
-    if (auto e = lower_integer_method(recv, recv_ty, fld, call, span))
+    if (auto e = IntegerMethods(*this).lower(recv, recv_ty, fld, call, span))
         return e;
 
     if (is_type_param(recv_ty))

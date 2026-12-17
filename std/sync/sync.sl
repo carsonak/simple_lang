@@ -119,25 +119,20 @@ pub struct MutexGuard![T] {
     handle: RawPtr;
     data_ptr: *mut T;
 
-    /// Lends the protected value; valid while the guard lives.
-    pub fun get(self: *Self) -> *T {
-        return self.data_ptr;
-    }
-
-    pub fun get_mut(self: *mut Self) -> *mut T {
-        return self.data_ptr;
-    }
-
-    pub fun set(self: *mut Self, val: T) {
-        self.data_ptr.* = move val;
-    }
-
     @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_mutex_unlock(self.handle);
             self.handle = 0 as RawPtr;
         }
+    }
+
+    op deref(self: *Self) -> *T {
+        return self.data_ptr;
+    }
+
+    op deref_mut(self: *mut Self) -> *mut T {
+        return self.data_ptr;
     }
 }
 

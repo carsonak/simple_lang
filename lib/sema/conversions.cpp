@@ -2,6 +2,7 @@
 /// @brief Which types fit where, and the conversions between them.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/hir/packed.hpp"
@@ -76,10 +77,17 @@ ModuleAnalyzer::wrap_implicit_conversion(std::unique_ptr<HirExpr> res,
     if (expected == mod_.types.str_ty() &&
         res->type == mod_.types.string_ty())
         return lend_string(std::move(res));
-    const auto* arr =
-        std::get_if<ArrayType>(&mod_.types.get(res->type).kind);
     const auto* slice =
         std::get_if<SliceType>(&mod_.types.get(expected).kind);
+    if (slice != nullptr && slice->is_mut) {
+        // Only here it shows that the elements will be changed.
+        OperatorMethods(*this).make_writable(*res);
+        if (res->type == expected)
+            return res;
+        slice = std::get_if<SliceType>(&mod_.types.get(expected).kind);
+    }
+    const auto* arr =
+        std::get_if<ArrayType>(&mod_.types.get(res->type).kind);
     if (arr != nullptr && slice != nullptr && arr->elem == slice->elem) {
         return std::make_unique<HirExpr>(HirExpr{
             .type = expected,

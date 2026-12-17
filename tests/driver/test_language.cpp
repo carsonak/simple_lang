@@ -399,8 +399,8 @@ fun build(depth: i64, v: i64) -> Node {
 
 fun sum(n: *Node) -> i64 {
     var total = n.value;
-    match n.left { core.Option.Some(l) => { total += sum(l.get()); } core.Option.None => {} }
-    match n.right { core.Option.Some(r) => { total += sum(r.get()); } core.Option.None => {} }
+    match n.left { core.Option.Some(l) => { total += sum(l.*.&); } core.Option.None => {} }
+    match n.right { core.Option.Some(r) => { total += sum(r.*.&); } core.Option.None => {} }
     return total;
 }
 
@@ -412,9 +412,9 @@ fun main() -> i32 {
     if sum(kept.&) != 496 { return 2; }
     var box = core.Owned(leaf(5));
     const old = box.replace(leaf(9));
-    if old.value != 5 or box.get().value != 9 or box.get().name != "n9" { return 3; }
+    if old.value != 5 or box.value != 9 or box.name != "n9" { return 3; }
     const moved = move box;
-    if moved.get().value != 9 { return 4; }
+    if moved.value != 9 { return 4; }
     return 0;
 }
 )SL") == 0);

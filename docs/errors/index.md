@@ -129,3 +129,4 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0016](RT0016.md) | integer overflow |
 | [RT0017](RT0017.md) | stack overflow |
 | [RT0018](RT0018.md) | output that cannot be written |
+| [RT0019](RT0019.md) | key that is not there |

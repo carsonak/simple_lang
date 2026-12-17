@@ -121,6 +121,79 @@ public:
                                           std::unique_ptr<HirExpr>& value,
                                           source::SourceSpan span);
 
+    /// @brief Lowers the part of `target[...]` before the brackets.
+    ///
+    /// Like fields and methods, the brackets look through one pointer, and inside
+    /// a type with `op deref`.
+    /// @param expr Expression as written.
+    /// @param brackets Operator that is looked for, `op []` or `op [..]`.
+    /// @return The container as a place.
+    std::unique_ptr<HirExpr> lower_container(const ast::Expr* expr,
+                                             std::string_view brackets);
+
+    /// @brief Follows `op deref` once, for a member that the type itself lacks.
+    /// @param value Such as a guard; taken only when the result is not null.
+    /// @param member Field or method that is looked for.
+    /// @param span Span of @p value.
+    /// @return What @p value leads to; null when its type has that member, or no
+    ///         `op deref`.
+    std::unique_ptr<HirExpr> look_inside(std::unique_ptr<HirExpr>& value,
+                                         std::string_view member,
+                                         source::SourceSpan span);
+
+    /// @brief Lowers `target[index]` for a type with `op []`.
+    /// @param target The container, taken only when there is such an operator.
+    /// @param index Index or key as written.
+    /// @param span Whole expression.
+    /// @return The element as a place to read, or null without the operator.
+    std::unique_ptr<HirExpr> lower_index(std::unique_ptr<HirExpr>& target,
+                                         const ast::Expr* index,
+                                         source::SourceSpan span);
+
+    /// @brief Lowers `target[from..to]` for a type with `op [..]`.
+    /// @param target The container, taken only when there is such an operator.
+    /// @param range Expression as written; an open end is 0 or `target.len()`.
+    /// @param span Whole expression.
+    /// @return The slice for reading, or null without the operator.
+    std::unique_ptr<HirExpr> lower_slice(std::unique_ptr<HirExpr>& target,
+                                         const ast::SliceExpr& range,
+                                         source::SourceSpan span);
+
+    /// @brief Lowers what `target` leads to for a type with `op deref`.
+    /// @param target Such as a guard, taken only when there is such an operator.
+    /// @param span Whole expression.
+    /// @return The value as a place to read, or null without the operator.
+    std::unique_ptr<HirExpr> lower_deref(std::unique_ptr<HirExpr>& target,
+                                         source::SourceSpan span);
+
+    /// @brief Makes an expression that will be changed use the operators that
+    ///        allow it: `op []mut`, `op [..]mut` and `op deref_mut`.
+    ///
+    /// Without such an operator it stays as it is, and the type check rejects it.
+    /// @param place Place that is assigned to or lent with `.&mut`, or a slice
+    ///        that has to be a `[]mut`.
+    void make_writable(HirExpr& place);
+
+    /// @brief Returns whether finding a place calls an operator of a type.
+    /// @param place Place or slice.
+    /// @return `true` for `v[0].name` with a `Vec`.
+    [[nodiscard]] static bool calls_operator(const HirExpr& place);
+
+    /// @brief Returns which reading operator of a pair a call uses.
+    /// @param call Any call.
+    /// @return `op []`, `op [..]`, `op deref`, or nothing.
+    [[nodiscard]] static std::string_view reading_operator(const HirCall& call);
+
+    /// @brief Returns the operator that allows changes beside one that reads.
+    /// @param reads Such as `op []`.
+    /// @return Such as `op []mut`; nothing for other names.
+    [[nodiscard]] static std::string_view writing_operator(std::string_view reads);
+
+    /// @brief Returns the operator that reads beside one that allows changes.
+    /// @param writes Such as `op []mut`.
+    /// @return Such as `op []`; nothing for other names.
+    [[nodiscard]] static std::string_view read_by(std::string_view writes);
+
 private:
     /// @brief A method of a type for one operator.
     struct Method {
@@ -174,6 +247,17 @@ private:
     std::unique_ptr<HirExpr> call(const std::string& method,
                                   std::vector<std::unique_ptr<HirExpr>> args,
                                   source::SourceSpan span);
+
+    /// @brief Returns what a pointer leads to, as a place.
+    /// @param value Result of an operator.
+    /// @return The place; @p value itself when its declaration is wrong.
+    std::unique_ptr<HirExpr> pointed_at(std::unique_ptr<HirExpr> value);
+
+    /// @brief Lowers an index, as for an array of any integer type.
+    /// @param index Index or key as written.
+    /// @param wanted Type that the operator takes.
+    /// @return The value, of type @p wanted if it can be.
+    std::unique_ptr<HirExpr> lower_position(const ast::Expr* index, TypeId wanted);
 
     ModuleAnalyzer& sema_; ///< The analysis.
 };

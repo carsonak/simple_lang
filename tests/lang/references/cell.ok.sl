@@ -12,11 +12,11 @@ fun main() {
     const m = sync.Mutex("none");
     const n = Node.{ value: 1, next: core.Cell(Option![*Node].None) };
     c.set(s.as_str());
-    r.borrow_mut().get_mut().push(s.as_str());
-    m.lock().set(s.as_str());
+    r.borrow_mut().push(s.as_str());
+    m.lock().* = s.as_str();
     link(n.&, other.&);
     println(c.get());
-    println(r.borrow().get().as_slice()[0]);
-    println(m.lock().get().*);
+    println(r.borrow().as_slice()[0]);
+    println(m.lock().*);
     println(f"{n.next.get().is_some()}");
 }

@@ -121,10 +121,10 @@ fun a_refcell_can_be_lent_again_afterwards() {
     {
         const a = c.borrow();
         const b = c.borrow();
-        assert(a.get().* + b.get().* == 2);
+        assert(a.* + b.* == 2);
     }
-    { var w = c.borrow_mut(); w.get_mut().* = 5; }
-    assert(c.borrow().get().* == 5);
+    { var w = c.borrow_mut(); w.* = 5; }
+    assert(c.borrow().* == 5);
 }
 
 @[test] @[traps("RT0013")]

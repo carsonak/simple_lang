@@ -21,6 +21,7 @@ add_library(
     module_analyzer.cpp
     names.cpp
     operator_methods.cpp
+    operator_places.cpp
     operators.cpp
     ownership.cpp
     patterns.cpp

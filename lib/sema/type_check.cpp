@@ -2,6 +2,7 @@
 /// @brief Implementation of the `check_types` pass.
 
 #include "type_check.hpp"
+#include "operator_methods.hpp"
 #include "place.hpp"
 
 #include <set>
@@ -147,6 +148,21 @@ private:
                    why.is_global     ? "copy it into a 'var' to change the copy"
                    : why.is_captured ? std::string(kCaptureHint)
                                      : "declare it with 'var'");
+        } else if (const auto* call =
+                       why.through == nullptr
+                           ? nullptr
+                           : std::get_if<HirCall>(&why.through->kind);
+                   call != nullptr &&
+                   !OperatorMethods::reading_operator(*call).empty()) {
+            const std::string_view reads =
+                OperatorMethods::reading_operator(*call);
+            const auto* self = type_as<PointerType>(call->args[0].get());
+            report(Code::S0005,
+                   support::format("what is in a '{}' can only be read",
+                                   mod_.types.to_string(self->pointee)),
+                   span,
+                   support::format("the type has no '{}'",
+                                   OperatorMethods::writing_operator(reads)));
         } else if (why.through != nullptr) {
             report(Code::S0005,
                    support::format("cannot change a value through a '{}'",

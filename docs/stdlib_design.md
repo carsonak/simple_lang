@@ -199,24 +199,25 @@ pub interface Iterable![T] {
 pub struct ScopeGuard { ... } // implements Drop
 pub fun guard(f: fun() -> ()) -> ScopeGuard;
 
-pub struct Owned![T] { ... } // new(val), get, get_mut, replace, drop
+pub struct Owned![T] { ... } // new(val), x.*, replace
 pub struct Cell![T] { ... }  // new(val), get, set, replace, all through *Self
 pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() -> RefMut![T]
 ```
 - `RefCell(value)` lends its value through a `*RefCell`: any number of `Ref` guards or one `RefMut` guard at a time, checked while running (`RT0013` on a conflict).
 - `Cell(value)` can be changed through any number of `*Cell` at once: it never lends what it holds, and `get` copies it out. It belongs to one coroutine.
 - Fields of type `RawPtr` hold memory the struct manages itself, in `@[unsafe]` methods. They are not references; what the struct holds is described by its type arguments.
-- `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap. Until operator methods arrive, the value is reached with `get()` and `get_mut()` rather than `o.*`.
+- `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap.
+- `Owned`, `Ref`, `RefMut`, `Rc`, `Arc` and `MutexGuard` lead to their value with `x.*`, `x.field`, `x.method()` and `x[i]`. `Owned`, `Rc` and `Arc` compare and hash like the value. Through `Ref`, `Rc` and `Arc` it can only be read.
 - `Any` carries a compiler-generated `*TypeDesc` tag + payload pointer/inline word, unpacked via `match val { x: i64 => ..., s: str => ..., _ => ... }`.
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.
 
 ### 3.2 `std.collections`
 All containers have `len()`, `is_empty()`, and room for `cap` elements from the start with `Vec![T](cap: n)`, and allocate from the active region. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
-- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `set(i: usize, val: T)` and `swap(i, j)` (a missing element stops the program, `RT0010`), `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
+- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `get_or(i: usize, fallback: T) -> T` for a `T` that can be copied, `v[i]`, `v[a..b]` and `swap(i, j)` (a missing element stops the program, `RT0010` and `RT0011`), `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
 - **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`.
-- **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: Lent![K]) -> Option![*V]`, `get_mut(k: Lent![K]) -> Option![*mut V]`, `remove(k: Lent![K]) -> Option![V]`, `contains(k: Lent![K]) -> bool`, `entry_from(slot: usize) -> Option![(usize, *K, *V)]` (walks the entries: start at 0, go on from the returned slot + 1, stop at `None`), `len() -> usize`.
-- **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: T) -> bool`, `remove(v: T) -> bool`, `len() -> usize`.
-- **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `len() -> usize`.
+- **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: Lent![K]) -> Option![*V]`, `get_mut(k: Lent![K]) -> Option![*mut V]`, `get_or(k: Lent![K], fallback: V) -> V`, `map[k]` (a missing key stops the program, `RT0019`; `map[k] = v` only replaces), `remove(k: Lent![K]) -> Option![V]`, `contains(k: Lent![K]) -> bool`, `entry_from(slot: usize) -> Option![(usize, *K, *V)]` (walks the entries: start at 0, go on from the returned slot + 1, stop at `None`), `len() -> usize`.
+- **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: Lent![T]) -> bool`, `remove(v: Lent![T]) -> bool`, `len() -> usize`.
+- **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `get`, `get_mut`, `get_or` and `d[i]` as for `Vec`, counted from the front, `len() -> usize`.
 - **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`.
 - **`ByteBuf`** (any bytes; text is built with the built-in `String`): `push_byte`, `push_bytes`, `push_str`, `as_bytes() -> []u8`, `as_str() -> str` (stops the program when the bytes are not UTF-8), `as_bytes_mut() -> []mut u8`, `resize(len)` (cuts, or fills up with zeros), `clear()`.
 - **Sorting**: `sort![T: Ord](v: *mut Vec![T])` uses the built-in comparison operators, `v.sort_by(...)` a function.
@@ -243,7 +244,7 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of blocking OS worker threads):
 Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.
-- `Mutex![T]`: `lock() -> MutexGuard![T]` (guard implements `Drop`, `get() -> *T`, `get_mut() -> *mut T`); the guard is the only way to the value while it lives.
+- `Mutex![T]`: `lock() -> MutexGuard![T]` (`guard.*` is the value, and dropping the guard unlocks); the guard is the only way to the value while it lives.
 - `Semaphore`: `new(permits: i64)`, `acquire()`, `release()`.
 - `WaitGroup`: `add(delta: i64)`, `done()`, `wait_all()`.
 

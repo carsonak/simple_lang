@@ -92,6 +92,83 @@ true
 - `a += b` is `a = a + b`. If `a` can be changed in place, which saves making a new value, define `op +=(self: *mut Self, other: *Self)` too.
 - Where an operator needs something of a type parameter, write it outside: `op Pair![A: Ord, B].<=>(self: *Self, other: *Self) -> Ordering { ... }`.
 
+## Elements and what is inside
+
+`v[i]` is an element of a `Vec` or a `Deque`, and `m[key]` the value of a key in a `HashMap`. Both are places, as in an array: they can be read, changed and lent. A missing element or key stops the program; `get` answers with an `Option` instead, and `get_or` with a value of your choice:
+
+```slang run
+import std.collections;
+
+fun main() {
+    var names = collections.Vec![String]();
+    names.push(String("ann"));
+    names[0].push_str("e");
+    println(f"{names[0]} {names[..].len()}");
+
+    var ages = collections.HashMap![str, i64]();
+    _ = ages.insert("anne", 40);
+    ages["anne"] += 1;
+    println(f"{ages["anne"]} {ages.get_or("bob", 0)}");
+}
+```
+
+```text output
+anne 1
+41 0
+```
+
+`ages["bob"] = 7` does not add a key: it stops the program, so a misspelled key cannot create a second entry. `insert` adds one.
+
+A type of your own gets brackets from `op []`, which returns a reference to the element. `op []mut` is the one that the compiler calls where the element is changed:
+
+```slang run
+struct Board {
+    cells: [9]char;
+
+    op [](self: *Self, at: (usize, usize)) -> *char {
+        return self.cells[at.0 * 3 + at.1].&;
+    }
+    op []mut(self: *mut Self, at: (usize, usize)) -> *mut char {
+        return self.cells[at.0 * 3 + at.1].&mut;
+    }
+}
+
+fun main() {
+    var board = Board.{ cells: ['.', '.', '.', '.', '.', '.', '.', '.', '.'] };
+    board[(1, 2)] = 'x';
+    println(f"{board[(1, 2)]} {board[(0, 0)]}");
+}
+```
+
+```text output
+x .
+```
+
+`op [..]` and `op [..]mut` do the same for `x[from..to]`, and return a slice.
+
+Some types are only a way to another value: `Owned`, `Rc`, `Arc`, and the guards of `Mutex` and `RefCell`. `guard.*` is that value, and its fields, methods and elements can be used directly. `op deref` and `op deref_mut` give this to a type of your own.
+
+```slang run
+import std.collections;
+import std.sync;
+
+fun main() {
+    const queue = sync.Mutex(collections.Vec![str]());
+    {
+        var jobs = queue.lock();
+        jobs.push("wash");
+        jobs.push("dry");
+        jobs[0] = "rinse";
+    } // Here the guard ends, and others can lock the queue.
+    const jobs = queue.lock();
+    println(f"{jobs.len()} {jobs[0]}");
+}
+```
+
+```text output
+2 rinse
+```
+
 ## Keys of a hash map
 
 A struct or an enum can be the key of a `HashMap` as it is, if all its parts can. Floats and references cannot.

@@ -18,7 +18,7 @@ fun vec_grows_and_shrinks() {
     var v = numbers(100);
     assert(v.len() == 100 and v.cap() >= 100);
     assert(at(v.&, 0) == 0 and at(v.&, 99) == 99 and at(v.&, 100) == -1);
-    v.set(5, 50);
+    v[5] = 50;
     v.swap(5, 6);
     assert(at(v.&, 5) == 6 and at(v.&, 6) == 50);
     v.truncate(3);

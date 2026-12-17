@@ -4,5 +4,5 @@ import std.collections;
 fun main() {
     var v = collections.Vec![i64](cap: 4);
     v.push(1);
-    v.set(1, 5);
+    v[1] = 5;
 }

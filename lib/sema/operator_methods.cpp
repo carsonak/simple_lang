@@ -102,6 +102,45 @@ void OperatorMethods::check_signature(const FnSig& sig)
                              (slice != nullptr && !slice->is_mut);
         form = {{shared}, is_view ? sig.ret_type : kInvalidTypeId,
                 "(self: *Self) -> str', or '-> []T"};
+    } else if (m.name == "op []" || m.name == "op []mut" ||
+               m.name.starts_with("op deref")) {
+        // Both operators of a pair lead to the same place.
+        const bool is_mut = m.name.ends_with("mut");
+        const bool has_key = m.name.starts_with("op [");
+        const std::string_view other =
+            is_mut ? read_by(m.name) : writing_operator(m.name);
+        const auto* result = std::get_if<PointerType>(&types.get(sig.ret_type).kind);
+        const auto pair =
+            sema_.fn_sigs_.find(support::format("{}.{}", sig.owner_struct, other));
+        TypeId key = sig.param_types.size() == 2 ? sig.param_types[1]
+                                                 : kInvalidTypeId;
+        TypeId value = result == nullptr ? kInvalidTypeId : result->pointee;
+        if (pair != sema_.fn_sigs_.end() && !pair->second.is_generic) {
+            const auto& made = pair->second;
+            if (const auto* to = std::get_if<PointerType>(
+                    &types.get(made.ret_type).kind))
+                value = to->pointee;
+            if (made.param_types.size() == 2)
+                key = made.param_types[1];
+        }
+        form.params = {is_mut ? changed : shared};
+        if (has_key)
+            form.params.push_back(key);
+        form.ret = value == kInvalidTypeId ? value
+                                           : types.intern_pointer(value, is_mut);
+        form.text = !has_key ? (is_mut ? "(self: *mut Self) -> *mut T"
+                                       : "(self: *Self) -> *T")
+                    : is_mut ? "(self: *mut Self, key: K) -> *mut V"
+                             : "(self: *Self, key: K) -> *V";
+    } else if (m.name == "op [..]" || m.name == "op [..]mut") {
+        const bool is_mut = m.name.ends_with("mut");
+        const auto* slice = std::get_if<SliceType>(&types.get(sig.ret_type).kind);
+        const bool is_view = (slice != nullptr && slice->is_mut == is_mut) ||
+                             (!is_mut && sig.ret_type == types.str_ty());
+        form = {{is_mut ? changed : shared, types.usize_ty(), types.usize_ty()},
+                is_view ? sig.ret_type : kInvalidTypeId,
+                is_mut ? "(self: *mut Self, from: usize, to: usize) -> []mut T"
+                       : "(self: *Self, from: usize, to: usize) -> []T"};
     } else if (m.name == kNegate || m.name == "op ~") {
         form = {{shared}, self, "(self: *Self) -> Self"};
     } else if (m.name.ends_with('=')) {
@@ -310,7 +349,22 @@ void OperatorMethods::check_borrowed(
     if (module_prefix_of(type) != sema_.cur_module_prefix_)
         return;
     const auto all = sema_.methods_of(type, methods);
-    if (!std::ranges::contains(all, "op borrow", &ast::FunDecl::name))
+    const auto has = [&](std::string_view name) {
+        return std::ranges::contains(all, name, &ast::FunDecl::name);
+    };
+    for (const ast::FunDecl* m : all) {
+        const std::string_view reads = read_by(m->name);
+        if (!reads.empty() && !has(reads))
+            sema_.report_once(Code::S0060,
+                              support::format("'{}' without '{}'", m->name, reads),
+                              m->span,
+                              "what can be changed can be read; define both");
+        if (m->name == "op [..]" && !has("len"))
+            sema_.report_once(
+                Code::S0060, "'op [..]' without a method 'len'", m->span,
+                "'x[a..]' ends at 'x.len()'; add 'fun len(self: *Self) -> usize'");
+    }
+    if (!has("op borrow"))
         return;
     for (const ast::FunDecl* m : all) {
         if (m->name == "op ==" || m->name == "op <=>" || m->name == "op hash")
@@ -388,6 +442,8 @@ std::string OperatorMethods::why_not(TypeId type, Need need)
 std::unique_ptr<HirExpr> OperatorMethods::lend(std::unique_ptr<HirExpr> place,
                                                bool is_mut)
 {
+    if (is_mut)
+        make_writable(*place);
     sema_.require_address(*place);
     const TypeId type = sema_.mod_.types.intern_pointer(place->type, is_mut);
     const auto span = place->span;
@@ -487,7 +543,7 @@ OperatorMethods::lower_assign(const ast::AssignStmt& s,
 
     // `a = a + b`
     const TypeId type = target->type;
-    if (is_repeatable(s.target)) {
+    if (is_repeatable(s.target) && !calls_operator(*target)) {
         auto read = lend(sema_.lower_expr(s.target, kInvalidTypeId), false);
         return std::make_unique<HirStmt>(HirStmt{
             .span = span,

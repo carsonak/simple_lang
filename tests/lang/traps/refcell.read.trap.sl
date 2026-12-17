@@ -5,5 +5,5 @@ fun main() {
     const c = core.RefCell(1);
     const w = c.borrow_mut();
     const a = c.borrow();
-    println(f"{a.get().* + w.get().*}");
+    println(f"{a.* + w.*}");
 }

@@ -18,5 +18,5 @@ fun main() {
         all.push("c");
     }
     // An index refers to nothing.
-    for i <- 0..all.len() { all.set(i, "d"); }
+    for i <- 0..all.len() { all[i] = "d"; }
 }

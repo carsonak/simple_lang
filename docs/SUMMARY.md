@@ -124,6 +124,7 @@
     - [RT0016: integer overflow](errors/RT0016.md)
     - [RT0017: stack overflow](errors/RT0017.md)
     - [RT0018: output that cannot be written](errors/RT0018.md)
+    - [RT0019: key that is not there](errors/RT0019.md)
 
 # Inside the compiler
 

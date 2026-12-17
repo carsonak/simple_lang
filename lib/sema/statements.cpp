@@ -196,6 +196,7 @@ ModuleAnalyzer::lower_assign_stmt(const ast::AssignStmt& s,
         });
     }
     auto target = lower_expr(s.target, kInvalidTypeId);
+    OperatorMethods(*this).make_writable(*target);
     if (const auto* lref =
             std::get_if<HirLocalRef>(&target->kind)) {
         auto& loc = local_states_[lref->local_id];

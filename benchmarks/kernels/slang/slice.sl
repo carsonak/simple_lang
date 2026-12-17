@@ -27,7 +27,7 @@ fun main() {
     var total = 0;
     for round <- 0..size(1000) {
         // Otherwise the sum could be taken out of the loop, being always the same.
-        values.set((round % 1000) as usize, round * 3);
+        values[round % 1000] = round * 3;
         total += sum(values.as_slice()) ^ round;
     }
     println(f"{total}");

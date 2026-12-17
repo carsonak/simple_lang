@@ -3,6 +3,7 @@
 
 #include "module_analyzer.hpp"
 
+#include "operator_methods.hpp"
 #include "slang/support/format.hpp"
 #include "syntax_queries.hpp"
 
@@ -284,7 +285,15 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
         }
     }
 
-    auto tgt = lower_name_or_value(f.target);
+    return lower_member(lower_name_or_value(f.target), f, span);
+}
+
+std::unique_ptr<HirExpr>
+ModuleAnalyzer::lower_member(std::unique_ptr<HirExpr> tgt,
+                             const ast::FieldExpr& f, source::SourceSpan span)
+{
+    if (auto inner = OperatorMethods(*this).look_inside(tgt, f.field, span))
+        tgt = std::move(inner);
     TypeId base_ty = tgt->type;
     bool auto_deref = false;
     if (const auto* pt =

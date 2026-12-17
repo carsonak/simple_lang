@@ -7,7 +7,7 @@ struct Raw { at: RawPtr; n: i64; @[unsafe] fun new() -> Self { return Raw.{ at: 
 fun adder(a: i64) -> fun() -> i64 { return fun[a]() -> i64 { return a + 1; }; }
 fun main() {
     const shared = core.Arc(sync.Mutex(1));
-    const f = fun[move shared]() -> i64 { return shared.get().lock().get().*; };
+    const f = fun[move shared]() -> i64 { return shared.lock().*; };
     const a = cor f();
     const b = cor adder(3)();
     const raw = Raw();

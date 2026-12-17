@@ -56,6 +56,7 @@ public:
                         std::span<const ImportedModule> imports);
 
 private:
+    friend class IntegerMethods;
     friend class OperatorMethods;
 
     /// @brief Reports names that occur twice in @p items (`S0001`).
@@ -588,6 +589,11 @@ private:
     std::unique_ptr<HirExpr> lower_cast_expr(const ast::CastExpr& e,
                                              source::SourceSpan span);
 
+    /// @brief Returns the place that a pointer leads to.
+    /// @param tgt A pointer; other values give a place of the error type.
+    /// @return The place, with a check of the region where it needs one.
+    std::unique_ptr<HirExpr> deref(std::unique_ptr<HirExpr> tgt);
+
     /// @brief Lowers `target[index]`.
     std::unique_ptr<HirExpr> lower_index_expr(const ast::IndexExpr& e,
                                               source::SourceSpan span);
@@ -717,6 +723,15 @@ private:
     std::unique_ptr<HirExpr> lower_field_expr(const ast::FieldExpr& f,
                                               TypeId expected,
                                               source::SourceSpan span);
+
+    /// @brief Lowers `.name` of a value.
+    /// @param tgt The value, or a pointer to it.
+    /// @param f Expression as written.
+    /// @param span Whole expression.
+    /// @return The field as a place.
+    std::unique_ptr<HirExpr> lower_member(std::unique_ptr<HirExpr> tgt,
+                                          const ast::FieldExpr& f,
+                                          source::SourceSpan span);
 
     /// @brief Resolves `Type` or `mod.Type` used as the target of a static call.
     /// @return Canonical struct or enum name plus its explicit type arguments.
@@ -904,21 +919,6 @@ private:
     std::unique_ptr<HirExpr> lower_builtin_method(
         std::unique_ptr<HirExpr>& recv, TypeId recv_ty, std::string_view method,
         const ast::CallExpr& call, source::SourceSpan span);
-
-    // integer_methods.cpp
-
-    /// @brief Returns `Option![value]`.
-    /// @return The error type, after reporting, when std.core is not loaded.
-    TypeId option_of(TypeId value, source::SourceSpan span);
-
-    /// @brief Lowers `checked_add`, `wrapping_add`, `checked_as![T]` and so on.
-    /// @param recv Lowered receiver; taken only when a method is found.
-    /// @param recv_ty Type of the receiver, behind a pointer if it is one.
-    /// @return Null when @p recv_ty is no fixed-width integer or has no such method.
-    std::unique_ptr<HirExpr> lower_integer_method(
-        std::unique_ptr<HirExpr>& recv, TypeId recv_ty,
-        const ast::FieldExpr& fld, const ast::CallExpr& call,
-        source::SourceSpan span);
 
     /// @brief Lowers `as_str` and `as_bytes` of a `String`.
     /// @param target The `String`, or a pointer to it.

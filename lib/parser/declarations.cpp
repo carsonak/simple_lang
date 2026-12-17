@@ -294,10 +294,30 @@ std::string_view Parser::parse_operator()
         Entry{GreaterGreaterEqual, "op >>="},
     };
     const lexer::Token symbol = advance();
-    if (symbol.kind == Identifier && symbol.lexeme == "hash")
-        return "op hash";
-    if (symbol.kind == Identifier && symbol.lexeme == "borrow")
-        return "op borrow";
+    if (symbol.kind == LBracket) {
+        const bool is_range = match(DotDot);
+        if (match(RBracket)) {
+            if (check(Equal)) {
+                fail(Code::P0018, "a type cannot define this operator",
+                     advance().span,
+                     "define '[]mut', which returns the place that 'x[k] = v' "
+                     "writes to");
+                return "op ?";
+            }
+            const bool is_mut = match(KwMut);
+            return is_range ? (is_mut ? "op [..]mut" : "op [..]")
+                            : (is_mut ? "op []mut" : "op []");
+        }
+    }
+    if (symbol.kind == Identifier) {
+        constexpr std::array<std::string_view, 4> kWords{
+            "op hash", "op borrow", "op deref", "op deref_mut"};
+        const auto word = std::ranges::find_if(kWords, [&](std::string_view w) {
+            return w.substr(3) == symbol.lexeme;
+        });
+        if (word != kWords.end())
+            return *word;
+    }
     if (const auto it = std::ranges::find(kNames, symbol.kind, &Entry::first);
         it != kNames.end())
         return it->second;
@@ -310,7 +330,8 @@ std::string_view Parser::parse_operator()
          : is_compared
              ? "define '<=>', which says how two values are ordered"
              : "a type can define '== <=> + - * / % & | ^ << >> ~', the "
-               "forms with '=' such as '+=', 'hash', and 'borrow'");
+               "forms with '=' such as '+=', '[]', '[]mut', '[..]', '[..]mut', "
+               "'deref', 'deref_mut', 'hash', and 'borrow'");
     return "op ?";
 }
 

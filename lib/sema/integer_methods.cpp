@@ -2,7 +2,7 @@
 /// @brief Methods of fixed-width integers: `checked_add`, `wrapping_mul`, and
 ///        the like, which say what happens when a result does not fit.
 
-#include "module_analyzer.hpp"
+#include "integer_methods.hpp"
 
 #include "slang/support/format.hpp"
 
@@ -39,26 +39,25 @@ constexpr std::array<IntegerMethod, 9> kMethods{{
 
 } // namespace
 
-TypeId ModuleAnalyzer::option_of(TypeId value, source::SourceSpan span)
+TypeId IntegerMethods::option_of(TypeId value, source::SourceSpan span)
 {
     const std::string name = "std.core.Option";
-    const auto decl = enum_decls_.find(name);
-    if (decl == enum_decls_.end()) {
-        report_once(Code::S0006, "this method needs 'Option' from std.core",
+    const auto decl = sema_.enum_decls_.find(name);
+    if (decl == sema_.enum_decls_.end()) {
+        sema_.report_once(Code::S0006, "this method needs 'Option' from std.core",
                     span);
-        return mod_.types.error_ty();
+        return sema_.mod_.types.error_ty();
     }
-    return instantiate_generic_enum(name, decl->second,
+    return sema_.instantiate_generic_enum(name, decl->second,
                                     std::vector<TypeId>{value}, span);
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_integer_method(std::unique_ptr<HirExpr>& recv,
-                                     TypeId recv_ty, const ast::FieldExpr& fld,
-                                     const ast::CallExpr& call,
-                                     source::SourceSpan span)
+IntegerMethods::lower(std::unique_ptr<HirExpr>& recv, TypeId recv_ty,
+                      const ast::FieldExpr& fld, const ast::CallExpr& call,
+                      source::SourceSpan span)
 {
-    if (!mod_.types.is_fixed_int(recv_ty))
+    if (!sema_.mod_.types.is_fixed_int(recv_ty))
         return nullptr;
     const bool is_conversion = fld.field == "checked_as";
     const auto* const method =
@@ -69,36 +68,36 @@ ModuleAnalyzer::lower_integer_method(std::unique_ptr<HirExpr>& recv,
     const std::size_t types = is_conversion ? 1 : 0;
     const std::size_t numbers = !is_conversion && method->has_operand ? 1 : 0;
     if (fld.generic_args.size() != types) {
-        diag_.report(Code::S0009,
+        sema_.diag_.report(Code::S0009,
                      support::format("'{}' expects {} type argument(s), got {}",
                                      fld.field, types,
                                      fld.generic_args.size()),
                      span,
                      is_conversion ? "write 'x.checked_as![u8]()'" : "");
-        return error_expr(span);
+        return sema_.error_expr(span);
     }
     if (call.args.size() != numbers) {
-        diag_.report(Code::S0016,
+        sema_.diag_.report(Code::S0016,
                      support::format("'{}' expects {} argument(s), got {}",
                                      fld.field, numbers, call.args.size()),
                      span);
-        return error_expr(span);
+        return sema_.error_expr(span);
     }
 
     TypeId number = recv_ty;
     if (is_conversion) {
-        number = resolve_type(fld.generic_args[0], *cur_type_env_,
-                              cur_owner_struct_);
-        if (number == mod_.types.error_ty())
-            return error_expr(span);
-        if (!mod_.types.is_fixed_int(number)) {
-            diag_.report(
+        number = sema_.resolve_type(fld.generic_args[0], *sema_.cur_type_env_,
+                              sema_.cur_owner_struct_);
+        if (number == sema_.mod_.types.error_ty())
+            return sema_.error_expr(span);
+        if (!sema_.mod_.types.is_fixed_int(number)) {
+            sema_.diag_.report(
                 Code::S0034,
                 support::format("'checked_as' converts to a fixed-width "
                                 "integer, not to '{}'",
-                                mod_.types.to_string(number)),
+                                sema_.mod_.types.to_string(number)),
                 span);
-            return error_expr(span);
+            return sema_.error_expr(span);
         }
     }
 
@@ -114,24 +113,24 @@ ModuleAnalyzer::lower_integer_method(std::unique_ptr<HirExpr>& recv,
     }
     hc.args.push_back(std::move(recv));
     for (const ast::Expr* arg : call.args) {
-        auto operand = lower_expr(arg, recv_ty);
+        auto operand = sema_.lower_expr(arg, recv_ty);
         if (operand->type != recv_ty) {
-            if (operand->type != mod_.types.error_ty())
-                diag_.report(
+            if (operand->type != sema_.mod_.types.error_ty())
+                sema_.diag_.report(
                     Code::S0010,
                     support::format("the argument of '{}' must be '{}', not '{}'",
-                                    fld.field, mod_.types.to_string(recv_ty),
-                                    mod_.types.to_string(operand->type)),
+                                    fld.field, sema_.mod_.types.to_string(recv_ty),
+                                    sema_.mod_.types.to_string(operand->type)),
                     operand->span, "convert it with 'as'");
-            return error_expr(span);
+            return sema_.error_expr(span);
         }
         hc.args.push_back(std::move(operand));
     }
     const TypeId result = fld.field.starts_with("checked_")
                               ? option_of(number, span)
                               : number;
-    if (result == mod_.types.error_ty())
-        return error_expr(span);
+    if (result == sema_.mod_.types.error_ty())
+        return sema_.error_expr(span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = result, .span = span, .kind = std::move(hc)});
 }

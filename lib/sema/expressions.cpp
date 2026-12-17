@@ -2,6 +2,7 @@
 /// @brief Expressions that have no file of their own.
 
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 
 #include "place.hpp"
 #include "syntax_queries.hpp"
@@ -200,7 +201,10 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_index_expr(const ast::IndexExpr& e,
                                  source::SourceSpan span)
 {
-    auto tgt = lower_expr(e.target, kInvalidTypeId);
+    OperatorMethods operators(*this);
+    auto tgt = operators.lower_container(e.target, "op []");
+    if (auto place = operators.lower_index(tgt, e.index, span))
+        return place;
     auto idx = lower_expr(e.index, mod_.types.usize_ty());
     TypeId elem_ty = mod_.types.error_ty();
     const auto& tk = mod_.types.get(tgt->type).kind;
@@ -225,7 +229,10 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_slice_expr(const ast::SliceExpr& e,
                                  source::SourceSpan span)
 {
-    auto tgt = lower_expr(e.target, kInvalidTypeId);
+    OperatorMethods operators(*this);
+    auto tgt = operators.lower_container(e.target, "op [..]");
+    if (auto part = operators.lower_slice(tgt, e, span))
+        return part;
     std::unique_ptr<HirExpr> start_hir;
     std::unique_ptr<HirExpr> end_hir;
     if (e.start != nullptr)
@@ -264,6 +271,25 @@ ModuleAnalyzer::lower_deref_expr(const ast::DerefExpr& e,
                                  source::SourceSpan span)
 {
     auto tgt = lower_expr(e.target, kInvalidTypeId);
+    if (auto place = OperatorMethods(*this).lower_deref(tgt, span))
+        return place;
+    if (tgt->type != mod_.types.error_ty() &&
+        !std::holds_alternative<PointerType>(mod_.types.get(tgt->type).kind)) {
+        diag_.report(
+            Code::S0013,
+            support::format("cannot dereference non-pointer type '{}'",
+                        mod_.types.to_string(tgt->type)),
+            span);
+        return error_expr(span);
+    }
+    auto place = deref(std::move(tgt));
+    place->span = span;
+    return place;
+}
+
+std::unique_ptr<HirExpr> ModuleAnalyzer::deref(std::unique_ptr<HirExpr> tgt)
+{
+    const auto span = tgt->span;
     TypeId elem_ty = mod_.types.error_ty();
     bool check_gen = false;
     if (const auto* pt = std::get_if<PointerType>(
@@ -282,12 +308,6 @@ ModuleAnalyzer::lower_deref_expr(const ast::DerefExpr& e,
                 }
             }
         }
-    } else if (tgt->type != mod_.types.error_ty()) {
-        diag_.report(
-            Code::S0013,
-            support::format("cannot dereference non-pointer type '{}'",
-                        mod_.types.to_string(tgt->type)),
-            span);
     }
     return std::make_unique<HirExpr>(HirExpr{
         .type = elem_ty,
@@ -303,6 +323,8 @@ ModuleAnalyzer::lower_addr_of_expr(const ast::AddrOfExpr& e,
 {
     const bool tracked = std::exchange(track_address_, false);
     auto tgt = lower_expr(e.target, kInvalidTypeId);
+    if (e.is_mut)
+        OperatorMethods(*this).make_writable(*tgt);
     require_address(*tgt);
     const TypeId pty = mod_.types.intern_pointer(
         tgt->type, e.is_mut, tracked);

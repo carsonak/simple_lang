@@ -73,9 +73,9 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "    var mu = sync.Mutex![i64](40);\n"
           << "    {\n"
           << "        var g = mu.lock();\n"
-          << "        g.set(g.get().* + 2);\n"
+          << "        g.* = g.* + 2;\n"
           << "    }\n"
-          << "    const mu_v = mu.lock().get().*;\n\n"
+          << "    const mu_v = mu.lock().*;\n\n"
           << "    var at = sync.Atomic(initial: 5);\n"
           << "    _ = at.fetch_add(3);\n\n"
           << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
@@ -130,7 +130,7 @@ fun main() -> i64 {
         for var i: i64 = 3; i > 0; i -= 1 { v.push(mk(i, l)); }
         v.sort_by(by_id);
         if log.get() != 0 { return 1; }
-        v.set(1, mk(7, l));
+        v[1] = mk(7, l);
         if log.get() != 2 { return 2; }
         match v.pop() { core.Option.Some(d) => { if d.id != 3 { return 3; } } core.Option.None => {} }
         if log.get() != 23 { return 4; }
@@ -161,9 +161,9 @@ fun main() -> i64 {
         if log.get() != 3 { return 14; }
         const r = core.Rc![D](mk(5, l));
         const r2 = r.clone();
-        if r2.get().id != 5 { return 15; }
+        if r2.id != 5 { return 15; }
         var mu = sync.Mutex![D](mk(6, l));
-        mu.lock().set(mk(8, l));
+        mu.lock().* = mk(8, l);
         if log.get() != 36 { return 16; }
     }
     if log.get() != 368521 { return 17; }
@@ -456,7 +456,7 @@ import std.sync;
 fun add_locked(m: *sync.Mutex![i64], n: i64) {
     for i <- 0..n {
         var g = m.lock();
-        g.get_mut().* += 1;
+        g.* += 1;
     }
 }
 
@@ -470,7 +470,7 @@ fun main() -> i32 {
     const b = cor add_locked(m.&, 100000);
     wait a;
     wait b;
-    const total = m.lock().get().*;
+    const total = m.lock().*;
     if total != 200000 { return 1; }
     const n = sync.Atomic![i64]();
     const c = cor add_atomic(n.&, 100000);
@@ -510,13 +510,13 @@ fun main() -> i32 {
     region r {
         const a = r.alloc(Node.{ value: 1, near: core.RefCell(collections.Vec![*Node]()) });
         const b = r.alloc(Node.{ value: 2, near: core.RefCell(collections.Vec![*Node]()) });
-        a.near.borrow_mut().get_mut().push(b);
-        b.near.borrow_mut().get_mut().push(a);
+        a.near.borrow_mut().push(b);
+        b.near.borrow_mut().push(a);
         var sum: i64 = 0;
         const g = a.near.borrow();
-        for n <- g.get().as_slice() { sum += n.value; }
+        for n <- g.as_slice() { sum += n.value; }
         const h = a.near.borrow();
-        if sum != 2 or h.get().len() != 1 { return 1; }
+        if sum != 2 or h.len() != 1 { return 1; }
     }
     return 0;
 }
@@ -528,8 +528,8 @@ fun main() -> i32 {
     const c = core.RefCell(1);
     const r = c.borrow();
     var w = c.borrow_mut();
-    w.get_mut().* = 2;
-    return r.get().* as i32;
+    w.* = 2;
+    return r.* as i32;
 }
 )SL") == 134);
 }

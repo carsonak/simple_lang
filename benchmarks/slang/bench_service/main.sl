@@ -43,13 +43,13 @@ fun handle_compute(ctx: *http.Context![AppState], req: *http.Request) -> http.Re
         const out_json = f"{{\"ok\":true,\"n\":{n},\"fib_mod\":{b % 1_000_000_007}}}";
         {
             var m = ctx.state.metrics.lock();
-            m.get_mut().requests += 1;
-            m.get_mut().bytes_in += body_bytes.len() as u64;
-            m.get_mut().bytes_out += out_json.len() as u64;
+            m.requests += 1;
+            m.bytes_in += body_bytes.len() as u64;
+            m.bytes_out += out_json.len() as u64;
         }
         {
             var lf = ctx.state.log_mu.lock();
-            _ = lf.get_mut().write(f"{n}\n".as_bytes());
+            _ = lf.write(f"{n}\n".as_bytes());
         }
 
         var hdrs = http.Headers();
@@ -114,6 +114,6 @@ fun main() -> Result![(), io.IoError] {
     fs.remove(log_path)?;
 
     const snap = final_state.metrics.lock();
-    println(f"bench_service proto={proto} reqs={snap.get().requests} in={snap.get().bytes_in} out={snap.get().bytes_out}");
+    println(f"bench_service proto={proto} reqs={snap.requests} in={snap.bytes_in} out={snap.bytes_out}");
     return Result.Ok(());
 }

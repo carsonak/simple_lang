@@ -145,16 +145,6 @@ pub struct Vec![T] {
         return true;
     }
 
-    /// Replaces element `idx`. The program stops when there is none (RT0010).
-    @[unsafe]
-    pub fun set(self: *mut Self, idx: usize, val: T) {
-        self.arena.check();
-        if self.has(idx) {
-            drop_in_place![T](self.slot(idx));
-            ptr_write![T](self.slot(idx), move val);
-        }
-    }
-
     /// Exchanges two elements. The program stops when one is missing (RT0010).
     @[unsafe]
     pub fun swap(self: *mut Self, i: usize, j: usize) {
@@ -196,6 +186,28 @@ pub struct Vec![T] {
         return self.as_slice();
     }
 
+    @[unsafe]
+    op [](self: *Self, idx: usize) -> *T {
+        self.arena.check();
+        _ = self.has(idx);
+        return self.slot(idx) as *T;
+    }
+
+    @[unsafe]
+    op []mut(self: *mut Self, idx: usize) -> *mut T {
+        self.arena.check();
+        _ = self.has(idx);
+        return self.slot(idx) as *mut T;
+    }
+
+    op [..](self: *Self, from: usize, to: usize) -> []T {
+        return self.as_slice()[from..to];
+    }
+
+    op [..]mut(self: *mut Self, from: usize, to: usize) -> []mut T {
+        return self.as_slice_mut()[from..to];
+    }
+
     /// Sorts in ascending order of `cmp`, keeping equal elements in place.
     @[unsafe]
     pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> Ordering) {
@@ -235,6 +247,11 @@ pub struct Vec![T] {
         self.length = 0;
         self.cap = 0;
     }
+}
+
+/// A copy of element `idx`, or `fallback` when there is none.
+pub fun Vec![T: Copy].get_or(self: *Self, idx: usize, fallback: T) -> T {
+    return if idx < self.len() { yield self[idx]; } else { yield fallback; };
 }
 
 /// Sorts `v` with the built-in comparison operators.
@@ -513,6 +530,35 @@ pub struct Deque![T] {
     }
 
     @[unsafe]
+    pub fun get_mut(self: *mut Self, idx: usize) -> Option![*mut T] {
+        self.arena.check();
+        if idx >= self.length {
+            return Option![*mut T].None;
+        }
+        return Option![*mut T].Some(self.slot(idx) as *mut T);
+    }
+
+    /// The address of element `idx`; the program stops when there is none.
+    @[unsafe]
+    fun checked_slot(self: *Self, idx: usize) -> RawPtr {
+        self.arena.check();
+        if idx >= self.length {
+            slang_rt_panic(str_ptr("RT0010"), str_ptr("index past the end of a Deque"));
+        }
+        return self.slot(idx);
+    }
+
+    @[unsafe]
+    op [](self: *Self, idx: usize) -> *T {
+        return self.checked_slot(idx) as *T;
+    }
+
+    @[unsafe]
+    op []mut(self: *mut Self, idx: usize) -> *mut T {
+        return self.checked_slot(idx) as *mut T;
+    }
+
+    @[unsafe]
     pub fun clear(self: *mut Self) {
         self.arena.check();
         for self.length > 0 {
@@ -536,6 +582,11 @@ pub struct Deque![T] {
         self.length = 0;
         self.cap = 0;
     }
+}
+
+/// A copy of element `idx`, or `fallback` when there is none.
+pub fun Deque![T: Copy].get_or(self: *Self, idx: usize, fallback: T) -> T {
+    return if idx < self.len() { yield self[idx]; } else { yield fallback; };
 }
 
 @[unsafe]
@@ -785,6 +836,27 @@ pub struct HashMap![K: Eq + Hash, V] {
         return Option![*mut V].Some(self.val_slot(idx) as *mut V);
     }
 
+    /// The address of the value of `key`; the program stops when there is none.
+    @[unsafe]
+    fun checked_slot(self: *Self, key: core.Lent![K]) -> RawPtr {
+        const idx = self.find(key.&);
+        if idx == self.cap {
+            slang_rt_panic(str_ptr("RT0019"), str_ptr("the HashMap has no such key"));
+        }
+        return self.val_slot(idx);
+    }
+
+    @[unsafe]
+    op [](self: *Self, key: core.Lent![K]) -> *V {
+        return self.checked_slot(key) as *V;
+    }
+
+    /// Only replaces a value that is there; `insert` adds one.
+    @[unsafe]
+    op []mut(self: *mut Self, key: core.Lent![K]) -> *mut V {
+        return self.checked_slot(key) as *mut V;
+    }
+
     pub fun contains(self: *Self, key: core.Lent![K]) -> bool {
         return self.find(key.&) < self.cap;
     }
@@ -846,6 +918,14 @@ pub struct HashMap![K: Eq + Hash, V] {
         self.length = 0;
         self.cap = 0;
     }
+}
+
+/// A copy of the value of `key`, or `fallback` when there is none.
+pub fun HashMap![K: Eq + Hash, V: Copy].get_or(self: *Self, key: core.Lent![K], fallback: V) -> V {
+    return match self.get(key) {
+        Some(value) => value.*,
+        None => fallback,
+    };
 }
 
 /// Whether both have the same keys with equal values.

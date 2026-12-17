@@ -6,7 +6,7 @@ fun counter() -> fun() -> i64 { const c = core.Cell(0); return fun[move c]() -> 
 fun run(f: fun() -> i64) -> i64 { return wait cor f(); } //~ S0043
 fun main() {
     const rc = core.Rc(1);
-    const f = fun[move rc]() -> i64 { return rc.get().*; };
+    const f = fun[move rc]() -> i64 { return rc.*; };
     const a = cor f(); //~ S0043
     const b = cor counter()(); //~ S0043
     const raw = Raw();

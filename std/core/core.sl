@@ -180,6 +180,10 @@ pub struct String {
         return self.as_str();
     }
 
+    op [..](self: *Self, from: usize, to: usize) -> str {
+        return self.as_str()[from..to];
+    }
+
     pub fun as_bytes(self: *Self) -> []u8 {
         return self.as_str().as_bytes();
     }
@@ -627,7 +631,7 @@ pub struct Ref![T] {
     value: *T;
     state: *Cell![i64];
 
-    pub fun get(self: *Self) -> *T {
+    op deref(self: *Self) -> *T {
         return self.value;
     }
 
@@ -642,11 +646,11 @@ pub struct RefMut![T] {
     value: *mut T;
     state: *Cell![i64];
 
-    pub fun get(self: *Self) -> *T {
+    op deref(self: *Self) -> *T {
         return self.value;
     }
 
-    pub fun get_mut(self: *mut Self) -> *mut T {
+    op deref_mut(self: *mut Self) -> *mut T {
         return self.value;
     }
 
@@ -674,13 +678,13 @@ pub struct Owned![T] {
     }
 
     @[unsafe]
-    pub fun get(self: *Self) -> *T {
+    op deref(self: *Self) -> *T {
         self.arena.check();
         return self.raw as *T;
     }
 
     @[unsafe]
-    pub fun get_mut(self: *mut Self) -> *mut T {
+    op deref_mut(self: *mut Self) -> *mut T {
         self.arena.check();
         return self.raw as *mut T;
     }
@@ -716,6 +720,18 @@ pub struct Owned![T] {
     }
 }
 
+op Owned![T: Eq].==(self: *Self, other: *Self) -> bool {
+    return self.*.* == other.*.*;
+}
+
+op Owned![T: Ord].<=>(self: *Self, other: *Self) -> Ordering {
+    return self.*.* <=> other.*.*;
+}
+
+op Owned![T: Hash].hash(self: *Self, h: *mut Hasher) {
+    h.add(self.*.*.&);
+}
+
 pub struct Rc![T] {
     raw: RawPtr;
 
@@ -737,7 +753,7 @@ pub struct Rc![T] {
     }
 
     @[unsafe]
-    pub fun get(self: *Self) -> *T {
+    op deref(self: *Self) -> *T {
         return ptr_offset(self.raw, 8) as *T;
     }
 
@@ -756,6 +772,18 @@ pub struct Rc![T] {
             ptr_write![i64](self.raw, rc - 1);
         }
     }
+}
+
+op Rc![T: Eq].==(self: *Self, other: *Self) -> bool {
+    return self.*.* == other.*.*;
+}
+
+op Rc![T: Ord].<=>(self: *Self, other: *Self) -> Ordering {
+    return self.*.* <=> other.*.*;
+}
+
+op Rc![T: Hash].hash(self: *Self, h: *mut Hasher) {
+    h.add(self.*.*.&);
 }
 
 @[coroutines(any)]
@@ -779,7 +807,7 @@ pub struct Arc![T] {
     }
 
     @[unsafe]
-    pub fun get(self: *Self) -> *T {
+    op deref(self: *Self) -> *T {
         return ptr_offset(self.raw, 8) as *T;
     }
 
@@ -796,4 +824,16 @@ pub struct Arc![T] {
             slang_rt_mem_free(self.raw);
         }
     }
+}
+
+op Arc![T: Eq].==(self: *Self, other: *Self) -> bool {
+    return self.*.* == other.*.*;
+}
+
+op Arc![T: Ord].<=>(self: *Self, other: *Self) -> Ordering {
+    return self.*.* <=> other.*.*;
+}
+
+op Arc![T: Hash].hash(self: *Self, h: *mut Hasher) {
+    h.add(self.*.*.&);
 }
