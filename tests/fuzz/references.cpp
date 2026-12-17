@@ -51,7 +51,8 @@ struct Kind {
 
 constexpr std::array<std::string_view, 3> kNum{
     "Num.{ n: {#} }", "move {v:num}", "Num.{ n: {e:pnum}.n }"};
-constexpr std::array<std::string_view, 7> kText{
+constexpr std::array<std::string_view, 10> kText{
+    "String(cap: {#})", "f\"made {{e:str}:*^12} {#}\"", "f\"{{v:text}}{{e:str}}\"",
     "String(\"text {#}\")", "String({e:str})", "move {v:text}", "move {v:text}",
     "{v:texts}.pop().unwrap_or(String(\"empty {#}\"))",
     "{v:opt}.take().unwrap_or({e:text})",
@@ -149,7 +150,12 @@ constexpr std::array kKinds{
 };
 
 /// Statements.
-constexpr std::array<std::string_view, 55> kActions{
+constexpr std::array<std::string_view, 60> kActions{
+    "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
+    "{v:text}.push_char('é');",
+    "{v:text}.push_str(f\"{{v:text}}\".as_str());",
+    "{v:text}.reserve({#});",
+    "{v:mtext}.push_char('x');",
     "println({e:str});",
     "println({v:str});",
     "println({v:str});",

@@ -7,6 +7,8 @@
 
 #include "generator.hpp"
 
+#include "specifiers.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -915,6 +917,16 @@ private:
         }
     }
 
+    /// @brief Makes a format specifier for a value of @p type, or nothing.
+    std::string specifier(TypeId type)
+    {
+        const Shape shape = types_[type].shape;
+        return make_specifier(choices_, shape == Shape::Int ? Formatted::Integer
+                                        : shape == Shape::Float
+                                            ? Formatted::Fraction
+                                            : Formatted::Other);
+    }
+
     /// @brief Writes `main`, which prints every variable it declares.
     void make_main()
     {
@@ -930,13 +942,15 @@ private:
                 if (cost_ + f.cost > kMostSteps)
                     continue;
                 cost_ += f.cost;
-                line(std::format("println(f\"{{{}({})}}\");", f.name,
-                                 arguments(f, kMostDepth - 1)));
+                line(std::format("println(f\"{{{}({}){}}}\");", f.name,
+                                 arguments(f, kMostDepth - 1),
+                                 specifier(f.result)));
             }
         }
         body_ += probes_;
         for (const Variable& v : variables_)
-            line(std::format("println(f\"{{{}}}\");", v.name));
+            line(std::format("println(f\"{{{}{}}}\");", v.name,
+                             specifier(v.type)));
         --indent_;
         line("}");
     }

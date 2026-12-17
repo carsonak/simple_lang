@@ -3,7 +3,7 @@
 # inputs and on a few random ones.
 
 add_library(slang_fuzz_targets STATIC generator.cpp mistakes.cpp references.cpp
-                                      targets.cpp)
+                                      specifiers.cpp targets.cpp)
 target_link_libraries(
     slang_fuzz_targets PUBLIC slang_driver slang_support
                        PRIVATE slang_compiler_options
