@@ -111,6 +111,14 @@ public:
     /// @return Decimal string representation.
     [[nodiscard]] std::string to_string(std::size_t decimal_digits = 0) const;
 
+    /// @brief Formats with a fixed number of digits after the point.
+    ///
+    /// Rounds to the nearest such number, and to the even one when two are as
+    /// near, like the standard library does for `double`.
+    /// @param decimals Digits after the point; there is no point with 0.
+    /// @return Decimal string representation.
+    [[nodiscard]] std::string to_fixed(std::size_t decimals) const;
+
     /// @brief Returns `|this|`.
     /// @return Non-negative BigFloat.
     [[nodiscard]] BigFloat abs() const;

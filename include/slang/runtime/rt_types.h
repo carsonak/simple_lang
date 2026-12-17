@@ -28,9 +28,6 @@ typedef struct SlangBigRat SlangBigRat;
 /// @brief Opaque runtime handle to a configurable-precision `bigfloat`.
 typedef struct SlangBigFloat SlangBigFloat;
 
-/// @brief Opaque runtime handle to a format-string builder (`f"..."`).
-typedef struct SlangFmtBuf SlangFmtBuf;
-
 
 /// @brief Number of free lists in a region: blocks of 16, 32, ..., 2048 bytes.
 #define SLANG_REGION_FREE_LISTS 8
@@ -59,6 +56,18 @@ typedef struct SlangString {
     uint64_t gen;        ///< Generation of @ref region when it was made.
 } SlangString;
 
+/// @brief How a value is shown: the part of `f"{value:...}"` after the colon.
+typedef struct SlangFmtSpec {
+    uint32_t fill;     ///< Character that fills the width.
+    uint32_t width;    ///< Characters to take at least.
+    int32_t precision; ///< Digits after the point, or -1 when it has none.
+    char align;        ///< `<`, `>`, or `^`; 0 for the default of the type.
+    char sign;         ///< `+` or a space goes before numbers from zero up.
+    char kind;         ///< Letter at the end, or 0.
+    uint8_t alternate; ///< Not 0 for a prefix such as `0x`.
+    uint8_t zero_pad;  ///< Not 0 to fill with zeros after the sign.
+} SlangFmtSpec;
+
 /// @brief Opaque runtime handle to a concurrent coroutine `Task![T]`.
 typedef struct SlangTask SlangTask;
 
@@ -74,7 +83,7 @@ typedef struct SlangTypeDesc {
     uint64_t is_boxed; ///< `1` when values live in a slang_rt_shared_new() box.
     /// Appends the value at `value` to `buf`, as written in a program when
     /// `repr` is not 0.
-    void (*format)(const void* value, struct SlangFmtBuf* buf, int32_t repr);
+    void (*format)(const void* value, SlangString* buf, int32_t repr);
 } SlangTypeDesc;
 
 /// @brief Dynamically typed `Any` value (`{ *SlangTypeDesc, *void }` in LLVM IR).

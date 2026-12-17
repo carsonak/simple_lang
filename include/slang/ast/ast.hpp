@@ -114,7 +114,8 @@ enum class AssignOp : std::uint8_t {
 /// @brief Parsed format specifier from an `f"{expr:spec}"` interpolation.
 struct FormatSpec {
     std::string_view raw;                 ///< Raw unparsed specifier text after `:`.
-    char fill = ' ';                      ///< Padding fill character.
+    source::SourceSpan span;              ///< Where it stands.
+    std::uint32_t fill = ' ';             ///< Padding fill character.
     char align = '\0';                    ///< Optional alignment (`'<'`, `'>'`, `'^'`).
     char sign = '\0';                     ///< Optional sign specifier (`'+'`, `'-'`, `' '`).
     bool alternate = false;               ///< `#` alternate prefix (`0x`, `0b`, `0o`, `0z`).
@@ -747,10 +748,11 @@ struct Item {
 
 /// @brief Tells whether a name of `std.core` is known without an import.
 /// @param name Name of a type.
-/// @return `true` for `Option`, `Result`, and `Ordering`.
+/// @return `true` for `Option`, `Result`, `Ordering`, and `FmtBuf`.
 [[nodiscard]] constexpr bool is_prelude_name(std::string_view name)
 {
-    return name == "Option" || name == "Result" || name == "Ordering";
+    return name == "Option" || name == "Result" || name == "Ordering" ||
+           name == "FmtBuf";
 }
 
 /// @brief Root AST node representing a single parsed `.sl` source file.

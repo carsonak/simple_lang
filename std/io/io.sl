@@ -4,6 +4,7 @@
 import std.collections;
 
 extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_stdout_flush() -> i32;
 extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
 extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
@@ -93,7 +94,13 @@ pub struct StdOut {
         return self.write(s.as_bytes());
     }
 
+    /// Writes what `print` has collected so far.
+    @[unsafe]
     pub fun flush(self: *mut Self) -> Result![(), IoError] {
+        const n = slang_rt_stdout_flush();
+        if n < 0 {
+            return Result![(), IoError].Err(io_error_from_errno(n));
+        }
         return Result![(), IoError].Ok(());
     }
 }

@@ -8,6 +8,7 @@ extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: usize, align: usize) -> 
 extern "C" fun slang_rt_region_gen(reg: RawPtr) -> u64;
 extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
+extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
 
 @[intrinsic("atomic_load_i64")]
@@ -184,17 +185,9 @@ pub struct String {
         }
     }
 
-    @[noinline]
     @[unsafe]
     fun grow(self: *mut Self, min_cap: usize) {
-        const new_cap = grown(self.cap, if min_cap < 16 { yield 16; } else { yield min_cap; });
-        const fresh = self.arena.alloc(new_cap);
-        if self.length > 0 {
-            slang_rt_mem_copy(fresh, self.data, self.length as i64);
-        }
-        self.arena.free(self.data, self.cap);
-        self.data = fresh;
-        self.cap = new_cap;
+        slang_rt_string_grow(self, min_cap);
     }
 
     /// Returns the place for `count` more bytes, and counts them in. The caller
@@ -255,6 +248,58 @@ pub struct String {
         if not self.arena.is_region() {
             slang_rt_mem_free(self.data);
         }
+    }
+}
+
+/// Where `fmt` and `repr` write a value.
+pub struct FmtBuf {
+    // The runtime takes the buffer for this field, so it stays the only one.
+    text: String;
+
+    pub fun write_str(self: *mut Self, text: str) {
+        self.text.push_str(text);
+    }
+
+    pub fun write_char(self: *mut Self, c: char) {
+        self.text.push_char(c);
+    }
+
+    fun write_i64(self: *mut Self, value: i64) {
+        if value < 0 {
+            self.text.push_str("-");
+            // The distance from zero, which an `i64` cannot always hold.
+            self.write_u64((0 as u64).wrapping_sub(value as u64));
+        } else {
+            self.write_u64(value as u64);
+        }
+    }
+
+    @[unsafe]
+    fun write_u64(self: *mut Self, value: u64) {
+        var digits: usize = 1;
+        var rest = value;
+        for rest >= 10000 {
+            rest /= 10000;
+            digits += 4;
+        }
+        for rest >= 10 {
+            rest /= 10;
+            digits += 1;
+        }
+        const start = self.text.extend(digits);
+        rest = value;
+        // Two at a time, from the last one on.
+        for digits > 2 {
+            digits -= 2;
+            const pair = rest % 100;
+            rest /= 100;
+            ptr_write![u8](ptr_offset(start, digits), (48 + pair / 10) as u8);
+            ptr_write![u8](ptr_offset(start, digits + 1), (48 + pair % 10) as u8);
+        }
+        if digits == 2 {
+            ptr_write![u8](start, (48 + rest / 10) as u8);
+        }
+        ptr_write![u8](ptr_offset(start, digits - 1), (48 + rest % 10) as u8);
     }
 }
 
@@ -375,10 +420,6 @@ pub interface Hash {
 
 pub interface Display {
     fun fmt(self: *Self, buf: *mut FmtBuf);
-}
-
-pub interface Format {
-    fun fmt_with(self: *Self, spec: str, buf: *mut FmtBuf);
 }
 
 pub interface Repr {

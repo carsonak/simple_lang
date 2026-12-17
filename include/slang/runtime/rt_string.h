@@ -1,5 +1,8 @@
 /// @file
-/// @brief Strings, output, and the builder behind format strings.
+/// @brief Growth of `String`, text of values, and output.
+///
+/// The functions that append take the `String` behind a format buffer: the
+/// struct `std.core.FmtBuf` has no other field.
 
 #ifndef SLANG_RUNTIME_RT_STRING_H
 #define SLANG_RUNTIME_RT_STRING_H
@@ -10,112 +13,112 @@
 extern "C" {
 #endif
 
-/// @brief Allocates a new empty format-string builder buffer.
-/// @return Owning pointer to SlangFmtBuf (consumed by slang_rt_fmt_finish()).
-SlangFmtBuf* slang_rt_fmt_begin(void);
+/// @brief Moves the text of a String to a larger block.
+/// @param out String to grow.
+/// @param min_cap Bytes that must fit; more memory than that is taken, so that
+///   appending little by little copies each byte only a few times.
+void slang_rt_string_grow(SlangString* out, size_t min_cap);
 
-/// @brief Appends a literal or dynamic UTF-8 string slice with optional format spec.
-/// @param buf Active format builder.
-/// @param ptr Pointer to UTF-8 bytes.
-/// @param len Byte length.
-/// @param spec NUL-terminated format specifier (empty `""` for default).
-void slang_rt_fmt_str(SlangFmtBuf* buf, const char* ptr, int64_t len,
-                      const char* spec)
+/// @brief Fills up what was written last to the width of @p spec.
+/// @param out Text.
+/// @param start Length of the text before the value was written.
+/// @param spec Width, alignment, and fill character.
+void slang_rt_fmt_pad(SlangString* out, size_t start, const SlangFmtSpec* spec);
+
+/// @brief Appends a signed integer.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it.
+void slang_rt_fmt_i64(SlangString* out, int64_t value, const SlangFmtSpec* spec);
+
+/// @brief Appends an unsigned integer.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it.
+void slang_rt_fmt_u64(SlangString* out, uint64_t value, const SlangFmtSpec* spec);
+
+/// @brief Appends a floating-point number.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it, or null for six significant digits.
+void slang_rt_fmt_f64(SlangString* out, double value, const SlangFmtSpec* spec);
+
+/// @brief Appends a `bigint`.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it, or null.
+void slang_rt_fmt_bigint(SlangString* out, const SlangBigInt* value,
+                         const SlangFmtSpec* spec);
+
+/// @brief Appends a `bigrat` as `p` or `p/q`.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it, or null.
+void slang_rt_fmt_bigrat(SlangString* out, const SlangBigRat* value,
+                         const SlangFmtSpec* spec);
+
+/// @brief Appends a `bigfloat` as a decimal number.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it, or null.
+void slang_rt_fmt_bigfloat(SlangString* out, const SlangBigFloat* value,
+                           const SlangFmtSpec* spec);
+
+/// @brief Appends a text as a string literal.
+/// @param out Receives the text.
+/// @param ptr UTF-8 bytes.
+/// @param len Number of bytes.
+void slang_rt_fmt_str_repr(SlangString* out, const char* ptr, int64_t len)
     SLANG_ACCESS(read_only, 2, 3);
 
-/// @brief Appends a signed 64-bit integer formatted according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
-/// @param buf Active format builder.
-/// @param value Signed 64-bit integer value.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_i64(SlangFmtBuf* buf, int64_t value, const char* spec);
-
-/// @brief Appends an unsigned 64-bit integer formatted according to @p spec.
-/// @param buf Active format builder.
-/// @param value Unsigned 64-bit integer value.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_u64(SlangFmtBuf* buf, uint64_t value, const char* spec);
-
-/// @brief Appends an IEEE-754 double formatted according to @p spec (`f`, `e`, `E`, `.precision`).
-/// @param buf Active format builder.
-/// @param value Floating-point value.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_f64(SlangFmtBuf* buf, double value, const char* spec);
-
-/// @brief Appends a Unicode scalar `char` (`i32`) encoded as UTF-8.
-/// @param buf Active format builder.
+/// @brief Appends a character as a character literal.
+/// @param out Receives the text.
 /// @param codepoint Unicode scalar value.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_char(SlangFmtBuf* buf, uint32_t codepoint, const char* spec);
+void slang_rt_fmt_char_repr(SlangString* out, uint32_t codepoint);
 
-/// @brief Appends a boolean (`"true"` / `"false"`).
-/// @param buf Active format builder.
-/// @param value Non-zero for `true`, zero for `false`.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_bool(SlangFmtBuf* buf, int32_t value, const char* spec);
+/// @brief Appends an address, such as `0x7f00`.
+/// @param out Receives the text.
+/// @param ptr Address; may be null.
+void slang_rt_fmt_ptr(SlangString* out, const void* ptr);
 
 /// @brief Appends what an `Any` holds.
-/// @param buf Active format builder.
-/// @param desc Type of the content; `NULL` for an empty `Any`.
+/// @param out Receives the text.
+/// @param desc Type of the content; null for an empty `Any`.
 /// @param data Content or its box, as in SlangAny.
 /// @param repr Non-zero to write it as in a program.
-void slang_rt_fmt_any(SlangFmtBuf* buf, const SlangTypeDesc* desc, void* data,
+void slang_rt_fmt_any(SlangString* out, const SlangTypeDesc* desc, void* data,
                       int32_t repr);
 
-/// @brief Appends an arbitrary-precision `bigint` formatted according to @p spec (`d`, `x`, `X`, `b`, `o`, `z`).
-/// @param buf Active format builder.
-/// @param value Non-null SlangBigInt handle.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
-                         const char* spec);
-
-/// @brief Appends an exact `bigrat` formatted as `"p"` or `"p/q"`.
-/// @param buf Active format builder.
-/// @param value Non-null SlangBigRat handle.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_bigrat(SlangFmtBuf* buf, const SlangBigRat* value,
-                         const char* spec);
-
-/// @brief Appends a `bigfloat` formatted as a decimal string.
-/// @param buf Active format builder.
-/// @param value Non-null SlangBigFloat handle.
-/// @param spec NUL-terminated format specifier.
-void slang_rt_fmt_bigfloat(SlangFmtBuf* buf, const SlangBigFloat* value,
-                           const char* spec);
-
-/// @brief Appends a valid `simple_lang` double-quoted escaped string literal to @p buf.
-/// @param buf Active format builder.
-/// @param ptr Pointer to UTF-8 bytes.
-/// @param len Byte length.
-void slang_rt_fmt_str_repr(SlangFmtBuf* buf, const char* ptr, int64_t len)
-    SLANG_ACCESS(read_only, 2, 3);
-
-/// @brief Appends a valid `simple_lang` single-quoted escaped char literal to @p buf.
-/// @param buf Active format builder.
-/// @param codepoint Unicode scalar value.
-void slang_rt_fmt_char_repr(SlangFmtBuf* buf, uint32_t codepoint);
-
-/// @brief Appends a hexadecimal pointer representation (`0x...`) to @p buf.
-/// @param buf Active format builder.
-/// @param ptr Pointer value (may be `NULL`).
-void slang_rt_fmt_ptr(SlangFmtBuf* buf, const void* ptr);
-
-/// @brief Writes @p buf directly to stdout or stderr, optionally appends `\n`, flushes, and frees @p buf.
-/// @param buf Builder consumed by this call.
-/// @param newline Non-zero to append `\n`.
-/// @param to_stderr Non-zero to write to `stderr` instead of `stdout`.
-void slang_rt_fmt_print(SlangFmtBuf* buf, int32_t newline, int32_t to_stderr);
-
-/// @brief Stops the program with @p buf as the message, and frees @p buf.
-/// @param buf Builder consumed by this call.
+/// @brief Stops the program.
+/// @param text Message; its memory is released.
 /// @param code Run-time error code, such as `"RT0014"`.
-void slang_rt_fmt_panic(SlangFmtBuf* buf, const char* code);
+void slang_rt_fmt_panic(SlangString* text, const char* code);
 
-/// @brief Finalizes @p buf into an owned String and frees @p buf.
-/// @param buf Formatting buffer, consumed.
-/// @param out Receives the String.
-/// @param region Region the String's memory comes from, or `NULL` for the heap.
-void slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangString* out,
-                                SlangRegion* region);
+/// @brief Makes an empty text for slang_rt_print_end(), with the memory that the
+///        last one left.
+/// @param out Receives the text.
+void slang_rt_print_begin(SlangString* out);
+
+/// @brief Writes a text to stdout or stderr in one piece.
+///
+/// Stdout has a buffer, which is written when it is full, when the program ends
+/// or stops, and before it reads stdin. On a terminal it is written at once.
+/// @param text Text; left empty and without memory.
+/// @param newline Non-zero to add a line break.
+/// @param to_stderr Non-zero for stderr, which is never buffered.
+void slang_rt_print_end(SlangString* text, int32_t newline, int32_t to_stderr);
+
+/// @brief Writes what is in the buffer of stdout.
+/// @return 0, or the negated `errno` of the failure.
+int32_t slang_rt_stdout_flush(void);
+
+/// @brief Writes what is in the buffer of stdout at the end of a program, which
+///        stops with RT0018 when that fails.
+void slang_rt_stdout_finish(void);
+
+/// @brief Writes the buffer of stdout in a signal handler that stops the
+///        program. Takes no lock, since the program may have it.
+void slang_rt_stdout_rescue(void);
 
 #ifdef __cplusplus
 } // extern "C"

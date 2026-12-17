@@ -218,6 +218,29 @@ double BigFloat::to_double() const noexcept
     return std::ldexp(mantissa_.to_double(), static_cast<int>(exp_));
 }
 
+std::string BigFloat::to_fixed(std::size_t decimals) const
+{
+    BigInt num = mantissa_.abs() *
+                 BigInt(10).checked_pow(static_cast<std::int64_t>(decimals)).value();
+    BigInt den(1);
+    if (exp_ >= 0)
+        num = num << static_cast<std::size_t>(exp_);
+    else
+        den = den << static_cast<std::size_t>(-exp_);
+    auto divided = num.checked_divmod(den).value();
+    BigInt scaled = std::move(divided.quotient);
+    const auto half = (divided.remainder << 1U) <=> den;
+    if (half > 0 || (half == 0 && scaled.is_odd()))
+        scaled += BigInt(1);
+
+    std::string out = scaled.to_string();
+    if (out.size() <= decimals)
+        out.insert(0, decimals + 1 - out.size(), '0');
+    if (decimals > 0)
+        out.insert(out.size() - decimals, 1, '.');
+    return is_negative() ? "-" + out : out;
+}
+
 std::string BigFloat::to_string(std::size_t decimal_digits) const
 {
     if (is_zero())

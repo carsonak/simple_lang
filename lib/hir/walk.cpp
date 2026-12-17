@@ -132,4 +132,11 @@ void for_each_expression(const HirBlock* block,
         Walker(visit).walk(block->stmts);
 }
 
+void for_each_expression(const HirExpr* expr,
+                         const std::function<void(const HirExpr&)>& visit)
+{
+    if (expr != nullptr)
+        Walker(visit).walk(*expr);
+}
+
 } // namespace slang::hir

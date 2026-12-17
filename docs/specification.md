@@ -46,6 +46,12 @@
   - Raw strings `r"..."` and hash-delimited `r#"..."#` (any matching count of `#`) disable escape processing. <!-- rule: lex.raw -->
   - Format strings `f"..."` support arbitrary interpolated expressions inside `{...}`, literal braces via `{{` and `}}`, nested strings/format strings, and optional `:spec` format specifiers (e.g., `f"val={x + 1:x}, b62={n:z}, pi={p:.2f}"`). <!-- rule: lex.format -->
   - Every value can stand in a format string. A struct, enum, tuple, array, or slice shows its parts as they are written in a program, unless its type has a `fmt` method; an `Any` or `Union![...]` shows what it holds; a function, task, or channel shows its type. `{x:r}` shows any value as it is written in a program. <!-- rule: format.value accept-only -->
+  - A specifier is `[[fill]align][sign][#][0][width][.precision][letter]`. All parts are optional, and it must fit the type (`S0058`): <!-- rule: format.fit -->
+    - `align` is `<`, `>`, or `^`, and `fill` is the character before it (a space when left out). Every value takes a `width`, up to 65535, counted in characters. Numbers go to the right of it, other values to the left.
+    - `sign` is `+` or a space, which stands before numbers from zero up. `0` puts zeros between the sign and the number. `#` adds `0x`, `0X`, `0b`, `0o`, or `0z`. A negative number in another base has a minus sign: `{-255:x}` is `-ff`.
+    - `precision` is the number of digits after the point, for `f32`, `f64`, and `bigfloat`. Without a letter it means `f`.
+    - The letters are `d`, `x`, `X`, `b`, `o`, and `z` (base 62) for integers, `f`, `e`, and `E` for numbers with a fraction, `s` for text, and `r` for every value. Without a specifier, `f32` and `f64` show six significant digits.
+  - Text for stdout is collected. It is written when there is much of it, when the program ends or stops with an error, before something goes to stderr, and before stdin is read; on a terminal, at the end of each call. The text of one call stays together, whichever coroutines print. When it cannot be written, the program stops (`RT0018`). <!-- rule: output.buffer -->
   - `fun fmt(self: *Self, buf: *mut FmtBuf)` and `fun repr(self: *Self, buf: *mut FmtBuf)`, which write a value, and the destructor `fun drop(self: *mut Self)` are called by the language, so they have exactly these parameters and no result (`S0055`). Their names mean nothing else on a type. <!-- rule: method.fixed -->
 - **Operators & Punctuation**:
   - `<-` is lexed as a single `LeftArrow` token (used for `for item <- items` range loops and channel operations `ch <- val`; write `a < -b` with a space for comparison against a negated operand). <!-- rule: lex.arrow accept-only -->
@@ -62,7 +68,7 @@
   - Something else where a type (`P0004`) <!-- rule: syntax.type -->, a pattern (`P0007`) <!-- rule: syntax.pattern -->, or an expression (`P0009`) <!-- rule: syntax.expression --> belongs.
   - A label before anything but a block, `if`, `match`, `for`, or `region` (`P0005`, `P0008`). <!-- rule: syntax.label -->
   - An option of `region` other than `cap` and `from`, or options without a name for the region (`P0006`). <!-- rule: syntax.region -->
-  - A format specifier that the value does not understand (`P0012`). <!-- rule: format.spec -->
+  - A format specifier that is none (`P0012`). <!-- rule: format.spec -->
   - One mistake gives one error, and the rest of the file is still checked. <!-- rule: syntax.recovery -->
 
 ---
@@ -281,7 +287,7 @@ A reference does not own what it points to. The compiler checks each function on
   - Each test runs in a process of its own, in the directory of its file, for 10 seconds at most.
 - Imports form an **acyclic module DAG**; circular module imports are rejected (`M0002`). <!-- rule: module.cycle -->
 - A name from `import` counts in its own file only: each file imports what it uses, and may call a module something else with `import a.b as c;`. Two imports of one file cannot share a name (`S0001`). <!-- rule: module.alias -->
-- `Option`, `Result`, and `Ordering` need no import. A declaration of the same name comes first; `core.Option`, after `import std.core;`, always means the one in `std.core`. <!-- rule: module.prelude -->
+- `Option`, `Result`, `Ordering`, and `FmtBuf` need no import. A declaration of the same name comes first; `core.Option`, after `import std.core;`, always means the one in `std.core`. <!-- rule: module.prelude -->
 - A module sees its own names, its imports, and the built-in names. It does not see what the program that imports it declares. <!-- rule: module.own -->
 - **Only `pub` names leave a module.** Functions, types, interfaces, constants, methods and fields without `pub` are private to the module, whichever of its files declares them (`S0051`). `Type.{ ... }` in another module needs every field to be `pub`, and `Type(...)` a `pub` `new`. `Type()` without arguments gives the zero value of a type that has no `new`, private fields included. The variants of a `pub` enum are public. The body of a generic function may use the private names of its own module, whoever calls it, and a private method still makes its type fit an interface. <!-- rule: module.private -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->

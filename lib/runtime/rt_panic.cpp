@@ -2,6 +2,7 @@
 /// @brief Runtime trap and panic handling for `slang_rt`.
 
 #include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_string.h"
 
 #include <atomic>
 #include <cstdio>
@@ -27,6 +28,8 @@ void slang_rt_panic(const char* code, const char* message)
         cb(code, message);
         return;
     }
+    // What was printed comes before the message; the program stops anyhow.
+    (void)slang_rt_stdout_flush();
     std::fprintf(stderr, "panic[%s]: %s\n", code, message);
     std::abort();
 }

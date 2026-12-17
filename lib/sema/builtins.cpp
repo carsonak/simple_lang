@@ -408,19 +408,6 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
             .kind = std::move(hc),
         });
     }
-    // `buf.write_str(s)` on `*mut FmtBuf`
-    if (method == "write_str" && recv_ty == mod_.types.void_ty() &&
-        call.args.size() == 1) {
-        HirCall hc;
-        hc.callee_name = "__slang_fmt_write_str";
-        hc.args.push_back(std::move(recv));
-        hc.args.push_back(lower_expr(call.args[0], mod_.types.str_ty()));
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.void_ty(),
-            .span = span,
-            .kind = std::move(hc),
-        });
-    }
     return nullptr;
 }
 

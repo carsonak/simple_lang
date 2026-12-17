@@ -64,23 +64,22 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_stack_watch", &slang_rt_stack_watch);
     bind("slang_rt_trap_stale_ref", &slang_rt_trap_stale_ref);
 
-    bind("slang_rt_fmt_begin", &slang_rt_fmt_begin);
-    bind("slang_rt_fmt_str", &slang_rt_fmt_str);
     bind("slang_rt_fmt_str_repr", &slang_rt_fmt_str_repr);
     bind("slang_rt_fmt_char_repr", &slang_rt_fmt_char_repr);
     bind("slang_rt_fmt_ptr", &slang_rt_fmt_ptr);
+    bind("slang_rt_fmt_pad", &slang_rt_fmt_pad);
+    bind("slang_rt_string_grow", &slang_rt_string_grow);
+    bind("slang_rt_print_begin", &slang_rt_print_begin);
+    bind("slang_rt_print_end", &slang_rt_print_end);
+    bind("slang_rt_stdout_flush", &slang_rt_stdout_flush);
     bind("slang_rt_fmt_i64", &slang_rt_fmt_i64);
     bind("slang_rt_fmt_u64", &slang_rt_fmt_u64);
     bind("slang_rt_fmt_f64", &slang_rt_fmt_f64);
-    bind("slang_rt_fmt_char", &slang_rt_fmt_char);
-    bind("slang_rt_fmt_bool", &slang_rt_fmt_bool);
     bind("slang_rt_fmt_any", &slang_rt_fmt_any);
     bind("slang_rt_fmt_bigint", &slang_rt_fmt_bigint);
     bind("slang_rt_fmt_bigrat", &slang_rt_fmt_bigrat);
     bind("slang_rt_fmt_bigfloat", &slang_rt_fmt_bigfloat);
-    bind("slang_rt_fmt_print", &slang_rt_fmt_print);
     bind("slang_rt_fmt_panic", &slang_rt_fmt_panic);
-    bind("slang_rt_fmt_finish_string", &slang_rt_fmt_finish_string);
     bind("slang_rt_shared_new", &slang_rt_shared_new);
     bind("slang_rt_shared_retain", &slang_rt_shared_retain);
     bind("slang_rt_shared_drop", &slang_rt_shared_drop);
@@ -326,7 +325,9 @@ JitEngine::run_i64(std::string_view symbol_name)
         return std::unexpected(addr.error());
     using FnPtr = std::int64_t (*)();
     auto fn = reinterpret_cast<FnPtr>(*addr);
-    return fn();
+    const std::int64_t result = fn();
+    slang_rt_stdout_finish();
+    return result;
 }
 
 std::expected<std::string, std::string>
@@ -339,6 +340,7 @@ JitEngine::run_str(std::string_view symbol_name)
     auto fn = reinterpret_cast<FnPtr>(*addr);
     SlangString text{};
     fn(&text);
+    slang_rt_stdout_finish();
     std::string out(text.length > 0 ? text.data : "", text.length);
     slang_rt_mem_free(text.data);
     return out;

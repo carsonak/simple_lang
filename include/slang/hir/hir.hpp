@@ -39,8 +39,8 @@ struct HirFormatPart {
     bool is_expr = false;                                 ///< `true` for expression, `false` for literal text.
     std::string text = {};                                ///< Literal bytes when `is_expr == false`.
     std::unique_ptr<HirExpr> expr;                        ///< Typed expression when `is_expr == true`.
-    std::optional<ast::FormatSpec> spec = std::nullopt;   ///< Optional validated format specifier.
-    std::string spec_raw = {};                            ///< Owned copy of raw format specifier text.
+    std::optional<ast::FormatSpec> spec = std::nullopt;   ///< Format specifier that fits the type, without its text.
+    std::string spec_raw = {};                            ///< Text of the specifier.
 };
 
 /// @brief Typed integer literal expression (coerced to fixed-width `iN`/`uN` or `bigint`).

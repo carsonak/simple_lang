@@ -264,17 +264,15 @@ void IrEmitter::emit_error_status(llvm::Value* res, TypeId type,
     builder_.SetInsertPoint(err_bb);
     if (err != variants.end() && err->payload.size() == 1 &&
         !lower_type(err->payload[0])->isVoidTy()) {
-        llvm::Value* buf = builder_.CreateCall(
-            rt_fn("slang_rt_fmt_begin", ptr_ty_, {}), {});
+        const std::size_t depth = cleanups_.size();
+        llvm::Value* buf = begin_print();
         emit_append_cstr(buf, "error: ");
         llvm::Value* payload = builder_.CreateLoad(
             lower_type(err->payload[0]),
             enum_payload_ptr(place, enum_id, err->tag, 0));
-        emit_value_to_fmt_buf(buf, payload, err->payload[0], "", false);
-        builder_.CreateCall(rt_fn("slang_rt_fmt_print", void_ty_,
-                                  {ptr_ty_, i32_ty_, i32_ty_}),
-                            {buf, llvm::ConstantInt::get(i32_ty_, 1),
-                             llvm::ConstantInt::get(i32_ty_, 1)});
+        emit_value_to_fmt_buf(buf, payload, err->payload[0], false);
+        end_print(buf, true, true);
+        end_statement(depth);
     }
     builder_.CreateBr(end_bb);
 

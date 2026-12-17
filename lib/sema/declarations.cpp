@@ -447,7 +447,8 @@ void ModuleAnalyzer::check_called_by_language(const FnSig& sig)
             &mod_.types.get(sig.param_types[0]).kind);
         return self != nullptr && self->is_mut == is_drop &&
                (is_drop || sig.param_types[1] ==
-                               mod_.types.intern_pointer(mod_.types.void_ty(), true));
+                               mod_.types.intern_pointer(
+                                   struct_name_to_type_.at("std.core.FmtBuf"), true));
     };
     if (is_wanted())
         return;

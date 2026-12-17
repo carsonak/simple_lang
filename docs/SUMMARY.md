@@ -100,6 +100,7 @@
     - [S0055: 'drop', 'fmt' or 'repr' with other parameters](errors/S0055.md)
     - [S0056: argument name that does not fit](errors/S0056.md)
     - [S0057: misplaced '...' of an argument](errors/S0057.md)
+    - [S0058: format specifier that does not fit the type](errors/S0058.md)
     - [RT0000: fault in the compiler or its runtime](errors/RT0000.md)
     - [RT0001: division by zero](errors/RT0001.md)
     - [RT0002: reference into a region that was reset](errors/RT0002.md)
@@ -117,6 +118,7 @@
     - [RT0015: assertion failed](errors/RT0015.md)
     - [RT0016: integer overflow](errors/RT0016.md)
     - [RT0017: stack overflow](errors/RT0017.md)
+    - [RT0018: output that cannot be written](errors/RT0018.md)
 
 # Inside the compiler
 

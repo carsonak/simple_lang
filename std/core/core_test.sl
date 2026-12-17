@@ -147,3 +147,22 @@ fun option_gives_up_its_value() {
     var text = Option![String].Some(String("kept"));
     assert((text.take()).unwrap_or(String()).as_str() == "kept");
 }
+
+@[test]
+fun a_string_grows_and_keeps_its_memory() {
+    var s = String();
+    assert(s.is_empty() and s.cap() == 0 and s.as_str() == "");
+    for i <- 0..100 { s.push_str("ab"); s.push_char('é'); }
+    assert(s.len() == 400 and s.as_str()[396..] == "abé");
+    const cap = s.cap();
+    s.clear();
+    assert(s.is_empty() and s.cap() == cap);
+    s.push_char('a'); s.push_char('é'); s.push_char('€'); s.push_char('😀');
+    assert(s == "aé€😀" and s.as_bytes().len() == 10);
+    var sized = String(cap: 100);
+    sized.reserve(50);
+    assert(sized.cap() == 100);
+    sized.reserve(101);
+    assert(sized.cap() >= 200 and sized.is_empty());
+    assert(String("same") == String("same") and String("") == String());
+}

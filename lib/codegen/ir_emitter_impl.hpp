@@ -765,9 +765,62 @@ private:
 
     // formatting.cpp
 
+    /// @brief Calls a method of `std.core.FmtBuf`.
+    /// @param method Its name.
+    /// @param args The buffer and what is written.
+    void emit_buf_call(std::string_view method,
+                       std::initializer_list<llvm::Value*> args);
+
+    /// @brief Appends a fixed text.
     void emit_append_cstr(llvm::Value* buf, std::string_view text);
+
+    /// @brief Creates the constant that tells the runtime how to show a value.
+    /// @param spec Specification, or null for none.
+    /// @return Address of a SlangFmtSpec, or a null pointer.
+    llvm::Constant* format_spec(const ast::FormatSpec* spec);
+
+    /// @brief Appends a number.
+    /// @param buf Format buffer.
+    /// @param val Value.
+    /// @param ty Its type.
+    /// @param spec How to show it, or null.
+    /// @return `false` when the type is not a number; nothing is written then.
+    bool emit_number_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
+                         const ast::FormatSpec* spec);
+
+    /// @brief Appends the value of `{value:spec}`.
+    /// @param buf Format buffer.
+    /// @param val Value.
+    /// @param ty Its type, which understands @p spec.
+    /// @param spec How to show it, or null.
+    void emit_format_part(llvm::Value* buf, llvm::Value* val, TypeId ty,
+                          const ast::FormatSpec* spec);
+
+    /// @brief Appends a value in the way of its type.
+    /// @param buf Format buffer.
+    /// @param val Value.
+    /// @param ty Its type.
+    /// @param as_code Whether to write it as in a program.
     void emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeId ty,
-                               std::string_view spec, bool force_repr);
+                               bool as_code);
+
+    /// @brief Appends the parts of a format string.
+    void emit_format_parts(llvm::Value* buf, const HirFormatExpr& f);
+
+    /// @brief Whether a value in a format string is, or takes, a format buffer.
+    /// @param f Format string.
+    /// @return `true` when writing its parts one by one could mix two texts.
+    [[nodiscard]] bool uses_buffer(const HirFormatExpr& f) const;
+
+    /// @brief Makes the buffer of a call that prints, or of a message.
+    /// @return Buffer, which is destroyed with the statement.
+    llvm::AllocaInst* begin_print();
+
+    /// @brief Writes a buffer out and empties it.
+    /// @param buf Buffer from begin_print().
+    /// @param newline Whether a line break follows.
+    /// @param to_stderr Whether it goes to stderr instead of stdout.
+    void end_print(llvm::Value* buf, bool newline, bool to_stderr);
 
     /// @brief Whether a type is formatted by a function of its own.
     /// @param ty Type of the value.

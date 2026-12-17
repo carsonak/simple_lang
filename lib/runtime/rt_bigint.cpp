@@ -1,6 +1,8 @@
 /// @file
 /// @brief Runtime `extern "C"` bridge wrapping slang::BigInt for compiled code.
 
+#include "rt_format.hpp"
+
 #include "slang/runtime/rt_bigint.h"
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_string.h"
@@ -30,7 +32,26 @@ struct SlangBigRat {
 struct SlangBigFloat {
     slang::bigint::BigFloat value;
 };
+/// @endcond
 
+namespace {
+
+/// @brief Appends a decimal number.
+/// @param out Receives the text.
+/// @param text The number, with a minus sign when it is below zero.
+/// @param spec How to show it, or null.
+void append_decimal(SlangString& out, std::string_view text,
+                    const SlangFmtSpec* spec)
+{
+    const bool is_negative = text.starts_with('-');
+    if (is_negative)
+        text.remove_prefix(1);
+    slang::runtime::append_number(out, is_negative, text, 10, spec);
+}
+
+} // namespace
+
+/// @cond
 extern "C" {
 
 SlangBigInt* slang_rt_bigint_from_i64(int64_t value)
@@ -333,13 +354,23 @@ int32_t slang_rt_bigrat_cmp(const SlangBigRat* a, const SlangBigRat* b)
     return 0;
 }
 
-void slang_rt_fmt_bigrat(SlangFmtBuf* buf, const SlangBigRat* value,
-                         const char* spec)
+void slang_rt_fmt_bigint(SlangString* out, const SlangBigInt* value,
+                         const SlangFmtSpec* spec)
 {
-    if (buf == nullptr || value == nullptr)
-        return;
-    const std::string s = value->value.to_string();
-    slang_rt_fmt_str(buf, s.data(), static_cast<int64_t>(s.size()), spec);
+    const int radix = slang::runtime::radix_of(spec);
+    std::string digits = value->value.abs().to_string(radix).value_or("0");
+    if (spec != nullptr && spec->kind == 'x')
+        std::ranges::transform(digits, digits.begin(), [](char c) {
+            return c >= 'A' ? static_cast<char>(c - 'A' + 'a') : c;
+        });
+    slang::runtime::append_number(*out, value->value.is_negative(), digits,
+                                  radix, spec);
+}
+
+void slang_rt_fmt_bigrat(SlangString* out, const SlangBigRat* value,
+                         const SlangFmtSpec* spec)
+{
+    append_decimal(*out, value->value.to_string(), spec);
 }
 
 SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t prec_bits)
@@ -429,26 +460,18 @@ int32_t slang_rt_bigfloat_cmp(const SlangBigFloat* a, const SlangBigFloat* b)
     return 0;
 }
 
-void slang_rt_fmt_bigfloat(SlangFmtBuf* buf, const SlangBigFloat* value,
-                           const char* spec)
+void slang_rt_fmt_bigfloat(SlangString* out, const SlangBigFloat* value,
+                           const SlangFmtSpec* spec)
 {
-    if (buf == nullptr || value == nullptr)
-        return;
-    std::size_t digits = 0;
-    if (spec != nullptr) {
-        const std::string_view sv(spec);
-        const auto dot = sv.find('.');
-        if (dot != std::string_view::npos) {
-            std::size_t d = 0;
-            for (std::size_t i = dot + 1;
-                 i < sv.size() && sv[i] >= '0' && sv[i] <= '9'; ++i) {
-                d = d * 10U + static_cast<std::size_t>(sv[i] - '0');
-            }
-            digits = d;
-        }
-    }
-    const std::string s = value->value.to_string(digits);
-    slang_rt_fmt_str(buf, s.data(), static_cast<int64_t>(s.size()), "");
+    const bool is_fixed =
+        spec != nullptr && (spec->precision >= 0 || spec->kind == 'f');
+    append_decimal(*out,
+                   is_fixed ? value->value.to_fixed(
+                                  spec->precision < 0
+                                      ? 6
+                                      : static_cast<std::size_t>(spec->precision))
+                            : value->value.to_string(),
+                   spec);
 }
 
 } // extern "C"

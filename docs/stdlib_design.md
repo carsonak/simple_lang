@@ -112,15 +112,11 @@ Compiler directives use `@[...]` (leaving bare `@` and `@(...)` free for call op
 
 ---
 
-### 1.8 Formatting (`Display`, `Format`) & `Repr` (No Double Underscores)
+### 1.8 Formatting (`Display`) & `Repr` (No Double Underscores)
 Every type can opt into user-facing formatting and/or valid-code representation without double-underscore method names:
 ```slang
 pub interface Display {
     fun fmt(self: *Self, buf: *mut FmtBuf);
-}
-
-pub interface Format {
-    fun fmt_with(self: *Self, spec: str, buf: *mut FmtBuf);
 }
 
 pub interface Repr {
@@ -134,7 +130,9 @@ pub interface Repr {
   - Dynamic collections (`Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`) implement `Repr` manually to emit **valid empty constructor code** without dumping element data (e.g., `collections.Vec![i64](cap: 1024)`). `repr` names types as a program does that imports their module. Containers of your own get that name with `type_name![T]()`. <!-- rule: fmt.repr accept-only -->
 - **Printing & Format Strings**:
   - Builtins: `print(val)`, `println(val)`, `eprint(val)`, `eprintln(val)`, and `dbg(expr)` (prints `[file:line] expr = <repr>` to `stderr` and returns `expr`).
-  - Format strings `f"..."`: `{x}` uses `Display` (falling back to `Repr`); `{x:r}` forces `Repr`; `{x:x}` / `{x:.2f}` / `{n:z}` use `Format` specs. `f"..."` gives an owned `String`, allocated in the active `Region` or else on the heap.
+  - Format strings `f"..."`: `{x}` uses `Display` (falling back to `Repr`); `{x:r}` forces `Repr`; `{x:x}` / `{x:.2f}` / `{n:z}` are [specifiers](specification.md#2-lexical-structure-implemented-today). `f"..."` gives an owned `String`, allocated in the active `Region` or else on the heap.
+  - `FmtBuf` is what `fmt` and `repr` write into, with `write_str` and `write_char`. `f"..."`, `print`, and `fmt` methods that call each other all append to one buffer, so no text is made to be copied.
+- **`String`** is a struct of `std.core`, known everywhere without an import. It holds an address, a length, a capacity, and the region it belongs to, and takes no memory while it is empty. `String(text)` copies a text and `String(cap: n)` takes memory in advance. Its methods are `len`, `cap`, `is_empty`, `as_str`, `as_bytes`, `push_str`, `push_char`, `reserve`, and `clear`.
 
 ---
 

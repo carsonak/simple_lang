@@ -94,6 +94,7 @@ SLANG_CODE(S0054, Error, "reference to a field of a packed struct")
 SLANG_CODE(S0055, Error, "'drop', 'fmt' or 'repr' with other parameters")
 SLANG_CODE(S0056, Error, "argument name that does not fit")
 SLANG_CODE(S0057, Error, "misplaced '...' of an argument")
+SLANG_CODE(S0058, Error, "format specifier that does not fit the type")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")
@@ -113,3 +114,4 @@ SLANG_CODE(RT0014, Trap, "'panic' called")
 SLANG_CODE(RT0015, Trap, "assertion failed")
 SLANG_CODE(RT0016, Trap, "integer overflow")
 SLANG_CODE(RT0017, Trap, "stack overflow")
+SLANG_CODE(RT0018, Trap, "output that cannot be written")

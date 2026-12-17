@@ -302,6 +302,9 @@ bool TypeTable::is_numeric(TypeId id) const noexcept
 
 std::string TypeTable::to_string(TypeId id) const
 {
+    // Known everywhere by this name, which nothing else can have.
+    if (id == string_id_)
+        return "String";
     return std::visit(
         [this](const auto& t) -> std::string {
             using T = std::decay_t<decltype(t)>;

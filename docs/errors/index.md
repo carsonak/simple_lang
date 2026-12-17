@@ -101,6 +101,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0055](S0055.md) | 'drop', 'fmt' or 'repr' with other parameters |
 | [S0056](S0056.md) | argument name that does not fit |
 | [S0057](S0057.md) | misplaced '...' of an argument |
+| [S0058](S0058.md) | format specifier that does not fit the type |
 
 ## Programs that were stopped
 
@@ -123,3 +124,4 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0015](RT0015.md) | assertion failed |
 | [RT0016](RT0016.md) | integer overflow |
 | [RT0017](RT0017.md) | stack overflow |
+| [RT0018](RT0018.md) | output that cannot be written |

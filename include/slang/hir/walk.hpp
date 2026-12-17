@@ -19,6 +19,12 @@ namespace slang::hir {
 void for_each_expression(const HirBlock* block,
                          const std::function<void(const HirExpr&)>& visit);
 
+/// @brief Calls @p visit for an expression and for each one in it.
+/// @param expr Expression to walk; may be null.
+/// @param visit Receives each expression.
+void for_each_expression(const HirExpr* expr,
+                         const std::function<void(const HirExpr&)>& visit);
+
 } // namespace slang::hir
 
 #endif // SLANG_HIR_WALK_HPP

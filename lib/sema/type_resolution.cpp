@@ -95,9 +95,6 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 if (auto bi = mod_.types.resolve_builtin(name))
                     return *bi;
 
-                if (name == "FmtBuf" || name == "SlangFmtBuf")
-                    return mod_.types.void_ty();
-
                 if (alias_decls_.contains(name)) {
                     if (!resolving_aliases_.insert(name).second) {
                         diag_.report(

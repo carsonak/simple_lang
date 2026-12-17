@@ -6,10 +6,13 @@
 
 #include "parser_internal.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace slang::parser {
@@ -65,59 +68,98 @@ const ast::Expr* Parser::parse_fstring(ast::BumpArena& arena)
     });
 }
 
+namespace {
+
+/// @brief Reads the character that a text starts with.
+/// @param text Text, which may be anything.
+/// @return Scalar value and number of bytes; 0 and the whole length when it is
+///         not UTF-8.
+std::pair<std::uint32_t, std::size_t> first_character(std::string_view text)
+{
+    const std::pair<std::uint32_t, std::size_t> none{0, text.size()};
+    if (text.empty())
+        return none;
+    const auto lead = static_cast<unsigned char>(text[0]);
+    if (lead < 0x80U)
+        return {lead, 1};
+    const std::size_t length =
+        lead >= 0xF0U ? 4 : (lead >= 0xE0U ? 3 : (lead >= 0xC2U ? 2 : 0));
+    if (length == 0 || lead > 0xF4U || text.size() < length)
+        return none;
+    std::uint32_t code = lead & (0x7FU >> length);
+    for (const char c : text.substr(1, length - 1)) {
+        const auto byte = static_cast<unsigned char>(c);
+        if ((byte & 0xC0U) != 0x80U)
+            return none;
+        code = (code << 6U) | (byte & 0x3FU);
+    }
+    constexpr std::array<std::uint32_t, 5> kSmallest{0, 0, 0x80, 0x800, 0x10000};
+    const bool is_surrogate = code >= 0xD800U && code <= 0xDFFFU;
+    if (code < kSmallest[length] || code > 0x10FFFFU || is_surrogate)
+        return none;
+    return {code, length};
+}
+
+} // namespace
+
 std::optional<ast::FormatSpec>
 Parser::parse_format_spec(ast::BumpArena& arena, const lexer::Token& spec_tok)
 {
     const std::string_view raw = arena.intern(spec_tok.lexeme);
-    ast::FormatSpec out{.raw = raw};
+    ast::FormatSpec out{.raw = raw, .span = spec_tok.span};
     std::size_t i = 0;
+    const auto next_is = [&](std::string_view any) {
+        return i < raw.size() && any.contains(raw[i]);
+    };
+    // As wide as any terminal or file needs; more is a mistake.
+    constexpr std::uint32_t kMost = 65535;
+    const auto number = [&] {
+        std::uint32_t value = 0;
+        for (; next_is("0123456789"); ++i)
+            value = std::min(value * 10U + static_cast<std::uint32_t>(raw[i] - '0'),
+                             kMost + 1U);
+        if (value > kMost)
+            diag_.report(Code::P0012,
+                         support::format("a number in the format spec ':{}' is "
+                                         "too large",
+                                         raw),
+                         spec_tok.span,
+                         support::format("the largest is {}", kMost));
+        return value;
+    };
 
-    auto is_align = [](char c) { return c == '<' || c == '>' || c == '^'; };
-    if (i + 1 < raw.size() && is_align(raw[i + 1])) {
-        out.fill = raw[i];
-        out.align = raw[i + 1];
-        i += 2;
-    } else if (i < raw.size() && is_align(raw[i])) {
+    // Any character can fill the width, also one of several bytes.
+    if (const auto [first, length] = first_character(raw);
+        length < raw.size() &&
+        std::string_view("<>^").contains(raw[length])) {
+        out.fill = first;
+        out.align = raw[length];
+        i = length + 1;
+    } else if (next_is("<>^")) {
         out.align = raw[i++];
     }
-
-    if (i < raw.size() && (raw[i] == '+' || raw[i] == '-' || raw[i] == ' '))
+    if (next_is("+- "))
         out.sign = raw[i++];
-
-    if (i < raw.size() && raw[i] == '#') {
+    if (next_is("#")) {
         out.alternate = true;
         ++i;
     }
-
-    if (i < raw.size() && raw[i] == '0') {
+    if (next_is("0")) {
         out.zero_pad = true;
         ++i;
     }
-
-    if (i < raw.size() && raw[i] >= '0' && raw[i] <= '9') {
-        std::uint32_t w = 0;
-        while (i < raw.size() && raw[i] >= '0' && raw[i] <= '9') {
-            w = (w * 10U) + static_cast<std::uint32_t>(raw[i] - '0');
-            ++i;
-        }
-        out.width = w;
-    }
-
-    if (i < raw.size() && raw[i] == '.') {
+    if (next_is("0123456789"))
+        out.width = number();
+    if (next_is(".")) {
         ++i;
-        if (i >= raw.size() || raw[i] < '0' || raw[i] > '9') {
+        if (!next_is("0123456789")) {
             diag_.report(Code::P0012,
                          support::format("invalid precision in format spec ':{}'",
                                      raw),
                          spec_tok.span);
             return out;
         }
-        std::uint32_t prec = 0;
-        while (i < raw.size() && raw[i] >= '0' && raw[i] <= '9') {
-            prec = (prec * 10U) + static_cast<std::uint32_t>(raw[i] - '0');
-            ++i;
-        }
-        out.precision = prec;
+        out.precision = number();
     }
 
     if (i < raw.size()) {

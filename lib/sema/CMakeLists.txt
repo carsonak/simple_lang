@@ -16,6 +16,7 @@ add_library(
     generics.cpp
     integer_methods.cpp
     json_derive.cpp
+    format_specs.cpp
     literals.cpp
     module_analyzer.cpp
     names.cpp

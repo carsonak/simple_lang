@@ -6,6 +6,9 @@
 /// too far always hits them, close to the stack pointer.
 
 #include "slang/runtime/rt_stack.h"
+#include "slang/runtime/rt_string.h"
+
+#include "rt_unwatched.hpp"
 
 #include <csignal>
 #include <cstddef>
@@ -23,14 +26,6 @@
 /// @brief ThreadSanitizer's note of each call, in programs built with `--race`.
 /// @param caller Where the call came from.
 extern "C" [[gnu::weak]] void __tsan_func_entry(void* caller);
-
-/// For functions that run when ThreadSanitizer has no room to note a call: they
-/// must not be noted either, and call nothing that is.
-#if defined(__clang__)
-#define SLANG_RT_UNWATCHED [[clang::disable_sanitizer_instrumentation]]
-#else
-#define SLANG_RT_UNWATCHED [[gnu::no_sanitize("thread")]]
-#endif
 
 namespace {
 
@@ -94,6 +89,7 @@ SLANG_RT_UNWATCHED void on_invalid_access(int /*signal*/, siginfo_t* info,
         ::sigaction(SIGSEGV, &g_previous, nullptr);
         return;
     }
+    slang_rt_stdout_rescue();
     // Only what is safe in a signal handler: no formatting, no allocation.
     constexpr char message[] =
         "panic[RT0017]: stack overflow: calls are nested too deeply, or local "

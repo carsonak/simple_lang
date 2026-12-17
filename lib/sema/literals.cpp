@@ -101,11 +101,16 @@ ModuleAnalyzer::lower_format_string(const ast::FormatStringExpr& e,
             });
         } else {
             auto sub = lower_expr(part.expr, kInvalidTypeId);
+            auto spec = part.spec;
+            if (spec) {
+                check_format_spec(*spec, sub->type);
+                spec->raw = {}; // It ends with the syntax tree.
+            }
             hf.parts.push_back(HirFormatPart{
                 .is_expr = true,
                 .text = {},
                 .expr = std::move(sub),
-                .spec = part.spec,
+                .spec = spec,
                 .spec_raw = part.spec
                                 ? std::string(part.spec->raw)
                                 : std::string{},

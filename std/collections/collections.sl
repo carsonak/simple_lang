@@ -18,7 +18,6 @@ extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, new_size: i64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
-extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: RawPtr, len: i64, spec: RawPtr);
 
 @[coroutines(any)]
 pub struct Vec![T] {
@@ -217,8 +216,7 @@ pub struct Vec![T] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![Vec![T]]()}(cap: {self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![Vec![T]]()}(cap: {self.cap})");
     }
 
     @[unsafe]
@@ -339,8 +337,7 @@ pub struct ByteBuf {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![ByteBuf]()}(cap: {self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![ByteBuf]()}(cap: {self.cap})");
     }
 
     @[unsafe]
@@ -386,8 +383,7 @@ pub struct List {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![List]()}(cap: {self.items.cap()})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![List]()}(cap: {self.items.cap()})");
     }
 }
 
@@ -518,8 +514,7 @@ pub struct Deque![T] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![Deque![T]]()}(cap: {self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![Deque![T]]()}(cap: {self.cap})");
     }
 
     @[unsafe]
@@ -595,8 +590,7 @@ pub struct BinaryHeap![T: Ord] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})");
     }
 }
 
@@ -811,8 +805,7 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![HashMap![K, V]]()}(cap: {self.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap})");
     }
 
     @[unsafe]
@@ -863,7 +856,6 @@ pub struct HashSet![T: Eq + Hash] {
 
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        const s = f"{type_name![HashSet![T]]()}(cap: {self.inner.cap})";
-        slang_rt_fmt_str(buf, str_ptr(s), s.len() as i64, 0 as RawPtr);
+        buf.write_str(f"{type_name![HashSet![T]]()}(cap: {self.inner.cap})");
     }
 }

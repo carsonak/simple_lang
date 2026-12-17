@@ -1,7 +1,8 @@
 set(
     sources
     rt_panic.cpp
-    rt_string.cpp
+    rt_format.cpp
+    rt_output.cpp
     rt_bigint.cpp
     rt_region.cpp
     rt_shared.cpp

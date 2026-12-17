@@ -9,10 +9,12 @@
 /// @brief Compiles a program against the in-tree std, runs it, and returns its exit code.
 /// @param name Unique name of the temporary build directory.
 /// @param src Complete source of `main.sl`.
+/// @param command What the shell runs in the build directory.
 /// @return Exit code, or -1 when building or running fails.
 /// @note The program runs inside its build directory, which is removed afterwards.
 /// @note ASan builds report leaks and memory errors through the exit code.
-int run_std_program(const std::string& name, const std::string& src);
+int run_std_program(const std::string& name, const std::string& src,
+                    const std::string& command = "./program");
 
 /// @brief Compiles a program that imports std and should be rejected.
 /// @param name Unique temporary directory name.

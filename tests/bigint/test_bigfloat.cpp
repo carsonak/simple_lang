@@ -14,6 +14,11 @@ TEST_CASE("BigFloat arithmetic, parsing, and high-precision sqrt",
     const auto a = BigFloat::parse("1.5", 128).value();
     const auto b = BigFloat::parse("0.25", 128).value();
     CHECK((a + b).to_string(10) == "1.75");
+    CHECK((a + b).to_fixed(0) == "2");
+    CHECK((a + b).to_fixed(4) == "1.7500");
+    // Half-way goes to the even digit, as for `double`.
+    CHECK(b.to_fixed(1) == "0.2");
+    CHECK((-b).to_fixed(3) == "-0.250");
     CHECK((a - b).to_string(10) == "1.25");
     CHECK((a * b).to_string(10) == "0.375");
     CHECK(a.checked_div(b).value().to_string(10) == "6");

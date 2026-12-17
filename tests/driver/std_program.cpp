@@ -19,7 +19,8 @@
 using slang::driver::Driver;
 using slang::driver::DriverOptions;
 
-int run_std_program(const std::string& name, const std::string& src)
+int run_std_program(const std::string& name, const std::string& src,
+                    const std::string& command)
 {
     namespace fs = std::filesystem;
     const fs::path std_dir = SLANG_SOURCE_STD_DIR;
@@ -46,7 +47,7 @@ int run_std_program(const std::string& name, const std::string& src)
     if (!fs::exists(exe_out))
         return -1;
     const int rc =
-        std::system(std::format("cd '{}' && ./program", tmp.string()).c_str());
+        std::system(std::format("cd '{}' && {}", tmp.string(), command).c_str());
     fs::remove_all(tmp, ec);
     return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
 }
