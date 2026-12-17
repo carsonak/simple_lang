@@ -74,13 +74,18 @@ pub struct Vec![T] {
 
     @[unsafe]
     pub fun reserve(self: *mut Self, min_cap: usize) {
-        if min_cap <= self.cap {
-            return;
+        if min_cap > self.cap {
+            self.grow(self.length, min_cap);
         }
+    }
+
+    /// Takes more memory, and moves the first `used` elements there.
+    @[unsafe]
+    fun grow(self: *mut Self, used: usize, min_cap: usize) {
         const new_cap = grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
         const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
-        if self.length > 0 {
-            slang_rt_mem_copy(fresh, self.data, (self.length * size_of![T]()) as i64);
+        if used > 0 {
+            slang_rt_mem_copy(fresh, self.data, (used * size_of![T]()) as i64);
         }
         self.arena.free(self.data, self.cap * size_of![T]());
         self.data = fresh;
@@ -96,7 +101,8 @@ pub struct Vec![T] {
     pub fun push(self: *mut Self, val: T) {
         self.arena.check();
         if self.length >= self.cap {
-            self.reserve(self.length + 1);
+            // It is full. Counting from `cap`, loops need only one counter.
+            self.grow(self.cap, self.cap + 1);
         }
         ptr_write![T](self.slot(self.length), move val);
         self.length += 1;
@@ -268,6 +274,12 @@ pub struct ByteBuf {
         if needed <= self.cap {
             return;
         }
+        self.grow(needed);
+    }
+
+    /// Takes more memory, for at least `needed` bytes.
+    @[unsafe]
+    fun grow(self: *mut Self, needed: usize) {
         const new_cap = grown(self.cap, if needed < 64 { yield 64; } else { yield needed; });
         self.data = slang_rt_mem_realloc(self.data, new_cap as i64);
         self.cap = new_cap;
@@ -275,7 +287,9 @@ pub struct ByteBuf {
 
     @[unsafe]
     pub fun push_byte(self: *mut Self, b: u8) {
-        self.reserve(1);
+        if self.length >= self.cap {
+            self.grow(self.cap + 1);
+        }
         ptr_write![u8](ptr_offset(self.data, self.length), b);
         self.length += 1;
     }

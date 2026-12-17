@@ -78,6 +78,9 @@ pub struct JsonReader![R: io.Reader] {
     input: io.BufReader![R];
     /// Bytes of the current string or number.
     text: collections.ByteBuf;
+    /// The innermost container, when there is one.
+    inner: u8;
+    /// Those around it, one for each container that is open.
     open: collections.Vec![u8];
     expect: u8;
     pos: usize;
@@ -87,6 +90,7 @@ pub struct JsonReader![R: io.Reader] {
         return JsonReader![R].{
             input: io.BufReader(move source),
             text: collections.ByteBuf(64),
+            inner: IN_ARRAY,
             open: collections.Vec![u8](),
             expect: READ_VALUE,
             pos: 0,
@@ -149,7 +153,7 @@ pub struct JsonReader![R: io.Reader] {
                 return self.close(b);
             }
             self.skip();
-            self.expect = if self.open.as_slice()[depth - 1] == IN_OBJECT { yield READ_KEY; } else { yield READ_VALUE; };
+            self.expect = if self.inner == IN_OBJECT { yield READ_KEY; } else { yield READ_VALUE; };
             b = self.peek_token()?;
         }
         if self.expect == READ_KEY or self.expect == READ_KEY_OR_END {
@@ -176,13 +180,13 @@ pub struct JsonReader![R: io.Reader] {
 
     /// Ends the innermost container, whose closing bracket `b` must be.
     fun close(self: *mut Self, b: i32) -> Result![JsonToken, JsonError] {
-        const in_object = self.open.as_slice()[self.open.len() - 1] == IN_OBJECT;
+        const in_object = self.inner == IN_OBJECT;
         const closing: i32 = if in_object { yield 125; } else { yield 93; };
         if b != closing {
             return Result.Err(self.unexpected(b));
         }
         self.skip();
-        self.open.pop();
+        self.inner = self.open.pop().unwrap_or(IN_ARRAY);
         self.expect = READ_COMMA_OR_END;
         return Result.Ok(if in_object { yield JsonToken.EndObject; } else { yield JsonToken.EndArray; });
     }
@@ -194,11 +198,13 @@ pub struct JsonReader![R: io.Reader] {
             }
             self.skip();
             if b == 123 {
-                self.open.push(IN_OBJECT);
+                self.open.push(self.inner);
+                self.inner = IN_OBJECT;
                 self.expect = READ_KEY_OR_END;
                 return Result.Ok(JsonToken.BeginObject);
             }
-            self.open.push(IN_ARRAY);
+            self.open.push(self.inner);
+            self.inner = IN_ARRAY;
             self.expect = READ_VALUE_OR_END;
             return Result.Ok(JsonToken.BeginArray);
         }
