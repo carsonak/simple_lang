@@ -22,6 +22,10 @@ ALLOWED = 0.03
 BASELINE = HERE / "baseline.json"
 # These run on several threads, whose waiting is counted as well
 UNSTEADY = {"chan", "spawn"}
+# Each run seeds its hash maps anew, and more or fewer keys collide. The lowest
+# of several counts is the one without bad luck.
+SEEDED = {"json", "map"}
+SEEDED_RUNS = 6
 
 
 def count(name: str, out: Path, slangc: Path) -> int:
@@ -32,15 +36,18 @@ def count(name: str, out: Path, slangc: Path) -> int:
         data = out / "small.json"
         write_json(data, SMALL[name])
         argument = str(data)
-    result = subprocess.run(
-        ["valgrind", "--tool=cachegrind", "--cache-sim=no",
-         "--cachegrind-out-file=/dev/null", *command, argument],
-        check=True, capture_output=True, text=True,
-    )
-    found = re.search(r"I\s+refs:\s+([\d,]+)", result.stderr)
-    if found is None:
-        sys.exit(f"{name}: valgrind printed no count\n{result.stderr}")
-    return int(found[1].replace(",", ""))
+    counts = []
+    for _ in range(SEEDED_RUNS if name in SEEDED else 1):
+        result = subprocess.run(
+            ["valgrind", "--tool=cachegrind", "--cache-sim=no",
+             "--cachegrind-out-file=/dev/null", *command, argument],
+            check=True, capture_output=True, text=True,
+        )
+        found = re.search(r"I\s+refs:\s+([\d,]+)", result.stderr)
+        if found is None:
+            sys.exit(f"{name}: valgrind printed no count\n{result.stderr}")
+        counts.append(int(found[1].replace(",", "")))
+    return min(counts)
 
 
 def main() -> int:
