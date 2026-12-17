@@ -91,20 +91,14 @@ std::expected<void, std::string> IrEmitter::emit()
     for (const auto& fn : hir_.functions)
         declare_function(fn);
 
-    // Step 3: Emit function bodies.
-    for (const auto& fn : hir_.functions) {
-        if (fn.is_extern || !fn.intrinsic_name.empty() ||
-            fn.body == nullptr)
-            continue;
-        emit_function_body(fn);
-        if (fn.is_suspending)
-            emit_coro_dual_entry(fn);
-    }
-
-    // Step 4: Optional C-ABI `int main(int argc, char** argv)` entry shim for AOT binaries.
+    // Step 3: Emit function bodies. A program needs only those that its entry
+    // leads to; without an entry, anything may be called from outside.
     llvm::Function* run_entry = nullptr;
     if (opts_.emit_entry_shim || opts_.emit_run_entry)
         run_entry = emit_run_entry();
+    emit_function_bodies(run_entry == nullptr);
+
+    // Step 4: Optional C-ABI `int main(int argc, char** argv)` entry shim for AOT binaries.
     if (opts_.emit_entry_shim && run_entry != nullptr) {
         if (const auto user_main = fn_map_.find("main");
             user_main != fn_map_.end()) {
@@ -153,6 +147,35 @@ std::expected<void, std::string> IrEmitter::emit()
     if (!internal_error_.empty())
         return std::unexpected(internal_error_);
     return {};
+}
+
+void IrEmitter::emit_function_bodies(bool all)
+{
+    std::vector<const HirFunction*> waiting;
+    for (const auto& fn : hir_.functions) {
+        if (!fn.is_extern && fn.intrinsic_name.empty() && fn.body != nullptr)
+            waiting.push_back(&fn);
+    }
+    // Each body can be the first to use other functions.
+    for (bool found = true; found;) {
+        found = false;
+        std::vector<const HirFunction*> unused;
+        for (const HirFunction* fn : waiting) {
+            if (!all && fn_map_.at(fn->name)->use_empty()) {
+                unused.push_back(fn);
+                continue;
+            }
+            emit_function_body(*fn);
+            if (fn->is_suspending)
+                emit_coro_dual_entry(*fn);
+            found = true;
+        }
+        waiting = std::move(unused);
+    }
+    for (const HirFunction* fn : waiting) {
+        fn_map_.at(fn->name)->eraseFromParent();
+        fn_map_.erase(fn->name);
+    }
 }
 
 llvm::Function* IrEmitter::emit_run_entry()

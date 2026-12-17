@@ -248,6 +248,39 @@ pub fun sum_pair(p: Pair) -> i64 {
     std::filesystem::remove(obj_path, ec);
 }
 
+TEST_CASE("A program is translated without what its entry does not lead to",
+          "[codegen]")
+{
+    SourceBuffer buf("used.sl", R"(
+struct Held { n: i64; fun drop(self: *mut Self) { ended(); } }
+fun ended() {}
+fun pointed(x: i64) -> i64 { return x; }
+fun used() -> i64 { const h = Held.{ n: 1 }; const f = pointed; return f(h.n); }
+fun unused() -> i64 { return only_there(); }
+fun only_there() -> i64 { return 2; }
+fun itself(n: i64) -> i64 { return itself(n); }
+fun main() { _ = used(); }
+)");
+    DiagnosticEngine diag;
+    const auto parsed = Parser(buf, diag).parse_program();
+    const auto hir = SemanticAnalyzer(diag).analyze("", parsed.program);
+    REQUIRE_FALSE(diag.has_errors());
+    const auto has = [&](const EmitOptions& options, std::string_view name) {
+        LlvmBackendContext backend;
+        const auto mod = emit_llvm_ir(backend, hir, options);
+        REQUIRE(mod.has_value());
+        return (*mod)->getFunction(name) != nullptr;
+    };
+    const EmitOptions program{.emit_entry_shim = true};
+    for (const auto* name : {"_.used", "_.pointed", "Held.drop", "_.ended"})
+        CHECK(has(program, name));
+    for (const auto* name : {"_.unused", "_.only_there", "_.itself"}) {
+        CHECK_FALSE(has(program, name));
+        // An object file may be used by others.
+        CHECK(has(EmitOptions{}, name));
+    }
+}
+
 TEST_CASE("Synthesized Repr emits valid re-parseable simple_lang code and custom Display/Repr works",
           "[codegen][repr][fmt]")
 {

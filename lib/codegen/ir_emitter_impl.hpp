@@ -163,6 +163,11 @@ private:
     void declare_function(const HirFunction& fn);
     void emit_function_body(const HirFunction& fn);
 
+    /// @brief Emits the bodies of functions, and removes the ones left out.
+    /// @param all Every function; otherwise only those that the code emitted so far
+    ///        leads to.
+    void emit_function_bodies(bool all);
+
     /// @brief Describes a source file for DWARF.
     /// @param path Path as given to the compiler.
     /// @return Debug metadata node.
