@@ -12,6 +12,6 @@ fun f() {
     wait u;
     const v = cor read(x.&);
     x = 5;                     //~ S0043
-    wait v;
+    _ = wait v;
     cor cell(core.Rc(1));      //~ S0043
 }

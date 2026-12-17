@@ -80,7 +80,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0033](S0033.md) | 'match' with a missing or unreachable arm |
 | [S0034](S0034.md) | impossible conversion |
 | [S0036](S0036.md) | missing or unsupported 'main' |
-| [S0037](S0037.md) | ignored Result |
+| [S0037](S0037.md) | value that nothing uses |
 | [S0038](S0038.md) | raw memory outside '@[unsafe]' |
 | [S0039](S0039.md) | region used outside its block |
 | [S0040](S0040.md) | 'str' literal that is not UTF-8 |

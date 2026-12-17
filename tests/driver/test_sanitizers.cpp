@@ -118,8 +118,8 @@ fun work(count: *Count) -> i64 {
 fun main() {
     const count = Count();
     const task = cor work(count.&);
-    work(count.&);
-    wait task;
+    _ = work(count.&);
+    _ = wait task;
     println(f"{count.at}");
 }
 )";

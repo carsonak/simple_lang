@@ -228,7 +228,7 @@ pub struct File {
     @[unsafe]
     pub fun drop(self: *mut Self) {
         if self.fd >= 0 {
-            slang_rt_os_close(self.fd);
+            _ = slang_rt_os_close(self.fd);
             self.fd = -1;
         }
     }
@@ -286,7 +286,7 @@ pub fun metadata(path: str) -> Result![Metadata, io.IoError] {
 pub fun read_all(path: str) -> Result![collections.ByteBuf, io.IoError] {
     var f = File.open(path)?;
     var out = collections.ByteBuf();
-    f.read_to_end(out.&mut)?;
+    _ = f.read_to_end(out.&mut)?;
     return Result![collections.ByteBuf, io.IoError].Ok(out);
 }
 
@@ -341,7 +341,7 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> Result![collections.Vec![u8]
         Result.Ok(opened) => {
             var f = move opened;
             mode = f.metadata()?.mode;
-            f.read_to_end(old.&mut)?;
+            _ = f.read_to_end(old.&mut)?;
         }
         Result.Err(e) => {
             const missing = match e { io.IoError.NotFound => true, _ => false, };
@@ -355,7 +355,7 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> Result![collections.Vec![u8]
     // A random name keeps concurrent edits apart, and `exclusive` refuses to
     // follow a link somebody else planted there.
     var seed: u64 = 0;
-    byte_count(slang_rt_os_getrandom(seed.&mut as RawPtr, 8))?;
+    _ = byte_count(slang_rt_os_getrandom(seed.&mut as RawPtr, 8))?;
     var tmp = String(path);
     tmp.push_str(".");
     for var i = 0; i < 16; i += 1 {

@@ -334,11 +334,16 @@ int ReplSession::handle_meta_command(std::string_view cmd, std::ostream& out,
         }
         sema::SemanticAnalyzer sa(diags, logger_);
         auto hir_mod = sa.analyze("repl", parsed.program);
-        if (diags.has_errors()) {
-            for (const auto& d : diags.diagnostics())
-                diag::render_diagnostic(d, buf, err, 1);
-            return 1;
+        bool has_errors = false;
+        for (const auto& d : diags.diagnostics()) {
+            // The value is looked at here, not used.
+            if (d.code == diag::Code::S0037)
+                continue;
+            diag::render_diagnostic(d, buf, err, 1);
+            has_errors = true;
         }
+        if (has_errors)
+            return 1;
         if (want_hir) {
             hir::print_hir(hir_mod, out);
             return 0;

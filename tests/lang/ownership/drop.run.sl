@@ -15,7 +15,7 @@ fun main() {
     println("");
     { const p = Pair.{ a: make(1), b: make(2) }; }
     println("");
-    _ = make(5); print("next "); make(6); print("next ");
+    _ = make(5); print("next "); _ = make(6); print("next ");
     println("");
     const m = make(7); take(move m); println("after");
     const o = Option![D].Some(make(8));

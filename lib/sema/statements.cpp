@@ -321,11 +321,11 @@ ModuleAnalyzer::lower_expr_stmt(const ast::ExprStmt& s, source::SourceSpan span)
                  ? lower_match_expr(*me, kInvalidTypeId,
                                     s.expr->span, true)
                  : lower_expr(s.expr, kInvalidTypeId);
-    if (me == nullptr)
-        check_used_result(*e);
     const bool is_construct = std::holds_alternative<ast::IfExpr>(s.expr->kind) ||
                               std::holds_alternative<ast::BlockExpr>(s.expr->kind) ||
                               std::holds_alternative<ast::RegionExpr>(s.expr->kind);
+    if (!is_construct && me == nullptr)
+        check_used_result(*e);
     if (is_construct && e->type != mod_.types.void_ty() &&
         e->type != mod_.types.never_ty() && e->type != mod_.types.error_ty())
         report_once(Code::S0048,

@@ -15,11 +15,11 @@ fun main() {
 
     // Parts with a constructor are made by it, each its own.
     var h: Holder;
-    h.counts.insert("a", 1);
+    _ = h.counts.insert("a", 1);
     h.text.push_str("text");
     println(f"{h.c.v} {h.counts.len()} {h.text} {h.next.is_none()}");
     var many: [3]Holder;
-    many[0].counts.insert("a", 1);
+    _ = many[0].counts.insert("a", 1);
     println(f"{many[0].counts.len()} {many[1].counts.len()} {many[2].c.v}");
 
     const pair = Pair![i64, C]();

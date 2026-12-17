@@ -79,8 +79,8 @@ fun map_keeps_the_last_value_of_a_key() {
 @[test]
 fun map_finds_its_keys_after_growing_and_removing() {
     var m = HashMap![i64, i64]();
-    for i <- 0..1000 { m.insert(i, i * i); }
-    for i <- 0..1000 { if i % 3 == 0 { m.remove(i); } }
+    for i <- 0..1000 { _ = m.insert(i, i * i); }
+    for i <- 0..1000 { if i % 3 == 0 { _ = m.remove(i); } }
     assert(m.len() == 666);
     for i <- 0..1000 {
         const found = match m.get(i) { Option.Some(x) => x.*, Option.None => -1 };
@@ -94,7 +94,7 @@ fun map_owns_its_keys_and_values() {
     for i <- 0..40 {
         var v = Vec![String]();
         v.push(f"value {i}");
-        m.insert(f"key {i % 10}", move v);
+        _ = m.insert(f"key {i % 10}", move v);
     }
     assert(m.len() == 10);
     m.clear();
@@ -152,7 +152,7 @@ fun table(n: i64) -> HashMap![i64, Vec![i64]] {
     for i <- 0..n {
         var v = Vec![i64]();
         for j <- 0..i { v.push(j); }
-        m.insert(i, move v);
+        _ = m.insert(i, move v);
     }
     return m;
 }

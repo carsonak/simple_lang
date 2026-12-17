@@ -202,7 +202,7 @@ The language has no exceptions, so a declared type is a promise that every way o
 - **Constructors**: `Type(args)` runs the type's `new`. It has no other spelling: `Type.new(args)` is an error (`S0046`). A type without `new` takes no arguments (`S0016`); `Type.{ field: value }` names its fields. <!-- rule: fun.constructor -->
 - **Methods outside the body**: `fun Point.norm(self: *Self) -> f64 { ... }` gives `Point` a method, from any file of the module that declares `Point`. A generic type names its parameters, which may get bounds that only this method needs: `fun Vec![T: Ord].sort(self: *mut Self)` can be called when the elements can be ordered (`S0008` otherwise). `new` and `drop` stay in the body, and other modules write functions instead (`S0049`). A method's name exists once, wherever it is written (`S0001`). <!-- rule: fun.outside -->
 - `?` returns the failure from the current function, which must fail the same way: an `Option`, or a `Result` with the same error type (`S0018`). Convert a different error first: `read().map_err(...)?`. <!-- rule: result.try -->
-- A `Result` cannot be left unused (`S0037`). Write `_ = f();` to discard it on purpose. <!-- rule: result.unused -->
+- Every value is used. A statement that only computes one, such as a call of a function with a result, is an error (`S0037`); `_ = f();` discards it on purpose. This also holds for the value behind a `?` and the result of a `wait`. The exceptions are `cor f();`, which starts a task that nobody waits for, and `dbg(x);`. <!-- rule: result.unused -->
 
 ### Unified `for` Loops (`then` / `finally`)
 All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):

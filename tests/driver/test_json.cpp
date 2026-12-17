@@ -251,7 +251,7 @@ fun main() -> i64 {
         v.push(Point.{ x: 1, y: 0.5 });
         v.push(Point.{ x: 2, y: -2.0 });
         var m = collections.HashMap![str, i64](cap: 4);
-        m.insert("k", 9);
+        _ = m.insert("k", 9);
         const all = All.{
             s: "hi", b: false, i: -5, u: 18446744073709551615, big: 123456789012345678901234567890,
             p: Point.{ x: 3, y: 1.0 }, t: Temp.{ deg: 21 },

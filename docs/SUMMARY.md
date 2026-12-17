@@ -79,7 +79,7 @@
     - [S0033: 'match' with a missing or unreachable arm](errors/S0033.md)
     - [S0034: impossible conversion](errors/S0034.md)
     - [S0036: missing or unsupported 'main'](errors/S0036.md)
-    - [S0037: ignored Result](errors/S0037.md)
+    - [S0037: value that nothing uses](errors/S0037.md)
     - [S0038: raw memory outside '@[unsafe]'](errors/S0038.md)
     - [S0039: region used outside its block](errors/S0039.md)
     - [S0040: 'str' literal that is not UTF-8](errors/S0040.md)

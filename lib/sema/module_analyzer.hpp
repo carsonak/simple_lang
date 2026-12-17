@@ -455,7 +455,7 @@ private:
     std::unique_ptr<HirExpr> wrap_implicit_conversion(
         std::unique_ptr<HirExpr> res, TypeId expected);
 
-    /// @brief Reports a statement that loses a `Result` (`S0037`).
+    /// @brief Reports a statement that loses a value (`S0037`).
     void check_used_result(const HirExpr& value);
 
     /// @brief Checks that `?` can hand its failure to the current function.

@@ -516,7 +516,7 @@ pub struct Arc![T] {
 
     @[unsafe]
     pub fun clone(self: *Self) -> Self {
-        __core_atomic_add(self.raw as *mut i64, 1);
+        _ = __core_atomic_add(self.raw as *mut i64, 1);
         return Arc![T].{ raw: self.raw };
     }
 

@@ -1,5 +1,5 @@
 //@ rule: type.index
 fun f(a: []i64, b: [2]str) -> i64 {
-    b[1].len();
+    _ = b[1].len();
     return a[0];
 }

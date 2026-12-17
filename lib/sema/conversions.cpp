@@ -127,10 +127,24 @@ ModuleAnalyzer::wrap_implicit_conversion(std::unique_ptr<HirExpr> res,
 
 void ModuleAnalyzer::check_used_result(const HirExpr& value)
 {
+    if (value.type == mod_.types.void_ty() ||
+        value.type == mod_.types.never_ty() ||
+        value.type == mod_.types.error_ty())
+        return;
+    // A started task may run on its own, and dbg() is there to be added anywhere.
+    if (const auto* call = std::get_if<HirCall>(&value.kind);
+        call != nullptr &&
+        (call->is_coro_spawn || call->callee_name == "dbg"))
+        return;
     if (result_error_type(value.type))
         report_once(Code::S0037, "this Result is ignored", value.span,
                     "handle it with 'match' or '?', or discard it with "
                     "'_ = ...;'");
+    else
+        report_once(Code::S0037,
+                    support::format("nothing uses this '{}'",
+                                    mod_.types.to_string(value.type)),
+                    value.span, "discard it on purpose with '_ = ...;'");
 }
 
 void ModuleAnalyzer::check_try_propagation(TypeId source, bool is_option,

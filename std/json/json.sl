@@ -538,7 +538,7 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: Start) -> Result![JsonVa
                         const key = String(k);
                         const item = start_of(r.next_token()?);
                         // The last one of duplicate keys wins.
-                        members.insert(move key, build@(region: active_region())(r, move item)?);
+                        _ = members.insert(move key, build@(region: active_region())(r, move item)?);
                     }
                     _ => { break; }
                 }
@@ -556,7 +556,7 @@ pub fun parse_reader![R: io.Reader](source: *mut R) -> Result![JsonValue, JsonEr
     var r = JsonReader(source);
     const first = start_of(r.next_token()?);
     const doc = build@(region: active_region())(r.&mut, move first)?;
-    r.next_token()?; // Anything but the end is an error.
+    _ = r.next_token()?; // Anything but the end is an error.
     return Result.Ok(doc);
 }
 

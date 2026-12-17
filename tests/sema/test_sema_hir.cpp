@@ -375,14 +375,14 @@ TEST_CASE("Coroutines share no reference that one of them can change",
                             "fun look(t: *i64) -> i64 { return t.*; } ";
     CHECK(error_codes(add + "fun f() { var total = 0; "
                             "const a = cor add(total.&mut); "
-                            "const b = cor add(total.&mut); wait a; wait b; }") ==
+                            "const b = cor add(total.&mut); _ = wait a; _ = wait b; }") ==
           "S0043");
     CHECK(error_codes(add + "fun f() { var total = 0; "
-                            "const a = cor add(total.&mut); wait a; "
-                            "const b = cor add(total.&mut); wait b; }") == "");
+                            "const a = cor add(total.&mut); _ = wait a; "
+                            "const b = cor add(total.&mut); _ = wait b; }") == "");
     CHECK(error_codes(add + "fun f() { var total = 0; "
                             "const a = cor look(total.&); "
-                            "const b = cor look(total.&); wait a; wait b; }") ==
+                            "const b = cor look(total.&); _ = wait a; _ = wait b; }") ==
           "");
     // Nobody waits for a detached coroutine.
     CHECK(error_codes(add + "fun f() { var total = 0; cor add(total.&mut); }") ==

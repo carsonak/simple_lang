@@ -718,7 +718,7 @@ pub struct HashMap![K: Eq + Hash, V] {
 
         for var i: usize = 0; i < old_cap; i += 1 {
             if ptr_read![u8](ptr_offset(old_states, i)) == 1 {
-                self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
+                _ = self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
             }
         }
         self.arena.free(old_states, old_cap);

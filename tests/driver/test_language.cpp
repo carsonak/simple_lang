@@ -311,7 +311,7 @@ fun main() -> i32 {
         var names = collections.Vec![String]();
         for i <- 0..20 { names.push(f"n{i}"); }
         var table = collections.HashMap![String, String]();
-        for i <- 0..20 { table.insert(f"k{i}", f"v{i}"); }
+        for i <- 0..20 { _ = table.insert(f"k{i}", f"v{i}"); }
         var q = collections.Deque![String]();
         q.push_back(f"q");
         yield (move names, move table, move q);

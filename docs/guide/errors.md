@@ -95,7 +95,7 @@ not a number
 
 `?` takes the value out of an `Ok`. If it is an `Err`, the function returns that error at once. The error types have to be the same; `map_err` converts one into another.
 
-An error cannot be overlooked. A `Result` that nothing uses is rejected:
+An error cannot be overlooked. A value that nothing uses is rejected, and a `Result` is one:
 
 ```slang reject=S0037
 fun save() -> Result![(), str] { return Result.Err("disk full"); }

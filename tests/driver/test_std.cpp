@@ -45,8 +45,8 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
           << "    var hm = collections.HashMap![str, i64](cap: 8);\n"
-          << "    hm.insert(\"alpha\", 7);\n"
-          << "    hm.insert(\"beta\", 13);\n"
+          << "    _ = hm.insert(\"alpha\", 7);\n"
+          << "    _ = hm.insert(\"beta\", 13);\n"
           << "    const hv = match hm.get(\"alpha\") {\n"
           << "        core.Option.Some(x) => x.*,\n"
           << "        core.Option.None => 0,\n"
@@ -77,7 +77,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "    }\n"
           << "    const mu_v = mu.lock().get().*;\n\n"
           << "    var at = sync.AtomicI64(5);\n"
-          << "    at.fetch_add(3);\n\n"
+          << "    _ = at.fetch_add(3);\n\n"
           << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
           << "    return v0 + hv + dq_f + hp_top + (cur.position() as i64) + (sb.len() as i64) + mu_v + at.load() + cwd_bonus;\n"
           << "}\n";
@@ -141,8 +141,8 @@ fun main() -> i64 {
     log.set(0);
     {
         var m = collections.HashMap![str, D]();
-        for var i: i64 = 0; i < 2; i += 1 { m.insert("a", mk(i + 1, l)); }
-        m.insert("b", mk(3, l));
+        for var i: i64 = 0; i < 2; i += 1 { _ = m.insert("a", mk(i + 1, l)); }
+        _ = m.insert("b", mk(3, l));
         if log.get() != 1 { return 8; }
         match m.remove("b") { core.Option.Some(d) => { if d.id != 3 { return 9; } } core.Option.None => { return 10; } }
         if m.contains("b") or log.get() != 13 { return 11; }
@@ -150,14 +150,14 @@ fun main() -> i64 {
     if log.get() != 132 { return 12; }
 
     var h = collections.HashMap![i64, i64]();
-    for var i: i64 = 0; i < 2000; i += 1 { h.insert(i, i * 2); h.remove(i - 3); }
+    for var i: i64 = 0; i < 2000; i += 1 { _ = h.insert(i, i * 2); _ = h.remove(i - 3); }
     if h.len() != 3 or h.cap() > 64 { return 13; }
 
     log.set(0);
     {
         var q = collections.Deque![D](cap: 2);
         q.push_back(mk(1, l)); q.push_back(mk(2, l)); q.push_front(mk(3, l));
-        q.pop_front();
+        _ = q.pop_front();
         if log.get() != 3 { return 14; }
         const r = core.Rc![D](mk(5, l));
         const r2 = r.clone();
@@ -337,10 +337,10 @@ fun run() -> core.Result![i64, io.IoError] {
         var w = io.BufWriter(f.&mut);
         w.write_str("via pointer")?;
         w.flush()?;
-        f.seek(io.SeekFrom.Start(0))?;
+        _ = f.seek(io.SeekFrom.Start(0))?;
         var back = io.BufReader(move f);
         line.clear();
-        back.read_line(line.&mut)?;
+        _ = back.read_line(line.&mut)?;
         if line.as_str() != "via pointer" { return core.Result.Ok(7); }
     }
     return core.Result.Ok(0);
@@ -409,8 +409,8 @@ import std.json;
 @[unsafe]
 fun main() -> i32 {
     var table = collections.HashMap![String, i64]();
-    for i <- 0..40 { table.insert(f"key{i}", i); }
-    table.insert(String("key7"), 70);
+    for i <- 0..40 { _ = table.insert(f"key{i}", i); }
+    _ = table.insert(String("key7"), 70);
     if table.len() != 40 { return 1; }
     const seven = match table.get(String("key7")) { core.Option.Some(p) => p.*, core.Option.None => -1, };
     if seven != 70 { return 2; }
