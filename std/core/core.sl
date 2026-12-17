@@ -11,11 +11,11 @@ extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
 extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
 
-@[intrinsic("atomic_load_i64")]
+@[intrinsic("atomic_load")]
 fun __core_atomic_load(p: *i64) -> i64;
-@[intrinsic("atomic_add_i64")]
+@[intrinsic("atomic_add")]
 fun __core_atomic_add(p: *mut i64, v: i64) -> i64;
-@[intrinsic("atomic_sub_i64")]
+@[intrinsic("atomic_sub")]
 fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
 
 /// Bytes that `count` values of a type take. More than a `usize` can say gives

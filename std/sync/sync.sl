@@ -3,30 +3,18 @@
 
 import std.core;
 
-@[intrinsic("atomic_load_i64")]
-fun __sync_load_i64(p: *i64) -> i64;
-@[intrinsic("atomic_store_i64")]
-fun __sync_store_i64(p: *mut i64, v: i64);
-@[intrinsic("atomic_add_i64")]
-fun __sync_add_i64(p: *mut i64, v: i64) -> i64;
-@[intrinsic("atomic_sub_i64")]
-fun __sync_sub_i64(p: *mut i64, v: i64) -> i64;
-@[intrinsic("atomic_cmpxchg_i64")]
-fun __sync_cas_i64(p: *mut i64, expected: i64, desired: i64) -> bool;
-
-@[intrinsic("atomic_load_u64")]
-fun __sync_load_u64(p: *u64) -> u64;
-@[intrinsic("atomic_store_u64")]
-fun __sync_store_u64(p: *mut u64, v: u64);
-@[intrinsic("atomic_add_u64")]
-fun __sync_add_u64(p: *mut u64, v: u64) -> u64;
-
-@[intrinsic("atomic_load_bool")]
-fun __sync_load_bool(p: *u8) -> bool;
-@[intrinsic("atomic_store_bool")]
-fun __sync_store_bool(p: *mut u8, v: bool);
-@[intrinsic("atomic_xchg_bool")]
-fun __sync_xchg_bool(p: *mut u8, v: bool) -> bool;
+@[intrinsic("atomic_load")]
+fun __sync_load![T: Word](p: *T) -> T;
+@[intrinsic("atomic_store")]
+fun __sync_store![T: Word](p: *mut T, v: T);
+@[intrinsic("atomic_swap")]
+fun __sync_swap![T: Word](p: *mut T, v: T) -> T;
+@[intrinsic("atomic_compare_exchange")]
+fun __sync_compare_exchange![T: Word](p: *mut T, expected: T, desired: T) -> bool;
+@[intrinsic("atomic_add")]
+fun __sync_add![T: Word](p: *mut T, v: T) -> T;
+@[intrinsic("atomic_sub")]
+fun __sync_sub![T: Word](p: *mut T, v: T) -> T;
 
 extern "C" fun slang_rt_mutex_new() -> RawPtr;
 extern "C" fun slang_rt_mutex_lock(m: RawPtr);
@@ -46,101 +34,85 @@ extern "C" fun slang_rt_wg_done(wg: RawPtr);
 extern "C" fun slang_rt_wg_wait(wg: RawPtr);
 extern "C" fun slang_rt_wg_drop(wg: RawPtr);
 
-pub struct AtomicI64 {
-    val: i64;
+/// A value that coroutines may read and change at the same time, through a shared
+/// pointer (`*Atomic![T]`). `T` is an integer of 8, 16, 32, or 64 bits, a `bool`,
+/// or a `char`; for anything larger there is `Mutex`.
+///
+/// Each operation happens as a whole, and all coroutines see all of them in the
+/// same order. Two operations in a row are not one: use `fetch_add` instead of
+/// `load` and `store`, and `compare_exchange` where there is no such method.
+///
+/// ```slang run
+/// import std.sync;
+///
+/// fun count(n: *sync.Atomic![i64]) { for _ <- 0..1000 { _ = n.fetch_add(1); } }
+///
+/// fun main() {
+///     const n = sync.Atomic![i64]();
+///     const a = cor count(n.&);
+///     const b = cor count(n.&);
+///     wait a;
+///     wait b;
+///     println(f"{n.load()}");
+/// }
+/// ```
+///
+/// ```text output
+/// 2000
+/// ```
+@[cell]
+pub struct Atomic![T: Word] {
+    value: T;
+
+    /// Without `initial` it starts as 0, `false`, or the first `char`.
+    pub fun new(initial: T = T()) -> Self {
+        return Atomic![T].{ value: initial };
+    }
 
     /// The value, writable by every holder of a `*Self`: atomic operations
     /// are what make sharing it safe.
     @[unsafe]
-    fun cell(self: *Self) -> *mut i64 {
-        return self.val.& as RawPtr as *mut i64;
+    fun place(self: *Self) -> *mut T {
+        return self.value.& as RawPtr as *mut T;
     }
 
-    pub fun new(initial: i64) -> Self {
-        return AtomicI64.{ val: initial };
+    /// The value now.
+    pub fun load(self: *Self) -> T {
+        return __sync_load(self.value.&);
     }
 
-    pub fun load(self: *Self) -> i64 {
-        return __sync_load_i64(self.val.&);
-    }
-
+    /// Replaces the value.
     @[unsafe]
-    pub fun store(self: *Self, v: i64) {
-        __sync_store_i64(self.cell(), v);
+    pub fun store(self: *Self, value: T) {
+        __sync_store(self.place(), value);
     }
 
+    /// Replaces the value and returns the old one.
     @[unsafe]
-    pub fun fetch_add(self: *Self, delta: i64) -> i64 {
-        return __sync_add_i64(self.cell(), delta);
+    pub fun swap(self: *Self, value: T) -> T {
+        return __sync_swap(self.place(), value);
     }
 
+    /// Replaces the value with `desired` if it is `expected`, and says whether
+    /// it was.
     @[unsafe]
-    pub fun fetch_sub(self: *Self, delta: i64) -> i64 {
-        return __sync_sub_i64(self.cell(), delta);
-    }
-
-    @[unsafe]
-    pub fun compare_exchange(self: *Self, expected: i64, desired: i64) -> bool {
-        return __sync_cas_i64(self.cell(), expected, desired);
+    pub fun compare_exchange(self: *Self, expected: T, desired: T) -> bool {
+        return __sync_compare_exchange(self.place(), expected, desired);
     }
 }
 
-pub struct AtomicU64 {
-    val: u64;
-
-    /// The value, writable by every holder of a `*Self`: atomic operations
-    /// are what make sharing it safe.
-    @[unsafe]
-    fun cell(self: *Self) -> *mut u64 {
-        return self.val.& as RawPtr as *mut u64;
-    }
-
-    pub fun new(initial: u64) -> Self {
-        return AtomicU64.{ val: initial };
-    }
-
-    pub fun load(self: *Self) -> u64 {
-        return __sync_load_u64(self.val.&);
-    }
-
-    @[unsafe]
-    pub fun store(self: *Self, v: u64) {
-        __sync_store_u64(self.cell(), v);
-    }
-
-    @[unsafe]
-    pub fun fetch_add(self: *Self, delta: u64) -> u64 {
-        return __sync_add_u64(self.cell(), delta);
-    }
+/// Adds `delta` and returns the value before that. A sum that does not fit wraps,
+/// in every build.
+@[unsafe]
+pub fun Atomic![T: Word + Numeric].fetch_add(self: *Self, delta: T) -> T {
+    return __sync_add(self.place(), delta);
 }
 
-pub struct AtomicBool {
-    val: u8;
-
-    /// The value, writable by every holder of a `*Self`: atomic operations
-    /// are what make sharing it safe.
-    @[unsafe]
-    fun cell(self: *Self) -> *mut u8 {
-        return self.val.& as RawPtr as *mut u8;
-    }
-
-    pub fun new(initial: bool) -> Self {
-        return AtomicBool.{ val: if initial { yield 1; } else { yield 0; } };
-    }
-
-    pub fun load(self: *Self) -> bool {
-        return __sync_load_bool(self.val.&);
-    }
-
-    @[unsafe]
-    pub fun store(self: *Self, v: bool) {
-        __sync_store_bool(self.cell(), v);
-    }
-
-    @[unsafe]
-    pub fun swap(self: *Self, v: bool) -> bool {
-        return __sync_xchg_bool(self.cell(), v);
-    }
+/// Subtracts `delta` and returns the value before that. A difference that does not
+/// fit wraps, in every build.
+@[unsafe]
+pub fun Atomic![T: Word + Numeric].fetch_sub(self: *Self, delta: T) -> T {
+    return __sync_sub(self.place(), delta);
 }
 
 pub struct MutexGuard![T] {

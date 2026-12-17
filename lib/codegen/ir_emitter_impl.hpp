@@ -7,6 +7,7 @@
 
 #include "slang/diag/codes.hpp"
 #include "slang/codegen/ir_emitter.hpp"
+#include "scope_exits.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
@@ -35,41 +36,6 @@
 namespace slang::codegen {
 
 using namespace slang::hir;
-
-/// @brief Where jumps out of a loop or a labelled block lead.
-struct ControlTarget {
-    std::string label;     ///< Label, or empty.
-    bool is_loop = false;  ///< `break` and `continue` may target it.
-    llvm::BasicBlock* break_bb = nullptr;    ///< Where `break` goes.
-    llvm::BasicBlock* continue_bb = nullptr; ///< Where `continue` goes.
-    llvm::BasicBlock* yield_bb = nullptr;    ///< Where `yield` goes.
-    llvm::AllocaInst* result_slot = nullptr; ///< Takes the yielded value, if any.
-    llvm::Type* result_ty = nullptr;         ///< Type of that value.
-    std::size_t cleanup_depth = 0; ///< Cleanups that outlive a jump here.
-};
-
-/// @brief Work owed when control leaves the scope that registered it.
-///
-/// Cleanups form a stack. Falling out of a scope runs and removes its
-/// entries; `return`, `?`, `break`, `continue`, and `yield` emit copies of
-/// all entries above their target and leave the stack unchanged.
-struct Cleanup {
-    /// @brief What the entry does.
-    enum class Kind {
-        Drop,          ///< Destroy the value at `ptr`.
-        RestoreRegion, ///< Make the region in `ptr` the active one again.
-        ResetRegion,   ///< Empty the region in `ptr`, keeping its memory.
-        Finally,       ///< Run the `finally` block of `loop`.
-    };
-    Kind kind = Kind::Drop;    ///< What to do.
-    bool is_temporary = false; ///< Ends with its statement, not its block.
-    TypeId type = kInvalidTypeId; ///< Type destroyed by `Drop`.
-    llvm::Value* ptr = nullptr;   ///< Slot that holds the value or region.
-    llvm::Value* region = nullptr; ///< Slot of the region a `RestoreRegion` leaves.
-    llvm::AllocaInst* flag = nullptr; ///< `i1` set while the value is owned; `nullptr` = always.
-    const HirFor* loop = nullptr;     ///< Loop of a `Finally` entry.
-    std::size_t control_depth = 0;    ///< Control targets outside `loop`.
-};
 
 /// @brief Stateful HIR-to-LLVM IR lowering engine for one HirModule.
 class IrEmitter {
@@ -759,6 +725,9 @@ private:
     ///         and a coroutine may outlive the one its spawner is in.
     llvm::Value* emit_region_argument(const HirCall& call);
 
+    /// @brief Emits an atomic operation on a value of 1 to 8 bytes.
+    llvm::Value* emit_atomic(std::string_view name,
+                             const std::vector<llvm::Value*>& args, TypeId res_ty);
     llvm::Value* emit_intrinsic_call(std::string_view iname,
                                      const std::vector<llvm::Value*>& args,
                                      TypeId res_ty);
@@ -935,12 +904,12 @@ private:
     static std::uint64_t fnv1a64(std::string_view s) noexcept;
     llvm::Value* get_type_desc(TypeId ty);
 
-    /// @brief Returns whether an `Any` keeps a value of type @p id in a shared
-    ///        box instead of in its payload word.
+    /// @brief Returns whether an `Any` keeps a value of type @p id in a box.
     bool is_boxed_in_any(TypeId id);
 
     llvm::Value* emit_box_any(const HirBoxAny& box);
     llvm::Value* emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty);
+
     llvm::LLVMContext& ctx_;
     llvm::Module& mod_;
     const HirModule& hir_;

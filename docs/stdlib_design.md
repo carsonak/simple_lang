@@ -105,7 +105,7 @@ fun show(doc: *json.JsonValue, msg: Msg, value: Any) {
 ### 1.7 Compiler Directives (`@[...]`)
 Compiler directives use `@[...]` (leaving bare `@` and `@(...)` free for call options and future syntax):
 - `@[inline]` / `@[noinline]` — optimization hint on `fun`.
-- `@[intrinsic("name")]` — binds a `std` declaration to a compiler/LLVM intrinsic (e.g., `region_alloc_bytes`, `atomic_load`, `atomic_cas`).
+- `@[intrinsic("name")]` — binds a `std` declaration to a compiler/LLVM intrinsic (e.g., `region_alloc_bytes`, `atomic_load`, `atomic_swap`).
 - `@[unsafe]` — marks a function permitted to use the raw memory builtins, use a `RawPtr`, cast to pointers, or call `extern "C"` functions (`S0038`). Its author guarantees that it is correct; any code may call it.
 - `@[no_profile]` — excludes a hot runtime/helper function from `--instrument-functions` entry/exit tracing.
 - `@[repr(C)]` — guarantees C ABI struct layout for FFI structs.
@@ -163,7 +163,7 @@ deps = []
 | `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort` |
 | `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
-| `std.sync` | `AtomicI64`, `AtomicU64`, `AtomicBool`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
+| `std.sync` | `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.json` | Region-backed `JsonValue` DOM (`parse`, `parse_reader`, `encode`, `encode_pretty`, `encode_writer`) + streaming `JsonReader![R]` / `JsonWriter![W]` |
@@ -247,7 +247,7 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 ### 3.4 `std.sync`
 Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of blocking OS worker threads):
 Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
-- `AtomicI64`, `AtomicU64`, `AtomicBool`: `load()`, `store(v)`, `fetch_add(d) -> T`, `compare_exchange(expected, desired) -> bool`.
+- `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.
 - `Mutex![T]`: `lock() -> MutexGuard![T]` (guard implements `Drop`, `get() -> *T`, `get_mut() -> *mut T`); the guard is the only way to the value while it lives.
 - `Semaphore`: `new(permits: i64)`, `acquire()`, `release()`.
 - `WaitGroup`: `add(delta: i64)`, `done()`, `wait_all()`.

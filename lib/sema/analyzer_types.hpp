@@ -24,7 +24,7 @@ using namespace slang::hir;
 /// @brief What a type argument must support.
 struct Bound {
     /// @brief Built-in bounds, and the one that names an interface.
-    enum Kind : std::uint8_t { Numeric, Ord, Eq, Hash, Copy, Interface };
+    enum Kind : std::uint8_t { Numeric, Ord, Eq, Hash, Copy, Word, Interface };
     Kind kind = Interface;          ///< What is required.
     TypeId iface = kInvalidTypeId;  ///< For `Interface`.
     std::vector<TypeId> args = {};  ///< Type arguments of the interface.

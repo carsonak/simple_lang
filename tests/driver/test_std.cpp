@@ -76,7 +76,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "        g.set(g.get().* + 2);\n"
           << "    }\n"
           << "    const mu_v = mu.lock().get().*;\n\n"
-          << "    var at = sync.AtomicI64(5);\n"
+          << "    var at = sync.Atomic(initial: 5);\n"
           << "    _ = at.fetch_add(3);\n\n"
           << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
           << "    return v0 + hv + dq_f + hp_top + (cur.position() as i64) + (sb.len() as i64) + mu_v + at.load() + cwd_bonus;\n"
@@ -460,7 +460,7 @@ fun add_locked(m: *sync.Mutex![i64], n: i64) {
     }
 }
 
-fun add_atomic(a: *sync.AtomicI64, n: i64) {
+fun add_atomic(a: *sync.Atomic![i64], n: i64) {
     for i <- 0..n { _ = a.fetch_add(1); }
 }
 
@@ -472,7 +472,7 @@ fun main() -> i32 {
     wait b;
     const total = m.lock().get().*;
     if total != 200000 { return 1; }
-    const n = sync.AtomicI64(0);
+    const n = sync.Atomic![i64]();
     const c = cor add_atomic(n.&, 100000);
     const d = cor add_atomic(n.&, 100000);
     wait c;

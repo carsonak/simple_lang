@@ -104,34 +104,7 @@ void ModuleAnalyzer::pass2_lower_bodies()
     for (const auto& [name, sig] : fn_sigs_) {
         if (!sig.is_generic && sig.ast != nullptr &&
             sig.ast->body == nullptr) {
-            std::string intr;
-            for (const auto& attr : sig.ast->attrs) {
-                if (attr.name == "intrinsic") {
-                    intr = std::string(attr.arg);
-                    break;
-                }
-            }
-            if (!sig.ast->is_extern && intr.empty())
-                continue;
-            HirFunction fn;
-            fn.name = name;
-            fn.is_pub = sig.ast->is_pub;
-            fn.is_extern = sig.ast->is_extern;
-            fn.intrinsic_name = std::move(intr);
-            fn.ret_type = sig.ret_type;
-            fn.span = sig.ast->span;
-            for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
-                fn.locals.push_back(HirLocal{
-                    .id = static_cast<LocalId>(i),
-                    .name = std::string(sig.ast->params[i].name),
-                    .type = sig.param_types[i],
-                    .is_const = true,
-                    .is_param = true,
-                    .span = sig.ast->params[i].span,
-                });
-                fn.params.push_back(static_cast<LocalId>(i));
-            }
-            mod_.functions.push_back(std::move(fn));
+            declare_bodyless(name);
         }
     }
 
@@ -139,6 +112,8 @@ void ModuleAnalyzer::pass2_lower_bodies()
     std::size_t idx = 0;
     while (idx < pending_mono_funs_.size()) {
         const auto item = pending_mono_funs_[idx++];
+        if (item.ast != nullptr && item.ast->body == nullptr)
+            declare_bodyless(item.canonical_name);
         if (item.ast != nullptr && item.ast->body != nullptr) {
             requested_at_ = item.requested_at;
             lower_function(item.canonical_name, item.ast, item.owner_struct,
@@ -146,6 +121,35 @@ void ModuleAnalyzer::pass2_lower_bodies()
             requested_at_.reset();
         }
     }
+}
+
+void ModuleAnalyzer::declare_bodyless(const std::string& name)
+{
+    const FnSig& sig = fn_sigs_.at(name);
+    const auto mark =
+        std::ranges::find(sig.ast->attrs, "intrinsic", &ast::Attribute::name);
+    if (!sig.ast->is_extern && mark == sig.ast->attrs.end())
+        return;
+    HirFunction fn;
+    fn.name = name;
+    fn.is_pub = sig.ast->is_pub;
+    fn.is_extern = sig.ast->is_extern;
+    if (mark != sig.ast->attrs.end())
+        fn.intrinsic_name = std::string(mark->arg);
+    fn.ret_type = sig.ret_type;
+    fn.span = sig.ast->span;
+    for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
+        fn.locals.push_back(HirLocal{
+            .id = static_cast<LocalId>(i),
+            .name = std::string(sig.ast->params[i].name),
+            .type = sig.param_types[i],
+            .is_const = true,
+            .is_param = true,
+            .span = sig.ast->params[i].span,
+        });
+        fn.params.push_back(static_cast<LocalId>(i));
+    }
+    mod_.functions.push_back(std::move(fn));
 }
 
 void

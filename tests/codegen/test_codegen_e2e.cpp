@@ -545,11 +545,11 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
     CHECK(*au_res == 42 + 2 + 77);
 
     const std::string select_atomic_src = R"SLANG(
-        @[intrinsic("atomic_load_i64")]
+        @[intrinsic("atomic_load")]
         fun atomic_load(p: *i64) -> i64;
-        @[intrinsic("atomic_add_i64")]
+        @[intrinsic("atomic_add")]
         fun atomic_add(p: *mut i64, v: i64) -> i64;
-        @[intrinsic("atomic_cmpxchg_i64")]
+        @[intrinsic("atomic_compare_exchange")]
         fun atomic_cas(p: *mut i64, expected: i64, desired: i64) -> bool;
 
         fun main() -> i64 {

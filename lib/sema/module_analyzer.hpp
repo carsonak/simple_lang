@@ -86,6 +86,10 @@ private:
     // module_analyzer.cpp
 
     void pass2_lower_bodies();
+
+    /// @brief Adds an `extern` function or an intrinsic, which have no body.
+    /// @param name Canonical name in `fn_sigs_`.
+    void declare_bodyless(const std::string& name);
     void lower_function(const std::string& canonical_name,
                         const ast::FunDecl* decl,
                         const std::string& owner_struct,

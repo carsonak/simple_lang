@@ -340,74 +340,52 @@ llvm::Value* IrEmitter::emit_region_argument(const HirCall& call)
                : llvm::ConstantPointerNull::get(ptr_ty_);
 }
 
+llvm::Value* IrEmitter::emit_atomic(std::string_view name,
+                                    const std::vector<llvm::Value*>& args,
+                                    TypeId res_ty)
+{
+    constexpr auto kOrder = llvm::AtomicOrdering::SequentiallyConsistent;
+    const bool is_load = name == "atomic_load";
+    llvm::Type* type = is_load ? lower_type(res_ty) : args[1]->getType();
+    // Processors change whole bytes, so a `bool` is handled as the byte it is in.
+    const bool is_bit = type->isIntegerTy(1);
+    llvm::Type* stored = is_bit ? i8_ty_ : type;
+    const llvm::Align align(stored->getIntegerBitWidth() / 8);
+    const auto widened = [&](llvm::Value* v) {
+        return is_bit ? builder_.CreateZExt(v, i8_ty_) : v;
+    };
+    const auto narrowed = [&](llvm::Value* v) {
+        return is_bit ? builder_.CreateTrunc(v, i1_ty_) : v;
+    };
+    if (is_load) {
+        auto* load = builder_.CreateAlignedLoad(stored, args[0], align);
+        load->setAtomic(kOrder);
+        return narrowed(load);
+    }
+    if (name == "atomic_store") {
+        builder_.CreateAlignedStore(widened(args[1]), args[0], align)
+            ->setAtomic(kOrder);
+        return nullptr;
+    }
+    if (name == "atomic_compare_exchange") {
+        llvm::Value* result = builder_.CreateAtomicCmpXchg(
+            args[0], widened(args[1]), widened(args[2]), align, kOrder, kOrder);
+        return builder_.CreateExtractValue(result, 1);
+    }
+    const auto change = name == "atomic_add"   ? llvm::AtomicRMWInst::Add
+                        : name == "atomic_sub" ? llvm::AtomicRMWInst::Sub
+                                               : llvm::AtomicRMWInst::Xchg;
+    return narrowed(builder_.CreateAtomicRMW(change, args[0], widened(args[1]),
+                                             align, kOrder));
+}
+
 llvm::Value*
 IrEmitter::emit_intrinsic_call(std::string_view iname,
                                const std::vector<llvm::Value*>& args,
                                TypeId res_ty)
 {
-    if ((iname == "atomic_load_i64" || iname == "atomic_load_u64") &&
-        args.size() == 1) {
-        auto* ld = builder_.CreateLoad(i64_ty_, args[0]);
-        ld->setAlignment(llvm::Align(8));
-        ld->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
-        return ld;
-    }
-    if (iname == "atomic_load_bool" && args.size() == 1) {
-        auto* ld = builder_.CreateLoad(i8_ty_, args[0]);
-        ld->setAlignment(llvm::Align(1));
-        ld->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
-        return builder_.CreateICmpNE(ld, llvm::ConstantInt::get(i8_ty_, 0));
-    }
-    if ((iname == "atomic_store_i64" || iname == "atomic_store_u64") &&
-        args.size() == 2) {
-        auto* st = builder_.CreateStore(args[1], args[0]);
-        st->setAlignment(llvm::Align(8));
-        st->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
-        return nullptr;
-    }
-    if (iname == "atomic_store_bool" && args.size() == 2) {
-        llvm::Value* v8 = builder_.CreateZExt(args[1], i8_ty_);
-        auto* st = builder_.CreateStore(v8, args[0]);
-        st->setAlignment(llvm::Align(1));
-        st->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
-        return nullptr;
-    }
-    if ((iname == "atomic_add_i64" || iname == "atomic_add_u64") &&
-        args.size() == 2) {
-        return builder_.CreateAtomicRMW(
-            llvm::AtomicRMWInst::Add, args[0], args[1], llvm::Align(8),
-            llvm::AtomicOrdering::SequentiallyConsistent);
-    }
-    if ((iname == "atomic_sub_i64" || iname == "atomic_sub_u64") &&
-        args.size() == 2) {
-        return builder_.CreateAtomicRMW(
-            llvm::AtomicRMWInst::Sub, args[0], args[1], llvm::Align(8),
-            llvm::AtomicOrdering::SequentiallyConsistent);
-    }
-    if (iname == "atomic_xchg_bool" && args.size() == 2) {
-        llvm::Value* v8 = builder_.CreateZExt(args[1], i8_ty_);
-        llvm::Value* prev = builder_.CreateAtomicRMW(
-            llvm::AtomicRMWInst::Xchg, args[0], v8, llvm::Align(1),
-            llvm::AtomicOrdering::SequentiallyConsistent);
-        return builder_.CreateICmpNE(prev,
-                                     llvm::ConstantInt::get(i8_ty_, 0));
-    }
-    if ((iname == "atomic_cmpxchg_i64" || iname == "atomic_cmpxchg_u64") &&
-        args.size() == 3) {
-        llvm::Value* cmpx = builder_.CreateAtomicCmpXchg(
-            args[0], args[1], args[2], llvm::Align(8),
-            llvm::AtomicOrdering::SequentiallyConsistent,
-            llvm::AtomicOrdering::SequentiallyConsistent);
-        if (res_ty == hir_.types.bool_ty())
-            return builder_.CreateExtractValue(cmpx, 1);
-        llvm::Type* rty = lower_type(res_ty);
-        llvm::Value* agg = llvm::UndefValue::get(rty);
-        agg = builder_.CreateInsertValue(
-            agg, builder_.CreateExtractValue(cmpx, 0), 0);
-        agg = builder_.CreateInsertValue(
-            agg, builder_.CreateExtractValue(cmpx, 1), 1);
-        return agg;
-    }
+    if (iname.starts_with("atomic_"))
+        return emit_atomic(iname, args, res_ty);
     if (iname == "memory_fence") {
         builder_.CreateFence(llvm::AtomicOrdering::SequentiallyConsistent);
         return nullptr;

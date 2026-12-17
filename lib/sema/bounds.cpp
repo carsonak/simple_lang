@@ -306,6 +306,19 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         ok = !type_needs_drop(mod_, type) && !type_holds_mut(mod_, type);
         detail = "a value with a destructor or a '*mut' inside has one owner";
         break;
+    case Bound::Word: {
+        name = "Word";
+        std::uint32_t bits = 0;
+        if (const auto* i = std::get_if<SignedIntType>(&kind))
+            bits = i->bits;
+        else if (const auto* u = std::get_if<UnsignedIntType>(&kind))
+            bits = u->bits;
+        ok = bits == 8 || bits == 16 || bits == 32 || bits == 64 ||
+             type == types.bool_ty() || type == types.char_ty();
+        detail = "a processor changes integers of 8, 16, 32, and 64 bits, "
+                 "'bool', and 'char' in one step; use a 'Mutex' for others";
+        break;
+    }
     case Bound::Interface:
         name = types.to_string(bound.iface);
         if (!is_type_param(type)) {

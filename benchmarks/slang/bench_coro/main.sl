@@ -22,7 +22,7 @@ fun main() -> Result![(), io.IoError] {
 
     var sem = sync.Semaphore(concurrency);
     var wg = sync.WaitGroup();
-    var checksum = sync.AtomicU64(0);
+    var checksum = sync.Atomic![u64]();
 
     // Nested named function capturing `checksum` and `sem`
     fun run_worker[sem, wg, checksum](item: WorkItem, out: *mut Chan![(i64, u64)]) {
