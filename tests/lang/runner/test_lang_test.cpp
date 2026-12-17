@@ -239,8 +239,8 @@ TEST_CASE("Examples in documents are tests", "[lang]")
               .contains("1 failed"));
 
     const std::string print = "```slang run\nfun main() { println(\"1\"); }\n```\n";
-    CHECK(report(print + "Prints:\n").empty());
-    CHECK(report(print + "\n```text output\n1\n```\n").empty());
+    CHECK(report(print + "Prints:\n") == "");
+    CHECK(report(print + "\n```text output\n1\n```\n") == "");
     CHECK(report(print + "\n```text output\n2\n```\n").contains("line 1 of the"));
     const std::string file = "```slang file=a/b.sl\npub fun one() -> i64 { return "
                              "1; }\n```\n";
