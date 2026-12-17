@@ -23,6 +23,19 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
+namespace {
+
+/// @brief Tells whether an argument is `[]`, which has no type of its own.
+/// @param arg Argument of a call.
+/// @return `true` for a list without elements.
+bool is_empty_list(const ast::Expr& arg)
+{
+    const auto* list = std::get_if<ast::ArrayLitExpr>(&arg.kind);
+    return list != nullptr && list->elements.empty();
+}
+
+} // namespace
+
 TypeId
 ModuleAnalyzer::instantiate_generic_struct(
     const std::string& base_name, const ast::StructDecl* decl,
@@ -69,7 +82,7 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
         .coroutines = coroutine_use(*decl),
     });
     struct_name_to_id_[mangled] = sid;
-    const TypeId tid = mod_.types.intern_struct(sid, mangled);
+    const TypeId tid = mod_.types.intern_struct(sid, mangled, {base_name, args});
     struct_name_to_type_[mangled] = tid;
     generic_origins_[tid] = GenericOrigin{base_name, args};
     mod_.structs[sid].type_args = args;
@@ -121,7 +134,7 @@ TypeId ModuleAnalyzer::instantiate_generic_enum(const std::string& base_name,
     mod_.enums.push_back(HirEnum{
         .id = eid, .name = mangled, .is_pub = decl->is_pub});
     enum_name_to_id_[mangled] = eid;
-    const TypeId tid = mod_.types.intern_enum(eid, mangled);
+    const TypeId tid = mod_.types.intern_enum(eid, mangled, {base_name, args});
     enum_name_to_type_[mangled] = tid;
     generic_origins_[tid] = GenericOrigin{base_name, args};
     mod_.enums[eid].type_args = args;
@@ -256,6 +269,8 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
     site.lowered.resize(site.args.size());
     std::vector<std::size_t> literals;
     for (std::size_t i = 0; i < site.args.size() && i < formals.size(); ++i) {
+        if (site.args[i] == nullptr || is_empty_list(*site.args[i]))
+            continue;
         if (!mentions_generic(formals[i]->type, names))
             continue;
         const auto& ak = site.args[i]->kind;

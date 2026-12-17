@@ -118,7 +118,14 @@ private:
     std::span<const ast::TypeNode*> parse_generic_args(ast::BumpArena& arena);
     /// @brief Parses what stands between the parentheses of a function.
     /// @param is_method Whether the first parameter may be `self`.
-    std::span<ast::Param> parse_param_list(ast::BumpArena& arena, bool is_method);
+    /// @param is_called_by_name Whether calls see the declaration, so that
+    ///        parameters may have defaults or take any number of arguments.
+    std::span<ast::Param> parse_param_list(ast::BumpArena& arena, bool is_method,
+                                           bool is_called_by_name);
+    /// @brief Reports a default or a `...` that a parameter cannot have.
+    /// @param is_last Whether no parameter follows.
+    void check_param_form(const ast::Param& param, bool is_last,
+                          bool is_called_by_name);
     const ast::TypeNode* parse_type(ast::BumpArena& arena);
 
     const ast::BlockStmt* parse_block(ast::BumpArena& arena,
@@ -139,6 +146,8 @@ private:
 
     const ast::Expr* parse_expr(ast::BumpArena& arena, int min_bp = 1);
     const ast::Expr* parse_prefix(ast::BumpArena& arena);
+    /// @brief Parses the arguments of a call and the `)` after them.
+    std::span<const ast::Expr*> parse_call_args(ast::BumpArena& arena);
     /// @brief Parses what follows a value: calls, indexes, fields, and `?`.
     /// @param takes_try `false` leaves a `?` to the caller.
     const ast::Expr* parse_postfix(ast::BumpArena& arena, const ast::Expr* lhs,

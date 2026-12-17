@@ -275,6 +275,8 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
                         Code::S0017,
                         support::format("field '{}' is set twice", f.name),
                         f.span);
+                else
+                    hsl.order.push_back(static_cast<std::uint32_t>(i));
                 hsl.fields[i] = lower_expr(f.value, hs.fields[i].type);
                 found = true;
                 break;
@@ -295,6 +297,7 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
                             hs.fields[i].name, hs.name),
                 span);
             hsl.fields[i] = error_expr(span);
+            hsl.order.push_back(static_cast<std::uint32_t>(i));
         }
     }
     return std::make_unique<HirExpr>(HirExpr{

@@ -310,7 +310,9 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
         if (consume_if('{'))
             return make_token(TokenKind::DotLBrace, start);
         if (consume_if('.'))
-            return make_token(TokenKind::DotDot, start);
+            return make_token(consume_if('.') ? TokenKind::DotDotDot
+                                              : TokenKind::DotDot,
+                              start);
         return make_token(TokenKind::Dot, start);
     case ':': return make_token(TokenKind::Colon, start);
     case '?': return make_token(TokenKind::Question, start);

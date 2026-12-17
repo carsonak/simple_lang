@@ -56,7 +56,7 @@ pub struct AtomicI64 {
         return self.val.& as RawPtr as *mut i64;
     }
 
-    pub fun new(initial: i64 = 0) -> Self {
+    pub fun new(initial: i64) -> Self {
         return AtomicI64.{ val: initial };
     }
 
@@ -95,7 +95,7 @@ pub struct AtomicU64 {
         return self.val.& as RawPtr as *mut u64;
     }
 
-    pub fun new(initial: u64 = 0) -> Self {
+    pub fun new(initial: u64) -> Self {
         return AtomicU64.{ val: initial };
     }
 
@@ -124,7 +124,7 @@ pub struct AtomicBool {
         return self.val.& as RawPtr as *mut u8;
     }
 
-    pub fun new(initial: bool = false) -> Self {
+    pub fun new(initial: bool) -> Self {
         return AtomicBool.{ val: if initial { yield 1; } else { yield 0; } };
     }
 
@@ -202,7 +202,7 @@ pub struct Semaphore {
     handle: RawPtr;
 
     @[unsafe]
-    pub fun new(permits: i64 = 1) -> Self {
+    pub fun new(permits: i64) -> Self {
         return Semaphore.{ handle: slang_rt_sem_new(permits) };
     }
 

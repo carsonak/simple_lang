@@ -99,7 +99,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                     return emit_packed_literal(e);
                 llvm::Type* sty = struct_types_[e.struct_id];
                 llvm::Value* agg = llvm::Constant::getNullValue(sty);
-                const auto vals = emit_operands(e.fields);
+                const auto vals = emit_operands(e.fields, e.order);
                 for (std::uint32_t i = 0; i < vals.size(); ++i) {
                     if (vals[i] != nullptr)
                         agg = builder_.CreateInsertValue(agg, vals[i], i);
@@ -335,26 +335,28 @@ bool IrEmitter::is_trivial_operand(const HirExpr* expr)
 }
 
 std::vector<llvm::Value*>
-IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs)
+IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
+                         const std::vector<std::uint32_t>& order)
 {
+    const auto steps = in_order(order, exprs.size());
     std::size_t last_complex = 0;
-    for (std::size_t i = 0; i < exprs.size(); ++i) {
-        if (!is_trivial_operand(exprs[i].get()))
-            last_complex = i;
+    for (std::size_t step = 0; step < steps.size(); ++step) {
+        if (!is_trivial_operand(exprs[steps[step]].get()))
+            last_complex = step;
     }
-    std::vector<llvm::Value*> vals;
-    vals.reserve(exprs.size());
+    std::vector<llvm::Value*> vals(exprs.size(), nullptr);
     std::vector<llvm::AllocaInst*> held;
-    for (std::size_t i = 0; i < exprs.size(); ++i) {
-        llvm::Value* val = emit_expr(exprs[i].get());
+    for (std::size_t step = 0; step < steps.size(); ++step) {
+        const HirExpr* expr = exprs[steps[step]].get();
+        llvm::Value* val = emit_expr(expr);
         // A unit value produces nothing but still takes a place.
         if ((val == nullptr || val->getType()->isVoidTy()) &&
-            lower_type(exprs[i]->type)->isVoidTy())
+            lower_type(expr->type)->isVoidTy())
             val = llvm::ConstantInt::get(i8_ty_, 0);
-        if (i < last_complex && val != nullptr &&
-            type_needs_drop(hir_, exprs[i]->type))
-            held.push_back(hold_temporary(val, exprs[i]->type).second);
-        vals.push_back(val);
+        if (step < last_complex && val != nullptr &&
+            type_needs_drop(hir_, expr->type))
+            held.push_back(hold_temporary(val, expr->type).second);
+        vals[steps[step]] = val;
     }
     for (llvm::AllocaInst* flag : held)
         set_flag(flag, false);

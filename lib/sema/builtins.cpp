@@ -1,6 +1,7 @@
 /// @file
 /// @brief Calls that the compiler provides itself.
 
+#include "arguments.hpp"
 #include "module_analyzer.hpp"
 
 #include "json_derive.hpp"
@@ -40,6 +41,15 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
             .span = span,
             .kind = std::move(hc),
         });
+    }
+    if (id.name == "type_name" && id.generic_args.size() == 1 &&
+        call.args.empty()) {
+        const TypeId type = resolve_type(id.generic_args[0], *cur_type_env_,
+                                         cur_owner_struct_);
+        return std::make_unique<HirExpr>(
+            HirExpr{.type = mod_.types.str_ty(),
+                    .span = span,
+                    .kind = HirStringLit{.value = mod_.types.to_code(type)}});
     }
     if (id.name == "active_region" && call.args.empty()) {
         cur_fn_->allocates = true;
@@ -88,31 +98,34 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_stop_call(bool is_panic, const ast::CallExpr& call,
                                 source::SourceSpan span)
 {
-    if (call.args.size() != 1) {
-        diag_.report(Code::S0016,
-                     support::format("'{}' expects 1 argument(s), got {}",
-                                     is_panic ? "panic" : "assert",
-                                     call.args.size()),
-                     span);
-        for (const ast::Expr* arg : call.args)
-            lower_expr(arg, kInvalidTypeId);
+    const std::string_view name = is_panic ? "panic" : "assert";
+    CallSite site{.args = call.args, .span = span};
+    if (is_panic ? !bind_builtin_arguments(site, {"message"}, {}, name,
+                                           derived_code_, diag_)
+                 : !bind_builtin_arguments(site, {"condition"}, {"msg"}, name,
+                                           derived_code_, diag_))
         return error_expr(span);
-    }
-    const TypeId want = is_panic ? mod_.types.str_ty() : mod_.types.bool_ty();
-    auto arg = lower_expr(call.args[0], want);
-    if (!is_type_compatible(arg->type, want)) {
-        diag_.report(Code::S0010,
-                     support::format("the argument of '{}' must be '{}', not '{}'",
-                                     is_panic ? "panic" : "assert",
-                                     mod_.types.to_string(want),
-                                     mod_.types.to_string(arg->type)),
-                     arg->span);
-        return error_expr(span);
-    }
     HirCall hc;
     hc.callee_name = is_panic ? "__slang_panic" : "__slang_assert";
     hc.returns_nothing = !is_panic;
-    hc.args.push_back(std::move(arg));
+    for (const ast::Expr* arg : site.args) {
+        if (arg == nullptr)
+            continue;
+        const TypeId want = is_panic || !hc.args.empty()
+                                ? mod_.types.str_ty()
+                                : mod_.types.bool_ty();
+        auto value = lower_expr(arg, want);
+        if (!is_type_compatible(value->type, want)) {
+            diag_.report(
+                Code::S0010,
+                support::format("this argument of '{}' must be '{}', not '{}'",
+                                name, mod_.types.to_string(want),
+                                mod_.types.to_string(value->type)),
+                value->span);
+            return error_expr(span);
+        }
+        hc.args.push_back(std::move(value));
+    }
     return std::make_unique<HirExpr>(HirExpr{
         .type = is_panic ? mod_.types.never_ty() : mod_.types.void_ty(),
         .span = span,
@@ -287,18 +300,6 @@ ModuleAnalyzer::lower_static_builtin_call(const ast::IdentExpr& id,
                                           source::SourceSpan span)
 {
     const std::string ename = resolve_local_or_qualified(id.name);
-    if (ename == "Region" && method == "with_cap") {
-        cur_fn_->allocates = true;
-        HirCall hc;
-        hc.callee_name = "slang_rt_region_with_cap";
-        for (const ast::Expr* a : call.args)
-            hc.args.push_back(lower_expr(a, mod_.types.usize_ty()));
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.region_ty(),
-            .span = span,
-            .kind = std::move(hc),
-        });
-    }
     if (ename == "bigrat" && method == "from_i64" &&
         call.args.size() == 2) {
         HirCall hc;

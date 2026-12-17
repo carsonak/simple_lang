@@ -17,5 +17,5 @@ fun main() {
     println(f"{xs} {xs[1..]} {xs[..0]} {["a", "b"]}");
     println(f"{P.{ x: 1, name: "n" }} {Empty.{}} {E.A} {E.B(1, "b")} {E.C(P.{ x: 2, name: "m" })}");
     println(f"{Own.{ x: 1 }} {Own.{ x: 1 }:r} {Tight.{ a: 1, b: 2 }} {(1, 'c', true, ())}");
-    println(f"{twice} {Chan![i64](1)}");
+    println(f"{twice} {Chan![i64](cap: 1)}");
 }

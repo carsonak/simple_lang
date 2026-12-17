@@ -187,6 +187,10 @@ private:
 
     void check(const HirTry& e, const HirExpr& expr);
 
+    /// @brief Checks rule B2: every part is evaluated once.
+    void check_order(const std::vector<std::uint32_t>& order, std::size_t count,
+                     const HirExpr& expr);
+
     /// @brief Checks the parts of a literal: their number and types.
     void check_parts(const std::vector<std::unique_ptr<HirExpr>>& parts,
                      const std::vector<TypeId>& types, const HirExpr& expr);

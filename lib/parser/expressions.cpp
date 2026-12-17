@@ -335,24 +335,47 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
         ast::Expr{.span = tok.span, .kind = ast::ErrorExpr{}});
 }
 
+std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena)
+{
+    std::vector<const ast::Expr*> args;
+    while (!at_eof() && !check(lexer::TokenKind::RParen)) {
+        const auto start = peek().span.start;
+        const auto add = [&](ast::Expr::Kind kind) {
+            args.push_back(arena.make<ast::Expr>(
+                ast::Expr{.span = merge_span(start, previous().span),
+                          .kind = std::move(kind)}));
+        };
+        if (match(lexer::TokenKind::DotDotDot)) {
+            const ast::Expr* value = parse_expr(arena);
+            add(ast::SpreadExpr{.value = value});
+        } else if (check(lexer::TokenKind::Identifier) &&
+                   peek(1).kind == lexer::TokenKind::Colon) {
+            const std::string_view name = arena.intern(advance().lexeme);
+            advance(); // ':'
+            const ast::Expr* value = parse_expr(arena);
+            add(ast::NamedArgExpr{.name = name, .value = value});
+        } else {
+            args.push_back(parse_expr(arena));
+        }
+        if (!match(lexer::TokenKind::Comma))
+            break;
+    }
+    expect(lexer::TokenKind::RParen, "')' closing call arguments");
+    return arena.alloc_span(args);
+}
+
 const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
                                        const ast::Expr* lhs, bool takes_try)
 {
     while (true) {
         if (match(lexer::TokenKind::LParen)) {
-            std::vector<const ast::Expr*> args;
-            while (!at_eof() && !check(lexer::TokenKind::RParen)) {
-                args.push_back(parse_expr(arena));
-                if (!match(lexer::TokenKind::Comma))
-                    break;
-            }
-            expect(lexer::TokenKind::RParen, "')' closing call arguments");
+            const auto args = parse_call_args(arena);
             lhs = arena.make<ast::Expr>(ast::Expr{
                 .span = merge_span(lhs->span.start, previous().span),
                 .kind = ast::CallExpr{
                     .callee = lhs,
                     .options = {},
-                    .args = arena.alloc_span(args),
+                    .args = args,
                 },
             });
             continue;
@@ -387,19 +410,13 @@ const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena,
             }
             expect(lexer::TokenKind::RParen, "')' closing call options");
             expect(lexer::TokenKind::LParen, "'(' for call arguments after '@(...)'");
-            std::vector<const ast::Expr*> args;
-            while (!at_eof() && !check(lexer::TokenKind::RParen)) {
-                args.push_back(parse_expr(arena));
-                if (!match(lexer::TokenKind::Comma))
-                    break;
-            }
-            expect(lexer::TokenKind::RParen, "')' closing call arguments");
+            const auto args = parse_call_args(arena);
             lhs = arena.make<ast::Expr>(ast::Expr{
                 .span = merge_span(lhs->span.start, previous().span),
                 .kind = ast::CallExpr{
                     .callee = lhs,
                     .options = arena.alloc_span(opts),
-                    .args = arena.alloc_span(args),
+                    .args = args,
                 },
             });
             continue;

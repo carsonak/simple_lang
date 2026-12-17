@@ -90,7 +90,7 @@ Loans BorrowPass::eval_beside(Loans& first, const HirExpr* made,
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirStructLit& e)
 {
-    return eval_together(e.fields);
+    return eval_together(e.fields, e.order);
 }
 
 Loans BorrowPass::eval_kind(const HirExpr&, const HirEnumLit& e)

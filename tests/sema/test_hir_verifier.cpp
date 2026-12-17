@@ -212,6 +212,12 @@ TEST_CASE("HIR expressions are whole and make sense", "[hir][verifier]")
     missing.node<HirBinary>().rhs = nullptr;
     CHECK(missing.rule() == "B1");
 
+    Subject order("struct P { x: i64; y: i64; } "
+                  "fun f() { const a = P.{ y: 1, x: 2 }; }");
+    CHECK(order.node<HirStructLit>().order == std::vector<std::uint32_t>{1, 0});
+    order.node<HirStructLit>().order = {1, 1};
+    CHECK(order.rule() == "B2");
+
     Subject target("fun f() { var a = 1; a = 2; }");
     target.statement<HirAssign>(1).target = std::make_unique<HirExpr>(
         HirExpr{.type = target.mod.types.i64_ty(),

@@ -35,7 +35,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "import std.env;\n"
           << "import std.sync;\n\n"
           << "fun main() -> i64 {\n"
-          << "    var v = collections.Vec![i64](4);\n"
+          << "    var v = collections.Vec![i64](cap: 4);\n"
           << "    v.push(30);\n"
           << "    v.push(10);\n"
           << "    v.push(20);\n"
@@ -44,21 +44,21 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "        core.Option.Some(x) => x.*,\n"
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
-          << "    var hm = collections.HashMap![str, i64](8);\n"
+          << "    var hm = collections.HashMap![str, i64](cap: 8);\n"
           << "    hm.insert(\"alpha\", 7);\n"
           << "    hm.insert(\"beta\", 13);\n"
           << "    const hv = match hm.get(\"alpha\") {\n"
           << "        core.Option.Some(x) => x.*,\n"
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
-          << "    var dq = collections.Deque![i64](4);\n"
+          << "    var dq = collections.Deque![i64](cap: 4);\n"
           << "    dq.push_back(5);\n"
           << "    dq.push_front(2);\n"
           << "    const dq_f = match dq.pop_front() {\n"
           << "        core.Option.Some(x) => x,\n"
           << "        core.Option.None => 0,\n"
           << "    };\n\n"
-          << "    var hp = collections.BinaryHeap![i64](4);\n"
+          << "    var hp = collections.BinaryHeap![i64](cap: 4);\n"
           << "    hp.push(3);\n"
           << "    hp.push(9);\n"
           << "    hp.push(1);\n"
@@ -155,7 +155,7 @@ fun main() -> i64 {
 
     log.set(0);
     {
-        var q = collections.Deque![D](2);
+        var q = collections.Deque![D](cap: 2);
         q.push_back(mk(1, l)); q.push_back(mk(2, l)); q.push_front(mk(3, l));
         q.pop_front();
         if log.get() != 3 { return 14; }
@@ -301,14 +301,14 @@ struct Choppy {
 }
 
 fun run() -> core.Result![i64, io.IoError] {
-    var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast".as_bytes()) }, 3);
+    var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast".as_bytes()) }, cap: 3);
     var line = String();
     var lines: i64 = 0;
     for r.read_line(line.&mut)? { lines += 1; line.push_str("|"); }
     if lines != 4 or line.as_str() != "one|two||last|" { return core.Result.Ok(1); }
 
     var cur = io.Cursor("abcdef".as_bytes());
-    var br = io.BufReader(cur.&mut, 4);
+    var br = io.BufReader(cur.&mut, cap: 4);
     var got: [5]u8;
     br.read_exact(got[..])?;
     if got[0] != 97 or got[4] != 101 or br.peek_byte()? != 102 or br.read_byte()? != 102 or br.read_byte()? != -1 { return core.Result.Ok(2); }
@@ -317,14 +317,14 @@ fun run() -> core.Result![i64, io.IoError] {
     var sink = collections.ByteBuf();
     const left = core.Cell(100);
     {
-        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: left.& }, 8);
+        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: left.& }, cap: 8);
         w.write_str("hello ")?; w.write_str("wide world, ")?; w.write_str("bye")?;
     }
     if sink.as_str() != "hello wide world, bye" { return core.Result.Ok(4); }
     sink.clear();
     left.set(2);
     {
-        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: left.& }, 8);
+        var w = io.BufWriter(Choppy.{ out: sink.&mut, left: left.& }, cap: 8);
         w.write_str("abcdef")?;
         match w.flush() { core.Result.Ok(_) => { return core.Result.Ok(5); } core.Result.Err(_) => {} }
         left.set(9);
@@ -490,7 +490,7 @@ fun main() -> i32 {
                             "const t = cor bump(c.&); wait t; }")
               .find("S0043") != std::string::npos);
     CHECK(std_errors("slang_rc_chan_test",
-                     "import std.core;\nfun main() { const ch = Chan![core.Rc![i64]](1); "
+                     "import std.core;\nfun main() { const ch = Chan![core.Rc![i64]](cap: 1); "
                      "ch <- core.Rc![i64](1); }")
               .find("S0043") != std::string::npos);
 }

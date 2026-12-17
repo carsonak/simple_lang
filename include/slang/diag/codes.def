@@ -33,6 +33,7 @@ SLANG_CODE(P0012, Error, "malformed format specifier")
 SLANG_CODE(P0013, Error, "misplaced 'self'")
 SLANG_CODE(P0014, Error, "parameter without a default after one that has one")
 SLANG_CODE(P0015, Error, "capture that is not a variable")
+SLANG_CODE(P0016, Error, "misplaced default or '...' of a parameter")
 
 // Modules
 SLANG_CODE(M0001, Error, "imported module not found")
@@ -91,6 +92,8 @@ SLANG_CODE(S0052, Error, "mark that does not fit the struct")
 SLANG_CODE(S0053, Error, "field type that a packed struct cannot hold")
 SLANG_CODE(S0054, Error, "reference to a field of a packed struct")
 SLANG_CODE(S0055, Error, "'drop', 'fmt' or 'repr' with other parameters")
+SLANG_CODE(S0056, Error, "argument name that does not fit")
+SLANG_CODE(S0057, Error, "misplaced '...' of an argument")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

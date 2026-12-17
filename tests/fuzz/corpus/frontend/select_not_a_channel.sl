@@ -1,6 +1,6 @@
 //@ rule: chan.select
 fun main() {
-    const a = Chan![i64](1); const b = Chan![str](1);
+    const a = Chan![i64](cap: 1); const b = Chan![str](cap: 1);
     select { v <- a { println(f"{v}"); } _ { println("empty"); } }
     a <- 7;
     select { v <- a { println(f"{v}"); } s <- b { println(s); } }

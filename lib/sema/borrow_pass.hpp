@@ -468,9 +468,11 @@ private:
     ///
     /// The same holds for them as for the arguments of a call: a later one may
     /// not change what an earlier one refers to.
-    /// @param exprs The values, in order.
+    /// @param exprs The values.
+    /// @param order Order of evaluation; see in_order().
     /// @return Loans of all of them.
-    Loans eval_together(std::span<const std::unique_ptr<HirExpr>> exprs);
+    Loans eval_together(std::span<const std::unique_ptr<HirExpr>> exprs,
+                        const std::vector<std::uint32_t>& order = {});
 
     /// @brief Takes back the end of `*mut` loans that only reading ended while
     ///        the values beside them were made, as in `v.push(v.len())`.

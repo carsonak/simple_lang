@@ -171,8 +171,48 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     return nullptr;
 }
 
+void Parser::check_param_form(const ast::Param& param, bool is_last,
+                              bool is_called_by_name)
+{
+    const bool has_default = param.default_value != nullptr;
+    if (!param.is_variadic && (!has_default || is_called_by_name))
+        return;
+    if (!is_called_by_name && param.is_variadic)
+        diag_.report(Code::P0016,
+                     support::format("'...{}' needs a function that is called by "
+                                     "its name",
+                                     param.name),
+                     param.span, "take a slice, such as '[]i64'");
+    else if (!is_called_by_name)
+        diag_.report(Code::P0016,
+                     support::format("'{}' has a default, but this function gets "
+                                     "every argument",
+                                     param.name),
+                     param.span, "leave the default out");
+    else if (!is_last)
+        diag_.report(Code::P0016,
+                     support::format("'...{}' takes all arguments that are left, "
+                                     "so it comes last",
+                                     param.name),
+                     param.span);
+    else if (has_default)
+        diag_.report(Code::P0016,
+                     support::format("'...{}' has no default: without "
+                                     "arguments it is empty",
+                                     param.name),
+                     param.span);
+    else if (param.type == nullptr ||
+             !std::holds_alternative<ast::SliceType>(param.type->kind))
+        diag_.report(Code::P0016,
+                     support::format("'...{}' is a slice of the arguments, so "
+                                     "its type is written '[]T'",
+                                     param.name),
+                     param.span);
+}
+
 std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
-                                              bool is_method)
+                                              bool is_method,
+                                              bool is_called_by_name)
 {
     std::vector<ast::Param> params;
     while (!at_eof() && !check(lexer::TokenKind::RParen)) {
@@ -209,6 +249,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
                 .span = merge_span(pstart, previous().span),
             });
         } else {
+            const bool is_variadic = match(lexer::TokenKind::DotDotDot);
             const bool is_move = match(lexer::TokenKind::KwMove);
             std::string_view name;
             if (check(lexer::TokenKind::Identifier)) {
@@ -222,7 +263,8 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
             const ast::Expr* def_val = nullptr;
             if (match(lexer::TokenKind::Equal))
                 def_val = parse_expr(arena);
-            else if (!params.empty() && params.back().default_value != nullptr)
+            else if (!is_variadic && !params.empty() &&
+                     params.back().default_value != nullptr)
                 fail(Code::P0014,
                      support::format("'{}' needs a default, or a place before "
                                      "the parameters that have one",
@@ -233,6 +275,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
                 .is_move = is_move,
                 .is_mut_self = false,
                 .is_ptr_self = false,
+                .is_variadic = is_variadic,
                 .name = name,
                 .type = ty,
                 .default_value = def_val,
@@ -243,6 +286,8 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
         if (!match(lexer::TokenKind::Comma))
             break;
     }
+    for (std::size_t i = 0; i < params.size(); ++i)
+        check_param_form(params[i], i + 1 == params.size(), is_called_by_name);
     return arena.alloc_span(params);
 }
 
@@ -273,7 +318,8 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
     }
     expect(lexer::TokenKind::LParen, "'(' for parameter list");
     const bool is_method = place == FunPlace::Type || !owner.empty();
-    auto params = parse_param_list(arena, is_method);
+    auto params = parse_param_list(arena, is_method,
+                                   require_body || place == FunPlace::TopLevel);
     expect(lexer::TokenKind::RParen, "')' closing parameter list");
 
     const ast::TypeNode* ret_type = nullptr;

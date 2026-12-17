@@ -31,7 +31,7 @@ using namespace slang::hir;
 ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name,
                                diag::DiagnosticEngine& diag,
                                support::Logger* logger)
-    : NameLookup(diag, logger)
+    : TypeQueries(diag, logger)
 {
     mod_.name = std::string(module_name);
 }
@@ -65,6 +65,7 @@ ModuleAnalyzer::check_generics(std::span<const ast::Program* const> programs,
     const std::size_t signature_work = pending_mono_funs_.size();
     check_generic_types();
     check_generic_functions();
+    check_concrete_defaults();
     check_types(
         mod_,
         [this](TypeId actual, TypeId expected) {

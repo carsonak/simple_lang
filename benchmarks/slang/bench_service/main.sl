@@ -71,7 +71,7 @@ fun main() -> Result![(), io.IoError] {
         metrics: sync.Mutex(Metrics.{}),
         log_mu: sync.Mutex(move log_file),
     };
-    var stop_ch: Chan![bool] = Chan![bool](1);
+    var stop_ch: Chan![bool] = Chan![bool](cap: 1);
 
     const h2c_addr = net.SocketAddr.parse("127.0.0.1:18080")?;
     const h3_addr = net.SocketAddr.parse("127.0.0.1:18443")?;

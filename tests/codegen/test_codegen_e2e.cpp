@@ -369,7 +369,7 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
                 var a: i64;
                 var c: Counter;
                 const b = Box![i64](5);
-                const c2 = Counter(20);
+                const c2 = Counter(init_val: 20);
                 yield a + c.val + b.item + b.tag + c2.val;
             };
             const y = region scratch(cap: n * 1024) {
@@ -527,8 +527,8 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
             const cas_ok = atomic_cas(counter.&mut, 15, 20);
             const cur = atomic_load(counter.&);
 
-            const ch1 = Chan![i64](4);
-            const ch2 = Chan![i64](4);
+            const ch1 = Chan![i64](cap: 4);
+            const ch2 = Chan![i64](cap: 4);
             ch1 <- 100;
             var sel_val: i64 = 0;
             select {

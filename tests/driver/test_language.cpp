@@ -479,7 +479,7 @@ import std.json;
 
 struct Conn {{ pool: Region; served: i64; }}
 
-fun make_pool() -> Region {{ return Region.with_cap(4096); }}
+fun make_pool() -> Region {{ return Region(cap: 4096); }}
 
 fun serve(c: *mut Conn, body: str) -> i64 {{
     return region r(from: c.pool.&mut) {{

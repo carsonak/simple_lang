@@ -56,6 +56,7 @@ Moves leave the local without a value. Code generation keeps a flag for a local 
 ### Expressions
 
 - **B1**: No part that a node needs is missing.
+- **B2**: The order of evaluation of a call or a struct literal, if it has one, names each part once.
 - **E1**: The target of an assignment is a place: a local, a field, an element, or what a pointer leads to.
 - **E2**: An operation suits the types of its operands, and its result has the type that follows from them. An index is an integer of a fixed width; a field exists in its struct.
 - **E3**: A literal has as many parts as its type, each with the type of that part.

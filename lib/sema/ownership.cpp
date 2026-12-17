@@ -366,10 +366,11 @@ private:
         std::visit([&](auto& e) { visit_kind(expr, e, use); }, expr->kind);
     }
 
-    void visit_all(std::vector<std::unique_ptr<HirExpr>>& exprs, Use use)
+    void visit_all(std::vector<std::unique_ptr<HirExpr>>& exprs, Use use,
+                   const std::vector<std::uint32_t>& order = {})
     {
-        for (auto& e : exprs)
-            visit(e, use);
+        for (const std::uint32_t i : in_order(order, exprs.size()))
+            visit(exprs[i], use);
     }
 
     /// @brief Use of a literal's operands: they leave the scope if it does.
@@ -497,13 +498,23 @@ private:
             visit(call.args[1], Use::Consume);
             return;
         }
+        if (name == "__slang_assert") {
+            visit(call.args[0], Use::Borrow);
+            // The message is made only when the program is about to stop.
+            const Flow holds = flow_;
+            for (std::size_t i = 1; i < call.args.size(); ++i)
+                visit(call.args[i], Use::Borrow);
+            flow_ = holds;
+            return;
+        }
         const auto it = functions_.find(name);
         const bool takes_ownership =
             name.empty() || name == "__slang_drop" || name == "dbg" ||
             name == "__slang_region_alloc" ||
             (it != functions_.end() && !it->second->is_extern &&
              it->second->intrinsic_name.empty());
-        visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow);
+        visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow,
+                  call.order);
         if (in_place)
             visit(call.callee_expr, Use::Borrow);
         if (name == "__slang_panic")
@@ -555,7 +566,7 @@ private:
 
     void visit_kind(std::unique_ptr<HirExpr>&, HirStructLit& e, Use use)
     {
-        visit_all(e.fields, operand_use(use));
+        visit_all(e.fields, operand_use(use), e.order);
     }
 
     void visit_kind(std::unique_ptr<HirExpr>&, HirEnumLit& e, Use use)

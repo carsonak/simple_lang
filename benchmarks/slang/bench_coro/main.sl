@@ -17,8 +17,8 @@ fun main() -> Result![(), io.IoError] {
     const num_tasks = if args.len() > 1 { yield parse_i64_or(args[1], 10_000); } else { yield 10_000; };
     const concurrency = if args.len() > 2 { yield parse_i64_or(args[2], 64); } else { yield 64; };
 
-    var jobs_ch: Chan![WorkItem] = Chan![WorkItem](256);
-    var results_ch: Chan![(i64, u64)] = Chan![(i64, u64)](256);
+    var jobs_ch: Chan![WorkItem] = Chan![WorkItem](cap: 256);
+    var results_ch: Chan![(i64, u64)] = Chan![(i64, u64)](cap: 256);
 
     var sem = sync.Semaphore(concurrency);
     var wg = sync.WaitGroup();

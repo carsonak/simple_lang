@@ -57,27 +57,6 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
     return bound;
 }
 
-bool ModuleAnalyzer::has_bound(TypeId type, Bound::Kind kind) const
-{
-    const auto it = param_bounds_.find(type);
-    if (it == param_bounds_.end())
-        return false;
-    return std::ranges::any_of(it->second, [kind](const Bound& b) {
-        // Numbers can be ordered, and what can be ordered can be compared.
-        return b.kind == kind ||
-               // Not every number is Copy: a `bigint` has a destructor.
-               (kind == Bound::Ord && b.kind == Bound::Numeric) ||
-               (kind == Bound::Eq &&
-                (b.kind == Bound::Numeric || b.kind == Bound::Ord));
-    });
-}
-
-bool ModuleAnalyzer::is_type_param(TypeId type) const
-{
-    return type != kInvalidTypeId &&
-           std::holds_alternative<TypeParamType>(mod_.types.get(type).kind);
-}
-
 bool ModuleAnalyzer::mentions_param(TypeId type) const
 {
     if (type == kInvalidTypeId)
@@ -407,6 +386,61 @@ void ModuleAnalyzer::check_body(const std::string& name,
 {
     if (decl->body != nullptr)
         lower_function(name, decl, owner, env, false);
+    check_defaults(name, decl, owner, env);
+}
+
+void ModuleAnalyzer::check_defaults(const std::string& name,
+                                    const ast::FunDecl* decl,
+                                    const std::string& owner,
+                                    const std::map<std::string, TypeId>& env)
+{
+    if (!checked_defaults_.insert(decl).second)
+        return;
+    for (const ast::Param& param : decl->params) {
+        if (param.default_value == nullptr)
+            continue;
+        // A function without parameters, since a default cannot use them.
+        const ast::Stmt* use = derived_code_.make<ast::Stmt>(
+            ast::Stmt{.span = param.span,
+                      .kind = ast::VarDeclStmt{.is_const = true,
+                                               .name = param.name,
+                                               .tuple_names = {},
+                                               .type = param.type,
+                                               .init = param.default_value}});
+        const auto* body = derived_code_.make<ast::BlockStmt>(ast::BlockStmt{
+            .label = {},
+            .stmts = derived_code_.alloc_span(std::vector{use}),
+            .span = param.span});
+        ast::FunDecl alone = *decl;
+        alone.params = {};
+        alone.ret_type = nullptr;
+        alone.body = body;
+        FnSig sig = fn_sigs_.at(name);
+        sig.param_types.clear();
+        sig.ret_type = mod_.types.void_ty();
+        sig.ast = derived_code_.make<ast::FunDecl>(alone);
+        const std::string own_name =
+            support::format("{}$default${}", name, param.name);
+        fn_sigs_[own_name] = sig;
+        lower_function(own_name, sig.ast, owner, env, false);
+    }
+}
+
+void ModuleAnalyzer::check_concrete_defaults()
+{
+    std::vector<std::string> names;
+    for (const auto& [name, sig] : fn_sigs_) {
+        if (!sig.is_generic && sig.ast != nullptr &&
+            !checked_defaults_.contains(sig.ast))
+            names.push_back(name);
+    }
+    static const std::map<std::string, TypeId> kNoTypes;
+    for (const std::string& name : names) {
+        const FnSig sig = fn_sigs_.at(name);
+        const auto env = method_type_envs_.find(name);
+        check_defaults(name, sig.ast, sig.owner_struct,
+                       env != method_type_envs_.end() ? env->second : kNoTypes);
+    }
 }
 
 void

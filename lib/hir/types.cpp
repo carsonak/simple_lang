@@ -161,7 +161,8 @@ TypeId TypeTable::intern_function(FunctionType fn)
     return push(std::move(fn));
 }
 
-TypeId TypeTable::intern_struct(std::uint32_t struct_id, std::string name)
+TypeId TypeTable::intern_struct(std::uint32_t struct_id, std::string name,
+                                Origin origin)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
         if (const auto* s = std::get_if<StructType>(&types_[id].kind)) {
@@ -169,10 +170,13 @@ TypeId TypeTable::intern_struct(std::uint32_t struct_id, std::string name)
                 return id;
         }
     }
-    return push(StructType{.struct_id = struct_id, .name = std::move(name)});
+    return push(StructType{.struct_id = struct_id,
+                           .name = std::move(name),
+                           .origin = std::move(origin)});
 }
 
-TypeId TypeTable::intern_enum(std::uint32_t enum_id, std::string name)
+TypeId TypeTable::intern_enum(std::uint32_t enum_id, std::string name,
+                              Origin origin)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
         if (const auto* e = std::get_if<EnumType>(&types_[id].kind)) {
@@ -180,7 +184,9 @@ TypeId TypeTable::intern_enum(std::uint32_t enum_id, std::string name)
                 return id;
         }
     }
-    return push(EnumType{.enum_id = enum_id, .name = std::move(name)});
+    return push(EnumType{.enum_id = enum_id,
+                         .name = std::move(name),
+                         .origin = std::move(origin)});
 }
 
 TypeId TypeTable::intern_interface(std::uint32_t iface_id, std::string name)
@@ -331,8 +337,10 @@ std::string TypeTable::to_string(TypeId id) const
                 if (t.ret != void_id_)
                     out += " -> " + to_string(t.ret);
                 return out;
-            } else if constexpr (std::is_same_v<T, StructType>) return t.name;
-            else if constexpr (std::is_same_v<T, EnumType>) return t.name;
+            } else if constexpr (std::is_same_v<T, StructType>)
+                return nominal_name(t.name, t.origin);
+            else if constexpr (std::is_same_v<T, EnumType>)
+                return nominal_name(t.name, t.origin);
             else if constexpr (std::is_same_v<T, InterfaceType>) return t.name;
             else if constexpr (std::is_same_v<T, TypeParamType>) return t.name;
             else if constexpr (std::is_same_v<T, RegionType>) return "Region";
@@ -353,6 +361,45 @@ std::string TypeTable::to_string(TypeId id) const
             }
         },
         get(id).kind);
+}
+
+std::string TypeTable::nominal_name(const std::string& name,
+                                    const Origin& origin) const
+{
+    if (origin.base.empty())
+        return name;
+    std::string out = origin.base + "![";
+    for (std::size_t i = 0; i < origin.args.size(); ++i)
+        out += (i == 0 ? "" : ", ") + to_string(origin.args[i]);
+    return out + "]";
+}
+
+std::string TypeTable::to_code(TypeId id) const
+{
+    const auto in_path = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               (c >= '0' && c <= '9') || c == '_' || c == '.';
+    };
+    const std::string full = to_string(id);
+    std::string out;
+    for (std::size_t i = 0; i < full.size();) {
+        std::size_t end = i;
+        while (end < full.size() && in_path(full[end]))
+            ++end;
+        // A module is known by the last part of its path.
+        std::string_view path = std::string_view(full).substr(i, end - i);
+        if (const auto name = path.rfind('.');
+            name != std::string_view::npos && name > 0) {
+            if (const auto module = path.rfind('.', name - 1);
+                module != std::string_view::npos)
+                path.remove_prefix(module + 1);
+        }
+        out += path;
+        if (end < full.size())
+            out += full[end];
+        i = end + 1;
+    }
+    return out;
 }
 
 } // namespace slang::hir

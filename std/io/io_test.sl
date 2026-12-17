@@ -5,7 +5,7 @@
 @[test]
 fun lines_are_read_without_their_ending() -> Result![(), IoError] {
     // The buffer is smaller than the lines.
-    var r = BufReader![Cursor](Cursor("one\r\n\nthree and more".as_bytes()), 4);
+    var r = BufReader![Cursor](Cursor("one\r\n\nthree and more".as_bytes()), cap: 4);
     var line = String();
     assert(r.read_line(line.&mut)? and line == "one");
     line.clear();
@@ -19,7 +19,7 @@ fun lines_are_read_without_their_ending() -> Result![(), IoError] {
 
 @[test]
 fun bytes_can_be_seen_before_they_are_read() -> Result![(), IoError] {
-    var r = BufReader![Cursor](Cursor("ab".as_bytes()), 1);
+    var r = BufReader![Cursor](Cursor("ab".as_bytes()), cap: 1);
     assert(r.peek_byte()? == 97);
     assert(r.read_byte()? == 97);
     assert(r.read_byte()? == 98);
@@ -46,9 +46,9 @@ struct Liar {
 
 @[test]
 fun a_wrong_byte_count_is_an_error() -> Result![(), IoError] {
-    var r = BufReader(Liar.{}, 4);
+    var r = BufReader(Liar.{}, cap: 4);
     assert(r.read_byte().is_err());
-    var w = BufWriter(Liar.{}, 4);
+    var w = BufWriter(Liar.{}, cap: 4);
     w.write_str("ab")?;
     assert(w.flush().is_err());
     return Result.Ok(());

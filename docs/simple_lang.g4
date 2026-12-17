@@ -66,6 +66,7 @@ paramList
 
 param
     : 'move'? IDENT ':' typeRef ('=' expr)?
+    | '...' IDENT ':' '[' ']' 'mut'? typeRef // last, of a function with a name
     ;
 
 structDecl
@@ -267,7 +268,13 @@ callOption
     ;
 
 argList
-    : expr (',' expr)* ','?
+    : argument (',' argument)* ','?
+    ;
+
+argument
+    : expr
+    | IDENT ':' expr
+    | '...' expr
     ;
 
 primaryExpr

@@ -1,1 +1,1 @@
-std.core.Result__i64__str.Ok(3) std.core.Result__i64__str.Err("odd")
+core.Result![i64, str].Ok(3) core.Result![i64, str].Err("odd")

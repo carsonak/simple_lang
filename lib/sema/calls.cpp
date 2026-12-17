@@ -1,6 +1,7 @@
 /// @file
 /// @brief Calls of functions, methods, constructors, and enum variants.
 
+#include "arguments.hpp"
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
@@ -37,6 +38,20 @@ const ast::CallOption* wrong_option(std::span<const ast::CallOption> options)
     return nullptr;
 }
 
+/// @brief Returns how a program calls a function: a constructor by its type.
+/// @param target Canonical name, such as `std.collections.Vec.new`.
+/// @param name Its own name.
+/// @return Part of @p target, or @p name.
+std::string_view shown_name(std::string_view target, std::string_view name)
+{
+    if (name != "new")
+        return name;
+    target.remove_suffix(std::string_view(".new").size());
+    // An instance is named after its type arguments too.
+    target = target.substr(0, target.find("__"));
+    return target.substr(target.rfind('.') + 1);
+}
+
 } // namespace
 
 std::unique_ptr<HirExpr>
@@ -66,7 +81,13 @@ ModuleAnalyzer::lower_default(const ast::Expr* value, const FnSig& callee,
                                                       : &kNoParams);
     auto outer_owner = std::exchange(cur_owner_struct_, callee.owner_struct);
     auto outer_scopes = std::exchange(scopes_, {});
+    const bool outer_unsafe = std::exchange(
+        cur_unsafe_,
+        std::ranges::any_of(callee.ast->attrs, [](const auto& attr) {
+            return attr.name == "unsafe";
+        }));
     auto lowered = lower_expr(value, type);
+    cur_unsafe_ = outer_unsafe;
     scopes_ = std::move(outer_scopes);
     cur_owner_struct_ = std::move(outer_owner);
     cur_type_env_ = outer_env;
@@ -81,6 +102,12 @@ ModuleAnalyzer::build_direct_call(std::string target,
     if (const auto* decl = fn_sigs_.at(target).ast;
         decl != nullptr && has_owner_bounds(*decl) &&
         !meets_owner_bounds(target, site.span))
+        return error_expr(site.span);
+    if (const auto* decl = fn_sigs_.at(target).ast;
+        decl != nullptr &&
+        !bind_arguments(site, decl->params, recv != nullptr,
+                        shown_name(target, decl->name),
+                        derived_code_, diag_))
         return error_expr(site.span);
     if (const FnSig& tmpl = fn_sigs_.at(target); tmpl.is_generic) {
         std::vector<TypeId> gargs;
@@ -135,31 +162,39 @@ ModuleAnalyzer::build_direct_call(std::string target,
         const std::size_t pi = i + self_count;
         const TypeId pty =
             pi < formal_count ? sig.param_types[pi] : kInvalidTypeId;
+        if (site.args[i] == nullptr) {
+            hc.args.push_back(lower_default(sig.ast->params[pi].default_value,
+                                            sig, pty));
+            continue;
+        }
         // Arguments lowered during inference had no expected type yet.
         hc.args.push_back(site.lowered[i] != nullptr
                               ? wrap_implicit_conversion(
                                     std::move(site.lowered[i]), pty)
                               : lower_expr(site.args[i], pty));
     }
-    std::size_t missing = 0;
-    for (std::size_t pi = site.args.size() + self_count; pi < formal_count;
-         ++pi) {
-        const ast::Expr* dflt =
-            sig.ast != nullptr && pi < sig.ast->params.size()
-                ? sig.ast->params[pi].default_value
-                : nullptr;
-        if (dflt != nullptr)
-            hc.args.push_back(lower_default(dflt, sig, sig.param_types[pi]));
-        else
-            ++missing;
-    }
-    if (missing > 0 || site.args.size() + self_count > formal_count) {
+    if (hc.args.size() != formal_count) {
+        // Only without a declaration; bind_arguments() has counted others.
         diag_.report(
             Code::S0016,
             support::format("'{}' expects {} argument(s), got {}", target,
                         formal_count - std::min(self_count, formal_count),
                         site.args.size()),
             site.span);
+    }
+    if (site.is_bound) {
+        if (self_count == 1)
+            hc.order.push_back(0);
+        for (const std::uint32_t i : site.order)
+            hc.order.push_back(i + static_cast<std::uint32_t>(self_count));
+        // Defaults come last.
+        for (std::size_t i = 0; i < site.args.size(); ++i) {
+            if (site.args[i] == nullptr)
+                hc.order.push_back(
+                    static_cast<std::uint32_t>(i + self_count));
+        }
+        if (std::ranges::is_sorted(hc.order))
+            hc.order.clear();
     }
 
     call_edges_[cur_fn_->name].insert(target);
@@ -214,6 +249,9 @@ ModuleAnalyzer::lower_constructor_call(const std::string& base, CallSite site)
                                 decl->name),
                 site.span,
                 support::format("write '{}![...]()'", decl->name));
+            return error_expr(site.span);
+        } else if (!bind_arguments(site, (*ctor_it)->params, false, decl->name,
+                                   derived_code_, diag_)) {
             return error_expr(site.span);
         } else if (auto inferred = infer_generic_args(
                        decl->generics, (*ctor_it)->params, site,
@@ -295,6 +333,22 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::construct(TypeId type, CallSite site)
         const std::string ctor = support::format("{}.new", st->name);
         if (fn_sigs_.contains(ctor))
             return build_direct_call(ctor, nullptr, std::move(site));
+    }
+    const auto& kind = mod_.types.get(type).kind;
+    const bool is_chan = std::holds_alternative<ChanType>(kind);
+    if (!site.args.empty() &&
+        (is_chan || std::holds_alternative<RegionType>(kind))) {
+        if (!bind_builtin_arguments(site, {}, {"cap"},
+                                    is_chan ? "Chan" : "Region", derived_code_,
+                                    diag_))
+            return error_expr(site.span);
+        HirCall hc;
+        hc.callee_name =
+            is_chan ? "slang_rt_chan_new" : "slang_rt_region_with_cap";
+        hc.args.push_back(lower_expr(site.args[0], mod_.types.usize_ty()));
+        cur_fn_->allocates = true;
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = type, .span = site.span, .kind = std::move(hc)});
     }
     if (!site.args.empty()) {
         const std::string name = mod_.types.to_string(type);
@@ -384,22 +438,6 @@ ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
     const std::string sname(id.name);
-    if (sname == "Chan" && id.generic_args.size() == 1 &&
-        call.args.size() <= 1) {
-        const TypeId elem_ty = resolve_type(
-            id.generic_args[0], *cur_type_env_, cur_owner_struct_);
-        HirCall hc;
-        hc.callee_name = "slang_rt_chan_new";
-        if (!call.args.empty()) {
-            hc.args.push_back(
-                lower_expr(call.args[0], mod_.types.usize_ty()));
-        }
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.intern_chan(elem_ty),
-            .span = span,
-            .kind = std::move(hc),
-        });
-    }
     if (sname == "String" && lookup_local(sname) == nullptr &&
         call.args.size() <= 1) {
         return string_call(

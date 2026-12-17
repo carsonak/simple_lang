@@ -23,7 +23,7 @@ fun lowest![T: Ord](a: *Pair![T, str], b: *Pair![T, str]) -> bool { return a.is_
 
 fun main() {
     var p = Point.{ x: 1, y: 2 };
-    p.grow(); p.grow(3);
+    p.grow(); p.grow(by: 3);
     println(f"{p.sum()} {p.twice()} {name_of(p.&)} {Point.origin().sum()}");
     println(f"{Light.Red.next()}");
     const a = Pair![i64, str].{ a: 1, b: "one" };

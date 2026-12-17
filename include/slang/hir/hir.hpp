@@ -98,11 +98,27 @@ struct HirCast {
     std::unique_ptr<HirExpr> operand; ///< Source expression.
 };
 
+/// @brief Returns the order in which parts of an expression are evaluated.
+/// @param order `HirCall::order` or `HirStructLit::order`; empty when the parts
+///        are evaluated as they are listed.
+/// @param count Number of parts.
+/// @return The index of each part.
+[[nodiscard]] inline std::vector<std::uint32_t>
+in_order(const std::vector<std::uint32_t>& order, std::size_t count)
+{
+    std::vector<std::uint32_t> all = order;
+    for (std::size_t i = all.size(); i < count; ++i)
+        all.push_back(static_cast<std::uint32_t>(i));
+    return all;
+}
+
 /// @brief Typed function, method, or coroutine call expression.
 struct HirCall {
     std::string callee_name;                 ///< Resolved canonical function/method name (empty for indirect calls).
     std::unique_ptr<HirExpr> callee_expr;    ///< Indirect callee expression (closure/fn ptr) when `callee_name` is empty.
-    std::vector<std::unique_ptr<HirExpr>> args; ///< Evaluated argument expressions.
+    std::vector<std::unique_ptr<HirExpr>> args; ///< Arguments, as the parameters are declared.
+    /// Order in which they are evaluated, as they are written; see in_order().
+    std::vector<std::uint32_t> order = {};
     /// Type that an operation such as `__slang_size_of` is about.
     TypeId type_arg = kInvalidTypeId;
     std::unique_ptr<HirExpr> region_override; ///< Optional `@(region: r)` arena override expression.
@@ -156,7 +172,9 @@ struct HirTry {
 /// @brief Typed struct literal initializer (`Type.{ f: v }`).
 struct HirStructLit {
     std::uint32_t struct_id = 0;                          ///< Index in `HirModule::structs`.
-    std::vector<std::unique_ptr<HirExpr>> fields;         ///< Ordered field values matching struct declaration order.
+    std::vector<std::unique_ptr<HirExpr>> fields;         ///< Values, as the fields are declared.
+    /// Order in which they are evaluated, as they are written; see in_order().
+    std::vector<std::uint32_t> order = {};
 };
 
 /// @brief Typed enum variant constructor (`Enum.Variant(args...)`).

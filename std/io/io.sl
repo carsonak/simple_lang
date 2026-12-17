@@ -173,7 +173,7 @@ pub struct MemWriter {
     buf: collections.ByteBuf;
 
     pub fun new(cap: usize = 64) -> Self {
-        return MemWriter.{ buf: collections.ByteBuf(cap) };
+        return MemWriter.{ buf: collections.ByteBuf(cap: cap) };
     }
 
     pub fun write(self: *mut Self, src: []u8) -> Result![usize, IoError] {

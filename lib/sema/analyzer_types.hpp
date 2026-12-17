@@ -109,7 +109,12 @@ struct PendingMonoFun {
 
 /// @brief Source-level pieces of a call shared by every call syntax.
 struct CallSite {
-    std::span<const ast::Expr*> args = {};             ///< Argument expressions.
+    /// Arguments as written; after bind_arguments() one for each parameter but
+    /// `self`, null where the default is used.
+    std::span<const ast::Expr*> args = {};
+    /// Indexes into the bound `args`, in the order written.
+    std::vector<std::uint32_t> order = {};
+    bool is_bound = false; ///< bind_arguments() was here.
     std::span<const ast::TypeNode*> generic_args = {}; ///< Explicit `![...]` arguments.
     std::span<ast::CallOption> options = {};           ///< `@(...)` call options.
     source::SourceSpan span = {};                      ///< Call span.

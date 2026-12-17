@@ -19,7 +19,7 @@ fun send(to: Chan![i64], n: i64) {
 
 fun main() {
     const n = size(3_000_000);
-    const channel = Chan![i64](256);
+    const channel = Chan![i64](cap: 256);
     const sender = cor send(channel, n);
     var total = 0;
     for _ <- 0..n { total += <-channel; }

@@ -9,7 +9,7 @@ fun f() {
     _ = collections.Vec![i64].new();  //~ S0046
     _ = Point.new();   //~ S0046
     _ = Region.new();  //~ S0046
-    _ = Region(3);     //~ S0016
+    _ = Region(3);          //~ S0016
     _ = Chan();        //~ S0022
     _ = Task(3);       //~ S0022
 }

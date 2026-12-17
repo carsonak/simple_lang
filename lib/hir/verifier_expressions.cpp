@@ -157,6 +157,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr)
         visit(e.region_override.get(), "a region", expr.span);
     if (e.type_arg != kInvalidTypeId)
         check_type(e.type_arg, expr.span);
+    check_order(e.order, e.args.size(), expr);
     visit_all(e.args, "an argument", expr.span);
     if (broken_.has_value())
         return;
@@ -340,6 +341,18 @@ void Verifier::check(const HirTry& e, const HirExpr& expr)
         broken("E2", "'?' gives another type than the value has", expr.span);
 }
 
+void Verifier::check_order(const std::vector<std::uint32_t>& order,
+                           std::size_t count, const HirExpr& expr)
+{
+    auto sorted = order;
+    std::ranges::sort(sorted);
+    bool is_whole = order.empty() || order.size() == count;
+    for (std::size_t i = 0; i < sorted.size(); ++i)
+        is_whole = is_whole && sorted[i] == i;
+    if (!is_whole)
+        broken("B2", "parts are evaluated twice or not at all", expr.span);
+}
+
 void Verifier::check_parts(const std::vector<std::unique_ptr<HirExpr>>& parts,
                            const std::vector<TypeId>& types, const HirExpr& expr)
 {
@@ -368,6 +381,7 @@ void Verifier::check(const HirStructLit& e, const HirExpr& expr)
     for (const auto& field : mod_.structs[e.struct_id].fields)
         types.push_back(field.type);
     check_parts(e.fields, types, expr);
+    check_order(e.order, e.fields.size(), expr);
 }
 
 void Verifier::check(const HirEnumLit& e, const HirExpr& expr)

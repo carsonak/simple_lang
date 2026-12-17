@@ -603,9 +603,12 @@ private:
     ///
     /// An operand already evaluated is destroyed if a later one leaves the
     /// expression early, for example through `?`.
+    /// @param exprs The operands.
+    /// @param order Order to evaluate them in; see in_order().
     /// @return One value per operand (`nullptr` for missing or unit operands).
     std::vector<llvm::Value*>
-    emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs);
+    emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
+                  const std::vector<std::uint32_t>& order = {});
 
     // constants.cpp
 
@@ -782,11 +785,11 @@ private:
 
     /// @brief Formats a struct field by field.
     void emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
-                         const StructType& st);
+                         const StructType& st, TypeId type_id);
 
     /// @brief Formats an enum by variant.
     void emit_enum_fmt(llvm::Value* buf, llvm::Value* place,
-                       const EnumType& et);
+                       const EnumType& et, TypeId type_id);
 
     /// @brief Formats the elements of an array or slice in a loop.
     /// @param buf Format buffer.

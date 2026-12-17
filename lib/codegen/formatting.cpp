@@ -199,10 +199,10 @@ llvm::Function* IrEmitter::formatter(TypeId ty)
             const auto& kind = hir_.types.get(ty).kind;
             if (const auto* st = std::get_if<StructType>(&kind)) {
                 if (!emit_custom_fmt(place, buf, repr, st->name))
-                    emit_struct_fmt(buf, place, *st);
+                    emit_struct_fmt(buf, place, *st, ty);
             } else if (const auto* et = std::get_if<EnumType>(&kind)) {
                 if (!emit_custom_fmt(place, buf, repr, et->name))
-                    emit_enum_fmt(buf, place, *et);
+                    emit_enum_fmt(buf, place, *et, ty);
             } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
                 emit_elements_fmt(
                     buf, place, llvm::ConstantInt::get(i64_ty_, at->length),
@@ -381,11 +381,12 @@ llvm::Function* IrEmitter::any_formatter(TypeId ty)
 }
 
 void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
-                                const StructType& st)
+                                const StructType& st, TypeId type_id)
 {
     const auto& hs = hir_.structs[st.struct_id];
+    const std::string name = hir_.types.to_code(type_id);
     if (hs.fields.empty()) {
-        emit_append_cstr(buf, support::format("{}.{{}}", hs.name));
+        emit_append_cstr(buf, support::format("{}.{{}}", name));
         return;
     }
     llvm::StructType* type = struct_types_[st.struct_id];
@@ -393,7 +394,7 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
         hs.is_packed ? builder_.CreateAlignedLoad(packed_word_type(type), place,
                                                   llvm::Align(1))
                      : nullptr;
-    emit_append_cstr(buf, support::format("{}.{{ ", hs.name));
+    emit_append_cstr(buf, support::format("{}.{{ ", name));
     for (std::size_t i = 0; i < hs.fields.size(); ++i) {
         const auto at = static_cast<unsigned>(i);
         if (i > 0)
@@ -415,9 +416,10 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
 }
 
 void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* place,
-                              const EnumType& et)
+                              const EnumType& et, TypeId type_id)
 {
     const auto& he = hir_.enums[et.enum_id];
+    const std::string name = hir_.types.to_code(type_id);
     llvm::Value* tag = builder_.CreateLoad(
         i32_ty_,
         builder_.CreateStructGEP(enum_types_[et.enum_id], place, 0));
@@ -429,7 +431,7 @@ void IrEmitter::emit_enum_fmt(llvm::Value* buf, llvm::Value* place,
             ctx_, support::format("enum.{}", v.name), cur_llvm_fn_);
         sw->addCase(llvm::ConstantInt::get(i32_ty_, v.tag), vbb);
         builder_.SetInsertPoint(vbb);
-        emit_append_cstr(buf, support::format("{}.{}", he.name, v.name));
+        emit_append_cstr(buf, support::format("{}.{}", name, v.name));
         if (!v.payload.empty()) {
             emit_append_cstr(buf, "(");
             for (std::size_t pi = 0; pi < v.payload.size(); ++pi) {
@@ -589,6 +591,12 @@ void IrEmitter::emit_assert_call(const HirCall& call)
         emit_value_to_fmt_buf(buf, lhs, binary->lhs->type, "", true);
         emit_append_cstr(buf, "\n  right: ");
         emit_value_to_fmt_buf(buf, rhs, binary->rhs->type, "", true);
+    }
+    if (call.args.size() > 1) {
+        // Last, since it may change what the condition compared.
+        llvm::Value* message = emit_borrow(call.args[1].get());
+        emit_append_cstr(buf, "\n  ");
+        emit_value_to_fmt_buf(buf, message, call.args[1]->type, "", false);
     }
     emit_panic(buf, diag::Code::RT0015);
     builder_.CreateBr(ok);

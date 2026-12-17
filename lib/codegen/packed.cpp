@@ -77,7 +77,7 @@ llvm::Value* IrEmitter::emit_packed_literal(const HirStructLit& e)
     const HirStruct& owner = hir_.structs[e.struct_id];
     llvm::StructType* bytes = struct_types_[e.struct_id];
     llvm::IntegerType* word_type = packed_word_type(bytes);
-    const auto values = emit_operands(e.fields);
+    const auto values = emit_operands(e.fields, e.order);
     llvm::Value* word = llvm::ConstantInt::get(word_type, 0);
     for (std::uint32_t i = 0; i < values.size(); ++i) {
         if (values[i] == nullptr)

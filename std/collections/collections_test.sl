@@ -47,7 +47,7 @@ fun vec_sorts_numbers_and_texts() {
 
 @[test]
 fun deque_works_at_both_ends() {
-    var d = Deque![i64](2);
+    var d = Deque![i64](cap: 2);
     for i <- 0..20 { d.push_back(i); d.push_front(-i); }
     assert(d.len() == 40);
     assert(d.pop_front().unwrap_or(0) == -19);
@@ -111,7 +111,7 @@ fun set_holds_each_value_once() {
 
 @[test]
 fun bytebuf_joins_texts() {
-    var b = ByteBuf(1);
+    var b = ByteBuf(cap: 1);
     b.push_str("grüß");
     b.push_byte(33);
     assert(b.as_str() == "grüß!" and b.len() == 7);
@@ -180,11 +180,11 @@ fun containers_allocate_from_the_active_region() {
         var d = Vec![Dropped]();
         for i <- 0..20 { d.push(Dropped.{ log: log.& }); outer.push(i); }
         assert(not outer.arena.is_region());
-        var q = Deque![i64](2);
+        var q = Deque![i64](cap: 2);
         for i <- 0..9 { q.push_front(i); }
         assert(q.pop_back().unwrap_or(-1) == 0);
         // A coroutine must not allocate from the region of its spawner.
-        const ch = Chan![i64](1);
+        const ch = Chan![i64](cap: 1);
         cor report_len(ch);
         assert(<-ch == 1000);
     }

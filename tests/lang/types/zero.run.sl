@@ -11,7 +11,7 @@ fun zero![T]() -> T { return T(); }
 fun main() {
     var n: i64; var p: P; var v: collections.Vec![i64]; var c: C; var a: [3]u8;
     println(f"{n} {p.x} '{p.name}' {v.len()} {c.v} {a[2]}");
-    println(f"{P().x} '{P().name}' {Ids().len()} {C().v} {C(7).v}");
+    println(f"{P().x} '{P().name}' {Ids().len()} {C().v} {C(v: 7).v}");
 
     // Parts with a constructor are made by it, each its own.
     var h: Holder;

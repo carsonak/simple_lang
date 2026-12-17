@@ -40,6 +40,15 @@ bool BorrowPass::changes_first_arg(std::string_view name)
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
 {
+    if (call.callee_name == "__slang_assert") {
+        (void)eval(call.args[0].get());
+        // The message is made only when the program is about to stop.
+        const Flow holds = flow_;
+        for (std::size_t i = 1; i < call.args.size(); ++i)
+            (void)eval(call.args[i].get());
+        flow_ = holds;
+        return {};
+    }
     const std::uint32_t start = stamp_;
     // The arguments, and last the function value that is called.
     std::vector<PassedValue> values(call.args.size() + 1);
@@ -58,7 +67,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         eval_callee();
     (void)eval(call.region_override.get());
     const bool lends = lends_args(call);
-    for (std::size_t i = 0; i < call.args.size(); ++i) {
+    for (const std::uint32_t i : in_order(call.order, call.args.size())) {
         const HirExpr* arg = call.args[i].get();
         if (arg == nullptr)
             continue;
@@ -149,11 +158,12 @@ void BorrowPass::allow_earlier_reads(std::vector<PassedValue>& values,
     }
 }
 
-Loans BorrowPass::eval_together(std::span<const std::unique_ptr<HirExpr>> exprs)
+Loans BorrowPass::eval_together(std::span<const std::unique_ptr<HirExpr>> exprs,
+                                const std::vector<std::uint32_t>& order)
 {
     const std::uint32_t start = stamp_;
     std::vector<PassedValue> values(exprs.size());
-    for (std::size_t i = 0; i < exprs.size(); ++i) {
+    for (const std::uint32_t i : in_order(order, exprs.size())) {
         pending_.push_back(&values[i].loans);
         if (exprs[i] != nullptr)
             values[i] = {.expr = exprs[i].get(),

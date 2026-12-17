@@ -89,7 +89,7 @@ pub struct JsonReader![R: io.Reader] {
     pub fun new(source: R, max_depth: usize = 512) -> Self {
         return JsonReader![R].{
             input: io.BufReader(move source),
-            text: collections.ByteBuf(64),
+            text: collections.ByteBuf(cap: 64),
             inner: IN_ARRAY,
             open: collections.Vec![u8](),
             expect: READ_VALUE,
@@ -531,7 +531,7 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: Start) -> Result![JsonVa
             return Result.Ok(JsonValue.Array(items));
         }
         Start.Object => {
-            var members = collections.HashMap![String, JsonValue](8);
+            var members = collections.HashMap![String, JsonValue](cap: 8);
             for {
                 match r.next_token()? {
                     JsonToken.Key(k) => {
@@ -868,14 +868,14 @@ fun write_value![W: io.Writer](w: *mut JsonWriter![W], v: *JsonValue) -> Written
 
 /// Writes `val` as a whole document; see `JsonWriter.write` for what it can be.
 pub fun encode_writer![W: io.Writer, T](out: *mut W, val: T, indent: usize = 0) -> Written {
-    var w = JsonWriter(out, indent);
+    var w = JsonWriter(out, indent: indent);
     w.write(move val)?;
     return w.flush();
 }
 
 fun encode_indented![T](val: T, indent: usize) -> Result![String, JsonError] {
     var out = io.MemWriter();
-    match encode_writer(out.&mut, move val, indent) {
+    match encode_writer(out.&mut, move val, indent: indent) {
         Result.Ok(_) => {}
         Result.Err(e) => { return Result.Err(JsonError.{ kind: JsonErrorKind.Io(e), pos: 0 }); }
     }

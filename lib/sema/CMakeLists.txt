@@ -1,5 +1,6 @@
 add_library(
     slang_sema STATIC
+    arguments.cpp
     borrow_calls.cpp
     borrow_check.cpp
     borrow_expressions.cpp
@@ -29,6 +30,7 @@ add_library(
     statements.cpp
     syntax_queries.cpp
     type_check.cpp
+    type_queries.cpp
     type_resolution.cpp
 )
 

@@ -36,6 +36,56 @@ fun sign(x: i64) -> i64 {
 }
 ```
 
+## Arguments by name
+
+A parameter may have a default. A call leaves it out, or gives it by its name:
+
+```slang run
+fun greet(name: str, greeting: str = "Hello", times: i64 = 1) {
+    for _ <- 0..times { println(f"{greeting}, {name}!"); }
+}
+
+fun main() {
+    greet("Ada");
+    greet("Grace", times: 2);
+    greet("Alan", greeting: "Good night");
+}
+```
+
+```text output
+Hello, Ada!
+Hello, Grace!
+Hello, Grace!
+Good night, Alan!
+```
+
+`greet("Ada", "Hi")` is an error, because a reader could not tell which parameter `"Hi"` is for. The same holds for a type that is called to make a value: `Vec![i64](cap: 100)`, not `Vec![i64](100)`. Parameters without a default can be named too, as in `greet(name: "Ada")`.
+
+## Any number of arguments
+
+With `...` before its name, the last parameter takes all arguments that are left. The function sees them as a slice, which may be empty:
+
+```slang run
+fun total(...numbers: []i64) -> i64 {
+    var sum = 0;
+    for n <- numbers { sum += n; }
+    return sum;
+}
+
+fun main() {
+    println(f"{total()} {total(1, 2, 3)}");
+    const prices = [10, 20];
+    println(f"{total(...prices)}");
+}
+```
+
+```text output
+0 6
+30
+```
+
+`...prices` passes a list that you have already, without copying it.
+
 ## Changing something of the caller
 
 Parameters cannot be changed. A function that should change a variable of the caller takes a pointer to it, `*mut T`, and the caller shows that with `.&mut`:

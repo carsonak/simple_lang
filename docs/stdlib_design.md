@@ -23,8 +23,8 @@ For native AOT builds (`slangc build`), the compiler emits a C-ABI `int main(int
 ### 1.2 Constructors & Safe Zero-Initialization
 `simple_lang` keeps `:` for explicit type annotations (`var v: Vec![i28];`).
 
-- **Type Constructors (`Type(args...)`)**: calling a type (`Vec![i64](1024)`, `BufReader(f)`, `HashMap![str, i64]()`) runs its `new`. A type has a `new` when its values must start in a special way.
-- **Default Parameter Values**: Function and method parameters may specify default values (`fun new(cap: usize = 0) -> Self`), filled by the compiler when trailing arguments are omitted.
+- **Type Constructors (`Type(args...)`)**: calling a type (`Vec![i64](cap: 1024)`, `BufReader(f)`, `HashMap![str, i64]()`) runs its `new`. A type has a `new` when its values must start in a special way.
+- **Default Parameter Values**: Function and method parameters may specify default values (`fun new(cap: usize = 0) -> Self`), which a call leaves out or gives by name: `Vec![i64]()` or `Vec![i64](cap: 1024)`. See [calls](specification.md#every-exit-has-a-value).
 - **Zero values**: `var v: Vec![i64];` and `Vec![i64]()` mean the same. A type without `new` starts as all zero. Types with no sensible start (`*T`, functions, `Task`, `fs.File`) are rejected (`S0020`); wrap them in `Option![T]`, which starts as `None`.
 
 ---
@@ -131,7 +131,7 @@ pub interface Repr {
   - Structs emit valid, parseable `simple_lang` literal syntax with current field values: `Point.{ x: 10, y: 20 }`.
   - Enums emit `Option.Some(42)` or `IoError.NotFound`.
   - Primitives, `str`, `char`, `bigint`, `bigrat`, and `bigfloat` emit valid literal tokens (`"hello\n"`, `'a'`, `12345`).
-  - Dynamic collections (`Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`) implement `Repr` manually to emit **valid empty constructor code** without dumping element data (e.g., `Vec![i64](1024)`, `HashMap![str, i64]()`).
+  - Dynamic collections (`Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`) implement `Repr` manually to emit **valid empty constructor code** without dumping element data (e.g., `collections.Vec![i64](cap: 1024)`). `repr` names types as a program does that imports their module. Containers of your own get that name with `type_name![T]()`. <!-- rule: fmt.repr accept-only -->
 - **Printing & Format Strings**:
   - Builtins: `print(val)`, `println(val)`, `eprint(val)`, `eprintln(val)`, and `dbg(expr)` (prints `[file:line] expr = <repr>` to `stderr` and returns `expr`).
   - Format strings `f"..."`: `{x}` uses `Display` (falling back to `Repr`); `{x:r}` forces `Repr`; `{x:x}` / `{x:.2f}` / `{n:z}` use `Format` specs. `f"..."` gives an owned `String`, allocated in the active `Region` or else on the heap.

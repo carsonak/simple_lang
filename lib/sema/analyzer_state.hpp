@@ -59,6 +59,8 @@ struct AnalyzerState {
     /// Methods written outside the body of their type, by that type's name.
     std::map<std::string, std::vector<const ast::FunDecl*>> outside_methods_;
     ast::BumpArena derived_code_; ///< Syntax built by the analyzer itself.
+    /// Functions whose defaults check_defaults() has seen.
+    std::set<const ast::FunDecl*> checked_defaults_;
     /// For each instance of a generic type, what it was made from.
     std::unordered_map<TypeId, GenericOrigin> generic_origins_;
     /// Bounds of the type parameters of the generic being checked.

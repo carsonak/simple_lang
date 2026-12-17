@@ -96,7 +96,7 @@ fun main() -> i64 {
 
     const unclaimed = cor work(6); // dropped without wait: result box must not leak
 
-    var ch: Chan![Pt] = Chan![Pt](4);
+    var ch: Chan![Pt] = Chan![Pt](cap: 4);
     ch <- work(1);
     ch <- work(2);
     ch <- work(3); // left queued: channel drop must free it
@@ -106,7 +106,7 @@ fun main() -> i64 {
     select { m <- ch { got = m.b; } }
     if got != 4 { return -3; }
 
-    var names: Chan![str] = Chan![str](1);
+    var names: Chan![str] = Chan![str](cap: 1);
     names <- "abcdef";
     const nm = <-names;
     return nm.len() as i64;
@@ -284,7 +284,7 @@ fun main() -> i64 {
     b += 10;
     const c = bump(a);
     if a != 5 or b != 15 or c != 6 { return -1; }
-    const ch = Chan![bigint](2);
+    const ch = Chan![bigint](cap: 2);
     feed(ch, a);
     cor feed(ch, b);
     const x = <-ch;
@@ -624,7 +624,7 @@ TEST_CASE("Closures own their environment and may outlive their creator",
             if s() != "100000000000000000000" { return 6; }
             region r { if s() != "100000000000000000000" { return 7; } }
 
-            const ch = Chan![fun(i64) -> i64](1);
+            const ch = Chan![fun(i64) -> i64](cap: 1);
             ch <- add(7);
             const received = <-ch;
             return received(0) * 10;

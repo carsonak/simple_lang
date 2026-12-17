@@ -269,6 +269,7 @@ struct Param {
     bool is_move = false;    ///< `true` when prefixed by `move`.
     bool is_mut_self = false; ///< `true` for `self: *mut Self`.
     bool is_ptr_self = false; ///< `true` for `self: *Self` or `self: *mut Self`.
+    bool is_variadic = false; ///< `true` for `...name: []T`.
     std::string_view name;   ///< Parameter identifier (`"self"` if `is_self`).
     const TypeNode* type = nullptr; ///< Its type; null for `self`.
     const Expr* default_value = nullptr; ///< Optional default parameter expression (`= expr`).
@@ -362,7 +363,20 @@ struct CastExpr {
 struct CallExpr {
     const Expr* callee = nullptr;        ///< Callable target expression.
     std::span<CallOption> options;       ///< Optional `@(region: r)` call options.
-    std::span<const Expr*> args;         ///< Positional argument expressions.
+    std::span<const Expr*> args;         ///< Arguments as written.
+};
+
+/// @brief Argument that says which parameter it is for (`name: value`). Stands
+///        only in CallExpr::args.
+struct NamedArgExpr {
+    std::string_view name;       ///< Parameter.
+    const Expr* value = nullptr; ///< What it gets.
+};
+
+/// @brief Slice whose elements are the remaining arguments (`...items`). Stands
+///        only in CallExpr::args.
+struct SpreadExpr {
+    const Expr* value = nullptr; ///< The slice.
 };
 
 /// @brief Subscript indexing expression (`arr[i]`).
@@ -490,7 +504,8 @@ struct Expr {
         BoolLitExpr, IdentExpr, SelfExpr, UnaryExpr, BinaryExpr, CastExpr,
         CallExpr, IndexExpr, SliceExpr, FieldExpr, DerefExpr, AddrOfExpr,
         TryExpr, StructLitExpr, ArrayLitExpr, TupleLitExpr, ClosureExpr,
-        IfExpr, MatchExpr, SelectExpr, BlockExpr, RegionExpr, ErrorExpr>;
+        IfExpr, MatchExpr, SelectExpr, BlockExpr, RegionExpr, NamedArgExpr,
+        SpreadExpr, ErrorExpr>;
 
     source::SourceSpan span; ///< Source span covering this expression.
     Kind kind;               ///< Concrete expression variant.

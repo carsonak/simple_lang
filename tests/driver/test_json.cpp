@@ -84,7 +84,7 @@ fun raw_string(bytes: []u8) -> i64 {
 }
 
 fun nested(depth: usize) -> i64 {
-    var text = collections.ByteBuf(1024);
+    var text = collections.ByteBuf(cap: 1024);
     for var i: usize = 0; i < depth; i += 1 { text.push_byte(91); }
     for var i: usize = 0; i < depth; i += 1 { text.push_byte(93); }
     return raw_string(text.as_bytes());
@@ -250,7 +250,7 @@ fun main() -> i64 {
         var v = collections.Vec![Point]();
         v.push(Point.{ x: 1, y: 0.5 });
         v.push(Point.{ x: 2, y: -2.0 });
-        var m = collections.HashMap![str, i64](4);
+        var m = collections.HashMap![str, i64](cap: 4);
         m.insert("k", 9);
         const all = All.{
             s: "hi", b: false, i: -5, u: 18446744073709551615, big: 123456789012345678901234567890,
@@ -331,7 +331,7 @@ fun write_rows(path: str, n: i64) -> core.Result![(), io.IoError] {
 /// Sums the ids without building a document.
 fun sum_ids(path: str) -> core.Result![i64, json.JsonError] {
     var file = match fs.File.open(path) { core.Result.Ok(f) => f, core.Result.Err(_) => { return core.Result.Ok(-1); } };
-    var r = json.JsonReader(file.&mut, 2);
+    var r = json.JsonReader(file.&mut, max_depth: 2);
     var sum = 0;
     var next_is_id = false;
     for {

@@ -98,6 +98,7 @@ std::string_view to_string(TokenKind kind) noexcept
     case TokenKind::GenericOpen: return "SYM_GENERIC_L";
     case TokenKind::DotLBrace: return "SYM_DOT_LBRACE";
     case TokenKind::DotDot: return "OP_DOTDOT";
+    case TokenKind::DotDotDot: return "OP_DOTDOTDOT";
     case TokenKind::Dot: return "OP_ACCESS";
     case TokenKind::Colon: return "SYM_COLON";
     case TokenKind::Question: return "OP_TRY";

@@ -6,7 +6,7 @@
 
 #include "slang/sema/sema.hpp"
 
-#include "name_lookup.hpp"
+#include "type_queries.hpp"
 #include "analyzer_types.hpp"
 #include "slang/ast/arena.hpp"
 #include "slang/support/format.hpp"
@@ -30,7 +30,7 @@ namespace slang::sema {
 using namespace slang::hir;
 
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
-class ModuleAnalyzer : private NameLookup {
+class ModuleAnalyzer : private TypeQueries {
 public:
     /// @brief Prepares the analysis of one module.
     /// @param module_name Canonical name of the module.
@@ -355,11 +355,6 @@ private:
     std::optional<Bound> resolve_bound(const ast::TypeNode* node,
                                        const std::map<std::string, TypeId>& env);
 
-    /// @brief Returns whether the type parameter @p type promises @p kind.
-    [[nodiscard]] bool has_bound(TypeId type, Bound::Kind kind) const;
-
-    [[nodiscard]] bool is_type_param(TypeId type) const;
-
     /// @brief Returns whether @p type is or is built from a type parameter.
     [[nodiscard]] bool mentions_param(TypeId type) const;
 
@@ -430,12 +425,19 @@ private:
     /// @brief Checks generic functions and the generic methods of plain types.
     void check_generic_functions();
 
+    /// @brief Checks the defaults of a function, also when no call uses them.
+    /// @param name Canonical name in `fn_sigs_`.
+    /// @param decl The function.
+    /// @param owner Type it is a method of, or empty.
+    /// @param env Types of its type parameters.
+    void check_defaults(const std::string& name, const ast::FunDecl* decl,
+                        const std::string& owner,
+                        const std::map<std::string, TypeId>& env);
+
+    /// @brief Checks the defaults of all functions that check_body() has not seen.
+    void check_concrete_defaults();
+
     // conversions.cpp
-
-    bool is_type_compatible(TypeId actual, TypeId expected) const noexcept;
-
-    /// @brief Returns whether `value as dst` is defined for a value of type @p src.
-    [[nodiscard]] bool is_castable(TypeId src, TypeId dst) const;
 
     /// @brief Converts a region-tracked pointer to a plain one.
     /// @param e Expression of any type.
@@ -453,10 +455,6 @@ private:
     std::unique_ptr<HirExpr> wrap_implicit_conversion(
         std::unique_ptr<HirExpr> res, TypeId expected);
 
-    /// @brief Returns the error type when @p type is a `Result`-like enum, that
-    ///        is one with `Ok` and `Err` variants.
-    [[nodiscard]] std::optional<TypeId> result_error_type(TypeId type) const;
-
     /// @brief Reports a statement that loses a `Result` (`S0037`).
     void check_used_result(const HirExpr& value);
 
@@ -466,24 +464,6 @@ private:
     /// @param span Span of the whole expression.
     void check_try_propagation(TypeId source, bool is_option,
                                source::SourceSpan span);
-
-    /// @brief Returns whether destroying a value of type @p id runs a `drop`
-    ///        method of a struct whose own fields hold references.
-    ///
-    /// Containers reach their elements only through their type arguments,
-    /// which are checked in turn: `Vec![*Node]` is fine.
-    [[nodiscard]] bool drop_sees_reference(TypeId id,
-                                           std::set<TypeId>& seen) const;
-
-    /// @brief Reports whether values of @p ty consist of several parts, so that
-    ///        the built-in operators cannot apply.
-    /// @param ty Type to classify.
-    /// @return True for structs, enums, tuples, arrays, slices, unions, and `Any`.
-    [[nodiscard]] bool is_compound(TypeId ty) const;
-
-    /// @brief Returns whether codegen can switch on numbers of type @p type.
-    ///        Others are compared with each pattern in turn.
-    [[nodiscard]] bool has_word_tag(TypeId type) const;
 
     // scopes.cpp
 
@@ -894,7 +874,7 @@ private:
     std::unique_ptr<HirExpr> lower_drop_call(const ast::CallExpr& call,
                                              source::SourceSpan span);
 
-    /// @brief Lowers the static functions of built-in types, such as `Region.with_cap(n)`.
+    /// @brief Lowers the static functions of built-in types, such as `bigrat.from_i64(a, b)`.
     /// @return Null when @p id and @p method name none.
     std::unique_ptr<HirExpr> lower_static_builtin_call(
         const ast::IdentExpr& id, std::string_view method,

@@ -66,10 +66,11 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
                            : nullptr;
     std::vector<llvm::Value*> args;
     if (lends_args) {
-        for (const auto& a : call.args)
-            args.push_back(emit_borrow(a.get()));
+        args.resize(call.args.size());
+        for (const std::uint32_t i : in_order(call.order, args.size()))
+            args[i] = emit_borrow(call.args[i].get());
     } else {
-        args = emit_operands(call.args);
+        args = emit_operands(call.args, call.order);
         relocate_call_args(call.args, args);
     }
     if (in_place)

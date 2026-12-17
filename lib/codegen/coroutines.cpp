@@ -100,7 +100,7 @@ llvm::Value* IrEmitter::emit_coro_spawn(const HirCall& call, TypeId ret)
     const bool in_place = is_indirect && is_borrowed_value(*call.callee_expr);
     if (is_indirect && !in_place)
         emit_callee();
-    for (llvm::Value* v : emit_operands(call.args)) {
+    for (llvm::Value* v : emit_operands(call.args, call.order)) {
         arg_vals.push_back(v);
         env_fields.push_back(v->getType());
     }

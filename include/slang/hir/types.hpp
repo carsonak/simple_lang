@@ -101,16 +101,24 @@ struct FunctionType {
     bool is_suspending = false;      ///< `true` when dual `$sync`/`$coro` lowering applies.
 };
 
+/// @brief Says which generic declaration a type is an instance of, for messages.
+struct Origin {
+    std::string base;         ///< Canonical name of the declaration; empty for others.
+    std::vector<TypeId> args; ///< Its type arguments.
+};
+
 /// @brief Nominal struct type referencing an entry in `HirModule::structs`.
 struct StructType {
     std::uint32_t struct_id = 0; ///< Index into `HirModule::structs`.
     std::string name;            ///< Canonical (possibly monomorphized) struct name.
+    Origin origin = {};          ///< What it is an instance of.
 };
 
 /// @brief Nominal enum type referencing an entry in `HirModule::enums`.
 struct EnumType {
     std::uint32_t enum_id = 0; ///< Index into `HirModule::enums`.
     std::string name;          ///< Canonical enum name.
+    Origin origin = {};        ///< What it is an instance of.
 };
 
 /// @brief Structural interface dynamic-dispatch type referencing `HirModule::interfaces`.
@@ -277,15 +285,18 @@ public:
     /// @brief Interns a nominal struct type.
     /// @param struct_id Index in `HirModule::structs`.
     /// @param name Canonical struct name.
+    /// @param origin What it is an instance of.
     /// @return Interned TypeId.
     [[nodiscard]] TypeId intern_struct(std::uint32_t struct_id,
-                                       std::string name);
+                                       std::string name, Origin origin = {});
 
     /// @brief Interns a nominal enum type.
     /// @param enum_id Index in `HirModule::enums`.
     /// @param name Canonical enum name.
+    /// @param origin What it is an instance of.
     /// @return Interned TypeId.
-    [[nodiscard]] TypeId intern_enum(std::uint32_t enum_id, std::string name);
+    [[nodiscard]] TypeId intern_enum(std::uint32_t enum_id, std::string name,
+                                     Origin origin = {});
 
     /// @brief Interns a structural interface type.
     /// @param iface_id Index in `HirModule::interfaces`.
@@ -343,6 +354,19 @@ public:
     /// @param id TypeId to format.
     /// @return Canonical type name (e.g., `"*mut i24"`, `"Task![bigint]"`).
     [[nodiscard]] std::string to_string(TypeId id) const;
+
+    /// @brief Formats @p id as a program writes it that imports its modules, such as
+    ///        `collections.Vec![i64]` for `std.collections.Vec![i64]`.
+    /// @param id TypeId to format.
+    /// @return Type name.
+    [[nodiscard]] std::string to_code(TypeId id) const;
+
+    /// @brief Formats the name of a struct or enum: an instance with its arguments.
+    /// @param name Canonical name.
+    /// @param origin What it is an instance of.
+    /// @return `name`, or the spelling of the instance.
+    [[nodiscard]] std::string nominal_name(const std::string& name,
+                                           const Origin& origin) const;
 
 private:
     TypeId push(Type::Kind kind);
