@@ -7,8 +7,6 @@
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_string.h"
 
-#include <array>
-#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
@@ -41,7 +39,7 @@ int write_all(int fd, std::string_view bytes)
         const ssize_t n = ::write(fd, bytes.data(), bytes.size());
         if (n >= 0) {
             bytes.remove_prefix(static_cast<std::size_t>(n));
-        } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        } else if (errno == EAGAIN) { // On Linux and macOS, also EWOULDBLOCK.
             pollfd ready{.fd = fd, .events = POLLOUT, .revents = 0};
             (void)::poll(&ready, 1, -1);
         } else if (errno != EINTR) {
@@ -63,13 +61,13 @@ public:
     {
         const std::lock_guard lock(mutex_);
         int error = 0;
-        if (bytes.size() > buffer_.size() - used_)
+        if (bytes.size() > kBufferBytes - used_)
             error = write_out();
-        if (error == 0 && bytes.size() > buffer_.size())
+        if (error == 0 && bytes.size() > kBufferBytes)
             return write_all(STDOUT_FILENO, bytes);
         if (error == 0 && !bytes.empty()) {
-            std::memcpy(buffer_.data() + used_, bytes.data(), bytes.size());
-            used_ += bytes.size();
+            std::memcpy(&buffer_[used_], bytes.data(), bytes.size());
+            set_used(used_ + bytes.size());
         }
         return error == 0 && is_terminal_ ? write_out() : error;
     }
@@ -83,14 +81,17 @@ public:
     }
 
     /// @brief Writes what has been collected, without a lock.
+    ///
+    /// It reads the members directly: the functions of std::atomic and
+    /// std::array note their calls for ThreadSanitizer, which has no room left.
     SLANG_RT_UNWATCHED void rescue() const
     {
+        const std::size_t used = __atomic_load_n(&used_, __ATOMIC_ACQUIRE);
 #if defined(__linux__)
         // ThreadSanitizer replaces write() with a function of its own.
-        (void)::syscall(SYS_write, STDOUT_FILENO, buffer_.data(),
-                        used_.load());
+        (void)::syscall(SYS_write, STDOUT_FILENO, &buffer_[0], used);
 #else
-        (void)!::write(STDOUT_FILENO, buffer_.data(), used_.load());
+        (void)!::write(STDOUT_FILENO, &buffer_[0], used);
 #endif
     }
 
@@ -99,18 +100,28 @@ private:
     /// @return 0, or the `errno` of the failure.
     int write_out()
     {
-        return write_all(STDOUT_FILENO,
-                         {buffer_.data(), used_.exchange(0)});
+        const std::size_t used = used_;
+        set_used(0);
+        return write_all(STDOUT_FILENO, {&buffer_[0], used});
     }
 
+    /// @brief Changes how much has been collected, as rescue() may read it.
+    /// @param used Bytes in the buffer.
+    void set_used(std::size_t used)
+    {
+        __atomic_store_n(&used_, used, __ATOMIC_RELEASE);
+    }
+
+    static constexpr std::size_t kBufferBytes = std::size_t{1} << 16U;
+
     std::mutex mutex_;
-    std::array<char, std::size_t{1} << 16U> buffer_;
-    std::atomic<std::size_t> used_ = 0;
+    char buffer_[kBufferBytes]; // NOLINT: see rescue()
+    std::size_t used_ = 0; ///< Changed under the lock, read by rescue().
     const bool is_terminal_ = ::isatty(STDOUT_FILENO) != 0;
 };
 
 /// The only Output, once something was printed.
-std::atomic<Output*> g_stdout{nullptr};
+Output* g_stdout = nullptr; // Not std::atomic: see Output::rescue().
 
 /// @brief Stops the program after a failure to write.
 /// @param error `errno` of the failure, or 0 for none.
@@ -135,7 +146,7 @@ Output& output()
 {
     static Output* const the_one = [] {
         auto* out = new Output;
-        g_stdout.store(out);
+        __atomic_store_n(&g_stdout, out, __ATOMIC_RELEASE);
         (void)std::atexit(slang_rt_stdout_finish);
         return out;
     }();
@@ -194,7 +205,7 @@ void slang_rt_print_end(SlangString* text, int32_t newline, int32_t to_stderr)
 
 int32_t slang_rt_stdout_flush(void)
 {
-    Output* const out = g_stdout.load();
+    Output* const out = __atomic_load_n(&g_stdout, __ATOMIC_ACQUIRE);
     return out != nullptr ? -out->flush() : 0;
 }
 
@@ -202,7 +213,7 @@ void slang_rt_stdout_finish(void) { check_written(-slang_rt_stdout_flush()); }
 
 SLANG_RT_UNWATCHED void slang_rt_stdout_rescue(void)
 {
-    if (const Output* const out = g_stdout.load())
+    if (const Output* const out = __atomic_load_n(&g_stdout, __ATOMIC_ACQUIRE))
         out->rescue();
 }
 
