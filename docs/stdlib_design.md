@@ -160,7 +160,7 @@ deps = []
 | Package | Responsibility |
 | --- | --- |
 | `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `Iterable`, `Owned`, `Cell`, `Rc`, `Arc` |
-| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort` |
+| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort`, `sort_by` |
 | `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
 | `std.sync` | `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
@@ -213,14 +213,14 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 
 ### 3.2 `std.collections`
 All containers have `len()`, `is_empty()`, and room for `cap` elements from the start with `Vec![T](cap: n)`, and allocate from the active region. They own their elements: adding takes ownership, `pop`/`remove` hand it back, `get`/`peek` lend a pointer that is valid until the container changes, and the rest is destroyed with the container:
-- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `get_or(i: usize, fallback: T) -> T` for a `T` that can be copied, `v[i]`, `v[a..b]` and `swap(i, j)` (a missing element stops the program, `RT0010` and `RT0011`), `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`, `sort_by(cmp: fun(*T, *T) -> Ordering)`.
+- **`Vec![T]`**: `push(val: T)`, `pop() -> Option![T]`, `get(i: usize) -> Option![*T]`, `get_mut(i: usize) -> Option![*mut T]`, `get_or(i: usize, fallback: T) -> T` for a `T` that can be copied, `v[i]`, `v[a..b]` and `swap(i, j)` (a missing element stops the program, `RT0010` and `RT0011`), `truncate(n)`, `len() -> usize`, `is_empty() -> bool`, `cap() -> usize`, `clear()`, `as_slice() -> []T`, `as_slice_mut() -> []mut T`.
 - **`List`** (heterogeneous `Vec![Any]`): `push![T](val: T)`, `get(i: usize) -> Option![Any]`, `len() -> usize`.
 - **`HashMap![K: Eq + Hash, V]`**: `insert(k: K, v: V) -> Option![V]`, `get(k: Lent![K]) -> Option![*V]`, `get_mut(k: Lent![K]) -> Option![*mut V]`, `get_or(k: Lent![K], fallback: V) -> V`, `map[k]` (a missing key stops the program, `RT0019`; `map[k] = v` only replaces), `remove(k: Lent![K]) -> Option![V]`, `contains(k: Lent![K]) -> bool`, `entry_from(slot: usize) -> Option![(usize, *K, *V)]` (walks the entries: start at 0, go on from the returned slot + 1, stop at `None`), `len() -> usize`.
 - **`HashSet![T: Eq + Hash]`**: `insert(v: T) -> bool`, `contains(v: Lent![T]) -> bool`, `remove(v: Lent![T]) -> bool`, `len() -> usize`.
 - **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `get`, `get_mut`, `get_or` and `d[i]` as for `Vec`, counted from the front, `len() -> usize`.
 - **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`.
 - **`ByteBuf`** (any bytes; text is built with the built-in `String`): `push_byte`, `push_bytes`, `push_str`, `as_bytes() -> []u8`, `as_str() -> str` (stops the program when the bytes are not UTF-8), `as_bytes_mut() -> []mut u8`, `resize(len)` (cuts, or fills up with zeros), `clear()`.
-- **Sorting**: `sort![T: Ord](v: *mut Vec![T])` uses the built-in comparison operators, `v.sort_by(...)` a function.
+- **Sorting**: `sort![T: Ord](items: []mut T)` uses `<=>`, `sort_by(items, cmp)` a function: `sort(v[..])` for a `Vec` or an array, `sort(v[2..5])` for a part. Both keep equal elements in their order. Floats have no `<=>`; `core.compare_floats` puts every NaN last.
 
 ### 3.3 `std.io` & `std.env`
 ```slang

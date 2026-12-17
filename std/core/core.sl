@@ -402,6 +402,17 @@ pub fun compare![T: Ord](a: *T, b: *T) -> Ordering {
     return a.* <=> b.*;
 }
 
+/// Orders floats where each needs a place, as for sorting: by value, and every NaN
+/// after all numbers.
+pub fun compare_floats(a: *f64, b: *f64) -> Ordering {
+    const a_is_nan = a.* != a.*;
+    const b_is_nan = b.* != b.*;
+    if a_is_nan or b_is_nan {
+        return a_is_nan <=> b_is_nan;
+    }
+    return if a.* < b.* { yield Ordering.Less; } elif a.* > b.* { yield Ordering.Greater; } else { yield Ordering.Equal; };
+}
+
 pub interface Drop {
     fun drop(self: *mut Self);
 }

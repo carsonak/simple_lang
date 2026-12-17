@@ -23,7 +23,7 @@ fun main() {
         x ^= x << 17;
         values.push((x >> 1) as i64);
     }
-    collections.sort(values.&mut);
+    collections.sort(values[..]);
     var check: u64 = 0;
     for value <- values.as_slice() { check = check.wrapping_mul(31).wrapping_add(value as u64); }
     println(f"{check}");

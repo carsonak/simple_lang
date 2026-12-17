@@ -47,6 +47,32 @@ Ordering.Less
 
 `<=>` answers with an `Ordering`: `Less`, `Equal` or `Greater`. The other four comparisons come from it. Floats have `<`, but no `<=>`, since NaN is neither less than, equal to, nor greater than anything.
 
+`collections.sort` sorts whatever has `<=>`: an array, a `Vec`, or a part of one. For any other order there is `sort_by`, which takes a function:
+
+```slang run
+import std.collections;
+import std.core;
+
+fun main() {
+    var names = ["pear", "fig", "apple"];
+    collections.sort(names[..]);
+    println(f"{names}");
+    collections.sort_by(names[..], fun(a: *str, b: *str) -> Ordering { return a.len() <=> b.len(); });
+    println(f"{names}");
+
+    // `compare_floats` puts NaN last.
+    var sizes = [2.5, -1.0];
+    collections.sort_by(sizes[..], core.compare_floats);
+    println(f"{sizes}");
+}
+```
+
+```text output
+["apple", "fig", "pear"]
+["fig", "pear", "apple"]
+[-1, 2.5]
+```
+
 ## Operators of your own
 
 Where the parts do not say it, the type does. `op` is like `fun`, with a symbol for a name:

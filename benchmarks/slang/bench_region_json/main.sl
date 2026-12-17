@@ -75,7 +75,7 @@ fun process_batch(path: str) -> Result![(i64, u64), io.IoError] {
         }
     }
 
-    summaries.sort_by(fun(a: *RecordSummary, b: *RecordSummary) -> Ordering {
+    collections.sort_by(summaries[..], fun(a: *RecordSummary, b: *RecordSummary) -> Ordering {
         return b.score.cmp(a.score.&);
     });
 

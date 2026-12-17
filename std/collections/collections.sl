@@ -208,29 +208,6 @@ pub struct Vec![T] {
         return self.as_slice_mut()[from..to];
     }
 
-    /// Sorts in ascending order of `cmp`, keeping equal elements in place.
-    @[unsafe]
-    pub fun sort_by(self: *mut Self, cmp: fun(*T, *T) -> Ordering) {
-        self.arena.check();
-        const elem_sz = size_of![T]() as i64;
-        for var i: usize = 1; i < self.length; i += 1 {
-            const key = ptr_read![T](self.slot(i));
-            var j = i;
-            for j > 0 {
-                const in_order = match cmp(self.get_unchecked(j - 1), key.&) {
-                    Ordering.Greater => false,
-                    _ => true,
-                };
-                if in_order {
-                    break;
-                }
-                slang_rt_mem_copy(self.slot(j), self.slot(j - 1), elem_sz);
-                j -= 1;
-            }
-            ptr_write![T](self.slot(j), move key);
-        }
-    }
-
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
         buf.write_str(f"{type_name![Vec![T]]()}(cap: {self.cap})");
@@ -252,11 +229,6 @@ pub struct Vec![T] {
 /// A copy of element `idx`, or `fallback` when there is none.
 pub fun Vec![T: Copy].get_or(self: *Self, idx: usize, fallback: T) -> T {
     return if idx < self.len() { yield self[idx]; } else { yield fallback; };
-}
-
-/// Sorts `v` with the built-in comparison operators.
-pub fun sort![T: Ord](v: *mut Vec![T]) {
-    v.sort_by(core.compare![T]);
 }
 
 @[coroutines(any)]
