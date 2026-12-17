@@ -46,6 +46,7 @@
   - Raw strings `r"..."` and hash-delimited `r#"..."#` (any matching count of `#`) disable escape processing. <!-- rule: lex.raw -->
   - Format strings `f"..."` support arbitrary interpolated expressions inside `{...}`, literal braces via `{{` and `}}`, nested strings/format strings, and optional `:spec` format specifiers (e.g., `f"val={x + 1:x}, b62={n:z}, pi={p:.2f}"`). <!-- rule: lex.format -->
   - Every value can stand in a format string. A struct, enum, tuple, array, or slice shows its parts as they are written in a program, unless its type has a `fmt` method; an `Any` or `Union![...]` shows what it holds; a function, task, or channel shows its type. `{x:r}` shows any value as it is written in a program. <!-- rule: format.value accept-only -->
+  - `fun fmt(self: *Self, buf: *mut FmtBuf)` and `fun repr(self: *Self, buf: *mut FmtBuf)`, which write a value, and the destructor `fun drop(self: *mut Self)` are called by the language, so they have exactly these parameters and no result (`S0055`). Their names mean nothing else on a type. <!-- rule: method.fixed -->
 - **Operators & Punctuation**:
   - `<-` is lexed as a single `LeftArrow` token (used for `for item <- items` range loops and channel operations `ch <- val`; write `a < -b` with a space for comparison against a negated operand). <!-- rule: lex.arrow accept-only -->
   - `**` / `**=` denote exponentiation; `^` / `^=` denote bitwise XOR.

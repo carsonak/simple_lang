@@ -420,10 +420,46 @@ ModuleAnalyzer::register_methods(const std::string& owner,
                                     : rename_params(*m, generics, type_env);
         if (!sig.is_generic)
             resolve_fun_signature(sig, env, owner);
+        check_called_by_language(sig);
         fn_sigs_[mname] = std::move(sig);
         method_type_envs_[mname] = std::move(env);
     }
     return names;
+}
+
+void ModuleAnalyzer::check_called_by_language(const FnSig& sig)
+{
+    const ast::FunDecl& m = *sig.ast;
+    const bool is_drop = m.name == "drop";
+    if (!is_drop && m.name != "fmt" && m.name != "repr")
+        return;
+    const auto is_wanted = [&] {
+        // With bounds on the type, the signature is not known yet.
+        if (!m.generics.empty() || (sig.is_generic && is_drop))
+            return false;
+        if (sig.is_generic)
+            return true;
+        if (m.params.size() != (is_drop ? 1U : 2U) || !m.params[0].is_self ||
+            sig.ret_type != mod_.types.void_ty())
+            return false;
+        const auto* self = std::get_if<PointerType>(
+            &mod_.types.get(sig.param_types[0]).kind);
+        return self != nullptr && self->is_mut == is_drop &&
+               (is_drop || sig.param_types[1] ==
+                               mod_.types.intern_pointer(mod_.types.void_ty(), true));
+    };
+    if (is_wanted())
+        return;
+    diag_.report(
+        Code::S0055,
+        support::format("'{}' cannot have this signature, since the language "
+                        "calls it by itself",
+                        m.name),
+        m.span,
+        is_drop ? "write 'fun drop(self: *mut Self)'"
+                : support::format("write 'fun {}(self: *Self, buf: *mut FmtBuf)', "
+                                  "or take another name",
+                                  m.name));
 }
 
 void

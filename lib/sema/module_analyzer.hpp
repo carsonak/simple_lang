@@ -147,6 +147,11 @@ private:
         const std::string& canonical_name, const ast::StructDecl* decl,
         const std::map<std::string, TypeId>& type_env);
 
+    /// @brief Reports a `drop`, `fmt` or `repr` that cannot be called the way
+    ///        the language calls it.
+    /// @param sig Method with its types.
+    void check_called_by_language(const FnSig& sig);
+
     /// @brief Registers the methods of a concrete struct or enum.
     /// @param owner Canonical name of the type.
     /// @param mod_pref Module the type was declared in.
