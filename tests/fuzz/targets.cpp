@@ -228,10 +228,10 @@ std::string check_references(const std::string& source)
 {
     auto plain = run({compiler_for(source), "run", "-O0", "-"}, source);
     const std::string code = trap_code(plain);
-    // An index, a slice, a RefCell lent twice, or 'panic'. The others say that
+    // An index, a key, a slice, a RefCell lent twice, or 'panic'. The others say that
     // the compiler let something through.
-    constexpr std::array<std::string_view, 5> kAllowed{"RT0010", "RT0011", "RT0012",
-                                                       "RT0013", "RT0014"};
+    constexpr std::array<std::string_view, 6> kAllowed{"RT0010", "RT0011", "RT0012",
+                                                       "RT0013", "RT0014", "RT0019"};
     if (!plain.failure.empty() && std::ranges::find(kAllowed, code) == kAllowed.end())
         return plain.failure;
     // What Num.drop leaves behind, also after a few additions

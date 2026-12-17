@@ -20,6 +20,9 @@ namespace {
 
 /// Types and functions that every program has. A `Num` that is gone holds -999,
 /// so a program that prints that number has read a dead one.
+///
+/// A map never has more than the one key "key" between two statements, because a
+/// loop over a map goes in another order in each run. `stir` makes it grow.
 constexpr std::string_view kPrelude = R"(import std.core;
 import std.collections;
 import std.sync;
@@ -34,6 +37,10 @@ fun longer(a: str, b: str) -> str { if a.len() > b.len() { return a; } return b;
 fun name_of(o: *Option![String]) -> str { return match o.* { Option.Some(s) => s.as_str(), Option.None => "nobody" }; }
 fun list(a: str, b: str) -> collections.Vec![str] { var v = collections.Vec![str](); v.push(a); v.push(b); return v; }
 fun keep(all: *mut collections.Vec![str], s: str) -> str { all.push(s); return first(all); }
+fun stir(m: *mut collections.HashMap![String, String]) {
+    for i <- 0..20 { _ = m.insert(f"more {i}", f"value {i}"); }
+    for i <- 0..20 { println(m.remove(f"more {i}").is_some()); }
+}
 fun link(c: *core.Cell![str], s: str) { c.set(s); }
 )";
 
@@ -51,13 +58,15 @@ struct Kind {
 
 constexpr std::array<std::string_view, 3> kNum{
     "Num.{ n: {#} }", "move {v:num}", "Num.{ n: {e:pnum}.n }"};
-constexpr std::array<std::string_view, 10> kText{
+constexpr std::array<std::string_view, 12> kText{
     "String(cap: {#})", "f\"made {{e:str}:*^12} {#}\"", "f\"{{v:text}}{{e:str}}\"",
     "String(\"text {#}\")", "String({e:str})", "move {v:text}", "move {v:text}",
     "{v:texts}.pop().unwrap_or(String(\"empty {#}\"))",
     "{v:opt}.take().unwrap_or({e:text})",
-    "{v:both}.more.take().unwrap_or(String(\"no more {#}\"))"};
-constexpr std::array<std::string_view, 27> kStr{
+    "{v:both}.more.take().unwrap_or(String(\"no more {#}\"))",
+    "{v:map}.remove({e:str}).unwrap_or({e:text})",
+    "{v:deque}.pop_front().unwrap_or(String(\"nothing {#}\"))"};
+constexpr std::array<std::string_view, 32> kStr{
     "\"word {#}\"", "{v:text}.as_str()", "{v:text}.as_str()", "{v:text}.as_str()[0..2]",
     "{v:ptext}.as_str()", "{v:mtext}.as_str()", "{v:view}.get()", "{v:view}.s",
     "{e:view}.get()", "{v:cell}.get()", "{v:rc}.get()",
@@ -66,20 +75,33 @@ constexpr std::array<std::string_view, 27> kStr{
     "name_of({v:opt}.&)", "{v:pair}.0", "{v:fstr}()", "{e:fstr}()", "{v:str}",
     "{v:str}", "{v:mutex}.lock().*", "first({v:refcell}.borrow().*.&)",
     "{v:guard}.as_slice()[0]", "keep({v:strs}.&mut, {e:str})",
-    "{v:array}[1].as_str()", "{v:both}.text.as_str()"};
-constexpr std::array<std::string_view, 7> kTextPointer{
+    "{v:array}[1].as_str()", "{v:both}.text.as_str()",
+    "{v:map}[\"key\"].as_str()",
+    "{v:deque}[0].as_str()",
+    "{v:strs}[0]",
+    "{v:guard}[0]",
+    "if {e:str} < {e:str} { yield {e:str}; } else { yield {e:str}; }"};
+constexpr std::array<std::string_view, 10> kTextPointer{
     "{v:text}.&", "{v:ptext}", "{v:box}.*.&", "{v:texts}.as_slice()[0].&",
-    "{v:mtext} as *String", "{v:array}[0].&", "{v:both}.text.&"};
-constexpr std::array<std::string_view, 6> kTextMut{
+    "{v:mtext} as *String", "{v:array}[0].&", "{v:both}.text.&",
+    "{v:texts}[0].&",
+    "{v:map}[\"key\"].&",
+    "{v:deque}[0].&"};
+constexpr std::array<std::string_view, 9> kTextMut{
     "{v:text}.&mut", "{v:text}.&mut", "{v:mtext}", "{v:box}.*.&mut",
-    "{v:array}[0].&mut", "{v:both}.text.&mut"};
+    "{v:array}[0].&mut", "{v:both}.text.&mut",
+    "{v:texts}[0].&mut",
+    "{v:map}[\"key\"].&mut",
+    "{v:deque}[0].&mut"};
 constexpr std::array<std::string_view, 3> kView{
     "View.{ s: {e:str} }", "view_of({e:ptext})", "{v:view}"};
-constexpr std::array<std::string_view, 4> kStrs{
+constexpr std::array<std::string_view, 5> kStrs{
     "collections.Vec![str]()", "list({e:str}, {e:str})", "move {v:strs}",
-    "list({e:str}, \"second\")"};
-constexpr std::array<std::string_view, 2> kTexts{"collections.Vec![String]()",
-                                                 "move {v:texts}"};
+    "list({e:str}, \"second\")",
+    "collections.Vec.from([{e:str}, {e:str}])"};
+constexpr std::array<std::string_view, 3> kTexts{"collections.Vec![String]()",
+                                                 "move {v:texts}",
+    "collections.Vec.from([{e:text}, {e:text}])"};
 constexpr std::array<std::string_view, 4> kOption{
     "Option![String].Some(String(\"some {#}\"))", "Option![String].Some({e:text})",
     "move {v:opt}", "{v:opt}.take()"};
@@ -121,6 +143,13 @@ constexpr std::array<std::string_view, 3> kInt{"{v:num}.n.&", "{e:pnum}.get()",
 constexpr std::array<std::string_view, 2> kHold{"Hold.{ to: {v:strs}.&mut, seen: {e:str} }",
                                                 "move {v:hold}"};
 
+constexpr std::array<std::string_view, 3> kMap{
+    "collections.HashMap.from([(String(\"key\"), {e:text})])",
+    "move {v:map}",
+    "region { yield collections.HashMap.from([(String(\"key\"), {e:text})]); }"};
+constexpr std::array<std::string_view, 2> kDeque{
+    "collections.Deque.from([{e:text}, {e:text}])", "move {v:deque}"};
+
 /// Every kind. Those without a way that needs no variable come last.
 constexpr std::array kKinds{
     Kind{"text", "String", kText},
@@ -140,6 +169,8 @@ constexpr std::array kKinds{
     Kind{"pair", "(str, i64)", kPair},
     Kind{"array", "[2]String", kArray},
     Kind{"both", "Both", kBoth},
+    Kind{"map", "collections.HashMap![String, String]", kMap},
+    Kind{"deque", "collections.Deque![String]", kDeque},
     Kind{"ptext", "*String", kTextPointer},
     Kind{"mtext", "*mut String", kTextMut},
     Kind{"pnum", "*Num", kNumPointer},
@@ -150,7 +181,7 @@ constexpr std::array kKinds{
 };
 
 /// Statements.
-constexpr std::array<std::string_view, 60> kActions{
+constexpr std::array<std::string_view, 78> kActions{
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
     "{v:text}.push_char('é');",
     "{v:text}.push_str(f\"{{v:text}}\".as_str());",
@@ -211,10 +242,28 @@ constexpr std::array<std::string_view, 60> kActions{
     "{v:pint} = {e:pint};",
     "println(f\"{{v:pnum}.n}\");",
     "println(f\"{{v:pint}.*}\");",
+    "stir({v:map}.&mut);",
+    "_ = {v:map}.insert(String(\"key\"), {e:text});",
+    "{v:map}[\"key\"] = {e:text};",
+    "_ = {v:map}.remove(\"key\");",
+    "{v:map} = {e:map};",
+    "{v:deque}.push_back({e:text});",
+    "{v:deque}.push_front({e:text});",
+    "{v:deque}[0] = {e:text};",
+    "_ = {v:deque}.pop_back();",
+    "{v:strs}[0] = {e:str};",
+    "{v:texts}[0].push_str({e:str});",
+    "println({v:text} == {e:text});",
+    "println({v:texts} < {e:texts});",
+    "collections.sort({v:texts}[..]);",
+    "collections.sort({v:strs}[..]);",
+    "for s <- move {v:texts} { println(s); }",
+    "for s <- move {v:deque} { println(s); }",
+    "for k, t <- move {v:map} { println(t); }",
 };
 
 /// What `main` does last with each variable that the compiler still allows.
-constexpr std::array<std::string_view, 19> kUses{
+constexpr std::array<std::string_view, 21> kUses{
     "println({v:str});",
     "println({v:text}.as_str());",
     "println({v:ptext}.as_str());",
@@ -234,6 +283,8 @@ constexpr std::array<std::string_view, 19> kUses{
     "for s <- {v:strs}.as_slice() { println(s); }",
     "for s <- {v:texts}.as_slice() { println(s.as_str()); }",
     "for s <- {v:refcell}.borrow().as_slice() { println(s); }",
+    "for s <- {v:deque} { println(s); }",
+    "for k, t <- {v:map} { println(t); }",
 };
 
 /// @brief Start of a block, with a name of some kind that holds in it.
@@ -254,6 +305,13 @@ constexpr std::array kHeads{
     Head{"for {x} <- {v:array} {", "text", "}"},
     Head{"for {x} <- {v:strs}.as_slice() {", "str", "}"},
     Head{"for {x} <- {v:texts}.as_slice() {", "text", "}"},
+    Head{"for {x} <- {v:strs} {", "str", "}"},
+    Head{"for {x} <- {v:deque} {", "text", "}"},
+    Head{"for k{#}, {x} <- {v:map} {", "text", "}"},
+    Head{"for {x} <- move {v:texts} {", "text", "}"},
+    Head{"for {x} <- move {v:array} {", "text", "}"},
+    Head{"for {x} <- move {v:deque} {", "text", "}"},
+    Head{"for k{#}, {x} <- move {v:map} {", "text", "}"},
 };
 
 /// @brief Writes one program.
