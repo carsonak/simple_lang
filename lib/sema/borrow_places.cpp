@@ -90,7 +90,9 @@ void BorrowPass::check_named_place(LocalId id, source::SourceSpan span)
 
 Place BorrowPass::eval_place(const HirExpr& expr, bool write)
 {
-    if (const auto* lref = std::get_if<HirLocalRef>(&expr.kind)) {
+    // What is moved out is a temporary, and the variable has ended.
+    if (const auto* lref = std::get_if<HirLocalRef>(&expr.kind);
+        lref != nullptr && !lref->is_move) {
         const LocalId id = lref->local_id;
         if (id >= flow_.loans.size())
             return {};
