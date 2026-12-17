@@ -46,7 +46,11 @@ void IrEmitter::emit_for(const HirFor& f)
     llvm::Value* limit = nullptr;
 
     if (f.mode == HirFor::Mode::ThreeClause && f.init != nullptr) {
-        emit_stmt(*f.init);
+        if (f.init_lasts)
+            std::visit([this](const auto& s) { emit_stmt_kind(s); },
+                       f.init->kind);
+        else
+            emit_stmt(*f.init);
     } else if (f.range_end != nullptr) {
         llvm::Value* first = emit_expr(f.iterable.get());
         limit = emit_expr(f.range_end.get());

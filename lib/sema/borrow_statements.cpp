@@ -227,7 +227,9 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
 {
     const std::size_t mark = declared_.size();
     const std::uint32_t temps = next_temp_;
-    if (f.init != nullptr)
+    if (f.init != nullptr && f.init_lasts)
+        std::visit([this](const auto& s) { visit_stmt_kind(s); }, f.init->kind);
+    else if (f.init != nullptr)
         visit_stmt(*f.init);
     Place items;
     // What a slice or pointer refers to must last from round to round.

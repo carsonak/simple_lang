@@ -27,6 +27,10 @@ constexpr std::string_view kPrefix = "op ";
 /// Name of `op -` with one operand.
 constexpr std::string_view kNegate = "op unary -";
 
+/// What makes a type an iterator.
+constexpr std::string_view kNextHint =
+    "it needs 'pub fun next(self: *mut Self) -> Option![T]'";
+
 /// @brief The signature that an operator must have.
 struct Form {
     std::vector<TypeId> params = {}; ///< Types of the parameters.
@@ -102,6 +106,14 @@ void OperatorMethods::check_signature(const FnSig& sig)
                              (slice != nullptr && !slice->is_mut);
         form = {{shared}, is_view ? sig.ret_type : kInvalidTypeId,
                 "(self: *Self) -> str', or '-> []T"};
+    } else if (m.name == "op iter") {
+        // Whether it has 'next' is checked once all methods are known.
+        const auto& made = types.get(sig.ret_type).kind;
+        const bool has_methods = std::holds_alternative<StructType>(made) ||
+                                 std::holds_alternative<EnumType>(made);
+        form = {{shared}, has_methods ? sig.ret_type : kInvalidTypeId,
+                "(self: *Self) -> I', where 'I' has 'next(self: *mut I) -> "
+                "Option![T]"};
     } else if (m.name == "op []" || m.name == "op []mut" ||
                m.name.starts_with("op deref")) {
         // Both operators of a pair lead to the same place.
@@ -182,6 +194,28 @@ OperatorMethods::Method OperatorMethods::find(TypeId type, std::string_view name
         sema_.make_bounded_method(method, sig->second.ast->span);
     }
     return {.is_declared = true, .name = std::move(method)};
+}
+
+TypeId OperatorMethods::item_of(TypeId type, bool is_offered)
+{
+    const auto next = find(type, "next");
+    if (next.name.empty())
+        return kInvalidTypeId;
+    const FnSig& sig = sema_.fn_sigs_.at(next.name);
+    auto& types = sema_.mod_.types;
+    const bool is_usable =
+        sig.ast != nullptr && sig.ast->generics.empty() &&
+        (is_offered || sig.ast->is_pub || sig.module_prefix == sema_.cur_module_prefix_);
+    const auto* found = std::get_if<EnumType>(&types.get(sig.ret_type).kind);
+    if (!is_usable || found == nullptr ||
+        !found->name.starts_with("std.core.Option") ||
+        sig.param_types != std::vector{types.intern_pointer(type, true)})
+        return kInvalidTypeId;
+    const auto& variants = sema_.mod_.enums[found->enum_id].variants;
+    const auto some =
+        std::ranges::find(variants, "Some", &HirEnumVariant::name);
+    return some == variants.end() || some->payload.empty() ? kInvalidTypeId
+                                                           : some->payload[0];
 }
 
 std::vector<TypeId> OperatorMethods::parts_of(TypeId type) const
@@ -353,6 +387,20 @@ void OperatorMethods::check_borrowed(
         return std::ranges::contains(all, name, &ast::FunDecl::name);
     };
     for (const ast::FunDecl* m : all) {
+        const auto sig =
+            sema_.fn_sigs_.find(support::format("{}.{}", type, m->name));
+        if (m->name == "op iter" && sig != sema_.fn_sigs_.end() &&
+            !sig->second.is_generic &&
+            (std::holds_alternative<StructType>(
+                 sema_.mod_.types.get(sig->second.ret_type).kind) ||
+             std::holds_alternative<EnumType>(
+                 sema_.mod_.types.get(sig->second.ret_type).kind)) &&
+            item_of(sig->second.ret_type, true) == kInvalidTypeId)
+            sema_.report_once(
+                Code::S0060,
+                support::format("'{}' cannot be gone through",
+                                sema_.mod_.types.to_string(sig->second.ret_type)),
+                m->span, std::string(kNextHint));
         const std::string_view reads = read_by(m->name);
         if (!reads.empty() && !has(reads))
             sema_.report_once(Code::S0060,

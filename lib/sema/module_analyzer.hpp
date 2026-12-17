@@ -57,6 +57,7 @@ public:
 
 private:
     friend class IntegerMethods;
+    friend class LoopItems;
     friend class OperatorMethods;
 
     /// @brief Reports names that occur twice in @p items (`S0001`).

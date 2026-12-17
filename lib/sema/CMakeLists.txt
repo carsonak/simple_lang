@@ -19,6 +19,7 @@ add_library(
     json_derive.cpp
     format_specs.cpp
     literals.cpp
+    loop_items.cpp
     module_analyzer.cpp
     names.cpp
     operator_methods.cpp

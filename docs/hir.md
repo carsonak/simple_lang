@@ -50,7 +50,7 @@ The nodes are declared and described in `include/slang/hir/hir.hpp`. `slangc dum
 
 ### Ownership
 
-- **O1**: When a value with a destructor is handed over (to a variable, an argument, a part of a literal, a result, a channel, a closure), the expression is a fresh value or a move, never just the place where the value is. Otherwise two owners would destroy it. Numbers of any size, channels, function values and `Any` are copied with an explicit `__slang_clone`.
+- **O1**: When a value with a destructor is handed over (to a variable, an argument, a part of a literal, a result, a channel, a closure), the expression is a fresh value or a move, never just the place where the value is. Otherwise two owners would destroy it. Numbers of any size, channels, function values and `Any` are copied with an explicit `__slang_clone`. A tuple marked `gives_parts` hands over each element once, so there a field is enough.
 
 Moves leave the local without a value. Code generation keeps a flag for a local that is moved on some paths only, so each owned local is destroyed once on every path. The order is in [the specification](specification.md).
 

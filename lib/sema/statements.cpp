@@ -2,6 +2,8 @@
 /// @brief Statements and loops.
 
 #include "module_analyzer.hpp"
+
+#include "loop_items.hpp"
 #include "operator_methods.hpp"
 
 #include "place.hpp"
@@ -137,8 +139,9 @@ ModuleAnalyzer::lower_tuple_decl(const ast::VarDeclStmt& s,
         return nullptr;
     }
     const LocalId tmp_id = declare_local(
-        "__tup_tmp", tup_ty, true, false, span,
+        "__tuple parts", tup_ty, true, false, span,
         std::nullopt, std::nullopt, std::nullopt);
+    cur_fn_->locals[tmp_id].gives_parts = true;
     HirBlock blk;
     blk.is_scope = false;
     blk.stmts.push_back(std::make_unique<HirStmt>(HirStmt{
@@ -156,7 +159,7 @@ ModuleAnalyzer::lower_tuple_decl(const ast::VarDeclStmt& s,
             .type = tup_ty,
             .span = span,
             .kind = HirLocalRef{.local_id = tmp_id,
-                                .name = "__tup_tmp"},
+                                .name = "__tuple parts"},
         });
         auto fld = std::make_unique<HirExpr>(HirExpr{
             .type = el_ty,
@@ -350,11 +353,13 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
 {
     HirFor hf;
     hf.label = std::string(fs.label);
+    LoopItems items(*this);
+    bool calls_next = false;
 
     push_scope(fs.label, true, false, std::nullopt);
 
     std::visit(
-        [this, &hf, span](const auto& cl) {
+        [this, &hf, &items, &calls_next, span](const auto& cl) {
             using C = std::decay_t<decltype(cl)>;
             if constexpr (std::is_same_v<C, ast::ForInfinite>) {
                 hf.mode = HirFor::Mode::Infinite;
@@ -385,6 +390,9 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
                     }
                 } else {
                     hf.iterable = lower_expr(cl.iterable, kInvalidTypeId);
+                    calls_next = items.open(hf.iterable, cl, hf, span);
+                    if (calls_next)
+                        return;
                 }
                 const auto& ik = mod_.types.get(hf.iterable->type).kind;
                 if (cl.end != nullptr) {
@@ -431,6 +439,8 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
     }
     pop_scope();
 
+    if (calls_next)
+        return items.close(std::move(hf), span);
     return std::make_unique<HirStmt>(
         HirStmt{.span = span, .kind = std::move(hf)});
 }

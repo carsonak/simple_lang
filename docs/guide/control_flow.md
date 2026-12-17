@@ -55,7 +55,7 @@ fun main() {
 1 3 9 27 81 5
 ```
 
-`for i, x <- items` also counts. `break` leaves the loop, and `continue` goes on with the next round.
+`for i, x <- items` also counts. `items` can also be a collection: `for x <- list`, or `for key, value <- map`. `break` leaves the loop, and `continue` goes on with the next round.
 
 `then` after a loop runs when nothing broke out of it. It answers "was it found?" without a variable:
 

@@ -356,6 +356,7 @@ struct HirFor {
     std::string label;                        ///< Optional `:label`.
     Mode mode = Mode::Infinite;               ///< Loop header kind.
     std::unique_ptr<HirStmt> init;            ///< Optional 3-clause init statement.
+    bool init_lasts = false;                  ///< Temporaries of `init` live until the loop is over.
     std::unique_ptr<HirExpr> condition;       ///< Optional loop condition.
     std::unique_ptr<HirStmt> post;            ///< Optional 3-clause post statement.
     std::optional<LocalId> index_local;       ///< Range loop index local slot.
@@ -428,6 +429,7 @@ struct HirLocal {
     bool is_const = false;        ///< `true` for immutable `const` bindings.
     bool is_param = false;        ///< `true` for formal parameters.
     bool needs_drop = false;      ///< `true` when this binding owns a value that must be destroyed.
+    bool gives_parts = false;     ///< A tuple that hands each element to a variable of its own, as in `const (a, b) = f();`.
     source::SourceSpan span;      ///< Declaration span.
 };
 

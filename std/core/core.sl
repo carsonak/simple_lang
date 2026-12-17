@@ -338,6 +338,16 @@ pub enum Option![T] {
         return old;
     }
 
+    /// For loops, which call it after `next` returned `Some`.
+    @[unsafe]
+    @[inline]
+    fun unwrap_next(self: *mut Self) -> T {
+        return match self.take() {
+            Option.Some(v) => move v,
+            Option.None => panic("no element"),
+        };
+    }
+
     pub fun unwrap_or(self: Self, fallback: T) -> T {
         return match move self { Option.Some(v) => move v, Option.None => move fallback, };
     }
@@ -500,11 +510,6 @@ pub interface Display {
 
 pub interface Repr {
     fun repr(self: *Self, buf: *mut FmtBuf);
-}
-
-pub interface Iterable![T] {
-    fun iter_len(self: *Self) -> usize;
-    fun iter_get(self: *Self, idx: usize) -> T;
 }
 
 pub struct FnvHasher {

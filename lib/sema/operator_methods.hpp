@@ -79,6 +79,14 @@ public:
     ///         pointer to it.
     [[nodiscard]] TypeId lent_type(TypeId key);
 
+    /// @brief Returns what the `next` of a type hands out.
+    /// @param type Any type.
+    /// @param is_offered An `op iter` returns the type, so it does not matter
+    ///        whether `next` is `pub`.
+    /// @return The `T` of `next(self: *mut Self) -> Option![T]`, or the invalid
+    ///         type when there is no such method.
+    [[nodiscard]] TypeId item_of(TypeId type, bool is_offered);
+
     /// @brief Says why a type does not meet `Hash`.
     /// @param type The type.
     /// @return A hint.
@@ -195,6 +203,8 @@ public:
     [[nodiscard]] static std::string_view read_by(std::string_view writes);
 
 private:
+    friend class LoopItems;
+
     /// @brief A method of a type for one operator.
     struct Method {
         bool is_declared = false; ///< The type writes one.

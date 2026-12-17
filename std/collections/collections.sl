@@ -375,6 +375,10 @@ pub struct List {
         };
     }
 
+    op [..](self: *Self, from: usize, to: usize) -> []Any {
+        return self.items[from..to];
+    }
+
     pub fun clear(self: *mut Self) {
         self.items.clear();
     }
@@ -845,19 +849,6 @@ pub struct HashMap![K: Eq + Hash, V] {
         self.tombstones += 1;
         drop_in_place![K](self.key_slot(idx));
         return Option![V].Some(ptr_read![V](self.val_slot(idx)));
-    }
-
-    /// The first entry at slot `from` or after it, as `(slot, key, value)`;
-    /// `None` when there is none left. Start at 0, then go on from `slot + 1`.
-    @[unsafe]
-    pub fun entry_from(self: *Self, from: usize) -> Option![(usize, *K, *V)] {
-        self.arena.check();
-        for var i = from; i < self.cap; i += 1 {
-            if self.state(i) == 1 {
-                return Option![(usize, *K, *V)].Some((i, self.key_slot(i) as *K, self.val_slot(i) as *V));
-            }
-        }
-        return Option![(usize, *K, *V)].None;
     }
 
     @[unsafe]

@@ -116,13 +116,29 @@ private:
     }
 
     /// @brief Reports an operand that has no such operation (`S0013`).
-    void reject(const HirExpr* operand, std::string_view action)
+    void reject(const HirExpr* operand, std::string_view action,
+                std::string hint = {})
     {
         if (!is_error(operand))
             report(Code::S0013,
                    support::format("cannot {} a value of type '{}'", action,
                                mod_.types.to_string(operand->type)),
-                   operand->span);
+                   operand->span, std::move(hint));
+    }
+
+    /// @brief Says how a type of the program can be used in a loop.
+    /// @param type Type that cannot.
+    /// @return A hint, or an empty string.
+    [[nodiscard]] std::string loop_hint(TypeId type) const
+    {
+        const auto& kind = mod_.types.get(type).kind;
+        if (type == mod_.types.str_ty())
+            return "'.as_bytes()' gives its bytes";
+        if (!std::holds_alternative<StructType>(kind) &&
+            !std::holds_alternative<EnumType>(kind))
+            return {};
+        return "its type needs 'op iter', 'op [..]', or 'pub fun next(self: "
+               "*mut Self) -> Option![T]'";
     }
 
     /// @brief Checks a subscript or slice bound.
@@ -299,10 +315,11 @@ private:
                 !mod_.types.is_fixed_int(f.iterable->type))
                 reject(f.iterable.get(), "count from");
             require(f.range_end.get(), f.iterable->type, "the end of a range");
-        } else if (type_as<ArrayType>(f.iterable.get()) == nullptr &&
+        } else if (f.iterable != nullptr &&
+            type_as<ArrayType>(f.iterable.get()) == nullptr &&
             type_as<SliceType>(f.iterable.get()) == nullptr &&
             type_as<ChanType>(f.iterable.get()) == nullptr)
-            reject(f.iterable.get(), "iterate over");
+            reject(f.iterable.get(), "iterate over", loop_hint(f.iterable->type));
         targets_.push_back(Target{.label = f.label, .is_loop = true});
         visit(f.post.get());
         visit_block(f.body.get());

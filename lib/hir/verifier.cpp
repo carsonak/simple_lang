@@ -128,6 +128,13 @@ void Verifier::expect_owned(const HirExpr* value, std::string_view what)
         !needs_drop(value->type) ||
         !handle_clone_fn(mod_.types, value->type).empty())
         return;
+    const auto* part = std::get_if<HirField>(&value->kind);
+    const auto* tuple = part == nullptr || part->target == nullptr
+                            ? nullptr
+                            : std::get_if<HirLocalRef>(&part->target->kind);
+    if (tuple != nullptr && tuple->local_id < fn_->locals.size() &&
+        fn_->locals[tuple->local_id].gives_parts)
+        return;
     broken("O1",
            support::format("{} of type '{}' is taken without a move", what,
                            name(value->type)),

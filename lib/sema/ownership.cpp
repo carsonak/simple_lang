@@ -706,7 +706,7 @@ private:
 
     [[nodiscard]] bool is_tuple_temp(LocalId id) const
     {
-        return id < fn_->locals.size() && fn_->locals[id].name == "__tup_tmp";
+        return id < fn_->locals.size() && fn_->locals[id].gives_parts;
     }
 
     void check_not_moved(LocalId id, std::string_view name,

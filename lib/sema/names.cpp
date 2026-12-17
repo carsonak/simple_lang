@@ -91,7 +91,8 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::read_local(const ScopeLocal& local,
     return std::make_unique<HirExpr>(HirExpr{
         .type = seen,
         .span = span,
-        .kind = HirDeref{.target = std::move(ref), .is_parameter = true},
+        .kind = HirDeref{.target = std::move(ref),
+                         .is_parameter = cur_fn_->locals[local.id].is_param},
     });
 }
 

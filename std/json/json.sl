@@ -808,8 +808,8 @@ pub struct JsonWriter![W: io.Writer] {
 
 fun write_slice![W: io.Writer, T](w: *mut JsonWriter![W], items: []T) -> Written {
     w.begin_array()?;
-    for var i: usize = 0; i < items.len(); i += 1 {
-        w.write(items[i].&)?;
+    for item <- items {
+        w.write(item.&)?;
     }
     return w.end_array();
 }
@@ -820,28 +820,16 @@ fun write_vec![W: io.Writer, T](w: *mut JsonWriter![W], items: *collections.Vec!
 
 fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![String, V]) -> Written {
     w.begin_object()?;
-    var at: usize = 0;
-    for {
-        if const Option.Some(entry) = map.entry_from(at) {
-            w.field(entry.1.*.as_str(), entry.2)?;
-            at = entry.0 + 1;
-        } else {
-            break;
-        }
+    for key, value <- map {
+        w.field(key.as_str(), value.&)?;
     }
     return w.end_object();
 }
 
 fun write_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![str, V]) -> Written {
     w.begin_object()?;
-    var at: usize = 0;
-    for {
-        if const Option.Some(entry) = map.entry_from(at) {
-            w.field(entry.1.*, entry.2)?;
-            at = entry.0 + 1;
-        } else {
-            break;
-        }
+    for key, value <- map {
+        w.field(key, value.&)?;
     }
     return w.end_object();
 }

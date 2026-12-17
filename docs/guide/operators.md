@@ -195,6 +195,62 @@ fun main() {
 2 rinse
 ```
 
+## Loops over a type of your own
+
+A loop goes through an array, a slice, a channel, and everything with `op [..]`, such as `Vec`. `HashMap`, `HashSet` and `Deque` have `op iter` instead, because their elements do not lie side by side. It returns a value with a method `next`, which hands out one element after the other until it returns `None`:
+
+```slang run
+import std.collections;
+
+struct Countdown {
+    left: i64;
+
+    pub fun next(self: *mut Self) -> Option![i64] {
+        if self.left == 0 {
+            return Option![i64].None;
+        }
+        self.left -= 1;
+        return Option![i64].Some(self.left + 1);
+    }
+}
+
+struct Rocket {
+    stages: i64;
+
+    op iter(self: *Self) -> Countdown {
+        return Countdown.{ left: self.stages };
+    }
+}
+
+fun main() {
+    const rocket = Rocket.{ stages: 3 };
+    for n <- rocket {
+        println(n);
+    }
+    // A value with `next` can be used directly.
+    for i, n <- Countdown.{ left: 2 } {
+        println(f"{i}: {n}");
+    }
+
+    var ages = collections.HashMap![str, i64]();
+    _ = ages.insert("anne", 40);
+    for name, age <- ages {
+        println(f"{name} is {age}");
+    }
+}
+```
+
+```text output
+3
+2
+1
+0: 2
+1: 1
+anne is 40
+```
+
+A `next` that returns `Option![*T]` lends elements: in the loop, `x` is then the `T` in its place. What is gone through cannot change until the loop is over. The order of a `HashMap` or `HashSet` differs from run to run, so nothing can come to depend on it.
+
 ## Keys of a hash map
 
 A struct or an enum can be the key of a `HashMap` as it is, if all its parts can. Floats and references cannot.

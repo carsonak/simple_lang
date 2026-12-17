@@ -54,7 +54,7 @@ methodDecl
 
 // `!=` follows from `==`, and `<` from `<=>`
 operatorSymbol
-    : 'hash' | 'borrow' | 'deref' | 'deref_mut'    // Ordinary names elsewhere
+    : 'hash' | 'borrow' | 'deref' | 'deref_mut' | 'iter'    // Ordinary names elsewhere
     | '[' ']' 'mut'? | '[' '..' ']' 'mut'?
     | '==' | '<=>' | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>' | '~'
     | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>='
