@@ -320,7 +320,19 @@ void ModuleAnalyzer::register_interface_decl(const ast::InterfaceDecl* decl,
         .is_pub = decl->is_pub,
     });
     interface_name_to_id_[name] = iid;
-    interface_name_to_type_[name] = mod_.types.intern_interface(iid, name);
+    interface_name_to_type_[name] =
+        mod_.types.intern_interface(iid, name, {}, true);
+    for (const ast::Attribute& mark : decl->attrs) {
+        if (mark.name == "coroutines" && mark.arg == "any")
+            mod_.interfaces[iid].is_sendable = true;
+        else
+            diag_.report(Code::S0052,
+                         support::format("an interface has no mark '{}'",
+                                         mark.name),
+                         mark.span,
+                         "the only one is '@[coroutines(any)]', whose values can "
+                         "go to other coroutines");
+    }
 }
 
 void ModuleAnalyzer::register_alias_decl(const ast::TypeAliasDecl* decl,
@@ -562,8 +574,10 @@ void ModuleAnalyzer::populate_interface(const std::string& name,
         declare_params(m->generics, m_env);
         HirInterfaceMethod hm{.name = std::string(m->name)};
         for (const auto& p : m->params) {
-            if (p.is_self)
+            if (p.is_self) {
+                hm.is_mut = p.is_mut_self;
                 continue;
+            }
             hm.params.push_back(resolve_type(p.type, m_env, name));
         }
         hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, m_env, name)

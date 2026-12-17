@@ -16,6 +16,7 @@ add_library(
     expressions.cpp
     generics.cpp
     integer_methods.cpp
+    interface_values.cpp
     json_derive.cpp
     format_specs.cpp
     lengths.cpp

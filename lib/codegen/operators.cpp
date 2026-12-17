@@ -121,6 +121,13 @@ llvm::Value* IrEmitter::emit_ordering(ast::BinaryOp op, llvm::Value* cmp)
 llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
                                            llvm::Value* lhs, llvm::Value* rhs)
 {
+    if (std::holds_alternative<PointerType>(hir_.types.get(operand_ty).kind)) {
+        // Only addresses are compared, not what lies beside them.
+        if (lhs->getType()->isStructTy())
+            lhs = builder_.CreateExtractValue(lhs, 0);
+        if (rhs->getType()->isStructTy())
+            rhs = builder_.CreateExtractValue(rhs, 0);
+    }
     if (is_bigint_type(operand_ty)) {
         auto bin_call = [&](std::string_view name) {
             return builder_.CreateCall(
@@ -588,6 +595,8 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
 
     llvm::Type* ldst = lower_type(dst_ty);
     llvm::Type* lsrc = src->getType();
+    if (lsrc == ldst && lsrc->isStructTy())
+        return src; // A `*mut Shape` as a `*Shape`.
     // A packed struct and an integer of as many bits.
     if (lsrc->isStructTy() && ldst->isIntegerTy())
         return value_to_bits(src, src_ty);

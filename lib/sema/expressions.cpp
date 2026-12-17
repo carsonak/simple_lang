@@ -1,6 +1,7 @@
 /// @file
 /// @brief Expressions that have no file of their own.
 
+#include "interface_values.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -171,7 +172,13 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
         if (op->type == dst)
             return op;
     }
-    if (!is_castable(op->type, dst)) {
+    if (InterfaceValues values(*this);
+        values.behind(dst) != kInvalidTypeId)
+        return values.convert(std::move(op), dst, span);
+    // The address without the table, or as another type, would be of no use.
+    const bool from_interface =
+        InterfaceValues(*this).behind(op->type) != kInvalidTypeId;
+    if (from_interface || !is_castable(op->type, dst)) {
         diag_.report(
             Code::S0034,
             support::format("cannot convert '{}' to '{}'",
@@ -323,6 +330,10 @@ ModuleAnalyzer::lower_addr_of_expr(const ast::AddrOfExpr& e,
 {
     const bool tracked = std::exchange(track_address_, false);
     auto tgt = lower_expr(e.target, kInvalidTypeId);
+    if (InterfaceValues values(*this); values.is_interface(tgt->type)) {
+        const TypeId pointer = mod_.types.intern_pointer(tgt->type, e.is_mut);
+        return values.lend(std::move(tgt), pointer, e.is_mut);
+    }
     if (e.is_mut)
         OperatorMethods(*this).make_writable(*tgt);
     require_address(*tgt);

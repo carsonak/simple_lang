@@ -33,7 +33,7 @@ The nodes are declared and described in `include/slang/hir/hir.hpp`. `slangc dum
 ### Functions and calls
 
 - **F1**: A function has a body, unless it is `extern "C"` or an intrinsic, which have none.
-- **F2**: A call names a function of the module or an operation that code generation makes itself (`println`, names that start with `__slang_`), or calls a value with a function type. A closure names its lifted function.
+- **F2**: A call names a function of the module or an operation that code generation makes itself (`println`, names that start with `__slang_`), or calls a value with a function type. A call through an interface (`__slang_interface_call`) names a method of the interface that its first argument points to. A closure names its lifted function.
 - **F3**: The number of arguments, their types, and the type of the result are those of the function. The lifted function of a closure takes the environment first, then the parameters, and has one local for each captured value.
 - **F4**: A reference to an argument (`HirArgumentRef`) is an argument of a call that is itself an argument, and names an argument of the outer call that is computed before. It is a copy of a value without a destructor, or a read-only pointer to the argument.
 

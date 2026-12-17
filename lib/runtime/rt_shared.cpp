@@ -73,5 +73,23 @@ void slang_rt_any_drop(const SlangTypeDesc* desc, void* data)
         slang_rt_shared_drop(data);
 }
 
+uint64_t slang_rt_object_size(const SlangObjectTable* table)
+{
+    return static_cast<uint64_t>(table->size);
+}
+
+void slang_rt_object_drop(const SlangObjectTable* table, void* value)
+{
+    if (table->drop != nullptr)
+        table->drop(value);
+}
+
+void slang_rt_object_relocate(const SlangObjectTable* table, void* value,
+                              void* from, void* to)
+{
+    if (table->relocate != nullptr)
+        table->relocate(value, from, to);
+}
+
 } // extern "C"
 /// @endcond

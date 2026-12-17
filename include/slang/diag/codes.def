@@ -99,6 +99,8 @@ SLANG_CODE(S0058, Error, "format specifier that does not fit the type")
 SLANG_CODE(S0059, Error, "default that uses a later parameter")
 SLANG_CODE(S0060, Error, "operator method with a wrong signature")
 SLANG_CODE(S0061, Error, "comparison beside 'op borrow'")
+SLANG_CODE(S0062, Error, "interface used as the type of a value")
+SLANG_CODE(S0063, Error, "interface that cannot be a value")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

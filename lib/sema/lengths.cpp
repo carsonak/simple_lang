@@ -41,6 +41,8 @@ TypeId Lengths::argument(const ast::TypeNode* node,
                          const std::map<std::string, TypeId>& env,
                          const std::string& self)
 {
+    const InterfaceUse use =
+        std::exchange(sema_.interface_use_, InterfaceUse::None);
     if (const auto* length = std::get_if<ast::LengthArg>(&node->kind))
         return from_constant(length->value);
     const auto* named = std::get_if<ast::NamedType>(&node->kind);
@@ -73,6 +75,7 @@ TypeId Lengths::argument(const ast::TypeNode* node,
             return from_constant(constant);
         }
     }
+    sema_.interface_use_ = use;
     return sema_.resolve_type(node, env, self);
 }
 

@@ -128,10 +128,16 @@ struct EnumType {
     Origin origin = {};        ///< What it is an instance of.
 };
 
-/// @brief Structural interface dynamic-dispatch type referencing `HirModule::interfaces`.
+/// @brief A value of any type that has the methods of an interface.
+///
+/// Nothing has this type itself, only what leads to such a value: a `*Shape`, which
+/// is an address and a table of methods, or an `Owned![Shape]`.
 struct InterfaceType {
     std::uint32_t iface_id = 0; ///< Index into `HirModule::interfaces`.
     std::string name;           ///< Canonical interface name.
+    std::vector<TypeId> args = {}; ///< Generic arguments, as in `Sink![i64]`.
+    /// What `Self` is in the interface itself: the type that has the methods.
+    bool is_self = false;
 };
 
 /// @brief Uninstantiated generic type parameter placeholder.
@@ -315,9 +321,13 @@ public:
     /// @brief Interns a structural interface type.
     /// @param iface_id Index in `HirModule::interfaces`.
     /// @param name Canonical interface name.
+    /// @param args Generic arguments.
+    /// @param is_self Whether it is `Self` in the interface.
     /// @return Interned TypeId.
     [[nodiscard]] TypeId intern_interface(std::uint32_t iface_id,
-                                          std::string name);
+                                          std::string name,
+                                          std::vector<TypeId> args = {},
+                                          bool is_self = false);
 
     /// @brief Interns a generic type parameter placeholder.
     /// @param name Parameter identifier.

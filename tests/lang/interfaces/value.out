@@ -1,0 +1,15 @@
+c 12
+c 48
+48
+c 192
+flat 9
+first 3
+flat 9
+last 12
+48
+true
+false
+end
+drop last
+drop first
+drop c

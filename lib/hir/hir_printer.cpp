@@ -320,7 +320,8 @@ private:
                 } else if constexpr (std::is_same_v<T, HirCall>) {
                     if (e.is_coro_spawn) out_ << "cor ";
                     if (!e.callee_name.empty()) out_ << '@' << e.callee_name;
-                    else write_expr(e.callee_expr.get());
+                    if (e.callee_name == kInterfaceCall) out_ << '#' << e.interface_method;
+                    if (e.callee_name.empty()) write_expr(e.callee_expr.get());
                     if (e.region_override) {
                         out_ << "@(region: ";
                         write_expr(e.region_override.get());
@@ -426,6 +427,9 @@ private:
                     out_ << "select { " << e.arms.size() << " arms }";
                 } else if constexpr (std::is_same_v<T, HirBoxAny>) {
                     out_ << "box-any ";
+                    write_expr(e.value.get());
+                } else if constexpr (std::is_same_v<T, HirInterfaceValue>) {
+                    out_ << "interface-value ";
                     write_expr(e.value.get());
                 } else if constexpr (std::is_same_v<T, HirUnionWrap>) {
                     out_ << "union-wrap[" << e.member_index << "] ";

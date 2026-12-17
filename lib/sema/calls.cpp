@@ -3,6 +3,7 @@
 
 #include "arguments.hpp"
 #include "integer_methods.hpp"
+#include "interface_values.hpp"
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
@@ -517,7 +518,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::construct(TypeId type, CallSite site)
             support::format("'{}' has no 'new', so '{}()' takes no arguments",
                             name, name),
             site.span,
-            is_struct ? "name the fields: 'Type.{ field: value }'"
+            InterfaceValues(*this).behind(type) != kInvalidTypeId
+                ? support::format("write 'Owned(value) as {}'", name)
+            : is_struct ? "name the fields: 'Type.{ field: value }'"
                       : "write the value itself, or convert it with 'as'");
         for (const ast::Expr* arg : site.args)
             lower_expr(arg, kInvalidTypeId);
@@ -744,9 +747,9 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     if (auto e = IntegerMethods(*this).lower(recv, recv_ty, fld, call, span))
         return e;
 
-    if (is_type_param(recv_ty))
-        return lower_bound_call(recv_ty, std::move(recv), fld.field,
-                                call, span);
+    if (InterfaceValues values(*this);
+        is_type_param(recv_ty) || values.is_interface(recv_ty))
+        return values.call(recv_ty, std::move(recv), fld.field, std::move(site));
 
     const auto& recv_kind = mod_.types.get(recv_ty).kind;
     std::string owner;
@@ -869,60 +872,6 @@ ModuleAnalyzer::lower_value_call(const ast::CallExpr& call,
         .span = span,
         .kind = std::move(hc),
     });
-}
-
-std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_bound_call(TypeId self, std::unique_ptr<HirExpr> recv,
-                                 std::string_view method,
-                                 const ast::CallExpr& call,
-                                 source::SourceSpan span)
-{
-    const auto bounds = param_bounds_.find(self);
-    const std::vector<Bound> declared =
-        bounds == param_bounds_.end() ? std::vector<Bound>{}
-                                      : bounds->second;
-    for (const Bound& bound : declared) {
-        if (bound.kind != Bound::Interface)
-            continue;
-        const std::uint32_t iface_id =
-            std::get<InterfaceType>(mod_.types.get(bound.iface).kind)
-                .iface_id;
-        const auto methods = mod_.interfaces[iface_id].methods;
-        const auto found = std::ranges::find_if(
-            methods, [method](const auto& m) { return m.name == method; });
-        if (found == methods.end())
-            continue;
-        const auto env = interface_env(bound);
-        HirCall hc;
-        hc.callee_name = "__slang_bound_method";
-        hc.args.push_back(std::move(recv));
-        if (call.args.size() != found->params.size()) {
-            report_once(Code::S0016,
-                        support::format("'{}' expects {} argument(s), got {}",
-                                    method, found->params.size(),
-                                    call.args.size()),
-                        span);
-        }
-        for (std::size_t i = 0; i < call.args.size(); ++i) {
-            const TypeId want =
-                i < found->params.size()
-                    ? substitute(found->params[i], self, bound.iface, env)
-                    : kInvalidTypeId;
-            hc.args.push_back(lower_expr(call.args[i], want));
-        }
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = substitute(found->ret, self, bound.iface, env),
-            .span = span,
-            .kind = std::move(hc),
-        });
-    }
-    report_once(Code::S0030,
-                support::format("'{}' has no method '{}'",
-                            mod_.types.to_string(self), method),
-                span, "only a bound on the type parameter can promise one");
-    for (const ast::Expr* a : call.args)
-        lower_expr(a, kInvalidTypeId);
-    return error_expr(span);
 }
 
 } // namespace slang::sema

@@ -301,8 +301,13 @@ void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const
                 out.is_open = true;
             } else if constexpr (std::is_same_v<T, StructType>) {
                 const auto& hs = mod_.structs[k.struct_id];
-                for (const TypeId a : hs.type_args)
-                    collect_ref_types(a, out);
+                for (const TypeId a : hs.type_args) {
+                    // What an `Owned![Shape]` holds has no references, which
+                    // was checked when it was made.
+                    if (!std::holds_alternative<InterfaceType>(
+                            mod_.types.get(a).kind))
+                        collect_ref_types(a, out);
+                }
                 for (const auto& f : hs.fields) {
                     collect_ref_types(f.type, out);
                     if (f.type == mod_.types.raw_ptr_ty())

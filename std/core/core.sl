@@ -10,6 +10,9 @@ extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
 extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
+extern "C" fun slang_rt_object_size(table: RawPtr) -> usize;
+extern "C" fun slang_rt_object_drop(table: RawPtr, value: RawPtr);
+extern "C" fun slang_rt_object_relocate(table: RawPtr, value: RawPtr, from: RawPtr, to: RawPtr);
 extern "C" fun slang_rt_hash_seed() -> u64;
 extern "C" fun slang_rt_hash_bytes(start: u64, ptr: RawPtr, len: i64) -> u64;
 
@@ -787,6 +790,49 @@ op Owned![T: Ord].<=>(self: *Self, other: *Self) -> Ordering {
 
 op Owned![T: Hash].hash(self: *Self, h: *mut Hasher) {
     h.add(self.*.*.&);
+}
+
+/// What `Owned![T]` is when `T` is an interface: the value's own type is gone, and
+/// the table says how to destroy it. The address and the table lie in memory as in
+/// a `*T`.
+@[coroutines(any)]
+struct OwnedObject![T] {
+    raw: RawPtr;
+    table: RawPtr;
+    arena: Arena;
+
+    @[unsafe]
+    op deref(self: *Self) -> *T {
+        self.arena.check();
+        return ptr_read![*T](self.raw.& as RawPtr);
+    }
+
+    @[unsafe]
+    op deref_mut(self: *mut Self) -> *mut T {
+        self.arena.check();
+        return ptr_read![*mut T](self.raw.& as RawPtr);
+    }
+
+    /// Moves what lives in the region `from`, which is about to end, into `to`.
+    @[unsafe]
+    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
+        if self.arena.uses(from) {
+            const dest = Arena.of(to);
+            self.raw = dest.copy_in(self.raw, slang_rt_object_size(self.table));
+            self.arena = dest;
+        }
+        slang_rt_object_relocate(self.table, self.raw, from, to);
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        // A value in a region that is gone is gone as well.
+        if (self.raw as usize) != 0 and self.arena.is_live() {
+            slang_rt_object_drop(self.table, self.raw);
+            self.arena.free(self.raw, slang_rt_object_size(self.table));
+        }
+        self.raw = 0 as RawPtr;
+    }
 }
 
 pub struct Rc![T] {

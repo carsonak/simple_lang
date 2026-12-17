@@ -141,11 +141,20 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans,
         }
     }
     if (!name.empty()) {
+        const bool is_interface =
+            std::ranges::any_of(mod_.interfaces, [&](const HirInterface& i) {
+                return i.name == name.substr(0, name.find('!'));
+            });
         report(Code::S0043,
                support::format("'{}' belongs to one coroutine and cannot reach "
                            "another",
                            name),
-               span, "share a Mutex or atomics through Arc instead");
+               span,
+               is_interface
+                   ? "the interface says nothing about coroutines; mark it "
+                     "'@[coroutines(any)]' if every type that becomes one may "
+                     "go to another"
+                   : "share a Mutex or atomics through Arc instead");
     }
 }
 
@@ -257,6 +266,14 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
         declare(*f.index_local);
     if (f.item_local.has_value())
         declare(*f.item_local);
+    if (in_place) {
+        std::vector<LocalId> from = holders(*f.iterable);
+        for (const Loan& l : items.behind) {
+            if (l.kind == OriginKind::Local)
+                from.push_back(l.id);
+        }
+        item_sources_[*f.item_local] = std::move(from);
+    }
 
     push_frame(f.label, true);
     // Each round starts with what any earlier one may have left behind, until

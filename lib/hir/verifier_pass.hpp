@@ -221,6 +221,7 @@ private:
     void check(const HirSelect& e, const HirExpr& expr);
 
     void check(const HirBoxAny& e, const HirExpr& expr);
+    void check(const HirInterfaceValue& e, const HirExpr& expr);
 
     void check(const HirUnionWrap& e, const HirExpr& expr);
 

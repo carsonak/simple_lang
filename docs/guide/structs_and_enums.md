@@ -168,6 +168,48 @@ fun greet![T: Named](who: T) { println(who.name()); }
 fun main() { greet(3); }
 ```
 
+### Values of different types
+
+`greet` is made once for each type that it is called with. A list where each element has another type needs something else: an `Owned![Named]` owns a value of any type that fits, and a `*Named` lends one. Both are made with `as`:
+
+```slang run
+import std.collections;
+import std.core;
+
+interface Shape {
+    fun area(self: *Self) -> f64;
+}
+
+struct Square { side: f64; fun area(self: *Self) -> f64 { return self.side * self.side; } }
+struct Circle { r: f64; fun area(self: *Self) -> f64 { return 3.14 * self.r * self.r; } }
+
+fun show(s: *Shape) {
+    println(f"area {s.area()}");
+}
+
+fun main() {
+    const square = Square.{ side: 1.5 };
+    show(square.& as *Shape);
+
+    var all = collections.Vec![core.Owned![Shape]]();
+    all.push(core.Owned(Circle.{ r: 1.0 }) as core.Owned![Shape]);
+    all.push(core.Owned(Square.{ side: 3.0 }) as core.Owned![Shape]);
+    for s <- all {
+        println(s.area());
+    }
+}
+```
+
+```text output
+area 2.25
+3.14
+9
+```
+
+`Shape` alone is not a type that a variable can have, since values of different types have different sizes. From a `*Shape` there is no way back to the `Square`.
+
+Prefer a type parameter where every call has one type: the call is direct, and the compiler can look inside the method. Take an interface as a value to mix types, or where a large function would otherwise be made many times.
+
 ## Methods outside of the body
 
 A method can also stand outside of the braces, in any file of the same module. It may ask more of a type parameter than the type itself does:

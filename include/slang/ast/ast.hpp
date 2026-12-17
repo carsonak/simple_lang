@@ -714,6 +714,7 @@ struct InterfaceDecl {
     std::string_view name;            ///< Interface identifier.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<const FunDecl*> methods; ///< Required method signatures (`body == nullptr`).
+    std::span<Attribute> attrs = {};  ///< Marks, as `@[coroutines(any)]`.
     source::SourceSpan span;          ///< Source span.
 };
 

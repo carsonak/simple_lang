@@ -1,6 +1,7 @@
 /// @file
 /// @brief Resolution of written types.
 
+#include "interface_values.hpp"
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
@@ -26,6 +27,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                              const std::map<std::string, TypeId>& type_env,
                              const std::string& self_struct)
 {
+    const InterfaceUse use = std::exchange(interface_use_, InterfaceUse::None);
     if (node == nullptr)
         return mod_.types.void_ty();
 
@@ -155,14 +157,20 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                     return enum_name_to_type_.at(name);
                 }
 
-                if (interface_name_to_type_.contains(name))
-                    return interface_name_to_type_.at(name);
+                if (interface_name_to_type_.contains(name)) {
+                    std::vector<TypeId> args;
+                    for (const ast::TypeNode* arg : t.generic_args)
+                        args.push_back(part(arg));
+                    return InterfaceValues(*this).named(name, std::move(args),
+                                                        use, node->span);
+                }
 
                 diag_.report(Code::S0006,
                              support::format("unknown type '{}'", name),
                              node->span);
                 return mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::PointerType>) {
+                interface_use_ = InterfaceUse::Value;
                 return whole(
                     mod_.types.intern_pointer(part(t.pointee), t.is_mut));
             } else if constexpr (std::is_same_v<T, ast::SliceType>) {

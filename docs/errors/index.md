@@ -106,6 +106,8 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0059](S0059.md) | default that uses a later parameter |
 | [S0060](S0060.md) | operator method with a wrong signature |
 | [S0061](S0061.md) | comparison beside 'op borrow' |
+| [S0062](S0062.md) | interface used as the type of a value |
+| [S0063](S0063.md) | interface that cannot be a value |
 
 ## Programs that were stopped
 

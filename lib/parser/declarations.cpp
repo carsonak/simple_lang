@@ -150,6 +150,7 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
     }
     if (check(lexer::TokenKind::KwInterface)) {
         auto iface = parse_interface_decl(arena, is_pub, doc);
+        iface.attrs = attrs;
         return arena.make<ast::Item>(
             ast::Item{.span = merge_span(start, iface.span), .kind = iface});
     }

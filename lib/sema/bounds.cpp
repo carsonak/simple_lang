@@ -1,6 +1,7 @@
 /// @file
 /// @brief Bounds on type parameters, and the check of generic bodies.
 
+#include "interface_values.hpp"
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
@@ -37,6 +38,7 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
                             resolve_local_or_qualified(named->path[0])))
             return Bound{.kind = *built_in};
     }
+    interface_use_ = InterfaceUse::Bound;
     const TypeId type = resolve_type(node, env, {});
     if (type == mod_.types.error_ty())
         return std::nullopt;
@@ -58,10 +60,9 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
         if (const auto built_in = builtin_bound(iface->name))
             return Bound{.kind = *built_in};
     }
-    Bound bound{.kind = Bound::Interface, .iface = type};
-    for (const ast::TypeNode* arg : named->generic_args)
-        bound.args.push_back(resolve_type(arg, env, {}));
-    return bound;
+    return Bound{.kind = Bound::Interface,
+                 .iface = interface_name_to_type_.at(iface->name),
+                 .args = iface->args};
 }
 
 bool ModuleAnalyzer::mentions_param(TypeId type) const
@@ -83,9 +84,11 @@ bool ModuleAnalyzer::mentions_param(TypeId type) const
         return mentions_param(sl->elem);
     if (const auto* a = std::get_if<ArrayType>(&kind))
         return a->length_param != kInvalidTypeId || mentions_param(a->elem);
+    const auto mentions = [this](TypeId e) { return mentions_param(e); };
+    if (const auto* i = std::get_if<InterfaceType>(&kind))
+        return std::ranges::any_of(i->args, mentions);
     if (const auto* t = std::get_if<TupleType>(&kind))
-        return std::ranges::any_of(
-            t->elems, [this](TypeId e) { return mentions_param(e); });
+        return std::ranges::any_of(t->elems, mentions);
     return false;
 }
 
@@ -133,6 +136,13 @@ TypeId ModuleAnalyzer::substitute(TypeId type, TypeId self, TypeId iface,
         return known != nullptr
                    ? mod_.types.intern_array(elem, known->value)
                    : mod_.types.intern_array(elem, a->length, length);
+    }
+    if (const auto* i = std::get_if<InterfaceType>(&kind);
+        i != nullptr && !i->args.empty()) {
+        std::vector<TypeId> args;
+        for (const TypeId arg : i->args)
+            args.push_back(sub(arg));
+        return mod_.types.intern_interface(i->iface_id, i->name, std::move(args));
     }
     if (const auto* t = std::get_if<TupleType>(&kind)) {
         std::vector<TypeId> elems;
@@ -382,6 +392,18 @@ ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
     bool ok = true;
     for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
         bool takes_length = false;
+        if (InterfaceValues(*this).is_interface(gargs[i])) {
+            ok = false;
+            if (span)
+                report_once(
+                    Code::S0062,
+                    support::format("'{}' cannot stand for the interface '{}', "
+                                    "which is no type of a value",
+                                    gparams[i].name,
+                                    mod_.types.to_string(gargs[i])),
+                    *span, "write the function for a pointer to the interface");
+            continue;
+        }
         for (const ast::TypeNode* node : gparams[i].bounds) {
             const auto bound = resolve_bound(node, env);
             takes_length |= bound && bound->kind == Bound::Length;

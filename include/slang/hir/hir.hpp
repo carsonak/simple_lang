@@ -113,6 +113,11 @@ in_order(const std::vector<std::uint32_t>& order, std::size_t count)
     return all;
 }
 
+/// @brief `HirCall::callee_name` of a call through an interface.
+///
+/// The first argument is a pointer to the interface, such as a `*Shape`.
+inline constexpr std::string_view kInterfaceCall = "__slang_interface_call";
+
 /// @brief Typed function, method, or coroutine call expression.
 struct HirCall {
     std::string callee_name;                 ///< Resolved canonical function/method name (empty for indirect calls).
@@ -122,6 +127,9 @@ struct HirCall {
     std::vector<std::uint32_t> order = {};
     /// Type that an operation such as `__slang_size_of` is about.
     TypeId type_arg = kInvalidTypeId;
+    /// For `__slang_interface_call`: the method's place in its interface, whose
+    /// type, with the pointer `self` first, is then `type_arg`.
+    std::uint32_t interface_method = 0;
     std::unique_ptr<HirExpr> region_override; ///< Optional `@(region: r)` arena override expression.
     bool is_coro_spawn = false;              ///< `true` when launched via `cor f(...)`.
     bool callee_allocates = false;           ///< `true` when callee expects implicit `Region*`.
@@ -283,6 +291,13 @@ struct HirBoxAny {
     TypeId source_type = kInvalidTypeId;  ///< Concrete source TypeId.
 };
 
+/// @brief `x as *Shape` or `x as Owned![Shape]`: adds the table of methods.
+struct HirInterfaceValue {
+    std::unique_ptr<HirExpr> value;       ///< A `*T`, `*mut T`, or `Owned![T]`.
+    TypeId source_type = kInvalidTypeId;  ///< The `T`.
+    TypeId interface = kInvalidTypeId;    ///< The interface, an `InterfaceType`.
+};
+
 /// @brief Implicit wrapping conversion from member `T` into `Union![...]`.
 struct HirUnionWrap {
     std::unique_ptr<HirExpr> value;       ///< Member value expression.
@@ -313,7 +328,7 @@ struct HirExpr {
         HirLocalRef, HirGlobalRef, HirUnary, HirBinary, HirCast, HirCall,
         HirIndex, HirSlice, HirField, HirDeref, HirAddrOf, HirTry, HirStructLit,
         HirEnumLit, HirArrayLit, HirTupleLit, HirFormatExpr, HirClosure, HirIf,
-        HirMatch, HirSelect, HirBoxAny, HirUnionWrap, HirBlockExpr,
+        HirMatch, HirSelect, HirBoxAny, HirInterfaceValue, HirUnionWrap, HirBlockExpr,
         HirRegionExpr, HirArgumentRef>;
 
     TypeId type = kInvalidTypeId; ///< Resolved concrete TypeId.
@@ -491,6 +506,7 @@ struct HirEnum {
 /// @brief Required method signature inside a HirInterface.
 struct HirInterfaceMethod {
     std::string name = {};            ///< Method name.
+    bool is_mut = false;              ///< Its receiver is a `*mut Self`.
     std::vector<TypeId> params = {};  ///< Parameter types (excluding receiver `self`).
     TypeId ret = kInvalidTypeId;      ///< Return type.
 };
@@ -500,6 +516,8 @@ struct HirInterface {
     std::uint32_t id = 0;                           ///< Index in `HirModule::interfaces`.
     std::string name = {};                          ///< Canonical interface name.
     bool is_pub = false;                            ///< Public visibility flag.
+    /// Marked `@[coroutines(any)]`: its values may go to other coroutines.
+    bool is_sendable = false;
     std::vector<HirInterfaceMethod> methods = {};   ///< Required method signatures.
 };
 

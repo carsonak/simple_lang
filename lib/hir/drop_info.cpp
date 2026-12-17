@@ -182,7 +182,12 @@ bool holds_reference_rec(const HirModule& mod, TypeId id,
                 return true;
             } else if constexpr (std::is_same_v<T, StructType>) {
                 const auto& hs = mod.structs[k.struct_id];
-                return any_of(hs.type_args) ||
+                // An `Owned![Shape]` is only made from what holds none.
+                const bool owns_object =
+                    !hs.type_args.empty() &&
+                    std::holds_alternative<InterfaceType>(
+                        mod.types.get(hs.type_args.front()).kind);
+                return (!owns_object && any_of(hs.type_args)) ||
                        std::ranges::any_of(hs.fields, [&](const auto& f) {
                            return holds_reference_rec(mod, f.type, path);
                        });

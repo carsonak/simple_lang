@@ -107,6 +107,8 @@
     - [S0059: default that uses a later parameter](errors/S0059.md)
     - [S0060: operator method with a wrong signature](errors/S0060.md)
     - [S0061: comparison beside 'op borrow'](errors/S0061.md)
+    - [S0062: interface used as the type of a value](errors/S0062.md)
+    - [S0063: interface that cannot be a value](errors/S0063.md)
     - [RT0000: fault in the compiler or its runtime](errors/RT0000.md)
     - [RT0001: division by zero](errors/RT0001.md)
     - [RT0002: reference into a region that was reset](errors/RT0002.md)

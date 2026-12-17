@@ -145,6 +145,13 @@ struct CallSite {
     std::vector<std::unique_ptr<HirExpr>> lowered = {};
 };
 
+/// @brief What the name of an interface may stand for where a type is written.
+enum class InterfaceUse : std::uint8_t {
+    None,  ///< Nothing: no value has an interface as its type.
+    Bound, ///< What a type parameter has to meet.
+    Value, ///< The target of a pointer or an `Owned`.
+};
+
 /// @brief Generic declaration and arguments an instantiated type came from.
 struct GenericOrigin {
     std::string base;         ///< Canonical name of the generic declaration.

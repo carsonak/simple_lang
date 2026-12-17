@@ -86,6 +86,7 @@ void BorrowPass::find_hidden_values()
 void BorrowPass::visit_function(const HirFunction& fn)
 {
     fn_ = &fn;
+    item_sources_.clear();
     frames_.clear();
     declared_.clear();
     pending_.clear();
@@ -551,6 +552,10 @@ std::string BorrowPass::single_coroutine_type(TypeId id,
                     parts.insert(parts.end(), v.payload.begin(),
                                  v.payload.end());
                 return first_of(parts);
+            } else if constexpr (std::is_same_v<T, InterfaceType>) {
+                return mod_.interfaces[k.iface_id].is_sendable
+                           ? std::string{}
+                           : mod_.types.to_string(id);
             } else if constexpr (std::is_same_v<T, PointerType>) {
                 return single_coroutine_type(k.pointee, seen);
             } else if constexpr (std::is_same_v<T, SliceType> ||
@@ -581,9 +586,12 @@ void BorrowPass::check_sendable(const Loans& loans, source::SourceSpan span,
 TypeId BorrowPass::param_type(const HirCall& call, std::size_t i,
                               TypeId fallback) const
 {
-    if (call.callee_expr != nullptr) {
+    if (call.callee_expr != nullptr || call.callee_name == kInterfaceCall) {
         const auto* ft = std::get_if<FunctionType>(
-            &mod_.types.get(call.callee_expr->type).kind);
+            &mod_.types
+                 .get(call.callee_expr != nullptr ? call.callee_expr->type
+                                                  : call.type_arg)
+                 .kind);
         if (ft != nullptr && i < ft->params.size())
             return ft->params[i];
         return fallback;

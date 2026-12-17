@@ -202,6 +202,7 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 - `Cell(value)` can be changed through any number of `*Cell` at once: it never lends what it holds, and `get` copies it out. It belongs to one coroutine.
 - Fields of type `RawPtr` hold memory the struct manages itself, in `@[unsafe]` methods. They are not references; what the struct holds is described by its type arguments.
 - `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap.
+- `Owned(value) as Owned![Shape]`, for an interface `Shape`, owns a value of any type that fits, so a `Vec![Owned![Shape]]` can mix types. Only the methods of `Shape` can be called, and the value holds no references. A type parameter with the bound `Shape` costs nothing at run time; prefer it unless types are mixed.
 - `Owned`, `Ref`, `RefMut`, `Rc`, `Arc` and `MutexGuard` lead to their value with `x.*`, `x.field`, `x.method()` and `x[i]`. `Owned`, `Rc` and `Arc` compare and hash like the value. Through `Ref`, `Rc` and `Arc` it can only be read.
 - `Any` carries a compiler-generated `*TypeDesc` tag + payload pointer/inline word, unpacked via `match val { x: i64 => ..., s: str => ..., _ => ... }`.
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.

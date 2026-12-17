@@ -514,7 +514,7 @@ private:
         }
         const auto it = functions_.find(name);
         const bool takes_ownership =
-            name.empty() || name == "__slang_drop" || name == "dbg" ||
+            name.empty() || name == kInterfaceCall || name == "__slang_drop" || name == "dbg" ||
             name == "__slang_region_alloc" ||
             (it != functions_.end() && !it->second->is_extern &&
              it->second->intrinsic_name.empty());
@@ -672,6 +672,11 @@ private:
                    expr->span, "use a Union![...] or store a pointer");
             return;
         }
+        visit(e.value, Use::Consume);
+    }
+
+    void visit_kind(std::unique_ptr<HirExpr>&, HirInterfaceValue& e, Use)
+    {
         visit(e.value, Use::Consume);
     }
 

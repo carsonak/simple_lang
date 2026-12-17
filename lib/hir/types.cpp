@@ -218,15 +218,20 @@ TypeId TypeTable::intern_enum(std::uint32_t enum_id, std::string name,
                          .origin = std::move(origin)});
 }
 
-TypeId TypeTable::intern_interface(std::uint32_t iface_id, std::string name)
+TypeId TypeTable::intern_interface(std::uint32_t iface_id, std::string name,
+                                   std::vector<TypeId> args, bool is_self)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
         if (const auto* i = std::get_if<InterfaceType>(&types_[id].kind)) {
-            if (i->iface_id == iface_id)
+            if (i->iface_id == iface_id && i->args == args &&
+                i->is_self == is_self)
                 return id;
         }
     }
-    return push(InterfaceType{.iface_id = iface_id, .name = std::move(name)});
+    return push(InterfaceType{.iface_id = iface_id,
+                              .name = std::move(name),
+                              .args = std::move(args),
+                              .is_self = is_self});
 }
 
 TypeId TypeTable::intern_type_param(std::string name)
@@ -378,7 +383,9 @@ std::string TypeTable::to_string(TypeId id) const
                 return nominal_name(t.name, t.origin);
             else if constexpr (std::is_same_v<T, EnumType>)
                 return nominal_name(t.name, t.origin);
-            else if constexpr (std::is_same_v<T, InterfaceType>) return t.name;
+            else if constexpr (std::is_same_v<T, InterfaceType>)
+                return t.args.empty() ? t.name
+                                      : nominal_name(t.name, {t.name, t.args});
             else if constexpr (std::is_same_v<T, TypeParamType>) return t.name;
             else if constexpr (std::is_same_v<T, RegionType>) return "Region";
             else if constexpr (std::is_same_v<T, TaskType>)

@@ -285,7 +285,7 @@ TEST_CASE("Operators, conversions, and calls reject operands of the wrong type",
     CHECK(error_codes("struct S { v: i64; } fun f() { const s = S.{ }; }") ==
           "S0017");
     CHECK(error_codes("interface N { fun n(self: *Self) -> i64; } struct S { fun n(self: *Self) -> i64 { return 1; } } fun g(x: N) {} fun f(s: S) { g(s); }") ==
-          "S0010");
+          "S0062");
     // One mistake gives one error.
     CHECK(error_codes("fun f() -> i64 { return nope(1); }") == "S0006");
     CHECK(error_codes("fun f() { const a: i64 = 1.5; }") == "S0010");

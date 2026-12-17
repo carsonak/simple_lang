@@ -79,7 +79,9 @@ struct AnalyzerState {
     std::map<std::string, TypeId> enum_name_to_type_;
     /// Index in `mod_` of each interface, by qualified name.
     std::map<std::string, std::uint32_t> interface_name_to_id_;
-    /// Type of each interface in `interface_name_to_id_`.
+    /// What the next type that is resolved may be an interface for.
+    InterfaceUse interface_use_ = InterfaceUse::None;
+    /// What `Self` is in each interface in `interface_name_to_id_`.
     std::map<std::string, TypeId> interface_name_to_type_;
     /// Type and value of each constant evaluated so far.
     std::map<std::string, std::pair<TypeId, ConstValue>> resolved_consts_;

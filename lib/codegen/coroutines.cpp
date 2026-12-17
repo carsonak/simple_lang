@@ -84,8 +84,10 @@ void IrEmitter::emit_coro_dual_entry(const HirFunction& fn)
 llvm::Value* IrEmitter::emit_coro_spawn(const HirCall& call, TypeId ret)
 {
     const bool is_indirect = call.callee_expr != nullptr;
+    const bool is_interface = call.callee_name == kInterfaceCall;
     const bool takes_region =
-        is_indirect || (fn_meta_.at(call.callee_name)->allocates &&
+        is_indirect || is_interface ||
+        (fn_meta_.at(call.callee_name)->allocates &&
                         call.callee_name != "main");
 
     // Environment: arguments, region, and the called function value.
@@ -157,6 +159,8 @@ llvm::Value* IrEmitter::emit_coro_spawn(const HirCall& call, TypeId ret)
         ret_v = emit_indirect_call(fn_val, call_args, ret);
         emit_handle_call("slang_rt_shared_drop", fn_val,
                          call.callee_expr->type);
+    } else if (is_interface) {
+        ret_v = emit_interface_call(call, call_args);
     } else {
         ret_v = builder_.CreateCall(fn_map_.at(call.callee_name), call_args);
     }

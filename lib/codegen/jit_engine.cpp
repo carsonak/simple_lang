@@ -85,6 +85,9 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_shared_drop", &slang_rt_shared_drop);
     bind("slang_rt_any_retain", &slang_rt_any_retain);
     bind("slang_rt_any_drop", &slang_rt_any_drop);
+    bind("slang_rt_object_size", &slang_rt_object_size);
+    bind("slang_rt_object_drop", &slang_rt_object_drop);
+    bind("slang_rt_object_relocate", &slang_rt_object_relocate);
     bind("slang_rt_set_args", &slang_rt_set_args);
     bind("slang_rt_args_count", &slang_rt_args_count);
     bind("slang_rt_arg_at", &slang_rt_arg_at);

@@ -218,6 +218,20 @@ void Verifier::check(const HirCall& e, const HirExpr& expr)
             params.push_back(callee.locals[id].type);
         result = callee.ret_type;
         takes_args = !callee.is_extern && callee.intrinsic_name.empty();
+    } else if (e.callee_name == kInterfaceCall) {
+        const auto* type = as<FunctionType>(e.type_arg);
+        const auto* self = type == nullptr || type->params.empty()
+                               ? nullptr
+                               : as<PointerType>(type->params[0]);
+        const auto* iface =
+            self == nullptr ? nullptr : as<InterfaceType>(self->pointee);
+        if (iface == nullptr ||
+            e.interface_method >= mod_.interfaces[iface->iface_id].methods.size()) {
+            broken("F2", "an interface has no such method", expr.span);
+            return;
+        }
+        params = type->params;
+        result = type->ret;
     } else {
         if (!e.callee_name.starts_with("__slang_") &&
             !std::ranges::contains(kOperations, e.callee_name))
@@ -619,6 +633,21 @@ void Verifier::check(const HirBoxAny& e, const HirExpr& expr)
     expect_owned(e.value.get(), "a value for Any");
     if (expr.type != mod_.types.any_ty())
         broken("E2", "a boxed value is no Any", expr.span);
+}
+
+void Verifier::check(const HirInterfaceValue& e, const HirExpr& expr)
+{
+    visit(e.value.get(), "a value for an interface", expr.span);
+    expect_owned(e.value.get(), "a value for an interface");
+    const auto* from = as<PointerType>(e.value->type);
+    const auto* to = as<PointerType>(expr.type);
+    if (as<InterfaceType>(e.interface) == nullptr)
+        broken("E2", "a value gets the table of something else", expr.span);
+    else if (to != nullptr && (from == nullptr || to->pointee != e.interface ||
+                               from->pointee != e.source_type ||
+                               (to->is_mut && !from->is_mut)))
+        broken("E2", "a pointer to an interface comes from another type",
+               expr.span);
 }
 
 void Verifier::check(const HirUnionWrap& e, const HirExpr& expr)

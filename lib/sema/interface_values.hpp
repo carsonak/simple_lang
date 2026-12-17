@@ -1,0 +1,85 @@
+/// @file
+/// @brief Interfaces as values: `*Shape` and `Owned![Shape]`, and what their
+///        methods and those of type parameters have in common.
+
+#ifndef SLANG_LIB_SEMA_INTERFACE_VALUES_HPP
+#define SLANG_LIB_SEMA_INTERFACE_VALUES_HPP
+
+#include "module_analyzer.hpp"
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace slang::sema {
+
+/// @brief Checks and lowers what programs do with interfaces as values.
+///
+/// A `*Shape` is the address of a value and a table of the methods that its type
+/// has for `Shape`. It is made with `as` and nothing else, so a program shows
+/// where a call starts to depend on the value.
+class InterfaceValues {
+public:
+    /// @brief Works on the module under analysis.
+    /// @param analyzer The analysis; outlives this object.
+    explicit InterfaceValues(ModuleAnalyzer& analyzer) : sema_(analyzer) {}
+
+    /// @brief Resolves the name of an interface where a type is written.
+    /// @param name Canonical name.
+    /// @param args Type arguments.
+    /// @param use What may stand there; reports `S0062` for `InterfaceUse::None`
+    ///        and `S0063` for an interface that cannot be a value.
+    /// @param span Where it is written.
+    /// @return The type, or the error type.
+    TypeId named(const std::string& name, std::vector<TypeId> args,
+                 InterfaceUse use, source::SourceSpan span);
+
+    /// @brief Tells whether a type is an interface.
+    /// @param type Any type.
+    /// @return True for an interface itself, not for a pointer to one.
+    [[nodiscard]] bool is_interface(TypeId type) const;
+
+    /// @brief Returns the interface that a type leads to.
+    /// @param type Such as `*Shape` or `Owned![Shape]`.
+    /// @return The interface, or the invalid type.
+    [[nodiscard]] TypeId behind(TypeId type) const;
+
+    /// @brief Lowers `value as *Shape` and `value as Owned![Shape]`.
+    /// @param value Lowered operand.
+    /// @param to Type after `as`, for which behind() is an interface.
+    /// @param span Where the conversion is.
+    /// @return The value, or an error expression.
+    std::unique_ptr<HirExpr> convert(std::unique_ptr<HirExpr> value, TypeId to,
+                                     source::SourceSpan span);
+
+    /// @brief Lowers a method call on an interface, or on a type parameter,
+    ///        which only a bound can promise.
+    /// @param self The interface or the type parameter.
+    /// @param recv Lowered receiver: a pointer or a place.
+    /// @param method Name of the method.
+    /// @param site The call.
+    /// @return The call; for a type parameter, one that never becomes code.
+    std::unique_ptr<HirExpr> call(TypeId self, std::unique_ptr<HirExpr> recv,
+                                  std::string_view method, CallSite site);
+
+    /// @brief Turns a receiver into the pointer that a method takes.
+    /// @param recv A pointer to an interface, or the place behind one.
+    /// @param pointer The type of `self`.
+    /// @param is_mut Whether the method changes the value.
+    /// @return The pointer itself.
+    std::unique_ptr<HirExpr> lend(std::unique_ptr<HirExpr> recv, TypeId pointer,
+                                  bool is_mut);
+
+private:
+    /// @brief Returns what keeps an interface from being a value.
+    /// @param decl The interface.
+    /// @return A sentence about one of its methods, or an empty string.
+    [[nodiscard]] static std::string problem(const ast::InterfaceDecl& decl);
+
+    ModuleAnalyzer& sema_; ///< The analysis.
+};
+
+} // namespace slang::sema
+
+#endif // SLANG_LIB_SEMA_INTERFACE_VALUES_HPP

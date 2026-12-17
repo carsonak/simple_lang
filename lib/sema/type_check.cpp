@@ -60,6 +60,25 @@ private:
         report(Code::S0010, std::move(message), span, std::move(hint));
     }
 
+    /// @brief Shows how a value becomes one of an interface.
+    /// @param have Type of the value.
+    /// @param want Type where it goes.
+    /// @return A hint, or an empty string.
+    [[nodiscard]] std::string interface_hint(TypeId have, TypeId want) const
+    {
+        const auto* to = std::get_if<PointerType>(&mod_.types.get(want).kind);
+        const auto* from = std::get_if<PointerType>(&mod_.types.get(have).kind);
+        if (to == nullptr || !std::holds_alternative<InterfaceType>(
+                                 mod_.types.get(to->pointee).kind))
+            return {};
+        const std::string wanted = mod_.types.to_string(want);
+        if (from != nullptr && from->pointee == to->pointee)
+            return support::format("take a '{}' to change the value", wanted);
+        return support::format("write 'x{} as {}'",
+                               from != nullptr ? "" : to->is_mut ? ".&mut" : ".&",
+                               wanted);
+    }
+
     /// @copydoc mismatch
     /// @param code Diagnostic code.
     void report(Code code, std::string message, source::SourceSpan span,
@@ -94,12 +113,7 @@ private:
         mismatch(support::format("{} must be '{}', not '{}'", what,
                              mod_.types.to_string(want),
                              mod_.types.to_string(value->type)),
-                 value->span,
-                 std::holds_alternative<InterfaceType>(
-                     mod_.types.get(want).kind)
-                     ? "interfaces only constrain type parameters: "
-                       "'fun f![T: Interface](x: *T)'"
-                     : "");
+                 value->span, interface_hint(value->type, want));
     }
 
     template <typename Kind>
@@ -412,9 +426,12 @@ private:
                 require(e.args[i].get(), param.type,
                         support::format("'{}' of '{}'", param.name, fn.name));
             }
-        } else if (e.callee_expr != nullptr) {
+        } else if (e.callee_expr != nullptr || e.callee_name == kInterfaceCall) {
             const auto* ft = std::get_if<FunctionType>(
-                &mod_.types.get(e.callee_expr->type).kind);
+                &mod_.types
+                     .get(e.callee_expr != nullptr ? e.callee_expr->type
+                                                   : e.type_arg)
+                     .kind);
             for (std::size_t i = 0;
                  ft != nullptr && i < e.args.size() && i < ft->params.size();
                  ++i)
@@ -453,7 +470,17 @@ private:
 
     void check(const HirField& e, const HirExpr&) { visit(e.target.get()); }
 
-    void check(const HirDeref& e, const HirExpr&) { visit(e.target.get()); }
+    void check(const HirDeref& e, const HirExpr& expr)
+    {
+        visit(e.target.get());
+        // Lending it again, and calling its methods, need no such node.
+        if (std::holds_alternative<InterfaceType>(mod_.types.get(expr.type).kind))
+            report(Code::S0062,
+                   support::format("the value behind a '{}' cannot be read or "
+                                   "replaced, only lent",
+                                   mod_.types.to_string(e.target->type)),
+                   expr.span, "its type is not known here; call its methods");
+    }
 
     void check(const HirAddrOf& e, const HirExpr& expr)
     {
@@ -546,6 +573,11 @@ private:
     }
 
     void check(const HirBoxAny& e, const HirExpr&) { visit(e.value.get()); }
+
+    void check(const HirInterfaceValue& e, const HirExpr&)
+    {
+        visit(e.value.get());
+    }
 
     void check(const HirUnionWrap& e, const HirExpr&) { visit(e.value.get()); }
 

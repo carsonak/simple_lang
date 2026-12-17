@@ -421,6 +421,7 @@ private:
     Loans eval_kind(const HirExpr& expr, const HirMatch& e);
     Loans eval_kind(const HirExpr& expr, const HirSelect& e);
     Loans eval_kind(const HirExpr&, const HirBoxAny& e);
+    Loans eval_kind(const HirExpr& expr, const HirInterfaceValue& e);
     Loans eval_kind(const HirExpr&, const HirUnionWrap& e);
     Loans eval_kind(const HirExpr& expr, const HirBlockExpr& e);
     Loans eval_kind(const HirExpr& expr, const HirRegionExpr& e);
@@ -518,7 +519,17 @@ private:
     ///
     /// It may keep whatever has the type of a reference that fits there.
     /// @param values Arguments and called function value.
-    void store_passed(const std::vector<PassedValue>& values);
+    /// @param is_interface Whether it is called through an interface, whose
+    ///        methods keep nothing in `self`; see check_kept_arguments().
+    void store_passed(const std::vector<PassedValue>& values, bool is_interface);
+
+    /// @brief Rejects a value of an interface whose methods could keep an
+    ///        argument, since calls through the interface do not show that.
+    /// @param expr The conversion.
+    /// @param made Its parts.
+    /// @param iface The interface.
+    void check_kept_arguments(const HirExpr& expr, const HirInterfaceValue& made,
+                              const HirInterface& iface);
 
     /// @brief Finds what keeps its loans when something is changed through a
     ///        pointer: what the pointer was read from or made from.
@@ -666,6 +677,8 @@ private:
     /// Numbers of the region blocks without a name, after those of the locals
     /// and of their places.
     std::unordered_map<const HirRegionExpr*, LocalId> unnamed_regions_;
+    /// Where the items of a loop come from, by the variable for an item.
+    std::unordered_map<LocalId, std::vector<LocalId>> item_sources_;
     std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.
     std::vector<Loans*> pending_;   ///< Loans not yet stored in a variable.
     std::uint32_t next_temp_ = 0;

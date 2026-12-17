@@ -158,6 +158,8 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 return emit_match(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirSelect>) {
                 return emit_select(e, expr->type);
+            } else if constexpr (std::is_same_v<T, HirInterfaceValue>) {
+                return emit_interface_value(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirBoxAny>) {
                 return emit_box_any(e);
             } else if constexpr (std::is_same_v<T, HirUnionWrap>) {

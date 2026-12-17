@@ -4,6 +4,7 @@
 #include "borrow_pass.hpp"
 
 #include "slang/hir/drop_info.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -108,7 +109,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         flow_.reachable = false;
         return {};
     }
-    store_passed(values);
+    store_passed(values, call.callee_name == kInterfaceCall);
 
     if (call.is_coro_spawn) {
         for (const PassedValue& v : values) {
@@ -250,6 +251,16 @@ std::vector<LocalId> BorrowPass::ways_to_change(const HirExpr& pointer,
         else if (l.kind == OriginKind::Temp || l.kind == OriginKind::Frame)
             owners.push_back(temp_holder(l.id));
     }
+    // The next round reads another pointer from there.
+    for (std::size_t i = 0; i < owners.size(); ++i) {
+        const auto from = item_sources_.find(owners[i]);
+        if (from == item_sources_.end())
+            continue;
+        for (const LocalId id : from->second) {
+            if (!std::ranges::contains(owners, id))
+                owners.push_back(id);
+        }
+    }
     return owners;
 }
 
@@ -364,9 +375,54 @@ std::vector<LocalId> BorrowPass::holders(const HirExpr& expr) const
     return {};
 }
 
-void BorrowPass::store_passed(const std::vector<PassedValue>& values)
+void BorrowPass::check_kept_arguments(const HirExpr& expr,
+                                      const HirInterfaceValue& made,
+                                      const HirInterface& iface)
 {
-    for (std::size_t i = 0; i < values.size(); ++i) {
+    const auto* pointer =
+        std::get_if<PointerType>(&mod_.types.get(expr.type).kind);
+    if (pointer == nullptr)
+        return; // An `Owned` of an interface holds no references at all.
+    const auto& kind = mod_.types.get(made.source_type).kind;
+    const auto* st = std::get_if<StructType>(&kind);
+    const std::string& owner =
+        st != nullptr ? st->name : std::get<EnumType>(kind).name;
+    for (const HirInterfaceMethod& method : iface.methods) {
+        const auto found =
+            functions_.find(support::format("{}.{}", owner, method.name));
+        if (found == functions_.end() || (method.is_mut && !pointer->is_mut))
+            continue;
+        const HirFunction& fn = *found->second;
+        for (const auto& level : levels_of(fn.locals[fn.params[0]].type, {})) {
+            const RefTypes storable = storable_types(level.refs);
+            for (std::size_t i = 1; i < fn.params.size(); ++i) {
+                const HirLocal& param = fn.locals[fn.params[i]];
+                if (fitting_loans(storable, param.type,
+                                  {new_loan(OriginKind::Outside, fn.params[i],
+                                            false)},
+                                  Handing::Kept)
+                        .empty())
+                    continue;
+                report(Code::S0041,
+                       support::format("'{}' of '{}' could keep its '{}', which "
+                                       "calls through '{}' would not show",
+                                       method.name,
+                                       mod_.types.to_string(made.source_type),
+                                       param.name,
+                                       mod_.types.to_string(expr.type)),
+                       expr.span,
+                       "let the type own its values, or pass it to a function "
+                       "with a type parameter");
+                return;
+            }
+        }
+    }
+}
+
+void BorrowPass::store_passed(const std::vector<PassedValue>& values,
+                              bool is_interface)
+{
+    for (std::size_t i = is_interface ? 1 : 0; i < values.size(); ++i) {
         const PassedValue& into = values[i];
         if (into.expr == nullptr)
             continue;

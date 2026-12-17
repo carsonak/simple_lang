@@ -57,6 +57,7 @@ public:
 
 private:
     friend class IntegerMethods;
+    friend class InterfaceValues;
     friend class Lengths;
     friend class LoopItems;
     friend class OperatorMethods;
@@ -874,19 +875,6 @@ private:
     std::unique_ptr<HirExpr> lower_value_call(const ast::CallExpr& call,
                                               source::SourceSpan span,
                                               bool is_coro_spawn);
-
-    /// @brief Lowers a method call on a value of a type parameter, which only a
-    ///        bound can promise. The result is never turned into code.
-    /// @param self Type parameter of the receiver.
-    /// @param recv Lowered receiver.
-    /// @param method Method name.
-    /// @param call Call as written.
-    /// @param span Span of the call.
-    std::unique_ptr<HirExpr> lower_bound_call(TypeId self,
-                                              std::unique_ptr<HirExpr> recv,
-                                              std::string_view method,
-                                              const ast::CallExpr& call,
-                                              source::SourceSpan span);
 
     // builtins.cpp
 

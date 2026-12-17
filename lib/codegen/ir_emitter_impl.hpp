@@ -979,6 +979,13 @@ private:
     llvm::Value* emit_box_any(const HirBoxAny& box);
     llvm::Value* emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty);
 
+    /// @brief Returns the table of @p type's methods for @p iface.
+    llvm::Constant* interface_table(TypeId type, TypeId iface);
+    llvm::Value* emit_interface_value(const HirInterfaceValue& made, TypeId type);
+    /// @brief Calls through the table in the first of @p args; the last is the region.
+    llvm::Value* emit_interface_call(const HirCall& call,
+                                     std::vector<llvm::Value*> args);
+
     struct Operands;
     std::vector<Operands*> operands_; ///< Those being computed, outermost first.
 };

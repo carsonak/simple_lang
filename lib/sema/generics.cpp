@@ -1,6 +1,7 @@
 /// @file
 /// @brief Instances of generic types and functions, and inference of their arguments.
 
+#include "interface_values.hpp"
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 
@@ -65,8 +66,17 @@ ModuleAnalyzer::instantiate_generic_struct(
         return mod_.types.error_ty();
     }
     std::vector<TypeId> args;
-    for (const ast::TypeNode* a : ast_args)
+    for (const ast::TypeNode* a : ast_args) {
+        if (base_name == "std.core.Owned")
+            interface_use_ = InterfaceUse::Value;
         args.push_back(Lengths(*this).argument(a, type_env, self_struct));
+    }
+    if (base_name == "std.core.Owned" &&
+        InterfaceValues(*this).is_interface(args[0])) {
+        const std::string owner = "std.core.OwnedObject";
+        return instantiate_generic_struct(owner, struct_decls_.at(owner), args,
+                                          span);
+    }
     return instantiate_generic_struct(base_name, decl, args, span);
 }
 
@@ -76,9 +86,10 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
                                            const std::vector<TypeId>& args,
                                            source::SourceSpan span)
 {
+    const bool owns_object = base_name == "std.core.OwnedObject";
     if (std::ranges::contains(args, mod_.types.error_ty()) ||
-        !check_generic_bounds(decl->generics, args,
-                              module_prefix_of(base_name), span))
+        (!owns_object && !check_generic_bounds(decl->generics, args,
+                                               module_prefix_of(base_name), span)))
         return mod_.types.error_ty();
 
     const std::string mangled = mangle_generic(base_name, args);
@@ -96,7 +107,9 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
         .coroutines = coroutine_use(*decl),
     });
     struct_name_to_id_[mangled] = sid;
-    const TypeId tid = mod_.types.intern_struct(sid, mangled, {base_name, args});
+    // Programs only know `Owned`.
+    const TypeId tid = mod_.types.intern_struct(
+        sid, mangled, {owns_object ? "std.core.Owned" : base_name, args});
     struct_name_to_type_[mangled] = tid;
     generic_origins_[tid] = GenericOrigin{base_name, args};
     mod_.structs[sid].type_args = args;

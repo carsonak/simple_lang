@@ -130,7 +130,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e)
         check_use(c.loans, "this capture", c.expr->span);
     // Its body may store one captured reference behind another.
     check_call_conflicts(captured, expr.span);
-    store_passed(captured);
+    store_passed(captured, false);
     Loans out;
     for (const PassedValue& c : captured) {
         add_loans(out, c.loans);
@@ -220,6 +220,18 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirBoxAny& e)
     Loans out = eval(e.value.get());
     if (e.value != nullptr)
         remember_hidden(e.value->type, out);
+    return out;
+}
+
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirInterfaceValue& e)
+{
+    Loans out = eval(e.value.get());
+    const auto& iface =
+        mod_.interfaces[std::get<InterfaceType>(mod_.types.get(e.interface).kind)
+                            .iface_id];
+    if (iface.is_sendable)
+        check_one_coroutine(e.source_type, out, expr.span);
+    check_kept_arguments(expr, e, iface);
     return out;
 }
 

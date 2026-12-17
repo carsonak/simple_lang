@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -46,6 +47,7 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
 
     // `cor foo(args...)`: synthesize a thunk unpacking heap-allocated env and spawn onto M:N scheduler.
     if (call.is_coro_spawn && (call.callee_expr != nullptr ||
+                               call.callee_name == kInterfaceCall ||
                                fn_map_.contains(call.callee_name))) {
         const auto& task = std::get<TaskType>(hir_.types.get(res_ty).kind);
         return emit_coro_spawn(call, task.result);
@@ -92,6 +94,11 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
             args.push_back(emit_region_argument(call));
         }
         return builder_.CreateCall(callee, args);
+    }
+
+    if (call.callee_name == kInterfaceCall) {
+        args.push_back(emit_region_argument(call));
+        return emit_interface_call(call, std::move(args));
     }
 
     if (call.callee_expr != nullptr) {

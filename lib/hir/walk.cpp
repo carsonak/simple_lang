@@ -105,6 +105,7 @@ private:
     void inside(const HirMatch& e) { walk(e.scrutinee, e.arms); }
     void inside(const HirSelect& e) { walk(e.arms); }
     void inside(const HirBoxAny& e) { walk(e.value); }
+    void inside(const HirInterfaceValue& e) { walk(e.value); }
     void inside(const HirUnionWrap& e) { walk(e.value); }
     void inside(const HirBlockExpr& e) { walk(e.body); }
     void inside(const HirRegionExpr& e) { walk(e.cap, e.from, e.body); }

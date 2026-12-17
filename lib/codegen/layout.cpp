@@ -164,6 +164,9 @@ llvm::Type* IrEmitter::lower_type(TypeId id)
                     elems.push_back(storage_type(el));
                 return llvm::StructType::get(ctx_, elems);
             } else if constexpr (std::is_same_v<T, PointerType>) {
+                if (std::holds_alternative<InterfaceType>(
+                        hir_.types.get(t.pointee).kind))
+                    return llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_});
                 return t.is_region_fat ? static_cast<llvm::Type*>(fat_ptr_ty_)
                                        : static_cast<llvm::Type*>(ptr_ty_);
             } else if constexpr (std::is_same_v<T, StructType>) {
