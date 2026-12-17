@@ -243,8 +243,8 @@ std::optional<llvm::Value*> IrEmitter::emit_memory_builtin(const HirCall& call,
         agg = builder_.CreateInsertValue(agg, len, 1);
         return agg;
     }
-    if (call.callee_name.starts_with("__slang_string_"))
-        return emit_string_call(call);
+    if (call.callee_name == "__slang_string_view")
+        return emit_string_lend(*call.args[0]);
     if (call.callee_name == "__slang_slice_ptr" && call.args.size() == 1) {
         llvm::Value* s = emit_borrow(call.args[0].get());
         return builder_.CreateExtractValue(s, 0);

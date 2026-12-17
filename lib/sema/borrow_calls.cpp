@@ -31,13 +31,6 @@ bool BorrowPass::lends_args(const HirCall& call) const
            !it->second->intrinsic_name.empty();
 }
 
-bool BorrowPass::changes_first_arg(std::string_view name)
-{
-    return name == "__slang_string_push" ||
-           name == "__slang_string_push_char" ||
-           name == "__slang_string_clear" || name == "__slang_drop";
-}
-
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
 {
     if (call.callee_name == "__slang_assert") {
@@ -78,7 +71,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         if (lends && type_needs_drop(mod_, arg->type) &&
             !holds_reference(arg->type)) {
             const bool changes =
-                i == 0 && changes_first_arg(call.callee_name);
+                i == 0 && call.callee_name == "__slang_drop";
             loans = place_loans(*arg, changes);
             if (changes) {
                 for (Loan& l : loans)

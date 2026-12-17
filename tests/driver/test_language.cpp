@@ -296,6 +296,14 @@ fun inner(out: *mut String) -> core.Result![i64, String] {
     return core.Result.Ok(0);
 }
 
+fun fill(out: *mut collections.Vec![i64]) {
+    region r {
+        var v = collections.Vec![i64]();
+        v.push(4);
+        out.* = move v;
+    }
+}
+
 fun main() -> i32 {
     var out = String();
     region r {
@@ -330,6 +338,10 @@ fun main() -> i32 {
         core.Result.Err(e) => { if e != "bad thing" { return 8; } }
     }
     if held != "stored 1" { return 9; }
+
+    var filled = collections.Vec![i64]();
+    fill(filled.&mut);
+    if filled.len() != 1 { return 99; }
 
     // Two levels out, and into the middle one.
     var top = String();

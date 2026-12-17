@@ -58,9 +58,9 @@ public:
     [[nodiscard]] std::expected<std::int64_t, std::string>
     run_i64(std::string_view symbol_name);
 
-    /// @brief Invokes a nullary JIT-compiled function returning a `String` and releases it.
+    /// @brief Calls a JIT-compiled `fun(out: *mut String)` with an empty `String`.
     /// @param symbol_name Target function name.
-    /// @return Copy of the returned UTF-8 text, or an error string.
+    /// @return Copy of the text it wrote, or an error string.
     [[nodiscard]] std::expected<std::string, std::string>
     run_str(std::string_view symbol_name);
 

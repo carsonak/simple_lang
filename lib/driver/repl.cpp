@@ -520,7 +520,9 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
         }
         exec_src += support::format("{};\nreturn 0;\n}}\n", trimmed);
     } else {
-        exec_src += support::format("fun {}() -> String {{\n", fn_name);
+        exec_src += "fun __repl_show(out: *mut String) "
+                    "{ out.push_str(__repl_text()); }\n"
+                    "fun __repl_text() -> String {\n";
         for (const auto& b : bindings_) {
             exec_src += b;
             exec_src.push_back('\n');
@@ -565,7 +567,7 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
             return 1;
         }
     } else {
-        auto res = (*jit)->run_str(fn_name);
+        auto res = (*jit)->run_str("_.__repl_show");
         if (!res) {
             err << "error[jit]: " << res.error() << '\n';
             return 1;

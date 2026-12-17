@@ -44,8 +44,8 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
         spec = "";
     }
     llvm::Value* spec_cstr = make_global_cstr(spec);
-    if (std::holds_alternative<StringType>(hir_.types.get(ty).kind)) {
-        val = emit_string_view(val);
+    if (ty == hir_.types.string_ty()) {
+        val = emit_string_view(spill(val, "text"));
         ty = hir_.types.str_ty();
     }
     const auto& kind = hir_.types.get(ty).kind;
@@ -171,6 +171,8 @@ void IrEmitter::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val,
 
 bool IrEmitter::is_formatted_in_parts(TypeId ty) const
 {
+    if (ty == hir_.types.string_ty())
+        return false;
     const auto& kind = hir_.types.get(ty).kind;
     return std::holds_alternative<StructType>(kind) ||
            std::holds_alternative<EnumType>(kind) ||
@@ -465,9 +467,12 @@ llvm::Value* IrEmitter::emit_format_expr(const HirFormatExpr& f)
 
     llvm::Value* active_reg =
         builder_.CreateLoad(ptr_ty_, active_region_slot_, "fmt_reg");
-    return builder_.CreateCall(
-        rt_fn("slang_rt_fmt_finish_string", ptr_ty_, {ptr_ty_, ptr_ty_}),
-        {buf, active_reg});
+    llvm::Type* string_ty = lower_type(hir_.types.string_ty());
+    llvm::Value* out = create_entry_alloca(string_ty, "fmt.text");
+    builder_.CreateCall(rt_fn("slang_rt_fmt_finish_string", void_ty_,
+                              {ptr_ty_, ptr_ty_, ptr_ty_}),
+                        {buf, out, active_reg});
+    return builder_.CreateLoad(string_ty, out);
 }
 
 std::optional<llvm::Value*> IrEmitter::emit_print_call(const HirCall& call)
@@ -617,59 +622,16 @@ const HirExpr* IrEmitter::viewed_string(const HirExpr& expr)
     return nullptr;
 }
 
-llvm::Value* IrEmitter::emit_string_view(llvm::Value* handle)
+llvm::Value* IrEmitter::emit_string_view(llvm::Value* place)
 {
-    return builder_.CreateCall(
-        rt_fn("slang_rt_string_view", str_ty_, {ptr_ty_}), {handle});
+    return builder_.CreateCall(fn_map_.at("std.core.String.as_str"), {place});
 }
 
-llvm::Value* IrEmitter::emit_string_call(const HirCall& call)
+llvm::Value* IrEmitter::emit_string_lend(const HirExpr& string)
 {
-    std::vector<llvm::Value*> args;
-    for (const auto& arg : call.args) {
-        if (arg.get() != block_lived_) {
-            args.push_back(emit_borrow(arg.get()));
-            continue;
-        }
-        // Viewed by a local, so destroyed with its block.
-        llvm::Value* value = emit_expr(arg.get());
-        if (!is_borrowed_value(*arg))
-            hold_temporary(value, arg->type, false);
-        args.push_back(value);
-    }
-    const std::string_view op = std::string_view(call.callee_name)
-                                    .substr(std::string_view("__slang_string_").size());
-    if (op == "view")
-        return emit_string_view(args[0]);
-    if (op == "new") {
-        llvm::Value* region =
-            builder_.CreateLoad(ptr_ty_, active_region_slot_);
-        llvm::Value* ptr = llvm::ConstantPointerNull::get(ptr_ty_);
-        llvm::Value* len = llvm::ConstantInt::get(i64_ty_, 0);
-        if (!args.empty()) {
-            ptr = builder_.CreateExtractValue(args[0], 0);
-            len = builder_.CreateExtractValue(args[0], 1);
-        }
-        return builder_.CreateCall(
-            rt_fn("slang_rt_string_new", ptr_ty_,
-                  {ptr_ty_, i64_ty_, ptr_ty_}),
-            {ptr, len, region});
-    }
-    if (op == "push") {
-        return builder_.CreateCall(
-            rt_fn("slang_rt_string_push", void_ty_,
-                  {ptr_ty_, ptr_ty_, i64_ty_}),
-            {args[0], builder_.CreateExtractValue(args[1], 0),
-             builder_.CreateExtractValue(args[1], 1)});
-    }
-    if (op == "push_char") {
-        return builder_.CreateCall(
-            rt_fn("slang_rt_string_push_char", void_ty_,
-                  {ptr_ty_, i32_ty_}),
-            {args[0], args[1]});
-    }
-    return builder_.CreateCall(
-        rt_fn("slang_rt_string_clear", void_ty_, {ptr_ty_}), {args[0]});
+    llvm::Value* place = emit_lvalue_ptr(&string);
+    return emit_string_view(place != nullptr ? place
+                                             : emit_referent(&string));
 }
 
 } // namespace slang::codegen

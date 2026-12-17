@@ -1,6 +1,7 @@
 /// @file
 /// @brief UTF-8 string I/O and format-string builder (`f"..."`) runtime support.
 
+#include "slang/runtime/rt_os.h"
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_region.h"
 #include "slang/runtime/rt_shared.h"
@@ -31,12 +32,6 @@ struct SlangBigInt {
     slang::BigInt value;
 };
 
-struct SlangString {
-    char* data;
-    std::size_t length;
-    std::size_t cap;
-    SlangRegion* region; ///< Owner of this header and `data`; null for the heap.
-};
 /// @endcond
 
 namespace {
@@ -216,44 +211,6 @@ std::string encode_utf8(uint32_t cp)
     return out;
 }
 
-/// @brief Allocates from the region of a string, or the heap.
-/// @return Memory; the program stops when there is none.
-void* string_alloc(SlangRegion* region, std::size_t size, std::size_t align)
-{
-    void* out = region != nullptr
-                    ? slang_rt_region_alloc(region, size, align)
-                    : std::malloc(size);
-    if (out == nullptr)
-        slang_rt_panic("RT0003", "out of memory growing a String");
-    return out;
-}
-
-/// @brief Appends bytes, which may point into the string itself.
-void string_append(SlangString& s, const char* ptr, std::size_t len)
-{
-    if (len == 0)
-        return;
-    if (len > s.cap - s.length) {
-        std::size_t cap = std::max<std::size_t>(s.cap * 2, 16);
-        cap = std::max(cap, s.length + len);
-        auto* grown =
-            static_cast<char*>(string_alloc(s.region, cap, 1));
-        if (s.length > 0)
-            std::memcpy(grown, s.data, s.length);
-        // Copied before the old block, which `ptr` may point into, is freed.
-        std::memcpy(grown + s.length, ptr, len);
-        if (s.region == nullptr)
-            std::free(s.data);
-        else
-            slang_rt_region_free(s.region, s.data, s.cap);
-        s.data = grown;
-        s.cap = cap;
-    } else {
-        std::memmove(s.data + s.length, ptr, len);
-    }
-    s.length += len;
-}
-
 /// @brief Stores process-wide CLI arguments for `std.env.args()`.
 struct ProcessArgsStore {
     std::mutex mu;
@@ -375,12 +332,24 @@ void slang_rt_fmt_panic(SlangFmtBuf* buf, const char* code)
     slang_rt_panic(code, data.c_str());
 }
 
-SlangString* slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangRegion* region)
+void slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangString* out,
+                                SlangRegion* region)
 {
     const std::string data = buf != nullptr ? std::move(buf->data) : std::string{};
     delete buf;
-    return slang_rt_string_new(data.data(), static_cast<int64_t>(data.size()),
-                               region);
+    *out = SlangString{.data = nullptr,
+                       .length = data.size(),
+                       .cap = data.size(),
+                       .region = region,
+                       .gen = slang_rt_region_gen(region)};
+    if (data.empty())
+        return;
+    out->data = static_cast<char*>(
+        region != nullptr
+            ? slang_rt_region_alloc(region, data.size(), 16)
+            : slang_rt_mem_alloc(static_cast<int64_t>(data.size())));
+    if (out->data != nullptr)
+        std::memcpy(out->data, data.data(), data.size());
 }
 
 void slang_rt_fmt_i64(SlangFmtBuf* buf, int64_t value, const char* spec)
@@ -465,92 +434,6 @@ void slang_rt_fmt_bigint(SlangFmtBuf* buf, const SlangBigInt* value,
     const RtFmtSpec s = parse_rt_spec(spec);
     const std::string body = format_bigint_body(value->value, s);
     append_padded(buf->data, body, s, true);
-}
-
-SlangString* slang_rt_string_new(const char* ptr, int64_t len,
-                                 SlangRegion* region)
-{
-    auto* out = static_cast<SlangString*>(
-        string_alloc(region, sizeof(SlangString), alignof(SlangString)));
-    *out = SlangString{
-        .data = nullptr, .length = 0, .cap = 0, .region = region};
-    if (len > 0)
-        string_append(*out, ptr, static_cast<std::size_t>(len));
-    return out;
-}
-
-void slang_rt_string_push(SlangString* s, const char* ptr, int64_t len)
-{
-    if (s != nullptr && len > 0)
-        string_append(*s, ptr, static_cast<std::size_t>(len));
-}
-
-void slang_rt_string_push_char(SlangString* s, uint32_t codepoint)
-{
-    if (s == nullptr)
-        return;
-    const std::string utf8 = encode_utf8(codepoint);
-    string_append(*s, utf8.data(), utf8.size());
-}
-
-void slang_rt_string_clear(SlangString* s)
-{
-    if (s != nullptr)
-        s->length = 0;
-}
-
-SlangStr slang_rt_string_view(const SlangString* s)
-{
-    if (s == nullptr || s->data == nullptr)
-        return SlangStr{.ptr = "", .len = 0};
-    return SlangStr{.ptr = s->data, .len = static_cast<int64_t>(s->length)};
-}
-
-void slang_rt_string_relocate(SlangString** s, SlangRegion* from,
-                              SlangRegion* to)
-{
-    if (s == nullptr || *s == nullptr || from == nullptr ||
-        (*s)->region != from)
-        return;
-    *s = slang_rt_string_new((*s)->data, static_cast<int64_t>((*s)->length),
-                             to);
-}
-
-void slang_rt_string_drop(SlangString* s)
-{
-    if (s == nullptr || s->region != nullptr)
-        return;
-    std::free(s->data);
-    std::free(s);
-}
-
-void slang_rt_print_str(const char* ptr, int64_t len)
-{
-    if (ptr != nullptr && len > 0)
-        std::fwrite(ptr, 1, static_cast<std::size_t>(len), stdout);
-}
-
-void slang_rt_println_str(const char* ptr, int64_t len)
-{
-    slang_rt_print_str(ptr, len);
-    std::fputc('\n', stdout);
-}
-
-void slang_rt_eprint_str(const char* ptr, int64_t len)
-{
-    if (ptr != nullptr && len > 0)
-        std::fwrite(ptr, 1, static_cast<std::size_t>(len), stderr);
-}
-
-void slang_rt_eprintln_str(const char* ptr, int64_t len)
-{
-    slang_rt_eprint_str(ptr, len);
-    std::fputc('\n', stderr);
-}
-
-void slang_rt_println_i64(int64_t value)
-{
-    std::printf("%lld\n", static_cast<long long>(value));
 }
 
 void slang_rt_set_args(int32_t argc, const char* const* argv)

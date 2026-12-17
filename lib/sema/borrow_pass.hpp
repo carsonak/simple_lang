@@ -459,9 +459,6 @@ private:
     ///        them, like the ownership pass decides.
     [[nodiscard]] bool lends_args(const HirCall& call) const;
 
-    /// @brief Returns whether a builtin changes the `String` it is given first.
-    [[nodiscard]] static bool changes_first_arg(std::string_view name);
-
     Loans eval_kind(const HirExpr& expr, const HirCall& call);
 
     /// @brief Evaluates values that are put in one literal.

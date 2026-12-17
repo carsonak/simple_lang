@@ -830,11 +830,11 @@ private:
     /// @brief Returns the `String` that a view, or a slice of one, looks into.
     static const HirExpr* viewed_string(const HirExpr& expr);
 
-    /// @brief Lends the content of a `String` handle as a `str`.
-    llvm::Value* emit_string_view(llvm::Value* handle);
+    /// @brief Lends the content of the `String` at @p place as a `str`.
+    llvm::Value* emit_string_view(llvm::Value* place);
 
-    /// @brief Lowers the builtin operations of `String`.
-    llvm::Value* emit_string_call(const HirCall& call);
+    /// @brief Evaluates a `String`, and lends its content as a `str`.
+    llvm::Value* emit_string_lend(const HirExpr& string);
 
     // coroutines.cpp
 

@@ -31,8 +31,6 @@ typedef struct SlangBigFloat SlangBigFloat;
 /// @brief Opaque runtime handle to a format-string builder (`f"..."`).
 typedef struct SlangFmtBuf SlangFmtBuf;
 
-/// @brief Opaque runtime handle to an owned `String`.
-typedef struct SlangString SlangString;
 
 /// @brief Number of free lists in a region: blocks of 16, 32, ..., 2048 bytes.
 #define SLANG_REGION_FREE_LISTS 8
@@ -51,6 +49,15 @@ typedef struct SlangRegionHeader {
 
 /// @brief Opaque runtime handle to a `Region` arena.
 typedef SlangRegionHeader SlangRegion;
+
+/// @brief Memory of the struct `std.core.String`.
+typedef struct SlangString {
+    char* data;          ///< UTF-8 bytes; may be null when there are none.
+    size_t length;       ///< Number of bytes.
+    size_t cap;          ///< Number of bytes that fit.
+    SlangRegion* region; ///< Region the bytes come from, or null for the heap.
+    uint64_t gen;        ///< Generation of @ref region when it was made.
+} SlangString;
 
 /// @brief Opaque runtime handle to a concurrent coroutine `Task![T]`.
 typedef struct SlangTask SlangTask;

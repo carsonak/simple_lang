@@ -179,12 +179,6 @@ llvm::Value* IrEmitter::relocate_out_of_open(llvm::Value* val, TypeId type,
 void IrEmitter::emit_relocate_at(llvm::Value* ptr, TypeId type,
                                  llvm::Value* from, llvm::Value* to)
 {
-    if (std::holds_alternative<StringType>(hir_.types.get(type).kind)) {
-        builder_.CreateCall(rt_fn("slang_rt_string_relocate", void_ty_,
-                                  {ptr_ty_, ptr_ty_, ptr_ty_}),
-                            {ptr, from, to});
-        return;
-    }
     builder_.CreateCall(relocate_glue(type), {ptr, from, to});
 }
 

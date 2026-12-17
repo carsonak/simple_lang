@@ -388,7 +388,8 @@ ModuleAnalyzer::populate_concrete_struct(
     }
     // Only std containers name a method `relocate` for the compiler.
     if ((canonical_name.starts_with("std.collections.") ||
-         canonical_name.starts_with("std.core.Owned")) &&
+         canonical_name.starts_with("std.core.Owned") ||
+         canonical_name == "std.core.String") &&
         std::ranges::any_of(decl->methods, [](const ast::FunDecl* m) {
             return m->name == "relocate";
         })) {

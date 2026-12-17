@@ -39,26 +39,17 @@ ModuleAnalyzer::to_plain_pointer(std::unique_ptr<HirExpr> e)
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::string_call(std::string_view op, TypeId type,
-                            std::unique_ptr<HirExpr> first,
-                            source::SourceSpan span)
-{
-    HirCall hc;
-    hc.callee_name = support::format("__slang_string_{}", op);
-    if (first != nullptr)
-        hc.args.push_back(std::move(first));
-    return std::make_unique<HirExpr>(
-        HirExpr{.type = type, .span = span, .kind = std::move(hc)});
-}
-
-std::unique_ptr<HirExpr>
 ModuleAnalyzer::lend_string(std::unique_ptr<HirExpr> value)
 {
     if (value->type != mod_.types.string_ty())
         return value;
     const auto span = value->span;
-    return string_call("view", mod_.types.str_ty(), std::move(value),
-                       span);
+    HirCall hc;
+    hc.callee_name = "__slang_string_view";
+    hc.args.push_back(std::move(value));
+    return std::make_unique<HirExpr>(HirExpr{.type = mod_.types.str_ty(),
+                                             .span = span,
+                                             .kind = std::move(hc)});
 }
 
 std::unique_ptr<HirExpr>

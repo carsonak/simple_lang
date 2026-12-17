@@ -20,13 +20,6 @@ extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
 extern "C" fun slang_rt_fmt_str(buf: *mut FmtBuf, ptr: RawPtr, len: i64, spec: RawPtr);
 
-/// Capacity for at least `needed` elements. It at least doubles, so that adding
-/// elements one by one copies each only a few times.
-fun grown(cap: usize, needed: usize) -> usize {
-    const twice = cap.checked_mul(2).unwrap_or(needed);
-    return if twice < needed { yield needed; } else { yield twice; };
-}
-
 @[coroutines(any)]
 pub struct Vec![T] {
     data: RawPtr;
@@ -82,7 +75,7 @@ pub struct Vec![T] {
     /// Takes more memory, and moves the first `used` elements there.
     @[unsafe]
     fun grow(self: *mut Self, used: usize, min_cap: usize) {
-        const new_cap = grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
+        const new_cap = core.grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
         const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
         if used > 0 {
             slang_rt_mem_copy(fresh, self.data, (used * size_of![T]()) as i64);
@@ -280,7 +273,7 @@ pub struct ByteBuf {
     /// Takes more memory, for at least `needed` bytes.
     @[unsafe]
     fun grow(self: *mut Self, needed: usize) {
-        const new_cap = grown(self.cap, if needed < 64 { yield 64; } else { yield needed; });
+        const new_cap = core.grown(self.cap, if needed < 64 { yield 64; } else { yield needed; });
         self.data = slang_rt_mem_realloc(self.data, new_cap as i64);
         self.cap = new_cap;
     }
@@ -449,7 +442,7 @@ pub struct Deque![T] {
 
     @[unsafe]
     fun grow(self: *mut Self) {
-        const new_cap = grown(self.cap, 8);
+        const new_cap = core.grown(self.cap, 8);
         const elem_sz = size_of![T]();
         const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
         for var i: usize = 0; i < self.length; i += 1 {

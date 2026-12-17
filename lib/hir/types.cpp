@@ -9,6 +9,16 @@
 
 namespace slang::hir {
 
+namespace {
+
+/// The struct of the standard library that format strings make.
+constexpr std::string_view kStringName = "std.core.String";
+
+/// Index of that struct until it is declared.
+constexpr std::uint32_t kUndeclared = ~std::uint32_t{0};
+
+} // namespace
+
 TypeTable::TypeTable()
 {
     error_id_ = push(ErrorType{});
@@ -26,7 +36,7 @@ TypeTable::TypeTable()
     bigint_id_ = push(BigIntType{});
     bigrat_id_ = push(BigRatType{});
     bigfloat_id_ = push(BigFloatType{});
-    string_id_ = push(StringType{});
+    string_id_ = push(StructType{.struct_id = kUndeclared, .name = std::string(kStringName)});
     untyped_int_id_ = push(UntypedIntType{});
     untyped_float_id_ = push(UntypedFloatType{});
     region_id_ = push(RegionType{});
@@ -164,6 +174,10 @@ TypeId TypeTable::intern_function(FunctionType fn)
 TypeId TypeTable::intern_struct(std::uint32_t struct_id, std::string name,
                                 Origin origin)
 {
+    if (name == kStringName) {
+        std::get<StructType>(types_[string_id_].kind).struct_id = struct_id;
+        return string_id_;
+    }
     for (TypeId id = 0; id < types_.size(); ++id) {
         if (const auto* s = std::get_if<StructType>(&types_[id].kind)) {
             if (s->struct_id == struct_id)
@@ -306,7 +320,6 @@ std::string TypeTable::to_string(TypeId id) const
             else if constexpr (std::is_same_v<T, BigIntType>) return "bigint";
             else if constexpr (std::is_same_v<T, BigRatType>) return "bigrat";
             else if constexpr (std::is_same_v<T, BigFloatType>) return "bigfloat";
-            else if constexpr (std::is_same_v<T, StringType>) return "String";
             else if constexpr (std::is_same_v<T, UntypedIntType>) return "{int}";
             else if constexpr (std::is_same_v<T, UntypedFloatType>) return "{float}";
             else if constexpr (std::is_same_v<T, PointerType>) {

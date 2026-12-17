@@ -119,6 +119,8 @@ struct CallSite {
     std::span<ast::CallOption> options = {};           ///< `@(...)` call options.
     source::SourceSpan span = {};                      ///< Call span.
     bool is_coro_spawn = false;                        ///< `true` for `cor f(...)`.
+    /// The compiler chose the method, so it may be a private one.
+    bool is_chosen = false;
     /// Arguments already lowered during inference (`nullptr` = not yet).
     std::vector<std::unique_ptr<HirExpr>> lowered = {};
 };

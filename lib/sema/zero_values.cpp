@@ -99,7 +99,6 @@ bool ModuleAnalyzer::zero_takes_code(TypeId ty) const
     return std::holds_alternative<BigIntType>(kind) ||
            std::holds_alternative<BigRatType>(kind) ||
            std::holds_alternative<BigFloatType>(kind) ||
-           std::holds_alternative<StringType>(kind) ||
            std::holds_alternative<RegionType>(kind) ||
            std::holds_alternative<ChanType>(kind);
 }
@@ -144,8 +143,6 @@ ModuleAnalyzer::build_zero(TypeId ty, source::SourceSpan span)
             lit.fields.push_back(build_zero(f.type, span));
         return make(std::move(lit));
     }
-    if (std::holds_alternative<StringType>(kind))
-        return string_call("new", ty, nullptr, span);
     if (std::holds_alternative<ChanType>(kind))
         return call("slang_rt_chan_new");
     if (std::holds_alternative<RegionType>(kind)) {

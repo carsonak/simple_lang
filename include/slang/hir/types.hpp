@@ -57,8 +57,6 @@ struct BigRatType {};
 /// @brief Configurable-precision arbitrary floating-point `bigfloat`.
 struct BigFloatType {};
 
-/// @brief Owned, growable UTF-8 text (`String`), lent as `str`.
-struct StringType {};
 /// @brief Untyped compile-time arbitrary-precision integer literal type.
 struct UntypedIntType {};
 /// @brief Untyped compile-time floating-point literal type.
@@ -159,7 +157,7 @@ struct Type {
     using Kind = std::variant<
         ErrorType, VoidType, NeverType, BoolType, CharType, SignedIntType,
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
-        BigFloatType, StringType, UntypedIntType, UntypedFloatType, PointerType,
+        BigFloatType, UntypedIntType, UntypedFloatType, PointerType,
         RawPtrType, SliceType, ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
         TypeParamType, RegionType,
         TaskType, ChanType, AnyType, UnionType>;

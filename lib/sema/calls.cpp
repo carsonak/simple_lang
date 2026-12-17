@@ -44,9 +44,9 @@ const ast::CallOption* wrong_option(std::span<const ast::CallOption> options)
 /// @return Part of @p target, or @p name.
 std::string_view shown_name(std::string_view target, std::string_view name)
 {
-    if (name != "new")
+    if (name != "new" && target != "std.core.String.of")
         return name;
-    target.remove_suffix(std::string_view(".new").size());
+    target.remove_suffix(name.size() + 1);
     // An instance is named after its type arguments too.
     target = target.substr(0, target.find("__"));
     return target.substr(target.rfind('.') + 1);
@@ -98,7 +98,8 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::build_direct_call(std::string target,
                                   std::unique_ptr<HirExpr> recv, CallSite site)
 {
-    require_visible_method(fn_sigs_.at(target), site.span);
+    if (!site.is_chosen)
+        require_visible_method(fn_sigs_.at(target), site.span);
     if (const auto* decl = fn_sigs_.at(target).ast;
         decl != nullptr && has_owner_bounds(*decl) &&
         !meets_owner_bounds(target, site.span))
@@ -148,7 +149,8 @@ ModuleAnalyzer::build_direct_call(std::string target,
     }
     // A constructor uses the region its call is written in.
     if (hc.region_override == nullptr && recv == nullptr &&
-        !site.is_coro_spawn && target.ends_with(".new")) {
+        !site.is_coro_spawn &&
+        (target.ends_with(".new") || target == "std.core.String.of")) {
         hc.region_override = region_of_construction(target, site.span);
     }
 
@@ -330,7 +332,13 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::construct(TypeId type, CallSite site)
         return error_expr(site.span);
     if (const auto* st =
             std::get_if<StructType>(&mod_.types.get(type).kind)) {
-        const std::string ctor = support::format("{}.new", st->name);
+        // `String(text)` is a copy of a text; its other arguments have names.
+        const bool copies =
+            type == mod_.types.string_ty() && site.args.size() == 1 &&
+            !std::holds_alternative<ast::NamedArgExpr>(site.args[0]->kind);
+        const std::string ctor =
+            support::format("{}.{}", st->name, copies ? "of" : "new");
+        site.is_chosen = copies;
         if (fn_sigs_.contains(ctor))
             return build_direct_call(ctor, nullptr, std::move(site));
     }
@@ -438,15 +446,6 @@ ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
     const std::string sname(id.name);
-    if (sname == "String" && lookup_local(sname) == nullptr &&
-        call.args.size() <= 1) {
-        return string_call(
-            "new", mod_.types.string_ty(),
-            call.args.empty()
-                ? nullptr
-                : lower_expr(call.args[0], mod_.types.str_ty()),
-            span);
-    }
     const std::string q_sname = resolve_local_or_qualified(sname);
     CallSite site{.args = call.args,
                   .generic_args = id.generic_args,

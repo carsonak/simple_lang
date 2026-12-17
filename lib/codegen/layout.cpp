@@ -153,8 +153,6 @@ llvm::Type* IrEmitter::lower_type(TypeId id)
             } else if constexpr (std::is_same_v<T, StrType> ||
                                  std::is_same_v<T, SliceType>) {
                 return str_ty_;
-            } else if constexpr (std::is_same_v<T, StringType>) {
-                return ptr_ty_;
             } else if constexpr (std::is_same_v<T, ArrayType>) {
                 return llvm::ArrayType::get(lower_type(t.elem), t.length);
             } else if constexpr (std::is_same_v<T, TupleType>) {

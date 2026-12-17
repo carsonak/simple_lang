@@ -81,23 +81,11 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_fmt_print", &slang_rt_fmt_print);
     bind("slang_rt_fmt_panic", &slang_rt_fmt_panic);
     bind("slang_rt_fmt_finish_string", &slang_rt_fmt_finish_string);
-    bind("slang_rt_string_new", &slang_rt_string_new);
-    bind("slang_rt_string_push", &slang_rt_string_push);
-    bind("slang_rt_string_push_char", &slang_rt_string_push_char);
-    bind("slang_rt_string_clear", &slang_rt_string_clear);
-    bind("slang_rt_string_view", &slang_rt_string_view);
-    bind("slang_rt_string_drop", &slang_rt_string_drop);
-    bind("slang_rt_string_relocate", &slang_rt_string_relocate);
     bind("slang_rt_shared_new", &slang_rt_shared_new);
     bind("slang_rt_shared_retain", &slang_rt_shared_retain);
     bind("slang_rt_shared_drop", &slang_rt_shared_drop);
     bind("slang_rt_any_retain", &slang_rt_any_retain);
     bind("slang_rt_any_drop", &slang_rt_any_drop);
-    bind("slang_rt_print_str", &slang_rt_print_str);
-    bind("slang_rt_println_str", &slang_rt_println_str);
-    bind("slang_rt_eprint_str", &slang_rt_eprint_str);
-    bind("slang_rt_eprintln_str", &slang_rt_eprintln_str);
-    bind("slang_rt_println_i64", &slang_rt_println_i64);
     bind("slang_rt_set_args", &slang_rt_set_args);
     bind("slang_rt_args_count", &slang_rt_args_count);
     bind("slang_rt_arg_at", &slang_rt_arg_at);
@@ -347,13 +335,12 @@ JitEngine::run_str(std::string_view symbol_name)
     auto addr = lookup_address(symbol_name);
     if (!addr)
         return std::unexpected(addr.error());
-    using FnPtr = SlangString* (*)();
+    using FnPtr = void (*)(SlangString*);
     auto fn = reinterpret_cast<FnPtr>(*addr);
-    SlangString* res = fn();
-    const SlangStr view = slang_rt_string_view(res);
-    std::string out(view.len > 0 ? view.ptr : "",
-                    view.len > 0 ? static_cast<std::size_t>(view.len) : 0U);
-    slang_rt_string_drop(res);
+    SlangString text{};
+    fn(&text);
+    std::string out(text.length > 0 ? text.data : "", text.length);
+    slang_rt_mem_free(text.data);
     return out;
 }
 

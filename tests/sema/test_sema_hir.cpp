@@ -680,7 +680,7 @@ TEST_CASE("A String changes only where it may, and moves like other values",
                       "const same = s == \"ab\"; s.clear(); }") == "");
     CHECK(error_codes(in_fun("const s = String(); s.push_str(\"a\");")) ==
           "S0005");
-    CHECK(error_codes("fun f(s: *String) { s.clear(); }") == "S0005");
+    CHECK(error_codes("fun f(s: *String) { s.clear(); }") == "S0010");
     CHECK(error_codes(in_fun("const a = String(); const b = a;")) == "S0023");
     CHECK(error_codes(in_fun("const a = String(); const n: i64 = move a;")) ==
           "S0010");

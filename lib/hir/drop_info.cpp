@@ -81,9 +81,7 @@ bool needs_relocate_rec(const HirModule& mod, TypeId id,
     const bool result = std::visit(
         [&](const auto& k) -> bool {
             using T = std::decay_t<decltype(k)>;
-            if constexpr (std::is_same_v<T, StringType>) {
-                return true;
-            } else if constexpr (std::is_same_v<T, StructType>) {
+            if constexpr (std::is_same_v<T, StructType>) {
                 const auto& hs = mod.structs[k.struct_id];
                 return !hs.relocate_fn_name.empty() ||
                        std::ranges::any_of(hs.fields, [&](const auto& f) {
@@ -246,8 +244,6 @@ std::string_view handle_drop_fn(const TypeTable& types, TypeId id)
                 return "slang_rt_bigrat_drop";
             else if constexpr (std::is_same_v<T, BigFloatType>)
                 return "slang_rt_bigfloat_drop";
-            else if constexpr (std::is_same_v<T, StringType>)
-                return "slang_rt_string_drop";
             else if constexpr (std::is_same_v<T, FunctionType>)
                 return "slang_rt_shared_drop";
             else if constexpr (std::is_same_v<T, AnyType>)

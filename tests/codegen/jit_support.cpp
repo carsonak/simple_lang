@@ -54,6 +54,8 @@ jit_run_i64(std::string src, OptLevel opt)
 
 std::expected<std::string, std::string> jit_run_str(std::string src)
 {
+    // A function that only passes `main` on has no hidden parameters.
+    src += "\nfun show_main(out: *mut String) { out.push_str(main()); }\n";
     SourceBuffer buf("e2e_str.sl", std::move(src));
     DiagnosticEngine diag;
     Parser p(buf, diag);
@@ -79,5 +81,5 @@ std::expected<std::string, std::string> jit_run_str(std::string src)
         !ar) {
         return std::unexpected(ar.error());
     }
-    return (*jit)->run_str("main");
+    return (*jit)->run_str("_.show_main");
 }

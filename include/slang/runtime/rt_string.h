@@ -112,9 +112,10 @@ void slang_rt_fmt_panic(SlangFmtBuf* buf, const char* code);
 
 /// @brief Finalizes @p buf into an owned String and frees @p buf.
 /// @param buf Formatting buffer, consumed.
+/// @param out Receives the String.
 /// @param region Region the String's memory comes from, or `NULL` for the heap.
-/// @return New String, released with slang_rt_string_drop().
-SlangString* slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangRegion* region);
+void slang_rt_fmt_finish_string(SlangFmtBuf* buf, SlangString* out,
+                                SlangRegion* region);
 
 #ifdef __cplusplus
 } // extern "C"

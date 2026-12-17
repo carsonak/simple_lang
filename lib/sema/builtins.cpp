@@ -341,11 +341,9 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
                                      const ast::CallExpr& call,
                                      source::SourceSpan span)
 {
-    if (recv_ty == mod_.types.string_ty()) {
-        if (auto out = lower_string_method(method, call.args, recv,
-                                           span))
-            return out;
-    }
+    if (recv_ty == mod_.types.string_ty() && call.args.empty() &&
+        (method == "as_str" || method == "as_bytes"))
+        return view_string(std::move(recv), method == "as_bytes", span);
     if (recv_ty == mod_.types.region_ty() && method == "alloc" &&
         call.args.size() == 1)
         return lower_region_alloc(std::move(recv), call.args[0], span);
@@ -427,20 +425,9 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_string_method(std::string_view name,
-                                    std::span<const ast::Expr* const> args,
-                                    std::unique_ptr<HirExpr>& recv,
-                                    source::SourceSpan span)
+ModuleAnalyzer::view_string(std::unique_ptr<HirExpr> target, bool as_bytes,
+                            source::SourceSpan span)
 {
-    const bool changes =
-        name == "push_str" || name == "push_char" || name == "clear";
-    const bool reads =
-        name == "as_str" || name == "len" || name == "as_bytes";
-    const std::size_t want = name == "push_str" || name == "push_char";
-    if ((!changes && !reads) || args.size() != want)
-        return nullptr;
-
-    std::unique_ptr<HirExpr> target = std::move(recv);
     if (const auto* pt = std::get_if<PointerType>(
             &mod_.types.get(target->type).kind)) {
         const TypeId pointee = pt->pointee;
@@ -451,41 +438,14 @@ ModuleAnalyzer::lower_string_method(std::string_view name,
             .kind = HirDeref{.target = std::move(target)},
         });
     }
-    if (changes) {
-        const ReadOnly why =
-            find_read_only(mod_.types, *cur_fn_, target.get());
-        if (!why.writable())
-            report_once(Code::S0005,
-                        support::format("'{}' changes a String that cannot be "
-                                    "changed here", name),
-                        span,
-                        why.is_captured ? std::string(kCaptureHint)
-                                        : "take a 'var' or a '*mut String'");
-    }
-
-    if (name == "clear")
-        return string_call("clear", mod_.types.void_ty(),
-                           std::move(target), span);
-    if (changes) {
-        const bool text = name == "push_str";
-        auto out = string_call(text ? "push" : "push_char",
-                               mod_.types.void_ty(), std::move(target),
-                               span);
-        std::get<HirCall>(out->kind).args.push_back(lower_expr(
-            args[0], text ? mod_.types.str_ty() : mod_.types.char_ty()));
-        return out;
-    }
     auto view = lend_string(std::move(target));
-    if (name == "as_str")
+    if (!as_bytes)
         return view;
     HirCall hc;
-    hc.callee_name = name == "len" ? "__slang_slice_len"
-                                   : "__slang_str_as_bytes";
+    hc.callee_name = "__slang_str_as_bytes";
     hc.args.push_back(std::move(view));
     return std::make_unique<HirExpr>(HirExpr{
-        .type = name == "len"
-                    ? mod_.types.usize_ty()
-                    : mod_.types.intern_slice(mod_.types.intern_unsigned(8)),
+        .type = mod_.types.intern_slice(mod_.types.intern_unsigned(8)),
         .span = span,
         .kind = std::move(hc),
     });

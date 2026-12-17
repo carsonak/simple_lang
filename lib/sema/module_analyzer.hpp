@@ -444,11 +444,6 @@ private:
     /// @return @p e itself, or a cast that checks that the region is still alive.
     std::unique_ptr<HirExpr> to_plain_pointer(std::unique_ptr<HirExpr> e);
 
-    /// @brief Builds a call of a `String` builtin.
-    std::unique_ptr<HirExpr> string_call(std::string_view op, TypeId type,
-                                         std::unique_ptr<HirExpr> first,
-                                         source::SourceSpan span);
-
     /// @brief Views a `String` as a `str`; other values are returned as they are.
     std::unique_ptr<HirExpr> lend_string(std::unique_ptr<HirExpr> value);
 
@@ -903,14 +898,14 @@ private:
         const ast::FieldExpr& fld, const ast::CallExpr& call,
         source::SourceSpan span);
 
-    /// @brief Lowers a method of `String`; those of `str` work on it too.
-    /// @param recv The `String` or a pointer to it; taken when handled.
-    /// @return The call, or null when `String` has no method of that name.
-    std::unique_ptr<HirExpr>
-    lower_string_method(std::string_view name,
-                        std::span<const ast::Expr* const> args,
-                        std::unique_ptr<HirExpr>& recv,
-                        source::SourceSpan span);
+    /// @brief Lowers `as_str` and `as_bytes` of a `String`.
+    /// @param target The `String`, or a pointer to it.
+    /// @param as_bytes Whether the bytes are wanted.
+    /// @param span Call in the source.
+    /// @return View that lasts as long as the `String`.
+    std::unique_ptr<HirExpr> view_string(std::unique_ptr<HirExpr> target,
+                                         bool as_bytes,
+                                         source::SourceSpan span);
 
     /// @brief Lowers `r.alloc(value)`: moves @p value into the active region
     ///        @p recv and returns a `*T` valid until the region ends.
