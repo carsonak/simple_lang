@@ -6,11 +6,14 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
+#include <array>
 #include <cctype>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <optional>
 
+#include "module_loader.hpp"
 #include "slang/ast/ast_printer.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
@@ -109,36 +112,53 @@ bool is_persistent_binding(std::string_view sv) noexcept
     return false;
 }
 
-/// @brief Compiles @p src through Parser and Sema, rendering any diagnostics to @p err.
+/// @brief What to do with the errors of a snippet.
+enum class Errors : std::uint8_t {
+    Show,       ///< Write them all.
+    Hide,       ///< Write none: the snippet is compiled only to look at it.
+    ShowUnused, ///< Accept values that nothing uses, and write the others.
+};
+
+/// @brief Compiles @p src, with the modules that it imports.
 /// @param name Virtual buffer name.
 /// @param src Full source text.
 /// @param err Error stream.
 /// @param logger Optional logger.
+/// @param errors What to do with errors.
 /// @return Lowered HirModule on success, or `std::nullopt` on error.
 std::optional<hir::HirModule>
 compile_to_hir(std::string_view name, std::string_view src, std::ostream& err,
-               support::Logger* logger, bool render_errors = true)
+               support::Logger* logger, Errors errors = Errors::Show)
 {
     const source::SourceBuffer buf{std::string(name), std::string(src)};
     diag::DiagnosticEngine diags;
-    parser::Parser p(buf, diags, logger);
-    auto parsed = p.parse_program();
-    if (diags.has_errors()) {
-        if (render_errors) {
-            for (const auto& d : diags.diagnostics())
-                diag::render_diagnostic(d, buf, err, 1);
+    LoadedModules modules;
+    const auto failed = [&] {
+        bool any = false;
+        for (const auto& d : diags.diagnostics()) {
+            if (errors == Errors::ShowUnused && d.code == diag::Code::S0037)
+                continue;
+            any = any || d.severity == diag::DiagnosticSeverity::Error;
+            const std::uint32_t file = d.span.start.file;
+            if (errors != Errors::Hide)
+                diag::render_diagnostic(
+                    d, file == 0 ? buf : *modules.buffers.at(file - 1), err, 1);
         }
+        return any;
+    };
+    parser::Parser p(buf, diags, logger);
+    const auto parsed = p.parse_program();
+    if (!diags.has_errors())
+        load_imported_modules(parsed.program, {}, {}, logger, diags, modules);
+    if (diags.has_errors()) {
+        (void)failed();
         return std::nullopt;
     }
     sema::SemanticAnalyzer sa(diags, logger);
-    auto hir_mod = sa.analyze("repl", parsed.program);
-    if (diags.has_errors()) {
-        if (render_errors) {
-            for (const auto& d : diags.diagnostics())
-                diag::render_diagnostic(d, buf, err, 1);
-        }
+    const std::array programs{&parsed.program};
+    auto hir_mod = sa.analyze_with_imports("repl", programs, modules.imports);
+    if (diags.has_errors() && failed())
         return std::nullopt;
-    }
     return hir_mod;
 }
 
@@ -319,37 +339,29 @@ int ReplSession::handle_meta_command(std::string_view cmd, std::ostream& out,
             src += "\nreturn 0;\n}\n";
         }
 
-        const source::SourceBuffer buf("<repl:inspect>", src);
-        diag::DiagnosticEngine diags;
-        parser::Parser p(buf, diags, logger_);
-        auto parsed = p.parse_program();
-        if (diags.has_errors()) {
+        if (want_ast) {
+            const source::SourceBuffer buf("<repl:inspect>", src);
+            diag::DiagnosticEngine diags;
+            parser::Parser p(buf, diags, logger_);
+            const auto parsed = p.parse_program();
             for (const auto& d : diags.diagnostics())
                 diag::render_diagnostic(d, buf, err, 1);
-            return 1;
-        }
-        if (want_ast) {
+            if (diags.has_errors())
+                return 1;
             ast::print_ast(parsed.program, out);
             return 0;
         }
-        sema::SemanticAnalyzer sa(diags, logger_);
-        auto hir_mod = sa.analyze("repl", parsed.program);
-        bool has_errors = false;
-        for (const auto& d : diags.diagnostics()) {
-            // The value is looked at here, not used.
-            if (d.code == diag::Code::S0037)
-                continue;
-            diag::render_diagnostic(d, buf, err, 1);
-            has_errors = true;
-        }
-        if (has_errors)
+        // The value is looked at here, not used.
+        const auto hir_mod = compile_to_hir("<repl:inspect>", src, err, logger_,
+                                            Errors::ShowUnused);
+        if (!hir_mod)
             return 1;
         if (want_hir) {
-            hir::print_hir(hir_mod, out);
+            hir::print_hir(*hir_mod, out);
             return 0;
         }
         codegen::LlvmBackendContext backend(logger_);
-        auto llvm_mod = codegen::emit_llvm_ir(backend, hir_mod, logger_);
+        auto llvm_mod = codegen::emit_llvm_ir(backend, *hir_mod, logger_);
         if (!llvm_mod) {
             err << "error[codegen]: " << llvm_mod.error() << '\n';
             return 1;
@@ -479,7 +491,8 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out,
     }
     probe_src += support::format("const __repl_res = ({});\nreturn 0;\n}}\n", trimmed);
 
-    auto probe_hir = compile_to_hir(unit_name, probe_src, err, logger_, false);
+    auto probe_hir = compile_to_hir(unit_name, probe_src, err, logger_,
+                                    Errors::Hide);
     hir::TypeId res_ty = hir::kInvalidTypeId;
     std::string type_str;
     if (probe_hir) {

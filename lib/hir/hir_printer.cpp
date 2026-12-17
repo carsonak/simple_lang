@@ -25,6 +25,8 @@ public:
         out_ << "hir module " << mod_.name << " {\n";
 
         for (const auto& c : mod_.consts) {
+            if (is_std_declaration(c.name))
+                continue;
             out_ << "  " << (c.is_pub ? "pub " : "") << "const " << c.name
                  << ": " << mod_.types.to_string(c.type) << " = ";
             if (std::holds_alternative<ArrayType>(
@@ -42,6 +44,8 @@ public:
         }
 
         for (const auto& s : mod_.structs) {
+            if (is_std_declaration(s.name))
+                continue;
             out_ << "  " << (s.is_pub ? "pub " : "")
                  << (s.is_packed ? "packed " : "") << "struct " << s.name;
             if (s.implements_drop)
@@ -56,6 +60,8 @@ public:
         }
 
         for (const auto& e : mod_.enums) {
+            if (is_std_declaration(e.name))
+                continue;
             out_ << "  " << (e.is_pub ? "pub " : "") << "enum " << e.name
                  << " { ";
             for (std::size_t i = 0; i < e.variants.size(); ++i) {
@@ -75,6 +81,8 @@ public:
         }
 
         for (const auto& iface : mod_.interfaces) {
+            if (is_std_declaration(iface.name))
+                continue;
             out_ << "  " << (iface.is_pub ? "pub " : "") << "interface "
                  << iface.name << " { ";
             for (std::size_t i = 0; i < iface.methods.size(); ++i) {
@@ -86,6 +94,8 @@ public:
         }
 
         for (const auto& fn : mod_.functions) {
+            if (is_std_declaration(fn.name))
+                continue;
             cur_fn_ = &fn;
             out_ << "  " << (fn.is_pub ? "pub " : "") << "fun " << fn.name
                  << '(';

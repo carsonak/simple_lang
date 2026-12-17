@@ -3,17 +3,18 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
 #include <utility>
 #include <variant>
 
+#include "core_module.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/verifier.hpp"
 #include "slang/hir/walk.hpp"
 #include "slang/parser/parser.hpp"
-#include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 
 using namespace slang;
@@ -29,7 +30,7 @@ public:
     {
         parser::Parser parser(buffer_, diag_);
         const auto parsed = parser.parse_program();
-        mod = sema::SemanticAnalyzer(diag_).analyze("test", parsed.program);
+        mod = analyze_with_core("test", parsed.program, diag_);
         REQUIRE_FALSE(diag_.has_errors());
         REQUIRE(rule().empty());
     }
@@ -237,6 +238,6 @@ TEST_CASE("HIR expressions are whole and make sense", "[hir][verifier]")
 
     Subject lent("struct P { x: u8; y: u8; } "
                  "fun f(p: P) { const a = p.x.&; }");
-    lent.mod.structs[0].is_packed = true;
+    std::ranges::find(lent.mod.structs, "P", &HirStruct::name)->is_packed = true;
     CHECK(lent.rule() == "E4");
 }

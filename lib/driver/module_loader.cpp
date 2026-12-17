@@ -97,7 +97,8 @@ namespace {
 /// Stands for the entry file in the graph of modules.
 constexpr std::string_view kEntryModule = "__entry__";
 
-/// Declares the types that every file knows without an import.
+/// Every file needs it: it declares the types known without an import, and
+/// `String`, which every format string makes.
 constexpr std::string_view kCoreModule = "std.core";
 
 /// @brief Reads the modules of one program, one after the other.
@@ -175,12 +176,12 @@ private:
             queue_.push_back(Import{
                 .from = node.name, .to = std::move(name), .span = import.span});
         }
-        if (file.core_use && node.name != kCoreModule &&
+        if (node.name != kCoreModule &&
             !std::ranges::contains(node.imports, kCoreModule)) {
             node.imports.emplace_back(kCoreModule);
             queue_.push_back(Import{.from = node.name,
                                     .to = std::string(kCoreModule),
-                                    .span = *file.core_use});
+                                    .span = {.start = file.span.start}});
         }
     }
 
@@ -270,8 +271,6 @@ void load_imported_modules(const ast::Program& entry_prog,
                            support::Logger* logger,
                            diag::DiagnosticEngine& diag, LoadedModules& out)
 {
-    if (entry_prog.imports.empty() && !entry_prog.core_use)
-        return;
     const auto cfg = build_search_config(entry_dir, std_override);
     ModuleLoader(cfg, logger, diag, out).run(entry_prog);
 }

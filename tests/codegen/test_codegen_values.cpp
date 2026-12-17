@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "jit_support.hpp"
+#include "core_module.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/llvm_context.hpp"
@@ -25,14 +26,12 @@
 #include "slang/module/slmod_io.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/runtime/runtime_abi.h"
-#include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 
 using namespace slang::codegen;
 using namespace slang::diag;
 using namespace slang::module;
 using namespace slang::parser;
-using namespace slang::sema;
 using namespace slang::source;
 
 TEST_CASE("Enum payloads of any size round-trip through construction, match, ?, and repr",
@@ -334,8 +333,7 @@ TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]"
         DiagnosticEngine diag;
         Parser p(buf, diag);
         auto parsed = p.parse_program();
-        SemanticAnalyzer sema(diag);
-        (void)sema.analyze("own", parsed.program);
+        (void)analyze_with_core("own", parsed.program, diag);
         std::vector<std::string> out;
         for (const auto& d : diag.diagnostics())
             out.emplace_back(to_string(d.code));

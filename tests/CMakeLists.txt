@@ -5,6 +5,20 @@ target_include_directories(
 )
 target_link_libraries(slang_sanitizer_options PRIVATE slang_compiler_options)
 
+# Analyzes a test program together with std.core
+add_library(slang_test_core STATIC EXCLUDE_FROM_ALL support/core_module.cpp)
+target_include_directories(
+    slang_test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+target_link_libraries(
+    slang_test_core PUBLIC slang_parser slang_sema slang_hir slang_diag
+                           slang_source
+                    PRIVATE slang_compiler_options
+)
+target_compile_definitions(
+    slang_test_core PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
+)
+
 # slang_add_test(<name> [USES_LLVM] SOURCES <file>... LIBRARIES <target>...)
 function(slang_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "USES_LLVM" "" "SOURCES;LIBRARIES")
@@ -59,7 +73,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(
         test_sema_hir
         SOURCES sema/test_sema_hir.cpp sema/test_hir_verifier.cpp
-        LIBRARIES slang_parser slang_sema slang_hir
+        LIBRARIES slang_test_core
     )
     slang_add_test(
         test_logger_and_diag
@@ -89,7 +103,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             codegen/jit_support.cpp
             codegen/test_codegen_e2e.cpp
             codegen/test_codegen_values.cpp
-        LIBRARIES slang_parser slang_sema slang_codegen slang_module slang_rt
+        LIBRARIES slang_test_core slang_codegen slang_module slang_rt
     )
     slang_add_test(
         test_runtime

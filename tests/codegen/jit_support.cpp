@@ -8,18 +8,17 @@
 
 #include <utility>
 
+#include "core_module.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/parser/parser.hpp"
-#include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 
 using namespace slang::codegen;
 using namespace slang::diag;
 using namespace slang::parser;
-using namespace slang::sema;
 using namespace slang::source;
 
 std::expected<std::int64_t, std::string>
@@ -32,8 +31,7 @@ jit_run_i64(std::string src, OptLevel opt)
     if (diag.has_errors())
         return std::unexpected(std::string("parse error"));
 
-    SemanticAnalyzer sema(diag);
-    auto hir_mod = sema.analyze("e2e", parsed.program);
+    auto hir_mod = analyze_with_core("e2e", parsed.program, diag);
     if (diag.has_errors())
         return std::unexpected(std::string("sema error"));
 
@@ -63,8 +61,7 @@ std::expected<std::string, std::string> jit_run_str(std::string src)
     if (diag.has_errors())
         return std::unexpected(std::string("parse error"));
 
-    SemanticAnalyzer sema(diag);
-    auto hir_mod = sema.analyze("e2e_str", parsed.program);
+    auto hir_mod = analyze_with_core("e2e_str", parsed.program, diag);
     if (diag.has_errors())
         return std::unexpected(std::string("sema error"));
 

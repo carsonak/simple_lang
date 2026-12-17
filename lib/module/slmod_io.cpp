@@ -82,7 +82,7 @@ SlmodArtifact extract_slmod(const hir::HirModule& mod,
     art.source_hash = source_hash;
 
     for (const auto& s : mod.structs) {
-        if (!s.is_pub)
+        if (!s.is_pub || hir::is_std_declaration(s.name))
             continue;
         SlmodStruct ss{
             .name = s.name,
@@ -95,7 +95,7 @@ SlmodArtifact extract_slmod(const hir::HirModule& mod,
     }
 
     for (const auto& fn : mod.functions) {
-        if (!fn.is_pub)
+        if (!fn.is_pub || hir::is_std_declaration(fn.name))
             continue;
         SlmodFunction sf{
             .name = fn.name,

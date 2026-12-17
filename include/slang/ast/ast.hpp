@@ -759,9 +759,6 @@ struct Program {
     std::span<const Item*> items;    ///< Top-level declarations.
     source::SourceSpan span;         ///< Full file span.
     bool is_test_file = false;       ///< `true` for a file named `*_test.sl`.
-    /// First name that needs `std.core` without an import of it: `Option`,
-    /// `Result`, `Ordering`, or a method `checked_...`, which gives an `Option`.
-    std::optional<source::SourceSpan> core_use = std::nullopt;
 };
 
 } // namespace slang::ast

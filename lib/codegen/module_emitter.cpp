@@ -92,7 +92,7 @@ std::expected<void, std::string> IrEmitter::emit()
         declare_function(fn);
 
     // Step 3: Emit function bodies. A program needs only those that its entry
-    // leads to; without an entry, anything may be called from outside.
+    // leads to; without an entry, anything of its own may be called from outside.
     llvm::Function* run_entry = nullptr;
     if (opts_.emit_entry_shim || opts_.emit_run_entry)
         run_entry = emit_run_entry();
@@ -161,7 +161,8 @@ void IrEmitter::emit_function_bodies(bool all)
         found = false;
         std::vector<const HirFunction*> unused;
         for (const HirFunction* fn : waiting) {
-            if (!all && fn_map_.at(fn->name)->use_empty()) {
+            if ((!all || is_std_declaration(fn->name)) &&
+                fn_map_.at(fn->name)->use_empty()) {
                 unused.push_back(fn);
                 continue;
             }

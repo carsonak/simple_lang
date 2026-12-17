@@ -298,6 +298,13 @@ TEST_CASE("ReplSession evaluates expressions, persists vars/structs/funcs, and h
     CHECK(out.str().find("define") != std::string::npos);
 
     out.str("");
+    REQUIRE(repl.eval_line("import std.collections;", out, err) == 0);
+    REQUIRE(repl.eval_line("collections.Vec![i64]().len()", out, err) == 0);
+    CHECK(out.str() == "0 : usize\n");
+    CHECK(repl.eval_line("import std.no_such_module;", out, err) == 1);
+    CHECK(err.str().find("M0001") != std::string::npos);
+
+    out.str("");
     REQUIRE(repl.eval_line(":reset", out, err) == 0);
     CHECK(out.str().find("session reset") != std::string::npos);
 

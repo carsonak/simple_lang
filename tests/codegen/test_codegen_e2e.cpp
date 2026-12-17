@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "jit_support.hpp"
+#include "core_module.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/llvm_context.hpp"
@@ -25,14 +26,12 @@
 #include "slang/module/slmod_io.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/runtime/runtime_abi.h"
-#include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 
 using namespace slang::codegen;
 using namespace slang::diag;
 using namespace slang::module;
 using namespace slang::parser;
-using namespace slang::sema;
 using namespace slang::source;
 
 namespace {
@@ -213,8 +212,7 @@ pub fun sum_pair(p: Pair) -> i64 {
     auto parsed = p.parse_program();
     REQUIRE_FALSE(diag.has_errors());
 
-    SemanticAnalyzer sema(diag);
-    auto hir_mod = sema.analyze("demo.math", parsed.program);
+    auto hir_mod = analyze_with_core("demo.math", parsed.program, diag);
     REQUIRE_FALSE(diag.has_errors());
 
     // Emit `.slmod` binary cache and round-trip verify.
@@ -263,7 +261,7 @@ fun main() { _ = used(); }
 )");
     DiagnosticEngine diag;
     const auto parsed = Parser(buf, diag).parse_program();
-    const auto hir = SemanticAnalyzer(diag).analyze("", parsed.program);
+    const auto hir = analyze_with_core("", parsed.program, diag);
     REQUIRE_FALSE(diag.has_errors());
     const auto has = [&](const EmitOptions& options, std::string_view name) {
         LlvmBackendContext backend;

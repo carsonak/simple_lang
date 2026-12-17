@@ -1,17 +1,17 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 
+#include "core_module.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/hir_printer.hpp"
 #include "slang/parser/parser.hpp"
-#include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 
 using namespace slang::diag;
 using namespace slang::hir;
 using namespace slang::parser;
-using namespace slang::sema;
 using namespace slang::source;
 
 namespace {
@@ -21,8 +21,7 @@ HirModule analyze_src(std::string src, DiagnosticEngine& diag)
     SourceBuffer buf("sema_test.sl", std::move(src));
     Parser parser(buf, diag);
     auto parsed = parser.parse_program();
-    SemanticAnalyzer sema(diag);
-    return sema.analyze("test_mod", parsed.program);
+    return analyze_with_core("test_mod", parsed.program, diag);
 }
 
 /// @brief Analyzes a program that must be rejected.
@@ -71,8 +70,10 @@ fun widths() -> i24 {
           std::string::npos);
     CHECK(hir_text.find("const BASE62_BIG: bigint") != std::string::npos);
 
-    REQUIRE(mod.functions.size() == 1);
-    const auto& fn = mod.functions[0];
+    const auto found =
+        std::ranges::find(mod.functions, "widths", &HirFunction::name);
+    REQUIRE(found != mod.functions.end());
+    const auto& fn = *found;
     CHECK(mod.types.to_string(fn.locals[0].type) == "i24");
     CHECK(mod.types.to_string(fn.locals[1].type) == "u12");
     CHECK(mod.types.to_string(fn.locals[2].type) == "bigint");
