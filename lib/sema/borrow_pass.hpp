@@ -116,6 +116,8 @@ inline bool add_loans(Loans& to, const Loans& from)
 struct TempValue {
     Loans loans;       ///< Loans of the value.
     bool ends = false; ///< Destroyed with its statement.
+    /// Type of the elements, for what a `for` loop goes through.
+    TypeId elements = kInvalidTypeId;
 };
 
 /// @brief Loans of every variable at one program point.
@@ -171,7 +173,12 @@ struct Place {
 struct RefTypes {
     std::set<TypeId> types; ///< Pointer, slice, and `str` types.
     bool any = false;       ///< Holds a value whose type is not known.
-    std::set<TypeId> seen;  ///< Aggregates already visited.
+    /// Whether one of those is neither a function nor of a type parameter.
+    bool is_open = false;
+    bool has_param = false;      ///< One has the type of a type parameter.
+    std::set<TypeId> functions;  ///< Types of the function values.
+    std::set<TypeId> owners;     ///< Structs that hold memory through a `RawPtr`.
+    std::set<TypeId> seen;       ///< Aggregates already visited.
 };
 
 /// @brief Checks the functions of one module.
@@ -247,9 +254,18 @@ private:
     /// @param keep Holders whose loans do not end: variables by their number,
     ///        temporaries by temp_holder().
     /// @param deep_only Only end loans reached through stored pointers.
+    /// @param not_deep Only end the other ones.
     void end_loans(OriginKind kind, std::uint32_t id, bool write, Ended why,
                    source::SourceSpan span, std::span<const LocalId> keep = {},
-                   bool deep_only = false);
+                   bool deep_only = false, bool not_deep = false);
+
+    /// @brief Ends the loans that an assignment through a pointer ends: those of
+    ///        references that can point to the place.
+    /// @param target Place that is assigned to.
+    /// @param behind Loans of the pointer that leads there.
+    /// @param value Loans of the assigned value; they end too, if they can point
+    ///        into what it replaces.
+    void end_replaced(const HirExpr& target, const Loans& behind, Loans& value);
 
     void report_task_conflict(const Loan& l, std::size_t task,
                               source::SourceSpan span);
@@ -504,6 +520,19 @@ private:
     /// @param values Arguments and called function value.
     void store_passed(const std::vector<PassedValue>& values);
 
+    /// @brief Finds what keeps its loans when something is changed through a
+    ///        pointer: what the pointer was read from or made from.
+    /// @param pointer Expression that gives the pointer, or what holds it.
+    /// @param loans Its loans.
+    /// @return Holders, as end_loans() takes them.
+    [[nodiscard]] std::vector<LocalId> ways_to_change(const HirExpr& pointer,
+                                                      const Loans& loans) const;
+
+    /// @brief Returns the pointer or slice that leads to a place.
+    /// @param place Target of an assignment.
+    /// @return The expression; null for a place in a variable.
+    [[nodiscard]] const HirExpr* pointer_to(const HirExpr& place) const;
+
     /// @brief Finds the variables that hold the loans of a value read there.
     /// @param expr Expression that gives the value.
     [[nodiscard]] std::vector<LocalId> holders(const HirExpr& expr) const;
@@ -540,6 +569,13 @@ private:
 
     /// @brief Returns whether a place for references of some types can get
     ///        one of @p value.
+    ///
+    /// Only a value of type `T` goes where a `T` is wanted, whatever `T` is. And
+    /// what a function has captured comes out of it only in its results.
+    /// @param place What the place holds.
+    /// @param value What the value holds.
+    /// @param how Whether the place is a result or lies behind an argument.
+    /// @return `false` for `[]mut T` and a `fun(*T) -> bool`.
     [[nodiscard]] bool fits(const RefTypes& place, const RefTypes& value,
                             Handing how) const;
 
@@ -557,12 +593,42 @@ private:
     [[nodiscard]] bool signature_shows(const Loan& place,
                                        const Loan& value) const;
 
-    /// @brief Returns whether a returned reference can point into what an argument
-    ///        refers to, going by what is found there.
-    /// @param returned Types of the references that a call returns.
-    /// @param type Type of the argument.
-    /// @return `false` for a `*i64` and an argument of type `str`.
-    [[nodiscard]] bool may_point_into(const RefTypes& returned, TypeId type) const;
+    /// @brief What is in a place itself, not behind references there.
+    struct Content {
+        std::set<TypeId> types;  ///< Types of its parts; memory it owns counts.
+        bool has_bytes = false;  ///< It has text, or `u8`.
+        bool is_guard = false;   ///< It has a `*mut`, or a destructor that uses
+                                 ///< a reference.
+        bool is_open = false;    ///< It may have anything.
+        bool is_recursive = false; ///< It has others of its own type.
+    };
+
+    /// @brief Returns what a place of some type contains.
+    /// @param type Type of the place.
+    /// @return Its content.
+    [[nodiscard]] Content content_of(TypeId type) const;
+
+    /// @brief Returns whether a place can contain a value of some type.
+    /// @param content What the place contains.
+    /// @param target Type to look for; invalid for the bytes of a `str`.
+    /// @return `true` if it may.
+    [[nodiscard]] bool may_hold(const Content& content, TypeId target) const;
+
+    /// @brief Returns whether a value can refer to a place, to a part of it, or to
+    ///        something that the place is a part of.
+    /// @param holder Type of the value.
+    /// @param place Type of the place.
+    /// @return `false` for a `str` and a place for an `i64`.
+    [[nodiscard]] bool may_overlap(TypeId holder, TypeId place) const;
+
+    /// @brief Returns whether a returned reference can point into what some
+    ///        references lead to, which has to have a place of its type.
+    /// @param returned References that a call returns.
+    /// @param given References in an argument, or in what one of those refers to.
+    /// @return `false` for a `*i64` and a `str`, `true` for a `*i64` and a
+    ///         `*Vec![i64]`.
+    [[nodiscard]] bool may_point_into(const RefTypes& returned,
+                                      const RefTypes& given) const;
 
     void collect_ref_types(TypeId id, RefTypes& out) const;
 

@@ -243,7 +243,8 @@ void BorrowPass::check_escape(const Loans& loans, source::SourceSpan span,
 
 void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
                            Ended why, source::SourceSpan span,
-                           std::span<const LocalId> keep, bool deep_only)
+                           std::span<const LocalId> keep, bool deep_only,
+                           bool not_deep)
 {
     const auto end_in = [&](Loans& set, std::size_t holder) {
         if (std::ranges::contains(keep, holder))
@@ -251,6 +252,7 @@ void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
         for (Loan& l : set) {
             if (l.kind != kind || l.id != id || l.ended != Ended::No ||
                 (!write && !l.is_mut) || (deep_only && !l.deep) ||
+                (not_deep && l.deep) ||
                 // A parameter never changes, so it still points there.
                 (kind == OriginKind::Outside && holder == id && !l.deep))
                 continue;

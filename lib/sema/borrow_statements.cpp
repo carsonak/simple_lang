@@ -100,6 +100,7 @@ void BorrowPass::visit_stmt_kind(const HirAssign& s)
     pending_.push_back(&value);
     const Place place = eval_place(target, true);
     pending_.pop_back();
+    end_replaced(target, place.behind, value);
     check_use(value, "the stored value", target.span);
     if (!holds_reference(target.type))
         return;
@@ -241,7 +242,10 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
                     : behind(eval(f.iterable.get()));
         if (!items.behind.empty()) {
             items_held = next_temp_++;
-            flow_.temps[*items_held] = {.loans = items.behind, .ends = true};
+            flow_.temps[*items_held] = {
+                .loans = items.behind,
+                .ends = true,
+                .elements = target_of(f.iterable->type).type};
         }
     } else {
         (void)eval(f.iterable.get());

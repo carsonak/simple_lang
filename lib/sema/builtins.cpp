@@ -328,6 +328,11 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
     if (recv_ty == mod_.types.region_ty() && method == "alloc" &&
         call.args.size() == 1)
         return lower_region_alloc(std::move(recv), call.args[0], span);
+    const auto value_of = [this](std::unique_ptr<HirExpr> e) {
+        const bool is_pointer = std::holds_alternative<PointerType>(
+            mod_.types.get(e->type).kind);
+        return is_pointer ? deref(std::move(e)) : std::move(e);
+    };
     // Built-in `.len()` on slice / array / str
     if (method == "len" && call.args.empty() &&
         (std::holds_alternative<SliceType>(mod_.types.get(recv_ty).kind) ||
@@ -335,7 +340,7 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
          std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind))) {
         HirCall hc;
         hc.callee_name = "__slang_slice_len";
-        hc.args.push_back(std::move(recv));
+        hc.args.push_back(value_of(std::move(recv)));
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.usize_ty(),
             .span = span,
@@ -347,7 +352,7 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
         std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind)) {
         HirCall hc;
         hc.callee_name = "__slang_str_as_bytes";
-        hc.args.push_back(std::move(recv));
+        hc.args.push_back(value_of(std::move(recv)));
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.intern_slice(mod_.types.intern_unsigned(8)),
             .span = span,
@@ -359,7 +364,7 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
         std::holds_alternative<BigFloatType>(mod_.types.get(recv_ty).kind)) {
         HirCall hc;
         hc.callee_name = "slang_rt_bigfloat_sqrt";
-        hc.args.push_back(std::move(recv));
+        hc.args.push_back(value_of(std::move(recv)));
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.bigfloat_ty(),
             .span = span,
@@ -381,7 +386,7 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
         }
         HirCall hc;
         hc.callee_name = support::format("slang_rt_task_{}", method);
-        hc.args.push_back(std::move(recv));
+        hc.args.push_back(value_of(std::move(recv)));
         return std::make_unique<HirExpr>(HirExpr{
             .type = method == "is_done" ? mod_.types.bool_ty()
                                         : mod_.types.void_ty(),

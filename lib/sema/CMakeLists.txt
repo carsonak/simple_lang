@@ -6,6 +6,7 @@ add_library(
     borrow_expressions.cpp
     borrow_places.cpp
     borrow_statements.cpp
+    borrow_types.cpp
     bounds.cpp
     builtins.cpp
     calls.cpp

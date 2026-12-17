@@ -124,11 +124,14 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     if (returned.any)
         add_loans(out, hidden_values(call));
     for (const PassedValue& v : values) {
-        if (may_point_into(returned, v.type))
-            add_loans(out, v.loans);
-        // What an argument refers to may itself hold what is returned.
-        add_loans(out, fitting_loans(returned, v.type, v.loans,
-                                     Handing::Returned));
+        // What an argument refers to may itself refer to the place.
+        const auto levels = levels_of(v.type, v.loans);
+        if (levels.empty())
+            add_loans(out, v.loans); // An owned value that a builtin was lent.
+        for (const Level& level : levels) {
+            if (may_point_into(returned, level.refs))
+                add_loans(out, level.loans);
+        }
         // The type of a function value does not tell what it can reach.
         RefTypes refs;
         collect_ref_types(v.type, refs);
@@ -208,15 +211,8 @@ void BorrowPass::hand_on_mut(std::vector<PassedValue>& values)
             if (j != i)
                 pending_.push_back(&values[j].loans);
         }
-        std::vector<LocalId> owners = holders(*value.expr);
-        // So does what they were made from, such as the guard in
-        // `guard.get_mut()`: it is the way to what is changed.
-        for (const Loan& l : value.loans) {
-            if (l.kind == OriginKind::Local && l.is_mut)
-                owners.push_back(l.id);
-            else if (l.kind == OriginKind::Temp || l.kind == OriginKind::Frame)
-                owners.push_back(temp_holder(l.id));
-        }
+        const std::vector<LocalId> owners =
+            ways_to_change(*value.expr, value.loans);
         for (const Loan& l : value.loans) {
             if ((l.kind == OriginKind::Local ||
                  l.kind == OriginKind::Outside) &&
@@ -226,6 +222,80 @@ void BorrowPass::hand_on_mut(std::vector<PassedValue>& values)
         }
         pending_.resize(pending_.size() - (values.size() - 1));
     }
+}
+
+std::vector<LocalId> BorrowPass::ways_to_change(const HirExpr& pointer,
+                                                const Loans& loans) const
+{
+    std::vector<LocalId> owners = holders(pointer);
+    // Also what they were made from, such as the guard in `guard.*.&mut`.
+    for (const Loan& l : loans) {
+        if (l.kind == OriginKind::Local && l.is_mut)
+            owners.push_back(l.id);
+        else if (l.kind == OriginKind::Temp || l.kind == OriginKind::Frame)
+            owners.push_back(temp_holder(l.id));
+    }
+    return owners;
+}
+
+void BorrowPass::end_replaced(const HirExpr& target, const Loans& behind,
+                              Loans& value)
+{
+    const HirExpr* pointer = pointer_to(target);
+    if (pointer == nullptr)
+        return;
+    std::vector<LocalId> keep = ways_to_change(*pointer, behind);
+    const Content replaced = content_of(target.type);
+    for (LocalId id = 0; id < fn_->locals.size(); ++id) {
+        const TypeId type = fn_->locals[id].type;
+        if (!flow_.loans[id].empty() && !may_overlap(type, target.type))
+            keep.push_back(id);
+        // Here the name itself stands for a place.
+        const std::size_t slot = place_slot(id);
+        if (!flow_.loans[slot].empty() && !may_hold(replaced, type) &&
+            !may_hold(content_of(type), target.type))
+            keep.push_back(static_cast<LocalId>(slot));
+    }
+    // A loop goes on when one element is exchanged, but not without the rest.
+    for (const auto& [id, temp] : flow_.temps) {
+        if (temp.elements != kInvalidTypeId && !replaced.is_open &&
+            (temp.elements == target.type ? !replaced.is_recursive
+                                          : !may_hold(replaced, temp.elements)))
+            keep.push_back(temp_holder(id));
+    }
+    const bool may_refer = may_overlap(target.type, target.type);
+    if (may_refer)
+        pending_.push_back(&value);
+    for (const Loan& l : behind) {
+        // What a guard changes through a `*RefCell` is checked while running.
+        if (l.is_mut && (l.kind == OriginKind::Local ||
+                         l.kind == OriginKind::Outside))
+            end_loans(l.kind, l.id, true, Ended::Changed, target.span, keep,
+                      l.deep, !l.deep);
+    }
+    if (may_refer)
+        pending_.pop_back();
+}
+
+const HirExpr* BorrowPass::pointer_to(const HirExpr& place) const
+{
+    const HirExpr* at = &place;
+    while (at != nullptr) {
+        if (const auto* field = std::get_if<HirField>(&at->kind)) {
+            if (field->auto_deref)
+                return field->target.get();
+            at = field->target.get();
+        } else if (const auto* index = std::get_if<HirIndex>(&at->kind)) {
+            if (!is_array(index->target->type))
+                return index->target.get();
+            at = index->target.get();
+        } else if (const auto* deref = std::get_if<HirDeref>(&at->kind)) {
+            return deref->target.get();
+        } else {
+            return nullptr;
+        }
+    }
+    return nullptr;
 }
 
 std::vector<LocalId> BorrowPass::holders(const HirExpr& expr) const
@@ -301,98 +371,6 @@ void BorrowPass::store_passed(const std::vector<PassedValue>& values)
     }
 }
 
-BorrowPass::Target BorrowPass::target_of(TypeId type) const
-{
-    if (type == kInvalidTypeId)
-        return {};
-    const auto& kind = mod_.types.get(type).kind;
-    if (const auto* pointer = std::get_if<PointerType>(&kind))
-        return {.type = pointer->pointee, .is_mut = pointer->is_mut};
-    if (const auto* slice = std::get_if<SliceType>(&kind))
-        return {.type = slice->elem, .is_mut = slice->is_mut, .is_slice = true};
-    return {};
-}
-
-std::vector<BorrowPass::Level>
-BorrowPass::levels_of(TypeId type, const Loans& loans) const
-{
-    std::vector<Level> levels;
-    std::set<TypeId> seen;
-    Level level{.refs = {}, .loans = loans};
-    collect_ref_types(type, level.refs);
-    while (!level.refs.types.empty() || level.refs.any) {
-        Level next{.refs = {}, .loans = through(level.loans)};
-        for (const TypeId ref : level.refs.types) {
-            const Target target = target_of(ref);
-            if (target.type != kInvalidTypeId &&
-                seen.insert(target.type).second)
-                collect_ref_types(target.type, next.refs);
-        }
-        levels.push_back(std::move(level));
-        level = std::move(next);
-    }
-    return levels;
-}
-
-Loans BorrowPass::held_behind(TypeId type, const Loans& loans) const
-{
-    Loans out;
-    const auto levels = levels_of(type, loans);
-    for (std::size_t i = 0; i < levels.size(); ++i) {
-        if (i > 0)
-            add_loans(out, levels[i].loans);
-        if (!levels[i].refs.any)
-            continue;
-        // From here on, types tell nothing.
-        add_loans(out, through(levels[i].loans));
-        for (bool more = true; more;)
-            more = add_loans(out, through(out));
-    }
-    return out;
-}
-
-RefTypes BorrowPass::storable_types(const RefTypes& refs) const
-{
-    RefTypes out;
-    for (const TypeId ref : refs.types) {
-        const Target target = target_of(ref);
-        if (target.is_mut)
-            collect_ref_types(target.type, out);
-        else if (target.type != kInvalidTypeId)
-            collect_cell_types(target.type, out);
-    }
-    return out;
-}
-
-bool BorrowPass::fits(const RefTypes& place, const RefTypes& value,
-                      Handing how) const
-{
-    if (place.any || value.any)
-        return (place.any || !place.types.empty()) &&
-               (value.any || !value.types.empty());
-    return std::ranges::any_of(value.types, [&](TypeId v) {
-        const Target from = target_of(v);
-        return std::ranges::any_of(place.types, [&](TypeId p) {
-            const Target to = target_of(p);
-            // `*mut T` also goes where a `*T` is wanted.
-            return p == v || (how == Handing::Returned && from.is_mut &&
-                              from.type == to.type &&
-                              from.is_slice == to.is_slice);
-        });
-    });
-}
-
-Loans BorrowPass::fitting_loans(const RefTypes& place, TypeId type,
-                                const Loans& loans, Handing how) const
-{
-    Loans out;
-    for (const Level& level : levels_of(type, loans)) {
-        if (fits(place, level.refs, how))
-            add_loans(out, level.loans);
-    }
-    return out;
-}
-
 bool BorrowPass::signature_shows(const Loan& place, const Loan& value) const
 {
     const auto is_captured = [this](const Loan& l) {
@@ -423,150 +401,10 @@ bool BorrowPass::signature_shows(const Loan& place, const Loan& value) const
     });
 }
 
-void BorrowPass::collect_cell_types(TypeId id, RefTypes& out) const
-{
-    std::vector<TypeId> parts{id};
-    std::set<TypeId> seen;
-    while (!parts.empty()) {
-        const TypeId part = parts.back();
-        parts.pop_back();
-        if (part == kInvalidTypeId || !seen.insert(part).second)
-            continue;
-        const auto& kind = mod_.types.get(part).kind;
-        if (const auto* st = std::get_if<StructType>(&kind)) {
-            const auto& hs = mod_.structs[st->struct_id];
-            if (hs.is_cell) {
-                collect_ref_types(part, out);
-                continue;
-            }
-            parts.insert(parts.end(), hs.type_args.begin(),
-                         hs.type_args.end());
-            for (const auto& f : hs.fields)
-                parts.push_back(f.type);
-        } else if (const auto* et = std::get_if<EnumType>(&kind)) {
-            for (const auto& v : mod_.enums[et->enum_id].variants)
-                parts.insert(parts.end(), v.payload.begin(), v.payload.end());
-        } else if (const auto* tuple = std::get_if<TupleType>(&kind)) {
-            parts.insert(parts.end(), tuple->elems.begin(),
-                         tuple->elems.end());
-        } else if (const auto* sum = std::get_if<UnionType>(&kind)) {
-            parts.insert(parts.end(), sum->members.begin(),
-                         sum->members.end());
-        } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
-            parts.push_back(array->elem);
-        }
-    }
-}
-
-bool BorrowPass::may_point_into(const RefTypes& returned, TypeId type) const
-{
-    RefTypes given;
-    collect_ref_types(type, given);
-    // A value without references is one that a builtin was lent.
-    if (returned.any || given.any || given.types.empty())
-        return true;
-    const auto is_byte = [this](TypeId id) {
-        const auto* number = std::get_if<UnsignedIntType>(&mod_.types.get(id).kind);
-        return number != nullptr && number->bits == 8;
-    };
-    std::vector<TypeId> parts;
-    for (const TypeId ref : given.types)
-        parts.push_back(ref);
-    std::set<TypeId> held;
-    bool holds_bytes = false;
-    while (!parts.empty()) {
-        const TypeId part = parts.back();
-        parts.pop_back();
-        if (part == kInvalidTypeId || !held.insert(part).second)
-            continue;
-        const auto& kind = mod_.types.get(part).kind;
-        if (part == mod_.types.str_ty() || part == mod_.types.string_ty()) {
-            holds_bytes = true;
-        } else if (const auto* pointer = std::get_if<PointerType>(&kind)) {
-            parts.push_back(pointer->pointee);
-        } else if (const auto* slice = std::get_if<SliceType>(&kind)) {
-            parts.push_back(slice->elem);
-        } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
-            parts.push_back(array->elem);
-        } else if (const auto* st = std::get_if<StructType>(&kind)) {
-            const auto& hs = mod_.structs[st->struct_id];
-            parts.insert(parts.end(), hs.type_args.begin(), hs.type_args.end());
-            for (const auto& field : hs.fields) {
-                // Only type arguments tell what is behind a raw pointer.
-                if (field.type == mod_.types.raw_ptr_ty() && hs.type_args.empty())
-                    return true;
-                parts.push_back(field.type);
-            }
-        } else if (const auto* en = std::get_if<EnumType>(&kind)) {
-            for (const auto& v : mod_.enums[en->enum_id].variants)
-                parts.insert(parts.end(), v.payload.begin(), v.payload.end());
-        } else if (const auto* tuple = std::get_if<TupleType>(&kind)) {
-            parts.insert(parts.end(), tuple->elems.begin(), tuple->elems.end());
-        } else if (const auto* sum = std::get_if<UnionType>(&kind)) {
-            parts.insert(parts.end(), sum->members.begin(), sum->members.end());
-        } else if (!mod_.types.is_numeric(part) && part != mod_.types.bool_ty() &&
-                   part != mod_.types.char_ty() &&
-                   part != mod_.types.void_ty() &&
-                   part != mod_.types.raw_ptr_ty()) {
-            return true;
-        }
-    }
-    return std::ranges::any_of(returned.types, [&](TypeId ref) {
-        const TypeId target = target_of(ref).type;
-        if (target == kInvalidTypeId || is_byte(target))
-            return holds_bytes || std::ranges::any_of(held, is_byte);
-        return held.contains(target);
-    });
-}
-
 Loans BorrowPass::hidden_values(const HirCall& call)
 {
     const auto found = hidden_.find(call.callee_name);
     return found != hidden_.end() ? in_open_region(found->second) : Loans{};
-}
-
-void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const
-{
-    if (id == kInvalidTypeId || !out.seen.insert(id).second)
-        return;
-    std::visit(
-        [&](const auto& k) {
-            using T = std::decay_t<decltype(k)>;
-            if constexpr (std::is_same_v<T, PointerType> ||
-                          std::is_same_v<T, SliceType> ||
-                          std::is_same_v<T, StrType>) {
-                out.types.insert(id);
-            } else if constexpr (std::is_same_v<T, FunctionType> ||
-                                 std::is_same_v<T, TaskType> ||
-                                 std::is_same_v<T, AnyType> ||
-                                 std::is_same_v<T, InterfaceType> ||
-                                 std::is_same_v<T, TypeParamType>) {
-                out.any = true;
-            } else if constexpr (std::is_same_v<T, StructType>) {
-                const auto& hs = mod_.structs[k.struct_id];
-                for (const TypeId a : hs.type_args)
-                    collect_ref_types(a, out);
-                for (const auto& f : hs.fields)
-                    collect_ref_types(f.type, out);
-            } else if constexpr (std::is_same_v<T, EnumType>) {
-                const auto& he = mod_.enums[k.enum_id];
-                for (const TypeId a : he.type_args)
-                    collect_ref_types(a, out);
-                for (const auto& v : he.variants) {
-                    for (const TypeId p : v.payload)
-                        collect_ref_types(p, out);
-                }
-            } else if constexpr (std::is_same_v<T, TupleType>) {
-                for (const TypeId e : k.elems)
-                    collect_ref_types(e, out);
-            } else if constexpr (std::is_same_v<T, UnionType>) {
-                for (const TypeId m : k.members)
-                    collect_ref_types(m, out);
-            } else if constexpr (std::is_same_v<T, ArrayType>) {
-                collect_ref_types(k.elem, out);
-            }
-        },
-        mod_.types.get(id).kind);
 }
 
 } // namespace slang::sema
