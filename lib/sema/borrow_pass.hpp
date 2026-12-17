@@ -193,7 +193,9 @@ private:
                       std::is_same_v<T, HirCharLit> ||
                       std::is_same_v<T, HirStringLit> ||
                       std::is_same_v<T, HirBoolLit> ||
-                      std::is_same_v<T, HirGlobalRef>);
+                      std::is_same_v<T, HirGlobalRef> ||
+                      // Only for a call whose result holds no references.
+                      std::is_same_v<T, HirArgumentRef>);
         return {};
     }
 

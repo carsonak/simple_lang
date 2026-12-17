@@ -149,6 +149,35 @@ void Verifier::check(const HirCast& e, const HirExpr& expr)
     visit(e.operand.get(), "a converted value", expr.span);
 }
 
+void Verifier::check(const HirArgumentRef& e, const HirExpr& expr)
+{
+    const HirCall* outer = calls_.size() < 2 ? nullptr : calls_[calls_.size() - 2];
+    const auto place = [&](auto&& is_it) {
+        const auto order = in_order(outer->order, outer->args.size());
+        return std::ranges::find_if(order, is_it) - order.begin();
+    };
+    const auto is_inner = [&](std::uint32_t i) {
+        const auto* call = std::get_if<HirCall>(&outer->args[i]->kind);
+        return call == calls_.back();
+    };
+    if (outer == nullptr || e.index >= outer->args.size() ||
+        place([&](std::uint32_t i) { return i == e.index; }) >= place(is_inner)) {
+        broken("F4",
+               support::format("argument {} is not computed yet", e.index),
+               expr.span);
+        return;
+    }
+    const TypeId type = outer->args[e.index]->type;
+    const auto* pointer = as<PointerType>(expr.type);
+    if (e.is_lent ? pointer == nullptr || pointer->is_mut ||
+                        pointer->pointee != type
+                  : !fits(type, expr.type) || needs_drop(type))
+        broken("F4",
+               support::format("argument {} is a '{}', not a '{}'", e.index,
+                               name(type), name(expr.type)),
+               expr.span);
+}
+
 void Verifier::check(const HirCall& e, const HirExpr& expr)
 {
     if (e.callee_expr != nullptr)
@@ -158,7 +187,9 @@ void Verifier::check(const HirCall& e, const HirExpr& expr)
     if (e.type_arg != kInvalidTypeId)
         check_type(e.type_arg, expr.span);
     check_order(e.order, e.args.size(), expr);
+    calls_.push_back(&e);
     visit_all(e.args, "an argument", expr.span);
+    calls_.pop_back();
     if (broken_.has_value())
         return;
     std::vector<TypeId> params;

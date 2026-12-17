@@ -205,6 +205,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
     if (tok.kind == lexer::TokenKind::KwSelf ||
         tok.kind == lexer::TokenKind::KwSelfType) {
         const bool is_type = (tok.kind == lexer::TokenKind::KwSelfType);
+        if (default_names_ != nullptr && !is_type)
+            default_names_->push_back("self");
         advance();
         return arena.make<ast::Expr>(ast::Expr{
             .span = tok.span, .kind = ast::SelfExpr{.is_type = is_type}});
@@ -315,6 +317,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena)
             });
             return parse_struct_literal_tail(arena, ty, start);
         }
+        if (default_names_ != nullptr)
+            default_names_->push_back(name);
         return arena.make<ast::Expr>(ast::Expr{
             .span = merge_span(start, previous().span),
             .kind = ast::IdentExpr{.name = name, .generic_args = gargs},

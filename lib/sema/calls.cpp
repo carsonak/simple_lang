@@ -3,13 +3,16 @@
 
 #include "arguments.hpp"
 #include "module_analyzer.hpp"
+#include "syntax_queries.hpp"
 
+#include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <span>
@@ -69,9 +72,28 @@ ModuleAnalyzer::region_of_construction(const std::string& ctor,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_default(const ast::Expr* value, const FnSig& callee,
-                              TypeId type)
+ModuleAnalyzer::lower_default(const FnSig& callee, std::size_t index)
 {
+    const ast::Param& param = callee.ast->params[index];
+    const TypeId type = callee.param_types[index];
+    if (default_reads_params(*callee.ast, index)) {
+        HirCall call;
+        call.callee_name = declare_default(callee.name, index);
+        const FnSig& computes = fn_sigs_.at(call.callee_name);
+        for (std::size_t i = 0; i < index; ++i) {
+            call.args.push_back(std::make_unique<HirExpr>(HirExpr{
+                .type = computes.param_types[i],
+                .span = param.default_value->span,
+                .kind = HirArgumentRef{.index = static_cast<std::uint32_t>(i),
+                                       .is_lent = computes.lent_params[i]},
+            }));
+        }
+        call_edges_[cur_fn_->name].insert(call.callee_name);
+        return std::make_unique<HirExpr>(
+            HirExpr{.type = type,
+                    .span = param.default_value->span,
+                    .kind = std::move(call)});
+    }
     const ScopedModulePrefix in_module(cur_module_prefix_,
                                        callee.module_prefix);
     static const std::map<std::string, TypeId> kNoParams;
@@ -86,12 +108,92 @@ ModuleAnalyzer::lower_default(const ast::Expr* value, const FnSig& callee,
         std::ranges::any_of(callee.ast->attrs, [](const auto& attr) {
             return attr.name == "unsafe";
         }));
-    auto lowered = lower_expr(value, type);
+    auto lowered = lower_expr(param.default_value, type);
     cur_unsafe_ = outer_unsafe;
     scopes_ = std::move(outer_scopes);
     cur_owner_struct_ = std::move(outer_owner);
     cur_type_env_ = outer_env;
     return lowered;
+}
+
+std::string ModuleAnalyzer::declare_default(const std::string& function,
+                                            std::size_t index)
+{
+    const FnSig& whole = fn_sigs_.at(function); // std::map: stable reference
+    const ast::Param& param = whole.ast->params[index];
+    std::string name = support::format("{}$default${}", function, param.name);
+    if (fn_sigs_.contains(name))
+        return name;
+
+    FnSig sig{
+        .name = name,
+        .owner_struct = whole.owner_struct,
+        .module_prefix = whole.module_prefix,
+        .ret_type = whole.param_types[index],
+        .later_params = whole.ast->params.subspan(index),
+    };
+    for (std::size_t i = 0; i < index; ++i) {
+        // Read-only, whatever the function itself may do with it.
+        const TypeId type = whole.param_types[i];
+        const auto kind = mod_.types.get(type).kind;
+        const auto* pointer = std::get_if<PointerType>(&kind);
+        const auto* slice = std::get_if<SliceType>(&kind);
+        const bool is_copied = pointer != nullptr || slice != nullptr ||
+                               std::holds_alternative<StrType>(kind);
+        sig.lent_params.push_back(!is_copied);
+        sig.param_types.push_back(
+            pointer != nullptr
+                ? mod_.types.intern_pointer(pointer->pointee, false,
+                                            pointer->is_region_fat)
+            : slice != nullptr ? mod_.types.intern_slice(slice->elem, false)
+            : is_copied        ? type
+                               : mod_.types.intern_pointer(type, false));
+    }
+    if (type_holds_reference(mod_, sig.ret_type) &&
+        sig.ret_type != mod_.types.error_ty())
+        report_once(Code::S0041,
+                    support::format("the default of '{}' is computed from another "
+                                    "parameter, so it cannot be a '{}', which "
+                                    "may hold a reference to it",
+                                    param.name,
+                                    mod_.types.to_string(sig.ret_type)),
+                    param.default_value->span,
+                    "use a type that owns its value, or compute it in the body");
+
+    const auto* result = derived_code_.make<ast::Stmt>(
+        ast::Stmt{.span = param.default_value->span,
+                  .kind = ast::ReturnStmt{.value = param.default_value}});
+    ast::FunDecl decl = *whole.ast;
+    decl.name = derived_code_.intern(name);
+    decl.is_pub = false;
+    decl.generics = {};
+    decl.params = whole.ast->params.first(index);
+    decl.ret_type = param.type;
+    decl.span = param.span;
+    decl.body = derived_code_.make<ast::BlockStmt>(ast::BlockStmt{
+        .label = {},
+        .stmts = derived_code_.alloc_span(std::vector{result}),
+        .span = param.default_value->span});
+    std::vector<ast::Attribute> attrs;
+    std::ranges::copy_if(whole.ast->attrs, std::back_inserter(attrs),
+                         [](const auto& a) { return a.name == "unsafe"; });
+    decl.attrs = derived_code_.alloc_span(attrs);
+    sig.ast = derived_code_.make<ast::FunDecl>(decl);
+
+    const auto env = method_type_envs_.find(function);
+    auto types = env != method_type_envs_.end()
+                     ? env->second
+                     : std::map<std::string, TypeId>{};
+    method_type_envs_[name] = types;
+    pending_mono_funs_.push_back(PendingMonoFun{
+        .canonical_name = name,
+        .ast = sig.ast,
+        .owner_struct = sig.owner_struct,
+        .type_env = std::move(types),
+        .requested_at = requested_at_,
+    });
+    fn_sigs_[name] = std::move(sig);
+    return name;
 }
 
 std::unique_ptr<HirExpr>
@@ -165,8 +267,7 @@ ModuleAnalyzer::build_direct_call(std::string target,
         const TypeId pty =
             pi < formal_count ? sig.param_types[pi] : kInvalidTypeId;
         if (site.args[i] == nullptr) {
-            hc.args.push_back(lower_default(sig.ast->params[pi].default_value,
-                                            sig, pty));
+            hc.args.push_back(lower_default(sig, pi));
             continue;
         }
         // Arguments lowered during inference had no expected type yet.

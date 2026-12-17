@@ -396,10 +396,17 @@ void ModuleAnalyzer::check_defaults(const std::string& name,
 {
     if (!checked_defaults_.insert(decl).second)
         return;
-    for (const ast::Param& param : decl->params) {
+    for (std::size_t i = 0; i < decl->params.size(); ++i) {
+        const ast::Param& param = decl->params[i];
         if (param.default_value == nullptr)
             continue;
-        // A function without parameters, since a default cannot use them.
+        if (default_reads_params(*decl, i)) {
+            const std::string computes = declare_default(name, i);
+            lower_function(computes, fn_sigs_.at(computes).ast, owner, env,
+                           false);
+            continue;
+        }
+        // A function without parameters, since this default uses none.
         const ast::Stmt* use = derived_code_.make<ast::Stmt>(
             ast::Stmt{.span = param.span,
                       .kind = ast::VarDeclStmt{.is_const = true,

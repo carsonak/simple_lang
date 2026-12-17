@@ -7,8 +7,10 @@
 #include "analyzer_types.hpp"
 #include "slang/ast/ast.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -44,6 +46,20 @@ namespace slang::sema {
 /// @param e Expression to look at.
 /// @return `true` for an integer or float literal, or the negation of one.
 [[nodiscard]] bool is_number_literal(const ast::Expr* e);
+
+/// @brief Returns whether a default uses a name of the function's parameters.
+/// @param decl The function.
+/// @param index The parameter with the default, or without one.
+/// @return `true` also when something inside the default hides the parameter.
+[[nodiscard]] bool default_reads_params(const ast::FunDecl& decl,
+                                        std::size_t index);
+
+/// @brief Explains why a default cannot use a parameter.
+/// @param later The parameter with the default, and those after it.
+/// @param used One of them.
+/// @return A sentence for a message.
+[[nodiscard]] std::string why_unusable(std::span<const ast::Param> later,
+                                       const ast::Param& used);
 
 /// @brief Returns whether @p node mentions any of the type parameters in @p names.
 /// @param node Type annotation, searched with everything nested in it.

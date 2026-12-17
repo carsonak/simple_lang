@@ -62,6 +62,11 @@ struct ScopeLocal {
     std::optional<LocalId> origin_region_local;
     /// Value of a `const` whose initializer could be evaluated.
     std::optional<ConstValue> const_val;
+    /// The program sees what the pointer in this variable leads to: in the
+    /// function of a default, a parameter of the function it belongs to.
+    bool is_lent = false;
+    /// For a parameter that a default must not use, why; otherwise empty.
+    std::string unusable = {};
 };
 
 /// @brief Type that the `yield` statements of one construct agree on.
@@ -95,6 +100,12 @@ struct FnSig {
     TypeId ret_type = kInvalidTypeId;   ///< Return type.
     bool allocates = false;             ///< Takes the implicit `Region*`.
     bool is_suspending = false;         ///< May suspend its coroutine.
+    /// For the function of a default: which parameters are pointers to the
+    /// argument that the program sees.
+    std::vector<bool> lent_params = {};
+    /// For the function of a default: the parameter it belongs to, and those
+    /// after that one.
+    std::span<const ast::Param> later_params = {};
 };
 
 /// @brief Instance of a generic function whose body is still to be lowered.

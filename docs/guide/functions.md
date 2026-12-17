@@ -61,6 +61,24 @@ Good night, Alan!
 
 `greet("Ada", "Hi")` is an error, because a reader could not tell which parameter `"Hi"` is for. The same holds for a type that is called to make a value: `Vec![i64](cap: 100)`, not `Vec![i64](100)`. Parameters without a default can be named too, as in `greet(name: "Ada")`.
 
+A default may read the parameters before it, as long as its value owns what it holds:
+
+```slang run
+fun part(text: str, from: usize = 0, to: usize = text.len()) -> str {
+    return text[from..to];
+}
+
+fun main() {
+    println(part("good night"));
+    println(part("good night", from: 5));
+}
+```
+
+```text output
+good night
+night
+```
+
 ## Any number of values
 
 A function that works on any number of values takes a slice, `[]T`. A call gives it a list, or a slice that it has already. Neither is copied:

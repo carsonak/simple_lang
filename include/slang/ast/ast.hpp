@@ -273,6 +273,7 @@ struct Param {
     std::string_view name;   ///< Parameter identifier (`"self"` if `is_self`).
     const TypeNode* type = nullptr; ///< Its type; null for `self`.
     const Expr* default_value = nullptr; ///< Optional default parameter expression (`= expr`).
+    std::span<std::string_view> default_names = {}; ///< Names in the default, outside of closure bodies.
     source::SourceSpan span; ///< Source span.
 };
 

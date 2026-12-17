@@ -95,6 +95,7 @@ SLANG_CODE(S0054, Error, "reference to a field of a packed struct")
 SLANG_CODE(S0055, Error, "'drop', 'fmt' or 'repr' with other parameters")
 SLANG_CODE(S0056, Error, "argument name that does not fit")
 SLANG_CODE(S0058, Error, "format specifier that does not fit the type")
+SLANG_CODE(S0059, Error, "default that uses a later parameter")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

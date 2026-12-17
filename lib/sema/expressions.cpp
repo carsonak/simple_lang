@@ -137,14 +137,8 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_self_expr(source::SourceSpan span)
 {
-    if (auto* loc = lookup_local("self")) {
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = loc->type,
-            .span = span,
-            .kind = HirLocalRef{.local_id = loc->id,
-                                .name = loc->name},
-        });
-    }
+    if (const auto* loc = lookup_local("self"))
+        return read_local(*loc, span);
     diag_.report(Code::S0006, "'self' not in scope", span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),

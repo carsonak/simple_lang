@@ -101,6 +101,7 @@
     - [S0055: 'drop', 'fmt' or 'repr' with other parameters](errors/S0055.md)
     - [S0056: argument name that does not fit](errors/S0056.md)
     - [S0058: format specifier that does not fit the type](errors/S0058.md)
+    - [S0059: default that uses a later parameter](errors/S0059.md)
     - [RT0000: fault in the compiler or its runtime](errors/RT0000.md)
     - [RT0001: division by zero](errors/RT0001.md)
     - [RT0002: reference into a region that was reset](errors/RT0002.md)

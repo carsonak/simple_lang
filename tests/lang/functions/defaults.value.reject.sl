@@ -1,6 +1,6 @@
 //@ rule: fun.defaults
 // Defaults are checked where they are written, also without a call.
-fun h(a: i64, b: i64 = a) {}            //~ S0006
+fun h(a: i64, b: i64 = c) {}            //~ S0006
 fun i(a: i64 = missing, b: i64 = "x") { //~ S0006 S0010
 }
 fun j![T](a: T, n: i64 = missing) {}    //~ S0006

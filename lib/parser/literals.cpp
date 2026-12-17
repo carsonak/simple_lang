@@ -235,6 +235,8 @@ const ast::Expr* Parser::parse_closure(ast::BumpArena& arena,
         expect(lexer::TokenKind::RBracket, "']' closing closure capture list");
     }
 
+    // The body sees only what is captured.
+    auto* outer_names = std::exchange(default_names_, nullptr);
     expect(lexer::TokenKind::LParen, "'(' for closure parameter list");
     auto params = parse_param_list(arena, false, false);
     expect(lexer::TokenKind::RParen, "')' closing closure parameter list");
@@ -244,6 +246,7 @@ const ast::Expr* Parser::parse_closure(ast::BumpArena& arena,
         ret = parse_type(arena);
 
     const ast::BlockStmt* body = parse_block(arena);
+    default_names_ = outer_names;
     return arena.make<ast::Expr>(ast::Expr{
         .span = merge_span(start, body->span),
         .kind = ast::ClosureExpr{

@@ -100,6 +100,8 @@ constexpr std::array kAround{
            "struct W#![T] { n: T; fun run(self: *Self) { @ } }"},
     Around{"{ const s# = W#.{ n: 1 }; _ = s#.n; }",
            "struct W# { n: i64; fun drop(self: *mut Self) { @ } }"},
+    Around{"w#();", "fun w#(x#: i64 = { @ yield 1; }) { _ = x#; }"},
+    Around{"w#(1);", "fun w#(x#: i64, y#: i64 = { @ yield x#; }) { _ = y#; }"},
     Around{"{ const t# = cor w#(); _ = wait t#; }",
            "fun w#() -> i64 { @ return 1; }"},
 };

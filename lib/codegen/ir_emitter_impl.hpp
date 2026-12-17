@@ -989,6 +989,8 @@ private:
     std::vector<llvm::Type*> local_types_;
     llvm::AllocaInst* active_region_slot_ = nullptr;
     std::vector<ControlTarget> control_stack_;
+    struct Operands;
+    std::vector<Operands*> operands_; ///< Those being computed, outermost first.
     std::size_t thunk_counter_ = 0;
 };
 

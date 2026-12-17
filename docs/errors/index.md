@@ -102,6 +102,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0055](S0055.md) | 'drop', 'fmt' or 'repr' with other parameters |
 | [S0056](S0056.md) | argument name that does not fit |
 | [S0058](S0058.md) | format specifier that does not fit the type |
+| [S0059](S0059.md) | default that uses a later parameter |
 
 ## Programs that were stopped
 

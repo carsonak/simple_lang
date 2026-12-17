@@ -129,6 +129,15 @@ struct HirCall {
     bool returns_nothing = false;            ///< `true` when the callee has no return type, so the call is only a statement.
 };
 
+/// @brief An argument of the call around the call that this is an argument of.
+///
+/// In `f(x, default(...))`, where `default` computes a parameter that the program
+/// left out, it stands for the argument `x` that is already computed.
+struct HirArgumentRef {
+    std::uint32_t index = 0; ///< Place in `HirCall::args` of the outer call.
+    bool is_lent = false;    ///< It is a pointer to the argument, not a copy.
+};
+
 /// @brief Typed subscript indexing expression (`target[index]`).
 struct HirIndex {
     std::unique_ptr<HirExpr> target; ///< Array or slice operand.
@@ -147,6 +156,7 @@ struct HirField {
 struct HirDeref {
     std::unique_ptr<HirExpr> target; ///< Pointer expression.
     bool check_gen_required = false; ///< `false` when static `Region` dominance proved check elision (`noalias`).
+    bool is_parameter = false; ///< The program wrote the name of a parameter that a default is lent.
 };
 
 /// @brief Typed address-of expression (`target.&` / `target.&mut`).
@@ -303,7 +313,7 @@ struct HirExpr {
         HirIndex, HirSlice, HirField, HirDeref, HirAddrOf, HirTry, HirStructLit,
         HirEnumLit, HirArrayLit, HirTupleLit, HirFormatExpr, HirClosure, HirIf,
         HirMatch, HirSelect, HirBoxAny, HirUnionWrap, HirBlockExpr,
-        HirRegionExpr>;
+        HirRegionExpr, HirArgumentRef>;
 
     TypeId type = kInvalidTypeId; ///< Resolved concrete TypeId.
     source::SourceSpan span;      ///< Originating source span.

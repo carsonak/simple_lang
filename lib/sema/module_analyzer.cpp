@@ -2,6 +2,7 @@
 /// @brief The passes over one module.
 
 #include "module_analyzer.hpp"
+#include "syntax_queries.hpp"
 
 #include "slang/hir/packed.hpp"
 #include "borrow_check.hpp"
@@ -87,6 +88,11 @@ void ModuleAnalyzer::pass2_lower_bodies()
     for (const std::string& name : concrete_names) {
         const auto& sig = fn_sigs_.at(name);
         const auto env_it = method_type_envs_.find(name);
+        // So that the ownership in a default is checked without a call, too.
+        for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
+            if (default_reads_params(*sig.ast, i))
+                (void)declare_default(name, i);
+        }
         lower_function(name, sig.ast, sig.owner_struct,
                        env_it != method_type_envs_.end()
                            ? env_it->second
@@ -198,7 +204,16 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
         const LocalId lid =
             declare_local(p.name, pty, true, true, p.span, std::nullopt,
                           std::nullopt, std::nullopt);
+        local_states_[lid].is_lent = i < sig.lent_params.size() && sig.lent_params[i];
         fn.params.push_back(lid);
+    }
+    for (const ast::Param& later : sig.later_params) {
+        // Declared so that the name does not mean something else, but without a
+        // value.
+        const LocalId lid =
+            declare_local(later.name, mod_.types.void_ty(), true, true,
+                          later.span, std::nullopt, std::nullopt, std::nullopt);
+        local_states_[lid].unusable = why_unusable(sig.later_params, later);
     }
 
     fn.body = lower_block(decl->body, {}, false, false, std::nullopt,

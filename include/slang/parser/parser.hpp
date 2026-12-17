@@ -168,6 +168,8 @@ private:
     std::optional<std::size_t> recovered_at_ = {}; ///< Where the last recover() ended.
     diag::DiagnosticEngine& diag_;
     support::Logger* logger_;
+    /// Receives the names in the default that is being read; null elsewhere.
+    std::vector<std::string_view>* default_names_ = nullptr;
     bool is_test_file_ = false; ///< The file is named `*_test.sl`.
 };
 

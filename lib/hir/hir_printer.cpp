@@ -303,6 +303,8 @@ private:
                 } else if constexpr (std::is_same_v<T, HirLocalRef>) {
                     if (e.is_move) out_ << "move ";
                     out_ << '%' << e.local_id << ':' << e.name;
+                } else if constexpr (std::is_same_v<T, HirArgumentRef>) {
+                    out_ << "argument " << e.index << (e.is_lent ? ".&" : "");
                 } else if constexpr (std::is_same_v<T, HirGlobalRef>) {
                     out_ << '@' << e.name;
                 } else if constexpr (std::is_same_v<T, HirUnary>) {

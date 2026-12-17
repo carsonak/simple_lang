@@ -851,9 +851,9 @@ private:
                                   types_[p.type].name);
             if (has_default)
                 params += " = " + value(p.type, kMostDepth - 1);
-        }
-        for (const Param& p : f.params)
+            // The defaults after it may read it.
             variables_.push_back({p.name, p.type, false});
+        }
         // Where it is not inlined, the optimizer cannot know the arguments.
         if (choices_.below(2) != 0)
             line("@[noinline]");

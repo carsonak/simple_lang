@@ -70,18 +70,37 @@ ModuleAnalyzer::lower_name_or_value(const ast::Expr* expr)
     return lower_expr(expr, kInvalidTypeId);
 }
 
+std::unique_ptr<HirExpr> ModuleAnalyzer::read_local(const ScopeLocal& local,
+                                                    source::SourceSpan span)
+{
+    if (!local.unusable.empty()) {
+        report_once(Code::S0059, local.unusable, span,
+                    "a default may read the parameters before it");
+        return error_expr(span);
+    }
+    auto ref = std::make_unique<HirExpr>(HirExpr{
+        .type = local.type,
+        .span = span,
+        .kind = HirLocalRef{.local_id = local.id, .name = local.name},
+    });
+    if (!local.is_lent)
+        return ref;
+    const TypeId seen =
+        std::get<PointerType>(mod_.types.get(local.type).kind).pointee;
+    return std::make_unique<HirExpr>(HirExpr{
+        .type = seen,
+        .span = span,
+        .kind = HirDeref{.target = std::move(ref), .is_parameter = true},
+    });
+}
+
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
                                  source::SourceSpan span)
 {
     const std::string raw_name(id.name);
-    if (auto* loc = lookup_local(raw_name)) {
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = loc->type,
-            .span = span,
-            .kind = HirLocalRef{.local_id = loc->id, .name = loc->name},
-        });
-    }
+    if (const auto* loc = lookup_local(raw_name))
+        return read_local(*loc, span);
     if (const std::string* imported = find_import(raw_name, span)) {
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.void_ty(),

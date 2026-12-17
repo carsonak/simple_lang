@@ -307,7 +307,8 @@ private:
             std::is_same_v<T, HirIntLit> || std::is_same_v<T, HirFloatLit> ||
             std::is_same_v<T, HirCharLit> || std::is_same_v<T, HirStringLit> ||
             std::is_same_v<T, HirBoolLit> || std::is_same_v<T, HirLocalRef> ||
-            std::is_same_v<T, HirGlobalRef>);
+            std::is_same_v<T, HirGlobalRef> ||
+            std::is_same_v<T, HirArgumentRef>);
     }
 
     void check(const HirClosure& e, const HirExpr&) { visit_all(e.captures); }

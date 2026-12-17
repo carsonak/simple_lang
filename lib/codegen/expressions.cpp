@@ -22,6 +22,32 @@ namespace slang::codegen {
 
 using namespace slang::hir;
 
+/// @brief Operands that are computed one after the other.
+struct IrEmitter::Operands {
+    /// @brief Makes room for the operands.
+    /// @param count Number of them.
+    explicit Operands(std::size_t count)
+        : values(count, nullptr), slots(count, nullptr), is_lent(count, false)
+    {
+    }
+
+    /// @brief Puts an operand in memory, if it is not there yet.
+    /// @param emitter Where to add code.
+    /// @param index Which one.
+    /// @return Its address.
+    llvm::Value* lend(IrEmitter& emitter, std::size_t index)
+    {
+        if (slots[index] == nullptr)
+            slots[index] = emitter.spill(values[index], "lent.arg");
+        is_lent[index] = true;
+        return slots[index];
+    }
+
+    std::vector<llvm::Value*> values;     ///< Null while not computed.
+    std::vector<llvm::AllocaInst*> slots; ///< Where it is in memory, or null.
+    std::vector<bool> is_lent;            ///< Another call got the address.
+};
+
 llvm::Value* IrEmitter::emit_expr(const HirExpr* expr)
 {
     if (expr == nullptr)
@@ -58,6 +84,10 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 if (e.is_move)
                     set_flag(local_flags_[e.local_id], false);
                 return val;
+            } else if constexpr (std::is_same_v<T, HirArgumentRef>) {
+                Operands& outer = *operands_[operands_.size() - 2];
+                return e.is_lent ? outer.lend(*this, e.index)
+                                 : outer.values[e.index];
             } else if constexpr (std::is_same_v<T, HirGlobalRef>) {
                 return emit_global_ref(e, expr);
             } else if constexpr (std::is_same_v<T, HirUnary>) {
@@ -344,7 +374,8 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
         if (!is_trivial_operand(exprs[steps[step]].get()))
             last_complex = step;
     }
-    std::vector<llvm::Value*> vals(exprs.size(), nullptr);
+    Operands all(exprs.size());
+    operands_.push_back(&all);
     std::vector<llvm::AllocaInst*> held;
     for (std::size_t step = 0; step < steps.size(); ++step) {
         const HirExpr* expr = exprs[steps[step]].get();
@@ -355,12 +386,23 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
             val = llvm::ConstantInt::get(i8_ty_, 0);
         if (step < last_complex && val != nullptr &&
             type_needs_drop(hir_, expr->type))
-            held.push_back(hold_temporary(val, expr->type).second);
-        vals[steps[step]] = val;
+        {
+            const auto [slot, flag] = hold_temporary(val, expr->type);
+            all.slots[steps[step]] = slot;
+            held.push_back(flag);
+        }
+        all.values[steps[step]] = val;
     }
+    operands_.pop_back();
     for (llvm::AllocaInst* flag : held)
         set_flag(flag, false);
-    return vals;
+    // A default may have changed a value with a mark such as `Cell`.
+    for (std::size_t i = 0; i < exprs.size(); ++i) {
+        if (all.is_lent[i])
+            all.values[i] = builder_.CreateLoad(all.values[i]->getType(),
+                                                all.slots[i]);
+    }
+    return std::move(all.values);
 }
 
 } // namespace slang::codegen

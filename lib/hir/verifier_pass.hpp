@@ -164,6 +164,7 @@ private:
     void check(const HirLocalRef& e, const HirExpr& expr);
 
     void check(const HirGlobalRef& e, const HirExpr& expr);
+    void check(const HirArgumentRef& e, const HirExpr& expr);
 
     void check(const HirUnary& e, const HirExpr& expr);
 
@@ -238,6 +239,7 @@ private:
     std::vector<bool> is_defined_;  ///< Per local: it is in reach here.
     std::vector<LocalId> declared_; ///< Locals in reach, in order.
     std::vector<Frame> frames_;
+    std::vector<const HirCall*> calls_; ///< Those around the expression.
     bool is_reachable_ = true;
 };
 

@@ -400,7 +400,8 @@ private:
                       std::is_same_v<T, HirCharLit> ||
                       std::is_same_v<T, HirStringLit> ||
                       std::is_same_v<T, HirBoolLit> ||
-                      std::is_same_v<T, HirGlobalRef>);
+                      std::is_same_v<T, HirGlobalRef> ||
+                      std::is_same_v<T, HirArgumentRef>);
     }
 
     void visit_kind(std::unique_ptr<HirExpr>& expr, HirLocalRef& ref, Use use)
@@ -449,7 +450,7 @@ private:
             if (u.operand != nullptr && is_borrowed_value(*u.operand) &&
                 type_needs_drop(mod_, u.operand->type)) {
                 visit(u.operand, Use::Borrow);
-                report_place_move(expr->type, expr->span);
+                report_place_move(*expr);
                 return;
             }
             visit(u.operand, use);
@@ -723,11 +724,24 @@ private:
         if (is_clonable(expr->type))
             wrap_clone(expr);
         else
-            report_place_move(expr->type, expr->span);
+            report_place_move(*expr);
     }
 
-    void report_place_move(TypeId type, source::SourceSpan span)
+    /// @brief Reports that a value cannot leave the place where it is.
+    /// @param place The field, element, or pointee.
+    void report_place_move(const HirExpr& place)
     {
+        const TypeId type = place.type;
+        const auto span = place.span;
+        if (const auto* deref = std::get_if<HirDeref>(&place.kind);
+            deref != nullptr && deref->is_parameter) {
+            report(Code::S0024,
+                   support::format("a default cannot take '{}' away from the "
+                                   "function",
+                                   std::get<HirLocalRef>(deref->target->kind).name),
+                   span, "make a copy, such as 'String(s)'");
+            return;
+        }
         report(Code::S0024,
                support::format("cannot move a value of type '{}' out of a field, "
                            "element, or pointer",

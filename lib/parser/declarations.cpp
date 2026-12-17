@@ -8,6 +8,7 @@
 
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace slang::parser {
@@ -231,8 +232,11 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
             expect(lexer::TokenKind::Colon, "':' after parameter name");
             const ast::TypeNode* ty = parse_type(arena);
             const ast::Expr* def_val = nullptr;
+            std::vector<std::string_view> names;
             if (match(lexer::TokenKind::Equal)) {
+                auto* outer = std::exchange(default_names_, &names);
                 def_val = parse_expr(arena);
+                default_names_ = outer;
                 if (!is_called_by_name)
                     diag_.report(
                         Code::P0016,
@@ -257,6 +261,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
                 .name = name,
                 .type = ty,
                 .default_value = def_val,
+                .default_names = arena.alloc_span(names),
                 .span = merge_span(pstart, previous().span),
             });
         }

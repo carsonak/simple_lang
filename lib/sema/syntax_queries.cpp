@@ -2,6 +2,7 @@
 /// @brief Implementation of the questions about syntax.
 
 #include "syntax_queries.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -65,6 +66,29 @@ bool is_number_literal(const ast::Expr* e)
         e = u->operand;
     return std::holds_alternative<ast::IntLitExpr>(e->kind) ||
            std::holds_alternative<ast::FloatLitExpr>(e->kind);
+}
+
+bool default_reads_params(const ast::FunDecl& decl, std::size_t index)
+{
+    return std::ranges::any_of(
+        decl.params, [&names = decl.params[index].default_names](const auto& p) {
+            return std::ranges::contains(names, p.name);
+        });
+}
+
+std::string why_unusable(std::span<const ast::Param> later,
+                         const ast::Param& used)
+{
+    const ast::Param& own = later.front();
+    if (own.name == used.name)
+        return support::format("the default of '{}' uses '{}' itself", own.name,
+                               own.name);
+    if (std::ranges::contains(used.default_names, own.name))
+        return support::format("the defaults of '{}' and '{}' use each other",
+                               own.name, used.name);
+    return support::format("the default of '{}' uses '{}', which comes after it; "
+                           "declare '{}' before '{}'",
+                           own.name, used.name, used.name, own.name);
 }
 
 bool mentions_generic(const ast::TypeNode* node,
