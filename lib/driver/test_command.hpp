@@ -50,17 +50,24 @@ struct TestCase {
     std::string traps;               ///< Code it must stop with, or empty.
 };
 
+/// @brief How tests run.
+struct TestLimits {
+    std::chrono::seconds timeout{10}; ///< Longest time of one test; 0 for no limit.
+    bool fail_fast = false;           ///< Whether the first failure ends all tests.
+};
+
 /// @brief Runs each test in a process of its own, several at a time.
 ///
-/// A test runs in the directory of its file, so that it finds files it needs.
+/// A test runs in the directory of its file, so that it finds files it needs. It
+/// can make a directory of its own beside @p exe, which is removed after it.
 /// @param exe Executable whose first argument is the index of a test.
 /// @param tests Tests, in the order of their index.
-/// @param timeout Longest time of one test; 0 for no limit.
+/// @param limits When to stop them.
 /// @param out Receives the failures and a summary.
 /// @return `0` when every test passed, otherwise `1`.
 [[nodiscard]] int run_test_cases(const std::filesystem::path& exe,
                                  std::span<const TestCase> tests,
-                                 std::chrono::seconds timeout,
+                                 TestLimits limits,
                                  std::ostream& out);
 
 } // namespace slang::driver

@@ -73,14 +73,17 @@ struct Outcome {
 /// @param paths Its arguments.
 /// @param filter Value of `--filter`.
 /// @param timeout Value of `--timeout`.
+/// @param fail_fast Whether `--fail-fast` is given.
 Outcome run_tests(std::vector<std::string> paths, std::string filter = {},
-                  std::chrono::seconds timeout = std::chrono::seconds(10))
+                  std::chrono::seconds timeout = std::chrono::seconds(10),
+                  bool fail_fast = false)
 {
     DriverOptions options;
     options.command = Command::Test;
     options.input_files = std::move(paths);
     options.test_filter = std::move(filter);
     options.test_timeout = timeout;
+    options.fail_fast = fail_fast;
     std::istringstream in;
     std::ostringstream out;
     std::ostringstream err;
@@ -129,6 +132,88 @@ import std.io;
     const Outcome one = run_tests({project.at("src")}, "util.passes");
     CHECK(one.status == 0);
     CHECK(one.out == "1 passed\n");
+}
+
+TEST_CASE("A failed check is recorded and the test goes on",
+          "[driver][test_command]")
+{
+    const Project project;
+    project.write("src/c/c_test.sl", R"(import std.core;
+fun one(n: i64) { check(n == 1, msg: f"n is {n}"); }
+@[test] fun fine() { check(true); one(1); }
+@[test] fun table() { for n <- [1, 2, 3] { one(n); } println("the end"); }
+@[test] fun then_stops() { one(4); assert(1 == 2); }
+@[test] @[traps("RT0015")] fun expected_stop() { one(5); assert(1 == 2); }
+@[test] @[traps("RT0015")] fun no_stop() { one(6); }
+@[test] fun elsewhere() { const t = cor one(7); wait t; }
+@[test] fun err() -> Result![(), str] { one(8); return Result.Err("bad"); }
+@[test] fun moved() {
+    const s = String("a");
+    const keep = fun(t: String) -> String { return t; };
+    check(1 == 2, msg: keep(String(s)).as_str());
+    println(s.as_str());
+}
+)");
+    const Outcome all = run_tests({project.at("")});
+    INFO(all.out << all.err);
+    CHECK(all.status == 1);
+    CHECK(all.out.ends_with("\n1 passed, 7 failed\n"));
+    CHECK(all.out.contains(":4): 2 checks failed\n"));
+    CHECK(all.out.contains("check failed: n == 1\n"));
+    CHECK(all.out.contains("left:  2\n"));
+    CHECK(all.out.contains("n is 3\n"));
+    CHECK(all.out.contains("\n    the end\n"));
+    CHECK(all.out.contains(":5): 1 check failed, and it stopped with RT0015\n"));
+    CHECK(all.out.contains(":6): 1 check failed\n"));
+    CHECK(all.out.contains(":7): 1 check failed\n"));
+    CHECK(all.out.contains(":8): 1 check failed\n"));
+    CHECK(all.out.contains("error: bad\n"));
+}
+
+TEST_CASE("With --fail-fast the first failure ends all tests", "[driver][test_command]")
+{
+    const Project project;
+    std::string text = "@[test] fun a() { check(1 == 2); println(\"more\"); }\n";
+    for (int i = 0; i < 40; ++i)
+        text += std::format("@[test] fun t{}() {{ for {{ }} }}\n", i);
+    project.write("src/c/c_test.sl", text);
+    const auto start = std::chrono::steady_clock::now();
+    const Outcome all =
+        run_tests({project.at("")}, {}, std::chrono::seconds(60), true);
+    INFO(all.out << all.err);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(50));
+    CHECK(all.status == 1);
+    CHECK(all.out.ends_with("\n0 passed, 1 failed, 40 not run\n"));
+    CHECK_FALSE(all.out.contains("more"));
+}
+
+TEST_CASE("The directory of a test is gone after it", "[driver][test_command]")
+{
+    const Project project;
+    project.write("src/d/d_test.sl", R"(import std.fs;
+import std.testing;
+fun fill() {
+    const path = f"{testing.temp_dir()}/file";
+    assert(fs.write_all(path, b"x").is_ok());
+    println(f"at {testing.temp_dir()}");
+    assert(fs.read_text("missing").is_ok());
+}
+@[test] fun stops() { fill(); }
+@[test] fun endless() { println(f"at {testing.temp_dir()}"); for { } }
+)");
+    const Outcome all =
+        run_tests({project.at("")}, {}, std::chrono::seconds(1));
+    INFO(all.out << all.err);
+    CHECK(all.out.ends_with("\n0 passed, 2 failed\n"));
+    std::size_t found = 0;
+    for (std::size_t at = all.out.find("at /"); at != std::string::npos;
+         at = all.out.find("at /", at + 1)) {
+        const fs::path path =
+            all.out.substr(at + 3, all.out.find('\n', at) - at - 3);
+        CHECK_FALSE(fs::exists(path));
+        ++found;
+    }
+    CHECK(found >= 2);
 }
 
 TEST_CASE("slangc test finds the tests that its arguments name",
@@ -189,6 +274,8 @@ TEST_CASE("Only slangc test takes test files and their options",
     for (const char* time : {"--timeout=", "--timeout=1s", "--timeout=-1"})
         CHECK_FALSE(parse({"test", time}).has_value());
     CHECK_FALSE(parse({"run", "a.sl", "--filter=x"}).has_value());
+    CHECK_FALSE(parse({"run", "a.sl", "--fail-fast"}).has_value());
+    CHECK(parse({"test", "--fail-fast"})->fail_fast);
     for (const char* command : {"run", "build", "check"})
         CHECK_FALSE(parse({command, "a_test.sl"}).has_value());
 }

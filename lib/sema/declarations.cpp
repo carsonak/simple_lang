@@ -44,6 +44,8 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
                 } else if constexpr (std::is_same_v<T, ast::ConstDecl>) {
                     register_const_decl(&decl, prefix);
                 } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
+                    if (prog->is_test_file)
+                        test_files_.insert(decl.span.start.file);
                     check_test_marks(decl, prog->is_test_file &&
                                                decl.owner.empty());
                     if (decl.owner.empty())

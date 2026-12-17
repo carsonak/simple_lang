@@ -581,6 +581,7 @@ void IrEmitter::emit_panic_call(const HirCall& call)
 
 void IrEmitter::emit_assert_call(const HirCall& call)
 {
+    const bool goes_on = call.callee_name == "__slang_check";
     const HirExpr& condition = *call.args.front();
     const auto* binary = std::get_if<HirBinary>(&condition.kind);
     const bool compares = binary != nullptr &&
@@ -602,8 +603,10 @@ void IrEmitter::emit_assert_call(const HirCall& call)
     auto* ok = llvm::BasicBlock::Create(ctx_, "assert.ok", cur_llvm_fn_);
     builder_.CreateCondBr(holds, ok, fails);
     builder_.SetInsertPoint(fails);
+    const std::size_t depth = cleanups_.size();
     llvm::Value* buf = begin_print();
-    emit_append_cstr(buf, support::format("assertion failed: {}",
+    emit_append_cstr(buf, support::format("{} failed: {}",
+                                          goes_on ? "check" : "assertion",
                                           source_text(condition.span)));
     if (compares) {
         emit_append_cstr(buf, "\n  left:  ");
@@ -617,7 +620,14 @@ void IrEmitter::emit_assert_call(const HirCall& call)
         emit_append_cstr(buf, "\n  ");
         emit_value_to_fmt_buf(buf, message, call.args[1]->type, false);
     }
-    emit_panic(buf, diag::Code::RT0015);
+    if (goes_on) {
+        emit_append_cstr(buf, place_line());
+        builder_.CreateCall(
+            rt_fn("slang_rt_test_check_failed", void_ty_, {ptr_ty_}), {buf});
+        end_statement(depth);
+    } else {
+        emit_panic(buf, diag::Code::RT0015);
+    }
     builder_.CreateBr(ok);
     builder_.SetInsertPoint(ok);
 }

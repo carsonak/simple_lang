@@ -61,9 +61,9 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
             .kind = std::move(hc),
         });
     }
-    if ((id.name == "panic" || id.name == "assert") &&
+    if ((id.name == "panic" || id.name == "assert" || id.name == "check") &&
         lookup_local(id.name) == nullptr)
-        return lower_stop_call(id.name == "panic", call, span);
+        return lower_stop_call(id.name, call, span);
     if (id.name == "derive_to_json" && call.args.size() == 2)
         return lower_derive_to_json(call, span);
     if (id.name == "hash_value" && call.args.size() == 1) {
@@ -95,10 +95,16 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_stop_call(bool is_panic, const ast::CallExpr& call,
+ModuleAnalyzer::lower_stop_call(std::string_view name, const ast::CallExpr& call,
                                 source::SourceSpan span)
 {
-    const std::string_view name = is_panic ? "panic" : "assert";
+    const bool is_panic = name == "panic";
+    if (name == "check" && !test_files_.contains(span.start.file)) {
+        diag_.report(Code::S0045,
+                     "'check' is only for files named '*_test.sl'", span,
+                     "'assert' stops the program, also outside of tests");
+        return error_expr(span);
+    }
     CallSite site{.args = call.args, .span = span};
     if (is_panic ? !bind_builtin_arguments(site, {"message"}, {}, name,
                                            derived_code_, diag_)
@@ -106,7 +112,7 @@ ModuleAnalyzer::lower_stop_call(bool is_panic, const ast::CallExpr& call,
                                            derived_code_, diag_))
         return error_expr(span);
     HirCall hc;
-    hc.callee_name = is_panic ? "__slang_panic" : "__slang_assert";
+    hc.callee_name = support::format("__slang_{}", name);
     hc.returns_nothing = !is_panic;
     for (const ast::Expr* arg : site.args) {
         if (arg == nullptr)

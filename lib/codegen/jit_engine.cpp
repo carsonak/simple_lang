@@ -88,6 +88,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_set_args", &slang_rt_set_args);
     bind("slang_rt_args_count", &slang_rt_args_count);
     bind("slang_rt_arg_at", &slang_rt_arg_at);
+    bind("slang_rt_test_directory", &slang_rt_test_directory);
 
     bind("slang_rt_bigint_from_i64", &slang_rt_bigint_from_i64);
     bind("slang_rt_bigint_from_str", &slang_rt_bigint_from_str);

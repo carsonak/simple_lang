@@ -286,7 +286,7 @@ private:
     /// @brief Emits `panic(message)`.
     void emit_panic_call(const HirCall& call);
 
-    /// @brief Emits `assert(condition)`.
+    /// @brief Emits `assert(condition)` or `check(condition)`.
     ///
     /// When it fails, the text of the condition is printed, and for a
     /// comparison also both values.

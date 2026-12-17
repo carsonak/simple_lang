@@ -42,6 +42,7 @@ struct AnalyzerState {
     HirModule mod_;
     /// Names declared at the top level, to find one declared twice.
     std::set<std::string> top_symbols_;
+    std::set<std::uint32_t> test_files_; ///< Files named `*_test.sl`.
     /// Structs as written, by qualified name; generic ones have no type until used.
     std::map<std::string, const ast::StructDecl*> struct_decls_;
     /// Enums as written, by qualified name.

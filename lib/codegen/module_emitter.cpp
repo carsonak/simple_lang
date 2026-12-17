@@ -200,7 +200,9 @@ llvm::Function* IrEmitter::emit_run_entry()
                 auto* block = llvm::BasicBlock::Create(ctx_, "test", fn);
                 choice->addCase(llvm::ConstantInt::get(i64_ty_, i), block);
                 builder_.SetInsertPoint(block);
-                builder_.CreateRet(builder_.CreateCall(tests[i], {}));
+                builder_.CreateRet(builder_.CreateCall(
+                    rt_fn("slang_rt_test_status", i64_ty_, {i64_ty_}),
+                    {builder_.CreateCall(tests[i], {})}));
             }
             builder_.SetInsertPoint(none);
             builder_.CreateRet(llvm::ConstantInt::get(i64_ty_, 2));

@@ -63,6 +63,21 @@ std::string_view trap_code(const support::ProcessResult& result)
                                          : text.substr(at, end - at);
 }
 
+/// @brief Counts the checks of a test that did not hold.
+/// @param err What the test wrote to stderr.
+/// @return Number of lines that report one.
+std::size_t count_failed_checks(std::string_view err)
+{
+    constexpr std::string_view kStart = "check failed: ";
+    std::size_t count = 0;
+    while (!err.empty()) {
+        if (err.starts_with(kStart))
+            ++count;
+        err.remove_prefix(std::min(err.find('\n'), err.size() - 1) + 1);
+    }
+    return count;
+}
+
 /// @brief Says what is wrong with the way in which a test ended.
 /// @param test Test that ran.
 /// @param result How it ended.
@@ -72,17 +87,27 @@ std::string find_failure(const TestCase& test,
                          const support::ProcessResult& result,
                          std::chrono::seconds timeout)
 {
+    const std::size_t checks = count_failed_checks(result.err);
+    const std::string failed =
+        checks == 0 ? ""
+                    : support::format("{} check{} failed", checks,
+                                      checks == 1 ? "" : "s");
+    const auto also = [&failed](std::string end) {
+        return failed.empty() ? end : support::format("{}, and it {}", failed, end);
+    };
     if (result.timed_out)
-        return support::format("ran for more than {} s", timeout.count());
+        return also(support::format("ran for more than {} s", timeout.count()));
     const std::string_view trap = trap_code(result);
+    if (checks != 0 && (trap == test.traps || trap.empty()))
+        return failed;
     if (test.traps.empty() ? result.succeeded() : trap == test.traps)
         return {};
     const std::string end =
         trap.empty() ? support::format("ended with {}", result.describe())
                      : support::format("stopped with {}", trap);
     return test.traps.empty()
-               ? end
-               : support::format("{}, not with {}", end, test.traps);
+               ? also(end)
+               : also(support::format("{}, not with {}", end, test.traps));
 }
 
 /// @brief Writes the last lines of a text, indented.
@@ -90,7 +115,7 @@ std::string find_failure(const TestCase& test,
 /// @param out Destination.
 void write_indented(std::string_view text, std::ostream& out)
 {
-    constexpr std::ptrdiff_t kMostLines = 40;
+    constexpr std::ptrdiff_t kMostLines = 200;
     const auto lines = std::ranges::count(text, '\n');
     if (lines > kMostLines) {
         out << "    ... " << lines - kMostLines << " lines left out\n";
@@ -141,29 +166,43 @@ find_test_modules(std::span<const std::string> paths,
 
 int run_test_cases(const std::filesystem::path& exe,
                    std::span<const TestCase> tests,
-                   std::chrono::seconds timeout, std::ostream& out)
+                   TestLimits limits, std::ostream& out)
 {
     struct Outcome {
+        bool has_run = false;
         std::string failure;
         support::ProcessResult result;
     };
     std::vector<Outcome> outcomes(tests.size());
     std::atomic<std::size_t> next = 0;
+    std::atomic<bool> stop = false;
     const auto work = [&] {
-        for (std::size_t i = next++; i < tests.size(); i = next++) {
+        for (std::size_t i = next++; i < tests.size() && !stop; i = next++) {
+            const fs::path own = exe.parent_path() / std::to_string(i);
             auto result = support::run_process(support::ProcessRequest{
-                .args = {exe.string(), std::to_string(i)},
+                .args = {exe.string(), std::to_string(i), own.string(),
+                         limits.fail_fast ? "1" : "0"},
                 .directory = tests[i].file.parent_path(),
-                .timeout = timeout,
+                .timeout = limits.timeout,
                 .output_limit = kOutputLimit,
+                .stop = &stop,
             });
+            std::error_code ec;
+            fs::remove_all(own, ec);
+            // It was ended because of another test, which says nothing about it.
+            if (stop && !(result && result->succeeded()))
+                continue;
+            outcomes[i].has_run = true;
             if (!result) {
                 outcomes[i].failure = std::move(result.error());
-                continue;
+            } else {
+                outcomes[i].failure =
+                    find_failure(tests[i], *result, limits.timeout);
+                if (!outcomes[i].failure.empty())
+                    outcomes[i].result = *std::move(result);
             }
-            outcomes[i].failure = find_failure(tests[i], *result, timeout);
-            if (!outcomes[i].failure.empty())
-                outcomes[i].result = *std::move(result);
+            if (limits.fail_fast && !outcomes[i].failure.empty())
+                stop = true;
         }
     };
     {
@@ -176,8 +215,11 @@ int run_test_cases(const std::filesystem::path& exe,
     }
 
     std::size_t failed = 0;
+    std::size_t left_out = 0;
     for (std::size_t i = 0; i < tests.size(); ++i) {
-        const auto& [failure, result] = outcomes[i];
+        const auto& [has_run, failure, result] = outcomes[i];
+        if (!has_run)
+            ++left_out;
         if (failure.empty())
             continue;
         ++failed;
@@ -186,9 +228,11 @@ int run_test_cases(const std::filesystem::path& exe,
         write_indented(result.out, out);
         write_indented(result.err, out);
     }
-    out << tests.size() - failed << " passed";
+    out << tests.size() - failed - left_out << " passed";
     if (failed != 0)
         out << ", " << failed << " failed";
+    if (left_out != 0)
+        out << ", " << left_out << " not run";
     out << '\n';
     return failed == 0 ? 0 : 1;
 }

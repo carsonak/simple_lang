@@ -30,7 +30,8 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
         llvm::Type* type = lower_type(res_ty);
         return type->isVoidTy() ? nullptr : llvm::PoisonValue::get(type);
     }
-    if (call.callee_name == "__slang_assert") {
+    if (call.callee_name == "__slang_assert" ||
+        call.callee_name == "__slang_check") {
         emit_assert_call(call);
         return nullptr;
     }

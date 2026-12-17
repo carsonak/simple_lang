@@ -43,6 +43,7 @@ struct DriverOptions {
     std::vector<std::string> run_args;    ///< Arguments after `--`, for the program.
     std::string output_path;              ///< Value of `-o`, or empty.
     std::string std_path;                 ///< Value of `--std-path`, or empty.
+    bool fail_fast = false;               ///< `--fail-fast`: stop at the first failed test.
     std::string test_filter;              ///< `--filter`: part of the names of the tests to run.
     std::chrono::seconds test_timeout{10}; ///< `--timeout` of each test; 0 for none.
     codegen::Sanitizer sanitizer = codegen::Sanitizer::None; ///< `--asan` or `--race`.

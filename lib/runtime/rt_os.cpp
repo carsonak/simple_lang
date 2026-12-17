@@ -449,14 +449,6 @@ void slang_rt_set_args(int32_t argc, const char* const* argv)
         store.args.emplace_back(argv[i] != nullptr ? argv[i] : "");
 }
 
-int64_t slang_rt_test_index(void)
-{
-    const SlangStr arg = slang_rt_arg_at(1);
-    int64_t index = -1;
-    const auto [end, error] = std::from_chars(arg.ptr, arg.ptr + arg.len, index);
-    return error == std::errc{} && end == arg.ptr + arg.len ? index : -1;
-}
-
 int64_t slang_rt_args_count(void)
 {
     auto& store = process_args_store();

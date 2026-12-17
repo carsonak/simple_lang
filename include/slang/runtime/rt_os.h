@@ -242,10 +242,6 @@ void slang_rt_set_args(int32_t argc, const char* const* argv);
 /// @return Argument count (`>= 0`).
 int64_t slang_rt_args_count(void);
 
-/// @brief Returns which test the program is to run.
-/// @return Number in the first argument, or -1 without one.
-int64_t slang_rt_test_index(void);
-
 /// @brief Returns the CLI argument at @p index as a SlangStr slice.
 /// @param index Zero-based argument index.
 /// @return UTF-8 SlangStr (empty if out of range).

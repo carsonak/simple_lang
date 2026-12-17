@@ -15,6 +15,7 @@
 #include "slang/runtime/rt_stack.h"
 #include "slang/runtime/rt_string.h"
 #include "slang/runtime/rt_sync.h"
+#include "slang/runtime/rt_test.h"
 #include "slang/runtime/rt_types.h"
 
 #endif // SLANG_RUNTIME_RUNTIME_ABI_H

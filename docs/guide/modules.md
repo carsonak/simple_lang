@@ -92,3 +92,56 @@ fun stops_outside_of_the_array() {
 ```
 
 `slangc test` runs all of them, each in its own process, and `slangc test --filter=double` some of them. A test fails when it stops or returns an `Err`. With `@[traps("RT0010")]` it has to stop, with exactly this code.
+
+`assert` ends the test. `check` takes the same arguments, records the failure, and goes on, so that one run shows every case that is wrong:
+
+```slang test
+fun double(x: i64) -> i64 { return 2 * x; }
+
+struct Case { name: str; input: i64; want: i64; }
+
+@[test]
+fun doubles_everything() {
+    const cases = [
+        Case.{ name: "zero", input: 0, want: 0 },
+        Case.{ name: "positive", input: 21, want: 42 },
+        Case.{ name: "negative", input: -3, want: -6 },
+    ];
+    for c <- cases {
+        check(double(c.input) == c.want, msg: c.name);
+    }
+}
+```
+
+Use `assert` for what the next lines rely on, such as the length of a list before its first element is read, and `check` for the rest. `check` exists only in test files.
+
+All tests run, also after a failure. `slangc test --fail-fast` stops at the first one.
+
+### Preparing and cleaning up
+
+What a test needs is made by a function that it calls, and cleaned up by a destructor:
+
+```slang test
+import std.fs;
+import std.testing;
+
+struct Notes {
+    path: String;
+
+    fun new() -> Notes {
+        const path = f"{testing.temp_dir()}/notes.txt";
+        assert(fs.write_all(path, b"first").is_ok());
+        return Notes.{ path: path };
+    }
+
+    fun drop(self: *mut Self) { println("no longer used"); }
+}
+
+@[test]
+fun notes_can_be_read() {
+    const notes = Notes();
+    check(fs.read_all(notes.path.as_str()).is_ok());
+}
+```
+
+A test that stops runs no destructors. Files therefore belong in `testing.temp_dir()`, a directory of the test's own, which `slangc test` removes in every case.

@@ -851,11 +851,11 @@ private:
 
     // builtins.cpp
 
-    /// @brief Lowers `panic(message)` and `assert(condition)`.
-    /// @param is_panic `true` for `panic`.
+    /// @brief Lowers `panic(message)`, `assert(condition)`, and `check(condition)`.
+    /// @param name Which of them.
     /// @param call Call as written.
     /// @param span Span of the call.
-    std::unique_ptr<HirExpr> lower_stop_call(bool is_panic,
+    std::unique_ptr<HirExpr> lower_stop_call(std::string_view name,
                                              const ast::CallExpr& call,
                                              source::SourceSpan span);
 

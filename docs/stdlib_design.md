@@ -165,6 +165,7 @@ deps = []
 | `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
 | `std.sync` | `AtomicI64`, `AtomicU64`, `AtomicBool`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
+| `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.json` | Region-backed `JsonValue` DOM (`parse`, `parse_reader`, `encode`, `encode_pretty`, `encode_writer`) + streaming `JsonReader![R]` / `JsonWriter![W]` |
 | `std.net` (not yet available) | `SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket` (non-blocking `epoll`-integrated) |
 | `std.crypto` (not yet available) | Pure-`simple_lang` SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, X25519, Ed25519 |

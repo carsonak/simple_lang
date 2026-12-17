@@ -294,7 +294,10 @@ private:
         const auto exe = std::filesystem::path(directory) / "tests";
         int status = build_tests(hir, tests, exe);
         if (status == 0)
-            status = run_test_cases(exe, tests, options_.test_timeout, out_);
+            status = run_test_cases(exe, tests,
+                                    {.timeout = options_.test_timeout,
+                                     .fail_fast = options_.fail_fast},
+                                    out_);
         std::filesystem::remove_all(directory, ec);
         return status;
     }

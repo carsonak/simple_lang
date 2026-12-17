@@ -498,13 +498,17 @@ private:
             visit(call.args[1], Use::Consume);
             return;
         }
-        if (name == "__slang_assert") {
+        const bool goes_on = name == "__slang_check";
+        if (goes_on || name == "__slang_assert") {
             visit(call.args[0], Use::Borrow);
-            // The message is made only when the program is about to stop.
+            // The message is made only when the condition does not hold.
             const Flow holds = flow_;
             for (std::size_t i = 1; i < call.args.size(); ++i)
                 visit(call.args[i], Use::Borrow);
-            flow_ = holds;
+            if (goes_on)
+                flow_.merge(holds);
+            else
+                flow_ = holds;
             return;
         }
         const auto it = functions_.find(name);

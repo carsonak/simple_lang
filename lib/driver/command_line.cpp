@@ -169,6 +169,10 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
         if (error != std::errc{} || end != last)
             return std::unexpected("'--timeout' takes a whole number of seconds");
         opts.test_timeout = std::chrono::seconds(seconds);
+    } else if (arg == "--fail-fast") {
+        if (opts.command != Command::Test)
+            return std::unexpected("'--fail-fast' is for 'slangc test'");
+        opts.fail_fast = true;
     } else if (arg == "--asan" || arg == "--race") {
         if (opts.command != Command::Build && opts.command != Command::Test)
             return std::unexpected(support::format(
@@ -396,6 +400,7 @@ Options of build and test:
 
 Options of test:
   --filter=<text>           Only tests with <text> in their full name
+  --fail-fast               Stop at the first failure
   --timeout=<seconds>       Time for each test (default 10, 0 for no limit)
 
 Options of dump tokens:

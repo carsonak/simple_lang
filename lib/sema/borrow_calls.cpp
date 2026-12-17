@@ -33,13 +33,17 @@ bool BorrowPass::lends_args(const HirCall& call) const
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
 {
-    if (call.callee_name == "__slang_assert") {
+    const bool goes_on = call.callee_name == "__slang_check";
+    if (goes_on || call.callee_name == "__slang_assert") {
         (void)eval(call.args[0].get());
-        // The message is made only when the program is about to stop.
+        // The message is made only when the condition does not hold.
         const Flow holds = flow_;
         for (std::size_t i = 1; i < call.args.size(); ++i)
             (void)eval(call.args[i].get());
-        flow_ = holds;
+        if (goes_on)
+            flow_.merge(holds);
+        else
+            flow_ = holds;
         return {};
     }
     const std::uint32_t start = stamp_;

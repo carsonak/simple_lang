@@ -67,7 +67,7 @@ The page of a code has these parts, in this order:
 
 ## Tests written in simple_lang
 
-`slangc test std` runs the tests of the standard library: functions marked `@[test]` in files named `*_test.sl`. `@[traps("RT0010")]` says that a test must stop with this code. Each test runs in its own process, so one that traps does not end the others.
+`slangc test std` runs the tests of the standard library: functions marked `@[test]` in files named `*_test.sl`. `@[traps("RT0010")]` says that a test must stop with this code. Each test runs in its own process, so one that traps does not end the others. `check` records a failure and goes on, `--fail-fast` stops at the first failed test, and `std.testing` has a directory for files that a test makes. The [guide](guide/modules.md#tests) shows how to write such tests, with tables of cases, preparation, and cleaning up.
 
 ## Freed memory and data races
 

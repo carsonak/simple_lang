@@ -217,6 +217,8 @@ run_process(const ProcessRequest& request)
             result.timed_out = true;
             ::kill(-*pid, SIGKILL);
         }
+        if (request.stop != nullptr && request.stop->load())
+            ::kill(-*pid, SIGKILL);
     }
     // What it wrote just before its end.
     drain(out_read, result.out, request.output_limit);
