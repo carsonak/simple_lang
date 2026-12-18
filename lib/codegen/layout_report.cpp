@@ -5,8 +5,10 @@
 
 #include <charconv>
 
+#include <llvm/IR/Constants.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Metadata.h>
 #include <llvm/IR/Module.h>
 
 #include "slang/support/format.hpp"
@@ -40,6 +42,27 @@ const llvm::StructType* find_type(const llvm::Module& module,
 {
     const auto* type = llvm::StructType::getTypeByName(module.getContext(), name);
     return type != nullptr && !type->isOpaque() ? type : nullptr;
+}
+
+/// @brief Which declared field each stored field of a struct is.
+/// @param module The IR, with the order the emitter recorded.
+/// @param hs The struct.
+/// @return For each stored position, the declared field's number.
+std::vector<std::size_t> stored_order(const llvm::Module& module,
+                                      const hir::HirStruct& hs)
+{
+    std::vector<std::size_t> order(hs.fields.size());
+    for (std::size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    const auto* md = module.getNamedMetadata("slang.fields." + hs.name);
+    if (md == nullptr || md->getNumOperands() == 0)
+        return order;
+    const llvm::MDNode* node = md->getOperand(0);
+    for (unsigned i = 0; i < node->getNumOperands() && i < order.size(); ++i)
+        if (const auto* c = llvm::mdconst::dyn_extract<llvm::ConstantInt>(
+                node->getOperand(i)))
+            order[i] = c->getZExtValue();
+    return order;
 }
 
 } // namespace
@@ -89,9 +112,13 @@ void print_layout(const hir::HirModule& hir, const llvm::Module& module,
             continue;
         }
         // Unused bytes lie between the end of a field and the next offset.
+        // Fields are listed where they are stored, which the emitter records
+        // when it stored them in another order than declared.
+        const auto declared = stored_order(module, hs);
         std::uint64_t unused = 0;
         std::string lines;
         for (std::size_t i = 0; i < hs.fields.size(); ++i) {
+            const hir::HirStructField& field = hs.fields[declared[i]];
             const std::uint64_t at = sl->getElementOffset(static_cast<unsigned>(i));
             const std::uint64_t field_size =
                 dl.getTypeAllocSize(type->getElementType(static_cast<unsigned>(i)));
@@ -100,8 +127,7 @@ void print_layout(const hir::HirModule& hir, const llvm::Module& module,
                     ? sl->getElementOffset(static_cast<unsigned>(i + 1))
                     : size;
             lines += support::format("  {:>4}  {}: {} ({} bytes)\n", at,
-                                     hs.fields[i].name,
-                                     hir.types.to_string(hs.fields[i].type),
+                                     field.name, hir.types.to_string(field.type),
                                      field_size);
             if (next > at + field_size) {
                 lines += support::format("  {:>4}  {} unused\n", at + field_size,

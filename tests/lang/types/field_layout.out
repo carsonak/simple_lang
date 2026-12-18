@@ -1,0 +1,5 @@
+Mixed.{ a: 1, b: 2, c: 3, d: 4 } Mixed.{ a: 1, b: 2, c: 9, d: 4 }
+false true 9 6
+2 2
+drop first
+drop second

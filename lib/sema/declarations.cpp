@@ -248,6 +248,7 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
             .name = name,
             .is_pub = decl->is_pub,
             .is_packed = decl->is_packed,
+            .keeps_order = has_mark(decl->attrs, "layout"),
             .is_cell = has_mark(decl->attrs, "cell"),
             .derives_order = has_mark(decl->attrs, "derive"),
             .coroutines = coroutine_use(*decl),
@@ -278,8 +279,12 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
             if (!is_unsafe_author)
                 why = "only a struct with '@[unsafe]' methods can change "
                       "through a '*T'";
-        } else if (mark.name == "repr") {
-            continue;
+        } else if (mark.name == "layout") {
+            if (mark.arg != "c")
+                why = "write '@[layout(c)]', to keep the fields in the order "
+                      "they are written";
+            else if (decl.is_packed)
+                why = "a packed struct keeps its order already";
         } else if (mark.name == "derive") {
             if (mark.arg != "Ord")
                 why = "write '@[derive(Ord)]', for '<' and '<=>' by fields; "
@@ -287,7 +292,7 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
         } else if (mark.name != "coroutines") {
             why = support::format("a struct has no mark '{}'", mark.name);
             support::Closest near(mark.name);
-            for (const std::string_view known : {"cell", "repr", "derive", "coroutines"})
+            for (const std::string_view known : {"cell", "layout", "derive", "coroutines"})
                 near.offer(known);
             hint = near.hint();
         } else if (mark.arg != "any" && mark.arg != "one") {

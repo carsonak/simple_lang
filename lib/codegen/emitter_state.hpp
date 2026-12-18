@@ -165,6 +165,9 @@ struct EmitterState {
     std::vector<llvm::StructType*> enum_types_;
     /// Structs whose body is set.
     std::vector<bool> struct_defined_;
+    /// By number of the struct: where each declared field is stored, or empty
+    /// when the fields are stored as declared.
+    std::vector<std::vector<std::uint32_t>> field_slots_;
     /// Enums whose body is set.
     std::vector<bool> enum_defined_;
     /// First failure, or empty.

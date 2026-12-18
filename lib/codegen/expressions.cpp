@@ -114,7 +114,8 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                     return builder_.CreateLoad(lower_type(expr->type), ptr);
                 }
                 llvm::Value* agg = emit_borrow(e.target.get());
-                return builder_.CreateExtractValue(agg, e.field_index);
+                return builder_.CreateExtractValue(
+                    agg, member_slot(e.target->type, e.field_index));
             } else if constexpr (std::is_same_v<T, HirDeref>) {
                 llvm::Value* pval = emit_borrow(e.target.get());
                 if (const auto* pt = std::get_if<PointerType>(
@@ -135,7 +136,8 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 const auto vals = emit_operands(e.fields, e.order);
                 for (std::uint32_t i = 0; i < vals.size(); ++i) {
                     if (vals[i] != nullptr)
-                        agg = builder_.CreateInsertValue(agg, vals[i], i);
+                        agg = builder_.CreateInsertValue(
+                            agg, vals[i], member_slot(expr->type, i));
                 }
                 return agg;
             } else if constexpr (std::is_same_v<T, HirEnumLit>) {

@@ -223,7 +223,7 @@ void IrEmitter::emit_relocate_members(TypeId type, llvm::Value* ptr,
         }
         for (unsigned i = 0; i < hs.fields.size(); ++i) {
             member(builder_.CreateStructGEP(struct_types_[st->struct_id],
-                                            ptr, i),
+                                            ptr, member_slot(type, i)),
                    hs.fields[i].type);
         }
     } else if (const auto* tt = std::get_if<TupleType>(&kind)) {

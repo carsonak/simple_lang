@@ -230,8 +230,8 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
         if (std::holds_alternative<StructType>(kind) ||
             std::holds_alternative<TupleType>(kind)) {
             if (llvm::Value* base = field_base(*fld))
-                return builder_.CreateStructGEP(lower_type(owner), base,
-                                                fld->field_index);
+                return builder_.CreateStructGEP(
+                    lower_type(owner), base, member_slot(owner, fld->field_index));
         }
     }
     // Indexed and sliced where it is, without a copy.

@@ -422,7 +422,9 @@ void IrEmitter::emit_struct_fmt(llvm::Value* buf, llvm::Value* place,
                               hs.fields[i].type),
                 hs.fields[i].type, true);
         } else {
-            emit_place_fmt(buf, builder_.CreateStructGEP(type, place, at),
+            emit_place_fmt(buf,
+                           builder_.CreateStructGEP(type, place,
+                                                    member_slot(type_id, at)),
                            hs.fields[i].type,
                            llvm::ConstantInt::get(i32_ty_, 1));
         }

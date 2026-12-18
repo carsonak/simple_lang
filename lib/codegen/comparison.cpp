@@ -206,7 +206,7 @@ void IrEmitter::emit_each_part(TypeId type,
         for (unsigned i = 0; i < owner.fields.size(); ++i) {
             const TypeId part = owner.fields[i].type;
             if (!owner.is_packed) {
-                visit.part(part, member(i), {});
+                visit.part(part, member(member_slot(type, i)), {});
                 continue;
             }
             std::vector<llvm::Value*> copies;

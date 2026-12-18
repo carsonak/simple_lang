@@ -5,11 +5,15 @@
 
 #include "slang/hir/packed.hpp"
 
+#include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Metadata.h>
+#include <llvm/IR/Module.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -49,6 +53,38 @@ void IrEmitter::define_struct(std::size_t idx)
     }
     if (fields.empty())
         fields.push_back(i8_ty_);
+    // Unless the order is kept, the fields with the largest alignment come
+    // first, which leaves no padding between fields of sizes that are
+    // multiples of their alignment. A stable sort keeps the declared order
+    // among equals, so a struct whose fields align alike is unchanged.
+    const HirStruct& hs = hir_.structs[idx];
+    if (field_slots_.size() < hir_.structs.size())
+        field_slots_.resize(hir_.structs.size());
+    if (!hs.is_packed && !hs.keeps_order && fields.size() > 2) {
+        const auto& dl = mod_.getDataLayout();
+        std::vector<std::uint32_t> by_slot(fields.size());
+        for (std::uint32_t i = 0; i < by_slot.size(); ++i)
+            by_slot[i] = i;
+        std::ranges::stable_sort(by_slot, std::greater{}, [&](std::uint32_t i) {
+            return dl.getABITypeAlign(fields[i]).value();
+        });
+        if (!std::ranges::is_sorted(by_slot)) {
+            std::vector<llvm::Type*> sorted;
+            std::vector<std::uint32_t> slots(fields.size());
+            llvm::SmallVector<llvm::Metadata*> order;
+            for (std::uint32_t at = 0; at < by_slot.size(); ++at) {
+                sorted.push_back(fields[by_slot[at]]);
+                slots[by_slot[at]] = at;
+                order.push_back(llvm::ConstantAsMetadata::get(
+                    llvm::ConstantInt::get(i32_ty_, by_slot[at])));
+            }
+            fields = std::move(sorted);
+            field_slots_[idx] = std::move(slots);
+            // The layout report names the stored fields from this.
+            mod_.getOrInsertNamedMetadata("slang.fields." + hs.name)
+                ->addOperand(llvm::MDNode::get(ctx_, order));
+        }
+    }
     if (hir_.structs[idx].is_packed) {
         std::uint32_t bits = 0;
         for (const auto& f : hir_.structs[idx].fields)
@@ -130,6 +166,16 @@ llvm::Align IrEmitter::payload_align(llvm::Type* ty) const
 {
     return std::min(mod_.getDataLayout().getABITypeAlign(ty),
                     llvm::Align(8));
+}
+
+unsigned IrEmitter::member_slot(TypeId type, std::uint32_t index)
+{
+    const auto* st = std::get_if<StructType>(&hir_.types.get(type).kind);
+    if (st == nullptr)
+        return index;
+    define_struct(st->struct_id);
+    const auto& slots = field_slots_[st->struct_id];
+    return slots.empty() ? index : slots[index];
 }
 
 llvm::Type* IrEmitter::lower_type(TypeId id)

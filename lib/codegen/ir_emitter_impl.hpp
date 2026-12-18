@@ -149,13 +149,16 @@ private:
     // layout.cpp
 
     /// @brief Defines every nominal type stored by value inside @p id.
-    ///
     /// Enum payload areas are sized with the DataLayout, which needs complete
     /// member types. Sema already rejected by-value cycles (`S0021`).
     void ensure_sized(TypeId id);
 
-    /// @brief Sets the LLVM body of struct @p idx after its by-value members.
+    /// @brief Sets the LLVM body of struct @p idx after its by-value members,
+    ///        its fields sorted by alignment unless its order is kept.
     void define_struct(std::size_t idx);
+    /// @brief Where member @p index of a value of type @p type is in its LLVM
+    ///        type: a struct's fields may be stored in another order.
+    unsigned member_slot(TypeId type, std::uint32_t index);
 
     /// @brief Sets the LLVM body of enum @p idx: `{ i32 tag, [N x i64] }`.
     ///

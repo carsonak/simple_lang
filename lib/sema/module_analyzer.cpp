@@ -129,6 +129,30 @@ void ModuleAnalyzer::pass2_lower_bodies()
     }
 }
 
+namespace {
+
+/// @brief Finds a struct whose fields may be stored in another order than
+///        declared, in a type that crosses to another language: the other
+///        language reads the fields where it declared them.
+/// @param mod The module, for its types and structs.
+/// @param type A parameter or result type of an `extern` function.
+/// @return The struct, through pointers and arrays, or kInvalidTypeId.
+TypeId reorderable_struct(const HirModule& mod, TypeId type)
+{
+    const auto& kind = mod.types.get(type).kind;
+    if (const auto* p = std::get_if<PointerType>(&kind))
+        return reorderable_struct(mod, p->pointee);
+    if (const auto* a = std::get_if<ArrayType>(&kind))
+        return reorderable_struct(mod, a->elem);
+    const auto* st = std::get_if<StructType>(&kind);
+    if (st == nullptr)
+        return kInvalidTypeId;
+    const HirStruct& hs = mod.structs[st->struct_id];
+    return hs.keeps_order || hs.is_packed ? kInvalidTypeId : type;
+}
+
+} // namespace
+
 void ModuleAnalyzer::declare_bodyless(const std::string& name)
 {
     const FnSig& sig = fn_sigs_.at(name);
@@ -145,6 +169,22 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name)
         fn.intrinsic_name = std::string(mark->arg);
     fn.ret_type = sig.ret_type;
     fn.span = sig.ast->span;
+    if (sig.ast->is_extern) {
+        const auto check = [this](TypeId type, source::SourceSpan span) {
+            const TypeId reordered = reorderable_struct(mod_, type);
+            if (reordered == kInvalidTypeId)
+                return;
+            const std::string name = mod_.types.to_string(reordered);
+            report_once(Code::S0065,
+                        support::format("'{}' is passed to another language, but "
+                                        "its fields may be stored in any order",
+                                        name),
+                        span, support::format("mark '{}' with '@[layout(c)]'", name));
+        };
+        check(sig.ret_type, sig.ast->span);
+        for (std::size_t i = 0; i < sig.ast->params.size(); ++i)
+            check(sig.param_types[i], sig.ast->params[i].span);
+    }
     for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
         fn.locals.push_back(HirLocal{
             .id = static_cast<LocalId>(i),

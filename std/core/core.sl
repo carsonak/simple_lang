@@ -120,6 +120,7 @@ pub fun grown(cap: usize, needed: usize) -> usize {
 /// `String(text)` copies `text`, `f"..."` makes one, and `s as str` or `s[..]`
 /// lends either. It takes no memory while it is empty.
 @[coroutines(any)]
+@[layout(c)]
 pub struct String {
     data: RawPtr;
     length: usize;

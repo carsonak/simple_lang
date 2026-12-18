@@ -181,7 +181,8 @@ void IrEmitter::emit_drop_members(TypeId type, llvm::Value* ptr,
         for (unsigned i = 0; i < hs.fields.size(); ++i) {
             if (type_needs_drop(hir_, hs.fields[i].type)) {
                 emit_drop_at(builder_.CreateStructGEP(
-                                 struct_types_[st->struct_id], ptr, i),
+                                 struct_types_[st->struct_id], ptr,
+                                 member_slot(type, i)),
                              hs.fields[i].type, region);
             }
         }
