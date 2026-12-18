@@ -42,8 +42,13 @@ make_target_machine(OptLevel level, const llvm::TargetOptions& options)
     case OptLevel::O2: cg_opt = llvm::CodeGenOptLevel::Default; break;
     case OptLevel::O3: cg_opt = llvm::CodeGenOptLevel::Aggressive; break;
     }
+    // One section per function and per global, so that the linker can drop
+    // what nothing calls, such as the unused part of std.
+    llvm::TargetOptions sections = options;
+    sections.FunctionSections = true;
+    sections.DataSections = true;
     std::unique_ptr<llvm::TargetMachine> tm(target->createTargetMachine(
-        triple, "generic", "", options, llvm::Reloc::PIC_, std::nullopt, cg_opt));
+        triple, "generic", "", sections, llvm::Reloc::PIC_, std::nullopt, cg_opt));
     if (tm == nullptr)
         return std::unexpected(std::string("failed to create LLVM TargetMachine"));
     return tm;

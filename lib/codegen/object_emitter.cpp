@@ -153,7 +153,7 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
             args.push_back(flags);
         break;
     }
-    args.insert(args.end(), {"-pthread", "-lm", "-ldl"});
+    args.insert(args.end(), {"-pthread", "-lm", "-ldl", "-Wl,--gc-sections"});
     if (const std::string linker = fast_linker_flag(); !linker.empty())
         args.push_back(linker);
 

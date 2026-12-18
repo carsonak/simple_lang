@@ -44,6 +44,8 @@ llvm::lto::Config config(OptLevel level)
     llvm::lto::Config conf;
     conf.CPU = "generic";
     conf.RelocModel = llvm::Reloc::PIC_;
+    conf.Options.FunctionSections = true;
+    conf.Options.DataSections = true;
     conf.DefaultTriple = llvm::sys::getDefaultTargetTriple();
     switch (level) {
     case OptLevel::O0:
