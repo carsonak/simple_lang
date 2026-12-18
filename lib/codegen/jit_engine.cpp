@@ -4,10 +4,13 @@
 #include "slang/codegen/jit_engine.hpp"
 
 #include "slang/runtime/runtime_abi.h"
+#include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 
 #include <llvm/ExecutionEngine/Orc/Core.h>
+
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -309,6 +312,20 @@ JitEngine::add_module(std::unique_ptr<llvm::Module> module,
     module->setDataLayout(impl_->jit->getDataLayout());
     llvm::orc::ThreadSafeModule tsm(std::move(module), std::move(context));
     if (auto err = impl_->jit->addIRModule(std::move(tsm)))
+        return std::unexpected(consume_llvm_error(std::move(err)));
+    return {};
+}
+
+std::expected<void, std::string>
+JitEngine::add_object(const std::filesystem::path& object)
+{
+    support::ScopedPhaseTimer timer(impl_->logger, support::LogCategory::Codegen,
+                                    "jit_add_object");
+    auto buffer = llvm::MemoryBuffer::getFile(object.string());
+    if (!buffer)
+        return std::unexpected(support::format("cannot read {}: {}", object.string(),
+                                               buffer.getError().message()));
+    if (auto err = impl_->jit->addObjectFile(std::move(*buffer)))
         return std::unexpected(consume_llvm_error(std::move(err)));
     return {};
 }

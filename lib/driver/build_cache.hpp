@@ -73,6 +73,22 @@ private:
                                                   const std::string& key,
                                                   bool bitcode = false);
 
+/// @brief Names the executable that `slangc run` or `slangc test` builds for a
+///        program, so that the next run overwrites it instead of adding one.
+/// @param directory The cache.
+/// @param program Path of the program's entry file, or what names the tests.
+/// @param purpose `run` or `test`, which make different executables.
+/// @return Where the executable goes, among the objects, so that trimming and
+///         cleaning see it.
+[[nodiscard]] std::filesystem::path cached_executable(const std::filesystem::path& directory,
+                                                      std::string_view program,
+                                                      std::string_view purpose);
+
+/// @brief Where ThinLTO keeps the machine code of modules it linked before.
+/// @param directory The cache.
+/// @return A directory among the objects, so that trimming and cleaning see it.
+[[nodiscard]] std::filesystem::path thin_cache(const std::filesystem::path& directory);
+
 /// @brief Tells whether a cached object can be used.
 /// @param object Path from cached_object().
 /// @return `true` when it exists and starts like an object file or bitcode;

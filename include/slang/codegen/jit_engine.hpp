@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -45,6 +46,13 @@ public:
     [[nodiscard]] std::expected<void, std::string>
     add_module(std::unique_ptr<llvm::Module> module,
                std::unique_ptr<llvm::LLVMContext> context);
+
+    /// @brief Adds machine code that was compiled before, such as a module
+    ///        from the build cache.
+    /// @param object Path of an object file made for this host.
+    /// @return Empty expected on success, or why it could not be read or added.
+    [[nodiscard]] std::expected<void, std::string>
+    add_object(const std::filesystem::path& object);
 
     /// @brief Looks up a JIT-compiled symbol address by name.
     /// @param symbol_name Unmangled function symbol name.

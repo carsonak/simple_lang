@@ -8,6 +8,9 @@
 
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstring>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -358,6 +361,10 @@ private:
         emit_opts.emit_entry_shim = true;
         for (const TestCase& test : tests)
             emit_opts.tests.push_back(test.name);
+        const auto directory = cache_directory();
+        if (!directory.empty() && (options_.opt_level == codegen::OptLevel::O0 ||
+                                   options_.sanitizer == codegen::Sanitizer::None))
+            return build_incrementally(hir, emit_opts, directory, exe);
         const auto module = make_ir(backend, hir, emit_opts);
         return module != nullptr ? write_executable(*module, exe) : 1;
     }
@@ -395,13 +402,26 @@ private:
         // see its arguments, nor report the error that its `main` returns.
         emit_opts.emit_entry_shim = emits(Emit::Exe) || emits(Emit::Obj);
         emit_opts.emit_run_entry = options_.command == Command::Run;
-        // Until optimised builds can join modules at link time, only they
-        // see the whole program at once; the others reuse modules.
-        if (emits(Emit::Exe) && options_.command == Command::Build &&
-            (options_.opt_level == codegen::OptLevel::O0 ||
-             options_.sanitizer == codegen::Sanitizer::None)) {
-            if (const auto directory = cache_directory(); !directory.empty())
-                return build_incrementally(hir, emit_opts, directory);
+        // Executables are made from one object per module, reused from the
+        // cache. Sanitizers are not yet run through ThinLTO.
+        const auto directory = (options_.opt_level == codegen::OptLevel::O0 ||
+                                options_.sanitizer == codegen::Sanitizer::None)
+                                   ? cache_directory()
+                                   : std::filesystem::path();
+        if (!directory.empty() && emits(Emit::Exe) &&
+            options_.command == Command::Build)
+            return build_incrementally(hir, emit_opts, directory,
+                                       options_.output_path.empty()
+                                           ? "a.out"
+                                           : options_.output_path);
+        if (!directory.empty() && options_.command == Command::Run) {
+            // Unoptimised, the JIT takes the objects as they are, and that
+            // is faster than linking. Optimised ones are linked by ThinLTO.
+            if (options_.opt_level == codegen::OptLevel::O0)
+                return run_with_objects(hir, emit_opts, directory);
+            emit_opts.emit_entry_shim = true;
+            emit_opts.emit_run_entry = false;
+            return run_built(hir, emit_opts, directory);
         }
         auto module = make_ir(backend, hir, emit_opts);
         if (module == nullptr)
@@ -490,51 +510,47 @@ private:
         return program;
     }
 
-    /// @brief Builds an executable from one object per module, taking the
-    ///        objects of library modules from the cache when they are there.
+    /// @brief Compiles one unit of the program to an object or to bitcode.
     /// @param hir Checked program.
-    /// @param emit_opts How to emit the program's own module.
-    /// @param directory The cache.
+    /// @param opts Which unit, and how.
+    /// @param object Where to write it.
+    /// @param thin Write bitcode for ThinLTO instead of machine code.
     /// @return Exit status.
-    int build_incrementally(const hir::HirModule& hir,
-                            codegen::EmitOptions emit_opts,
-                            const std::filesystem::path& directory)
+    int compile_unit(const hir::HirModule& hir, const codegen::EmitOptions& opts,
+                     const std::filesystem::path& object, bool thin)
     {
-        const std::filesystem::path exe =
-            options_.output_path.empty() ? "a.out" : options_.output_path;
-        ModuleKeys keys(modules_, hir, code_options());
-        std::vector<std::filesystem::path> objects;
-        // Optimised modules stay bitcode until ThinLTO links them.
-        const bool thin = options_.opt_level != codegen::OptLevel::O0;
-        // Emits one module and writes its object or bitcode to @p object.
-        const auto compile = [&](const codegen::EmitOptions& opts,
-                                 const std::filesystem::path& object) -> int {
-            codegen::LlvmBackendContext backend(&logger_);
-            auto module = codegen::emit_llvm_ir(backend, hir, opts, &logger_);
-            if (!module)
-                return fail("codegen", module.error());
-            if (auto res = codegen::run_optimization_pipeline(
-                    **module, options_.opt_level, &logger_, options_.sanitizer,
-                    thin);
-                !res)
-                return fail("opt", res.error());
-            if (thin) {
-                if (auto res = codegen::write_thin_bitcode(**module, object); !res)
-                    return fail("obj", res.error());
-                return 0;
-            }
-            if (auto res = codegen::emit_object_file(**module, object,
-                                                     options_.opt_level, &logger_);
-                !res)
+        codegen::LlvmBackendContext backend(&logger_);
+        auto module = codegen::emit_llvm_ir(backend, hir, opts, &logger_);
+        if (!module)
+            return fail("codegen", module.error());
+        if (auto res = codegen::run_optimization_pipeline(
+                **module, options_.opt_level, &logger_, options_.sanitizer, thin);
+            !res)
+            return fail("opt", res.error());
+        if (thin) {
+            if (auto res = codegen::write_thin_bitcode(**module, object); !res)
                 return fail("obj", res.error());
             return 0;
-        };
-        std::filesystem::path own = exe;
-        own += thin ? ".slang.tmp.bc" : ".slang.tmp.o";
-        emit_opts.unit = std::string();
-        if (const int status = compile(emit_opts, own); status != 0)
-            return status;
-        objects.push_back(own);
+        }
+        if (auto res = codegen::emit_object_file(**module, object,
+                                                 options_.opt_level, &logger_);
+            !res)
+            return fail("obj", res.error());
+        return 0;
+    }
+
+    /// @brief Finds or makes the object of each library module the program uses.
+    /// @param hir Checked program.
+    /// @param emit_opts How the program's own module is emitted.
+    /// @param directory The cache.
+    /// @param thin Bitcode for ThinLTO instead of machine code.
+    /// @return The objects, or the exit status after a failure.
+    std::expected<std::vector<std::filesystem::path>, int>
+    library_objects(const hir::HirModule& hir, const codegen::EmitOptions& emit_opts,
+                    const std::filesystem::path& directory, bool thin)
+    {
+        ModuleKeys keys(modules_, hir, code_options());
+        std::vector<std::filesystem::path> objects;
         for (const std::string& name : libraries_of(hir)) {
             const auto object = cached_object(directory, keys.key(name), thin);
             if (usable_object(object)) {
@@ -550,12 +566,39 @@ private:
             // the same time never see half an object.
             auto partial = object;
             partial += support::format(".{}.tmp", ::getpid());
-            if (const int status = compile(library_options(emit_opts, name), partial);
+            if (const int status = compile_unit(hir, library_options(emit_opts, name),
+                                                partial, thin);
                 status != 0)
-                return status;
+                return std::unexpected(status);
             std::filesystem::rename(partial, object, ec);
             objects.push_back(ec ? partial : object);
         }
+        return objects;
+    }
+
+    /// @brief Builds an executable from one object per module, taking the
+    ///        objects of library modules from the cache when they are there.
+    /// @param hir Checked program.
+    /// @param emit_opts How to emit the program's own module.
+    /// @param directory The cache.
+    /// @param exe Where to write the executable.
+    /// @return Exit status.
+    int build_incrementally(const hir::HirModule& hir,
+                            codegen::EmitOptions emit_opts,
+                            const std::filesystem::path& directory,
+                            const std::filesystem::path& exe)
+    {
+        // Optimised modules stay bitcode until ThinLTO links them.
+        const bool thin = options_.opt_level != codegen::OptLevel::O0;
+        std::filesystem::path own = exe;
+        own += thin ? ".slang.tmp.bc" : ".slang.tmp.o";
+        emit_opts.unit = std::string();
+        if (const int status = compile_unit(hir, emit_opts, own, thin); status != 0)
+            return status;
+        auto objects = library_objects(hir, emit_opts, directory, thin);
+        if (!objects)
+            return objects.error();
+        objects->insert(objects->begin(), own);
         int status = 0;
         std::error_code ec;
         if (thin) {
@@ -565,15 +608,71 @@ private:
             if (::mkdtemp(work.data()) == nullptr)
                 return fail("link", "cannot make a temporary directory");
             const auto linked = codegen::thin_link(
-                objects, work, options_.opt_level, directory / "thinlto", &logger_);
+                *objects, work, options_.opt_level, thin_cache(directory), &logger_);
             status = linked ? link(*linked, exe) : fail("link", linked.error());
             std::filesystem::remove_all(work, ec);
         } else {
-            status = link(objects, exe);
+            status = link(*objects, exe);
         }
         std::filesystem::remove(own, ec);
         trim_cache(directory, kCacheLimit);
         return status;
+    }
+
+    /// @brief Runs the program's own module in the JIT, with the objects of
+    ///        the library modules from the cache.
+    /// @param hir Checked program.
+    /// @param emit_opts How to emit the program's own module.
+    /// @param directory The cache.
+    /// @return Exit status of the program.
+    int run_with_objects(const hir::HirModule& hir, codegen::EmitOptions emit_opts,
+                         const std::filesystem::path& directory)
+    {
+        emit_opts.unit = std::string();
+        auto objects = library_objects(hir, emit_opts, directory, false);
+        if (!objects)
+            return objects.error();
+        trim_cache(directory, kCacheLimit);
+        codegen::LlvmBackendContext backend(&logger_);
+        auto module = make_ir(backend, hir, emit_opts);
+        if (module == nullptr)
+            return 1;
+        return execute(backend, std::move(module), *objects);
+    }
+
+    /// @brief Builds the program as build_incrementally() does and runs it in
+    ///        place of this process, with this process's terminal.
+    /// @param hir Checked program.
+    /// @param emit_opts How to emit the program's own module, with its `main`.
+    /// @param directory The cache, which keeps the executable for next time.
+    /// @return Exit status, only when building or starting failed.
+    int run_built(const hir::HirModule& hir, const codegen::EmitOptions& emit_opts,
+                  const std::filesystem::path& directory)
+    {
+        const auto exe = cached_executable(directory, buffer_.name(), "run");
+        std::error_code ec;
+        std::filesystem::create_directories(exe.parent_path(), ec);
+        // Built under a name of its own, so that another run of the same
+        // program never starts half an executable.
+        auto partial = exe;
+        partial += support::format(".{}.tmp", ::getpid());
+        if (const int status = build_incrementally(hir, emit_opts, directory, partial);
+            status != 0) {
+            std::filesystem::remove(partial, ec);
+            return status;
+        }
+        std::filesystem::rename(partial, exe, ec);
+        const std::filesystem::path& program = ec ? partial : exe;
+        const std::string name(buffer_.name());
+        std::vector<char*> args{const_cast<char*>(name.c_str())};
+        for (const auto& arg : options_.run_args)
+            args.push_back(const_cast<char*>(arg.c_str()));
+        args.push_back(nullptr);
+        std::cout.flush();
+        std::cerr.flush();
+        ::execv(program.c_str(), args.data());
+        return fail("run", support::format("cannot start {}: {}", program.string(),
+                                           std::strerror(errno)));
     }
 
     /// @brief Describes every option that changes the code of a module.
@@ -692,9 +791,11 @@ private:
     /// @brief Runs the program inside this process.
     /// @param backend Owner of the LLVM context.
     /// @param module LLVM IR of the program.
+    /// @param objects Machine code of other modules that it calls.
     /// @return Exit status of the program.
     int execute(codegen::LlvmBackendContext& backend,
-                std::unique_ptr<llvm::Module> module)
+                std::unique_ptr<llvm::Module> module,
+                std::span<const std::filesystem::path> objects = {})
     {
         const std::string name(buffer_.name());
         std::vector<const char*> args{name.c_str()};
@@ -709,6 +810,10 @@ private:
                 (*jit)->add_module(std::move(module), backend.take_context());
             !res)
             return fail("jit", res.error());
+        for (const auto& object : objects) {
+            if (auto res = (*jit)->add_object(object); !res)
+                return fail("jit", res.error());
+        }
         const auto status = (*jit)->run_i64(codegen::kRunEntry);
         if (!status)
             return fail("jit", status.error());

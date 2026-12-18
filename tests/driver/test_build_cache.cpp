@@ -38,11 +38,16 @@ void write(const fs::path& path, const std::string& text)
 /// @brief Builds the program of @p dir with the cache in @p cache.
 /// @param dir Directory of `main.sl`.
 /// @param debug_info Whether to build with `-g`, an option that changes code.
+/// @param command `build`, or `run`, which runs the program instead.
+/// @param level Optimisation level.
 /// @return Status, and the modules compiled and reused.
-Built build(const fs::path& dir, bool debug_info = false)
+Built build(const fs::path& dir, bool debug_info = false,
+            Command command = Command::Build,
+            slang::codegen::OptLevel level = slang::codegen::OptLevel::O0)
 {
     DriverOptions opts;
-    opts.command = Command::Build;
+    opts.command = command;
+    opts.opt_level = level;
     opts.input_files = {(dir / "main.sl").string()};
     opts.output_path = (dir / "program").string();
     opts.emit_debug_info = debug_info;
@@ -229,6 +234,45 @@ TEST_CASE("A changed body leaves the modules that import it alone",
            "    const text = f\"{w}\";\n    return text.len() as i64 * h * depth;");
     CHECK(build(dir).compiled == std::set<std::string>{"shapes", "report"});
     CHECK(run(dir) == 5); // "3".len() * 4 * 1, and 1
+
+    ::unsetenv("SLANG_CACHE_DIR");
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("run and optimised builds reuse modules too", "[driver][build]")
+{
+    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_run";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "shapes", ec);
+    ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+    write(dir / "slang.toml", "[package]\nname = \"demo\"\n");
+    write(dir / "shapes/area.sl",
+          "pub fun area(w: i64, h: i64) -> i64 { return w * h; }\n");
+    write(dir / "main.sl", "import shapes;\n"
+                           "fun main() -> i64 { return shapes.area(3, 4); }\n");
+
+    // `run`: the program's own module in the JIT, the others from the cache.
+    const Built first = build(dir, false, Command::Run);
+    CHECK(first.status == 12);
+    CHECK(first.compiled.contains("shapes"));
+    const Built again = build(dir, false, Command::Run);
+    CHECK(again.status == 12);
+    CHECK(again.compiled.empty());
+    CHECK(again.reused == first.compiled);
+
+    // Optimised: bitcode, linked by ThinLTO, kept apart from objects.
+    const auto o2 = slang::codegen::OptLevel::O2;
+    const Built opt = build(dir, false, Command::Build, o2);
+    REQUIRE(opt.status == 0);
+    CHECK(opt.compiled == first.compiled);
+    CHECK(run(dir) == 12);
+    write(dir / "main.sl", "import shapes;\n"
+                           "fun main() -> i64 { return shapes.area(3, 5); }\n");
+    const Built changed = build(dir, false, Command::Build, o2);
+    CHECK(changed.compiled.empty());
+    CHECK(changed.reused == first.compiled);
+    CHECK(run(dir) == 15);
 
     ::unsetenv("SLANG_CACHE_DIR");
     fs::remove_all(dir, ec);
