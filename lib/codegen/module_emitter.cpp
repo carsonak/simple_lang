@@ -39,12 +39,14 @@ IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod,
     f32_ty_ = llvm::Type::getFloatTy(ctx_);
     f64_ty_ = llvm::Type::getDoubleTy(ctx_);
     void_ty_ = llvm::Type::getVoidTy(ctx_);
-    str_ty_ = llvm::StructType::create(ctx_, {ptr_ty_, i64_ty_}, "SlangStr");
-    fat_ptr_ty_ = llvm::StructType::create(
-        ctx_, {ptr_ty_, ptr_ty_, i64_ty_}, "SlangRegionPtr");
-    closure_ty_ =
-        llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangClosure");
-    any_ty_ = llvm::StructType::create(ctx_, {ptr_ty_, ptr_ty_}, "SlangAny");
+    // Literal types, not named ones: LLVM makes all literal types of one
+    // shape the same type, so when ThinLTO copies a function into another
+    // module its parameters keep the types of the calls, and it can be
+    // inlined. A named type could be taken for another of the same shape.
+    str_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, i64_ty_});
+    fat_ptr_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_, i64_ty_});
+    closure_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_});
+    any_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_});
 }
 
 std::expected<void, std::string> IrEmitter::emit()

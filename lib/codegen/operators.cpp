@@ -619,7 +619,13 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
     if (is_big_type(src_ty) || is_big_type(dst_ty))
         return emit_big_cast(src, src_ty, dst_ty);
 
-    if (src->getType() == fat_ptr_ty_ && lower_type(dst_ty) != fat_ptr_ty_)
+    // By the types of the source: a tuple of two pointers and a number has
+    // the same LLVM type as a pointer that remembers its region.
+    const auto remembers_region = [this](TypeId t) {
+        const auto* p = std::get_if<PointerType>(&hir_.types.get(t).kind);
+        return p != nullptr && p->is_region_fat;
+    };
+    if (remembers_region(src_ty) && !remembers_region(dst_ty))
         src = emit_checked_fat_ptr(src, true);
 
     llvm::Type* ldst = lower_type(dst_ty);
