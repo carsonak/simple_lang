@@ -11,6 +11,7 @@
 #include <fstream>
 #include <vector>
 
+#include <llvm/ADT/StringRef.h>
 #include <llvm/Support/SHA256.h>
 
 #include "slang/support/format.hpp"
