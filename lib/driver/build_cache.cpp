@@ -171,9 +171,10 @@ const std::string& ModuleKeys::key(const std::string& module)
 }
 
 std::filesystem::path cached_object(const std::filesystem::path& directory,
-                                    const std::string& key)
+                                    const std::string& key, bool bitcode)
 {
-    return directory / "objects" / key.substr(0, 2) / (key + ".o");
+    return directory / "objects" / key.substr(0, 2) /
+           (key + (bitcode ? ".bc" : ".o"));
 }
 
 bool usable_object(const std::filesystem::path& object)
@@ -181,7 +182,8 @@ bool usable_object(const std::filesystem::path& object)
     std::ifstream file(object, std::ios::binary);
     std::array<char, 4> magic{};
     return file.read(magic.data(), magic.size()) &&
-           magic == std::array<char, 4>{'\x7f', 'E', 'L', 'F'};
+           (magic == std::array<char, 4>{'\x7f', 'E', 'L', 'F'} ||
+            magic == std::array<char, 4>{'B', 'C', '\xc0', '\xde'});
 }
 
 void touch_object(const std::filesystem::path& object)

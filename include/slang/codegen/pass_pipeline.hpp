@@ -41,11 +41,14 @@ enum class Sanitizer : std::uint8_t {
 /// @param logger Optional logger for phase timings.
 /// @param sanitizer Checks to add after optimizing; the program has to be
 ///                  linked with the same one.
+/// @param thin_prelink Runs the first half of ThinLTO instead, for a module
+///        that is optimised again with the others when they are linked.
 /// @return Empty expected on success, or a verifier/pipeline error description.
 [[nodiscard]] std::expected<void, std::string>
 run_optimization_pipeline(llvm::Module& module, OptLevel level,
                           support::Logger* logger = nullptr,
-                          Sanitizer sanitizer = Sanitizer::None);
+                          Sanitizer sanitizer = Sanitizer::None,
+                          bool thin_prelink = false);
 
 } // namespace slang::codegen
 

@@ -3,6 +3,8 @@
 
 #include "slang/codegen/pass_pipeline.hpp"
 
+#include "target_machine.hpp"
+
 #include "slang/support/logger.hpp"
 
 #include <llvm/Analysis/CGSCCPassManager.h>
@@ -72,7 +74,8 @@ void add_sanitizer_passes(llvm::ModulePassManager& passes, Sanitizer sanitizer)
 
 std::expected<void, std::string>
 run_optimization_pipeline(llvm::Module& module, OptLevel level,
-                          support::Logger* logger, Sanitizer sanitizer)
+                          support::Logger* logger, Sanitizer sanitizer,
+                          bool thin_prelink)
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "pass_pipeline");
@@ -95,8 +98,24 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
         module.getContext(), false, SLANG_VERIFY_EACH_PASS);
     if (SLANG_VERIFY_EACH_PASS)
         instrumentations.registerCallbacks(callbacks, &mam);
-    llvm::PassBuilder pb(nullptr, llvm::PipelineTuningOptions(), std::nullopt,
-                         &callbacks);
+    // LLVM's defaults leave both vectorizers off; Clang and the LTO backend
+    // turn them on from -O2, and so must a build of the whole program, or it
+    // would be slower than one linked by ThinLTO.
+    llvm::PipelineTuningOptions tuning;
+    const bool vectorize = level == OptLevel::O2 || level == OptLevel::O3;
+    tuning.LoopVectorization = vectorize;
+    tuning.SLPVectorization = vectorize;
+    // The target's costs and registers guide inlining, unrolling and
+    // vectorizing; the module gets its layout so that they agree.
+    auto made = make_target_machine(level);
+    if (!made)
+        return std::unexpected(made.error());
+    const std::unique_ptr<llvm::TargetMachine> tm = std::move(*made);
+    if (module.getTargetTriple().empty())
+        module.setTargetTriple(tm->getTargetTriple());
+    if (module.getDataLayout().isDefault())
+        module.setDataLayout(tm->createDataLayout());
+    llvm::PassBuilder pb(tm.get(), tuning, std::nullopt, &callbacks);
     pb.registerModuleAnalyses(mam);
     pb.registerCGSCCAnalyses(cgam);
     pb.registerFunctionAnalyses(fam);
@@ -133,7 +152,10 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
     case OptLevel::O3: opt = llvm::OptimizationLevel::O3; break;
     }
 
-    llvm::ModulePassManager mpm = pb.buildPerModuleDefaultPipeline(opt);
+    llvm::ModulePassManager mpm =
+        thin_prelink && level != OptLevel::O0
+            ? pb.buildThinLTOPreLinkDefaultPipeline(opt)
+            : pb.buildPerModuleDefaultPipeline(opt);
     if (sanitizer != Sanitizer::None)
         add_sanitizer_passes(mpm, sanitizer);
     mpm.run(module, mam);

@@ -16,6 +16,7 @@ add_library(
     jit_engine.cpp
     layout.cpp
     layout_report.cpp
+    thin_lto.cpp
     llvm_context.cpp
     module_emitter.cpp
     object_emitter.cpp
@@ -24,6 +25,7 @@ add_library(
     pass_pipeline.cpp
     relocation.cpp
     statements.cpp
+    target_machine.cpp
     values.cpp
 )
 target_link_libraries(

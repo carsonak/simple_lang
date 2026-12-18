@@ -3,6 +3,8 @@
 
 #include "slang/codegen/object_emitter.hpp"
 
+#include "target_machine.hpp"
+
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 #include "slang/support/process.hpp"
@@ -34,17 +36,6 @@
 namespace slang::codegen {
 
 namespace {
-
-/// @brief Initializes host LLVM target registration once per process.
-void init_target_once()
-{
-    static std::once_flag flag;
-    std::call_once(flag, []() {
-        llvm::InitializeNativeTarget();
-        llvm::InitializeNativeTargetAsmPrinter();
-        llvm::InitializeNativeTargetAsmParser();
-    });
-}
 
 /// @brief Names the compiler that links executables.
 /// @return The one that built the runtime, because sanitizer libraries differ
@@ -110,32 +101,13 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "emit_object_file");
-    init_target_once();
-
-    const std::string triple_str = llvm::sys::getDefaultTargetTriple();
-    const llvm::Triple triple(triple_str);
-    module.setTargetTriple(triple);
-
-    std::string err;
-    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
-    if (target == nullptr)
-        return std::unexpected(support::format("LLVM target lookup failed: {}", err));
-
     llvm::TargetOptions opts;
     opts.StackUsageOutput = stack_usage.string();
-    auto cg_opt = llvm::CodeGenOptLevel::None;
-    switch (opt_level) {
-    case OptLevel::O0: cg_opt = llvm::CodeGenOptLevel::None; break;
-    case OptLevel::O1: cg_opt = llvm::CodeGenOptLevel::Less; break;
-    case OptLevel::O2: cg_opt = llvm::CodeGenOptLevel::Default; break;
-    case OptLevel::O3: cg_opt = llvm::CodeGenOptLevel::Aggressive; break;
-    }
-
-    std::unique_ptr<llvm::TargetMachine> tm(target->createTargetMachine(
-        triple, "generic", "", opts, llvm::Reloc::PIC_, std::nullopt, cg_opt));
-    if (tm == nullptr)
-        return std::unexpected(std::string("failed to create LLVM TargetMachine"));
-
+    auto made = make_target_machine(opt_level, opts);
+    if (!made)
+        return std::unexpected(made.error());
+    const std::unique_ptr<llvm::TargetMachine> tm = std::move(*made);
+    module.setTargetTriple(tm->getTargetTriple());
     module.setDataLayout(tm->createDataLayout());
 
     std::error_code ec;

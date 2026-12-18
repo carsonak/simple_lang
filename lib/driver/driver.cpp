@@ -30,6 +30,7 @@
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/codegen/layout_report.hpp"
 #include "slang/codegen/object_emitter.hpp"
+#include "slang/codegen/thin_lto.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/driver/repl.hpp"
 #include "slang/hir/hir_printer.hpp"
@@ -397,7 +398,8 @@ private:
         // Until optimised builds can join modules at link time, only they
         // see the whole program at once; the others reuse modules.
         if (emits(Emit::Exe) && options_.command == Command::Build &&
-            options_.opt_level == codegen::OptLevel::O0) {
+            (options_.opt_level == codegen::OptLevel::O0 ||
+             options_.sanitizer == codegen::Sanitizer::None)) {
             if (const auto directory = cache_directory(); !directory.empty())
                 return build_incrementally(hir, emit_opts, directory);
         }
@@ -502,7 +504,9 @@ private:
             options_.output_path.empty() ? "a.out" : options_.output_path;
         ModuleKeys keys(modules_, hir, code_options());
         std::vector<std::filesystem::path> objects;
-        // Emits one module and writes its object to @p object.
+        // Optimised modules stay bitcode until ThinLTO links them.
+        const bool thin = options_.opt_level != codegen::OptLevel::O0;
+        // Emits one module and writes its object or bitcode to @p object.
         const auto compile = [&](const codegen::EmitOptions& opts,
                                  const std::filesystem::path& object) -> int {
             codegen::LlvmBackendContext backend(&logger_);
@@ -510,9 +514,15 @@ private:
             if (!module)
                 return fail("codegen", module.error());
             if (auto res = codegen::run_optimization_pipeline(
-                    **module, options_.opt_level, &logger_, options_.sanitizer);
+                    **module, options_.opt_level, &logger_, options_.sanitizer,
+                    thin);
                 !res)
                 return fail("opt", res.error());
+            if (thin) {
+                if (auto res = codegen::write_thin_bitcode(**module, object); !res)
+                    return fail("obj", res.error());
+                return 0;
+            }
             if (auto res = codegen::emit_object_file(**module, object,
                                                      options_.opt_level, &logger_);
                 !res)
@@ -520,13 +530,13 @@ private:
             return 0;
         };
         std::filesystem::path own = exe;
-        own += ".slang.tmp.o";
+        own += thin ? ".slang.tmp.bc" : ".slang.tmp.o";
         emit_opts.unit = std::string();
         if (const int status = compile(emit_opts, own); status != 0)
             return status;
         objects.push_back(own);
         for (const std::string& name : libraries_of(hir)) {
-            const auto object = cached_object(directory, keys.key(name));
+            const auto object = cached_object(directory, keys.key(name), thin);
             if (usable_object(object)) {
                 logger_.info(support::LogCategory::Driver, "reused " + name);
                 touch_object(object);
@@ -546,8 +556,21 @@ private:
             std::filesystem::rename(partial, object, ec);
             objects.push_back(ec ? partial : object);
         }
-        const int status = link(objects, exe);
+        int status = 0;
         std::error_code ec;
+        if (thin) {
+            std::string work =
+                (std::filesystem::temp_directory_path(ec) / "slangc-thin-XXXXXX")
+                    .string();
+            if (::mkdtemp(work.data()) == nullptr)
+                return fail("link", "cannot make a temporary directory");
+            const auto linked = codegen::thin_link(
+                objects, work, options_.opt_level, directory / "thinlto", &logger_);
+            status = linked ? link(*linked, exe) : fail("link", linked.error());
+            std::filesystem::remove_all(work, ec);
+        } else {
+            status = link(objects, exe);
+        }
         std::filesystem::remove(own, ec);
         trim_cache(directory, kCacheLimit);
         return status;

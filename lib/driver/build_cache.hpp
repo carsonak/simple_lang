@@ -67,14 +67,16 @@ private:
 /// @brief Names the object of a module in the cache.
 /// @param directory The cache.
 /// @param key Key of the module.
+/// @param bitcode Whether it is bitcode for ThinLTO, not machine code.
 /// @return Where its object is, or would be.
 [[nodiscard]] std::filesystem::path cached_object(const std::filesystem::path& directory,
-                                                  const std::string& key);
+                                                  const std::string& key,
+                                                  bool bitcode = false);
 
 /// @brief Tells whether a cached object can be used.
 /// @param object Path from cached_object().
-/// @return `true` when it exists and starts like an object file; a file cut
-///         off or damaged is made again.
+/// @return `true` when it exists and starts like an object file or bitcode;
+///         a file cut off or damaged is made again.
 [[nodiscard]] bool usable_object(const std::filesystem::path& object);
 
 /// @brief Marks a cached object as used now, so that trimming keeps it.
