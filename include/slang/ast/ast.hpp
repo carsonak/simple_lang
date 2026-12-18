@@ -559,6 +559,8 @@ struct ForRange {
     std::string_view item_var;       ///< Element binding identifier.
     const Expr* iterable = nullptr;  ///< Iterable slice, array, or channel expression, or the start of a range.
     const Expr* end = nullptr;       ///< Exclusive end in `start..end`, else null.
+    source::SourceSpan index_span{}; ///< Where `index_var` is written.
+    source::SourceSpan item_span{};  ///< Where `item_var` is written.
 };
 
 /// @brief C-style 3-clause `for init; cond; post { ... }` header clause.

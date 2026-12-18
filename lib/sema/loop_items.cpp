@@ -147,14 +147,14 @@ std::unique_ptr<HirExpr> LoopItems::ask_found(std::string_view method,
                            std::move(args), found_->span);
 }
 
-void LoopItems::declare_item(std::string_view name,
+void LoopItems::declare_item(std::string_view name, source::SourceSpan at,
                              std::unique_ptr<HirExpr> value)
 {
     const auto* pointer =
         std::get_if<PointerType>(&sema_.mod_.types.get(value->type).kind);
     const bool is_lent = pointer != nullptr && !pointer->is_mut;
     const LocalId id = sema_.declare_local(name, value->type, true, false,
-                                           value->span, std::nullopt,
+                                           at, std::nullopt,
                                            std::nullopt, std::nullopt);
     sema_.local_states_[id].is_lent = is_lent;
     const auto span = value->span;
@@ -169,7 +169,7 @@ void LoopItems::declare_names(TypeId item, const ast::ForRange& names,
     auto& types = sema_.mod_.types;
     auto taken = ask_found("unwrap_next", true);
     if (names.index_var.empty()) {
-        declare_item(names.item_var, std::move(taken));
+        declare_item(names.item_var, names.item_span, std::move(taken));
         return;
     }
     const auto* pair = std::get_if<TupleType>(&types.get(item).kind);
@@ -183,13 +183,13 @@ void LoopItems::declare_names(TypeId item, const ast::ForRange& names,
         };
         const auto count = hidden("loop count", usize, span);
         before_.push_back(first_value(*count, number(0)));
-        declare_item(names.index_var, again(*count));
+        declare_item(names.index_var, names.index_span, again(*count));
         first_.push_back(std::make_unique<HirStmt>(
             HirStmt{.span = span,
                     .kind = HirAssign{.op = ast::AssignOp::AddAssign,
                                       .target = again(*count),
                                       .value = number(1)}}));
-        declare_item(names.item_var, std::move(taken));
+        declare_item(names.item_var, names.item_span, std::move(taken));
         return;
     }
     const std::vector<TypeId> parts = pair->elems;
@@ -206,8 +206,8 @@ void LoopItems::declare_names(TypeId item, const ast::ForRange& names,
                                      .field_index = index,
                                      .auto_deref = false}});
     };
-    declare_item(names.index_var, part(0));
-    declare_item(names.item_var, part(1));
+    declare_item(names.index_var, names.index_span, part(0));
+    declare_item(names.item_var, names.item_span, part(1));
 }
 
 bool LoopItems::open(std::unique_ptr<HirExpr>& iterable,

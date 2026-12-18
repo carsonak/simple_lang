@@ -71,7 +71,11 @@ private:
     /// @brief Declares one variable of the body and gives it its value.
     ///
     /// A name for a `*T` stands for the `T` in its place, as in a loop over a slice.
-    void declare_item(std::string_view name, std::unique_ptr<HirExpr> value);
+    /// @param name Name of the variable.
+    /// @param at Where the name is written, for messages about it.
+    /// @param value Its value.
+    void declare_item(std::string_view name, source::SourceSpan at,
+                      std::unique_ptr<HirExpr> value);
 
     /// @brief Declares a variable that no program can name.
     std::unique_ptr<HirExpr> hidden(std::string_view name, TypeId type,

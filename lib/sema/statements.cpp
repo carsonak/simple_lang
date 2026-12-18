@@ -413,10 +413,10 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
                 if (!cl.index_var.empty()) {
                     hf.index_local = declare_local(
                         cl.index_var, mod_.types.usize_ty(), true, false,
-                        span, std::nullopt, std::nullopt, std::nullopt);
+                        cl.index_span, std::nullopt, std::nullopt, std::nullopt);
                 }
                 hf.item_local = declare_local(
-                    cl.item_var, elem_ty, true, false, span, std::nullopt,
+                    cl.item_var, elem_ty, true, false, cl.item_span, std::nullopt,
                     std::nullopt, std::nullopt);
             } else if constexpr (std::is_same_v<C, ast::ForThreeClause>) {
                 hf.mode = HirFor::Mode::ThreeClause;

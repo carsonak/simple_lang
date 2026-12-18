@@ -321,24 +321,34 @@ const ast::Stmt* Parser::parse_for_stmt(ast::BumpArena& arena,
         clause = ast::ForInfinite{};
     } else if (check(lexer::TokenKind::Identifier) &&
                check(lexer::TokenKind::LeftArrow, 1)) {
+        const auto item_span = peek().span;
         const std::string_view item = arena.intern(advance().lexeme);
         advance(); // '<-'
         const ast::Expr* iter = parse_expr(arena);
         const ast::Expr* end = nullptr;
         if (match(lexer::TokenKind::DotDot))
             end = parse_expr(arena);
-        clause = ast::ForRange{
-            .index_var = {}, .item_var = item, .iterable = iter, .end = end};
+        clause = ast::ForRange{.index_var = {},
+                               .item_var = item,
+                               .iterable = iter,
+                               .end = end,
+                               .item_span = item_span};
     } else if (check(lexer::TokenKind::Identifier) &&
                check(lexer::TokenKind::Comma, 1) &&
                check(lexer::TokenKind::Identifier, 2) &&
                check(lexer::TokenKind::LeftArrow, 3)) {
+        const auto index_span = peek().span;
         const std::string_view idx = arena.intern(advance().lexeme);
         advance(); // ','
+        const auto item_span = peek().span;
         const std::string_view item = arena.intern(advance().lexeme);
         advance(); // '<-'
         const ast::Expr* iter = parse_expr(arena);
-        clause = ast::ForRange{.index_var = idx, .item_var = item, .iterable = iter};
+        clause = ast::ForRange{.index_var = idx,
+                               .item_var = item,
+                               .iterable = iter,
+                               .index_span = index_span,
+                               .item_span = item_span};
     } else if (check(lexer::TokenKind::KwVar) ||
                check(lexer::TokenKind::KwConst)) {
         const ast::Stmt* init = parse_var_decl(arena, true);
