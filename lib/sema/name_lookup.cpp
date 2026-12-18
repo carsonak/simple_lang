@@ -258,6 +258,9 @@ std::string NameLookup::near_member(TypeId owner,
                std::holds_alternative<SliceType>(kind) ||
                std::holds_alternative<ArrayType>(kind)) {
         near.offer("len");
+        if (std::holds_alternative<StrType>(kind))
+            for (const std::string_view name : {"get", "is_char_boundary", "char_start"})
+                near.offer(name);
     } else if (mod_.types.is_fixed_int(owner)) {
         IntegerMethods::offer_names(near);
     }

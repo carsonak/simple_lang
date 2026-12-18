@@ -32,9 +32,12 @@ constexpr std::array<std::string_view, 6> kImplicitMethods{
 
 /// @brief Items of `std` that the compiler calls by their full name, so that
 ///        no source writes them.
-constexpr std::array<std::string_view, 6> kCompilerUses{
-    "std.core.text_of",      "std.core.OwnedObject", "std.core.Option.unwrap_next",
-    "std.json.write_value",  "std.json.write_option", "std.json.write_map"};
+constexpr std::array<std::string_view, 9> kCompilerUses{
+    "std.core.text_of",          "std.core.OwnedObject",
+    "std.core.Option.unwrap_next", "std.json.write_value",
+    "std.json.write_option",     "std.json.write_map",
+    "std.core.text_get",         "std.core.text_is_boundary",
+    "std.core.text_char_start"};
 
 /// @brief One declaration that may be unused.
 struct Candidate {

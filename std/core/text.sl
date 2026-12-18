@@ -77,3 +77,36 @@ pub struct CharPlaces {
         };
     }
 }
+
+/// What `s.is_char_boundary(i)` calls: whether a character starts at byte `i`,
+/// or `i` is the end.
+fun text_is_boundary(text: str, i: usize) -> bool {
+    if i == 0 or i == text.len() {
+        return true;
+    }
+    if i > text.len() {
+        return false;
+    }
+    // A byte that continues a character is 0b10xxxxxx.
+    return ((text as []u8)[i] & 0xC0) != 0x80;
+}
+
+/// What `s.char_start(i)` calls: the start of the character that holds byte
+/// `i`, or the end when `i` is past it.
+fun text_char_start(text: str, i: usize) -> usize {
+    var at = if i > text.len() { yield text.len(); } else { yield i; };
+    for not text_is_boundary(text, at) {
+        at -= 1;
+    }
+    return at;
+}
+
+/// What `s.get(from, to)` calls: the bytes `from..to` when both are the
+/// edges of characters, and nothing otherwise.
+fun text_get(text: str, from: usize, to: usize) -> Option![str] {
+    if from > to or to > text.len() or not text_is_boundary(text, from) or
+            not text_is_boundary(text, to) {
+        return Option![str].None;
+    }
+    return Option![str].Some(text[from..to]);
+}

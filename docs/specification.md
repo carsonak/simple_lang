@@ -195,7 +195,7 @@ struct Vec2 {
   - Taking the result of a task a second time when it can only be moved (`RT0008`). <!-- rule: trap.task -->
   - Using a container whose region has ended (`RT0002`). <!-- rule: trap.region -->
   - Text from bytes that are not UTF-8, where a function does not return a `Result` (`RT0012`). <!-- rule: trap.utf8 -->
-  - `text[from..to]` that cuts a character of several bytes (`RT0020`). The message says where it starts and ends. <!-- rule: trap.text -->
+  - `text[from..to]` that cuts a character of several bytes (`RT0020`). The message says where it starts and ends. <!-- rule: trap.text --> `text.get(from, to)` gives an `Option![str]` instead, `None` where `[from..to]` would stop the program; `text.is_char_boundary(i)` tells whether `i` is the start of a character or the end, and `text.char_start(i)` gives the start of the character that holds byte `i` (the end, past it). <!-- rule: type.text_cut -->
   - `n as char` with a number that no character has, such as `0xD800` or one above `0x10FFFF` (`RT0021`). <!-- rule: trap.char -->
   - A `RefCell` lent in conflict (`RT0013`). <!-- rule: trap.refcell -->
 - **Stopping on purpose**: `panic(message)` stops the program (`RT0014`). It never returns, so a path may end with it, and it fits where a value of any type is needed: `None => panic("no port")`. <!-- rule: trap.panic -->

@@ -363,6 +363,37 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
             .kind = std::move(hc),
         });
     }
+    // Cutting text without stopping the program: `get`, `is_char_boundary`
+    // and `char_start` of `str` are functions of `std.core`.
+    if (std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind)) {
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 3>
+            kTextMethods{{{"get", "std.core.text_get"},
+                          {"is_char_boundary", "std.core.text_is_boundary"},
+                          {"char_start", "std.core.text_char_start"}}};
+        for (const auto& [name, target] : kTextMethods) {
+            if (method != name)
+                continue;
+            const std::size_t wanted = name == "get" ? 2 : 1;
+            const auto sig = fn_sigs_.find(std::string(target));
+            if (call.args.size() != wanted || sig == fn_sigs_.end()) {
+                report_once(Code::S0016,
+                            support::format("'{}' takes {} number(s) of bytes", name,
+                                            wanted),
+                            span);
+                return error_expr(span);
+            }
+            HirCall hc;
+            hc.callee_name = std::string(target);
+            hc.args.push_back(value_of(std::move(recv)));
+            for (const ast::Expr* arg : call.args)
+                hc.args.push_back(lower_expr(arg, mod_.types.usize_ty()));
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = sig->second.ret_type,
+                .span = span,
+                .kind = std::move(hc),
+            });
+        }
+    }
     // Built-in `.sqrt()` on `bigfloat`
     if (method == "sqrt" && call.args.empty() &&
         std::holds_alternative<BigFloatType>(mod_.types.get(recv_ty).kind)) {
