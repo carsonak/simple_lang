@@ -29,12 +29,13 @@ ModuleAnalyzer::lower_builtin_call(const ast::IdentExpr& id,
                                    const ast::CallExpr& call,
                                    source::SourceSpan span)
 {
-    if (id.name == "size_of" && id.generic_args.size() == 1 &&
-        call.args.empty()) {
+    if ((id.name == "size_of" || id.name == "align_of") &&
+        id.generic_args.size() == 1 && call.args.empty()) {
         const TypeId target_ty = resolve_type(
             id.generic_args[0], *cur_type_env_, cur_owner_struct_);
         HirCall hc;
-        hc.callee_name = "__slang_size_of";
+        hc.callee_name =
+            id.name == "size_of" ? "__slang_size_of" : "__slang_align_of";
         hc.type_arg = target_ty;
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.usize_ty(),

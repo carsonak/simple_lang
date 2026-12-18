@@ -28,11 +28,13 @@ namespace slang::codegen {
 /// @param obj_path Destination `.o` path.
 /// @param opt_level Optimization level applied to TargetMachine code generation.
 /// @param logger Optional logger for phase timings.
+/// @param stack_usage Where LLVM writes the size of each stack frame; empty for nowhere.
 /// @return Empty expected on success, or an error description.
 [[nodiscard]] std::expected<void, std::string>
 emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
                  OptLevel opt_level = OptLevel::O0,
-                 support::Logger* logger = nullptr);
+                 support::Logger* logger = nullptr,
+                 const std::filesystem::path& stack_usage = {});
 
 /// @brief Links one or more `.o` object files with `libslang_rt.a` and `libslang_bigint.a` into a native executable.
 /// @param object_files Relocatable `.o` inputs.

@@ -224,11 +224,17 @@ std::optional<llvm::Value*> IrEmitter::emit_memory_builtin(const HirCall& call,
     }
     if (call.callee_name == "__slang_active_region")
         return builder_.CreateLoad(ptr_ty_, active_region_slot_);
-    if (call.callee_name == "__slang_size_of") {
+    if (call.callee_name == "__slang_size_of" ||
+        call.callee_name == "__slang_align_of") {
         llvm::Type* ty = lower_type(call.type_arg);
-        const std::uint64_t sz =
-            ty->isVoidTy() ? 0 : mod_.getDataLayout().getTypeAllocSize(ty);
-        return llvm::ConstantInt::get(i64_ty_, sz);
+        const bool size = call.callee_name == "__slang_size_of";
+        // Nothing is stored for a type without values; it fits anywhere.
+        const std::uint64_t n =
+            ty->isVoidTy()
+                ? (size ? 0 : 1)
+                : (size ? mod_.getDataLayout().getTypeAllocSize(ty).getFixedValue()
+                        : mod_.getDataLayout().getABITypeAlign(ty).value());
+        return llvm::ConstantInt::get(i64_ty_, n);
     }
     if (call.callee_name == "__slang_ptr_offset" &&
         call.args.size() == 2) {

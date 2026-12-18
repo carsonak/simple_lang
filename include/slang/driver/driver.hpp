@@ -41,6 +41,7 @@ enum class Emit : std::uint8_t {
     Hir,    ///< The typed HIR, as text.
     Ast,    ///< The syntax tree, as text.
     Tokens, ///< The tokens, one per line.
+    Layout, ///< Sizes of types and stack frames, as text.
 };
 
 /// @brief Tells whether @p emit is printed as text.

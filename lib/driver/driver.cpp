@@ -24,6 +24,7 @@
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/llvm_context.hpp"
+#include "slang/codegen/layout_report.hpp"
 #include "slang/codegen/object_emitter.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/driver/repl.hpp"
@@ -397,6 +398,8 @@ private:
             text() << backend.emit_ir_string(*module);
             return 0;
         }
+        if (emits(Emit::Layout))
+            return write_layout(hir, *module);
         if (options_.command == Command::Run)
             return execute(backend, std::move(module));
         if (emits(Emit::Obj))
@@ -496,6 +499,45 @@ private:
         std::filesystem::remove(object, ec);
         if (!linked)
             return fail("link", linked.error());
+        return 0;
+    }
+
+    /// @brief Prints the sizes of the program's types and stack frames.
+    ///
+    /// LLVM knows a frame only once it has made machine code, so an object is
+    /// made in a temporary directory and thrown away.
+    /// @param hir Checked program.
+    /// @param module LLVM IR of the program.
+    /// @return Exit status.
+    int write_layout(const hir::HirModule& hir, llvm::Module& module)
+    {
+        std::error_code ec;
+        std::string directory =
+            (std::filesystem::temp_directory_path(ec) / "slangc-layout-XXXXXX")
+                .string();
+        if (::mkdtemp(directory.data()) == nullptr)
+            return fail("layout", "cannot make a temporary directory");
+        const std::filesystem::path dir(directory);
+        const auto made = codegen::emit_object_file(
+            module, dir / "layout.o", options_.opt_level, &logger_,
+            dir / "layout.su");
+        std::string usage;
+        if (made) {
+            std::ifstream file(dir / "layout.su");
+            usage.assign(std::istreambuf_iterator<char>(file),
+                         std::istreambuf_iterator<char>());
+        }
+        std::filesystem::remove_all(dir, ec);
+        if (!made)
+            return fail("obj", made.error());
+        // What the standard library declares, and what the compiler makes
+        // itself, would bury the program's own types.
+        const auto shown = [](std::string_view name) {
+            return !name.starts_with("std.") && !name.contains('$') &&
+                   !name.starts_with("__");
+        };
+        codegen::print_layout(hir, module, codegen::read_stack_usage(usage),
+                              shown, text());
         return 0;
     }
 

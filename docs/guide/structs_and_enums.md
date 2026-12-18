@@ -231,6 +231,38 @@ fun main() {
 true false
 ```
 
+## How much memory a struct takes
+
+`size_of![T]()` gives the bytes of a `T`, and `align_of![T]()` the number that its address is a multiple of. A field starts at a multiple of its own alignment, so a small field before a large one leaves unused bytes:
+
+```slang run
+struct Mixed { flag: bool; count: i64; small: u8; }
+struct Tight { count: i64; small: u8; flag: bool; }
+
+fun main() {
+    println(f"{size_of![Mixed]()} {size_of![Tight]()} {align_of![Mixed]()}");
+}
+```
+
+```text output
+24 16 8
+```
+
+`slangc build --emit=layout` prints this for every struct and enum of a program, and how many bytes each function needs on the stack:
+
+```text
+struct Mixed: size 24, align 8, 14 unused
+     0  flag: bool (1 bytes)
+     1  7 unused
+     8  count: i64 (8 bytes)
+    16  small: u8 (1 bytes)
+    17  7 unused
+```
+
+Fields stay in the order they are written, so sorting them from large to small is up to you.
+
+To see how much memory a running program asks for, build it with `--profile`, or `--profile=alloc,region,coro` for some of the numbers. When it ends, it prints the number of allocations and their bytes, regions made and their largest size, and coroutines started, to standard error, or to the file that the variable `SLANG_PROFILE_OUT` names.
+
 ## Packed structs
 
 File formats, network protocols and hardware often put several small numbers into one byte. In a `packed struct` each field takes exactly the bits of its type, the first field the lowest ones:

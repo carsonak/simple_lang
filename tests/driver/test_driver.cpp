@@ -280,6 +280,25 @@ TEST_CASE("build --emit prints the syntax tree, the HIR, or the IR", "[driver]")
     CHECK(dump(Emit::Ir).contains("define"));
 }
 
+TEST_CASE("build --emit=layout shows sizes, unused bytes and stack frames",
+          "[driver]")
+{
+    const Outcome res = run_command(Command::Build,
+                                    "struct Mixed { flag: bool; count: i64; }\n"
+                                    "struct Tight { count: i64; }\n"
+                                    "fun main() { const m = Mixed.{ flag: true, "
+                                    "count: 2 }; println(f\"{m.count}\"); }\n",
+                                    Emit::Layout);
+    CHECK(res.status == 0);
+    CHECK(res.err == "");
+    CHECK(res.out.contains("struct Mixed: size 16, align 8, 7 unused\n"));
+    CHECK(res.out.contains("     1  7 unused\n"));
+    CHECK(res.out.contains("     8  count: i64 (8 bytes)\n"));
+    CHECK(res.out.contains("fun main: frame "));
+    // What the standard library declares stays out of the way.
+    CHECK_FALSE(res.out.contains("std."));
+}
+
 TEST_CASE("ReplSession evaluates expressions, persists vars/structs/funcs, and handles meta-commands",
           "[driver][repl]")
 {

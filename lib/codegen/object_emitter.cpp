@@ -73,7 +73,8 @@ std::expected<void, std::string> run_program(std::vector<std::string> args)
 
 std::expected<void, std::string>
 emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
-                 OptLevel opt_level, support::Logger* logger)
+                 OptLevel opt_level, support::Logger* logger,
+                 const std::filesystem::path& stack_usage)
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "emit_object_file");
@@ -89,6 +90,7 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
         return std::unexpected(support::format("LLVM target lookup failed: {}", err));
 
     llvm::TargetOptions opts;
+    opts.StackUsageOutput = stack_usage.string();
     auto cg_opt = llvm::CodeGenOptLevel::None;
     switch (opt_level) {
     case OptLevel::O0: cg_opt = llvm::CodeGenOptLevel::None; break;

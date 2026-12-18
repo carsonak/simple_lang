@@ -6,7 +6,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
+#include <iostream>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -143,12 +145,19 @@ void slang_rt_profile_record_coro_yield(void)
 
 void slang_rt_profile_flush(void)
 {
+    // Without a file the numbers go to standard error, so that asking for
+    // them never yields nothing.
     const char* out_path = std::getenv("SLANG_PROFILE_OUT");
-    if (out_path == nullptr || out_path[0] == '\0')
-        return;
-    std::ofstream f(out_path);
-    if (!f)
-        return;
+    std::ofstream file;
+    if (out_path != nullptr && out_path[0] != '\0') {
+        file.open(out_path);
+        if (!file) {
+            std::fprintf(stderr, "cannot write the profile to %s\n", out_path);
+            return;
+        }
+    }
+    std::ostream& f = file.is_open() ? static_cast<std::ostream&>(file)
+                                     : std::cerr;
     f << "{\n"
       << "  \"alloc_count\": " << g_alloc_count.load(std::memory_order_relaxed)
       << ",\n"

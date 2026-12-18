@@ -85,9 +85,9 @@ struct OptionInfo {
 constexpr std::array kOptions{
     OptionInfo{"-o", "<path>", bit(Command::Build),
                "Where to write (default a.out, module.o, or standard output)"},
-    OptionInfo{"--emit", "exe|obj|ir|hir|ast|tokens", bit(Command::Build),
+    OptionInfo{"--emit", "exe|obj|ir|hir|ast|tokens|layout", bit(Command::Build),
                "What to make (default exe); obj adds a .slmod with the exported "
-               "signatures"},
+               "signatures, layout gives the size of each type and stack frame"},
     OptionInfo{"--filter", "<text>", bit(Command::Test),
                "Only tests with <text> in their full name"},
     OptionInfo{"--fail-fast", "", bit(Command::Test), "Stop at the first failure"},
@@ -131,6 +131,7 @@ constexpr std::array kEmits{
     std::pair<std::string_view, Emit>{"hir", Emit::Hir},
     std::pair<std::string_view, Emit>{"ast", Emit::Ast},
     std::pair<std::string_view, Emit>{"tokens", Emit::Tokens},
+    std::pair<std::string_view, Emit>{"layout", Emit::Layout},
 };
 
 /// @brief Spellings that were replaced, with the spelling to use instead.
@@ -288,7 +289,7 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
             kEmits, *val, &std::pair<std::string_view, Emit>::first);
         if (emit == kEmits.end())
             return std::unexpected(support::format(
-                "'--emit' is exe, obj, ir, hir, ast, or tokens, not '{}'", *val));
+                "'--emit' is exe, obj, ir, hir, ast, tokens, or layout, not '{}'", *val));
         opts.emit = emit->second;
     } else if (name == "--filter") {
         opts.test_filter = *std::move(val);

@@ -15,6 +15,7 @@ add_library(
     ir_emitter.cpp
     jit_engine.cpp
     layout.cpp
+    layout_report.cpp
     llvm_context.cpp
     module_emitter.cpp
     object_emitter.cpp

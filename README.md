@@ -63,7 +63,7 @@ See [Compilers and checks](docs/architecture_and_bootstrap.md#5-compilers-and-ch
 | Command | Does |
 | --- | --- |
 | `slangc run f.sl [-- args]` | Runs a program and exits with the status of its `main` |
-| `slangc build [f.sl] [-o out]` | Makes an executable; `--emit=obj\|ir\|hir\|ast\|tokens` makes an object file or prints what one stage of the compiler made. Without a file, builds `main.sl` in the entry directory that `slang.toml` names |
+| `slangc build [f.sl] [-o out]` | Makes an executable; `--emit=obj\|ir\|hir\|ast\|tokens\|layout` makes an object file, prints what one stage of the compiler made, or the size of each type and stack frame. Without a file, builds `main.sl` in the entry directory that `slang.toml` names |
 | `slangc check f.sl ...` | Reports errors without making anything |
 | `slangc test [paths]` | Runs the functions marked `@[test]` in files named `*_test.sl`; `--filter=text` picks some by name, `--fail-fast` stops at the first failure |
 | `slangc build --asan`, `--race` | Makes a program that reports uses of freed memory, or data races, caused by mistakes in `@[unsafe]` functions; also for `test` |
