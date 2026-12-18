@@ -83,7 +83,8 @@ write_thin_bitcode(llvm::Module& module, const std::filesystem::path& path)
     if (ec)
         return std::unexpected(support::format("cannot write {}: {}",
                                                path.string(), ec.message()));
-    llvm::WriteBitcodeToFile(module, out, false, &index);
+    // Without the hash of the module, ThinLTO caches nothing for it.
+    llvm::WriteBitcodeToFile(module, out, false, &index, /*GenerateHash=*/true);
     return {};
 }
 

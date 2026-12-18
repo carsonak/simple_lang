@@ -27,6 +27,7 @@
 #include "build_cache.hpp"
 #include "module_loader.hpp"
 #include "test_command.hpp"
+#include "unit_compiler.hpp"
 #include "slang/ast/ast_printer.hpp"
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
@@ -521,24 +522,17 @@ private:
     int compile_unit(const hir::HirModule& hir, const codegen::EmitOptions& opts,
                      const std::filesystem::path& object, bool thin)
     {
-        codegen::LlvmBackendContext backend(&logger_);
-        auto module = codegen::emit_llvm_ir(backend, hir, opts, &logger_);
-        if (!module)
-            return fail("codegen", module.error());
-        if (auto res = codegen::run_optimization_pipeline(
-                **module, options_.opt_level, &logger_, options_.sanitizer, thin);
-            !res)
-            return fail("opt", res.error());
-        if (thin) {
-            if (auto res = codegen::write_thin_bitcode(**module, object); !res)
-                return fail("obj", res.error());
-            return 0;
-        }
-        if (auto res = codegen::emit_object_file(**module, object,
-                                                 options_.opt_level, &logger_);
-            !res)
-            return fail("obj", res.error());
-        return 0;
+        const std::string error =
+            driver::compile_unit(hir, opts, object, unit_target(thin), &logger_);
+        return error.empty() ? 0 : fail("codegen", error);
+    }
+
+    /// @brief Says how this build compiles units.
+    /// @param thin Bitcode for ThinLTO instead of machine code.
+    /// @return Level, sanitizer, and @p thin.
+    UnitTarget unit_target(bool thin) const
+    {
+        return {.level = options_.opt_level, .sanitizer = options_.sanitizer, .thin = thin};
     }
 
     /// @brief Finds or makes the object of each library module the program uses.
@@ -553,6 +547,15 @@ private:
     {
         ModuleKeys keys(modules_, hir, code_options());
         std::vector<std::filesystem::path> objects;
+        // What is missing is compiled on all cores, each module in its own
+        // LLVM context; the HIR is only read.
+        struct Missing {
+            std::string name;
+            std::filesystem::path object;
+            std::filesystem::path partial;
+            std::string error;
+        };
+        std::vector<Missing> missing;
         for (const std::string& name : libraries_of(hir)) {
             const auto object = cached_object(directory, keys.key(name), thin);
             if (usable_object(object)) {
@@ -568,12 +571,19 @@ private:
             // the same time never see half an object.
             auto partial = object;
             partial += support::format(".{}.tmp", ::getpid());
-            if (const int status = compile_unit(hir, library_options(emit_opts, name),
-                                                partial, thin);
-                status != 0)
-                return std::unexpected(status);
-            std::filesystem::rename(partial, object, ec);
-            objects.push_back(ec ? partial : object);
+            missing.push_back({name, object, partial, {}});
+        }
+        parallel_for(missing.size(), [&](std::size_t i) {
+            Missing& m = missing[i];
+            m.error = driver::compile_unit(hir, library_options(emit_opts, m.name),
+                                           m.partial, unit_target(thin), nullptr);
+        });
+        for (Missing& m : missing) {
+            if (!m.error.empty())
+                return std::unexpected(fail("codegen", m.error));
+            std::error_code ec;
+            std::filesystem::rename(m.partial, m.object, ec);
+            objects.push_back(ec ? m.partial : m.object);
         }
         return objects;
     }
@@ -609,6 +619,7 @@ private:
                     .string();
             if (::mkdtemp(work.data()) == nullptr)
                 return fail("link", "cannot make a temporary directory");
+            prepare_threads(); // ThinLTO's threads use LLVM too.
             const auto linked = codegen::thin_link(
                 *objects, work, options_.opt_level, thin_cache(directory), &logger_);
             status = linked ? link(*linked, exe) : fail("link", linked.error());
