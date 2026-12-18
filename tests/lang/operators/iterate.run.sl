@@ -99,7 +99,7 @@ fun main() {
     }
     var d = Count.{ at: 0, end: 4 };
     println(rest(d.&mut));
-    for n <- d { println("empty by now"); }
+    for _n <- d { println("empty by now"); }
     for i, n <- Count.{ at: 10, end: 12 } {
         println(f"{i}: {n}");
     }

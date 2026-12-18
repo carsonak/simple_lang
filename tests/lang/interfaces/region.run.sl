@@ -6,7 +6,7 @@ struct Pet { name: String; toys: collections.Vec![String]; fun name(self: *Self)
 struct Empty { fun name(self: *Self) -> str { return "empty"; } fun copy(self: *Self) -> String { return String("-"); } }
 /// What a region holds is copied out with the value.
 fun made() -> core.Owned![Named] {
-    region r {
+    region {
         const pet = Pet.{ name: String("a name that is long enough"), toys: collections.Vec.from([String("ball")]) };
         const inside = core.Owned(move pet) as core.Owned![Named];
         return move inside;

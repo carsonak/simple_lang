@@ -2,11 +2,11 @@
 import std.collections;
 import std.core;
 
-const a = 5;
+fun a() -> i64 { return 5; }
 
 fun part(s: str, from: usize = 0, to: usize = s.len()) -> str { return s[from..to]; }
 fun copy(path: str, name: String = String(path)) -> String { return name; }
-// The parameter comes before the constant of the same name.
+// The parameter comes before the function of the same name.
 fun nearest(a: i64, b: i64 = a) -> i64 { return b; }
 fun chain(a: i64, b: i64 = a + 1, c: i64 = a * b, d: i64 = a + b + c) -> i64 { return d; }
 fun size![T](items: []T, n: usize = items.len()) -> usize { return n; }

@@ -1,6 +1,5 @@
 //@ rule: format.value
 // Every value can be shown, whatever its type.
-import std.collections;
 struct P { x: i64; name: str; }
 struct Empty {}
 struct Own { x: i64; fun fmt(self: *Self, buf: *mut FmtBuf) { buf.write_str(f"own {self.x}" as str); } }

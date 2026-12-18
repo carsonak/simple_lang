@@ -340,6 +340,19 @@ A reference does not own what it points to. The compiler checks each function on
 
 - **`Any`**: A dynamically typed value represented as `{ *SlangTypeDesc, *void }` carrying a static runtime type descriptor and the value: plain data up to 8 bytes inline, anything else in a reference-counted box. Any concrete type implicitly converts to `Any`. <!-- rule: any.value accept-only -->
 - **`Union![T1, T2, ...]`**: A tagged union over a fixed set of distinct types (`{ i32 tag, [max_size x i8] payload }`). Any member type `Ti` implicitly converts to `Union![T1, ...]`. <!-- rule: union.value -->
-- **Type Patterns & `if const`**: `match` arms and `if const` / `if var` branches accept `x: Type` (narrowing `Any` or `Union![...]`), `x: Enum.Variant` (shorthand for single-payload variant destructuring), and `Enum.Variant(x)`. <!-- rule: match.type -->
+- **Type Patterns & `if const`**: `match` arms and `if const` / `if var` branches accept `x: Type` (narrowing `Any` or `Union![...]`; `_: Type` only tests the type), `x: Enum.Variant` (shorthand for single-payload variant destructuring), and `Enum.Variant(x)`. <!-- rule: match.type -->
 - **Go-style `select`**: `select { v <- ch1 { ... } ch2 <- val { ... } _ { ... } }` polls non-blocking channel receive (`v <- ch` or `v, ok <- ch`) and send (`ch <- val`) arms, executing the first ready arm or `_` default, or yielding cleanly until an arm is ready. <!-- rule: chan.select accept-only -->
 - **Compiler Directives (`@[...]`)**: Attributes such as `@[inline]`, `@[noinline]`, `@[unsafe]`, `@[no_profile]`, `@[repr(C)]`, and `@[intrinsic("...")]` (lowering atomic loads/stores/RMW/CAS, fences, and region intrinsics directly to LLVM IR).
+
+---
+
+## 8. Warnings
+
+A warning marks a program that is valid but probably not what was meant. It does not stop the build, and `--deny-warnings` makes it fail as an error does. Each warning says how to write the program so that it is gone.
+
+- Warnings appear only once a program has no errors: an unused variable beside a mistake is rarely news. They concern only code that its author wrote: `std` and the packages in `slang.lock` are silent, unless their own tests run. <!-- rule: warn.after_errors -->
+- **A variable that is never used** (`W0001`), which a `match`, `for` or `if const` may also declare. A name that starts with `_` is unused on purpose, for example a guard that is kept for its destructor: `const _lock = m.lock();`. Parameters belong to the signature and are not reported, nor are the names in a capture list. <!-- rule: warn.unused -->
+- **An import whose name the file never writes** (`W0002`), also counting functions that nothing calls. <!-- rule: warn.import -->
+- **A statement after one that always leaves the block** (`W0003`): `return`, `break`, `continue`, `yield`, or a call that does not return, such as `panic`. <!-- rule: warn.unreachable -->
+- **A condition written only of literals** (`W0004`), such as `if true` or `for 1 < 2`. A named constant such as `if VERBOSE` is a switch and is not reported. A loop without end is written `for { ... }`. <!-- rule: warn.condition -->
+- **A name in the wrong case** (`W0005`): types, interfaces, variants and type parameters are `PascalCase`, with acronyms as words (`JsonValue`); functions, variables, fields and modules `snake_case`; constants of a module `UPPER_SNAKE_CASE`. A leading `_` and a trailing `_`, as in `type_`, are kept. The names of `extern` functions follow the other language. <!-- rule: warn.case -->

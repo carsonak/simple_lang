@@ -65,6 +65,7 @@ struct ScopeLocal {
     TypeId type = kInvalidTypeId; ///< Type of the variable.
     bool is_const = false;        ///< Declared `const`.
     bool moved = false;           ///< The value was moved out.
+    bool used = false;            ///< Its name was found after it was declared.
     /// Nesting depth of the region the variable points into, when known.
     std::optional<std::size_t> origin_region_depth;
     /// Variable that names that region, when it has a name.

@@ -2,7 +2,6 @@
 /// `op [..]`, so it goes through their slice, and the others have `op iter`.
 /// `for x <- move v` hands them out with `op iter_move`.
 
-import std.core;
 
 /// The elements of a `Deque`, from the front to the back. Made by `for x <- deque`.
 pub struct DequeItems![T] {

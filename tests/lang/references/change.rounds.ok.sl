@@ -6,12 +6,12 @@ fun main() {
     var a = first.as_str();
     var b = first.as_str();
     var c = first.as_str();
-    for i <- 0..3 { c = b; b = a; a = text.as_str(); }
+    for _i <- 0..3 { c = b; b = a; a = text.as_str(); }
     println(c);
     text.clear();
     const log = 0;
     var all = collections.Vec![*i64]();
-    for i <- 0..3 { all.push(log.&); }
+    for _i <- 0..3 { all.push(log.&); }
     println(f"{all.len()}");
 }
 struct Pair { a: *mut i64; b: i64; }

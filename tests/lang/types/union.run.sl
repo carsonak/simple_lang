@@ -5,5 +5,5 @@ fun main() {
     println(f"{show(4)} {show("abc")}");
     const a: Any = "x";
     if const s: str = a { println(f"str {s}"); }
-    if const n: i64 = a { println("never"); } else { println("no i64"); }
+    if const _n: i64 = a { println("never"); } else { println("no i64"); }
 }

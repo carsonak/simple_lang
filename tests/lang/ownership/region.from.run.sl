@@ -2,7 +2,7 @@
 import std.collections;
 /// `Type.from` takes its memory where `Type()` does, and leaves a region as every value.
 fun made(n: i64) -> collections.HashMap![String, collections.Vec![i64]] {
-    region r {
+    region {
         const inside = collections.HashMap.from([(f"a{n}", collections.Vec.from([n, n + 1])),
                                                  (f"b{n}", collections.Vec.from([n]))]);
         return move inside;
@@ -10,7 +10,7 @@ fun made(n: i64) -> collections.HashMap![String, collections.Vec![i64]] {
 }
 fun queue() -> collections.Deque![String] {
     var out = collections.Deque![String]();
-    region r {
+    region {
         out = collections.Deque.from([String("first"), f"second {1}"]);
     }
     return move out;

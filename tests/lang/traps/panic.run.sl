@@ -23,5 +23,6 @@ fun count(n: i64) -> i64 {
 fun main() {
     println(f"{first([7, 8])} {sign(-4)} {length(Shape.Line(9))}");
     println(f"{text(Option.Some(String("kept")))} {either(true)} {count(2)}");
-    if false { const x: i64 = panic("not now"); println(f"{x}"); }
+    if OFF { const x: i64 = panic("not now"); println(f"{x}"); }
 }
+const OFF = false;

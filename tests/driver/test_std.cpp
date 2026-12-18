@@ -188,7 +188,6 @@ TEST_CASE("std.fs reads, writes, and replaces files without leaving debris",
     // A non-zero result names the first failed check; 99 is an I/O error.
     CHECK(run_std_program("slang_std_fs_test", R"SL(import std.core;
 import std.collections;
-import std.env;
 import std.io;
 import std.fs;
 
@@ -450,18 +449,17 @@ TEST_CASE("Coroutines share values that change through Mutex and atomics",
           "[driver][std][e2e][borrow]")
 {
     // Both share the counter as a *T; lock() and fetch_add take *Self.
-    CHECK(run_std_program("slang_share_test", R"SL(import std.core;
-import std.sync;
+    CHECK(run_std_program("slang_share_test", R"SL(import std.sync;
 
 fun add_locked(m: *sync.Mutex![i64], n: i64) {
-    for i <- 0..n {
+    for _ <- 0..n {
         var g = m.lock();
         g.* += 1;
     }
 }
 
 fun add_atomic(a: *sync.Atomic![i64], n: i64) {
-    for i <- 0..n { _ = a.fetch_add(1); }
+    for _ <- 0..n { _ = a.fetch_add(1); }
 }
 
 fun main() -> i32 {

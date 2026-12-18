@@ -55,6 +55,10 @@ fun main() {
 
 The compiler names the place and the mistake, and gives the kind of mistake a code. Here it is `S0010`, "mismatched types". `slangc explain S0010` shows what the code means, what usually causes it, and how to fix it. The same pages are in the [list of errors](../errors/index.md).
 
+A misspelt name gets a suggestion: `did you mean 'count'?`.
+
+Some programs are valid but probably not what was meant, for example one with a variable that is never used. These get a **warning**, with a code that starts with `W`, once there are no errors left. The program still runs; `--deny-warnings` makes a warning fail the build, as for a project's checks before a merge.
+
 Most mistakes are found before the program runs: wrong types, forgotten cases, unused errors, and memory that is used after it was freed. What can only be seen while it runs, such as an index outside of an array, [stops the program](errors.md#stopping-the-program) with a message.
 
 ## The commands

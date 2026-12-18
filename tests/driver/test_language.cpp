@@ -105,8 +105,8 @@ fun main() -> i32 {
     var count = 0;
     for i <- n..255 { count += i as i64; }
     if count != 507 { return 6; }
-    for i <- 5..5 { return 7; }
-    for i <- 3..-3 { return 8; }
+    for _ <- 5..5 { return 7; }
+    for _ <- 3..-3 { return 8; }
     var last: i32 = 0;
     for i <- -2..2 { if i == 0 { continue; } last = i as i32; }
     if last != 1 { return 9; }
@@ -197,8 +197,7 @@ fun main() -> i32 {
 
 TEST_CASE("A String owns its text and is lent as str", "[driver][e2e][string]")
 {
-    CHECK(run_std_program("slang_string_test", R"SL(import std.core;
-import std.collections;
+    CHECK(run_std_program("slang_string_test", R"SL(import std.collections;
 
 struct Person { name: String; age: i64; }
 
@@ -208,7 +207,7 @@ fun tag(n: i64) -> String { return f"t{n}"; }
 fun make(n: i64) -> String {
     var out = String("n=");
     out.push_str("x");
-    for i <- 0..n { out.push_char('é'); }
+    for _ <- 0..n { out.push_char('é'); }
     return out;
 }
 
@@ -254,7 +253,7 @@ fun main() -> i32 {
     var r = 0;
     region tmp {
         var inner = String("in region");
-        for i <- 0..100 { inner.push_str("0123456789"); }
+        for _ <- 0..100 { inner.push_str("0123456789"); }
         r = inner.len() as i64;
     }
     if r != 1009 { return 11; }
@@ -444,7 +443,7 @@ fun main() -> i32 {
     region r {
         const a = ring(r);
         var at = a;
-        for i <- 0..4 {
+        for _ <- 0..4 {
             total += at.value;
             match at.next.get() {
                 core.Option.Some(n) => { at = n; }
@@ -459,7 +458,7 @@ fun main() -> i32 {
     // A stored pool reuses its memory; heap values moved in are freed with
     // each use (LSan reports them otherwise).
     var pool = Region();
-    for i <- 0..50 {
+    for _ <- 0..50 {
         region r(from: pool.&mut) {
             const s = String("on the heap");
             const n = r.alloc(Named.{ name: move s });
@@ -506,7 +505,7 @@ fun serve(c: *mut Conn, body: str) -> i64 {{
 fun main() -> i32 {{
     var conn = Conn.{{ pool: make_pool(), served: 0 }};
     var total: i64 = 0;
-    for i <- 0..{0} {{
+    for _ <- 0..{0} {{
         total += serve(conn.&mut, "{{\"id\": 7, \"tags\": [\"a\", \"b\", \"c\"]}}");
     }}
     // The pool leaves this function with the connection.

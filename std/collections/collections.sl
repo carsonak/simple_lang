@@ -324,7 +324,7 @@ pub struct ByteBuf {
     pub fun as_str(self: *Self) -> str {
         match str.from_utf8(self.as_bytes()) {
             Result.Ok(text) => { return text; },
-            Result.Err(e) => { slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8")); },
+            Result.Err(_) => { slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8")); },
         }
         return "";
     }

@@ -1,6 +1,5 @@
 //@ rule: ref.change
 import std.collections;
-import std.io;
 
 struct Seen { count: usize; all: *mut collections.Vec![str]; }
 

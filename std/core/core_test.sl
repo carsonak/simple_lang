@@ -85,7 +85,7 @@ fun a_guard_runs_once_unless_dismissed() {
     const runs = Cell(0);
     const p = runs.&;
     {
-        const g = guard(fun[p]() { p.set(p.get() + 1); });
+        const _g = guard(fun[p]() { p.set(p.get() + 1); });
         assert(runs.get() == 0);
     }
     assert(runs.get() == 1);
@@ -109,9 +109,9 @@ fun owned_and_shared_values_are_destroyed_once() {
         assert(drops.get() == 0);
     }
     assert(drops.get() == 1);
-    { const c = Arc(Count.{ cell: drops.& }); const d = c.clone(); }
+    { const c = Arc(Count.{ cell: drops.& }); const _d = c.clone(); }
     assert(drops.get() == 2);
-    { const e = Owned(Count.{ cell: drops.& }); }
+    { const _e = Owned(Count.{ cell: drops.& }); }
     assert(drops.get() == 3);
 }
 
@@ -130,8 +130,8 @@ fun a_refcell_can_be_lent_again_afterwards() {
 @[test] @[traps("RT0013")]
 fun a_refcell_is_not_lent_twice_for_writing() {
     const c = RefCell(1);
-    const a = c.borrow_mut();
-    const b = c.borrow_mut();
+    const _a = c.borrow_mut();
+    const _b = c.borrow_mut();
 }
 
 @[test]
@@ -152,7 +152,7 @@ fun option_gives_up_its_value() {
 fun a_string_grows_and_keeps_its_memory() {
     var s = String();
     assert(s.is_empty() and s.cap() == 0 and s.as_str() == "");
-    for i <- 0..100 { s.push_str("ab"); s.push_char('é'); }
+    for _i <- 0..100 { s.push_str("ab"); s.push_char('é'); }
     assert(s.len() == 400 and s.as_str()[396..] == "abé");
     const cap = s.cap();
     s.clear();

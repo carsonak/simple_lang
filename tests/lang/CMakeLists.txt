@@ -54,10 +54,10 @@ foreach(entry IN LISTS entries)
     endif()
 endforeach()
 
-# The tests of std, in its own files
+# The tests of std, in its own files; std has no warnings either
 add_test(
     NAME std.tests
-    COMMAND slangc test std
+    COMMAND slangc test --deny-warnings std
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
 set_tests_properties(std.tests PROPERTIES PROCESSORS ${cores})

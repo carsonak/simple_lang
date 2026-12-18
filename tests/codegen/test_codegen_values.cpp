@@ -336,7 +336,8 @@ TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]"
         (void)analyze_with_core("own", parsed.program, diag);
         std::vector<std::string> out;
         for (const auto& d : diag.diagnostics())
-            out.emplace_back(to_string(d.code));
+            if (d.severity == slang::diag::DiagnosticSeverity::Error)
+                out.emplace_back(to_string(d.code));
         return out;
     };
     using V = std::vector<std::string>;

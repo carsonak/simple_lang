@@ -70,6 +70,21 @@ bool is_number_literal(const ast::Expr* e)
            std::holds_alternative<ast::FloatLitExpr>(e->kind);
 }
 
+bool is_written_constant(const ast::Expr* e)
+{
+    if (e == nullptr)
+        return false;
+    if (const auto* u = std::get_if<ast::UnaryExpr>(&e->kind))
+        return is_written_constant(u->operand);
+    if (const auto* b = std::get_if<ast::BinaryExpr>(&e->kind))
+        return is_written_constant(b->lhs) && is_written_constant(b->rhs);
+    return std::holds_alternative<ast::BoolLitExpr>(e->kind) ||
+           std::holds_alternative<ast::IntLitExpr>(e->kind) ||
+           std::holds_alternative<ast::FloatLitExpr>(e->kind) ||
+           std::holds_alternative<ast::CharLitExpr>(e->kind) ||
+           std::holds_alternative<ast::StringLitExpr>(e->kind);
+}
+
 bool default_reads_params(const ast::FunDecl& decl, std::size_t index)
 {
     return std::ranges::any_of(

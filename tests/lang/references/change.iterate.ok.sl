@@ -1,6 +1,5 @@
 //@ rule: ref.change
 import std.collections;
-import std.io;
 
 fun main() {
     var all = collections.Vec![str]();
@@ -13,7 +12,7 @@ fun main() {
         break;
     }
     // Each loop makes its slice again.
-    for round <- 0..2 {
+    for _round <- 0..2 {
         for item <- all.as_slice() { println(item); }
         all.push("c");
     }

@@ -14,14 +14,14 @@ fun main() {
     const ann = Guest.{ name: "Ann" };
     {
         const bob = Guest.{ name: "Bob" };
-        println("both are here");
+        println(f"{ann.name} and {bob.name} are here");
     }
-    println("only Ann is here");
+    println(f"only {ann.name} is here");
 }
 ```
 
 ```text output
-both are here
+Ann and Bob are here
 Bob leaves
 only Ann is here
 Ann leaves

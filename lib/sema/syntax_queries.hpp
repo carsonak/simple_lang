@@ -49,6 +49,12 @@ namespace slang::sema {
 /// @return `true` for an integer or float literal, or the negation of one.
 [[nodiscard]] bool is_number_literal(const ast::Expr* e);
 
+/// @brief Tells whether an expression is written only of literals and
+///        operators, such as `true` or `1 > 2`; a named constant is not.
+/// @param e Expression to look at; may be null.
+/// @return `true` when its value cannot depend on anything.
+[[nodiscard]] bool is_written_constant(const ast::Expr* e);
+
 /// @brief Returns whether a default uses a name of the function's parameters.
 /// @param decl The function.
 /// @param index The parameter with the default, or without one.

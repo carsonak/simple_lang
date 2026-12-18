@@ -12,6 +12,7 @@ add_library(
     calls.cpp
     constant_types.cpp
     constants.cpp
+    name_case.cpp
     conversions.cpp
     declarations.cpp
     expressions.cpp

@@ -310,7 +310,6 @@ TEST_CASE("std.json streams files in both directions",
           "[driver][std][e2e][json]")
 {
     CHECK(run_std_program("slang_std_json_stream_test", R"SL(import std.core;
-import std.collections;
 import std.fs;
 import std.io;
 import std.json;

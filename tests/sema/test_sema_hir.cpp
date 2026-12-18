@@ -8,6 +8,7 @@
 #include "slang/hir/hir_printer.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/source/source_buffer.hpp"
+#include "../../lib/sema/name_case.hpp"
 
 using namespace slang::diag;
 using namespace slang::hir;
@@ -32,7 +33,8 @@ std::string error_codes(const std::string& src)
     (void)analyze_src(src, diag);
     std::string codes;
     for (const auto& d : diag.diagnostics())
-        codes += (codes.empty() ? "" : " ") + std::string(to_string(d.code));
+        if (d.severity == slang::diag::DiagnosticSeverity::Error)
+            codes += (codes.empty() ? "" : " ") + std::string(to_string(d.code));
     return codes;
 }
 
@@ -709,4 +711,18 @@ TEST_CASE("A misspelled name gets the nearest one as a hint", "[sema][diag]")
           "did you mean 'width'?");
     // Nothing near: no hint.
     CHECK(hint_of("fun f() -> i64 { const count = 1; return total; }").empty());
+}
+
+TEST_CASE("Names are respelled word by word", "[sema][names]")
+{
+    using slang::sema::NameCase;
+    using slang::sema::respell;
+    CHECK(respell("JSONValue", NameCase::Pascal) == "JsonValue");
+    CHECK(respell("json_value", NameCase::Pascal) == "JsonValue");
+    CHECK(respell("userName", NameCase::Snake) == "user_name");
+    CHECK(respell("utf8_valid", NameCase::Snake) == "utf8_valid");
+    CHECK(respell("maxDepth", NameCase::UpperSnake) == "MAX_DEPTH");
+    CHECK(respell("_Unused", NameCase::Snake) == "_unused");
+    CHECK(respell("type_", NameCase::Snake) == "type_");
+    CHECK(respell("T", NameCase::Pascal) == "T");
 }

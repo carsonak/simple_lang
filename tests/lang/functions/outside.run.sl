@@ -1,5 +1,4 @@
 //@ rule: fun.outside
-import std.core;
 interface Named { fun name(self: *Self) -> str; }
 fun Point.sum(self: *Self) -> i64 { return self.x + self.y; }
 struct Point { x: i64; y: i64; fun twice(self: *Self) -> i64 { return self.sum() * 2; } }

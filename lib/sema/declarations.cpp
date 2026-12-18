@@ -2,6 +2,7 @@
 /// @brief Module symbol indexing: declarations, signatures, and methods.
 
 #include "module_analyzer.hpp"
+#include "name_case.hpp"
 #include "operator_methods.hpp"
 
 #include "syntax_queries.hpp"
@@ -61,6 +62,13 @@ void ModuleAnalyzer::index_imports(const ast::Program* prog)
 {
     if (prog == nullptr)
         return;
+    check_name_cases(*prog, [this](std::string_view name, NameCase wanted,
+                                   source::SourceSpan span) {
+        report_once(Code::W0005,
+                    support::format("'{}' is not written in {}", name,
+                                    to_string(wanted)),
+                    span, support::format("write '{}'", respell(name, wanted)));
+    });
     for (const auto& import : prog->imports) {
         if (import.path.empty())
             continue;
@@ -79,6 +87,11 @@ void ModuleAnalyzer::index_imports(const ast::Program* prog)
                          support::format("'{}' already names the module '{}'",
                                          name, known->second),
                          import.span, "give one of them a name: 'import ... as ...'");
+        else if (!std::ranges::binary_search(prog->names, std::string_view(name)))
+            report_once(Code::W0002,
+                        support::format("the module '{}' is imported but not used",
+                                        module),
+                        import.span, "remove the import");
     }
 }
 

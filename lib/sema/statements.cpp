@@ -365,6 +365,10 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
                 hf.mode = HirFor::Mode::Infinite;
             } else if constexpr (std::is_same_v<C, ast::ForCondition>) {
                 hf.mode = HirFor::Mode::Condition;
+                if (is_written_constant(cl.condition))
+                    report_once(Code::W0004, "this condition is always the same",
+                                cl.condition->span,
+                                "a loop without end is written 'for { ... }'");
                 hf.condition = lower_expr(cl.condition, mod_.types.bool_ty());
             } else if constexpr (std::is_same_v<C, ast::ForRange>) {
                 hf.mode = HirFor::Mode::Range;

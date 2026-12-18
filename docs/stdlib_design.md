@@ -82,7 +82,7 @@ fun serve(jobs: Chan![str], out: Chan![i64], ticks: Chan![bool]) {
         select {
             job <- jobs { println(job); }
             out <- count { count += 1; }
-            tick <- ticks { count = 0; }
+            _ <- ticks { count = 0; }
             _ { println("idle"); } // optional: taken when no channel is ready
         }
     }

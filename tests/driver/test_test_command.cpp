@@ -99,7 +99,6 @@ TEST_CASE("slangc test reports each failing test and counts them",
     const Project project;
     project.write("src/util/util.sl", "fun two() -> i64 { return 2; }\n");
     project.write("src/util/util_test.sl", R"(import std.core;
-import std.io;
 @[test] fun passes() { assert(two() == 2); }
 @[test] fun asserts() { println("before"); assert(two() == 3); }
 @[test] fun errs() -> core.Result![(), str] { return core.Result.Err("bad"); }
@@ -121,9 +120,9 @@ import std.io;
                    .substr(at, all.out.find('\n', at) - at)
                    .ends_with(how);
     };
-    CHECK(reports("asserts", ":4): stopped with RT0015"));
+    CHECK(reports("asserts", ":3): stopped with RT0015"));
     CHECK(all.out.contains("\n    before\n"));
-    CHECK(reports("errs", ":5): ended with exit status 1"));
+    CHECK(reports("errs", ":4): ended with exit status 1"));
     CHECK(reports("no_trap", "ended with exit status 0, not with RT0010"));
     CHECK(reports("other_trap", "stopped with RT0014, not with RT0010"));
     CHECK(reports("endless", "ran for more than 1 s"));

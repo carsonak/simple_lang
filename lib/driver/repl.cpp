@@ -136,7 +136,10 @@ compile_to_hir(std::string_view name, std::string_view src, std::ostream& err,
     const auto failed = [&] {
         bool any = false;
         for (const auto& d : diags.diagnostics()) {
-            if (errors == Errors::ShowUnused && d.code == diag::Code::S0037)
+            // Each line is wrapped in code of the REPL's own, whose variables
+            // would always look unused.
+            if ((errors == Errors::ShowUnused && d.code == diag::Code::S0037) ||
+                d.severity == diag::DiagnosticSeverity::Warning)
                 continue;
             any = any || d.severity == diag::DiagnosticSeverity::Error;
             const std::uint32_t file = d.span.start.file;

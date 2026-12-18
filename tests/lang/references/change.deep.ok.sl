@@ -1,6 +1,5 @@
 //@ rule: ref.change
 import std.collections;
-import std.io;
 
 fun show(all: *collections.Vec![str]) { println(all.as_slice()[0]); }
 

@@ -4,8 +4,8 @@ fun main() {
     const s = String("héllo€😀");
     println(f"{s.len()} {s[0]} {s[1]} {"abc"[2]}");
     for c <- s { println(f"{c} {c as u32}"); }
-    for at, c <- s as str { println(f"{at} {s[at..]}"); }
-    for c <- "" { println("never"); }
+    for at, _ <- s as str { println(f"{at} {s[at..]}"); }
+    for _c <- "" { println("never"); }
     println(digits("a1b22"));
     println(f"{s[0..1]}|{s[1..3]}|{s[..3]}|{s[13..]}|{s[3..3]}");
     const p = s.&;

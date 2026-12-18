@@ -1,5 +1,4 @@
 //@ rule: syntax.declaration
-import std.core;
 const A = 1;
 type Small = i8;
 struct S { a: i64; }

@@ -232,7 +232,9 @@ const ast::Expr* Parser::parse_select_expr(ast::BumpArena& arena)
 const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena)
 {
     const auto& tok = peek();
-    if (tok.kind == lexer::TokenKind::Identifier && tok.lexeme == "_") {
+    // `_: T` tests the type without a name for the value.
+    if (tok.kind == lexer::TokenKind::Identifier && tok.lexeme == "_" &&
+        !check(lexer::TokenKind::Colon, 1)) {
         advance();
         return arena.make<ast::Pattern>(
             ast::Pattern{.span = tok.span, .kind = ast::WildcardPattern{}});

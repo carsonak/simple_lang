@@ -762,11 +762,16 @@ TestList doc_tests(const fs::path& path)
             test.trap = value("trap=");
         } else if (marks.size() == 2 && marks[1].starts_with("reject=")) {
             test.kind = Kind::Reject;
-            for (const auto code : std::views::split(value("reject="), ','))
+            for (const auto code : std::views::split(value("reject="), ',')) {
                 test.expected.push_back({.file = {},
                                          .line = 0,
                                          .code = std::string(
                                              std::string_view(code))});
+                // A warning fails the build only when asked to.
+                if (test.expected.back().code.starts_with('W') &&
+                    !std::ranges::contains(test.flags, "--deny-warnings"))
+                    test.flags.emplace_back("--deny-warnings");
+            }
         } else {
             found.problems.push_back(std::format(
                 "{}: unknown mark in '{}'; use reject=, trap=, run, test, file=, or ignore=",

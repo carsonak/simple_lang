@@ -15,9 +15,10 @@ fun f() -> Result![(), str] {
     check(true)?;
     // This instance gives nothing.
     same(());
-    if true { _ = say("in an if"); }
+    if ON { _ = say("in an if"); }
     match 1 { 1 => nothing(), _ => panic("no"), }
     cor quiet();
     return Result.Ok(());
 }
 fun main() { println(f"{f().is_ok()}"); }
+const ON = true;

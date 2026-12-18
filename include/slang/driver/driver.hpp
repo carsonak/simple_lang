@@ -50,6 +50,7 @@ struct DriverOptions {
     bool emit_obj = false;      ///< `build` stops at an object file and its `.slmod`.
     bool emit_comments = false; ///< `dump tokens` prints comments too.
     diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.
+    bool deny_warnings = false; ///< `--deny-warnings`: a warning fails like an error.
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
     bool overflow_checks = false;      ///< `--overflow-checks`; see checks_overflow().

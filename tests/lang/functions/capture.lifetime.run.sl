@@ -53,7 +53,7 @@ fun main() {
 
     {
         const note = Note.{ name: "unused" };
-        const never = fun[move note]() { println(note.name); };
+        const _never = fun[move note]() { println(note.name); };
         println("never called");
     }
     println("end");

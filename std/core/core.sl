@@ -632,7 +632,7 @@ pub struct Cell![T] {
     /// Replaces the value; the old one is destroyed.
     @[unsafe]
     pub fun set(self: *Self, value: T) {
-        const old = self.replace(move value);
+        const _old = self.replace(move value);
     }
 
     /// Puts `value` in place of the value and returns the old one.

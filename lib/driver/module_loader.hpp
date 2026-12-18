@@ -7,6 +7,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,6 +48,10 @@ struct LoadedModules {
     std::vector<std::unique_ptr<source::SourceBuffer>> buffers;
     std::vector<std::unique_ptr<parser::ParseResult>> parsed; ///< Trees of the files.
     std::vector<sema::ImportedModule> imports; ///< A module comes after its own imports.
+    /// Files of `std` and of packages, which the program's author did not
+    /// write; their warnings are not shown. `std` counts as written when its
+    /// tests are run.
+    std::set<std::uint32_t> foreign_files;
 };
 
 /// @brief Reads and parses every module that a program needs.

@@ -1,5 +1,4 @@
 //@ rule: enum.drop
-import std.core;
 enum Shape {
     Dot,
     Named(String),

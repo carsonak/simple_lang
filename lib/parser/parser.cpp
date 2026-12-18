@@ -328,6 +328,27 @@ ParseResult Parser::parse_program()
 
     result.program.imports = result.arena.alloc_span(imports);
     result.program.items = result.arena.alloc_span(items);
+    // Every name written outside the imports, to find an import that is not
+    // used: also in a generic function that nothing instantiates.
+    std::vector<std::string_view> names;
+    for (const lexer::Token& tok : tokens_) {
+        if (tok.kind != lexer::TokenKind::Identifier)
+            continue;
+        const bool in_import = std::ranges::any_of(
+            imports, [&tok](const ast::ImportDecl& import) {
+                return tok.span.start.offset >= import.span.start.offset &&
+                       tok.span.start.offset <
+                           import.span.start.offset + import.span.length;
+            });
+        if (!in_import)
+            names.push_back(tok.lexeme);
+    }
+    std::ranges::sort(names);
+    names.erase(std::ranges::unique(names).begin(), names.end());
+    // The tokens end with the parser; the tree keeps its own copies.
+    for (auto& name : names)
+        name = result.arena.intern(name);
+    result.program.names = result.arena.alloc_span(names);
     result.program.span = merge_span(start, peek().span);
     result.program.is_test_file = is_test_file_;
 

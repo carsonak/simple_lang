@@ -780,3 +780,47 @@ TEST_CASE("run, test, and -O0 check for overflow, other builds when told",
     CHECK_FALSE(checks({"build", "-O1"}));
     CHECK_FALSE(checks({"dump", "ir", "-O3"}));
 }
+
+TEST_CASE("Warnings concern only the code that the author wrote",
+          "[driver][module][warnings]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "slang_warnings_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "app/util", ec);
+    fs::create_directories(tmp / ".slang/vendor/extpkg/src", ec);
+    const auto write = [&tmp](const fs::path& path, std::string_view text) {
+        std::ofstream(tmp / path) << text;
+    };
+    write("slang.toml", "[package]\nname = \"demo\"\nentry = \"app\"\n\n"
+                        "[dependencies]\nextpkg = \"0.1.0\"\n");
+    write("slang.lock", "version = 1\n\n[[package]]\nname = \"extpkg\"\n"
+                        "version = \"0.1.0\"\nroot = \".slang/vendor/extpkg/src\"\n"
+                        "deps = []\n");
+    write(".slang/vendor/extpkg/src/ext.sl",
+          "pub fun bonus() -> i64 { const unused = 1; return 100; }\n");
+    write("app/util/util.sl",
+          "pub fun two() -> i64 { const unused = 2; return 2; }\n");
+    write("main.sl", "import app.util;\nimport extpkg;\n"
+                     "fun main() -> i64 { return util.two() + extpkg.bonus(); }\n");
+
+    const auto check = [&tmp](bool deny) {
+        DriverOptions opts;
+        opts.command = Command::Check;
+        opts.error_format = slang::diag::ErrorFormat::Short;
+        opts.deny_warnings = deny;
+        opts.input_files = {(tmp / "main.sl").string()};
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const int status = Driver(opts).run(in, out, err);
+        return std::pair{status, err.str()};
+    };
+    const auto [status, err] = check(false);
+    CHECK(status == 0);
+    CHECK(err.contains("util.sl:1:24: warning[W0001]"));
+    CHECK(!err.contains("ext.sl"));
+    CHECK(check(true).first == 1);
+    fs::remove_all(tmp, ec);
+}

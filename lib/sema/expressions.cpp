@@ -424,6 +424,11 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_if_expr(const ast::IfExpr& e,
     hi.label = std::string(e.label);
     YieldInfo yields{.type = expected};
     for (const auto& br : e.branches) {
+        if (is_written_constant(br.condition))
+            report_once(Code::W0004, "this condition is always the same",
+                        br.condition->span,
+                        "remove the test; or give the value a name with "
+                        "'const' if it is a switch");
         auto cond = lower_expr(br.condition, mod_.types.bool_ty());
         auto body = lower_block(br.body, e.label, false, false,
                                 std::nullopt, &yields);
@@ -488,6 +493,8 @@ ModuleAnalyzer::lower_region_expr(const ast::RegionExpr& e, TypeId expected,
         const LocalId rloc = declare_local(
             e.name, lent_region, true, false, span,
             std::nullopt, std::nullopt, std::nullopt);
+        // The block allocates in it, and options need a name: never unused.
+        local_states_[rloc].used = true;
         scopes_.back().region_local = rloc;
         hre.region_local = rloc;
         active_regions_.insert(rloc);
@@ -573,6 +580,9 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
         const LocalId clid =
             declare_local(cap_names[i], hc.captures[i]->type, true, false,
                           hc.captures[i]->span, std::nullopt, std::nullopt, std::nullopt);
+        // A capture may only keep a value alive, and has to repeat the name
+        // of the variable it takes: it is never reported as unused.
+        local_states_[clid].used = true;
         lifted.capture_unpack_locals.push_back(clid);
     }
 

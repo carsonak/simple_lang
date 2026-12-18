@@ -2,7 +2,6 @@
 // A guard in a variable is the way to the value as long as it lives.
 import std.collections;
 import std.core;
-import std.io;
 import std.sync;
 
 fun main() {

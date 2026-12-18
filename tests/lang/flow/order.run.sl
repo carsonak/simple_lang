@@ -1,5 +1,4 @@
 //@ rule: expr.order
-import std.io;
 
 packed struct Bits { low: u3; high: u5; }
 

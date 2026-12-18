@@ -761,6 +761,8 @@ struct Item {
 struct Program {
     std::span<ImportDecl> imports;   ///< Top-of-file module imports.
     std::span<const Item*> items;    ///< Top-level declarations.
+    /// Every identifier written outside the imports, sorted, each once.
+    std::span<std::string_view> names;
     source::SourceSpan span;         ///< Full file span.
     bool is_test_file = false;       ///< `true` for a file named `*_test.sl`.
 };

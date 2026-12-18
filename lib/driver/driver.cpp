@@ -190,8 +190,17 @@ private:
     /// @return `1` when there is an error among them, otherwise `0`.
     int report()
     {
+        // Warnings wait until the errors are fixed, and only concern code
+        // that the author wrote.
+        const bool errors = diags_.has_errors();
+        std::size_t warnings = 0;
         for (const auto& d : diags_.diagnostics()) {
             const std::uint32_t file = d.span.start.file;
+            if (d.severity == diag::DiagnosticSeverity::Warning) {
+                if (errors || modules_.foreign_files.contains(file))
+                    continue;
+                ++warnings;
+            }
             const source::SourceBuffer& source =
                 file == 0 ? buffer_ : *modules_.buffers.at(file - 1);
             if (options_.error_format == diag::ErrorFormat::Short)
@@ -200,7 +209,16 @@ private:
                 diag::render_diagnostic(d, source, err_);
         }
         suggest_explain();
-        return diags_.has_errors() ? 1 : 0;
+        if (warnings > 0 && options_.deny_warnings) {
+            // Tools that read the short form see the exit status.
+            if (options_.error_format == diag::ErrorFormat::Short)
+                return 1;
+            err_ << "error: " << warnings
+                 << (warnings == 1 ? " warning" : " warnings")
+                 << " and --deny-warnings\n";
+            return 1;
+        }
+        return errors ? 1 : 0;
     }
 
     /// @brief Says where to read more about the first error.

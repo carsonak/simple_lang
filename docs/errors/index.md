@@ -109,6 +109,16 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0062](S0062.md) | interface used as the type of a value |
 | [S0063](S0063.md) | interface that cannot be a value |
 
+## Warnings
+
+| Code | Means |
+| --- | --- |
+| [W0001](W0001.md) | variable that is never used |
+| [W0002](W0002.md) | import that is never used |
+| [W0003](W0003.md) | code that never runs |
+| [W0004](W0004.md) | condition that is always the same |
+| [W0005](W0005.md) | name in the wrong case |
+
 ## Programs that were stopped
 
 | Code | Means |

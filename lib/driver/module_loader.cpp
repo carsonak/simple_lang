@@ -185,6 +185,30 @@ private:
         }
     }
 
+    /// @brief Tells whether a module directory belongs to `std` or a package.
+    /// @param dir Directory of the module.
+    /// @return `true` when it lies below the root of either.
+    [[nodiscard]] bool is_foreign(const std::filesystem::path& dir) const
+    {
+        const auto below = [&dir](std::filesystem::path root) {
+            if (root.empty())
+                return false;
+            std::error_code ec;
+            const auto rel = std::filesystem::relative(dir, root, ec);
+            return !ec && !rel.empty() && *rel.begin() != "..";
+        };
+        if (below(cfg_.std_root))
+            return true;
+        for (const auto& pkg : cfg_.lockfile.packages) {
+            std::filesystem::path root = pkg.root;
+            if (root.is_relative() && !cfg_.project_root.empty())
+                root = cfg_.project_root / root;
+            if (below(root))
+                return true;
+        }
+        return false;
+    }
+
     /// @brief Finds, reads, and parses the files of a module.
     /// @param import The import that needs it.
     void load(const Import& import)
@@ -201,6 +225,7 @@ private:
         auto files = dir.and_then([&](const std::filesystem::path& path) {
             return module::discover_module_files(path, with_tests);
         });
+        const bool foreign = !with_tests && dir && is_foreign(*dir);
         if (files) {
             node.directory = *dir;
             node.files = *std::move(files);
@@ -216,6 +241,8 @@ private:
             out_.buffers.push_back(std::make_unique<source::SourceBuffer>(
                 path.string(), std::move(*text),
                 static_cast<std::uint32_t>(out_.buffers.size() + 1)));
+            if (foreign)
+                out_.foreign_files.insert(out_.buffers.back()->file_id());
             parser::Parser parser(*out_.buffers.back(), diag_, logger_);
             out_.parsed.push_back(
                 std::make_unique<parser::ParseResult>(parser.parse_program()));

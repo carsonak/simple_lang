@@ -4,6 +4,6 @@ fun main() {
     const s = String("kept");
     // Only a false condition needs the message.
     assert(s.len() == 4, msg: noisy());
-    assert(true, msg: { const t = move s; yield "gone"; });
+    assert(true, msg: { const _t = move s; yield "gone"; });
     println(s);
 }

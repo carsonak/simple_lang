@@ -7,7 +7,7 @@ fun main() {
         const b = r.alloc(Node.{ id: 2, next: core.Cell(Option![*Node].Some(a)) });
         a.next.set(Option.Some(b));
         var at = a;
-        for i <- 0..3 {
+        for _i <- 0..3 {
             print(f"{at.id} ");
             match at.next.get() { Option.Some(n) => { at = n; } Option.None => {} }
         }

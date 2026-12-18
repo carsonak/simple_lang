@@ -2,10 +2,13 @@
 /// @brief Scopes, locals, blocks, and the values that blocks yield.
 
 #include "module_analyzer.hpp"
+#include "name_case.hpp"
 
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -41,6 +44,26 @@ void ModuleAnalyzer::pop_scope()
         return;
     if (scopes_.back().is_region && cur_region_depth_ > 0)
         --cur_region_depth_;
+    // Functions that the analyzer derives, such as the one that checks a
+    // default (`f$default$x`), are not written by anyone.
+    const bool derived = cur_fn_ != nullptr && cur_fn_->name.contains('$');
+    for (const LocalId id : scopes_.back().declared_locals) {
+        if (derived)
+            break;
+        const ScopeLocal& local = local_states_[id];
+        const HirLocal& declared = cur_fn_->locals[id];
+        // `_name` says that it is unused on purpose; names the analyzer makes
+        // itself start with `__`, and parameters are part of a signature.
+        if (local.used || declared.is_param || local.name.starts_with('_') ||
+            local.name == "self" || local.name.contains(' '))
+            continue;
+        report_once(Code::W0001,
+                    support::format("'{}' is never used", local.name),
+                    declared.span,
+                    support::format("remove it; or call it '_{}' if it is kept "
+                                    "on purpose, such as for its destructor",
+                                    local.name));
+    }
     scopes_.pop_back();
 }
 
@@ -63,6 +86,17 @@ ModuleAnalyzer::declare_local(std::string_view name, TypeId type, bool is_const,
                             span);
         }
     }
+    if (name != "self" && !name.starts_with("__") &&
+        !cur_fn_->name.contains('$') &&
+        respell(name, NameCase::Snake) != name &&
+        std::ranges::all_of(name, [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+        }))
+        report_once(Code::W0005,
+                    support::format("'{}' is not written in snake_case", name),
+                    span,
+                    support::format("write '{}'",
+                                    respell(name, NameCase::Snake)));
     const auto id = static_cast<LocalId>(cur_fn_->locals.size());
     cur_fn_->locals.push_back(HirLocal{
         .id = id,
@@ -93,8 +127,10 @@ ScopeLocal* ModuleAnalyzer::lookup_local(std::string_view name) noexcept
         const auto& frame = scopes_[s - 1];
         for (std::size_t i = frame.declared_locals.size(); i > 0; --i) {
             auto& loc = local_states_[frame.declared_locals[i - 1]];
-            if (loc.name == name)
+            if (loc.name == name) {
+                loc.used = true;
                 return &loc;
+            }
         }
     }
     return nullptr;
@@ -114,9 +150,27 @@ ModuleAnalyzer::lower_block(const ast::BlockStmt* blk, std::string_view label,
     push_scope(out->label, is_loop, is_region, region_local, yields);
 
     if (blk != nullptr) {
+        // Set once a statement always leaves the block; what follows never runs.
+        bool left = false;
         for (const ast::Stmt* stmt : blk->stmts) {
-            if (auto lowered = lower_stmt(stmt))
-                out->stmts.push_back(std::move(lowered));
+            if (left && (cur_fn_ == nullptr || !cur_fn_->name.contains('$'))) {
+                report_once(Code::W0003, "this code never runs", stmt->span,
+                            "the statement before it always leaves the block");
+                left = false; // Once per block.
+            }
+            auto lowered = lower_stmt(stmt);
+            if (lowered == nullptr)
+                continue;
+            const auto& kind = lowered->kind;
+            const auto* expr = std::get_if<HirExprStmt>(&kind);
+            if (std::holds_alternative<HirReturn>(kind) ||
+                std::holds_alternative<HirBreak>(kind) ||
+                std::holds_alternative<HirContinue>(kind) ||
+                std::holds_alternative<HirYield>(kind) ||
+                (expr != nullptr && expr->expr != nullptr &&
+                 expr->expr->type == mod_.types.never_ty()))
+                left = true;
+            out->stmts.push_back(std::move(lowered));
         }
     }
 

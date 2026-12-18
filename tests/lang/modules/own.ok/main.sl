@@ -3,9 +3,9 @@
 import a;
 struct Pair { x: i64; }
 struct T { y: i64; }
-const limit = 1;
+const LIMIT = 1;
 fun helper() -> i64 { return 1; }
 fun main() {
-    const p = Pair.{ x: helper() + limit };
+    const p = Pair.{ x: helper() + LIMIT };
     println(f"{p.x} {a.total()} {a.same(T.{ y: 3 }).y}");
 }

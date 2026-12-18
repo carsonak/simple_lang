@@ -102,6 +102,13 @@ SLANG_CODE(S0061, Error, "comparison beside 'op borrow'")
 SLANG_CODE(S0062, Error, "interface used as the type of a value")
 SLANG_CODE(S0063, Error, "interface that cannot be a value")
 
+// Warnings: the program is valid, but probably not what was meant
+SLANG_CODE(W0001, Warning, "variable that is never used")
+SLANG_CODE(W0002, Warning, "import that is never used")
+SLANG_CODE(W0003, Warning, "code that never runs")
+SLANG_CODE(W0004, Warning, "condition that is always the same")
+SLANG_CODE(W0005, Warning, "name in the wrong case")
+
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")
 SLANG_CODE(RT0001, Trap, "division by zero")

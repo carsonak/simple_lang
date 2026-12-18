@@ -199,6 +199,8 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
             return std::unexpected("--error-format is 'full' or 'short'");
         opts.error_format = *val == "short" ? diag::ErrorFormat::Short
                                             : diag::ErrorFormat::Full;
+    } else if (arg == "--deny-warnings") {
+        opts.deny_warnings = true;
     } else if (arg == "-O0") {
         opts.opt_level = codegen::OptLevel::O0;
     } else if (arg == "-O1") {
@@ -380,6 +382,7 @@ Options:
                             run, test, and -O0 always do; otherwise it wraps
   --error-format=full|short
                             'short' prints each error on one line, for tools
+  --deny-warnings           Fail when there is a warning, as for an error
   --std-path=<dir>          Use the standard library in <dir>
   --frame-pointers          Keep frame pointers in all functions
   --profile[=alloc,region,coro]

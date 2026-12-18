@@ -130,7 +130,7 @@ TEST_CASE("Running programs print and exit as they should", "[lang-runner]")
 {
     const TestDir dir("slang_runner_run");
     const std::string hello =
-        "//@ exit: 3\nimport std.io;\nfun main() -> i64 { println(\"hi\"); return 3; }\n";
+        "//@ exit: 3\nfun main() -> i64 { println(\"hi\"); return 3; }\n";
     CHECK(dir.run("a.run.sl", "fun main() {}\n") == "");
     CHECK(dir.run("b.run.sl", "fun main() -> i64 { return 3; }\n")
               .contains("exit status 3, not 0"));
@@ -229,6 +229,10 @@ TEST_CASE("Examples in documents are tests", "[lang]")
     CHECK(report("```slang\n" + bad).contains("unexpected: "));
     CHECK(report("```slang reject=S0010\n" + bad).empty());
     CHECK(report("```slang reject=S0011\n" + bad).contains("missing: "));
+    // A warning is expected as an error is, and fails a plain example.
+    const std::string unused = "fun main() { const x = 1; }\n```\n";
+    CHECK(report("```slang reject=W0001\n" + unused).empty());
+    CHECK(report("```slang\n" + unused).contains("unexpected: "));
     CHECK(report("```slang ignore=needs a network\n" + bad).empty());
     CHECK(report("```sh\n" + bad).empty());
     CHECK(report("```slang wrong\n" + bad).contains("unknown mark"));

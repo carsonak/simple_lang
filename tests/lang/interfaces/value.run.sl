@@ -45,7 +45,7 @@ fun main() {
     var sum = 0.0;
     for s <- all { sum += s.area(); }
     println(sum);
-    const gone = all.pop();
+    const _gone = all.pop();
     // Two pointers are equal when they lead to the same value.
     println((c.& as *Shape) == (c.& as *Shape));
     println([c.& as *Shape] == [flat.& as *Shape]);
