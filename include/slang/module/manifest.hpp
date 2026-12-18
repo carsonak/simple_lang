@@ -22,6 +22,8 @@ struct Manifest {
     std::string entry = "src";                   ///< Entry module directory relative to manifest.
     std::vector<std::string> search_paths;       ///< `[paths] roots = [...]` module search roots.
     std::map<std::string, std::string> deps;     ///< `[dependencies] name = "path_or_ver"`.
+    std::string cache_dir;   ///< `[cache] dir`, relative to the manifest; empty for none.
+    std::string cache_limit; ///< `[cache] limit`, such as `2G`; empty for none.
 };
 
 /// @brief Parses a `slang.toml` document from an in-memory string.

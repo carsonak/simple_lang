@@ -99,6 +99,8 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_test_command.cpp
         LIBRARIES slang_driver
     )
+    # The cache's settings are internal to the driver.
+    target_include_directories(test_driver PRIVATE ${PROJECT_SOURCE_DIR}/lib/driver)
     slang_add_test(
         test_llvm_smoke USES_LLVM
         SOURCES codegen/test_llvm_smoke.cpp

@@ -141,10 +141,12 @@ public:
     /// @param out Receives what the command prints.
     /// @param err Receives errors and warnings.
     /// @param logger Receives trace messages.
+    /// @param cache Where compiled modules are kept, and how many.
     Compilation(const DriverOptions& options, const source::SourceBuffer& buffer,
-                std::ostream& out, std::ostream& err, support::Logger& logger)
+                std::ostream& out, std::ostream& err, support::Logger& logger,
+                CacheSettings cache)
         : options_(options), buffer_(buffer), out_(out), err_(err),
-          logger_(logger)
+          logger_(logger), cache_(std::move(cache))
     {
     }
 
@@ -361,7 +363,7 @@ private:
         emit_opts.emit_entry_shim = true;
         for (const TestCase& test : tests)
             emit_opts.tests.push_back(test.name);
-        const auto directory = cache_directory();
+        const auto& directory = cache_.directory;
         if (!directory.empty() && (options_.opt_level == codegen::OptLevel::O0 ||
                                    options_.sanitizer == codegen::Sanitizer::None))
             return build_incrementally(hir, emit_opts, directory, exe);
@@ -406,7 +408,7 @@ private:
         // cache. Sanitizers are not yet run through ThinLTO.
         const auto directory = (options_.opt_level == codegen::OptLevel::O0 ||
                                 options_.sanitizer == codegen::Sanitizer::None)
-                                   ? cache_directory()
+                                   ? cache_.directory
                                    : std::filesystem::path();
         if (!directory.empty() && emits(Emit::Exe) &&
             options_.command == Command::Build)
@@ -615,7 +617,7 @@ private:
             status = link(*objects, exe);
         }
         std::filesystem::remove(own, ec);
-        trim_cache(directory, kCacheLimit);
+        trim_cache(directory, cache_.limit);
         return status;
     }
 
@@ -632,7 +634,7 @@ private:
         auto objects = library_objects(hir, emit_opts, directory, false);
         if (!objects)
             return objects.error();
-        trim_cache(directory, kCacheLimit);
+        trim_cache(directory, cache_.limit);
         codegen::LlvmBackendContext backend(&logger_);
         auto module = make_ir(backend, hir, emit_opts);
         if (module == nullptr)
@@ -825,6 +827,7 @@ private:
     std::ostream& out_;
     std::ostream& err_;
     support::Logger& logger_;
+    CacheSettings cache_; ///< Where compiled modules are kept.
     std::ofstream file_out_; ///< The file of `-o` for text, once opened.
     diag::DiagnosticEngine diags_;
     LoadedModules modules_;
@@ -901,18 +904,20 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     }
     if (options_.command == Command::Explain)
         return explain_codes(options_.input_files, out, err);
-    if (options_.command == Command::Clean) {
-        const auto directory = cache_directory();
-        std::error_code ec;
-        if (!directory.empty())
-            std::filesystem::remove_all(directory / "objects", ec);
-        if (ec) {
-            err << support::format("error: cannot empty {}: {}\n",
-                                   directory.string(), ec.message());
-            return 1;
-        }
-        return 0;
+    // Read once, before anything is compiled, so that a wrong limit is
+    // reported even when the cache is not needed.
+    const std::filesystem::path first_dir =
+        options_.input_files.empty() || options_.command == Command::Test
+            ? std::filesystem::path()
+            : std::filesystem::path(options_.input_files.front()).parent_path();
+    auto cache = cache_settings(options_.cache_dir, options_.cache_limit,
+                                build_search_config(first_dir, options_.std_path));
+    if (!cache) {
+        err << "error: " << cache.error() << '\n';
+        return 1;
     }
+    if (options_.command == Command::Cache)
+        return cache_command(*cache, options_.cache_clean, options_.cache_trim, out, err);
     if (options_.command == Command::Repl) {
         ReplSession repl(&logger);
         return repl.run(in, out, err);
@@ -920,7 +925,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
 
     if (options_.command == Command::Test) {
         const source::SourceBuffer none("", "");
-        return Compilation(options_, none, out, err, logger).run();
+        return Compilation(options_, none, out, err, logger, *cache).run();
     }
 
     std::vector<std::string> files = options_.input_files;
@@ -952,7 +957,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
         const source::SourceBuffer buffer(path == "-" ? "<stdin>" : path,
                                           std::move(*content));
         const int result =
-            Compilation(options_, buffer, out, err, logger).run();
+            Compilation(options_, buffer, out, err, logger, *cache).run();
         if (result != 0)
             status = result;
     }

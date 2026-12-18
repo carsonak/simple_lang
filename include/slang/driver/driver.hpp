@@ -31,7 +31,7 @@ enum class Command : std::uint8_t {
     Test,    ///< `test`: build and run the functions marked `@[test]`.
     Explain, ///< `explain`: print what codes mean.
     Repl,    ///< `repl`: read, evaluate, print.
-    Clean,   ///< `clean`: empty the cache of compiled modules.
+    Cache,   ///< `cache`: show, empty, or trim the cache of compiled modules.
 };
 
 /// @brief What `slangc build` makes (`--emit`).
@@ -63,6 +63,10 @@ struct DriverOptions {
     std::vector<std::string> run_args;    ///< Arguments after `--`, for the program.
     std::string output_path;              ///< Value of `-o`, or empty.
     std::string std_path;                 ///< Value of `--std-path`, or empty.
+    std::string cache_dir;                ///< `--cache-dir`, or empty.
+    std::string cache_limit;              ///< `--cache-limit`, such as `2G`, or empty.
+    bool cache_clean = false;             ///< `cache --clean`: empty the cache.
+    bool cache_trim = false;              ///< `cache --trim`: trim it to its limit now.
     bool fail_fast = false;               ///< `--fail-fast`: stop at the first failed test.
     std::string test_filter;              ///< `--filter`: part of the names of the tests to run.
     std::chrono::seconds test_timeout{10}; ///< `--timeout` of each test; 0 for none.

@@ -69,12 +69,16 @@ constexpr std::array kCommands{
                 "Prints the page of each code, with a wrong and a right example."},
     CommandInfo{"repl", Command::Repl, "",
                 "Read, evaluate, and print, one line at a time", ""},
-    CommandInfo{"clean", Command::Clean, "",
-                "Empty the cache of compiled modules",
-                "Builds keep each compiled module in $SLANG_CACHE_DIR, else "
-                "$XDG_CACHE_HOME/slang, else ~/.cache/slang, and use it again "
-                "while its sources and options stay the same. The cache keeps at "
-                "most 1 GiB by itself."},
+    CommandInfo{"cache", Command::Cache, "",
+                "Show, empty, or trim the cache of compiled modules",
+                "Builds, runs and tests keep each compiled module in a cache and "
+                "use it again while its sources and options stay the same. The "
+                "cache is --cache-dir, else $SLANG_CACHE_DIR, else 'dir' in the "
+                "[cache] table of slang.toml, else $XDG_CACHE_HOME/slang, else "
+                "~/.cache/slang. It keeps at most --cache-limit, "
+                "$SLANG_CACHE_LIMIT, or 'limit' in slang.toml, by default 1G, and "
+                "drops what was used longest ago. Without an option, shows where "
+                "the cache is and how full."},
     CommandInfo{"help", Command::Help, "[<command>]",
                 "Show this text, or the options of a command", ""},
 };
@@ -121,6 +125,13 @@ constexpr std::array kOptions{
                "Fail when there is a warning, as for an error"},
     OptionInfo{"--std-path", "<dir>", kCompiling | bit(Command::Repl),
                "Use the standard library in <dir>"},
+    OptionInfo{"--clean", "", bit(Command::Cache), "Empty the cache"},
+    OptionInfo{"--trim", "", bit(Command::Cache),
+               "Drop what was used longest ago until the cache fits its limit"},
+    OptionInfo{"--cache-dir", "<dir>", kGenerating | bit(Command::Cache),
+               "Keep compiled modules in <dir>"},
+    OptionInfo{"--cache-limit", "<size>", kGenerating | bit(Command::Cache),
+               "Size the cache keeps, such as 512M or 2G"},
     OptionInfo{"--log-level", "<level>", kAll,
                "trace, debug, info, warn, error, or off"},
     OptionInfo{"--log-filter", "<parts>", kAll,
@@ -341,6 +352,14 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
         opts.deny_warnings = true;
     } else if (name == "--std-path") {
         opts.std_path = *val;
+    } else if (name == "--clean") {
+        opts.cache_clean = true;
+    } else if (name == "--trim") {
+        opts.cache_trim = true;
+    } else if (name == "--cache-dir") {
+        opts.cache_dir = *val;
+    } else if (name == "--cache-limit") {
+        opts.cache_limit = *val;
     } else if (name == "--log-level") {
         auto lvl = support::parse_log_level(*val);
         if (!lvl)
@@ -402,9 +421,11 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
         if (count != 0)
             return std::unexpected("'slangc repl' takes no files");
         return {};
-    case Command::Clean:
+    case Command::Cache:
         if (count != 0)
-            return std::unexpected("'slangc clean' takes no files");
+            return std::unexpected("'slangc cache' takes no files");
+        if (opts.cache_clean && opts.cache_trim)
+            return std::unexpected("'--clean' and '--trim' exclude each other");
         return {};
     case Command::Explain:
         if (count == 0)

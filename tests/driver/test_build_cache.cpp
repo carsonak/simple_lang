@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "slang/driver/driver.hpp"
+#include "slang/module/manifest.hpp"
+
+#include "build_cache.hpp"
 #include "slang/support/logger.hpp"
 
 using namespace slang::driver;
@@ -135,9 +138,10 @@ TEST_CASE("A build translates only what may have changed", "[driver][build]")
     CHECK(damaged.compiled == first.compiled);
     CHECK(run(dir) == 13);
 
-    // `slangc clean` empties the cache.
+    // `slangc cache --clean` empties the cache.
     DriverOptions clean;
-    clean.command = Command::Clean;
+    clean.command = Command::Cache;
+    clean.cache_clean = true;
     std::istringstream in;
     std::ostringstream out;
     std::ostringstream err;
@@ -149,14 +153,74 @@ TEST_CASE("A build translates only what may have changed", "[driver][build]")
     fs::remove_all(dir, ec);
 }
 
-TEST_CASE("clean takes no files", "[driver][cli]")
+TEST_CASE("cache takes no files, and one of --clean and --trim", "[driver][cli]")
 {
-    std::vector<const char*> right{"slangc", "clean"};
-    CHECK(parse_cli_args(2, right.data()).has_value());
-    std::vector<const char*> args{"slangc", "clean", "main.sl"};
+    std::vector<const char*> right{"slangc", "cache", "--clean"};
+    CHECK(parse_cli_args(3, right.data()).has_value());
+    std::vector<const char*> args{"slangc", "cache", "main.sl"};
     const auto wrong = parse_cli_args(3, args.data());
     REQUIRE_FALSE(wrong.has_value());
     CHECK(wrong.error().contains("takes no files"));
+    std::vector<const char*> both{"slangc", "cache", "--clean", "--trim"};
+    const auto twice = parse_cli_args(4, both.data());
+    REQUIRE_FALSE(twice.has_value());
+    CHECK(twice.error().contains("exclude each other"));
+}
+
+TEST_CASE("Sizes of the cache are read with binary units", "[driver][build]")
+{
+    CHECK(parse_size("4096") == 4096U);
+    CHECK(parse_size("512M") == 512ULL << 20U);
+    CHECK(parse_size("2G") == 2ULL << 30U);
+    CHECK_FALSE(parse_size("").has_value());
+    CHECK_FALSE(parse_size("G").has_value());
+    CHECK_FALSE(parse_size("2 G").has_value());
+    CHECK_FALSE(parse_size("-1M").has_value());
+    CHECK_FALSE(parse_size("2g").has_value());
+}
+
+TEST_CASE("Cache settings come from the option, the environment, then slang.toml",
+          "[driver][build]")
+{
+    const fs::path dir = fs::temp_directory_path() / "slang_cache_settings";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    write(dir / "slang.toml", "[package]\nname = \"demo\"\n[cache]\n"
+                              "dir = \"build-cache\"\nlimit = \"64M\"\n");
+    slang::module::ModuleSearchConfig project;
+    project.project_root = dir;
+    project.manifest = *slang::module::load_manifest_file(dir / "slang.toml");
+    const char* saved_dir = std::getenv("SLANG_CACHE_DIR");
+    const std::string kept = saved_dir != nullptr ? saved_dir : "";
+    ::unsetenv("SLANG_CACHE_DIR");
+    ::unsetenv("SLANG_CACHE_LIMIT");
+
+    const auto file = cache_settings("", "", project);
+    REQUIRE(file.has_value());
+    CHECK(file->directory == dir / "build-cache");
+    CHECK(file->limit == 64ULL << 20U);
+
+    ::setenv("SLANG_CACHE_DIR", (dir / "env").c_str(), 1);
+    ::setenv("SLANG_CACHE_LIMIT", "1G", 1);
+    const auto env = cache_settings("", "", project);
+    CHECK(env->directory == dir / "env");
+    CHECK(env->limit == 1ULL << 30U);
+
+    const auto option = cache_settings((dir / "opt").string(), "2M", project);
+    CHECK(option->directory == dir / "opt");
+    CHECK(option->limit == 2ULL << 20U);
+
+    const auto wrong = cache_settings("", "lots", project);
+    REQUIRE_FALSE(wrong.has_value());
+    CHECK(wrong.error().contains("lots"));
+
+    ::unsetenv("SLANG_CACHE_LIMIT");
+    if (kept.empty())
+        ::unsetenv("SLANG_CACHE_DIR");
+    else
+        ::setenv("SLANG_CACHE_DIR", kept.c_str(), 1);
+    fs::remove_all(dir, ec);
 }
 
 TEST_CASE("Programs that use different instances share the cache",

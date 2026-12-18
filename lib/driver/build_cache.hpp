@@ -5,8 +5,12 @@
 #define SLANG_DRIVER_BUILD_CACHE_HPP
 
 #include <cstdint>
+#include <expected>
+#include <optional>
+#include <string_view>
 #include <filesystem>
 #include <map>
+#include <ostream>
 #include <string>
 
 #include "module_loader.hpp"
@@ -14,10 +18,53 @@
 
 namespace slang::driver {
 
-/// @brief Finds the directory of the cache.
-/// @return `$SLANG_CACHE_DIR`, else `$XDG_CACHE_HOME/slang`, else
-///         `$HOME/.cache/slang`; empty when none of them is set.
-[[nodiscard]] std::filesystem::path cache_directory();
+/// @brief Bytes that a cache keeps unless told otherwise: 1 GiB, room for the
+///        standard library compiled with many sets of options.
+inline constexpr std::uintmax_t kCacheLimit = 1ULL << 30U;
+
+/// @brief Where the cache is and how large it may grow.
+struct CacheSettings {
+    std::filesystem::path directory;   ///< Empty when there is no cache.
+    std::uintmax_t limit = kCacheLimit; ///< Bytes it keeps.
+};
+
+/// @brief Reads a size such as `512M`, `2G`, `100K` or `4096`.
+/// @param text The size; suffixes count in powers of 1024.
+/// @return The bytes, or nothing when @p text is no size.
+[[nodiscard]] std::optional<std::uintmax_t> parse_size(std::string_view text);
+
+/// @brief Finds the cache's settings. Each comes from the first place that
+///        gives it: the option, the environment, `[cache]` in `slang.toml`.
+/// @param dir_option Value of `--cache-dir`, or empty.
+/// @param limit_option Value of `--cache-limit`, or empty.
+/// @param project The project's `slang.toml` and its directory.
+/// @return The settings; the directory defaults to `$XDG_CACHE_HOME/slang`,
+///         else `$HOME/.cache/slang`, the limit to kCacheLimit. An error names
+///         a limit that is no size.
+[[nodiscard]] std::expected<CacheSettings, std::string>
+cache_settings(std::string_view dir_option, std::string_view limit_option,
+               const module::ModuleSearchConfig& project);
+
+/// @brief What a cache holds.
+struct CacheContents {
+    std::uintmax_t bytes = 0; ///< Size of its files.
+    std::size_t files = 0;    ///< Objects, bitcode and executables.
+};
+
+/// @brief Counts what the cache holds.
+/// @param directory The cache.
+/// @return Its size and number of files.
+[[nodiscard]] CacheContents cache_contents(const std::filesystem::path& directory);
+
+/// @brief Carries out `slangc cache`.
+/// @param cache The cache's settings.
+/// @param clean Empty the cache.
+/// @param trim Trim it to its limit.
+/// @param out Receives where the cache is and what it holds.
+/// @param err Receives errors.
+/// @return Exit status.
+int cache_command(const CacheSettings& cache, bool clean, bool trim, std::ostream& out,
+                  std::ostream& err);
 
 /// @brief Gives each module a key that changes whenever its object would.
 ///
@@ -104,10 +151,6 @@ void touch_object(const std::filesystem::path& object);
 /// @param directory The cache.
 /// @param limit Bytes to keep.
 void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit);
-
-/// @brief Bytes that a cache keeps: 1 GiB, room for the standard library
-///        compiled with many sets of options.
-inline constexpr std::uintmax_t kCacheLimit = 1ULL << 30U;
 
 } // namespace slang::driver
 

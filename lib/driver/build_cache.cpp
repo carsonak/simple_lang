@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <climits>
+#include <cstdint>
 #include <variant>
 #include <cstdlib>
 #include <fstream>
@@ -49,15 +52,121 @@ void feed(llvm::SHA256& hash, std::string_view text)
 
 } // namespace
 
-std::filesystem::path cache_directory()
+std::optional<std::uintmax_t> parse_size(std::string_view text)
 {
-    if (const char* own = std::getenv("SLANG_CACHE_DIR"); own != nullptr && *own != '\0')
-        return own;
-    if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0')
-        return std::filesystem::path(xdg) / "slang";
-    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0')
-        return std::filesystem::path(home) / ".cache" / "slang";
-    return {};
+    if (text.empty())
+        return std::nullopt;
+    std::uintmax_t unit = 1;
+    switch (text.back()) {
+    case 'K': unit = 1ULL << 10U; break;
+    case 'M': unit = 1ULL << 20U; break;
+    case 'G': unit = 1ULL << 30U; break;
+    case 'T': unit = 1ULL << 40U; break;
+    default: break;
+    }
+    if (unit != 1)
+        text.remove_suffix(1);
+    std::uintmax_t number = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
+    if (ec != std::errc() || end != text.data() + text.size() || text.empty() ||
+        number > UINTMAX_MAX / unit)
+        return std::nullopt;
+    return number * unit;
+}
+
+std::expected<CacheSettings, std::string>
+cache_settings(std::string_view dir_option, std::string_view limit_option,
+               const module::ModuleSearchConfig& project)
+{
+    // The first of option, environment, and slang.toml that says something.
+    const auto pick = [](std::string_view option, const char* variable,
+                         std::string_view file) -> std::string {
+        if (!option.empty())
+            return std::string(option);
+        if (const char* value = std::getenv(variable); value != nullptr && *value != '\0')
+            return value;
+        return std::string(file);
+    };
+    CacheSettings settings;
+    std::string dir = pick(dir_option, "SLANG_CACHE_DIR", {});
+    if (dir.empty() && !project.manifest.cache_dir.empty())
+        dir = (project.project_root / project.manifest.cache_dir).string();
+    if (!dir.empty()) {
+        settings.directory = dir;
+    } else if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0') {
+        settings.directory = std::filesystem::path(xdg) / "slang";
+    } else if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        settings.directory = std::filesystem::path(home) / ".cache" / "slang";
+    }
+    const std::string limit =
+        pick(limit_option, "SLANG_CACHE_LIMIT", project.manifest.cache_limit);
+    if (!limit.empty()) {
+        const auto bytes = parse_size(limit);
+        if (!bytes)
+            return std::unexpected(support::format(
+                "cache limit '{}' is no size; write it like 512M or 2G", limit));
+        settings.limit = *bytes;
+    }
+    return settings;
+}
+
+CacheContents cache_contents(const std::filesystem::path& directory)
+{
+    CacheContents contents;
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(directory / "objects", ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file(ec))
+            continue;
+        contents.bytes += it->file_size(ec);
+        ++contents.files;
+    }
+    return contents;
+}
+
+namespace {
+
+/// @brief Writes a number of bytes for people.
+/// @param bytes The number.
+/// @return Such as `512 B`, `3.4 MiB` or `1.0 GiB`.
+std::string human_size(std::uintmax_t bytes)
+{
+    constexpr std::array units{"KiB", "MiB", "GiB", "TiB"};
+    if (bytes < 1024)
+        return support::format("{} B", bytes);
+    double value = static_cast<double>(bytes);
+    std::size_t unit = 0;
+    for (value /= 1024; value >= 1024 && unit + 1 < units.size(); value /= 1024)
+        ++unit;
+    return support::format("{:.1f} {}", value, units[unit]);
+}
+
+} // namespace
+
+int cache_command(const CacheSettings& cache, bool clean, bool trim, std::ostream& out,
+                  std::ostream& err)
+{
+    if (cache.directory.empty()) {
+        err << "error: no cache: set SLANG_CACHE_DIR, XDG_CACHE_HOME or HOME\n";
+        return 1;
+    }
+    if (clean) {
+        std::error_code ec;
+        std::filesystem::remove_all(cache.directory / "objects", ec);
+        if (ec) {
+            err << support::format("error: cannot empty {}: {}\n",
+                                   cache.directory.string(), ec.message());
+            return 1;
+        }
+        return 0;
+    }
+    if (trim)
+        trim_cache(cache.directory, cache.limit);
+    const CacheContents contents = cache_contents(cache.directory);
+    out << support::format("directory  {}\nsize       {} of {}\nfiles      {}\n",
+                           cache.directory.string(), human_size(contents.bytes),
+                           human_size(cache.limit), contents.files);
+    return 0;
 }
 
 ModuleKeys::ModuleKeys(const LoadedModules& modules, const hir::HirModule& hir,

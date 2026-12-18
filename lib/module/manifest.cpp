@@ -127,6 +127,18 @@ std::expected<Manifest, std::string> parse_manifest(std::string_view content)
                             "slang.toml:{}: {}", line_no, arr.error()));
                     }
                     manifest.search_paths = std::move(*arr);
+                } else if (section == "cache") {
+                    auto str = parse_quoted(val);
+                    if (!str) {
+                        return std::unexpected(support::format(
+                            "slang.toml:{}: {}", line_no, str.error()));
+                    }
+                    if (key == "dir") manifest.cache_dir = *str;
+                    else if (key == "limit") manifest.cache_limit = *str;
+                    else
+                        return std::unexpected(support::format(
+                            "slang.toml:{}: [cache] has 'dir' and 'limit', not '{}'",
+                            line_no, key));
                 } else if (section == "dependencies") {
                     auto str = parse_quoted(val);
                     if (!str) {
