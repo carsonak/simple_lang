@@ -210,7 +210,24 @@ void BorrowPass::visit_stmt_kind(const HirContinue& s)
 
 void BorrowPass::visit_stmt_kind(const HirYield& s)
 {
+    const std::uint32_t temps = next_temp_;
     Loans value = eval(s.value.get());
+    // The temporaries of a `yield` end with it, before the block it leaves,
+    // as the generated code destroys them: the value must not refer to them.
+    const source::SourceSpan at = s.value != nullptr ? s.value->span : source::SourceSpan{};
+    if (flow_.reachable) {
+        end_temps(temps, at);
+        const auto own = [temps](const Loan& l) {
+            return l.kind == OriginKind::Temp && l.id >= temps;
+        };
+        if (std::ranges::any_of(value, own)) {
+            report(Code::S0041,
+                   "the value of 'yield' refers to a temporary value, which ends "
+                   "with the 'yield'",
+                   at, "yield an owned value, such as the String itself");
+            std::erase_if(value, own);
+        }
+    }
     jump(s.label, false, false, std::move(value),
          s.value != nullptr ? s.value->span : source::SourceSpan{});
 }
