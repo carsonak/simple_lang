@@ -201,12 +201,14 @@ std::string trap_code(const Outcome& outcome)
 /// @param text The program.
 /// @param out Receives what it prints.
 /// @param err Receives errors.
+/// @param emit What `build` makes.
 /// @return Its exit status.
 int compile(driver::Command command, const std::string& text, std::ostream& out,
-            std::ostream& err)
+            std::ostream& err, driver::Emit emit = driver::Emit::Exe)
 {
     driver::DriverOptions options;
     options.command = command;
+    options.emit = emit;
     options.std_path = SLANG_SOURCE_STD_DIR;
     // Without the lines of the input, which may look like an error.
     options.error_format = diag::ErrorFormat::Short;
@@ -322,7 +324,7 @@ std::string check_text(const std::string& text, Tally* stages)
 {
     std::ostringstream out;
     std::ostringstream err;
-    const int status = compile(driver::Command::DumpIr, text, out, err);
+    const int status = compile(driver::Command::Build, text, out, err, driver::Emit::Ir);
     const std::string errors = err.str();
     if (stages != nullptr)
         ++(*stages)[stage_of(errors)];

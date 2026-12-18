@@ -35,7 +35,7 @@ All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic
 | **Source** | `source/source_buffer.hpp`, `source/source_reader.hpp` | `source/source_buffer.cpp`, `source/source_reader.cpp` | Pre-indexed `O(1)` line slicing and `O(log N)` byte-offset lookup (`SourceBuffer`), plus byte-safe `0xFF` zero-copy/stream `SourceReader`. |
 | **BigInt** | `bigint/bigint.hpp` | `bigint/bigint_{core,parse,add_sub,mul,div_pow}.cpp` | Base-$10^9$ arbitrary-precision integer value type with radices `2..62`, auto-prefixes `0b`/`0o`/`0x`/`0z`, Karatsuba multiplication, normalized Knuth Algorithm D division (`checked_divmod` & `checked_divmod_floor`), and `checked_pow`. |
 | **Lexer** | `lexer/token.hpp`, `lexer/lexer.hpp` | `lexer/token.cpp`, `lexer/lexer.cpp` | Tokenizes `//` line comments, nested `/* ... */` block comments (`emit_comments` toggle), `0b`/`0o`/`0x`/`0z` integers, escaped strings, keywords (`fun`, `for`, `and`, `or`, `not`), `!=`, accurate `SourceSpan`s, and caret errors. |
-| **Driver & CLI** | `driver/driver.hpp` | `driver/{command_line,module_loader,driver,repl}.cpp`, `tools/slangc/main.cpp` | Parses the command line, loads the imported modules, and takes a program through the stages that the command needs: `run`, `build`, `check`, `repl`, `dump tokens\|ast\|hir\|ir`. |
+| **Driver & CLI** | `driver/driver.hpp` | `driver/{command_line,module_loader,driver,repl}.cpp`, `tools/slangc/main.cpp` | Parses the command line, loads the imported modules, and takes a program through the stages that the command needs: `run`, `build` (with `--emit=exe\|obj\|ir\|hir\|ast\|tokens`), `check`, `test`, `explain`, `repl`. The commands and options are described once, in tables in `command_line.cpp`, from which the parser, the help of each command, and the suggestions for misspelt words come. |
 | **Codegen** | `codegen/llvm_context.hpp` | `codegen/llvm_context.cpp` | Wraps LLVM 21 target initialization, `LLVMContext`, `Module` creation, `llvm::verifyModule`, and IR printing (`i64` + arbitrary `iN` types). |
 
 ### How files are divided
@@ -51,6 +51,18 @@ All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic
 | `IrEmitter` | `lib/codegen/ir_emitter_impl.hpp` | `lib/codegen/`: `module_emitter`, `layout`, `values`, `cleanup`, `relocation`, `statements`, `control_flow`, `expressions`, `constants`, `operators`, `calls`, `formatting`, `coroutines`, `closures`, `dynamic_values` |
 
 - The runtime has a header per part, `include/slang/runtime/rt_*.h`; `runtime_abi.h` includes them all.
+
+### The command line
+
+`slangc` follows the [Command Line Interface Guidelines](https://clig.dev), the POSIX utility conventions and the GNU coding standards:
+
+- **A command is an action** (`run`, `build`, `check`, `test`, `explain`, `repl`, `help`). Options change how it is done, and the arguments after it are all of one kind: files, paths, or codes. A choice between kinds of output is an option (`build --emit=ir`), never a second word.
+- **Options** are `--name`, with a value as `--name=value` or `--name value`; `-o <path>`, `-g`, `-O0` to `-O3` and `-h` are the short ones. An option given to a command that does not take it is an error that names the commands that do.
+- **Help**: `slangc help`, `-h` and `--help` everywhere; `slangc help build` and `slangc build --help` show the options of one command. `slangc --version` gives the version. Help lines fit 80 columns.
+- **Mistakes** get the nearest command or option (`did you mean 'build'?`). A spelling that was replaced (`dump ir`, `--emit-obj`) is an error that names its replacement, so scripts fail loudly instead of doing something else.
+- **Streams and status**: what the command makes goes to standard output, messages to standard error; a file named `-` is standard input. The exit status is 0 on success and 1 on an error, or that of the program for `run`.
+
+All commands and options are described once, in the tables of `lib/driver/command_line.cpp`; the parser, the help, and the suggestions come from them.
 
 ---
 
@@ -105,7 +117,7 @@ How the language, the compiler and their speed are tested is in [How simple_lang
 1. **Front-to-Back Pipeline Stages (Planned Next)**:
    - **Pass 1 (Module Indexer)**: Parse directories defined in `slang.toml`, index all top-level `fun`, `struct`, `enum`, `interface`, and `type` declarations in order-independent symbol tables, and resolve imports along an acyclic DAG.
    - **Pass 2 (HIR, Ownership & Lifetime Lowering)**: Typecheck generics `![T]`, verify move/region dominance, insert generation checks where dominance isn't statically proven, elaborate reverse-lexical `Drop` glue, and split `allocates = true` context-passing boundaries.
-   - **Pass 3 (LLVM 21 Backend & `.slmod`)**: Emit dual `$sync`/`$coro` LLVM IR, run LLVM O2/LTO passes, write `module.o` + binary `.slmod` interface caches so unchanged modules never recompile. Today every build compiles the whole program, and the `.slmod` file that `--emit-obj` writes is not read by any build.
+   - **Pass 3 (LLVM 21 Backend & `.slmod`)**: Emit dual `$sync`/`$coro` LLVM IR, run LLVM O2/LTO passes, write `module.o` + binary `.slmod` interface caches so unchanged modules never recompile. Today every build compiles the whole program, and the `.slmod` file that `--emit=obj` writes is not read by any build.
 2. **3-Stage Bootstrap**:
    - **Stage 0**: Compiler written in C++23 (`slangc`) built against LLVM 21.
    - **Stage 1**: Rewrite the compiler frontend and LLVM-C/MLIR bindings in `simple_lang`, compiled by Stage 0.

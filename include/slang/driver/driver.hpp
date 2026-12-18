@@ -23,22 +23,40 @@ namespace driver {
 
 /// @brief What one run of `slangc` does.
 enum class Command : std::uint8_t {
-    Help,       ///< `help`, or no command: print the usage.
-    Run,        ///< `run`: compile in memory and execute `main()`.
-    Build,      ///< `build`: make an executable or an object file.
-    Check,      ///< `check`: report errors only.
-    Test,       ///< `test`: build and run the functions marked `@[test]`.
-    Explain,    ///< `explain`: print what codes mean.
-    Repl,       ///< `repl`: read, evaluate, print.
-    DumpTokens, ///< `dump tokens`: print the tokens.
-    DumpAst,    ///< `dump ast`: print the syntax tree.
-    DumpHir,    ///< `dump hir`: print the typed HIR.
-    DumpIr,     ///< `dump ir`: print the LLVM IR.
+    Help,    ///< `help`, `--help`, or no command: print the usage.
+    Version, ///< `--version`: print the version.
+    Run,     ///< `run`: compile in memory and execute `main()`.
+    Build,   ///< `build`: make an executable, or what `--emit` names.
+    Check,   ///< `check`: report errors only.
+    Test,    ///< `test`: build and run the functions marked `@[test]`.
+    Explain, ///< `explain`: print what codes mean.
+    Repl,    ///< `repl`: read, evaluate, print.
 };
+
+/// @brief What `slangc build` makes (`--emit`).
+enum class Emit : std::uint8_t {
+    Exe,    ///< An executable (the default).
+    Obj,    ///< An object file and its `.slmod`.
+    Ir,     ///< LLVM IR, as text.
+    Hir,    ///< The typed HIR, as text.
+    Ast,    ///< The syntax tree, as text.
+    Tokens, ///< The tokens, one per line.
+};
+
+/// @brief Tells whether @p emit is printed as text.
+/// @param emit What `--emit` names.
+/// @return `true` for all but an executable and an object file.
+[[nodiscard]] constexpr bool is_text(Emit emit)
+{
+    return emit != Emit::Exe && emit != Emit::Obj;
+}
 
 /// @brief Parsed command line.
 struct DriverOptions {
     Command command = Command::Help;      ///< What to do.
+    /// For `Help`: the command whose help to print; `Help` for the overview.
+    Command help_topic = Command::Help;
+    Emit emit = Emit::Exe;                ///< `--emit` of `build`.
     std::vector<std::string> input_files; ///< Source files, `-` for standard input; codes for `explain`.
     std::vector<std::string> run_args;    ///< Arguments after `--`, for the program.
     std::string output_path;              ///< Value of `-o`, or empty.
@@ -47,8 +65,6 @@ struct DriverOptions {
     std::string test_filter;              ///< `--filter`: part of the names of the tests to run.
     std::chrono::seconds test_timeout{10}; ///< `--timeout` of each test; 0 for none.
     codegen::Sanitizer sanitizer = codegen::Sanitizer::None; ///< `--asan` or `--race`.
-    bool emit_obj = false;      ///< `build` stops at an object file and its `.slmod`.
-    bool emit_comments = false; ///< `dump tokens` prints comments too.
     diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.
     bool deny_warnings = false; ///< `--deny-warnings`: a warning fails like an error.
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
@@ -81,10 +97,14 @@ struct DriverOptions {
 [[nodiscard]] std::expected<DriverOptions, std::string>
 parse_cli_args(int argc, const char* const* argv);
 
-/// @brief Writes CLI usage help text to @p out.
+/// @brief Writes the help of `slangc` or of one command to @p out.
 /// @param out Destination output stream.
-/// @param program_name Invoked binary name printed in the usage line.
-void print_usage(std::ostream& out, std::string_view program_name);
+/// @param topic The command, or `Command::Help` for the list of commands.
+void print_usage(std::ostream& out, Command topic = Command::Help);
+
+/// @brief Gives the version of `slangc`.
+/// @return Such as `slangc 0.2.0`.
+[[nodiscard]] std::string version_text();
 
 /// @brief Runs one command of `slangc`.
 class Driver {

@@ -332,7 +332,7 @@ A reference does not own what it points to. The compiler checks each function on
 - A module sees its own names, its imports, and the built-in names. It does not see what the program that imports it declares. <!-- rule: module.own -->
 - **Only `pub` names leave a module.** Functions, types, interfaces, constants, methods and fields without `pub` are private to the module, whichever of its files declares them (`S0051`). `Type.{ ... }` in another module needs every field to be `pub`, and `Type(...)` a `pub` `new`. `Type()` without arguments gives the zero value of a type that has no `new`, private fields included. The variants of a `pub` enum are public. The body of a generic function may use the private names of its own module, whoever calls it, and a private method still makes its type fit an interface. <!-- rule: module.private -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->
-- Every build compiles the whole program, with the modules that it imports. `slangc build --emit-obj` puts all of it into one object file (`module.o`), which a C compiler can link with the runtime library. A `.slmod` file beside it lists the exported signatures; no build reads it yet.
+- Every build compiles the whole program, with the modules that it imports. `slangc build --emit=obj` puts all of it into one object file (`module.o`), which a C compiler can link with the runtime library. A `.slmod` file beside it lists the exported signatures; no build reads it yet.
 
 ---
 

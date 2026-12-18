@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -46,11 +48,14 @@ struct Outcome {
 /// @brief Runs a command on a program given as text.
 /// @param command Command to run.
 /// @param src The program, read as standard input.
+/// @param emit What `build` makes.
 /// @return Exit status and output.
-Outcome run_command(Command command, const std::string& src)
+Outcome run_command(Command command, const std::string& src,
+                    Emit emit = Emit::Exe)
 {
     DriverOptions opts;
     opts.command = command;
+    opts.emit = emit;
     opts.input_files = {"-"};
     Driver driver(opts);
     std::istringstream in(src);
@@ -65,15 +70,15 @@ Outcome run_command(Command command, const std::string& src)
 TEST_CASE("The command line names a command and its files", "[driver]")
 {
     const auto dump =
-        parse({"dump", "tokens", "--log-level=debug", "--log-filter",
-               "lexer,driver", "--emit-comments", "input.sl"});
+        parse({"build", "--emit=tokens", "--log-level=debug", "--log-filter",
+               "lexer,driver", "input.sl"});
     REQUIRE(dump.has_value());
-    CHECK(dump->command == Command::DumpTokens);
+    CHECK(dump->command == Command::Build);
+    CHECK(dump->emit == Emit::Tokens);
     CHECK(dump->log_level == LogLevel::Debug);
     CHECK(has_category(dump->log_categories, LogCategory::Lexer));
     CHECK(has_category(dump->log_categories, LogCategory::Driver));
     CHECK_FALSE(has_category(dump->log_categories, LogCategory::Codegen));
-    CHECK(dump->emit_comments);
     CHECK(dump->input_files == std::vector<std::string>{"input.sl"});
 
     const auto run = parse({"run", "-O2", "a.sl", "--", "-x", "run"});
@@ -98,12 +103,16 @@ TEST_CASE("The command line names a command and its files", "[driver]")
     CHECK(parse({"check", "a.sl", "b.sl"}).has_value());
     CHECK(parse({"check", "-"}).has_value());
     CHECK(parse({"repl"})->command == Command::Repl);
-    CHECK(parse({"dump", "ast", "-"})->command == Command::DumpAst);
-    CHECK(parse({"dump", "hir", "-"})->command == Command::DumpHir);
-    CHECK(parse({"dump", "ir", "-"})->command == Command::DumpIr);
+    CHECK(parse({"build", "--emit", "ast", "-"})->emit == Emit::Ast);
+    CHECK(parse({"build", "--emit=hir", "-"})->emit == Emit::Hir);
+    CHECK(parse({"build", "--emit=obj", "-"})->emit == Emit::Obj);
     CHECK(parse({})->command == Command::Help);
     CHECK(parse({"--help"})->command == Command::Help);
-    CHECK(parse({"run", "--help"})->command == Command::Help);
+    CHECK(parse({"--version"})->command == Command::Version);
+    const auto run_help = parse({"run", "--help"});
+    CHECK(run_help->command == Command::Help);
+    CHECK(run_help->help_topic == Command::Run);
+    CHECK(parse({"help", "test"})->help_topic == Command::Test);
 }
 
 TEST_CASE("Wrong command lines are rejected", "[driver]")
@@ -130,6 +139,14 @@ TEST_CASE("Wrong command lines are rejected", "[driver]")
         {"dump", "ast", "a.sl", "b.sl"},
         {"repl", "a.sl"},
         {"explain"},
+        {"build", "--emit=bogus", "a.sl"},
+        {"build", "--emit-obj", "a.sl"},
+        {"check", "--emit=ir", "a.sl"},
+        {"run", "-O7", "a.sl"},
+        {"check", "-O2", "a.sl"},
+        {"explain", "--deny-warnings", "S0001"},
+        {"help", "bogus"},
+        {"run", "--fail-fast=yes", "a.sl"},
         {"run", "--asan", "a.sl"},
         {"run", "--race", "a.sl"},
         {"build", "--asan", "--race", "a.sl"},
@@ -148,10 +165,10 @@ TEST_CASE("Flags that became commands name their replacement", "[driver]")
     const std::vector<std::pair<const char*, const char*>> replaced = {
         {"--run", "slangc run"},
         {"--repl", "slangc repl"},
-        {"--dump-tokens", "slangc dump tokens"},
-        {"--dump-ast", "slangc dump ast"},
-        {"--emit-hir", "slangc dump hir"},
-        {"--emit-ir", "slangc dump ir"},
+        {"--dump-tokens", "slangc build --emit=tokens"},
+        {"--dump-ast", "slangc build --emit=ast"},
+        {"--emit-hir", "slangc build --emit=hir"},
+        {"--emit-ir", "slangc build --emit=ir"},
         {"--no-tokens", "slangc check"},
     };
     for (const auto& [flag, command] : replaced) {
@@ -166,11 +183,12 @@ TEST_CASE("Flags that became commands name their replacement", "[driver]")
     CHECK(parse({"a.sl"}).error().contains("slangc run a.sl"));
 }
 
-TEST_CASE("dump tokens prints tokens, or errors with a caret", "[driver]")
+TEST_CASE("build --emit=tokens prints tokens, or errors with a caret", "[driver]")
 {
     {
         DriverOptions opts;
-        opts.command = Command::DumpTokens;
+        opts.command = Command::Build;
+        opts.emit = Emit::Tokens;
         opts.input_files = {"-"};
         opts.log_level = LogLevel::Debug;
         opts.log_categories = LogCategory::Lexer | LogCategory::Driver;
@@ -188,7 +206,8 @@ TEST_CASE("dump tokens prints tokens, or errors with a caret", "[driver]")
         CHECK(logs.str().contains("[debug][driver] begin driver_run"));
     }
 
-    const Outcome bad = run_command(Command::DumpTokens, "const bad = \"unclosed;");
+    const Outcome bad =
+        run_command(Command::Build, "const bad = \"unclosed;", Emit::Tokens);
     CHECK(bad.status == 1);
     CHECK(bad.out.empty());
     CHECK(bad.err.contains("error[L0004]"));
@@ -245,20 +264,20 @@ TEST_CASE("explain prints the page of a code", "[driver][diag]")
     }
 }
 
-TEST_CASE("dump prints the syntax tree, the HIR, or the IR", "[driver]")
+TEST_CASE("build --emit prints the syntax tree, the HIR, or the IR", "[driver]")
 {
     const std::string src = "fun add(a: i64, b: i64) -> i64 { return a + b; }";
-    const auto dump = [&src](Command command) {
-        const Outcome res = run_command(command, src);
+    const auto dump = [&src](Emit emit) {
+        const Outcome res = run_command(Command::Build, src, emit);
         CHECK(res.status == 0);
         CHECK(res.err == "");
         return res.out;
     };
-    CHECK(dump(Command::DumpAst).contains("(fun add"));
-    const std::string hir = dump(Command::DumpHir);
+    CHECK(dump(Emit::Ast).contains("(fun add"));
+    const std::string hir = dump(Emit::Hir);
     CHECK(hir.contains("hir module <stdin>"));
     CHECK(hir.contains("fun add("));
-    CHECK(dump(Command::DumpIr).contains("define"));
+    CHECK(dump(Emit::Ir).contains("define"));
 }
 
 TEST_CASE("ReplSession evaluates expressions, persists vars/structs/funcs, and handles meta-commands",
@@ -409,7 +428,7 @@ TEST_CASE("An object linked by hand behaves like the program that build makes",
     const auto build = [&](const fs::path& output, bool emit_obj) {
         DriverOptions opts;
         opts.command = Command::Build;
-        opts.emit_obj = emit_obj;
+        opts.emit = emit_obj ? Emit::Obj : Emit::Exe;
         opts.output_path = output.string();
         opts.input_files = {(tmp / "main.sl").string()};
         std::istringstream in;
@@ -528,7 +547,8 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
     // 1. Verify -g and --frame-pointers in emitted IR
     {
         DriverOptions opts;
-        opts.command = Command::DumpIr;
+        opts.command = Command::Build;
+        opts.emit = Emit::Ir;
         opts.emit_debug_info = true;
         opts.frame_pointers = true;
         opts.input_files = {src_sl.string()};
@@ -637,7 +657,8 @@ TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
         << "import util;\nfun main() -> i64 { return util.broken(); }\n";
 
     DriverOptions opts;
-    opts.command = Command::DumpHir;
+    opts.command = Command::Build;
+    opts.emit = Emit::Hir;
     opts.input_files = {(tmp / "main.sl").string()};
     Driver driver(opts);
     std::istringstream in;
@@ -778,7 +799,7 @@ TEST_CASE("run, test, and -O0 check for overflow, other builds when told",
     CHECK(checks({"build"}));
     CHECK(checks({"build", "-O2", "--overflow-checks"}));
     CHECK_FALSE(checks({"build", "-O1"}));
-    CHECK_FALSE(checks({"dump", "ir", "-O3"}));
+    CHECK_FALSE(checks({"build", "--emit=ir", "-O3"}));
 }
 
 TEST_CASE("Warnings concern only the code that the author wrote",
@@ -823,4 +844,72 @@ TEST_CASE("Warnings concern only the code that the author wrote",
     CHECK(!err.contains("ext.sl"));
     CHECK(check(true).first == 1);
     fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("Every command has its own help, and misspelt words a suggestion",
+          "[driver][cli]")
+{
+    const auto run = [](std::vector<const char*> args) {
+        const auto opts = parse(std::move(args));
+        REQUIRE(opts.has_value());
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(Driver(*opts).run(in, out, err) == 0);
+        CHECK(err.str().empty());
+        return out.str();
+    };
+    for (const char* command :
+         {"run", "build", "check", "test", "explain", "repl", "help"}) {
+        INFO(command);
+        const std::string help = run({command, "--help"});
+        // The help of 'help' is the overview.
+        CHECK(help.starts_with(std::string("Usage: slangc ") +
+                               (command == std::string_view("help") ? "<command>"
+                                                                    : command)));
+        CHECK(run({"help", command}) == help);
+        CHECK(run({command, "-h"}) == help);
+        // Lines fit a terminal of 80 columns.
+        for (const auto line : std::views::split(help, '\n'))
+            CHECK(std::string_view(line).size() <= 80);
+    }
+    CHECK(run({"build", "--help"}).contains("--emit="));
+    CHECK_FALSE(run({"check", "--help"}).contains("--emit="));
+    CHECK(run({"help"}).contains("'slangc help <command>'"));
+    CHECK(run({"--version"}).starts_with("slangc "));
+
+    CHECK(parse({"biuld", "a.sl"}).error().contains("did you mean 'build'?"));
+    CHECK(parse({"build", "--emti=ir", "a.sl"})
+              .error()
+              .contains("did you mean '--emit'?"));
+    CHECK(parse({"dump", "ir", "a.sl"})
+              .error()
+              .contains("'slangc dump ir' is now 'slangc build --emit=ir'"));
+    CHECK(parse({"check", "--emit=ir", "a.sl"})
+              .error()
+              .contains("'--emit' is for 'slangc build'"));
+    CHECK(parse({"build", "--emit-obj", "a.sl"}).error().contains("--emit=obj"));
+}
+
+TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]")
+{
+    namespace fs = std::filesystem;
+    const fs::path file = fs::temp_directory_path() / "slang_emit_hir.txt";
+    std::error_code ec;
+    fs::remove(file, ec);
+    DriverOptions opts;
+    opts.command = Command::Build;
+    opts.emit = Emit::Hir;
+    opts.output_path = file.string();
+    opts.input_files = {"-"};
+    std::istringstream in("fun add(a: i64) -> i64 { return a; }");
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(Driver(opts).run(in, out, err) == 0);
+    CHECK(out.str().empty());
+    std::ifstream written(file);
+    const std::string text((std::istreambuf_iterator<char>(written)),
+                           std::istreambuf_iterator<char>());
+    CHECK(text.contains("fun add("));
+    fs::remove(file, ec);
 }

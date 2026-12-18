@@ -419,7 +419,7 @@ private:
         if (test_.is_test_files)
             return run_test_files();
         // Up to the IR, which LLVM's verifier checks.
-        if (const auto result = compile({"dump", "ir"}))
+        if (const auto result = compile({"build", "--emit=ir"}))
             compare_findings(*result);
     }
 
@@ -437,7 +437,7 @@ private:
 
     void check_ir()
     {
-        const auto result = compile({"dump", "ir"});
+        const auto result = compile({"build", "--emit=ir"});
         if (!result)
             return;
         compare_findings(*result);

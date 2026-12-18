@@ -1,5 +1,9 @@
 /// @file
-/// @brief Parsing of the `slangc` command line and its usage text.
+/// @brief Parsing of the `slangc` command line and its help.
+///
+/// Commands and options are described once, in the tables below. Parsing, the
+/// help of each command, the errors for an option given to the wrong command,
+/// and the suggestions for a misspelt one all come from them.
 
 #include "slang/driver/driver.hpp"
 
@@ -7,91 +11,206 @@
 #include <array>
 #include <charconv>
 #include <optional>
-#include <span>
 #include <utility>
+#include <vector>
 
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
 
 namespace slang::driver {
 
 namespace {
 
-/// @brief A word that selects what `slangc` does.
-struct CommandName {
-    std::string_view name; ///< Word after `slangc`, or after `slangc dump`.
-    Command command;       ///< What it selects.
+/// @brief A set of commands, one bit per `Command`.
+using Commands = unsigned;
+
+/// @brief The bit of one command.
+/// @param c The command.
+/// @return Its bit.
+constexpr Commands bit(Command c) { return 1U << static_cast<unsigned>(c); }
+
+/// Commands that compile a program, and take the options that shape it.
+constexpr Commands kCompiling = bit(Command::Run) | bit(Command::Build) |
+                                bit(Command::Check) | bit(Command::Test);
+/// Commands that make code, and take the options of code generation.
+constexpr Commands kGenerating =
+    bit(Command::Run) | bit(Command::Build) | bit(Command::Test);
+/// Every command.
+constexpr Commands kAll = ~0U;
+
+/// @brief A command: its word, what it takes, and what it does.
+struct CommandInfo {
+    std::string_view name;    ///< Word after `slangc`.
+    Command command;          ///< What it selects.
+    std::string_view args;    ///< What follows, for the usage line.
+    std::string_view summary; ///< One line, for the list of commands.
+    std::string_view details; ///< More, for its own help; may be empty.
 };
 
-/// @brief Commands that stand on their own.
+/// @brief The commands, in the order of the help.
 constexpr std::array kCommands{
-    CommandName{"run", Command::Run},     CommandName{"build", Command::Build},
-    CommandName{"check", Command::Check}, CommandName{"test", Command::Test},
-    CommandName{"explain", Command::Explain}, CommandName{"repl", Command::Repl},
-    CommandName{"help", Command::Help},   CommandName{"-h", Command::Help},
-    CommandName{"--help", Command::Help},
+    CommandInfo{"run", Command::Run, "<file> [-- <args>]",
+                "Run a program; exits with the status of its main()",
+                "Compiles the program in memory and runs it. Arguments after '--' "
+                "go to the program."},
+    CommandInfo{"build", Command::Build, "[<file>]",
+                "Make an executable, or what --emit names",
+                "Without a file, builds main.sl in the entry directory that "
+                "slang.toml names. Text that --emit names goes to standard output "
+                "unless -o is given."},
+    CommandInfo{"check", Command::Check, "<files>",
+                "Report errors and warnings without making anything", ""},
+    CommandInfo{"test", Command::Test, "[<paths>]",
+                "Run the functions marked @[test]",
+                "Runs the tests in the files *_test.sl of these directories, or of "
+                "the whole project, each in a process of its own."},
+    CommandInfo{"explain", Command::Explain, "<codes>",
+                "Show what a code such as S0041 means",
+                "Prints the page of each code, with a wrong and a right example."},
+    CommandInfo{"repl", Command::Repl, "",
+                "Read, evaluate, and print, one line at a time", ""},
+    CommandInfo{"help", Command::Help, "[<command>]",
+                "Show this text, or the options of a command", ""},
 };
 
-/// @brief What `slangc dump` can print.
-constexpr std::array kDumps{
-    CommandName{"tokens", Command::DumpTokens},
-    CommandName{"ast", Command::DumpAst},
-    CommandName{"hir", Command::DumpHir},
-    CommandName{"ir", Command::DumpIr},
+/// @brief What an option means and which commands take it.
+struct OptionInfo {
+    std::string_view name;    ///< As written, such as `--emit`.
+    std::string_view value;   ///< Its value for the help, or empty for none.
+    Commands commands;        ///< Commands that take it.
+    std::string_view help;    ///< What it does.
 };
 
-/// @brief Flags that commands have replaced, with the command to use instead.
-constexpr std::array kReplacedFlags{
-    std::pair<std::string_view, std::string_view>{"--run", "run"},
-    std::pair<std::string_view, std::string_view>{"--repl", "repl"},
+/// @brief The options, in the order of the help.
+constexpr std::array kOptions{
+    OptionInfo{"-o", "<path>", bit(Command::Build),
+               "Where to write (default a.out, module.o, or standard output)"},
+    OptionInfo{"--emit", "exe|obj|ir|hir|ast|tokens", bit(Command::Build),
+               "What to make (default exe); obj adds a .slmod with the exported "
+               "signatures"},
+    OptionInfo{"--filter", "<text>", bit(Command::Test),
+               "Only tests with <text> in their full name"},
+    OptionInfo{"--fail-fast", "", bit(Command::Test), "Stop at the first failure"},
+    OptionInfo{"--timeout", "<seconds>", bit(Command::Test),
+               "Time for each test (default 10, 0 for no limit)"},
+    OptionInfo{"--asan", "", bit(Command::Build) | bit(Command::Test),
+               "Check every access for freed memory and bounds, to find mistakes "
+               "in @[unsafe] functions (slower)"},
+    OptionInfo{"--race", "", bit(Command::Build) | bit(Command::Test),
+               "Report data races (much slower)"},
+    OptionInfo{"-O", "0|1|2|3", kGenerating,
+               "How much to optimise (default -O0)"},
+    OptionInfo{"-g", "", kGenerating, "Add debug information"},
+    OptionInfo{"--overflow-checks", "", kGenerating,
+               "Stop when a result does not fit its integer type; run, test, and "
+               "-O0 always do"},
+    OptionInfo{"--frame-pointers", "", kGenerating,
+               "Keep frame pointers in all functions"},
+    OptionInfo{"--profile", "[alloc,region,coro]", kGenerating,
+               "Count allocations, regions, and coroutines"},
+    OptionInfo{"--instrument-functions", "", kGenerating, "Trace every call"},
+    OptionInfo{"--error-format", "full|short", kCompiling,
+               "'short' prints each error on one line, for tools"},
+    OptionInfo{"--deny-warnings", "", kCompiling,
+               "Fail when there is a warning, as for an error"},
+    OptionInfo{"--std-path", "<dir>", kCompiling | bit(Command::Repl),
+               "Use the standard library in <dir>"},
+    OptionInfo{"--log-level", "<level>", kAll,
+               "trace, debug, info, warn, error, or off"},
+    OptionInfo{"--log-filter", "<parts>", kAll,
+               "Comma-separated: driver, source, lexer, parser, sema, hir, module, "
+               "bigint, codegen, runtime, all"},
+    OptionInfo{"--help", "", kAll, "Show the help of the command (also -h)"},
+};
+
+/// @brief What `--emit` can name.
+constexpr std::array kEmits{
+    std::pair<std::string_view, Emit>{"exe", Emit::Exe},
+    std::pair<std::string_view, Emit>{"obj", Emit::Obj},
+    std::pair<std::string_view, Emit>{"ir", Emit::Ir},
+    std::pair<std::string_view, Emit>{"hir", Emit::Hir},
+    std::pair<std::string_view, Emit>{"ast", Emit::Ast},
+    std::pair<std::string_view, Emit>{"tokens", Emit::Tokens},
+};
+
+/// @brief Spellings that were replaced, with the spelling to use instead.
+constexpr std::array kReplaced{
+    std::pair<std::string_view, std::string_view>{"--run", "slangc run"},
+    std::pair<std::string_view, std::string_view>{"--repl", "slangc repl"},
     std::pair<std::string_view, std::string_view>{"--dump-tokens",
-                                                  "dump tokens"},
-    std::pair<std::string_view, std::string_view>{"--dump-ast", "dump ast"},
-    std::pair<std::string_view, std::string_view>{"--emit-hir", "dump hir"},
-    std::pair<std::string_view, std::string_view>{"--emit-ir", "dump ir"},
-    std::pair<std::string_view, std::string_view>{"--no-tokens", "check"},
+                                                  "slangc build --emit=tokens"},
+    std::pair<std::string_view, std::string_view>{"--dump-ast",
+                                                  "slangc build --emit=ast"},
+    std::pair<std::string_view, std::string_view>{"--emit-hir",
+                                                  "slangc build --emit=hir"},
+    std::pair<std::string_view, std::string_view>{"--emit-ir",
+                                                  "slangc build --emit=ir"},
+    std::pair<std::string_view, std::string_view>{"--no-tokens", "slangc check"},
+    std::pair<std::string_view, std::string_view>{"--emit-obj", "--emit=obj"},
+    std::pair<std::string_view, std::string_view>{"-v", "--version"},
 };
 
-/// @brief Looks up a command word.
-/// @param table Words to search.
-/// @param word Word from the command line.
-/// @return The command, or `std::nullopt` for an unknown word.
-std::optional<Command> find_command(std::span<const CommandName> table,
-                                    std::string_view word)
+/// @brief Finds the description of a command.
+/// @param c The command.
+/// @return Its entry in `kCommands`.
+const CommandInfo& info(Command c)
 {
-    const auto it = std::ranges::find(table, word, &CommandName::name);
-    if (it == table.end())
-        return std::nullopt;
-    return it->command;
+    return *std::ranges::find(kCommands, c, &CommandInfo::command);
 }
 
-/// @brief Names the command that took over from a removed flag.
+/// @brief Names the commands of a set, for a message.
+/// @param commands The set.
+/// @return Such as `'slangc build' and 'slangc test'`.
+std::string command_list(Commands commands)
+{
+    std::vector<std::string> names;
+    for (const CommandInfo& c : kCommands)
+        if ((commands & bit(c.command)) != 0 && c.command != Command::Help)
+            names.push_back(support::format("'slangc {}'", c.name));
+    std::string out;
+    for (std::size_t i = 0; i < names.size(); ++i)
+        out += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+    return out;
+}
+
+/// @brief Names the spelling that replaced an old one.
 /// @param arg Argument from the command line.
-/// @return The error to show, or `std::nullopt` when @p arg never was a flag.
-std::optional<std::string> replaced_flag_error(std::string_view arg)
+/// @return The error to show, or `std::nullopt` when @p arg never meant anything.
+std::optional<std::string> replaced_error(std::string_view arg)
 {
     const auto it = std::ranges::find(
-        kReplacedFlags, arg, &std::pair<std::string_view, std::string_view>::first);
-    if (it == kReplacedFlags.end())
+        kReplaced, arg, &std::pair<std::string_view, std::string_view>::first);
+    if (it == kReplaced.end())
         return std::nullopt;
-    return support::format("'{}' is now 'slangc {}'", arg, it->second);
+    return support::format("'{}' is now '{}'", arg, it->second);
 }
 
-/// @brief Extracts the value for a CLI option supporting both `--flag=val` and `--flag val`.
+/// @brief Splits `--name=value` into its name.
+/// @param arg Argument from the command line.
+/// @return The part before `=`, `-O` for `-O2`, or all of it.
+std::string_view option_name(std::string_view arg)
+{
+    if (arg.size() == 3 && arg.starts_with("-O"))
+        return "-O";
+    return arg.substr(0, arg.find('='));
+}
+
+/// @brief Takes the value of an option: `--name=value` or `--name value`.
 /// @param argc Total argument count.
 /// @param argv Argument vector.
-/// @param idx Current argument index (incremented if consuming the next argv slot).
-/// @param arg Current argument view.
-/// @param prefix Canonical option prefix (e.g., `"--log-level"`).
-/// @return Option value string on success, or an error message if missing.
+/// @param idx Index of the option; moved to its value when that is separate.
+/// @param arg The option as written.
+/// @param name The option's name.
+/// @return The value, or an error when it is missing.
 std::expected<std::string, std::string>
-consume_flag_value(int argc, const char* const* argv, int& idx,
-                   std::string_view arg, std::string_view prefix)
+take_value(int argc, const char* const* argv, int& idx, std::string_view arg,
+           std::string_view name)
 {
-    if (arg.size() > prefix.size() && arg[prefix.size()] == '=')
-        return std::string(arg.substr(prefix.size() + 1));
+    if (arg.size() > name.size() && arg[name.size()] == '=')
+        return std::string(arg.substr(name.size() + 1));
     if (idx + 1 < argc)
         return std::string(argv[++idx]);
-    return std::unexpected(support::format("missing value for '{}'", prefix));
+    return std::unexpected(support::format("missing value for '{}'", name));
 }
 
 /// @brief Turns on the telemetry named by `--profile=<list>`.
@@ -118,6 +237,117 @@ std::expected<void, std::string> parse_profile(std::string_view list,
     return {};
 }
 
+/// @brief Reports an option that no command knows.
+/// @param arg The option as written.
+/// @param command The command it was given to.
+/// @return The error, with the nearest option of that command if there is one.
+std::string unknown_option(std::string_view arg, Command command)
+{
+    if (auto replaced = replaced_error(arg))
+        return *std::move(replaced);
+    if (arg == "--emit-comments")
+        return "'--emit-comments' was removed: comments are not tokens";
+    support::Closest near(option_name(arg));
+    for (const OptionInfo& o : kOptions)
+        if ((o.commands & bit(command)) != 0)
+            near.offer(o.name);
+    std::string message = support::format("unknown option '{}'", arg);
+    if (!near.best().empty())
+        message += "; " + near.hint();
+    return message;
+}
+
+/// @brief Applies one option whose name is known.
+/// @param name Name of the option.
+/// @param argc Argument count.
+/// @param argv Argument vector.
+/// @param i Index of the option, moved to its value when that is separate.
+/// @param opts Options to change.
+/// @return Nothing, or what is wrong with its value.
+std::expected<void, std::string> apply(std::string_view name, int argc,
+                                       const char* const* argv, int& i,
+                                       DriverOptions& opts)
+{
+    const std::string_view arg = argv[i];
+    const auto value = [&] { return take_value(argc, argv, i, arg, name); };
+    std::expected<std::string, std::string> val;
+    // Options that take a value read it first.
+    const auto it = std::ranges::find(kOptions, name, &OptionInfo::name);
+    if (!it->value.empty() && name != "-O" && name != "--profile") {
+        val = value();
+        if (!val)
+            return std::unexpected(val.error());
+    }
+    if (name == "--help") {
+        opts.help_topic = opts.command;
+        opts.command = Command::Help;
+    } else if (name == "-o") {
+        opts.output_path = *val;
+    } else if (name == "--emit") {
+        const auto emit = std::ranges::find(
+            kEmits, *val, &std::pair<std::string_view, Emit>::first);
+        if (emit == kEmits.end())
+            return std::unexpected(support::format(
+                "'--emit' is exe, obj, ir, hir, ast, or tokens, not '{}'", *val));
+        opts.emit = emit->second;
+    } else if (name == "--filter") {
+        opts.test_filter = *std::move(val);
+    } else if (name == "--timeout") {
+        std::uint32_t seconds = 0;
+        const char* const last = val->data() + val->size();
+        const auto [end, error] = std::from_chars(val->data(), last, seconds);
+        if (error != std::errc{} || end != last)
+            return std::unexpected("'--timeout' takes a whole number of seconds");
+        opts.test_timeout = std::chrono::seconds(seconds);
+    } else if (name == "--fail-fast") {
+        opts.fail_fast = true;
+    } else if (name == "--asan" || name == "--race") {
+        const auto wanted = name == "--asan" ? codegen::Sanitizer::Address
+                                             : codegen::Sanitizer::Thread;
+        if (opts.sanitizer != codegen::Sanitizer::None && opts.sanitizer != wanted)
+            return std::unexpected("'--asan' and '--race' exclude each other");
+        opts.sanitizer = wanted;
+        opts.emit_debug_info = true; // Reports name lines.
+    } else if (name == "-O") {
+        const char level = arg[2];
+        if (level < '0' || level > '3')
+            return std::unexpected(support::format(
+                "'{}' is not a level; write -O0, -O1, -O2, or -O3", arg));
+        opts.opt_level = static_cast<codegen::OptLevel>(level - '0');
+    } else if (name == "-g") {
+        opts.emit_debug_info = true;
+    } else if (name == "--overflow-checks") {
+        opts.overflow_checks = true;
+    } else if (name == "--frame-pointers") {
+        opts.frame_pointers = true;
+    } else if (name == "--instrument-functions") {
+        opts.instrument_functions = true;
+    } else if (name == "--profile") {
+        return parse_profile(arg == name ? "all" : arg.substr(name.size() + 1),
+                             opts);
+    } else if (name == "--error-format") {
+        if (*val != "short" && *val != "full")
+            return std::unexpected("--error-format is 'full' or 'short'");
+        opts.error_format =
+            *val == "short" ? diag::ErrorFormat::Short : diag::ErrorFormat::Full;
+    } else if (name == "--deny-warnings") {
+        opts.deny_warnings = true;
+    } else if (name == "--std-path") {
+        opts.std_path = *val;
+    } else if (name == "--log-level") {
+        auto lvl = support::parse_log_level(*val);
+        if (!lvl)
+            return std::unexpected(lvl.error());
+        opts.log_level = *lvl;
+    } else if (name == "--log-filter") {
+        auto cat = support::parse_log_filter(*val);
+        if (!cat)
+            return std::unexpected(cat.error());
+        opts.log_categories = *cat;
+    }
+    return {};
+}
+
 /// @brief Reads one option and its value.
 /// @param argc Argument count.
 /// @param argv Argument vector.
@@ -128,121 +358,18 @@ std::expected<void, std::string> parse_option(int argc, const char* const* argv,
                                               int& i, DriverOptions& opts)
 {
     const std::string_view arg = argv[i];
-    const auto is = [arg](std::string_view name) {
-        return arg == name ||
-               (arg.starts_with(name) && arg[name.size()] == '=');
-    };
-    if (arg == "-h" || arg == "--help") {
-        opts.command = Command::Help;
-    } else if (arg == "--emit-comments") {
-        if (opts.command != Command::DumpTokens)
-            return std::unexpected("'--emit-comments' is for 'slangc dump tokens'");
-        opts.emit_comments = true;
-    } else if (arg == "--emit-obj" || is("-o")) {
-        if (opts.command != Command::Build)
-            return std::unexpected(
-                support::format("'{}' is for 'slangc build'", arg));
-        if (arg == "--emit-obj") {
-            opts.emit_obj = true;
-            return {};
-        }
-        auto val = consume_flag_value(argc, argv, i, arg, "-o");
-        if (!val)
-            return std::unexpected(val.error());
-        opts.output_path = *val;
-    } else if (is("--filter") || is("--timeout")) {
-        const bool is_filter = is("--filter");
-        const std::string_view name = is_filter ? "--filter" : "--timeout";
-        if (opts.command != Command::Test)
-            return std::unexpected(
-                support::format("'{}' is for 'slangc test'", name));
-        auto val = consume_flag_value(argc, argv, i, arg, name);
-        if (!val)
-            return std::unexpected(val.error());
-        if (is_filter) {
-            opts.test_filter = *std::move(val);
-            return {};
-        }
-        std::uint32_t seconds = 0;
-        const char* const last = val->data() + val->size();
-        const auto [end, error] = std::from_chars(val->data(), last, seconds);
-        if (error != std::errc{} || end != last)
-            return std::unexpected("'--timeout' takes a whole number of seconds");
-        opts.test_timeout = std::chrono::seconds(seconds);
-    } else if (arg == "--fail-fast") {
-        if (opts.command != Command::Test)
-            return std::unexpected("'--fail-fast' is for 'slangc test'");
-        opts.fail_fast = true;
-    } else if (arg == "--asan" || arg == "--race") {
-        if (opts.command != Command::Build && opts.command != Command::Test)
-            return std::unexpected(support::format(
-                "'{}' is for 'slangc build' and 'slangc test', which make an "
-                "executable of its own", arg));
-        const auto wanted = arg == "--asan" ? codegen::Sanitizer::Address
-                                            : codegen::Sanitizer::Thread;
-        if (opts.sanitizer != codegen::Sanitizer::None &&
-            opts.sanitizer != wanted)
-            return std::unexpected("'--asan' and '--race' exclude each other");
-        opts.sanitizer = wanted;
-        // Reports name lines.
-        opts.emit_debug_info = true;
-    } else if (is("--std-path")) {
-        auto val = consume_flag_value(argc, argv, i, arg, "--std-path");
-        if (!val)
-            return std::unexpected(val.error());
-        opts.std_path = *val;
-    } else if (is("--error-format")) {
-        auto val = consume_flag_value(argc, argv, i, arg, "--error-format");
-        if (!val)
-            return std::unexpected(val.error());
-        if (*val != "short" && *val != "full")
-            return std::unexpected("--error-format is 'full' or 'short'");
-        opts.error_format = *val == "short" ? diag::ErrorFormat::Short
-                                            : diag::ErrorFormat::Full;
-    } else if (arg == "--deny-warnings") {
-        opts.deny_warnings = true;
-    } else if (arg == "-O0") {
-        opts.opt_level = codegen::OptLevel::O0;
-    } else if (arg == "-O1") {
-        opts.opt_level = codegen::OptLevel::O1;
-    } else if (arg == "-O2") {
-        opts.opt_level = codegen::OptLevel::O2;
-    } else if (arg == "-O3") {
-        opts.opt_level = codegen::OptLevel::O3;
-    } else if (arg == "-g") {
-        opts.emit_debug_info = true;
-    } else if (arg == "--overflow-checks") {
-        opts.overflow_checks = true;
-    } else if (arg == "--frame-pointers") {
-        opts.frame_pointers = true;
-    } else if (arg == "--instrument-functions") {
-        opts.instrument_functions = true;
-    } else if (arg == "--profile") {
-        return parse_profile("all", opts);
-    } else if (arg.starts_with("--profile=")) {
-        return parse_profile(arg.substr(10), opts);
-    } else if (is("--log-level")) {
-        auto val = consume_flag_value(argc, argv, i, arg, "--log-level");
-        if (!val)
-            return std::unexpected(val.error());
-        auto lvl = support::parse_log_level(*val);
-        if (!lvl)
-            return std::unexpected(lvl.error());
-        opts.log_level = *lvl;
-    } else if (is("--log-filter")) {
-        auto val = consume_flag_value(argc, argv, i, arg, "--log-filter");
-        if (!val)
-            return std::unexpected(val.error());
-        auto cat = support::parse_log_filter(*val);
-        if (!cat)
-            return std::unexpected(cat.error());
-        opts.log_categories = *cat;
-    } else if (auto replaced = replaced_flag_error(arg)) {
-        return std::unexpected(*std::move(replaced));
-    } else {
-        return std::unexpected(support::format("unknown option '{}'", arg));
-    }
-    return {};
+    const std::string_view name = arg == "-h" ? "--help" : option_name(arg);
+    const auto it = std::ranges::find(kOptions, name, &OptionInfo::name);
+    // Only options with a value take `=value`; `-o` takes it apart.
+    const bool fits = it != kOptions.end() &&
+                      (arg.size() == name.size() || arg == "-h" || name == "-O" ||
+                       (!it->value.empty() && name != "-o"));
+    if (!fits)
+        return std::unexpected(unknown_option(arg, opts.command));
+    if ((it->commands & bit(opts.command)) == 0)
+        return std::unexpected(support::format("'{}' is for {}", name,
+                                               command_list(it->commands)));
+    return apply(name, argc, argv, i, opts);
 }
 
 /// @brief Checks that the command got the files it needs.
@@ -261,6 +388,8 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
     }
     switch (opts.command) {
     case Command::Help:
+    case Command::Version:
+    case Command::Test: // Without a path, the driver takes the project's root.
         return {};
     case Command::Repl:
         if (count != 0)
@@ -272,10 +401,7 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
         return {};
     case Command::Check:
         if (count == 0)
-            return std::unexpected("no input file");
-        return {};
-    case Command::Test:
-        // Without a path, the driver takes the project's root.
+            return std::unexpected("'slangc check' needs a file");
         return {};
     case Command::Build:
         // Without a file, the driver looks for the project's.
@@ -289,18 +415,120 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
                 "argument to the program",
                 opts.input_files[1]));
         }
-        break;
-    case Command::DumpTokens:
-    case Command::DumpAst:
-    case Command::DumpHir:
-    case Command::DumpIr:
-        if (count > 1)
-            return std::unexpected("'slangc dump' takes one file");
-        break;
+        if (count == 0)
+            return std::unexpected("'slangc run' needs a file");
+        return {};
     }
-    if (count == 0)
-        return std::unexpected("no input file");
     return {};
+}
+
+/// @brief Reads the word after `slangc`.
+/// @param word The word.
+/// @param next The argument after it, or empty.
+/// @param opts Receives the command.
+/// @return Nothing, or why the word is no command.
+std::expected<void, std::string> parse_command(std::string_view word,
+                                               std::string_view next,
+                                               DriverOptions& opts)
+{
+    if (word == "-h" || word == "--help")
+        return {};
+    if (word == "--version") {
+        opts.command = Command::Version;
+        return {};
+    }
+    if (const auto it = std::ranges::find(kCommands, word, &CommandInfo::name);
+        it != kCommands.end()) {
+        opts.command = it->command;
+        return {};
+    }
+    if (word == "dump") {
+        const bool known = std::ranges::contains(
+            kEmits, next, &std::pair<std::string_view, Emit>::first);
+        return std::unexpected(support::format(
+            "'slangc dump {0}' is now 'slangc build --emit={0}'",
+            known ? next : "tokens"));
+    }
+    if (auto replaced = replaced_error(word))
+        return std::unexpected(*std::move(replaced));
+    if (word.ends_with(".sl"))
+        return std::unexpected(support::format(
+            "no command given; 'slangc run {}' runs the program", word));
+    support::Closest near(word);
+    for (const CommandInfo& c : kCommands)
+        near.offer(c.name);
+    std::string message = support::format("unknown command '{}'", word);
+    if (!near.best().empty())
+        message += "; " + near.hint();
+    return std::unexpected(message);
+}
+
+/// @brief Writes one entry of a list: a head, and its text in a column that
+///        is wrapped at 80 characters.
+/// @param out Destination.
+/// @param head What is described.
+/// @param text Its description.
+void print_entry(std::ostream& out, std::string_view head, std::string_view text)
+{
+    constexpr std::size_t kColumn = 28;
+    constexpr std::size_t kWidth = 80;
+    out << "  " << head;
+    std::size_t at = 2 + head.size();
+    if (at >= kColumn - 1) {
+        out << '\n';
+        at = 0;
+    }
+    bool first = true;
+    while (!text.empty()) {
+        const std::size_t room = kWidth - kColumn;
+        std::size_t cut = text.size();
+        if (cut > room) {
+            cut = text.rfind(' ', room);
+            if (cut == std::string_view::npos)
+                cut = room;
+        }
+        out << std::string(first ? kColumn - at : kColumn, ' ')
+            << text.substr(0, cut) << '\n';
+        text.remove_prefix(std::min(text.size(), cut + 1));
+        first = false;
+    }
+}
+
+/// @brief Writes a paragraph wrapped at 80 characters.
+/// @param out Destination.
+/// @param text The paragraph.
+void print_paragraph(std::ostream& out, std::string_view text)
+{
+    constexpr std::size_t kWidth = 80;
+    while (!text.empty()) {
+        std::size_t cut = text.size();
+        if (cut > kWidth) {
+            cut = text.rfind(' ', kWidth);
+            if (cut == std::string_view::npos)
+                cut = kWidth;
+        }
+        out << text.substr(0, cut) << '\n';
+        text.remove_prefix(std::min(text.size(), cut + 1));
+    }
+}
+
+/// @brief Writes the options that a command takes.
+/// @param out Destination.
+/// @param commands The command, or `kAll` for those that every command takes.
+void print_options(std::ostream& out, Commands commands)
+{
+    for (const OptionInfo& o : kOptions) {
+        if (commands == kAll ? o.commands != kAll : (o.commands & commands) == 0)
+            continue;
+        std::string head(o.name);
+        if (o.name == "-O")
+            head = "-O0 | -O1 | -O2 | -O3";
+        else if (o.name == "--profile")
+            head += "[=alloc,region,coro]";
+        else if (!o.value.empty())
+            head += (o.name == "-o" ? " " : "=") + std::string(o.value);
+        print_entry(out, head, o.help);
+    }
 }
 
 } // namespace
@@ -313,26 +541,20 @@ parse_cli_args(int argc, const char* const* argv)
         return opts;
 
     const std::string_view word = argv[1];
-    int i = 2;
-    if (word == "dump") {
-        const auto what = argc > 2 ? find_command(kDumps, argv[2]) : std::nullopt;
-        if (!what)
-            return std::unexpected(
-                "'slangc dump' needs 'tokens', 'ast', 'hir', or 'ir'");
-        opts.command = *what;
-        i = 3;
-    } else if (const auto command = find_command(kCommands, word)) {
-        opts.command = *command;
-    } else if (auto replaced = replaced_flag_error(word)) {
-        return std::unexpected(*std::move(replaced));
-    } else if (word.ends_with(".sl")) {
-        return std::unexpected(support::format(
-            "no command given; 'slangc run {}' runs the program", word));
-    } else {
-        return std::unexpected(support::format("unknown command '{}'", word));
+    if (auto res = parse_command(word, argc > 2 ? argv[2] : "", opts); !res)
+        return std::unexpected(res.error());
+    if (opts.command == Command::Help && word == "help" && argc > 2) {
+        // `slangc help build` is `slangc build --help`.
+        DriverOptions topic;
+        if (auto res = parse_command(argv[2], "", topic); !res)
+            return std::unexpected(res.error());
+        opts.help_topic = topic.command;
+        return opts;
     }
+    if (opts.command == Command::Help || opts.command == Command::Version)
+        return opts;
 
-    for (; i < argc; ++i) {
+    for (int i = 2; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--") {
             if (opts.command != Command::Run)
@@ -355,60 +577,33 @@ parse_cli_args(int argc, const char* const* argv)
     return opts;
 }
 
-void print_usage(std::ostream& out, std::string_view program_name)
+void print_usage(std::ostream& out, Command topic)
 {
-    out << "Usage: " << program_name << R"( <command> [options] [file]
+    if (topic != Command::Help && topic != Command::Version) {
+        const CommandInfo& c = info(topic);
+        out << "Usage: slangc " << c.name << " [options] " << c.args << "\n\n"
+            << c.summary << ".\n";
+        if (!c.details.empty())
+            print_paragraph(out, c.details);
+        out << "\nOptions:\n";
+        print_options(out, bit(topic));
+        if (topic == Command::Run || topic == Command::Check ||
+            topic == Command::Build)
+            out << "\nA file named '-' is read from standard input.\n";
+        return;
+    }
+    out << "Usage: slangc <command> [options] [files]\n\nCommands:\n";
+    for (const CommandInfo& c : kCommands)
+        print_entry(out, support::format("{} {}", c.name, c.args), c.summary);
+    out << "\nOptions of every command:\n";
+    print_options(out, kAll);
+    print_entry(out, "--version", "Show the version of slangc");
+    out << "\n'slangc help <command>' shows the options of a command.\n";
+}
 
-Commands:
-  run <file> [-- args]      Run a program; exits with the status of its main()
-  build [file] [-o out]     Make an executable. Without a file, builds main.sl
-                            in the entry directory that slang.toml names
-  check <files>             Report errors without making anything
-  test [paths]              Run the functions marked @[test] in the files
-                            *_test.sl of these directories, or of the project
-  explain <codes>           Show what an error such as S0041 means, with a wrong
-                            and a right example
-  repl                      Read, evaluate, and print, one line at a time
-  dump tokens|ast|hir|ir <file>
-                            Print what one stage of the compiler made
-  help                      Show this text
-
-A file named '-' is read from standard input.
-
-Options:
-  -O0 | -O1 | -O2 | -O3     How much to optimise (default -O0)
-  -g                        Add debug information
-  --overflow-checks         Stop when a result does not fit its integer type.
-                            run, test, and -O0 always do; otherwise it wraps
-  --error-format=full|short
-                            'short' prints each error on one line, for tools
-  --deny-warnings           Fail when there is a warning, as for an error
-  --std-path=<dir>          Use the standard library in <dir>
-  --frame-pointers          Keep frame pointers in all functions
-  --profile[=alloc,region,coro]
-                            Count allocations, regions, and coroutines
-  --instrument-functions    Trace every call
-  --log-level=<level>       trace, debug, info, warn, error, or off
-  --log-filter=<parts>      Comma-separated: driver, source, lexer, parser,
-                            sema, hir, module, bigint, codegen, runtime, all
-
-Options of build:
-  -o <path>                 Where to write (default a.out, or module.o)
-  --emit-obj                Make an object file and its .slmod instead
-
-Options of build and test:
-  --asan                    Check every access for freed memory and bounds, to
-                            find mistakes in @[unsafe] functions (slower)
-  --race                    Report data races (much slower)
-
-Options of test:
-  --filter=<text>           Only tests with <text> in their full name
-  --fail-fast               Stop at the first failure
-  --timeout=<seconds>       Time for each test (default 10, 0 for no limit)
-
-Options of dump tokens:
-  --emit-comments           Print comments too
-)";
+std::string version_text()
+{
+    return support::format("slangc {}", SLANG_VERSION);
 }
 
 } // namespace slang::driver

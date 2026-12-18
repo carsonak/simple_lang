@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -142,7 +143,7 @@ public:
     /// @return Exit status, as for Driver::run().
     int run()
     {
-        if (options_.command == Command::DumpTokens)
+        if (emits(Emit::Tokens))
             return dump_tokens();
         if (options_.command == Command::Test)
             return test();
@@ -151,8 +152,8 @@ public:
         const auto parsed = parser.parse_program();
         if (diags_.has_errors())
             return report();
-        if (options_.command == Command::DumpAst) {
-            ast::print_ast(parsed.program, out_);
+        if (emits(Emit::Ast)) {
+            ast::print_ast(parsed.program, text());
             return report();
         }
 
@@ -167,15 +168,33 @@ public:
         // Before the program runs, so that warnings come first.
         if (report() != 0)
             return 1;
-        if (options_.command == Command::DumpHir)
-            hir::print_hir(hir, out_);
-        if (options_.command == Command::Check ||
-            options_.command == Command::DumpHir)
+        if (emits(Emit::Hir))
+            hir::print_hir(hir, text());
+        if (options_.command == Command::Check || emits(Emit::Hir))
             return 0;
         return generate(hir);
     }
 
 private:
+    /// @brief Tells whether the command is `build --emit=` @p e.
+    /// @param e What to make.
+    /// @return `true` when it is.
+    [[nodiscard]] bool emits(Emit e) const
+    {
+        return options_.command == Command::Build && options_.emit == e;
+    }
+
+    /// @brief Gives the stream for text that `--emit` names.
+    /// @return The file of `-o`, or standard output.
+    std::ostream& text()
+    {
+        if (options_.output_path.empty())
+            return out_;
+        if (!file_out_.is_open())
+            file_out_.open(options_.output_path);
+        return file_out_;
+    }
+
     /// @brief Writes an error that belongs to no place in the source.
     /// @param stage Stage that failed.
     /// @param message What went wrong.
@@ -245,13 +264,13 @@ private:
     {
         lexer::Lexer lex(
             buffer_, diags_, &logger_,
-            lexer::LexerOptions{.emit_comments = options_.emit_comments});
+            lexer::LexerOptions{.emit_comments = false});
         const auto tokens = lex.tokenize_all();
         if (report() != 0)
             return 1;
         for (const auto& tok : tokens) {
             if (tok.kind != lexer::TokenKind::EndOfFile)
-                out_ << lexer::format_token(tok) << '\n';
+                text() << lexer::format_token(tok) << '\n';
         }
         return 0;
     }
@@ -353,7 +372,7 @@ private:
                       modules_.imports);
         const bool needs_main =
             options_.command == Command::Run ||
-            (options_.command == Command::Build && !options_.emit_obj);
+            emits(Emit::Exe);
         if (!diags_.has_errors())
             check_entry_point(hir, needs_main, diags_);
         return hir;
@@ -368,19 +387,19 @@ private:
         auto emit_opts = emit_options();
         // An object gets the C `main` too, or a program linked by hand would not
         // see its arguments, nor report the error that its `main` returns.
-        emit_opts.emit_entry_shim = options_.command == Command::Build;
+        emit_opts.emit_entry_shim = emits(Emit::Exe) || emits(Emit::Obj);
         emit_opts.emit_run_entry = options_.command == Command::Run;
         auto module = make_ir(backend, hir, emit_opts);
         if (module == nullptr)
             return 1;
 
-        if (options_.command == Command::DumpIr) {
-            out_ << backend.emit_ir_string(*module);
+        if (emits(Emit::Ir)) {
+            text() << backend.emit_ir_string(*module);
             return 0;
         }
         if (options_.command == Command::Run)
             return execute(backend, std::move(module));
-        if (options_.emit_obj)
+        if (emits(Emit::Obj))
             return write_object(hir, *module);
         return write_executable(*module, options_.output_path.empty()
                                              ? "a.out"
@@ -511,6 +530,7 @@ private:
     std::ostream& out_;
     std::ostream& err_;
     support::Logger& logger_;
+    std::ofstream file_out_; ///< The file of `-o` for text, once opened.
     diag::DiagnosticEngine diags_;
     LoadedModules modules_;
 };
@@ -577,7 +597,11 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
                                           "driver_run");
 
     if (options_.command == Command::Help) {
-        print_usage(out, "slangc");
+        print_usage(out, options_.help_topic);
+        return 0;
+    }
+    if (options_.command == Command::Version) {
+        out << version_text() << '\n';
         return 0;
     }
     if (options_.command == Command::Explain)
