@@ -279,6 +279,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f)
         (void)eval(f.iterable.get());
     }
     (void)eval(f.range_end.get());
+    (void)eval(f.range_step.get());
     if (f.index_local.has_value())
         declare(*f.index_local);
     if (f.item_local.has_value())

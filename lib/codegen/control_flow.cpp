@@ -44,6 +44,9 @@ void IrEmitter::emit_for(const HirFor& f)
     // `start..end` counts in the item variable's own type.
     llvm::AllocaInst* counter = nullptr;
     llvm::Value* limit = nullptr;
+    // `(start..end).by(step)`: the step, and whether it counts down.
+    llvm::Value* step = nullptr;
+    llvm::Value* down = nullptr;
 
     if (f.mode == HirFor::Mode::ThreeClause && f.init != nullptr) {
         if (f.init_lasts)
@@ -56,6 +59,15 @@ void IrEmitter::emit_for(const HirFor& f)
         limit = emit_expr(f.range_end.get());
         counter = create_entry_alloca(first->getType(), "range.n");
         builder_.CreateStore(first, counter);
+        if (f.range_step != nullptr) {
+            step = emit_expr(f.range_step.get());
+            llvm::Value* zero = llvm::ConstantInt::get(step->getType(), 0);
+            emit_trap_if(builder_.CreateICmpEQ(step, zero), diag::Code::RT0022,
+                         "a range with a step of 0 never ends");
+            down = is_unsigned_type(f.iterable->type)
+                       ? llvm::ConstantInt::getFalse(ctx_)
+                       : builder_.CreateICmpSLT(step, zero);
+        }
     } else if (f.mode == HirFor::Mode::Range && f.iterable != nullptr) {
         if (f.iterable_is_channel) {
             chan_hdl = emit_borrow(f.iterable.get());
@@ -109,6 +121,9 @@ void IrEmitter::emit_for(const HirFor& f)
         llvm::Value* more = is_unsigned_type(f.iterable->type)
                                 ? builder_.CreateICmpULT(at, limit)
                                 : builder_.CreateICmpSLT(at, limit);
+        if (down != nullptr)
+            more = builder_.CreateSelect(down, builder_.CreateICmpSGT(at, limit),
+                                         more);
         builder_.CreateCondBr(more, body_bb, normal_exit_bb);
     } else if (f.mode == HirFor::Mode::Range) {
         if (f.iterable_is_channel && chan_hdl != nullptr) {
@@ -176,7 +191,22 @@ void IrEmitter::emit_for(const HirFor& f)
         builder_.CreateBr(step_bb);
 
     builder_.SetInsertPoint(step_bb);
-    if (counter != nullptr) {
+    if (counter != nullptr && step != nullptr) {
+        // Stop before the step would pass the end, so that it never wraps:
+        // the distance left and the size of the step are compared unsigned.
+        llvm::Value* at =
+            builder_.CreateLoad(counter->getAllocatedType(), counter);
+        llvm::Value* left = builder_.CreateSelect(down, builder_.CreateSub(at, limit),
+                                                  builder_.CreateSub(limit, at));
+        llvm::Value* size =
+            builder_.CreateSelect(down, builder_.CreateNeg(step), step);
+        auto* advance_bb =
+            llvm::BasicBlock::Create(ctx_, "for.advance", cur_llvm_fn_);
+        builder_.CreateCondBr(builder_.CreateICmpULE(left, size), normal_exit_bb,
+                              advance_bb);
+        builder_.SetInsertPoint(advance_bb);
+        builder_.CreateStore(builder_.CreateAdd(at, step), counter);
+    } else if (counter != nullptr) {
         llvm::Value* at =
             builder_.CreateLoad(counter->getAllocatedType(), counter);
         builder_.CreateStore(

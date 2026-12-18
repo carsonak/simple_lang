@@ -324,14 +324,31 @@ const ast::Stmt* Parser::parse_for_stmt(ast::BumpArena& arena,
         const auto item_span = peek().span;
         const std::string_view item = arena.intern(advance().lexeme);
         advance(); // '<-'
-        const ast::Expr* iter = parse_expr(arena);
+        const ast::Expr* iter = nullptr;
         const ast::Expr* end = nullptr;
-        if (match(lexer::TokenKind::DotDot))
+        const ast::Expr* step = nullptr;
+        if (stepped_range_ahead()) {
+            // `(start..end).by(step)`
+            advance(); // '('
+            iter = parse_expr(arena);
+            expect(lexer::TokenKind::DotDot, "'..' in a range");
             end = parse_expr(arena);
+            expect(lexer::TokenKind::RParen, "')' closing the range");
+            advance(); // '.'
+            advance(); // 'by'
+            expect(lexer::TokenKind::LParen, "'(' before the step");
+            step = parse_expr(arena);
+            expect(lexer::TokenKind::RParen, "')' after the step");
+        } else {
+            iter = parse_expr(arena);
+            if (match(lexer::TokenKind::DotDot))
+                end = parse_expr(arena);
+        }
         clause = ast::ForRange{.index_var = {},
                                .item_var = item,
                                .iterable = iter,
                                .end = end,
+                               .step = step,
                                .item_span = item_span};
     } else if (check(lexer::TokenKind::Identifier) &&
                check(lexer::TokenKind::Comma, 1) &&

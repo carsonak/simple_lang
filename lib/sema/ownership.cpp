@@ -307,6 +307,7 @@ private:
             visit_stmt(*f.init);
         visit(f.iterable, Use::Borrow);
         visit(f.range_end, Use::Borrow);
+        visit(f.range_step, Use::Borrow);
         if (f.index_local.has_value())
             bind_local(*f.index_local, true);
         // Received values are owned; array and slice items stay in place.

@@ -194,6 +194,31 @@ bool Parser::previous_starts_statement() const noexcept
     return passed_previous;
 }
 
+bool Parser::stepped_range_ahead() const noexcept
+{
+    if (!check(lexer::TokenKind::LParen))
+        return false;
+    std::size_t depth = 0;
+    bool has_range = false;
+    for (std::size_t i = 0;; ++i) {
+        const lexer::TokenKind kind = peek(i).kind;
+        if (kind == lexer::TokenKind::EndOfFile)
+            return false;
+        if (kind == lexer::TokenKind::LParen || kind == lexer::TokenKind::LBracket ||
+            kind == lexer::TokenKind::LBrace)
+            ++depth;
+        else if (kind == lexer::TokenKind::RParen || kind == lexer::TokenKind::RBracket ||
+                 kind == lexer::TokenKind::RBrace)
+            --depth;
+        else if (kind == lexer::TokenKind::DotDot && depth == 1)
+            has_range = true;
+        if (depth == 0)
+            return has_range && check(lexer::TokenKind::Dot, i + 1) &&
+                   peek(i + 2).kind == lexer::TokenKind::Identifier &&
+                   peek(i + 2).lexeme == "by" && check(lexer::TokenKind::LParen, i + 3);
+    }
+}
+
 bool Parser::starts_line() const noexcept
 {
     return pos_ == 0 || at_eof() ||

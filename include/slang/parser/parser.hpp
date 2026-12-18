@@ -71,6 +71,9 @@ private:
     /// @brief Tells whether the token before the current one began a statement.
     /// @return `true` when only `;`, `{`, `}` or nothing stands before it.
     [[nodiscard]] bool previous_starts_statement() const noexcept;
+    /// @brief Tells whether `(start..end).by(` follows.
+    /// @return `true` when a `(` opens a range that is followed by `.by(`.
+    [[nodiscard]] bool stepped_range_ahead() const noexcept;
 
     std::string_view take_doc_comments(ast::BumpArena& arena);
     void skip_trivia() noexcept;

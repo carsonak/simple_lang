@@ -108,6 +108,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0061](S0061.md) | comparison beside 'op borrow' |
 | [S0062](S0062.md) | interface used as the type of a value |
 | [S0063](S0063.md) | interface that cannot be a value |
+| [S0064](S0064.md) | range with a step of zero |
 
 ## Warnings
 
@@ -147,3 +148,4 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0019](RT0019.md) | key that is not there |
 | [RT0020](RT0020.md) | text cut inside a character |
 | [RT0021](RT0021.md) | number that is no character |
+| [RT0022](RT0022.md) | range with a step of zero |

@@ -31,6 +31,8 @@ The condition is a `bool`. Conditions are combined with `and`, `or`, and `not`.
 ```slang run
 fun main() {
     for i <- 0..3 { print(f"{i} "); }           // each of 0, 1, 2
+    for i <- (10..0).by(-5) { print(f"{i} "); } // 10, 5
+    for _ <- 0..2 { print("hey "); }             // twice, without a number
     for name <- ["Ada", "Bo"] { print(f"{name} "); }
 
     var n = 27;
@@ -51,7 +53,7 @@ fun main() {
 ```
 
 ```text output
-0 1 2 Ada Bo 111
+0 1 2 10 5 hey hey Ada Bo 111
 1 3 9 27 81 5
 ```
 

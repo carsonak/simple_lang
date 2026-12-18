@@ -342,6 +342,7 @@ private:
         visit(f.init.get());
         visit(f.iterable.get());
         visit(f.range_end.get());
+        visit(f.range_step.get());
         visit(f.condition.get());
         require(f.condition.get(), mod_.types.bool_ty(), "a condition");
         if (f.range_end != nullptr) {

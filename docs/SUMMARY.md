@@ -109,6 +109,7 @@
     - [S0061: comparison beside 'op borrow'](errors/S0061.md)
     - [S0062: interface used as the type of a value](errors/S0062.md)
     - [S0063: interface that cannot be a value](errors/S0063.md)
+    - [S0064: range with a step of zero](errors/S0064.md)
     - [W0001: variable that is never used](errors/W0001.md)
     - [W0002: import that is never used](errors/W0002.md)
     - [W0003: code that never runs](errors/W0003.md)
@@ -138,6 +139,7 @@
     - [RT0019: key that is not there](errors/RT0019.md)
     - [RT0020: text cut inside a character](errors/RT0020.md)
     - [RT0021: number that is no character](errors/RT0021.md)
+    - [RT0022: range with a step of zero](errors/RT0022.md)
 
 # Inside the compiler
 

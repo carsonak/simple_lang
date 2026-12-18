@@ -379,6 +379,7 @@ struct HirFor {
     std::optional<LocalId> item_local;        ///< Range loop element local slot.
     std::unique_ptr<HirExpr> iterable;        ///< Range loop iterable/channel expression, or the start of `start..end`.
     std::unique_ptr<HirExpr> range_end;       ///< Exclusive end of `start..end`, else null.
+    std::unique_ptr<HirExpr> range_step;      ///< Step of `(start..end).by(step)`, else null.
     bool iterable_is_channel = false;         ///< `true` when iterating over `Chan![T]`.
     std::unique_ptr<HirBlock> body;           ///< Loop body block.
     std::unique_ptr<HirBlock> then_block;     ///< Optional `then` block (normal completion only).

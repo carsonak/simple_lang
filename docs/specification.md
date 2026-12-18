@@ -255,7 +255,7 @@ The language has no exceptions, so a declared type is a promise that every way o
 All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):
 1. Infinite: `for { ... }`
 2. Condition: `for cond { ... }`
-3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`), where `items` is an array, a slice, a channel, or a value of a type with `op [..]`, `op iter` or `next`. `for i <- a..b` counts from `a` up to, but not including, `b`, both of the same fixed-width integer type. <!-- rule: flow.for_range -->
+3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`), where `items` is an array, a slice, a channel, or a value of a type with `op [..]`, `op iter` or `next`. `for i <- a..b` counts from `a` up to, but not including, `b`, both of the same fixed-width integer type; when `a` is at or past `b` it does not run. `for _ <- 0..n` repeats `n` times. <!-- rule: flow.for_range --> `for i <- (a..b).by(s)` counts in steps of `s`, down when `s` is negative: `(10..0).by(-1)` gives 10 to 1. A step that points away from the end runs nothing, and a step of 0 is an error (`S0064`) or, when only known while running, stops the program (`RT0022`). <!-- rule: flow.range_step -->
 4. C-style 3-clause: `for var i = 0; i < n; i += 1 { ... }` <!-- rule: flow.for_clauses accept-only -->
 
 Optional post-loop clauses execute cleanly in deterministic order:

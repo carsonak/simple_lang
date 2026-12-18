@@ -387,6 +387,15 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
                             lower_expr(cl.end, hf.iterable->type);
                     }
                     elem_ty = hf.iterable->type;
+                    if (cl.step != nullptr) {
+                        hf.range_step = lower_expr(cl.step, elem_ty);
+                        if (const auto* lit =
+                                std::get_if<ast::IntLitExpr>(&cl.step->kind);
+                            lit != nullptr && lit->value.is_zero())
+                            report_once(Code::S0064,
+                                        "a range with a step of 0 never ends",
+                                        cl.step->span, "write a step that is not 0");
+                    }
                     if (!cl.index_var.empty()) {
                         report_once(Code::S0016,
                                     "a 'start..end' loop has one variable",
