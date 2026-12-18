@@ -21,9 +21,13 @@
 
 #include <unistd.h>
 
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -49,6 +53,34 @@ std::string native_linker_driver()
 {
     const std::string built_with = SLANG_HOST_CXX;
     return ::access(built_with.c_str(), X_OK) == 0 ? built_with : "c++";
+}
+
+/// @brief Chooses the fastest linker that is installed.
+/// @return `-fuse-ld=mold` or `-fuse-ld=lld` when `ld.mold` or `ld.lld` is in
+///         `PATH`, else empty for the compiler's own. mold links a small
+///         program in about half the time of `ld.bfd`, which is most of an
+///         unoptimised build.
+std::string fast_linker_flag()
+{
+    static const std::string chosen = [] {
+        const char* path = std::getenv("PATH");
+        if (path == nullptr)
+            return std::string();
+        for (const std::string_view linker : {"mold", "lld"}) {
+            std::string_view dirs = path;
+            while (!dirs.empty()) {
+                const auto end = std::min(dirs.find(':'), dirs.size());
+                const std::filesystem::path candidate =
+                    std::filesystem::path(dirs.substr(0, end)) /
+                    ("ld." + std::string(linker));
+                if (::access(candidate.c_str(), X_OK) == 0)
+                    return "-fuse-ld=" + std::string(linker);
+                dirs.remove_prefix(std::min(dirs.size(), end + 1));
+            }
+        }
+        return std::string();
+    }();
+    return chosen;
 }
 
 /// @brief Runs a program that should print nothing and succeed.
@@ -150,6 +182,8 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
         break;
     }
     args.insert(args.end(), {"-pthread", "-lm", "-ldl"});
+    if (const std::string linker = fast_linker_flag(); !linker.empty())
+        args.push_back(linker);
 
     if (logger != nullptr) {
         std::string trace;

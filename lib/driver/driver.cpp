@@ -5,7 +5,6 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
-#include <llvm/Linker/Linker.h>
 
 #include <unistd.h>
 
@@ -448,7 +447,7 @@ private:
     make_ir(codegen::LlvmBackendContext& backend, const hir::HirModule& hir,
             const codegen::EmitOptions& emit_opts)
     {
-        auto module = emit_units(backend, hir, emit_opts);
+        auto module = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
         if (!module) {
             fail("codegen", module.error());
             return nullptr;
@@ -565,40 +564,6 @@ private:
             options_.frame_pointers, options_.profile_alloc,
             options_.profile_region, options_.profile_coro,
             options_.instrument_functions);
-    }
-
-    /// @brief Emits each module of the program on its own and joins them.
-    ///
-    /// The program's own code comes first, with the entry; each library
-    /// module after it, as a cached object of it would be made.
-    /// @param backend Owner of the LLVM context.
-    /// @param hir Checked program.
-    /// @param emit_opts What to emit for the program's own module.
-    /// @return The joined IR, or what went wrong.
-    std::expected<std::unique_ptr<llvm::Module>, std::string>
-    emit_units(codegen::LlvmBackendContext& backend, const hir::HirModule& hir,
-               codegen::EmitOptions emit_opts)
-    {
-        emit_opts.unit = std::string();
-        auto joined = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
-        if (!joined)
-            return joined;
-        llvm::Linker linker(**joined);
-        for (const std::string& name : libraries_of(hir)) {
-            auto unit = codegen::emit_llvm_ir(
-                backend, hir, library_options(emit_opts, name), &logger_);
-            if (!unit)
-                return unit;
-            if (linker.linkInModule(std::move(*unit)))
-                return std::unexpected("cannot join the code of " + name);
-        }
-        // Joined, each instance exists once, and may be shared by callers
-        // that the optimiser would otherwise each give a copy.
-        for (llvm::Function& fn : **joined) {
-            if (fn.hasLinkOnceODRLinkage())
-                fn.setLinkage(llvm::Function::ExternalLinkage);
-        }
-        return joined;
     }
 
     /// @brief Writes an object file and the `.slmod` beside it.

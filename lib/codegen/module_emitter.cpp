@@ -87,9 +87,19 @@ std::expected<void, std::string> IrEmitter::emit()
     for (const auto& c : hir_.consts)
         const_map_[c.name] = &c;
 
-    // Step 2: Declare all functions (and `$coro` dual entries where suspending).
+    // Step 2: Declare the functions. A unit declares only what its code
+    // calls, when it first calls it.
     for (const auto& fn : hir_.functions)
-        declare_function(fn);
+        fn_meta_[fn.name] = &fn;
+    if (opts_.unit) {
+        fn_map_.set_declarer([this](const std::string& name) {
+            if (const auto fn = fn_meta_.find(name); fn != fn_meta_.end())
+                declare_function(*fn->second);
+        });
+    } else {
+        for (const auto& fn : hir_.functions)
+            declare_function(fn);
+    }
 
     // Step 3: Emit function bodies. A program needs only those that its entry
     // leads to; without an entry, anything of its own may be called from outside.
@@ -172,7 +182,8 @@ void IrEmitter::emit_function_bodies(bool all)
             const bool optional =
                 opts_.unit ? on_demand(*fn) || (!all && fn->module.empty())
                            : !all || is_std_declaration(fn->name);
-            if (optional && fn_map_.at(fn->name)->use_empty()) {
+            if (optional && (!fn_map_.declared(fn->name) ||
+                             fn_map_.at(fn->name)->use_empty())) {
                 unused.push_back(fn);
                 continue;
             }
@@ -187,6 +198,8 @@ void IrEmitter::emit_function_bodies(bool all)
         waiting = std::move(unused);
     }
     for (const HirFunction* fn : waiting) {
+        if (!fn_map_.declared(fn->name))
+            continue;
         fn_map_.at(fn->name)->eraseFromParent();
         fn_map_.erase(fn->name);
     }
@@ -320,8 +333,12 @@ void IrEmitter::declare_function(const HirFunction& fn)
 
     llvm::Type* ret_ty = lower_type(fn.ret_type);
     auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
-    auto* lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
-                                       symbol_name(fn), mod_);
+    // A C function may be declared already, by a call the compiler made
+    // itself (`rt_fn`) before the program named it.
+    llvm::Function* lfn = mod_.getFunction(symbol_name(fn));
+    if (lfn == nullptr || !fn.is_extern || lfn->getFunctionType() != ft)
+        lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
+                                     symbol_name(fn), mod_);
     if (fn.is_inline)
         lfn->addFnAttr(llvm::Attribute::AlwaysInline);
     if (fn.is_noinline)
