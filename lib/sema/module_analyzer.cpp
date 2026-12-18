@@ -21,6 +21,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -120,9 +121,14 @@ void ModuleAnalyzer::pass2_lower_bodies()
     // Interface patterns on an `Any` need the methods of every type that
     // fits and is put in one; making them may put more types in an `Any`.
     std::size_t idx = 0;
+    // A method may be asked for twice, for example a bounded `fmt` that its
+    // instance makes and that a use asks for again; it is made once.
+    std::set<std::string> made;
     do {
         while (idx < pending_mono_funs_.size()) {
             const auto item = pending_mono_funs_[idx++];
+            if (!made.insert(item.canonical_name).second)
+                continue;
             if (item.ast != nullptr && item.ast->body == nullptr)
                 declare_bodyless(item.canonical_name);
             if (item.ast != nullptr && item.ast->body != nullptr) {
@@ -180,12 +186,12 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name)
             const TypeId reordered = reorderable_struct(mod_, type);
             if (reordered == kInvalidTypeId)
                 return;
-            const std::string name = mod_.types.to_string(reordered);
+            const std::string type_name = mod_.types.to_string(reordered);
             report_once(Code::S0065,
                         support::format("'{}' is passed to another language, but "
                                         "its fields may be stored in any order",
-                                        name),
-                        span, support::format("mark '{}' with '@[layout(c)]'", name));
+                                        type_name),
+                        span, support::format("mark '{}' with '@[layout(c)]'", type_name));
         };
         check(sig.ret_type, sig.ast->span);
         for (std::size_t i = 0; i < sig.ast->params.size(); ++i)

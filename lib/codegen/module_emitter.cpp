@@ -338,7 +338,10 @@ void IrEmitter::declare_function(const HirFunction& fn)
     // A C function may be declared already, by a call the compiler made
     // itself (`rt_fn`) before the program named it.
     llvm::Function* lfn = mod_.getFunction(symbol_name(fn));
-    if (lfn == nullptr || !fn.is_extern || lfn->getFunctionType() != ft)
+    // A use may have declared it already, for example a value printed with
+    // its own `fmt`: the definition takes over that declaration.
+    if (lfn == nullptr || lfn->getFunctionType() != ft ||
+        (!fn.is_extern && !lfn->isDeclaration()))
         lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
                                      symbol_name(fn), mod_);
     if (fn.is_inline)
