@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <variant>
 #include <cstdlib>
 #include <fstream>
 #include <vector>
@@ -59,9 +60,87 @@ std::filesystem::path cache_directory()
     return {};
 }
 
-ModuleKeys::ModuleKeys(const LoadedModules& modules, std::string options)
-    : modules_(modules), options_(compiler_identity() + "\n" + std::move(options))
+ModuleKeys::ModuleKeys(const LoadedModules& modules, const hir::HirModule& hir,
+                       std::string options)
+    : modules_(modules), hir_(hir),
+      options_(compiler_identity() + "\n" + std::move(options))
 {
+}
+
+std::string interface_text(std::string_view text, const ast::Program& program)
+{
+    // Bodies to leave out, as [from, to) offsets.
+    std::vector<std::pair<std::size_t, std::size_t>> bodies;
+    const auto blank = [&](const ast::FunDecl& fn, bool owner_generic) {
+        if (fn.body == nullptr || owner_generic || !fn.generics.empty() ||
+            !fn.owner_generics.empty())
+            return;
+        const auto& span = fn.body->span;
+        bodies.emplace_back(span.start.offset,
+                            std::min(text.size(), span.start.offset + span.length));
+    };
+    for (const ast::Item* item : program.items) {
+        if (const auto* fn = std::get_if<ast::FunDecl>(&item->kind)) {
+            blank(*fn, false);
+        } else if (const auto* st = std::get_if<ast::StructDecl>(&item->kind)) {
+            for (const ast::FunDecl* m : st->methods)
+                blank(*m, !st->generics.empty());
+        } else if (const auto* en = std::get_if<ast::EnumDecl>(&item->kind)) {
+            for (const ast::FunDecl* m : en->methods)
+                blank(*m, !en->generics.empty());
+        }
+    }
+    // A body keeps only its newlines, so that what follows keeps its line,
+    // and a body of another length on the same lines gives the same text.
+    std::ranges::sort(bodies);
+    std::string out;
+    std::size_t at = 0;
+    for (const auto& [from, to] : bodies) {
+        if (from < at)
+            continue;
+        out.append(text.substr(at, from - at));
+        for (std::size_t i = from; i < to; ++i) {
+            if (text[i] == '\n')
+                out.push_back('\n');
+        }
+        at = to;
+    }
+    out.append(text.substr(at));
+    return out;
+}
+
+const std::string& ModuleKeys::interface_key(const std::string& module)
+{
+    if (const auto found = interface_keys_.find(module);
+        found != interface_keys_.end())
+        return found->second;
+    llvm::SHA256 hash;
+    feed(hash, options_);
+    feed(hash, module);
+    if (const auto files = modules_.module_files.find(module);
+        files != modules_.module_files.end()) {
+        for (const std::uint32_t id : files->second) {
+            const auto& buffer = *modules_.buffers.at(id - 1);
+            feed(hash, buffer.name());
+            feed(hash, interface_text(buffer.content(),
+                                      modules_.parsed.at(id - 1)->program));
+        }
+    }
+    // What only a body shows, but a call from another module depends on.
+    for (const auto& fn : hir_.functions) {
+        if (fn.module == module && !fn.is_instance)
+            feed(hash, support::format("{} {} {}", fn.name, fn.allocates,
+                                       fn.is_suspending));
+    }
+    if (const auto imports = modules_.direct_imports.find(module);
+        imports != modules_.direct_imports.end()) {
+        for (const std::string& name : imports->second)
+            feed(hash, interface_key(name));
+    }
+    std::string text;
+    for (const std::uint8_t byte : hash.final())
+        text += support::format("{:02x}", byte);
+    return interface_keys_[module] = std::move(text);
 }
 
 const std::string& ModuleKeys::key(const std::string& module)
@@ -79,11 +158,11 @@ const std::string& ModuleKeys::key(const std::string& module)
             feed(hash, buffer.content());
         }
     }
-    // Imports form no cycle, so this ends.
+    // An object depends on what its imports show, not on their bodies.
     if (const auto imports = modules_.direct_imports.find(module);
         imports != modules_.direct_imports.end()) {
         for (const std::string& name : imports->second)
-            feed(hash, key(name));
+            feed(hash, interface_key(name));
     }
     std::string text;
     for (const std::uint8_t byte : hash.final())

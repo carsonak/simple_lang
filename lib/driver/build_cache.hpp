@@ -10,6 +10,7 @@
 #include <string>
 
 #include "module_loader.hpp"
+#include "slang/hir/hir.hpp"
 
 namespace slang::driver {
 
@@ -27,19 +28,41 @@ class ModuleKeys {
 public:
     /// @brief Prepares keys for the modules of one program.
     /// @param modules What the program imports.
+    /// @param hir The checked program, for what only bodies show.
     /// @param options Every option that changes the code, in one text.
-    ModuleKeys(const LoadedModules& modules, std::string options);
+    ModuleKeys(const LoadedModules& modules, const hir::HirModule& hir,
+               std::string options);
 
-    /// @brief Returns the key of a module.
+    /// @brief Returns the key of a module's object.
     /// @param module Canonical name of a module in the program.
     /// @return 64 hex digits.
     [[nodiscard]] const std::string& key(const std::string& module);
 
+    /// @brief Returns the key of what importers of a module can see.
+    ///
+    /// That is its files with the bodies of ordinary functions left out
+    /// (lines kept, since messages name them), whether each of its functions
+    /// allocates or may wait, and the same for what it imports. A changed
+    /// body leaves it alone, so the importers are reused.
+    /// @param module Canonical name of a module in the program.
+    /// @return 64 hex digits.
+    [[nodiscard]] const std::string& interface_key(const std::string& module);
+
 private:
     const LoadedModules& modules_;
+    const hir::HirModule& hir_;
     std::string options_;
     std::map<std::string, std::string> keys_;
+    std::map<std::string, std::string> interface_keys_;
 };
+
+/// @brief Blanks the bodies that importers of a file cannot see.
+/// @param text Contents of the file.
+/// @param program Its syntax tree.
+/// @return @p text with the bodies of functions that are neither generic nor
+///         methods of a generic type turned into spaces; newlines stay.
+[[nodiscard]] std::string interface_text(std::string_view text,
+                                         const ast::Program& program);
 
 /// @brief Names the object of a module in the cache.
 /// @param directory The cache.

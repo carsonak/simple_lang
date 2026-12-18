@@ -184,3 +184,52 @@ TEST_CASE("Programs that use different instances share the cache",
     ::unsetenv("SLANG_CACHE_DIR");
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("A changed body leaves the modules that import it alone",
+          "[driver][build]")
+{
+    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_iface";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "shapes", ec);
+    fs::create_directories(dir / "report", ec);
+    ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+    write(dir / "slang.toml", "[package]\nname = \"demo\"\n");
+    const auto shapes = [&](const std::string& signature, const std::string& body) {
+        write(dir / "shapes/area.sl", "pub fun area" + signature + " {\n" + body + "\n}\n"
+                                      "pub fun same![T](x: T) -> T { return x; }\n");
+    };
+    shapes("(w: i64, h: i64) -> i64", "    return w * h;");
+    write(dir / "report/report.sl",
+          "import shapes;\n"
+          "pub fun total() -> i64 { return shapes.area(3, 4) + shapes.same(1); }\n");
+    write(dir / "main.sl", "import report;\n"
+                           "fun main() -> i64 { return report.total(); }\n");
+    REQUIRE(build(dir).status == 0);
+    CHECK(run(dir) == 13);
+
+    // A body: only its module.
+    shapes("(w: i64, h: i64) -> i64", "    return w * h * 2;");
+    CHECK(build(dir).compiled == std::set<std::string>{"shapes"});
+    CHECK(run(dir) == 25);
+
+    // A body that gets longer moves the generic function below it, whose
+    // messages name lines: the importer is translated too.
+    shapes("(w: i64, h: i64) -> i64", "    const twice = w * h * 2;\n    return twice;");
+    CHECK(build(dir).compiled == std::set<std::string>{"shapes", "report"});
+
+    // A signature: the module and what imports it.
+    shapes("(w: i64, h: i64, depth: i64 = 1) -> i64",
+           "    const twice = w * h * 2;\n    return twice * depth;");
+    CHECK(build(dir).compiled == std::set<std::string>{"shapes", "report"});
+    CHECK(run(dir) == 25);
+
+    // A body that starts to allocate changes how it is called.
+    shapes("(w: i64, h: i64, depth: i64 = 1) -> i64",
+           "    const text = f\"{w}\";\n    return text.len() as i64 * h * depth;");
+    CHECK(build(dir).compiled == std::set<std::string>{"shapes", "report"});
+    CHECK(run(dir) == 5); // "3".len() * 4 * 1, and 1
+
+    ::unsetenv("SLANG_CACHE_DIR");
+    fs::remove_all(dir, ec);
+}

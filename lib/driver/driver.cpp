@@ -500,7 +500,7 @@ private:
     {
         const std::filesystem::path exe =
             options_.output_path.empty() ? "a.out" : options_.output_path;
-        ModuleKeys keys(modules_, code_options());
+        ModuleKeys keys(modules_, hir, code_options());
         std::vector<std::filesystem::path> objects;
         // Emits one module and writes its object to @p object.
         const auto compile = [&](const codegen::EmitOptions& opts,
