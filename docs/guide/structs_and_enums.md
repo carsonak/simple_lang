@@ -168,6 +168,30 @@ fun greet![T: Named](who: T) { println(who.name()); }
 fun main() { greet(3); }
 ```
 
+### Saying that a type fits
+
+A `fits` block says it on purpose, and gathers the methods of the interface:
+
+```slang run
+interface Named {
+    fun name(self: *Self) -> str;
+}
+
+struct Ship { title: str; }
+
+fits Named for Ship {
+    fun name(self: *Self) -> str { return self.title; }
+}
+
+fun main() { println(Ship.{ title: "Ada" }.name()); }
+```
+
+```text output
+Ada
+```
+
+The block must hold every method of the interface and nothing else, so a missing or misspelled method is reported at the block, not where the type is used later. Bounds on the type's parameters make the fit hold only for some of its instances: `fits core.Display for Pair![A: core.Display, B: core.Display] { ... }` lets a `Pair` be printed when both of its parts can be.
+
 ### Values of different types
 
 `greet` is made once for each type that it is called with. A list where each element has another type needs something else: an `Owned![Named]` owns a value of any type that fits, and a `*Named` lends one. Both are made with `as`:

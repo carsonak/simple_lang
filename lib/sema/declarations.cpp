@@ -490,6 +490,15 @@ ModuleAnalyzer::register_methods(const std::string& owner,
             OperatorMethods(*this).check_signature(sig);
         fn_sigs_[mname] = std::move(sig);
         method_type_envs_[mname] = std::move(env);
+        // The language calls `fmt` and `repr` by itself when a value is
+        // printed, so an instance that meets their bounds gets them now.
+        if ((m->name == "fmt" || m->name == "repr") && m->generics.empty() &&
+            has_owner_bounds(*m) &&
+            std::ranges::none_of(type_env, [this](const auto& entry) {
+                return mentions_param(entry.second);
+            }) &&
+            meets_owner_bounds(mname, std::nullopt))
+            make_bounded_method(mname, m->span);
     }
     return names;
 }

@@ -49,6 +49,7 @@ enum class TokenKind : std::uint8_t {
     KwEnum,      ///< `enum` algebraic sum-type declaration keyword.
     KwFalse,     ///< `false` boolean literal keyword.
     KwFinally,   ///< `finally` post-loop cleanup clause keyword.
+    KwFits,      ///< `fits` interface block and test keyword.
     KwFor,       ///< `for` unified loop keyword.
     KwFun,       ///< `fun` function / closure declaration keyword.
     KwOp,        ///< `op` operator method declaration keyword.

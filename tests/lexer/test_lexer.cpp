@@ -31,7 +31,7 @@ TEST_CASE("Lexer recognizes the keywords and treats other words as identifiers",
 {
     DiagnosticEngine diag;
     const auto toks = lex_text(
-        "and as break const continue cor else enum false finally for fun "
+        "and as break const continue cor else enum false finally fits for fun "
         "if import interface match move mut not or packed pub region return "
         "self Self struct then true type var wait yield "
         "let in exit while fn elif",
@@ -42,7 +42,8 @@ TEST_CASE("Lexer recognizes the keywords and treats other words as identifiers",
         TokenKind::KwAnd,       TokenKind::KwAs,        TokenKind::KwBreak,
         TokenKind::KwConst,     TokenKind::KwContinue,  TokenKind::KwCor,
         TokenKind::KwElse,      TokenKind::KwEnum,
-        TokenKind::KwFalse,     TokenKind::KwFinally,   TokenKind::KwFor,
+        TokenKind::KwFalse,     TokenKind::KwFinally,   TokenKind::KwFits,
+        TokenKind::KwFor,
         TokenKind::KwFun,       TokenKind::KwIf,        TokenKind::KwImport,
         TokenKind::KwInterface, TokenKind::KwMatch,     TokenKind::KwMove,
         TokenKind::KwMut,       TokenKind::KwNot,       TokenKind::KwOr,

@@ -29,7 +29,7 @@ struct Entry {
     TokenKind kind;       ///< Token it makes.
 };
 // Sorted strictly in ASCII lexicographic order for O(log K) binary search.
-constexpr std::array<Entry, 34> kKeywords = {{
+constexpr std::array<Entry, 35> kKeywords = {{
     {"Self", TokenKind::KwSelfType},
     {"and", TokenKind::KwAnd},
     {"as", TokenKind::KwAs},
@@ -41,6 +41,7 @@ constexpr std::array<Entry, 34> kKeywords = {{
     {"enum", TokenKind::KwEnum},
     {"false", TokenKind::KwFalse},
     {"finally", TokenKind::KwFinally},
+    {"fits", TokenKind::KwFits},
     {"for", TokenKind::KwFor},
     {"fun", TokenKind::KwFun},
     {"if", TokenKind::KwIf},

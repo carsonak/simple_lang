@@ -767,10 +767,23 @@ struct Item {
            name == "FmtBuf";
 }
 
+/// @brief A block that makes a type fit an interface:
+///        `fits fmt.Display for Pair![A: fmt.Display] { fun fmt(...) {...} }`.
+///        Its methods are also items of the program, as methods written
+///        outside their type's body.
+struct FitsDecl {
+    const TypeNode* iface = nullptr;              ///< The interface.
+    std::string_view owner;                       ///< The type, as written.
+    std::span<GenericParam> owner_generics = {};  ///< Its parameters and bounds.
+    std::span<const FunDecl*> methods = {};       ///< The methods of the block.
+    source::SourceSpan span;                      ///< `fits ... for ...`.
+};
+
 /// @brief Root AST node representing a single parsed `.sl` source file.
 struct Program {
     std::span<ImportDecl> imports;   ///< Top-of-file module imports.
     std::span<const Item*> items;    ///< Top-level declarations.
+    std::span<const FitsDecl> fits = {}; ///< `fits` blocks.
     /// Every identifier written outside the imports, sorted, each once.
     std::span<std::string_view> names;
     std::span<std::uint32_t> name_counts; ///< How often each of `names` is written.

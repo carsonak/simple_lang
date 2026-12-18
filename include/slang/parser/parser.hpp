@@ -106,6 +106,11 @@ private:
 
     ast::ImportDecl parse_import(ast::BumpArena& arena);
     const ast::Item* parse_top_item(ast::BumpArena& arena);
+    /// @brief Parses `fits I for T![...] { methods }`.
+    /// @param arena Owns what is parsed.
+    /// @param items Receives each method, as a method written outside its type.
+    /// @return The block.
+    ast::FitsDecl parse_fits(ast::BumpArena& arena, std::vector<const ast::Item*>& items);
     /// @brief Where a function stands, which decides what it may look like.
     enum class FunPlace : std::uint8_t {
         Type,     ///< In a struct, enum, or interface: may take `self`.

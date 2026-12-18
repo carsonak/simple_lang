@@ -15,19 +15,19 @@ fun shift_right(x: i64, by: i64) -> i64 {
 // Whether `got` is right for a result that is `want` in 64 bits. Then the
 // operator may be used too, which `plain` does.
 fun is_i8(got: Option![i8], wrapped: i8, want: i64, plain: fun() -> i8) -> bool {
-    const fits = want >= -128 and want <= 127;
+    const in_range = want >= -128 and want <= 127;
     if wrapped != want as i8 { return false; }
     return match got {
-        Option.Some(x) => fits and x as i64 == want and plain() == x,
-        Option.None => not fits,
+        Option.Some(x) => in_range and x as i64 == want and plain() == x,
+        Option.None => not in_range,
     };
 }
 fun is_u8(got: Option![u8], wrapped: u8, want: i64, plain: fun() -> u8) -> bool {
-    const fits = want >= 0 and want <= 255;
+    const in_range = want >= 0 and want <= 255;
     if wrapped != want as u8 { return false; }
     return match got {
-        Option.Some(x) => fits and x as i64 == want and plain() == x,
-        Option.None => not fits,
+        Option.Some(x) => in_range and x as i64 == want and plain() == x,
+        Option.None => not in_range,
     };
 }
 fun signed(a: i64, b: i64) -> i64 {

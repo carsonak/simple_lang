@@ -173,12 +173,58 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
         tok.span,
         [&] {
             std::string hint = keyword_hint(tok);
-            return hint.empty() ? std::string{"expected 'import', 'fun', 'struct', 'enum', "
+            return hint.empty() ? std::string{"expected 'import', 'fun', 'struct', 'enum', 'fits', "
                                               "'interface', 'type', or 'const'"}
                                 : hint;
         }());
     advance();
     return nullptr;
+}
+
+ast::FitsDecl Parser::parse_fits(ast::BumpArena& arena,
+                                 std::vector<const ast::Item*>& items)
+{
+    const auto start = advance().span.start; // 'fits'
+    ast::FitsDecl fits;
+    fits.iface = parse_type(arena);
+    expect(lexer::TokenKind::KwFor, "'for' and the type that fits");
+    if (check(lexer::TokenKind::Identifier)) {
+        fits.owner = arena.intern(advance().lexeme);
+        fits.owner_generics = parse_generic_params(arena);
+    } else {
+        expect(lexer::TokenKind::Identifier, "the name of a type");
+    }
+    fits.span = merge_span(start, previous().span);
+    expect(lexer::TokenKind::LBrace, "'{' and the methods of the interface");
+    std::vector<const ast::FunDecl*> methods;
+    while (!at_eof() && !check(lexer::TokenKind::RBrace)) {
+        const std::string_view doc = take_doc_comments(arena);
+        if (check(lexer::TokenKind::RBrace) || at_eof())
+            break;
+        const auto mstart = peek().span.start;
+        auto attrs = parse_attributes(arena);
+        if (!check(lexer::TokenKind::KwFun)) {
+            fail(Code::P0003,
+                 support::format("unexpected token '{}' in a 'fits' block",
+                                 lexer::describe(peek())),
+                 peek().span, "a 'fits' block holds the methods of the interface");
+            advance();
+            continue;
+        }
+        // A method of the block is one of the type's, reachable wherever the
+        // type is, like the interface itself.
+        auto fn = parse_fun_decl(arena, true, doc, true);
+        fn.attrs = attrs;
+        fn.owner = fits.owner;
+        fn.owner_generics = fits.owner_generics;
+        const auto* item = arena.make<ast::Item>(
+            ast::Item{.span = merge_span(mstart, fn.span), .kind = fn});
+        items.push_back(item);
+        methods.push_back(&std::get<ast::FunDecl>(item->kind));
+    }
+    expect(lexer::TokenKind::RBrace, "'}' closing the 'fits' block");
+    fits.methods = arena.alloc_span(methods);
+    return fits;
 }
 
 void Parser::reject_dots(source::SourceSpan span, std::string_view hint)

@@ -2,6 +2,7 @@
 /// @brief The passes over one module.
 
 #include "module_analyzer.hpp"
+#include "interface_values.hpp"
 #include "unused_names.hpp"
 #include "operator_methods.hpp"
 #include "syntax_queries.hpp"
@@ -45,6 +46,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
     support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema,
                                     "analyze_module");
     pass1_index_symbols(programs, imports);
+    InterfaceValues(*this).check_fits_blocks(programs, imports);
     OperatorMethods operators(*this);
     operators.check_declared(struct_decls_, struct_name_to_type_);
     operators.check_declared(enum_decls_, enum_name_to_type_);

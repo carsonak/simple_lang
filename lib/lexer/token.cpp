@@ -38,6 +38,7 @@ std::string_view to_string(TokenKind kind) noexcept
     case TokenKind::KwEnum: return "KW_ENUM";
     case TokenKind::KwFalse: return "KW_FALSE";
     case TokenKind::KwFinally: return "KW_FINALLY";
+    case TokenKind::KwFits: return "KW_FITS";
     case TokenKind::KwFor: return "KW_FOR";
     case TokenKind::KwFun: return "KW_FUN";
     case TokenKind::KwOp: return "KW_OP";

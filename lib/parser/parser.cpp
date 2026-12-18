@@ -256,6 +256,7 @@ bool Parser::recover(Boundary boundary) noexcept
         case TokenKind::KwPacked:
         case TokenKind::KwEnum:
         case TokenKind::KwInterface:
+        case TokenKind::KwFits:
         case TokenKind::KwType:
         case TokenKind::KwConst:
         case TokenKind::At: return true;
@@ -372,11 +373,14 @@ ParseResult Parser::parse_program()
 
     std::vector<ast::ImportDecl> imports;
     std::vector<const ast::Item*> items;
+    std::vector<ast::FitsDecl> fits;
 
     while (!at_eof()) {
         const std::size_t before = pos_;
         if (check(lexer::TokenKind::KwImport)) {
             imports.push_back(parse_import(result.arena));
+        } else if (check(lexer::TokenKind::KwFits)) {
+            fits.push_back(parse_fits(result.arena, items));
         } else {
             const ast::Item* item = parse_top_item(result.arena);
             if (item != nullptr)
@@ -389,6 +393,7 @@ ParseResult Parser::parse_program()
 
     result.program.imports = result.arena.alloc_span(imports);
     result.program.items = result.arena.alloc_span(items);
+    result.program.fits = result.arena.alloc_span(fits);
     // Every name written outside the imports, to find an import that is not
     // used: also in a generic function that nothing instantiates.
     std::vector<std::pair<std::string_view, bool>> names;

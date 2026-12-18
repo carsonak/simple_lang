@@ -8,6 +8,7 @@
 #include "module_analyzer.hpp"
 
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,7 +72,20 @@ public:
     std::unique_ptr<HirExpr> lend(std::unique_ptr<HirExpr> recv, TypeId pointer,
                                   bool is_mut);
 
+    /// @brief Checks every `fits I for T { ... }` block: it holds each method
+    ///        of the interface and no other (`S0008`), and for a type without
+    ///        parameters, the methods have the interface's signatures.
+    /// @param programs The files of the program itself.
+    /// @param imports The modules it imports, each with its files.
+    void check_fits_blocks(std::span<const ast::Program* const> programs,
+                           std::span<const ImportedModule> imports);
+
 private:
+    /// @brief Checks one `fits` block.
+    /// @param fits The block.
+    /// @param prefix The module it is written in.
+    void check_fits(const ast::FitsDecl& fits, const std::string& prefix);
+
     /// @brief Returns what keeps an interface from being a value.
     /// @param decl The interface.
     /// @return A sentence about one of its methods, or an empty string.
