@@ -7,6 +7,7 @@
 #include "slang/lexer/lexer.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -112,10 +113,14 @@ bool Parser::expect(lexer::TokenKind kind, std::string_view expected_desc)
                      end);
         return false;
     }
+    // `retrun x;` reads as the name `retrun` followed by a stray `x`.
+    std::string hint = opened_at(kind);
+    if (hint.empty() && previous_starts_statement())
+        hint = keyword_hint(previous());
     fail(Code::P0001,
          support::format("expected {}, found {}", expected_desc,
                          lexer::describe(tok)),
-         tok.span, opened_at(kind));
+         tok.span, std::move(hint));
     return false;
 }
 
@@ -156,6 +161,36 @@ void Parser::fail(diag::Code code, std::string message, source::SourceSpan span,
     if (!failed_)
         failed_at_ = pos_;
     failed_ = true;
+}
+
+std::string Parser::keyword_hint(const lexer::Token& word)
+{
+    if (word.kind != lexer::TokenKind::Identifier)
+        return {};
+    support::Closest closest(word.lexeme);
+    for (const std::string_view keyword : lexer::keywords())
+        closest.offer(keyword);
+    return closest.hint();
+}
+
+bool Parser::previous_starts_statement() const noexcept
+{
+    // Skip the previous token itself, then the comments before it.
+    std::size_t idx = pos_;
+    bool passed_previous = false;
+    while (idx > 0) {
+        --idx;
+        if (lexer::is_comment(tokens_[idx].kind))
+            continue;
+        if (!passed_previous) {
+            passed_previous = true;
+            continue;
+        }
+        const auto kind = tokens_[idx].kind;
+        return kind == lexer::TokenKind::Semicolon || kind == lexer::TokenKind::LBrace ||
+               kind == lexer::TokenKind::RBrace;
+    }
+    return passed_previous;
 }
 
 bool Parser::starts_line() const noexcept

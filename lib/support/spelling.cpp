@@ -32,12 +32,21 @@ std::size_t edit_distance(std::string_view a, std::string_view b)
 
 void Closest::offer(std::string_view name)
 {
-    if (name == word_ || name.empty())
+    if (name == word_ || name.empty() || word_.empty())
         return;
     const std::size_t limit = word_.size() <= 3 ? 1 : 2;
     const std::size_t distance = edit_distance(word_, name);
-    if (distance > limit || (!best_.empty() && distance >= best_distance_))
+    if (distance > limit)
         return;
+    if (!best_.empty()) {
+        // A slip rarely hits the first letter: among equally near names, one
+        // that starts like the word wins over one that does not.
+        const bool starts_alike = name.front() == word_.front();
+        const bool best_starts_alike = best_.front() == word_.front();
+        if (distance > best_distance_ ||
+            (distance == best_distance_ && (best_starts_alike || !starts_alike)))
+            return;
+    }
     best_ = name;
     best_distance_ = distance;
 }

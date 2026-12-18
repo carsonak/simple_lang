@@ -668,7 +668,7 @@ const HirExpr* IrEmitter::viewed_string(const HirExpr& expr)
 
 llvm::Value* IrEmitter::emit_string_view(llvm::Value* place)
 {
-    return builder_.CreateCall(fn_map_.at("std.core.String.as_str"), {place});
+    return builder_.CreateCall(fn_map_.at("std.core.String.view"), {place});
 }
 
 llvm::Value* IrEmitter::emit_string_lend(const HirExpr& string)

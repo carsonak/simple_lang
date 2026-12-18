@@ -63,6 +63,14 @@ private:
     /// @param closing `)`, `]` or `}`.
     /// @return A hint naming its line when that is not the current one, else empty.
     [[nodiscard]] std::string opened_at(lexer::TokenKind closing) const;
+    /// @brief Names the keyword that @p word was probably meant to be.
+    /// @param word A token where a keyword could stand.
+    /// @return `did you mean 'return'?`, or empty when @p word is no name or
+    ///         no keyword is near it.
+    [[nodiscard]] static std::string keyword_hint(const lexer::Token& word);
+    /// @brief Tells whether the token before the current one began a statement.
+    /// @return `true` when only `;`, `{`, `}` or nothing stands before it.
+    [[nodiscard]] bool previous_starts_statement() const noexcept;
 
     std::string_view take_doc_comments(ast::BumpArena& arena);
     void skip_trivia() noexcept;

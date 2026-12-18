@@ -75,8 +75,8 @@ fun fnv1a_gives_the_published_values() {
     assert(fnv1a_str("a") == 0xaf63dc4c8601ec8c);
     assert(fnv1a_str("foobar") == 0x85944171f73967e8);
     var parts = FnvHasher();
-    parts.write_bytes("foo".as_bytes());
-    parts.write_bytes("bar".as_bytes());
+    parts.write_bytes("foo" as []u8);
+    parts.write_bytes("bar" as []u8);
     assert(parts.finish() == fnv1a_str("foobar"));
 }
 
@@ -145,20 +145,20 @@ fun option_gives_up_its_value() {
     assert(dropped.get() == 1);
     assert(some.take().is_none());
     var text = Option![String].Some(String("kept"));
-    assert((text.take()).unwrap_or(String()).as_str() == "kept");
+    assert((text.take()).unwrap_or(String())[..] == "kept");
 }
 
 @[test]
 fun a_string_grows_and_keeps_its_memory() {
     var s = String();
-    assert(s.is_empty() and s.cap() == 0 and s.as_str() == "");
+    assert(s.is_empty() and s.cap() == 0 and s[..] == "");
     for _i <- 0..100 { s.push_str("ab"); s.push_char('é'); }
-    assert(s.len() == 400 and s.as_str()[396..] == "abé");
+    assert(s.len() == 400 and s[..][396..] == "abé");
     const cap = s.cap();
     s.clear();
     assert(s.is_empty() and s.cap() == cap);
     s.push_char('a'); s.push_char('é'); s.push_char('€'); s.push_char('😀');
-    assert(s == "aé€😀" and s.as_bytes().len() == 10);
+    assert(s == "aé€😀" and (s as []u8).len() == 10);
     var sized = String(cap: 100);
     sized.reserve(50);
     assert(sized.cap() == 100);

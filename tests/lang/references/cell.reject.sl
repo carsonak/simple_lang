@@ -12,13 +12,13 @@ fun main() {
     {
         const s = f"inner{1}";
         const other = Node.{ value: 2, next: core.Cell(Option![*Node].None) };
-        c.set(s.as_str());
-        r.borrow_mut().push(s.as_str());
-        m.lock().* = s.as_str();
+        c.set(s[..]);
+        r.borrow_mut().push(s[..]);
+        m.lock().* = s[..];
         link(n.&, other.&);
     }
     println(c.get()); //~ S0041
-    println(r.borrow().as_slice()[0]); //~ S0041
+    println(r.borrow()[..][0]); //~ S0041
     println(m.lock().*); //~ S0041
     println(f"{n.next.get().is_some()}"); //~ S0041
 }

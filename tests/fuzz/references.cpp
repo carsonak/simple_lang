@@ -30,11 +30,11 @@ struct Num { n: i64; fun drop(self: *mut Self) { self.n = -999; } fun get(self: 
 struct View { s: str; fun get(self: *Self) -> str { return self.s; } }
 struct Hold { to: *mut collections.Vec![str]; seen: str; fun add(self: *Self, s: str) { self.to.push(s); } }
 struct Both { text: String; more: Option![String]; }
-fun view_of(s: *String) -> View { return View.{ s: s.as_str() }; }
+fun view_of(s: *String) -> View { return View.{ s: s[..] }; }
 fun first(all: *collections.Vec![str]) -> str { return match all.get(0) { Option.Some(s) => s.*, Option.None => "none" }; }
-fun first_text(all: *collections.Vec![String]) -> str { return match all.get(0) { Option.Some(s) => s.as_str(), Option.None => "none" }; }
+fun first_text(all: *collections.Vec![String]) -> str { return match all.get(0) { Option.Some(s) => s[..], Option.None => "none" }; }
 fun longer(a: str, b: str) -> str { if a.len() > b.len() { return a; } return b; }
-fun name_of(o: *Option![String]) -> str { return match o.* { Option.Some(s) => s.as_str(), Option.None => "nobody" }; }
+fun name_of(o: *Option![String]) -> str { return match o.* { Option.Some(s) => s[..], Option.None => "nobody" }; }
 fun list(a: str, b: str) -> collections.Vec![str] { var v = collections.Vec![str](); v.push(a); v.push(b); return v; }
 fun keep(all: *mut collections.Vec![str], s: str) -> str { all.push(s); return first(all as *collections.Vec![str]); }
 interface Named { fun name(self: *Self) -> str; fun put(self: *mut Self, s: str); }
@@ -74,17 +74,17 @@ constexpr std::array<std::string_view, 12> kText{
     "{v:map}.remove({e:str}).unwrap_or({e:text})",
     "{v:deque}.pop_front().unwrap_or(String(\"nothing {#}\"))"};
 constexpr std::array<std::string_view, 41> kStr{
-    "\"word {#}\"", "{v:text}.as_str()", "{v:text}.as_str()", "{v:text}.as_str()[0..2]",
-    "{v:ptext}.as_str()", "{v:mtext}.as_str()", "{v:view}.get()", "{v:view}.s",
+    "\"word {#}\"", "{v:text}[..]", "{v:text}[..]", "{v:text}[..][0..2]",
+    "{v:ptext}[..]", "{v:mtext}[..]", "{v:view}.get()", "{v:view}.s",
     "{e:view}.get()", "{v:cell}.get()", "{v:rc}.get()",
     "first({v:strs}.&)", "{v:strs}.pop().unwrap_or(\"gone\")",
     "first_text({v:texts}.&)", "longer({e:str}, {e:str})",
     "name_of({v:opt}.&)", "{v:pair}.0", "{v:fstr}()", "{e:fstr}()", "{v:str}",
     "{v:str}", "{v:mutex}.lock().*", "first({v:refcell}.borrow().*.&)",
-    "{v:guard}.as_slice()[0]", "keep({v:strs}.&mut, {e:str})",
-    "{v:array}[1].as_str()", "{v:both}.text.as_str()",
-    "{v:map}[\"key\"].as_str()",
-    "{v:deque}[0].as_str()",
+    "{v:guard}[..][0]", "keep({v:strs}.&mut, {e:str})",
+    "{v:array}[1][..]", "{v:both}.text[..]",
+    "{v:map}[\"key\"][..]",
+    "{v:deque}[0][..]",
     "{v:strs}[0]",
     "{v:guard}[0]",
     "if {e:str} < {e:str} { yield {e:str}; } else { yield {e:str}; }",
@@ -98,7 +98,7 @@ constexpr std::array<std::string_view, 41> kStr{
     "f\"made {{e:str}}\" as str",
     "{v:parts}[0]"};
 constexpr std::array<std::string_view, 10> kTextPointer{
-    "{v:text}.&", "{v:ptext}", "{v:box}.*.&", "{v:texts}.as_slice()[0].&",
+    "{v:text}.&", "{v:ptext}", "{v:box}.*.&", "{v:texts}[..][0].&",
     "{v:mtext} as *String", "{v:array}[0].&", "{v:both}.text.&",
     "{v:texts}[0].&",
     "{v:map}[\"key\"].&",
@@ -131,11 +131,11 @@ constexpr std::array<std::string_view, 2> kBox{"core.Owned({e:text})",
                                                "move {v:box}"};
 constexpr std::array<std::string_view, 8> kStrFunction{
     "fun() -> str { return \"made {#}\"; }",
-    "fun[{v:text}.&]() -> str { return {$}.as_str(); }",
-    "fun[move {v:strs}]() -> str { return {$}.as_slice()[0]; }",
+    "fun[{v:text}.&]() -> str { return {$}[..]; }",
+    "fun[move {v:strs}]() -> str { return {$}[..][0]; }",
     "fun[{v:str}]() -> str { return {$}; }",
     "fun[{v:strs}.&mut]() -> str { {$}.push(\"pushed\"); return first({$} as *collections.Vec![str]); }",
-    "fun[{v:text}.&mut]() -> str { {$}.push_str(\"+\"); return {$}.as_str(); }",
+    "fun[{v:text}.&mut]() -> str { {$}.push_str(\"+\"); return {$}[..]; }",
     "fun[{v:fstr}]() -> str { return {$}(); }", "{v:fstr}"};
 constexpr std::array<std::string_view, 9> kAction{
     "fun(x: str) { println(x); }",
@@ -144,7 +144,7 @@ constexpr std::array<std::string_view, 9> kAction{
     "fun[{v:cell}.&](x: str) { println({$}.get()); {$}.set(\"set\"); println(x); }",
     "fun[move {v:rc}](x: str) { println({$}.get()); println(x); }",
     "fun[move {v:cell}](x: str) { println({$}.get()); {$}.set(\"after\"); }",
-    "fun[move {v:text}](x: str) { println(x); println({$}.as_str()); }",
+    "fun[move {v:text}](x: str) { println(x); println({$}[..]); }",
     "fun[{v:action}](x: str) { {$}(x); }", "{v:action}"};
 constexpr std::array<std::string_view, 3> kPair{"({e:str}, {#})", "{v:pair}",
                                                 "({v:pair}.0, {#})"};
@@ -220,7 +220,7 @@ constexpr std::array<std::string_view, 88> kActions{
     "for i, c <- {v:str} { println(f\"{i}{c}\"); }",
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
     "{v:text}.push_char('é');",
-    "{v:text}.push_str(f\"{{v:text}}\".as_str());",
+    "{v:text}.push_str(f\"{{v:text}}\"[..]);",
     "{v:text}.reserve({#});",
     "{v:mtext}.push_char('x');",
     "println({e:str});",
@@ -256,7 +256,7 @@ constexpr std::array<std::string_view, 88> kActions{
     "{v:mtext}.push_str({e:str});",
     "{v:mtext}.* = {e:text};",
     "{v:mtext} = {e:mtext};",
-    "println({v:ptext}.as_str());",
+    "println({v:ptext}[..]);",
     "{v:ptext} = {e:ptext};",
     "{v:box}.* = {e:text};",
     "{v:box} = {e:box};",
@@ -308,24 +308,24 @@ constexpr std::array<std::string_view, 88> kActions{
 /// What `main` does last with each variable that the compiler still allows.
 constexpr std::array<std::string_view, 25> kUses{
     "println({v:str});",
-    "println({v:text}.as_str());",
-    "println({v:ptext}.as_str());",
-    "println({v:mtext}.as_str());",
+    "println({v:text}[..]);",
+    "println({v:ptext}[..]);",
+    "println({v:mtext}[..]);",
     "println({v:view}.get());",
     "println({v:cell}.get());",
     "println({v:rc}.get());",
     "println({v:pair}.0);",
     "println({v:mutex}.lock().*);",
-    "println({v:box}.as_str());",
+    "println({v:box}[..]);",
     "println({v:fstr}());",
     "{v:action}(\"last\");",
     "println(name_of({v:opt}.&));",
     "println(f\"{{v:pnum}.n}\");",
     "println(f\"{{v:mnum}.n}\");",
     "println(f\"{{v:pint}.*}\");",
-    "for s <- {v:strs}.as_slice() { println(s); }",
-    "for s <- {v:texts}.as_slice() { println(s.as_str()); }",
-    "for s <- {v:refcell}.borrow().as_slice() { println(s); }",
+    "for s <- {v:strs}[..] { println(s); }",
+    "for s <- {v:texts}[..] { println(s[..]); }",
+    "for s <- {v:refcell}.borrow()[..] { println(s); }",
     "for s <- {v:deque} { println(s); }",
     "for k, t <- {v:map} { println(t); }",
     "println({v:onamed}.name());",
@@ -350,8 +350,8 @@ constexpr std::array kHeads{
     Head{"match {v:both}.more { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
     Head{"match {e:opt} { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
     Head{"for {x} <- {v:array} {", "text", "}"},
-    Head{"for {x} <- {v:strs}.as_slice() {", "str", "}"},
-    Head{"for {x} <- {v:texts}.as_slice() {", "text", "}"},
+    Head{"for {x} <- {v:strs}[..] {", "str", "}"},
+    Head{"for {x} <- {v:texts}[..] {", "text", "}"},
     Head{"for {x} <- {v:strs} {", "str", "}"},
     Head{"for {x} <- {v:deque} {", "text", "}"},
     Head{"for k{#}, {x} <- {v:map} {", "text", "}"},

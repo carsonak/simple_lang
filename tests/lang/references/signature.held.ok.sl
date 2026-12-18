@@ -11,6 +11,6 @@ fun main() {
     v.push(("b", 2));
     println(last.0);
     const s = String("text");
-    const view = pick(s.&, fun(x: *String) -> str { return x.as_str(); });
+    const view = pick(s.&, fun(x: *String) -> str { return x[..]; });
     println(view);
 }

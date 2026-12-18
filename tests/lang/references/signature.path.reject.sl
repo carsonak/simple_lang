@@ -6,7 +6,7 @@ struct Holder { place: *Place; }
 struct Changer { place: *mut Place; }
 struct Link { v: String; next: Option![*Link]; }
 fun number(h: *Holder) -> *i64 { return h.place.x.&; }
-fun name(h: *Holder) -> str { return h.place.names[0].as_str(); }
+fun name(h: *Holder) -> str { return h.place.names[0][..]; }
 fun behind_mut(c: *Changer) -> *i64 { return c.place.x.&; }
 fun last(n: *Link) -> *Link { var at = n; for { match at.next { Some(m) => { at = m; } None => { break; } } } return at; }
 fun through_a_field() {

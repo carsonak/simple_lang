@@ -24,7 +24,7 @@ fun build_sample_payload(path: str, count: i64) -> Result![(), io.IoError] {
 
     jw.begin_array()?;
     for var i: i64; i < count; i += 1 {
-        const tag = if i % 3 == 0 { yield "alpha"; } elif i % 3 == 1 { yield "beta"; } else { yield "gamma"; };
+        const tag = if i % 3 == 0 { yield "alpha"; } else if i % 3 == 1 { yield "beta"; } else { yield "gamma"; };
         jw.write(.{ id: i, score: (i * 37 + 13) % 1000, tag: tag })?;
     }
     jw.end_array()?;
@@ -85,11 +85,11 @@ fun process_batch(path: str) -> Result![(i64, u64), io.IoError] {
         const final_out = f"{path}.chk";
         {
             var out = fs.File.create(tmp_out)?;
-            out.write(f"top={summaries[0]:r}\n".as_bytes())?;
+            out.write(f"top={summaries[0]:r}\n" as []u8)?;
             out.truncate(64)?;
         }
         fs.rename(tmp_out, final_out)?;
-        fs.append_all(final_out, "verified\n".as_bytes())?;
+        fs.append_all(final_out, "verified\n" as []u8)?;
     }
 
     var acc: u64;

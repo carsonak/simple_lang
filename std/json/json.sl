@@ -231,7 +231,7 @@ pub struct JsonReader![R: io.Reader] {
     }
 
     fun read_literal(self: *mut Self, word: str) -> Result![(), JsonError] {
-        const bytes = word.as_bytes();
+        const bytes = word as []u8;
         for var i: usize = 0; i < bytes.len(); i += 1 {
             const b = self.peek()?;
             if b != (bytes[i] as i32) {
@@ -292,7 +292,7 @@ pub struct JsonReader![R: io.Reader] {
             self.read_digits()?;
         }
 
-        const bytes = self.text.as_bytes();
+        const bytes = self.text as []u8;
         if not is_int {
             var value: f64 = 0.0;
             if slang_rt_parse_f64(slice_ptr(bytes), bytes.len() as i64, value.&mut) == 0 {
@@ -330,13 +330,13 @@ pub struct JsonReader![R: io.Reader] {
             }
             if c == 92 {
                 self.read_escape()?;
-            } elif c < 32 {
+            } else if c < 32 {
                 return Result.Err(self.error(JsonErrorKind.ControlChar));
             } else {
                 self.text.push_byte(c);
             }
         }
-        if str.from_utf8(self.text.as_bytes()).is_err() {
+        if str.from_utf8(self.text as []u8).is_err() {
             return Result.Err(self.error(JsonErrorKind.InvalidUtf8));
         }
         return Result.Ok(());
@@ -372,8 +372,8 @@ pub struct JsonReader![R: io.Reader] {
             const c = self.take()? as u32;
             var digit: u32 = 16;
             if c >= 48 and c <= 57 { digit = c - 48; }
-            elif c >= 97 and c <= 102 { digit = c - 87; }
-            elif c >= 65 and c <= 70 { digit = c - 55; }
+            else if c >= 97 and c <= 102 { digit = c - 87; }
+            else if c >= 65 and c <= 70 { digit = c - 55; }
             if digit == 16 {
                 return Result.Err(self.error(JsonErrorKind.InvalidEscape));
             }
@@ -560,7 +560,7 @@ pub fun parse_reader![R: io.Reader](source: *mut R) -> Result![JsonValue, JsonEr
 
 /// Parses a whole document.
 pub fun parse(src: str) -> Result![JsonValue, JsonError] {
-    var cursor = io.Cursor(src.as_bytes());
+    var cursor = io.Cursor(src as []u8);
     return parse_reader@(region: active_region())(cursor.&mut);
 }
 
@@ -613,9 +613,9 @@ pub struct JsonWriter![W: io.Writer] {
 
     fun new_line(self: *mut Self) -> Written {
         if self.indent > 0 {
-            self.raw("\n".as_bytes())?;
+            self.raw("\n" as []u8)?;
             for var i: usize = 0; i < self.indent * self.open.len(); i += 1 {
-                self.raw(" ".as_bytes())?;
+                self.raw(" " as []u8)?;
             }
         }
         return Written.Ok(());
@@ -625,11 +625,11 @@ pub struct JsonWriter![W: io.Writer] {
     fun before_value(self: *mut Self) -> Written {
         if self.state == WRITE_ROOT {
             self.state = WRITE_DONE;
-        } elif self.state == WRITE_MEMBER {
+        } else if self.state == WRITE_MEMBER {
             self.state = WRITE_KEY;
-        } elif self.state == WRITE_FIRST_ELEM or self.state == WRITE_ELEM {
+        } else if self.state == WRITE_FIRST_ELEM or self.state == WRITE_ELEM {
             if self.state == WRITE_ELEM {
-                self.raw(",".as_bytes())?;
+                self.raw("," as []u8)?;
             }
             self.state = WRITE_ELEM;
             return self.new_line();
@@ -643,7 +643,7 @@ pub struct JsonWriter![W: io.Writer] {
         self.before_value()?;
         self.open.push(self.state);
         self.state = state;
-        return self.raw(bracket.as_bytes());
+        return self.raw(bracket as []u8);
     }
 
     fun end(self: *mut Self, bracket: str, empty: u8, filled: u8) -> Written {
@@ -655,7 +655,7 @@ pub struct JsonWriter![W: io.Writer] {
         if was_filled {
             self.new_line()?;
         }
-        return self.raw(bracket.as_bytes());
+        return self.raw(bracket as []u8);
     }
 
     pub fun begin_object(self: *mut Self) -> Written { return self.begin("{", WRITE_FIRST_KEY); }
@@ -666,19 +666,19 @@ pub struct JsonWriter![W: io.Writer] {
     /// Starts a member of an object; its value has to follow.
     pub fun key(self: *mut Self, k: str) -> Written {
         if self.state == WRITE_KEY {
-            self.raw(",".as_bytes())?;
-        } elif self.state != WRITE_FIRST_KEY {
+            self.raw("," as []u8)?;
+        } else if self.state != WRITE_FIRST_KEY {
             return Written.Err(io.IoError.InvalidInput);
         }
         self.state = WRITE_MEMBER;
         self.new_line()?;
         self.quoted(k)?;
-        return self.raw(if self.indent > 0 { yield ": "; } else { yield ":"; }.as_bytes());
+        return self.raw(if self.indent > 0 { yield ": "; } else { yield ":"; } as []u8);
     }
 
     fun quoted(self: *mut Self, s: str) -> Written {
-        const bytes = s.as_bytes();
-        self.raw("\"".as_bytes())?;
+        const bytes = s as []u8;
+        self.raw("\"" as []u8)?;
         var start: usize = 0;
         for var i: usize = 0; i < bytes.len(); i += 1 {
             const c = bytes[i];
@@ -698,10 +698,10 @@ pub struct JsonWriter![W: io.Writer] {
                 _ => "",
             };
             if short.len() > 0 {
-                self.raw(short.as_bytes())?;
+                self.raw(short as []u8)?;
             } else {
-                self.raw("\\u00".as_bytes())?;
-                const hex = "0123456789abcdef".as_bytes();
+                self.raw("\\u00" as []u8)?;
+                const hex = "0123456789abcdef" as []u8;
                 const hi = (c >> 4) as usize;
                 const lo = (c & 15) as usize;
                 self.raw(hex[hi..hi + 1])?;
@@ -709,7 +709,7 @@ pub struct JsonWriter![W: io.Writer] {
             }
         }
         self.raw(bytes[start..])?;
-        return self.raw("\"".as_bytes());
+        return self.raw("\"" as []u8);
     }
 
     pub fun write_str(self: *mut Self, s: str) -> Written {
@@ -720,7 +720,7 @@ pub struct JsonWriter![W: io.Writer] {
     pub fun write_i64(self: *mut Self, n: i64) -> Written {
         self.before_value()?;
         if n < 0 {
-            self.raw("-".as_bytes())?;
+            self.raw("-" as []u8)?;
             // Negating after adding one keeps the smallest i64 in range.
             return self.digits((-(n + 1)) as u64 + 1);
         }
@@ -752,12 +752,12 @@ pub struct JsonWriter![W: io.Writer] {
         self.before_value()?;
         var buf = collections.ByteBuf();
         buf.resize(64);
-        const len = slang_rt_bigint_to_decimal(n, slice_ptr(buf.as_bytes()), buf.len() as i64) as usize;
+        const len = slang_rt_bigint_to_decimal(n, slice_ptr(buf as []u8), buf.len() as i64) as usize;
         if len > buf.len() {
             buf.resize(len);
-            _ = slang_rt_bigint_to_decimal(n, slice_ptr(buf.as_bytes()), buf.len() as i64);
+            _ = slang_rt_bigint_to_decimal(n, slice_ptr(buf as []u8), buf.len() as i64);
         }
-        return self.raw(buf.as_bytes()[0..len]);
+        return self.raw((buf as []u8)[0..len]);
     }
 
     /// Writes a number that reads back as the same `f64`. JSON has no NaN or
@@ -775,12 +775,12 @@ pub struct JsonWriter![W: io.Writer] {
 
     pub fun write_bool(self: *mut Self, b: bool) -> Written {
         self.before_value()?;
-        return self.raw(if b { yield "true"; } else { yield "false"; }.as_bytes());
+        return self.raw(if b { yield "true"; } else { yield "false"; } as []u8);
     }
 
     pub fun write_null(self: *mut Self) -> Written {
         self.before_value()?;
-        return self.raw("null".as_bytes());
+        return self.raw("null" as []u8);
     }
 
     /// Writes any value: numbers, `bool`, `str`, `()`, `JsonValue`, `Option`,
@@ -813,13 +813,13 @@ fun write_slice![W: io.Writer, T](w: *mut JsonWriter![W], items: []T) -> Written
 }
 
 fun write_vec![W: io.Writer, T](w: *mut JsonWriter![W], items: *collections.Vec![T]) -> Written {
-    return write_slice(w, items.as_slice());
+    return write_slice(w, items[..]);
 }
 
 fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![String, V]) -> Written {
     w.begin_object()?;
     for key, value <- map {
-        w.field(key.as_str(), value.&)?;
+        w.field(key[..], value.&)?;
     }
     return w.end_object();
 }

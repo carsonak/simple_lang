@@ -14,7 +14,7 @@ fun stored() -> u8 {
 fun writer() -> *mut u8 { var b: u8 = 1; const p = b.&mut; return p; }  //~ S0041
 fun moved(text: String) -> u8 {
     var bytes = move text;
-    const first = bytes.as_bytes();
+    const first = bytes as []u8;
     bytes.push_str("x");
     return first[0];  //~ S0042
 }

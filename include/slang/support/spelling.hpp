@@ -21,7 +21,8 @@ public:
     /// @param word The name as written, which names nothing.
     explicit Closest(std::string_view word) : word_(word) {}
 
-    /// @brief Considers @p name; the first of equally near names stays.
+    /// @brief Considers @p name; of equally near names the first stays, unless
+    ///        only a later one starts with the word's first letter.
     /// @param name A name that exists where @p word was written.
     void offer(std::string_view name);
 

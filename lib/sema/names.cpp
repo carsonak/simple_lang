@@ -359,7 +359,8 @@ ModuleAnalyzer::lower_member(std::unique_ptr<HirExpr> tgt,
                         ref != nullptr ? ref->name
                                        : mod_.types.to_string(base_ty),
                         f.field),
-            span, near_member(base_ty, f.field));
+            span, ref != nullptr ? near_item(ref->name, f.field)
+                                 : near_member(base_ty, f.field));
     }
     return error_expr(span);
 }

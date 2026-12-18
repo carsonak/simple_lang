@@ -12,5 +12,5 @@ fun f(n: i64) {
     clear(all[..]);          //~ S0005
     const s = String("a");
     const names = [move s];
-    println(s.as_str());     //~ S0012
+    println(s[..]);     //~ S0012
 }

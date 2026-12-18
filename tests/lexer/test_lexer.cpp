@@ -26,22 +26,22 @@ std::vector<Token> lex_text(std::string text, DiagnosticEngine& diag,
 
 } // namespace
 
-TEST_CASE("Lexer recognizes all 34 keywords and treats let/in/exit/while/fn as identifiers",
+TEST_CASE("Lexer recognizes the keywords and treats other words as identifiers",
           "[lexer][keywords]")
 {
     DiagnosticEngine diag;
     const auto toks = lex_text(
-        "and as break const continue cor elif else enum false finally for fun "
+        "and as break const continue cor else enum false finally for fun "
         "if import interface match move mut not or packed pub region return "
         "self Self struct then true type var wait yield "
-        "let in exit while fn",
+        "let in exit while fn elif",
         diag);
     CHECK_FALSE(diag.has_errors());
 
     const std::vector<TokenKind> expected_keywords = {
         TokenKind::KwAnd,       TokenKind::KwAs,        TokenKind::KwBreak,
         TokenKind::KwConst,     TokenKind::KwContinue,  TokenKind::KwCor,
-        TokenKind::KwElif,      TokenKind::KwElse,      TokenKind::KwEnum,
+        TokenKind::KwElse,      TokenKind::KwEnum,
         TokenKind::KwFalse,     TokenKind::KwFinally,   TokenKind::KwFor,
         TokenKind::KwFun,       TokenKind::KwIf,        TokenKind::KwImport,
         TokenKind::KwInterface, TokenKind::KwMatch,     TokenKind::KwMove,
@@ -53,19 +53,18 @@ TEST_CASE("Lexer recognizes all 34 keywords and treats let/in/exit/while/fn as i
         TokenKind::KwYield,
     };
 
-    REQUIRE(toks.size() == expected_keywords.size() + 6); // 34 kw + 5 ids + EOF
+    REQUIRE(toks.size() == expected_keywords.size() + 7); // keywords, 6 names, EOF
     for (std::size_t i = 0; i < expected_keywords.size(); ++i) {
         CHECK(toks[i].kind == expected_keywords[i]);
         CHECK(is_keyword(toks[i].kind));
     }
 
-    const std::vector<std::string> retired_ids = {"let", "in", "exit", "while",
-                                                  "fn"};
-    for (std::size_t i = 0; i < retired_ids.size(); ++i) {
+    const std::vector<std::string> names = {"let", "in", "exit", "while", "fn", "elif"};
+    for (std::size_t i = 0; i < names.size(); ++i) {
         const auto& tok = toks[expected_keywords.size() + i];
         CHECK(tok.kind == TokenKind::Identifier);
         CHECK_FALSE(is_keyword(tok.kind));
-        CHECK(tok.lexeme == retired_ids[i]);
+        CHECK(tok.lexeme == names[i]);
     }
     CHECK(toks.back().kind == TokenKind::EndOfFile);
 }

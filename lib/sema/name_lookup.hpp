@@ -91,6 +91,20 @@ struct NameLookup : AnalyzerState {
     [[nodiscard]] std::string near_member(TypeId owner,
                                           std::string_view member) const;
 
+    /// @brief Finds an item of a module or a type near a misspelled one.
+    /// @param owner Qualified name of the module or type, such as `std.json`.
+    /// @param member The item as written after the dot.
+    /// @return A hint such as `did you mean 'parse'?`, or an empty string.
+    [[nodiscard]] std::string near_item(const std::string& owner,
+                                        std::string_view member) const;
+
+    /// @brief Finds a type in reach near a misspelled type name.
+    /// @param name The type as written, which names nothing.
+    /// @param span Where it is written, which decides whose imports count.
+    /// @return A hint such as `did you mean 'Point'?`, or an empty string.
+    [[nodiscard]] std::string near_type(std::string_view name,
+                                        source::SourceSpan span) const;
+
 private:
     /// @brief Tells whether an item is declared without `pub`.
     /// @param name Its qualified name.

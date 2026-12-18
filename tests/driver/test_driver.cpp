@@ -113,6 +113,14 @@ TEST_CASE("The command line names a command and its files", "[driver]")
     CHECK(run_help->command == Command::Help);
     CHECK(run_help->help_topic == Command::Run);
     CHECK(parse({"help", "test"})->help_topic == Command::Test);
+    // The overview has no topic; 'help' has a help of its own.
+    CHECK_FALSE(parse({})->help_topic.has_value());
+    CHECK_FALSE(parse({"--help"})->help_topic.has_value());
+    CHECK(parse({"help", "--help"})->help_topic == Command::Help);
+    CHECK(parse({"help", "help"})->help_topic == Command::Help);
+    std::ostringstream own;
+    slang::driver::print_usage(own, Command::Help);
+    CHECK(own.str().starts_with("Usage: slangc help [options] [<command>]"));
 }
 
 TEST_CASE("Wrong command lines are rejected", "[driver]")
@@ -882,10 +890,7 @@ TEST_CASE("Every command has its own help, and misspelt words a suggestion",
          {"run", "build", "check", "test", "explain", "repl", "help"}) {
         INFO(command);
         const std::string help = run({command, "--help"});
-        // The help of 'help' is the overview.
-        CHECK(help.starts_with(std::string("Usage: slangc ") +
-                               (command == std::string_view("help") ? "<command>"
-                                                                    : command)));
+        CHECK(help.starts_with(std::string("Usage: slangc ") + command));
         CHECK(run({"help", command}) == help);
         CHECK(run({command, "-h"}) == help);
         // Lines fit a terminal of 80 columns.

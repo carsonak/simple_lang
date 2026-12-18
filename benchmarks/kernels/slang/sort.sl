@@ -7,7 +7,7 @@ fun size(usual: i64) -> i64 {
     return match env.arg(1) {
         Option.Some(text) => {
             var n = 0;
-            for digit <- text.as_bytes() { n = n * 10 + (digit - 48) as i64; }
+            for digit <- text as []u8 { n = n * 10 + (digit - 48) as i64; }
             yield n;
         }
         Option.None => usual,
@@ -25,6 +25,6 @@ fun main() {
     }
     collections.sort(values[..]);
     var check: u64 = 0;
-    for value <- values.as_slice() { check = check.wrapping_mul(31).wrapping_add(value as u64); }
+    for value <- values[..] { check = check.wrapping_mul(31).wrapping_add(value as u64); }
     println(f"{check}");
 }

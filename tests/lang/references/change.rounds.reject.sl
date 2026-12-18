@@ -3,11 +3,11 @@ import std.collections;
 fun main() {
     const first = String("first");
     var text = String("second");
-    var a = first.as_str();
-    var b = first.as_str();
-    var c = first.as_str();
+    var a = first[..];
+    var b = first[..];
+    var c = first[..];
     // Three rounds bring the reference into 'c'.
-    for i <- 0..3 { c = b; b = a; a = text.as_str(); }
+    for i <- 0..3 { c = b; b = a; a = text[..]; }
     text.clear();
     println(c); //~ S0042
     var log = 0;

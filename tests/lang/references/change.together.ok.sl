@@ -12,10 +12,10 @@ fun main() {
     const late = (all.&mut, all.len());
     late.0.push("b");
     var text = String("x");
-    text = { const longer = String(text.as_str()); yield longer; };
-    const views = [text.as_str(), { const n = text.len(); yield if n > 0 { yield "y"; } else { yield "z"; }; }];
+    text = { const longer = String(text[..]); yield longer; };
+    const views = [text[..], { const n = text.len(); yield if n > 0 { yield "y"; } else { yield "z"; }; }];
     println(views[0]);
-    const view = text.as_str();
-    const show = fun[view, text.&]() { println(view); println(text.as_str()); };
+    const view = text[..];
+    const show = fun[view, text.&]() { println(view); println(text[..]); };
     show();
 }

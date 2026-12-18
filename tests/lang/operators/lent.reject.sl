@@ -11,7 +11,7 @@ fun main() {
     v[0] = 3;
     println(part[0]); //~ S0042
     var o = core.Owned(String("a"));
-    const text = o.*.as_str();
+    const text = o.*[..];
     o.*.push_str("b");
     println(text); //~ S0042
     const name = o.&;

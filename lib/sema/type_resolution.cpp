@@ -167,7 +167,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
 
                 diag_.report(Code::S0006,
                              support::format("unknown type '{}'", name),
-                             node->span);
+                             node->span, near_type(t.path.back(), node->span));
                 return mod_.types.error_ty();
             } else if constexpr (std::is_same_v<T, ast::PointerType>) {
                 interface_use_ = InterfaceUse::Value;

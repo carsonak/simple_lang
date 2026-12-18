@@ -68,7 +68,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
           << "    };\n\n"
           << "    var sb = String();\n"
           << "    sb.push_str(\"ok\");\n\n"
-          << "    var cur = io.Cursor(sb.as_str().as_bytes());\n"
+          << "    var cur = io.Cursor(sb as []u8);\n"
           << "    const has_cwd = env.cwd().is_ok();\n\n"
           << "    var mu = sync.Mutex![i64](40);\n"
           << "    {\n"
@@ -215,8 +215,8 @@ fun is(path: str, want: str) -> bool {
 fun run() -> core.Result![i64, io.IoError] {
     fs.create_dir("sub")?;
     const a = "sub/a.txt";
-    fs.write_all(a, "hello".as_bytes())?;
-    fs.append_all(a, " world".as_bytes())?;
+    fs.write_all(a, "hello" as []u8)?;
+    fs.append_all(a, " world" as []u8)?;
     if not is(a, "hello world") { return Res.Ok(1); }
 
     fs.set_permissions(a, fs.Permissions(0o600))?;
@@ -241,7 +241,7 @@ fun run() -> core.Result![i64, io.IoError] {
     {
         var f = fs.File.open_rw(b)?;
         f.truncate(5)?;
-        if f.pwrite(1, "AB".as_bytes())? != 2 { return Res.Ok(9); }
+        if f.pwrite(1, "AB" as []u8)? != 2 { return Res.Ok(9); }
         if f.seek(io.SeekFrom.End(-2))? != 3 { return Res.Ok(10); }
         var rest = collections.ByteBuf();
         if f.read_to_end(rest.&mut)? != 2 or rest.as_str() != "lo" { return Res.Ok(11); }
@@ -300,13 +300,13 @@ struct Choppy {
 }
 
 fun run() -> core.Result![i64, io.IoError] {
-    var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast".as_bytes()) }, cap: 3);
+    var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast" as []u8) }, cap: 3);
     var line = String();
     var lines: i64 = 0;
     for r.read_line(line.&mut)? { lines += 1; line.push_str("|"); }
-    if lines != 4 or line.as_str() != "one|two||last|" { return core.Result.Ok(1); }
+    if lines != 4 or line[..] != "one|two||last|" { return core.Result.Ok(1); }
 
-    var cur = io.Cursor("abcdef".as_bytes());
+    var cur = io.Cursor("abcdef" as []u8);
     var br = io.BufReader(cur.&mut, cap: 4);
     var got: [5]u8;
     br.read_exact(got[..])?;
@@ -340,7 +340,7 @@ fun run() -> core.Result![i64, io.IoError] {
         var back = io.BufReader(move f);
         line.clear();
         _ = back.read_line(line.&mut)?;
-        if line.as_str() != "via pointer" { return core.Result.Ok(7); }
+        if line[..] != "via pointer" { return core.Result.Ok(7); }
     }
     return core.Result.Ok(0);
 }
@@ -431,7 +431,7 @@ fun main() -> i32 {
 
     const good = "h\u{e9}\n";
     const bad: [3]u8 = [104, 255, 10];
-    if fs.write_all("probe.txt", good.as_bytes()).is_err() { return 7; }
+    if fs.write_all("probe.txt", good as []u8).is_err() { return 7; }
     const text = fs.read_text("probe.txt").unwrap_or(String());
     if text != good { return 8; }
     if fs.write_all("probe.txt", bad[..]).is_err() { return 9; }
@@ -512,7 +512,7 @@ fun main() -> i32 {
         b.near.borrow_mut().push(a);
         var sum: i64 = 0;
         const g = a.near.borrow();
-        for n <- g.as_slice() { sum += n.value; }
+        for n <- g[..] { sum += n.value; }
         const h = a.near.borrow();
         if sum != 2 or h.len() != 1 { return 1; }
     }

@@ -38,3 +38,17 @@ TEST_CASE("A name too far away is not suggested", "[spelling]")
     short_name.offer("ax");
     CHECK(short_name.best() == "ax");
 }
+
+TEST_CASE("Of equally near names, one that starts like the word wins", "[spelling]")
+{
+    Closest elif("elif");
+    elif.offer("Self"); // two steps, another first letter
+    elif.offer("else"); // two steps, same first letter
+    elif.offer("ekse"); // two steps too, but 'else' came first
+    CHECK(elif.best() == "else");
+
+    Closest first("vlaue");
+    first.offer("value");
+    first.offer("valve");
+    CHECK(first.best() == "value");
+}

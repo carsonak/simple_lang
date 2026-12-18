@@ -5,7 +5,7 @@
 @[test]
 fun lines_are_read_without_their_ending() -> Result![(), IoError] {
     // The buffer is smaller than the lines.
-    var r = BufReader![Cursor](Cursor("one\r\n\nthree and more".as_bytes()), cap: 4);
+    var r = BufReader![Cursor](Cursor("one\r\n\nthree and more" as []u8), cap: 4);
     var line = String();
     assert(r.read_line(line.&mut)? and line == "one");
     line.clear();
@@ -19,7 +19,7 @@ fun lines_are_read_without_their_ending() -> Result![(), IoError] {
 
 @[test]
 fun bytes_can_be_seen_before_they_are_read() -> Result![(), IoError] {
-    var r = BufReader![Cursor](Cursor("ab".as_bytes()), cap: 1);
+    var r = BufReader![Cursor](Cursor("ab" as []u8), cap: 1);
     assert(r.peek_byte()? == 97);
     assert(r.read_byte()? == 97);
     assert(r.read_byte()? == 98);
@@ -29,7 +29,7 @@ fun bytes_can_be_seen_before_they_are_read() -> Result![(), IoError] {
 
 @[test]
 fun a_cursor_seeks_inside_its_data() -> Result![(), IoError] {
-    var c = Cursor("abcdef".as_bytes());
+    var c = Cursor("abcdef" as []u8);
     assert(c.seek(SeekFrom.End(-2))? == 4);
     assert(c.seek(SeekFrom.Current(-1))? == 3);
     assert(c.seek(SeekFrom.Start(1))? == 1 and c.position() == 1);

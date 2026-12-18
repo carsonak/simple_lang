@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <istream>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -56,8 +57,9 @@ enum class Emit : std::uint8_t {
 /// @brief Parsed command line.
 struct DriverOptions {
     Command command = Command::Help;      ///< What to do.
-    /// For `Help`: the command whose help to print; `Help` for the overview.
-    Command help_topic = Command::Help;
+    /// For `Help`: the command whose help to print, `Help` itself included;
+    /// none for the overview.
+    std::optional<Command> help_topic;
     Emit emit = Emit::Exe;                ///< `--emit` of `build`.
     std::vector<std::string> input_files; ///< Source files, `-` for standard input; codes for `explain`.
     std::vector<std::string> run_args;    ///< Arguments after `--`, for the program.
@@ -105,8 +107,8 @@ parse_cli_args(int argc, const char* const* argv);
 
 /// @brief Writes the help of `slangc` or of one command to @p out.
 /// @param out Destination output stream.
-/// @param topic The command, or `Command::Help` for the list of commands.
-void print_usage(std::ostream& out, Command topic = Command::Help);
+/// @param topic The command, or none for the list of commands.
+void print_usage(std::ostream& out, std::optional<Command> topic = std::nullopt);
 
 /// @brief Gives the version of `slangc`.
 /// @return Such as `slangc 0.2.0`.

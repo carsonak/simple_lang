@@ -1,13 +1,13 @@
 //@ rule: ref.signature
 import std.collections as col;
-fun keep(dst: *mut col.Vec![str], s: *String) { dst.push(s.as_str()); } //~ S0041
-fun first(src: *col.Vec![str]) -> str { return src.as_slice()[0]; }
-fun copy(dst: *mut col.Vec![str], src: *col.Vec![str]) { dst.push(src.as_slice()[0]); }
+fun keep(dst: *mut col.Vec![str], s: *String) { dst.push(s[..]); } //~ S0041
+fun first(src: *col.Vec![str]) -> str { return src[..][0]; }
+fun copy(dst: *mut col.Vec![str], src: *col.Vec![str]) { dst.push(src[..][0]); }
 fun fill(xs: []mut String) { xs[0] = String("new"); }
 fun inner() {
     var s = String("inner");
     var v: col.Vec![str];
-    v.push(s.as_str());
+    v.push(s[..]);
     const r = first(v.&);
     s.clear();
     println(r); //~ S0042
@@ -17,10 +17,10 @@ fun outer() {
     {
         const s = String("inner");
         var v: col.Vec![str];
-        v.push(s.as_str());
+        v.push(s[..]);
         copy(d.&mut, v.&);
     }
-    println(d.as_slice()[0]); //~ S0041
+    println(d[..][0]); //~ S0041
 }
 struct Source { data: []u8; fun keep(self: *mut Self, s: []mut u8) { self.data = s[..]; } } //~ S0041
 struct Open { data: []mut u8; fun keep(self: *mut Self, s: []mut u8) { self.data = s; } }
@@ -46,7 +46,7 @@ fun main() {
     const name = name_of(at.&, f"text {1}" as str);
     println(name); //~ S0041
     var a = [String("first"), String("second")];
-    const r = a[0].as_str();
+    const r = a[0][..];
     fill(a[..]);
     println(r); //~ S0042
 }

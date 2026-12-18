@@ -34,7 +34,6 @@ std::string_view to_string(TokenKind kind) noexcept
     case TokenKind::KwConst: return "KW_CONST";
     case TokenKind::KwContinue: return "KW_CONTINUE";
     case TokenKind::KwCor: return "KW_COR";
-    case TokenKind::KwElif: return "KW_ELIF";
     case TokenKind::KwElse: return "KW_ELSE";
     case TokenKind::KwEnum: return "KW_ENUM";
     case TokenKind::KwFalse: return "KW_FALSE";

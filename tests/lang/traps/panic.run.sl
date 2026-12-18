@@ -5,7 +5,7 @@ fun first(xs: []i64) -> i64 {
     panic("empty");
 }
 fun sign(n: i64) -> str {
-    if n < 0 { return "-"; } elif n > 0 { return "+"; } else { panic("zero has no sign"); }
+    if n < 0 { return "-"; } else if n > 0 { return "+"; } else { panic("zero has no sign"); }
 }
 fun length(s: Shape) -> i64 {
     // The type of the result comes from the arm that has a value.

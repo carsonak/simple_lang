@@ -39,6 +39,13 @@ constexpr std::array<IntegerMethod, 9> kMethods{{
 
 } // namespace
 
+void IntegerMethods::offer_names(support::Closest& near)
+{
+    for (const IntegerMethod& method : kMethods)
+        near.offer(method.name);
+    near.offer("checked_as");
+}
+
 TypeId IntegerMethods::option_of(TypeId value, source::SourceSpan span)
 {
     const std::string name = "std.core.Option";

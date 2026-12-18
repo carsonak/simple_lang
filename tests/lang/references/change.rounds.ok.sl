@@ -3,10 +3,10 @@ import std.collections;
 fun main() {
     const first = String("first");
     var text = String("second");
-    var a = first.as_str();
-    var b = first.as_str();
-    var c = first.as_str();
-    for _i <- 0..3 { c = b; b = a; a = text.as_str(); }
+    var a = first[..];
+    var b = first[..];
+    var c = first[..];
+    for _i <- 0..3 { c = b; b = a; a = text[..]; }
     println(c);
     text.clear();
     const log = 0;

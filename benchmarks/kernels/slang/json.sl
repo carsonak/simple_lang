@@ -8,7 +8,7 @@ fun main() {
     const text = fs.read_text(path).unwrap_or(String());
     for _ <- 0..3 {
         region r(cap: 1048576) {
-            const value = json.parse@(region: r)(text.as_str()).unwrap_or(json.JsonValue.Null);
+            const value = json.parse@(region: r)(text[..]).unwrap_or(json.JsonValue.Null);
             match value {
                 json.JsonValue.Array(items) => { println(f"{items.len()}"); }
                 _ => { println("not an array"); }

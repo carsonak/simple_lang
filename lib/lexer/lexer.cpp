@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,57 +22,66 @@ using diag::Code;
 
 namespace {
 
+/// @brief A reserved word and its token.
+struct Entry {
+    std::string_view word; ///< Spelling.
+    TokenKind kind;       ///< Token it makes.
+};
+// Sorted strictly in ASCII lexicographic order for O(log K) binary search.
+constexpr std::array<Entry, 34> kKeywords = {{
+    {"Self", TokenKind::KwSelfType},
+    {"and", TokenKind::KwAnd},
+    {"as", TokenKind::KwAs},
+    {"break", TokenKind::KwBreak},
+    {"const", TokenKind::KwConst},
+    {"continue", TokenKind::KwContinue},
+    {"cor", TokenKind::KwCor},
+    {"else", TokenKind::KwElse},
+    {"enum", TokenKind::KwEnum},
+    {"false", TokenKind::KwFalse},
+    {"finally", TokenKind::KwFinally},
+    {"for", TokenKind::KwFor},
+    {"fun", TokenKind::KwFun},
+    {"if", TokenKind::KwIf},
+    {"import", TokenKind::KwImport},
+    {"interface", TokenKind::KwInterface},
+    {"match", TokenKind::KwMatch},
+    {"move", TokenKind::KwMove},
+    {"mut", TokenKind::KwMut},
+    {"not", TokenKind::KwNot},
+    {"op", TokenKind::KwOp},
+    {"or", TokenKind::KwOr},
+    {"packed", TokenKind::KwPacked},
+    {"pub", TokenKind::KwPub},
+    {"region", TokenKind::KwRegion},
+    {"return", TokenKind::KwReturn},
+    {"self", TokenKind::KwSelf},
+    {"struct", TokenKind::KwStruct},
+    {"then", TokenKind::KwThen},
+    {"true", TokenKind::KwTrue},
+    {"type", TokenKind::KwType},
+    {"var", TokenKind::KwVar},
+    {"wait", TokenKind::KwWait},
+    {"yield", TokenKind::KwYield},
+}};
+
+static_assert(std::ranges::is_sorted(
+    kKeywords, [](const Entry& a, const Entry& b) { return a.word < b.word; }));
+
+
+/// @brief The spellings of kKeywords, in the same order.
+constexpr auto kKeywordWords = [] {
+    std::array<std::string_view, kKeywords.size()> words{};
+    for (std::size_t i = 0; i < kKeywords.size(); ++i)
+        words[i] = kKeywords[i].word;
+    return words;
+}();
+
 /// @brief Maps a scanned identifier spelling to its keyword TokenKind if reserved.
 /// @param text Identifier text.
 /// @return Matching keyword TokenKind, or TokenKind::Identifier.
 TokenKind classify_keyword(std::string_view text) noexcept
 {
-    struct Entry {
-        std::string_view word;
-        TokenKind kind;
-    };
-    // Sorted strictly in ASCII lexicographic order for O(log K) binary search.
-    static constexpr std::array<Entry, 35> kKeywords = {{
-        {"Self", TokenKind::KwSelfType},
-        {"and", TokenKind::KwAnd},
-        {"as", TokenKind::KwAs},
-        {"break", TokenKind::KwBreak},
-        {"const", TokenKind::KwConst},
-        {"continue", TokenKind::KwContinue},
-        {"cor", TokenKind::KwCor},
-        {"elif", TokenKind::KwElif},
-        {"else", TokenKind::KwElse},
-        {"enum", TokenKind::KwEnum},
-        {"false", TokenKind::KwFalse},
-        {"finally", TokenKind::KwFinally},
-        {"for", TokenKind::KwFor},
-        {"fun", TokenKind::KwFun},
-        {"if", TokenKind::KwIf},
-        {"import", TokenKind::KwImport},
-        {"interface", TokenKind::KwInterface},
-        {"match", TokenKind::KwMatch},
-        {"move", TokenKind::KwMove},
-        {"mut", TokenKind::KwMut},
-        {"not", TokenKind::KwNot},
-        {"op", TokenKind::KwOp},
-        {"or", TokenKind::KwOr},
-        {"packed", TokenKind::KwPacked},
-        {"pub", TokenKind::KwPub},
-        {"region", TokenKind::KwRegion},
-        {"return", TokenKind::KwReturn},
-        {"self", TokenKind::KwSelf},
-        {"struct", TokenKind::KwStruct},
-        {"then", TokenKind::KwThen},
-        {"true", TokenKind::KwTrue},
-        {"type", TokenKind::KwType},
-        {"var", TokenKind::KwVar},
-        {"wait", TokenKind::KwWait},
-        {"yield", TokenKind::KwYield},
-    }};
-
-    static_assert(std::ranges::is_sorted(
-        kKeywords, [](const Entry& a, const Entry& b) { return a.word < b.word; }));
-
     const auto it = std::ranges::lower_bound(
         kKeywords, text, {}, &Entry::word);
     if (it != kKeywords.end() && it->word == text)
@@ -80,6 +90,11 @@ TokenKind classify_keyword(std::string_view text) noexcept
 }
 
 } // namespace
+
+std::span<const std::string_view> keywords() noexcept
+{
+    return kKeywordWords;
+}
 
 Lexer::Lexer(const source::SourceBuffer& buffer, diag::DiagnosticEngine& diag,
              support::Logger* logger, LexerOptions options) noexcept

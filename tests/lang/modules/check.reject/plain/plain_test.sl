@@ -2,8 +2,8 @@ fun text(s: String) -> String { return s; }
 @[test]
 fun the_program_goes_on() {
     var s = String("a");
-    check(s.len() == 1, msg: text(move s).as_str());
-    println(s.as_str()); //~ S0012
+    check(s.len() == 1, msg: text(move s)[..]);
+    println(s[..]); //~ S0012
 }
 @[test]
 fun arguments() {

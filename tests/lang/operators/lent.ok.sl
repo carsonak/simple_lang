@@ -12,7 +12,7 @@ fun main() {
     v[0] = v[1] + v[0];
     v[v.len() - 1] = v[0];
     var o = core.Owned(String("a"));
-    const text = o.*.as_str();
+    const text = o.*[..];
     println(text);
     o.*.push_str("b");
     const made = core.Rc(5);

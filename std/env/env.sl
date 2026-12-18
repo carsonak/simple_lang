@@ -28,16 +28,16 @@ pub fun arg(idx: usize) -> Option![str] {
 pub fun get(name: str) -> Option![String] {
     var buf = collections.ByteBuf();
     buf.resize(256);
-    var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf.as_bytes()), buf.len() as i64);
+    var n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf as []u8), buf.len() as i64);
     if n >= 0 and (n as usize) > buf.len() {
         buf.resize(n as usize);
-        n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf.as_bytes()), buf.len() as i64);
+        n = slang_rt_os_getenv_buf(str_ptr(name), name.len() as i64, slice_ptr(buf as []u8), buf.len() as i64);
     }
     // Another thread may have made the value longer in between.
     if n < 0 or (n as usize) > buf.len() {
         return Option![String].None;
     }
-    return match str.from_utf8(buf.as_bytes()[..n]) {
+    return match str.from_utf8((buf as []u8)[..n]) {
         Result.Ok(text) => Option![String].Some(String(text)),
         Result.Err(_) => Option![String].None,
     };
@@ -49,9 +49,9 @@ pub fun cwd() -> Result![String, io.IoError] {
     var buf = collections.ByteBuf();
     buf.resize(512);
     for {
-        const n = slang_rt_os_getcwd(slice_ptr(buf.as_bytes()), buf.len() as i64);
+        const n = slang_rt_os_getcwd(slice_ptr(buf as []u8), buf.len() as i64);
         if n >= 0 {
-            match str.from_utf8(buf.as_bytes()[..n]) {
+            match str.from_utf8((buf as []u8)[..n]) {
                 Result.Ok(text) => { return Result![String, io.IoError].Ok(String(text)); },
                 Result.Err(_) => { break; },
             }

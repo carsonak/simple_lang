@@ -11,7 +11,7 @@ fun find(xs: []i64, want: i64) -> str {
 fun wrap(a: i8) -> i8 { return a.wrapping_add(1); }
 fun main() {
     const a = 3;
-    if a < 2 { println("small"); } elif a < 4 { println("medium"); } else { println("large"); }
+    if a < 2 { println("small"); } else if a < 4 { println("medium"); } else { println("large"); }
     for var i = 0; i < 6; i += 2 { print(f"{i} "); }
     println("");
     const xs = [1, 2];

@@ -38,7 +38,7 @@ import std.collections;
 
 fun total(numbers: collections.Vec![i64]) -> i64 {
     var sum = 0;
-    for n <- numbers.as_slice() { sum += n; }
+    for n <- numbers[..] { sum += n; }
     return sum;
 }
 
@@ -73,7 +73,7 @@ fun add_twice(numbers: *mut collections.Vec![i64], n: i64) {
 fun main() {
     var numbers = collections.Vec![i64]();
     add_twice(numbers.&mut, 4);
-    println(f"{total(numbers.as_slice())} in {numbers.len()} numbers");
+    println(f"{total(numbers[..])} in {numbers.len()} numbers");
 }
 ```
 
@@ -87,8 +87,8 @@ A reference lets a function use a value that it does not own:
 | --- | --- | --- |
 | `*T` | one value, to read | `x.&` |
 | `*mut T` | one value, to change | `x.&mut` |
-| `[]T`, `[]mut T` | some values in a row | `x[..]`, `x.as_slice()` |
-| `str` | text | `"..."`, `s.as_str()` |
+| `[]T`, `[]mut T` | some values in a row | `x[..]`, `x as []T` |
+| `str` | text | `"..."`, `s[..]`, `s as str` |
 
 Take a reference unless the function keeps the value. For text and lists, `str` and `[]T` fit the most callers.
 
@@ -101,7 +101,7 @@ In many languages a reference can point to something that is no longer there. Tw
 ```slang reject=S0041
 fun greeting(name: str) -> str {
     const text = f"Hello {name}";
-    return text.as_str();
+    return text[..];
 }
 ```
 
@@ -119,7 +119,7 @@ import std.collections;
 fun main() {
     var names = collections.Vec![String]();
     names.push(String("Ann"));
-    const first = names.as_slice()[0].as_str();
+    const first = names[0][..];
     names.push(String("Bob"));
     println(first);
 }
@@ -135,7 +135,7 @@ import std.collections;
 fun main() {
     var numbers = collections.Vec![i64]();
     numbers.push(1);
-    for n <- numbers.as_slice() {
+    for n <- numbers[..] {
         if n > 0 { numbers.push(n - 1); }
     }
 }
@@ -155,7 +155,7 @@ fun longer(a: str, b: str) -> str {
 fun main() {
     var a = String("a long text");
     const b = String("short");
-    const result = longer(a.as_str(), b.as_str());
+    const result = longer(a[..], b[..]);
     a.clear();
     println(result);
 }

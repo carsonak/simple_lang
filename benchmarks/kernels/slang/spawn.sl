@@ -6,7 +6,7 @@ fun size(usual: i64) -> i64 {
     return match env.arg(1) {
         Option.Some(text) => {
             var n = 0;
-            for digit <- text.as_bytes() { n = n * 10 + (digit - 48) as i64; }
+            for digit <- text as []u8 { n = n * 10 + (digit - 48) as i64; }
             yield n;
         }
         Option.None => usual,

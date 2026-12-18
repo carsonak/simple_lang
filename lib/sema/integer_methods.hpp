@@ -6,6 +6,7 @@
 #define SLANG_LIB_SEMA_INTEGER_METHODS_HPP
 
 #include "module_analyzer.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <memory>
 
@@ -29,6 +30,10 @@ public:
                                    const ast::FieldExpr& fld,
                                    const ast::CallExpr& call,
                                    source::SourceSpan span);
+
+    /// @brief Offers the names of these methods to @p near.
+    /// @param near Collects names near a misspelled method.
+    static void offer_names(support::Closest& near);
 
 private:
     /// @brief Returns `Option![value]`.

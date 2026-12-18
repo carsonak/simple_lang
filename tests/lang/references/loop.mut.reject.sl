@@ -6,7 +6,7 @@ fun main() {
     var d = C.{ r: 2, name: String("d") };
     const both: [2]*mut C = [c.&mut, d.&mut];
     for s <- both {
-        const name = both[0].name.as_str();
+        const name = both[0].name[..];
         grow(s);
         println(name); //~ S0042
     }
@@ -14,6 +14,6 @@ fun main() {
     for s <- both {
         grow(s);
         println(last); //~ S0042
-        last = s.name.as_str();
+        last = s.name[..];
     }
 }

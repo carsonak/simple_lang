@@ -6,6 +6,7 @@
 #include "slang/support/spelling.hpp"
 
 #include "slang/support/format.hpp"
+#include "integer_methods.hpp"
 #include "syntax_queries.hpp"
 
 #include <string>
@@ -192,6 +193,46 @@ std::string NameLookup::near_name(std::string_view name,
     return near.hint();
 }
 
+std::string NameLookup::near_item(const std::string& owner,
+                                  std::string_view member) const
+{
+    support::Closest near(member);
+    const std::string prefix = owner + ".";
+    offer_members(fn_sigs_, prefix, near);
+    offer_members(const_decls_, prefix, near);
+    offer_members(struct_decls_, prefix, near);
+    offer_members(enum_decls_, prefix, near);
+    offer_members(interface_decls_, prefix, near);
+    offer_members(alias_decls_, prefix, near);
+    if (const auto en = enum_decls_.find(owner); en != enum_decls_.end())
+        for (const auto& variant : en->second->variants)
+            near.offer(variant.name);
+    return near.hint();
+}
+
+std::string NameLookup::near_type(std::string_view name,
+                                  source::SourceSpan span) const
+{
+    support::Closest near(name);
+    const std::string own =
+        cur_module_prefix_.empty() ? std::string{} : cur_module_prefix_ + ".";
+    offer_members(struct_decls_, own, near);
+    offer_members(enum_decls_, own, near);
+    offer_members(interface_decls_, own, near);
+    offer_members(alias_decls_, own, near);
+    if (const auto file = import_aliases_.find(span.start.file);
+        file != import_aliases_.end())
+        for (const auto& [alias, _] : file->second)
+            near.offer(alias);
+    for (const std::string_view builtin :
+         {"bool", "char", "isize", "usize", "f32", "f64", "str", "bigint",
+          "bigrat", "bigfloat", "Region", "Any", "RawPtr", "String", "Task",
+          "Chan", "Union", "Option", "Result", "Ordering", "FmtBuf", "i8",
+          "i16", "i32", "i64", "u8", "u16", "u32", "u64"})
+        near.offer(builtin);
+    return near.hint();
+}
+
 std::string NameLookup::near_member(TypeId owner,
                                     std::string_view member) const
 {
@@ -207,9 +248,18 @@ std::string NameLookup::near_member(TypeId owner,
         if (!st->origin.base.empty())
             offer_members(fn_sigs_, st->origin.base + ".", near);
     } else if (const auto* en = std::get_if<EnumType>(&kind)) {
+        if (en->enum_id < mod_.enums.size())
+            for (const auto& variant : mod_.enums[en->enum_id].variants)
+                near.offer(variant.name);
         offer_members(fn_sigs_, en->name + ".", near);
         if (!en->origin.base.empty())
             offer_members(fn_sigs_, en->origin.base + ".", near);
+    } else if (std::holds_alternative<StrType>(kind) ||
+               std::holds_alternative<SliceType>(kind) ||
+               std::holds_alternative<ArrayType>(kind)) {
+        near.offer("len");
+    } else if (mod_.types.is_fixed_int(owner)) {
+        IntegerMethods::offer_names(near);
     }
     return near.hint();
 }

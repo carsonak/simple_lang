@@ -134,10 +134,11 @@ private:
                              std::span<const ImportedModule> imports);
     void check_duplicate(std::string_view name, source::SourceSpan span);
 
-    /// @brief Checks where `@[test]` and `@[traps]` stand (`S0045`).
+    /// @brief Checks the marks of a function: each must exist (`S0052`), and
+    ///        `@[test]` and `@[traps]` must stand where they may (`S0045`).
     /// @param decl Function that may have them.
     /// @param may_test Whether a test is allowed here.
-    void check_test_marks(const ast::FunDecl& decl, bool may_test);
+    void check_function_marks(const ast::FunDecl& decl, bool may_test);
 
     /// @brief Checks the type and value parameter names of one function.
     void check_signature_names(const ast::FunDecl& decl);
@@ -926,7 +927,7 @@ private:
         std::unique_ptr<HirExpr>& recv, TypeId recv_ty, std::string_view method,
         const ast::CallExpr& call, source::SourceSpan span);
 
-    /// @brief Lowers `as_str` and `as_bytes` of a `String`.
+    /// @brief Lends a `String` as a `str`, or as its bytes.
     /// @param target The `String`, or a pointer to it.
     /// @param as_bytes Whether the bytes are wanted.
     /// @param span Call in the source.

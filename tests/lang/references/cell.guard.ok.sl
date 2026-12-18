@@ -10,7 +10,7 @@ fun main() {
         var guard = cell.borrow_mut();
         guard.push("a");
         guard.push("b");
-        println(guard.as_slice()[0]);
+        println(guard[..][0]);
         const all = guard.*.&mut;
         all.push("c");
         all.push("d");
@@ -20,5 +20,5 @@ fun main() {
     var guard = mutex.lock();
     guard.push("a");
     guard.push("b");
-    println(guard.as_slice()[0]);
+    println(guard[..][0]);
 }

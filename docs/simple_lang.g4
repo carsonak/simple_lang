@@ -358,7 +358,7 @@ ifBranchCond
     ;
 
 ifExpr
-    : 'if' ifBranchCond block ('elif' ifBranchCond block)* ('else' block)?
+    : 'if' ifBranchCond block ('else' 'if' ifBranchCond block)* ('else' block)?
     ;
 
 matchExpr

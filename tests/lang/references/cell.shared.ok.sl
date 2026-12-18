@@ -5,7 +5,7 @@ fun main() {
     const a = core.Rc(core.Cell("none"));
     {
         const b = a.clone();
-        b.set(inner.as_str());
+        b.set(inner[..]);
     }
     println(a.get());
 }

@@ -13,5 +13,5 @@ fun main() {
     println(f"{rem(least, -1)} {least.wrapping_neg()} {least.wrapping_sub(1)} {least.wrapping_mul(-1)}");
     println(f"{least.checked_div(-1).is_none()} {p.checked_sub(1).is_none()} {p.wrapping_add(1)}");
     println(f"{most.checked_mul(2).is_none()} {most.wrapping_add(1) < 0} {wide.checked_add(wide).is_none()} {wide.checked_mul(1).is_some()}");
-    println(f"{most.checked_as![i64]().is_none()} {least.checked_as![i128]().is_some()} {hash("slang".as_bytes())}");
+    println(f"{most.checked_as![i64]().is_none()} {least.checked_as![i128]().is_some()} {hash("slang" as []u8)}");
 }

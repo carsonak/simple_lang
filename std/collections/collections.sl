@@ -187,19 +187,19 @@ pub struct Vec![T] {
     }
 
     @[unsafe]
-    pub fun as_slice(self: *Self) -> []T {
+    fun whole(self: *Self) -> []T {
         self.arena.check();
         return slice_from_raw![T](self.data, self.length)[..];
     }
 
     @[unsafe]
-    pub fun as_slice_mut(self: *mut Self) -> []mut T {
+    fun whole_mut(self: *mut Self) -> []mut T {
         self.arena.check();
         return slice_from_raw![T](self.data, self.length);
     }
 
     op borrow(self: *Self) -> []T {
-        return self.as_slice();
+        return self.whole();
     }
 
     @[unsafe]
@@ -217,11 +217,11 @@ pub struct Vec![T] {
     }
 
     op [..](self: *Self, from: usize, to: usize) -> []T {
-        return self.as_slice()[from..to];
+        return self.whole()[from..to];
     }
 
     op [..]mut(self: *mut Self, from: usize, to: usize) -> []mut T {
-        return self.as_slice_mut()[from..to];
+        return self.whole_mut()[from..to];
     }
 
     @[unsafe]
@@ -307,22 +307,26 @@ pub struct ByteBuf {
     }
 
     pub fun push_str(self: *mut Self, s: str) {
-        self.push_bytes(s.as_bytes());
+        self.push_bytes(s as []u8);
     }
 
     @[unsafe]
-    pub fun as_bytes(self: *Self) -> []u8 {
+    fun bytes(self: *Self) -> []u8 {
         return slice_from_raw![u8](self.data, self.length)[..];
     }
 
     op borrow(self: *Self) -> []u8 {
-        return self.as_bytes();
+        return self.bytes();
+    }
+
+    op [..](self: *Self, from: usize, to: usize) -> []u8 {
+        return self.bytes()[from..to];
     }
 
     /// The bytes as text. Stops the program when they are not UTF-8.
     @[unsafe]
     pub fun as_str(self: *Self) -> str {
-        match str.from_utf8(self.as_bytes()) {
+        match str.from_utf8(self.bytes()) {
             Result.Ok(text) => { return text; },
             Result.Err(_) => { slang_rt_panic(str_ptr("RT0012"), str_ptr("the bytes are not valid UTF-8")); },
         }

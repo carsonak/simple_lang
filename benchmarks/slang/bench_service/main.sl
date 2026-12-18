@@ -49,12 +49,12 @@ fun handle_compute(ctx: *http.Context![AppState], req: *http.Request) -> http.Re
         }
         {
             var lf = ctx.state.log_mu.lock();
-            _ = lf.write(f"{n}\n".as_bytes());
+            _ = lf.write(f"{n}\n" as []u8);
         }
 
         var hdrs = http.Headers();
         hdrs.set("content-type", "application/json");
-        return http.Response.with_body(http.Status.Ok, hdrs, out_json.as_bytes());
+        return http.Response.with_body(http.Status.Ok, hdrs, out_json as []u8);
     }
 }
 
@@ -102,7 +102,7 @@ fun main() -> Result![(), io.IoError] {
                 const payload = f"{{\"n\":{64 + (w + i) % 64}}}";
                 var hdrs = http.Headers();
                 hdrs.set("content-type", "application/json");
-                _ = client.request(http.Request.post(url, hdrs, payload.as_bytes()), ver);
+                _ = client.request(http.Request.post(url, hdrs, payload as []u8), ver);
             }
             wg.done();
         }();

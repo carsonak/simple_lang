@@ -34,7 +34,7 @@ pub struct Chars {
     @[inline]
     @[unsafe]
     pub fun next(self: *mut Self) -> Option![char] {
-        const bytes = self.text.as_bytes();
+        const bytes = self.text as []u8;
         if self.at >= bytes.len() {
             return Option![char].None;
         }
@@ -49,8 +49,8 @@ pub struct Chars {
     /// The character of several bytes that starts with `first`. A `str` is
     /// always UTF-8, so its other bytes are there.
     fun rest_of(self: *mut Self, first: u32) -> char {
-        const bytes = self.text.as_bytes();
-        const follow: usize = if first < 0xE0 { yield 1; } elif first < 0xF0 { yield 2; } else { yield 3; };
+        const bytes = self.text as []u8;
+        const follow: usize = if first < 0xE0 { yield 1; } else if first < 0xF0 { yield 2; } else { yield 3; };
         var code = first & (0x3F as u32 >> follow as u32);
         for _ <- 0..follow {
             code = code << 6 | (bytes[self.at] as u32 & 0x3F);

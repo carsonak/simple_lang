@@ -4,6 +4,7 @@
 #include "arguments.hpp"
 
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -82,11 +83,15 @@ private:
     {
         has_name_ = true;
         const auto found = std::ranges::find(params_, arg.name, &ast::Param::name);
-        if (found == params_.end())
+        if (found == params_.end()) {
+            support::Closest near(arg.name);
+            for (const ast::Param* param : params_)
+                near.offer(param->name);
             return error(Code::S0056,
                          support::format("'{}' has no parameter '{}'", name_,
                                          arg.name),
-                         span);
+                         span, near.hint());
+        }
         const auto at = static_cast<std::size_t>(found - params_.begin());
         if (bound_[at] != nullptr)
             return error(Code::S0056,

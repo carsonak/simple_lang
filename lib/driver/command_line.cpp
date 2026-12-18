@@ -609,16 +609,16 @@ parse_cli_args(int argc, const char* const* argv)
     return opts;
 }
 
-void print_usage(std::ostream& out, Command topic)
+void print_usage(std::ostream& out, std::optional<Command> topic)
 {
-    if (topic != Command::Help && topic != Command::Version) {
-        const CommandInfo& c = info(topic);
+    if (topic && *topic != Command::Version) {
+        const CommandInfo& c = info(*topic);
         out << "Usage: slangc " << c.name << " [options] " << c.args << "\n\n"
             << c.summary << ".\n";
         if (!c.details.empty())
             print_paragraph(out, c.details);
         out << "\nOptions:\n";
-        print_options(out, bit(topic));
+        print_options(out, bit(*topic));
         if (topic == Command::Run || topic == Command::Check ||
             topic == Command::Build)
             out << "\nA file named '-' is read from standard input.\n";

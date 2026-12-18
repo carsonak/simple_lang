@@ -38,7 +38,7 @@ fun main() {
     println(f"{bytes([move s, String("de")])}");
     var v = collections.Vec![i64]();
     v.push(10); v.push(20);
-    println(f"{sum(v.as_slice())}");
+    println(f"{sum(v[..])}");
     println(f"{Bag(xs: [1, 2]).n} {Bag().more([1, 2, 3])}");
     const f = sum;
     println(f"{f(xs[..])}");

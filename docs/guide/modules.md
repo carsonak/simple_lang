@@ -154,7 +154,7 @@ struct Notes {
 @[test]
 fun notes_can_be_read() {
     const notes = Notes();
-    check(fs.read_all(notes.path.as_str()).is_ok());
+    check(fs.read_all(notes.path[..]).is_ok());
 }
 ```
 

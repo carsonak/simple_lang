@@ -2,8 +2,8 @@
 import std.collections as col;
 struct W { v: *mut col.Vec![i64]; }
 fun keep(dst: *mut col.Vec![str], s: str) { dst.push(s); }
-fun first(src: *col.Vec![str]) -> str { return src.as_slice()[0]; }
-fun copy(dst: *mut col.Vec![str], src: *col.Vec![str]) { dst.push(src.as_slice()[0]); }
+fun first(src: *col.Vec![str]) -> str { return src[..][0]; }
+fun copy(dst: *mut col.Vec![str], src: *col.Vec![str]) { dst.push(src[..][0]); }
 fun fill(xs: []mut String) { xs[0] = String("new"); }
 struct Source { data: []u8; fun read(self: *mut Self, into: []mut u8) { into[0] = self.data[0]; self.data = self.data[1..]; } }
 struct Reader { src: *mut Source; fun read(self: *mut Self, into: []mut u8) { self.src.read(into); } }
@@ -23,18 +23,18 @@ fun main() {
     var d: col.Vec![str];
     {
         var v: col.Vec![str];
-        keep(v.&mut, s.as_str());
+        keep(v.&mut, s[..]);
         copy(d.&mut, v.&);
         println(first(v.&));
     }
-    println(d.as_slice()[0]);
+    println(d[..][0]);
     var a = [String("first"), String("second")];
     fill(a[..]);
-    println(a[0].as_str());
+    println(a[0][..]);
     var n: col.Vec![i64];
     change(W.{ v: n.&mut });
     // Both hold a `[]u8`, but do not keep the `[]mut u8` that they fill.
-    var src = Source.{ data: "abc".as_bytes() };
+    var src = Source.{ data: "abc" as []u8 };
     var r = Reader.{ src: src.&mut };
     var buf: [1]u8;
     r.read(buf[..]);

@@ -173,22 +173,18 @@ pub struct String {
 
     @[inline]
     @[unsafe]
-    pub fun as_str(self: *Self) -> str {
+    fun view(self: *Self) -> str {
         self.arena.check();
         return str_from_raw(self.data, self.length);
     }
 
     @[inline]
     op borrow(self: *Self) -> str {
-        return self.as_str();
+        return self.view();
     }
 
     op [..](self: *Self, from: usize, to: usize) -> str {
-        return self.as_str()[from..to];
-    }
-
-    pub fun as_bytes(self: *Self) -> []u8 {
-        return self.as_str().as_bytes();
+        return self.view()[from..to];
     }
 
     /// Takes memory for at least `min_cap` bytes in all.
@@ -423,7 +419,7 @@ pub fun compare_floats(a: *f64, b: *f64) -> Ordering {
     if a_is_nan or b_is_nan {
         return a_is_nan <=> b_is_nan;
     }
-    return if a.* < b.* { yield Ordering.Less; } elif a.* > b.* { yield Ordering.Greater; } else { yield Ordering.Equal; };
+    return if a.* < b.* { yield Ordering.Less; } else if a.* > b.* { yield Ordering.Greater; } else { yield Ordering.Equal; };
 }
 
 pub interface Drop {
@@ -588,7 +584,7 @@ pub fun fnv1a_bytes(bytes: []u8) -> u64 {
 }
 
 pub fun fnv1a_str(s: str) -> u64 {
-    return fnv1a_bytes(s.as_bytes());
+    return fnv1a_bytes(s as []u8);
 }
 
 pub struct ScopeGuard {

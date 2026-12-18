@@ -3,7 +3,7 @@ struct Text { s: String; n: i64; }
 struct Outer { inner: *mut Text; }
 enum Shape { Name(String), Size(i64) }
 fun parameter(t: *mut Text) {
-    const s = t.s.as_str();
+    const s = t.s[..];
     t.s = String("b");
     println(s); //~ S0042
 }
@@ -15,19 +15,19 @@ fun whole(t: *mut Text) {
     println(all.n); //~ S0042
 }
 fun element(xs: []mut String) {
-    const s = xs[0].as_str();
+    const s = xs[0][..];
     xs[1] = String("b");
     println(s); //~ S0042
 }
 fun deep(o: Outer) {
-    const s = o.inner.s.as_str();
+    const s = o.inner.s[..];
     o.inner.s = String("b");
     println(s); //~ S0042
 }
 fun variant(e: *mut Shape) {
     match e.* {
         Name(text) => {
-            const s = text.as_str();
+            const s = text[..];
             e.* = Shape.Size(5);
             println(s); //~ S0042
         }
@@ -48,7 +48,7 @@ fun rows(t: *mut Tree) {
 fun main() {
     var t = Text.{ s: String("a"), n: 1 };
     const p = t.&mut;
-    const s = p.s.as_str();
+    const s = p.s[..];
     p.s = String("b");
     println(s); //~ S0042
 }

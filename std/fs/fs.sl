@@ -140,7 +140,7 @@ pub struct File {
     }
 
     pub fun write_str(self: *mut Self, s: str) -> Result![(), io.IoError] {
-        return self.write_all(s.as_bytes());
+        return self.write_all(s as []u8);
     }
 
     /// Appends everything from the current position on to `out`.
@@ -292,7 +292,7 @@ pub fun read_all(path: str) -> Result![collections.ByteBuf, io.IoError] {
 /// Reads a whole file as text; fails with `InvalidInput` when it is not UTF-8.
 pub fun read_text(path: str) -> Result![String, io.IoError] {
     const data = read_all(path)?;
-    return match str.from_utf8(data.as_bytes()) {
+    return match str.from_utf8(data as []u8) {
         Result.Ok(text) => Result![String, io.IoError].Ok(String(text)),
         Result.Err(_) => Result![String, io.IoError].Err(io.IoError.InvalidInput),
     };
@@ -347,7 +347,7 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> Result![collections.Vec![u8]
             }
         }
     }
-    const fresh = editor(old.as_bytes())?;
+    const fresh = editor(old as []u8)?;
 
     // A random name keeps concurrent edits apart, and `exclusive` refuses to
     // follow a link somebody else planted there.
@@ -362,11 +362,11 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> Result![collections.Vec![u8]
     }
     tmp.push_str(".tmp");
 
-    const out = File.open_with(tmp.as_str(), OpenOptions.create().exclusive().mode(0o600))?;
-    const res = replace_file(move out, tmp.as_str(), path, fresh.as_slice(), mode);
+    const out = File.open_with(tmp[..], OpenOptions.create().exclusive().mode(0o600))?;
+    const res = replace_file(move out, tmp[..], path, fresh[..], mode);
     match res {
         Result.Ok(_) => {}
-        Result.Err(_) => { _ = remove(tmp.as_str()); }
+        Result.Err(_) => { _ = remove(tmp[..]); }
     }
     return res;
 }

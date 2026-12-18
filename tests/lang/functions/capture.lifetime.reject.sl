@@ -12,7 +12,7 @@ fun count_moved() -> fun() -> i64 {
 }
 
 fun greeting_view(greeting: String) -> fun() -> str {
-    return fun[move greeting]() -> str { return greeting.as_str(); }; //~ S0041
+    return fun[move greeting]() -> str { return greeting[..]; }; //~ S0041
 }
 
 fun greeting_given(greeting: String) -> fun() -> String {
@@ -25,15 +25,15 @@ fun greeting_moved(greeting: String) -> fun() -> String {
 
 fun view_of_local() -> fun() -> str {
     const text = String("local");
-    const view = text.as_str();
+    const view = text[..];
     return fun[move view]() -> str { return view; }; //~ S0041
 }
 
 fun used_after_move() {
     const name = String("Ada");
-    const greet = fun[move name]() { println(name.as_str()); };
+    const greet = fun[move name]() { println(name[..]); };
     greet();
-    println(name.as_str()); //~ S0012
+    println(name[..]); //~ S0012
 }
 
 fun changed_while_lent() {

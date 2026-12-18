@@ -7,8 +7,10 @@
 
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -48,7 +50,7 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
                 } else if constexpr (std::is_same_v<T, ast::FunDecl>) {
                     if (prog->is_test_file)
                         test_files_.insert(decl.span.start.file);
-                    check_test_marks(decl, prog->is_test_file &&
+                    check_function_marks(decl, prog->is_test_file &&
                                                decl.owner.empty());
                     if (decl.owner.empty())
                         register_fun_decl(&decl, prefix);
@@ -181,8 +183,20 @@ void ModuleAnalyzer::check_signature_names(const ast::FunDecl& decl)
     check_unique(decl.params, "parameter");
 }
 
-void ModuleAnalyzer::check_test_marks(const ast::FunDecl& decl, bool may_test)
+void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_test)
 {
+    static constexpr std::array<std::string_view, 7> kFunctionMarks{
+        "inline", "noinline", "no_profile", "intrinsic", "test", "traps", "unsafe"};
+    for (const ast::Attribute& mark : decl.attrs) {
+        if (std::ranges::contains(kFunctionMarks, mark.name))
+            continue;
+        support::Closest near(mark.name);
+        for (const std::string_view known : kFunctionMarks)
+            near.offer(known);
+        diag_.report(Code::S0052,
+                     support::format("a function has no mark '{}'", mark.name),
+                     mark.span, near.hint());
+    }
     const auto find = [&decl](std::string_view name) {
         return std::ranges::find(decl.attrs, name, &ast::Attribute::name);
     };
@@ -223,7 +237,7 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
     check_unique(decl->methods, "method");
     for (const ast::FunDecl* m : decl->methods) {
         check_signature_names(*m);
-        check_test_marks(*m, false);
+        check_function_marks(*m, false);
     }
     check_struct_marks(*decl);
     struct_decls_[name] = decl;
@@ -259,6 +273,7 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
         });
     for (const ast::Attribute& mark : decl.attrs) {
         std::string why;
+        std::string hint;
         if (mark.name == "cell") {
             if (!is_unsafe_author)
                 why = "only a struct with '@[unsafe]' methods can change "
@@ -271,6 +286,10 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
                       "'==' needs no mark";
         } else if (mark.name != "coroutines") {
             why = support::format("a struct has no mark '{}'", mark.name);
+            support::Closest near(mark.name);
+            for (const std::string_view known : {"cell", "repr", "derive", "coroutines"})
+                near.offer(known);
+            hint = near.hint();
         } else if (mark.arg != "any" && mark.arg != "one") {
             why = "write '@[coroutines(any)]' or '@[coroutines(one)]'";
         } else if (has_raw == (mark.arg == "one")) {
@@ -280,7 +299,7 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
                             "field";
         }
         if (!why.empty())
-            diag_.report(Code::S0052, std::move(why), mark.span);
+            diag_.report(Code::S0052, std::move(why), mark.span, std::move(hint));
     }
 }
 
@@ -294,7 +313,7 @@ void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
     check_unique(decl->methods, "method");
     for (const ast::FunDecl* m : decl->methods) {
         check_signature_names(*m);
-        check_test_marks(*m, false);
+        check_function_marks(*m, false);
     }
     for (const ast::Attribute& mark : decl->attrs) {
         if (mark.name != "derive" || mark.arg != "Ord")

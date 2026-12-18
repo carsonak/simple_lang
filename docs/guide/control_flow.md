@@ -6,7 +6,7 @@
 fun size_of_number(n: i64) -> str {
     if n < 10 {
         return "small";
-    } elif n < 1000 {
+    } else if n < 1000 {
         return "medium";
     } else {
         return "large";

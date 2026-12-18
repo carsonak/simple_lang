@@ -12,7 +12,7 @@ fun two() -> collections.Vec![str] {
 
 fun replaced() {
     var all = two();
-    for item <- all.as_slice() { //~ S0042
+    for item <- all[..] { //~ S0042
         println(item);
         all = collections.Vec![str]();
     }
@@ -20,7 +20,7 @@ fun replaced() {
 
 fun grown() {
     var all = two();
-    for item <- all.as_slice() { //~ S0042
+    for item <- all[..] { //~ S0042
         println(item);
         all.push("c");
     }
@@ -28,7 +28,7 @@ fun grown() {
 
 fun slice_in_variable() {
     var all = two();
-    const items = all.as_slice();
+    const items = all[..];
     for item <- items { //~ S0042
         println(item);
         if item.len() > 2 { all.clear(); }
@@ -37,7 +37,7 @@ fun slice_in_variable() {
 
 fun array_of_views() {
     var text = String("a");
-    for item <- [text.as_str(), "b"] {
+    for item <- [text[..], "b"] {
         println(item); //~ S0042
         text = String("c");
     }
@@ -48,7 +48,7 @@ fun stored_on_the_way() {
     for i, item <- views {
         println(item); //~ S0041
         const text = String("c");
-        views[1] = text.as_str(); //~ S0041
+        views[1] = text[..]; //~ S0041
     }
 }
 

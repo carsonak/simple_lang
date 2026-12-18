@@ -51,7 +51,7 @@ fun encoded(r: core.Result![json.JsonValue, json.JsonError]) -> String {
 /// Parses `src` both ways and compares the compact output.
 fun accepts(src: str, want: str) -> bool {
     return :r region {
-        var slow = Trickle.{ data: src.as_bytes(), pos: 0 };
+        var slow = Trickle.{ data: src as []u8, pos: 0 };
         const a = encoded(json.parse(src));
         const b = encoded(json.parse_reader(slow.&mut));
         const ok = a == want and b == want;
@@ -87,7 +87,7 @@ fun nested(depth: usize) -> i64 {
     var text = collections.ByteBuf(cap: 1024);
     for var i: usize = 0; i < depth; i += 1 { text.push_byte(91); }
     for var i: usize = 0; i < depth; i += 1 { text.push_byte(93); }
-    return raw_string(text.as_bytes());
+    return raw_string(text as []u8);
 }
 
 fun main() -> i64 {

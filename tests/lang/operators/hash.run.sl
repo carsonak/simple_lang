@@ -30,7 +30,7 @@ struct Name {
 
 fun lower(text: str) -> String {
     var out = String();
-    for b <- text.as_bytes() {
+    for b <- text as []u8 {
         out.push_char((if b >= 65 and b <= 90 { yield b + 32; } else { yield b; }) as char);
     }
     return out;

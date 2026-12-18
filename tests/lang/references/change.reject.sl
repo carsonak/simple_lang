@@ -2,7 +2,7 @@
 import std.collections;
 fun both(a: *mut i64, b: *i64) {}
 fun f(v: *mut collections.Vec![i64]) -> i64 {
-    const s = v.as_slice();
+    const s = v[..];
     v.push(1);
     return s[0]; //~ S0042
 }

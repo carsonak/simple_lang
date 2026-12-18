@@ -484,7 +484,7 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
             };
             const s = "abcdef";
             const sub = s[1..4];
-            const bytes = sub.as_bytes();
+            const bytes = sub as []u8;
             const arr = [10, 20, 30, 40];
             const sl = arr[1..3];
             const rec = .{ id: r_ok, err: r_err, sub: sub, blen: bytes.len(), sl0: sl[0], sl_len: sl.len() };

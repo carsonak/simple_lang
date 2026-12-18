@@ -58,7 +58,7 @@ enum ParseError {
 fun parse(text: str) -> Result![i64, ParseError] {
     if text.len() == 0 { return Result.Err(ParseError.Empty); }
     var n = 0;
-    for byte <- text.as_bytes() {
+    for byte <- text as []u8 {
         if byte < 48 or byte > 57 { return Result.Err(ParseError.NotDigit(byte)); }
         n = n * 10 + (byte - 48) as i64;
     }

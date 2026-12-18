@@ -40,5 +40,5 @@ fun main() {
     println(f"{many[0].bits as u16} {many[1].bits} {many[1].first}");
     const odd = Odd.{ on: true, n: -2048 };
     println(f"{odd.on} {odd.n} {odd as u13}");
-    println(json.encode(o.bits).unwrap_or(String("?")).as_str());
+    println(json.encode(o.bits).unwrap_or(String("?"))[..]);
 }

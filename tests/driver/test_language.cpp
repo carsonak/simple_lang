@@ -149,8 +149,8 @@ fun main() -> i32 {
     var v = collections.Vec![i64]();
     v.push(1);
     v.push(2);
-    fill(v.as_slice_mut(), 7);
-    if sum(v.as_slice()) != 14 { return 3; }
+    fill(v[..], 7);
+    if sum(v[..]) != 14 { return 3; }
     return 0;
 }
 )SL") == 0);
@@ -213,14 +213,14 @@ fun make(n: i64) -> String {
 
 fun main() -> i32 {
     var s = String();
-    if s.len() != 0 or s.as_str() != "" { return 1; }
+    if s.len() != 0 or s[..] != "" { return 1; }
     s.push_str("hello");
     s.push_char(' ');
     const twice = String(s as str);
     s.push_str(twice as str);
     if s != "hello hello " or "hello hello " != s { return 2; }
     grow(s.&mut);
-    if s.len() != 14 or greet(s as str) != 14 or s.as_bytes()[13] != '!' as u8 { return 3; }
+    if s.len() != 14 or greet(s as str) != 14 or (s as []u8)[13] != '!' as u8 { return 3; }
     const m = make(20);
     if m.len() != 43 { return 4; }
     var p = Person.{ name: String("ann"), age: 3 };
@@ -247,8 +247,8 @@ fun main() -> i32 {
     if s.len() != 0 { return 10; }
     const made = make(3);
     const view: str = made as str;
-    const tail = made.as_str()[1..];
-    const bytes = made.as_bytes();
+    const tail = made[..][1..];
+    const bytes = made as []u8;
     if view.len() != 9 or tail.len() != 8 or bytes.len() != 9 { return 12; }
     var r = 0;
     region tmp {
@@ -281,7 +281,7 @@ fun person(i: i64) -> Person {
     }
 }
 fun check(p: *Person) -> bool {
-    return p.name == "p7" and p.tags.len() == 1 and p.tags.as_slice()[0] == "tag7";
+    return p.name == "p7" and p.tags.len() == 1 and p.tags[..][0] == "tag7";
 }
 fun maybe(ok: bool) -> core.Result![i64, String] {
     if ok { return core.Result.Ok(1); }
@@ -323,7 +323,7 @@ fun main() -> i32 {
         q.push_back(f"q");
         yield (move names, move table, move q);
     };
-    if v.0.len() != 20 or v.0.as_slice()[19] != "n19" { return 3; }
+    if v.0.len() != 20 or v.0[..][19] != "n19" { return 3; }
     const hit = v.1.get("k13").unwrap_or(s.&);
     if hit.* != "v13" { return 4; }
     if v.2.len() != 1 { return 5; }
@@ -362,7 +362,7 @@ fun main() -> i32 {
         yield opt;
     };
     match held_list {
-        core.Option.Some(l) => { if l.as_slice()[0] != "x1" { return 12; } }
+        core.Option.Some(l) => { if l[..][0] != "x1" { return 12; } }
         core.Option.None => { return 13; }
     }
     return 0;

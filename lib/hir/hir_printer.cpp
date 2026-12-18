@@ -410,7 +410,7 @@ private:
                 } else if constexpr (std::is_same_v<T, HirIf>) {
                     out_ << "if ";
                     for (std::size_t i = 0; i < e.branches.size(); ++i) {
-                        if (i > 0) out_ << " elif ";
+                        if (i > 0) out_ << " else if ";
                         write_expr(e.branches[i].condition.get());
                         out_ << ' ';
                         if (e.branches[i].body) write_block(*e.branches[i].body, 2);

@@ -376,7 +376,7 @@ fun mk(kind: i32) -> Res {
 }
 fun score(r: Res) -> i64 {
     return match r {
-        Res.Ok(m) => if m.b and not m.c { yield 1; } elif m.c and not m.b { yield 2; } else { yield 9; },
+        Res.Ok(m) => if m.b and not m.c { yield 1; } else if m.c and not m.b { yield 2; } else { yield 9; },
         Res.Err(_) => 8,
     };
 }

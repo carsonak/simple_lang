@@ -149,8 +149,8 @@ fun one(n: i64) { check(n == 1, msg: f"n is {n}"); }
 @[test] fun moved() {
     const s = String("a");
     const keep = fun(t: String) -> String { return t; };
-    check(1 == 2, msg: keep(String(s as str)).as_str());
-    println(s.as_str());
+    check(1 == 2, msg: keep(String(s as str))[..]);
+    println(s[..]);
 }
 )");
     const Outcome all = run_tests({project.at("")});

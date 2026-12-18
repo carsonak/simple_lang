@@ -2,7 +2,7 @@ struct Entry![K, V] { key: K; value: V; }
 
 /// The kept value for `key`, or else the one that `make` gives.
 pub fun Cache![K: Eq + Copy, V: Copy].get_or(self: *mut Self, key: K, make: fun(K) -> V) -> V {
-    for entry <- self.entries.as_slice() {
+    for entry <- self.entries[..] {
         if entry.key == key { return entry.value; }
     }
     self.misses += 1;

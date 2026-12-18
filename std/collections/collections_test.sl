@@ -36,13 +36,13 @@ fun vec_sorts_numbers_and_texts() {
     // Steps of 7 modulo 101 visit every number once.
     for i <- 0..101 { v.push(i * 7 % 101); }
     sort(v[..]);
-    for i, x <- v.as_slice() { assert(x == i as i64); }
+    for i, x <- v[..] { assert(x == i as i64); }
 
     var names = Vec![str]();
     names.push("pear"); names.push("apple"); names.push("fig"); names.push("");
     sort_by(names[..], fun(a: *str, b: *str) -> Ordering { return core.compare(a, b); });
     const sorted = ["", "apple", "fig", "pear"];
-    for i, name <- names.as_slice() { assert(name == sorted[i]); }
+    for i, name <- names[..] { assert(name == sorted[i]); }
 }
 
 @[test]

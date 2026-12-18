@@ -266,7 +266,8 @@ ModuleAnalyzer::lower_slice_expr(const ast::SliceExpr& e,
             ar->elem,
             find_read_only(mod_.types, *cur_fn_, tgt.get())
                 .writable());
-    } else {
+    } else if (tgt->type != mod_.types.error_ty()) {
+        // An error in the target was reported already.
         diag_.report(
             Code::S0013,
             support::format("cannot slice value of type '{}'",

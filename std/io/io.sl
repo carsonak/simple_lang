@@ -90,7 +90,7 @@ pub struct StdOut {
     }
 
     pub fun write_str(self: *mut Self, s: str) -> Result![usize, IoError] {
-        return self.write(s.as_bytes());
+        return self.write(s as []u8);
     }
 
     /// Writes what `print` has collected so far.
@@ -121,7 +121,7 @@ pub struct StdErr {
     }
 
     pub fun write_str(self: *mut Self, s: str) -> Result![usize, IoError] {
-        return self.write(s.as_bytes());
+        return self.write(s as []u8);
     }
 
     pub fun flush(self: *mut Self) -> Result![(), IoError] {
@@ -192,7 +192,7 @@ pub struct MemWriter {
     }
 
     pub fun as_bytes(self: *Self) -> []u8 {
-        return self.buf.as_bytes();
+        return self.buf as []u8;
     }
 
     pub fun as_str(self: *Self) -> str {
@@ -307,10 +307,10 @@ pub struct BufReader![R: Reader] {
             line.push_byte(b as u8);
             b = self.read_byte()?;
         }
-        if b == 10 and line.len() > 0 and line.as_bytes()[line.len() - 1] == 13 {
+        if b == 10 and line.len() > 0 and (line as []u8)[line.len() - 1] == 13 {
             line.resize(line.len() - 1);
         }
-        match str.from_utf8(line.as_bytes()) {
+        match str.from_utf8(line as []u8) {
             Result.Ok(text) => { out.push_str(text); },
             Result.Err(_) => { return Result.Err(IoError.InvalidInput); },
         }
@@ -400,7 +400,7 @@ pub struct BufWriter![W: Writer] {
     }
 
     pub fun write_str(self: *mut Self, s: str) -> Result![(), IoError] {
-        return write_fully(self, s.as_bytes());
+        return write_fully(self, s as []u8);
     }
 
     @[unsafe]

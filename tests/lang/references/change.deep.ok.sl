@@ -1,12 +1,12 @@
 //@ rule: ref.change
 import std.collections;
 
-fun show(all: *collections.Vec![str]) { println(all.as_slice()[0]); }
+fun show(all: *collections.Vec![str]) { println(all[..][0]); }
 
 fun main() {
     var text = String("a");
     var all = collections.Vec![str]();
-    all.push(text.as_str());
+    all.push(text[..]);
     const p = all.&;
     const read = fun[all.&]() { show(all); };
     read();
@@ -14,7 +14,7 @@ fun main() {
     // Nothing reads the old view afterwards.
     text.push_str("b");
     all = collections.Vec![str]();
-    all.push(text.as_str());
+    all.push(text[..]);
     show(all.&);
     var views = ["x", "y"];
     const q = views.&mut;

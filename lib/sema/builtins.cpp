@@ -341,9 +341,6 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
                                      const ast::CallExpr& call,
                                      source::SourceSpan span)
 {
-    if (recv_ty == mod_.types.string_ty() && call.args.empty() &&
-        (method == "as_str" || method == "as_bytes"))
-        return view_string(std::move(recv), method == "as_bytes", span);
     if (recv_ty == mod_.types.region_ty() && method == "alloc" &&
         call.args.size() == 1)
         return lower_region_alloc(std::move(recv), call.args[0], span);
@@ -362,18 +359,6 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
         hc.args.push_back(value_of(std::move(recv)));
         return std::make_unique<HirExpr>(HirExpr{
             .type = mod_.types.usize_ty(),
-            .span = span,
-            .kind = std::move(hc),
-        });
-    }
-    // Built-in `.as_bytes()` on `str`
-    if (method == "as_bytes" && call.args.empty() &&
-        std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind)) {
-        HirCall hc;
-        hc.callee_name = "__slang_str_as_bytes";
-        hc.args.push_back(value_of(std::move(recv)));
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.intern_slice(mod_.types.intern_unsigned(8)),
             .span = span,
             .kind = std::move(hc),
         });

@@ -5,7 +5,7 @@ fun main() {
     {
         const b = a.clone();
         const inner = String("inner");
-        b.set(inner.as_str());
+        b.set(inner[..]);
     }
     println(a.get()); //~ S0041
 }

@@ -7,7 +7,7 @@ fun size(usual: i64) -> i64 {
     return match env.arg(1) {
         Option.Some(text) => {
             var n = 0;
-            for digit <- text.as_bytes() { n = n * 10 + (digit - 48) as i64; }
+            for digit <- text as []u8 { n = n * 10 + (digit - 48) as i64; }
             yield n;
         }
         Option.None => usual,
@@ -28,7 +28,7 @@ fun main() {
     for round <- 0..size(1000) {
         // Otherwise the sum could be taken out of the loop, being always the same.
         values[round % 1000] = round * 3;
-        total += sum(values.as_slice()) ^ round;
+        total += sum(values[..]) ^ round;
     }
     println(f"{total}");
 }

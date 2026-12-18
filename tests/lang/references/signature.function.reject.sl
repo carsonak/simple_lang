@@ -6,7 +6,7 @@ fun main() {
     var names: col.Vec![str];
     {
         const kept = String("c");
-        fill(names.&mut, fun[kept.&]() -> str { return kept.as_str(); });
+        fill(names.&mut, fun[kept.&]() -> str { return kept[..]; });
     }
     println(names[0]); //~ S0041
     var makers: col.Vec![fun() -> i64];

@@ -171,7 +171,12 @@ const ast::Item* Parser::parse_top_item(ast::BumpArena& arena)
         support::format("unexpected token '{}' at top level",
                     lexer::describe(tok)),
         tok.span,
-        "expected 'import', 'fun', 'struct', 'enum', 'interface', 'type', or 'const'");
+        [&] {
+            std::string hint = keyword_hint(tok);
+            return hint.empty() ? std::string{"expected 'import', 'fun', 'struct', 'enum', "
+                                              "'interface', 'type', or 'const'"}
+                                : hint;
+        }());
     advance();
     return nullptr;
 }
@@ -465,7 +470,11 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
                 Code::P0003,
                 support::format("unexpected token '{}' in struct body",
                             lexer::describe(tok)),
-                tok.span, "expected field declaration or 'fun' method");
+                tok.span, [&] {
+                    std::string hint = keyword_hint(tok);
+                    return hint.empty() ? std::string{"expected field declaration or 'fun' method"}
+                                        : hint;
+                }());
             advance();
         }
         if (!recover(Boundary::Member))

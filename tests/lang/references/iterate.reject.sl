@@ -4,7 +4,7 @@ fun main() {
     var m = collections.HashMap![String, i64]();
     _ = m.insert(String("a"), 1);
     var last = "";
-    for key, value <- m { println(key); last = key.as_str(); }
+    for key, value <- m { println(key); last = key[..]; }
     _ = m.insert(String("b"), 2);
     println(last); //~ S0042
     var d = collections.Deque![String]();

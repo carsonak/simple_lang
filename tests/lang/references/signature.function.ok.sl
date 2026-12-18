@@ -8,11 +8,11 @@ fun main() {
     {
         const wanted = String("b");
         // It returns a bool, so `names` cannot get what it has captured.
-        each(names.&mut, fun[wanted.&](x: *str) -> bool { return x.* == wanted.as_str(); });
+        each(names.&mut, fun[wanted.&](x: *str) -> bool { return x.* == wanted[..]; });
     }
     println(names[0]);
     const kept = String("c");
-    fill(names.&mut, fun[kept.&]() -> str { return kept.as_str(); });
+    fill(names.&mut, fun[kept.&]() -> str { return kept[..]; });
     println(names[1]);
 }
 struct Table![T] { rows: col.Vec![T]; fun order(self: *mut Self, cmp: fun(*T, *T) -> Ordering) { arrange(self.rows.&mut, cmp); } }

@@ -5,6 +5,7 @@
 #define SLANG_LEXER_TOKEN_HPP
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -44,7 +45,6 @@ enum class TokenKind : std::uint8_t {
     KwConst,     ///< `const` immutable binding / constant declaration keyword.
     KwContinue,  ///< `continue` loop-iteration keyword.
     KwCor,       ///< `cor` call-site coroutine launch keyword.
-    KwElif,      ///< `elif` conditional branch keyword.
     KwElse,      ///< `else` conditional fallback keyword.
     KwEnum,      ///< `enum` algebraic sum-type declaration keyword.
     KwFalse,     ///< `false` boolean literal keyword.
@@ -166,6 +166,10 @@ struct Token {
 /// @param token Token to describe, such as `')'`, `'fun'` or `the name 'x'`.
 /// @return The description, quoted where it is source text.
 [[nodiscard]] std::string describe(const Token& token);
+
+/// @brief Lists every reserved word, in ASCII order.
+/// @return The spellings, such as `fun` and `return`.
+[[nodiscard]] std::span<const std::string_view> keywords() noexcept;
 
 /// @brief Formats a Token for human-readable CLI or trace output (`:line:col KIND`).
 /// @param token Token to format.

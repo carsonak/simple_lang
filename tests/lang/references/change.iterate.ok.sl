@@ -6,14 +6,14 @@ fun main() {
     all.push("a");
     all.push("b");
     // No round follows the change.
-    for item <- all.as_slice() {
+    for item <- all[..] {
         println(item);
         all.clear();
         break;
     }
     // Each loop makes its slice again.
     for _round <- 0..2 {
-        for item <- all.as_slice() { println(item); }
+        for item <- all[..] { println(item); }
         all.push("c");
     }
     // An index refers to nothing.

@@ -4,6 +4,7 @@
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -19,6 +20,22 @@
 #include <vector>
 
 namespace slang::sema {
+
+namespace {
+
+/// @brief Finds a variant of @p owner near a misspelled one.
+/// @param owner The enum that was matched.
+/// @param name The variant as written.
+/// @return A hint such as `did you mean 'Green'?`, or an empty string.
+std::string near_variant(const HirEnum& owner, std::string_view name)
+{
+    support::Closest near(name);
+    for (const auto& variant : owner.variants)
+        near.offer(variant.name);
+    return near.hint();
+}
+
+} // namespace
 
 using namespace slang::hir;
 
@@ -128,7 +145,8 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                         }
                     }
                     reject(support::format("'{}' has no variant '{}'", he.name,
-                                       vname));
+                                           vname),
+                           near_variant(he, vname));
                     return;
                 }
                 const TypeId target_ty = resolve_type(
@@ -165,7 +183,8 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                             bind_whole(p.path[0]);
                         else
                             reject(support::format("'{}' has no variant '{}'",
-                                               he.name, vname));
+                                                   he.name, vname),
+                                   near_variant(he, vname));
                         return;
                     }
                     for (const auto& v : he.variants) {

@@ -176,8 +176,8 @@ char token_class(std::string_view token)
 }
 
 /// Tokens that a text may lack.
-constexpr std::array<std::string_view, 64> kTokens{
-    " and", " as", " break", " const", " continue", " cor", " elif", " else",
+constexpr std::array<std::string_view, 63> kTokens{
+    " and", " as", " break", " const", " continue", " cor", " else",
     " enum", " false", " finally", " for", " fun", " if", " import",
     " interface", " match", " move", " mut", " not", " or", " packed", " pub",
     " region", " return", " self", " Self", " struct", " then", " true",

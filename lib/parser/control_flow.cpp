@@ -97,17 +97,11 @@ const ast::Expr* Parser::parse_if_expr(ast::BumpArena& arena,
     branches.push_back(parse_branch(start));
 
     const ast::BlockStmt* else_blk = nullptr;
-    while (check(lexer::TokenKind::KwElif) || check(lexer::TokenKind::KwElse)) {
-        const bool is_else = match(lexer::TokenKind::KwElse);
-        if (is_else && !check(lexer::TokenKind::KwIf)) {
+    while (match(lexer::TokenKind::KwElse)) {
+        if (!match(lexer::TokenKind::KwIf)) {
             else_blk = parse_block(arena);
             break;
         }
-        // One spelling; the rest is read as if it had been used.
-        if (is_else)
-            diag_.report(Code::P0001, "'else if' is written 'elif'",
-                         merge_span(previous().span.start, peek().span));
-        advance();
         const auto bstart = previous().span.start;
         branches.push_back(parse_branch(bstart));
     }
