@@ -480,16 +480,17 @@ std::string written_name(const HirFunction& fn, const TypeTable& types)
 std::string TypeTable::mangle(std::string_view base,
                               const std::vector<TypeId>& args) const
 {
-    // Every other character becomes '_' and two hex digits, so a bare "__"
-    // only separates arguments, and two lists of types never share a name:
-    // `G![[](), []i64]` and `G![(), [][]i64]` once did.
+    // Every other ASCII character becomes '_' and two hex digits, so a bare
+    // "__" only separates arguments, and two lists of types never share a
+    // name: `G![[](), []i64]` and `G![(), [][]i64]` would otherwise. Letters
+    // beyond ASCII keep their UTF-8 bytes, which no escape starts with.
     static constexpr std::string_view kHex = "0123456789abcdef";
     std::string out(base);
     for (TypeId a : args) {
         out += "__";
         for (const char c : to_string(a)) {
             if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                (c >= '0' && c <= '9')) {
+                (c >= '0' && c <= '9') || static_cast<unsigned char>(c) >= 0x80U) {
                 out.push_back(c);
             } else {
                 const auto byte = static_cast<unsigned char>(c);

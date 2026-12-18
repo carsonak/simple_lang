@@ -108,7 +108,15 @@ void render_diagnostic(const Diagnostic& diag,
             const std::size_t prefix_len = target_col - 1;
             // Preserve literal tabs before the caret so alignment matches the
             // terminal's tab stops on the source line above.
+            // A character beyond ASCII takes one column but several bytes, so
+            // only the first byte of each character moves the caret.
+            const auto continues = [&](std::size_t i) {
+                return i < text.size() &&
+                       (static_cast<unsigned char>(text[i]) & 0xC0U) == 0x80U;
+            };
             for (std::size_t i = 0; i < prefix_len; ++i) {
+                if (continues(i))
+                    continue;
                 const char ch = (i < text.size() && text[i] == '\t') ? '\t' : ' ';
                 out << ch;
             }
@@ -121,7 +129,8 @@ void render_diagnostic(const Diagnostic& diag,
                                         std::max<std::size_t>(avail, 1));
             out << '^';
             for (std::size_t i = 1; i < caret_len; ++i)
-                out << '~';
+                if (!continues(prefix_len + i))
+                    out << '~';
             out << '\n';
         }
     }

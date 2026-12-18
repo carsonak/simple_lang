@@ -346,3 +346,53 @@ TEST_CASE("Lexer reports structured caret diagnostics for malformed tokens and r
     CHECK(log_sink.str().find("[debug][lexer] end tokenize_all") !=
           std::string::npos);
 }
+
+TEST_CASE("Names may use letters beyond ASCII, in normal form C",
+          "[lexer][unicode]")
+{
+    DiagnosticEngine diag;
+    const auto toks = lex_text("größe 计数器 Δt _ñ x١ カウント数", diag);
+    CHECK_FALSE(diag.has_errors());
+    CHECK(diag.diagnostics().empty());
+    REQUIRE(toks.size() == 7);
+    CHECK(toks[0].kind == TokenKind::Identifier);
+    CHECK(toks[0].lexeme == "größe");
+    CHECK(toks[1].lexeme == "计数器");
+    CHECK(toks[2].lexeme == "Δt");
+    CHECK(toks[4].lexeme == "x١");
+    CHECK(toks[5].lexeme == "カウント数");
+}
+
+TEST_CASE("A name with a separate accent is not in normal form C",
+          "[lexer][unicode]")
+{
+    DiagnosticEngine diag;
+    // "cafe" and U+0301, which NFC joins with the 'e' into U+00E9.
+    const auto toks = lex_text("cafe\xCC\x81 cafe\xCC\x81", diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    CHECK(diag.diagnostics()[0].code == Code::L0011);
+    CHECK(diag.diagnostics()[0].hint == "write 'caf\xC3\xA9'");
+}
+
+TEST_CASE("A name mixing Cyrillic with Latin letters is reported once",
+          "[lexer][unicode]")
+{
+    DiagnosticEngine diag;
+    // The second letter is the Cyrillic 'а' (U+0430).
+    (void)lex_text("p\xD0\xB0y p\xD0\xB0y", diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    CHECK(diag.diagnostics()[0].code == Code::W0009);
+    CHECK_FALSE(diag.has_errors());
+}
+
+TEST_CASE("A character that starts no token is shown whole",
+          "[lexer][unicode]")
+{
+    DiagnosticEngine diag;
+    const auto toks = lex_text("1 \xE2\x82\xAC 2", diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    CHECK(diag.diagnostics()[0].code == Code::L0006);
+    CHECK(diag.diagnostics()[0].span.length == 3);
+    CHECK(toks[1].lexeme == "\xE2\x82\xAC");
+    CHECK(toks[2].kind == TokenKind::Integer);
+}

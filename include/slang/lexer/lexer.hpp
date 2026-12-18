@@ -5,6 +5,9 @@
 #define SLANG_LEXER_LEXER_HPP
 
 #include <cstddef>
+#include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "slang/diag/diagnostic.hpp"
@@ -67,6 +70,11 @@ private:
     Token lex_comment_line(source::SourceLocation start);
     Token lex_comment_block(source::SourceLocation start);
     Token lex_identifier_or_keyword(source::SourceLocation start, char first);
+    /// @brief Reports a name beyond ASCII that is not in NFC (L0011) or
+    ///        that mixes scripts whose letters look alike (W0009).
+    /// @param name The name, in UTF-8.
+    /// @param start Where it starts.
+    void check_unicode_name(std::string_view name, source::SourceLocation start);
     Token lex_number(source::SourceLocation start, char first);
     Token lex_string(source::SourceLocation start);
     Token lex_raw_string(source::SourceLocation start, std::size_t hash_count);
@@ -76,6 +84,8 @@ private:
     Token lex_operator_or_punct(source::SourceLocation start, char first);
 
     source::SourceReader reader_;
+    /// Names beyond ASCII already checked by check_unicode_name().
+    std::unordered_set<std::string> checked_names_;
     diag::DiagnosticEngine& diag_;
     support::Logger* logger_;
     LexerOptions options_;

@@ -4,6 +4,7 @@
 #include "slang/lexer/lexer.hpp"
 
 #include "characters.hpp"
+#include "unicode.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 
@@ -231,17 +232,56 @@ Token Lexer::lex_identifier_or_keyword(source::SourceLocation start, char first)
 
     std::string ident;
     ident.push_back(first);
+    bool beyond_ascii = false;
+    if (static_cast<unsigned char>(first) >= 0x80U) {
+        // The dispatch has checked that the whole character may start a name.
+        beyond_ascii = true;
+        const auto size = decode_after(first, reader_, 0).size;
+        for (std::size_t k = 1; k < size; ++k)
+            ident.push_back(*reader_.advance());
+    }
 
     while (auto ch = reader_.peek()) {
-        if (!is_id_continue(*ch))
+        if (is_id_continue(*ch)) {
+            ident.push_back(*reader_.advance());
+            continue;
+        }
+        if (static_cast<unsigned char>(*ch) < 0x80U)
             break;
-        ident.push_back(*reader_.advance());
+        const CodePoint c = decode_after(*ch, reader_, 1);
+        if (c.size == 0 || !is_xid_continue(c.value))
+            break;
+        beyond_ascii = true;
+        for (std::size_t k = 0; k < c.size; ++k)
+            ident.push_back(*reader_.advance());
     }
+    if (beyond_ascii)
+        check_unicode_name(ident, start);
 
     const TokenKind kind = classify_keyword(ident);
     return make_token(kind, start,
                       kind == TokenKind::Identifier ? std::move(ident)
                                                     : std::string{});
+}
+
+void Lexer::check_unicode_name(std::string_view name, source::SourceLocation start)
+{
+    // Each name is reported once per file, where it first appears.
+    if (!checked_names_.emplace(name).second)
+        return;
+    const source::SourceSpan span{start, name.size()};
+    if (const auto nfc = nfc_problem(name)) {
+        diag_.report(Code::L0011,
+                     support::format("'{}' is not in Unicode normal form C", name),
+                     span,
+                     nfc->empty() ? std::string("save the file in NFC")
+                                  : support::format("write '{}'", *nfc));
+        return;
+    }
+    if (const auto scripts = mixed_scripts(name); !scripts.empty())
+        diag_.report(Code::W0009,
+                     support::format("'{}' mixes {} letters", name, scripts),
+                     span, "write every letter of the name in one script");
 }
 
 Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
@@ -344,11 +384,17 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first)
     case ',': return make_token(TokenKind::Comma, start);
     case ';': return make_token(TokenKind::Semicolon, start);
     case '\\': return make_token(TokenKind::Backslash, start);
-    default:
+    default: {
+        // A character beyond ASCII is shown whole, and all its bytes go.
+        std::string text(1, first);
+        const auto size = decode_after(first, reader_, 0).size;
+        for (std::size_t k = 1; k < size; ++k)
+            text.push_back(*reader_.advance());
         diag_.report(
-            Code::L0006, support::format("unexpected character '{}'", first),
-            source::SourceSpan{start, 1});
-        return make_token(TokenKind::Invalid, start, std::string(1, first));
+            Code::L0006, support::format("unexpected character '{}'", text),
+            source::SourceSpan{start, text.size()});
+        return make_token(TokenKind::Invalid, start, std::move(text));
+    }
     }
 }
 
@@ -408,7 +454,9 @@ Token Lexer::next_token()
                 return lex_fstring_format_spec(start);
         }
 
-        if (is_id_start(*ch))
+        if (is_id_start(*ch) ||
+            (static_cast<unsigned char>(*ch) >= 0x80U &&
+             is_xid_start(decode_after(*ch, reader_, 0).value)))
             return lex_identifier_or_keyword(start, *ch);
         if (is_ascii_digit(*ch))
             return lex_number(start, *ch);

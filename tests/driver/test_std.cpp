@@ -3,13 +3,17 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 
+#include "slang/diag/diagnostic.hpp"
 #include "slang/driver/driver.hpp"
+#include "slang/lexer/lexer.hpp"
+#include "slang/source/source_buffer.hpp"
 #include "std_program.hpp"
 
 using namespace slang::driver;
@@ -551,4 +555,29 @@ TEST_CASE("A container cannot change while a pointer into it is used",
               .find("S0042") != std::string::npos);
     CHECK(run_std_program("slang_vec_get_ok_test",
                           head + first("return p.* - 1;")) == 0);
+}
+
+TEST_CASE("Every name in std is written in ASCII", "[driver][std][unicode]")
+{
+    // Programs may name things in any script; std stays readable and
+    // typeable everywhere, as the compiler's own sources do.
+    namespace fs = std::filesystem;
+    for (const auto& entry : fs::recursive_directory_iterator(SLANG_SOURCE_STD_DIR)) {
+        if (entry.path().extension() != ".sl")
+            continue;
+        std::ifstream in(entry.path(), std::ios::binary);
+        std::stringstream text;
+        text << in.rdbuf();
+        slang::source::SourceBuffer buffer(entry.path().string(), text.str());
+        slang::diag::DiagnosticEngine diag;
+        slang::lexer::Lexer lexer(buffer, diag);
+        for (const auto& token : lexer.tokenize_all()) {
+            if (token.kind != slang::lexer::TokenKind::Identifier)
+                continue;
+            INFO(entry.path().string() << ": " << token.lexeme);
+            CHECK(std::ranges::all_of(token.lexeme, [](char c) {
+                return static_cast<unsigned char>(c) < 0x80U;
+            }));
+        }
+    }
 }

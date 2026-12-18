@@ -18,6 +18,7 @@ SLANG_CODE(L0007, Error, "raw string without an end")
 SLANG_CODE(L0008, Error, "malformed character literal")
 SLANG_CODE(L0009, Error, "'}' without '{' in a format string")
 SLANG_CODE(L0010, Error, "format specifier without an end")
+SLANG_CODE(L0011, Error, "name not in Unicode normal form C")
 
 // Parser
 SLANG_CODE(P0001, Error, "a different token was expected")
@@ -112,6 +113,7 @@ SLANG_CODE(W0005, Warning, "name in the wrong case")
 SLANG_CODE(W0006, Warning, "function, method or type that is never used")
 SLANG_CODE(W0007, Warning, "constant that is never used")
 SLANG_CODE(W0008, Warning, "parameter that is never used")
+SLANG_CODE(W0009, Warning, "name that mixes scripts")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

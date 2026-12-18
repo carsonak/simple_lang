@@ -26,6 +26,8 @@ fun main() {
 
 The compiler knows the type from the value. It can also be written: `const limit: u8 = 3;`. Types never convert silently, so a value has to have the type that is written.
 
+A name may use the letters of any language: `const größe = 2;` and `const 计数器 = 0;` are fine. The compiler warns about a name that mixes Cyrillic letters with Latin ones, since `pаy` with a Cyrillic `а` looks just like `pay`.
+
 `var x: T;` without a value starts as zero: `0`, `false`, empty text, and for a struct the zero value of each field. A few types have no zero value, such as pointers; leaving the value out is then an error.
 
 ## Integers

@@ -16,6 +16,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [L0008](L0008.md) | malformed character literal |
 | [L0009](L0009.md) | '}' without '{' in a format string |
 | [L0010](L0010.md) | format specifier without an end |
+| [L0011](L0011.md) | name not in Unicode normal form C |
 
 ## Syntax
 
@@ -122,6 +123,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [W0006](W0006.md) | function, method or type that is never used |
 | [W0007](W0007.md) | constant that is never used |
 | [W0008](W0008.md) | parameter that is never used |
+| [W0009](W0009.md) | name that mixes scripts |
 
 ## Programs that were stopped
 
