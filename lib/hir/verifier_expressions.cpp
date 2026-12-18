@@ -561,6 +561,8 @@ void Verifier::check_covered(const HirMatch& e, source::SourceSpan span)
     for (const auto& arm : e.arms) {
         if (arm.is_wildcard)
             return;
+        for (const auto& [tag, _] : arm.fitting)
+            tags.insert(tag);
         if (arm.tag_value.has_value()) {
             tags.insert(*arm.tag_value);
             if (wanted != SIZE_MAX &&

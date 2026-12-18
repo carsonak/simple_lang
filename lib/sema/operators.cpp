@@ -43,7 +43,18 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
     if (u.op == ast::UnaryOp::Move) {
         auto inner = lower_expr(u.operand, expected);
         reject_region(*inner);
-        if (auto* lref = std::get_if<HirLocalRef>(&inner->kind)) {
+        // The expected type may have wrapped the variable, as in `move x`
+        // passed for a `Union![...]`; the move is still the variable's.
+        HirExpr* core = inner.get();
+        while (true) {
+            if (auto* wrap = std::get_if<HirUnionWrap>(&core->kind))
+                core = wrap->value.get();
+            else if (auto* box = std::get_if<HirBoxAny>(&core->kind))
+                core = box->value.get();
+            else
+                break;
+        }
+        if (auto* lref = std::get_if<HirLocalRef>(&core->kind)) {
             local_states_[lref->local_id].moved = true;
             lref->is_move = true;
             return inner;

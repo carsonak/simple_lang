@@ -117,18 +117,22 @@ void ModuleAnalyzer::pass2_lower_bodies()
     }
 
     // Drain worklist of monomorphized generic functions (may discover transitive instantiations).
+    // Interface patterns on an `Any` need the methods of every type that
+    // fits and is put in one; making them may put more types in an `Any`.
     std::size_t idx = 0;
-    while (idx < pending_mono_funs_.size()) {
-        const auto item = pending_mono_funs_[idx++];
-        if (item.ast != nullptr && item.ast->body == nullptr)
-            declare_bodyless(item.canonical_name);
-        if (item.ast != nullptr && item.ast->body != nullptr) {
-            requested_at_ = item.requested_at;
-            lower_function(item.canonical_name, item.ast, item.owner_struct,
-                           item.type_env, true);
-            requested_at_.reset();
+    do {
+        while (idx < pending_mono_funs_.size()) {
+            const auto item = pending_mono_funs_[idx++];
+            if (item.ast != nullptr && item.ast->body == nullptr)
+                declare_bodyless(item.canonical_name);
+            if (item.ast != nullptr && item.ast->body != nullptr) {
+                requested_at_ = item.requested_at;
+                lower_function(item.canonical_name, item.ast, item.owner_struct,
+                               item.type_env, true);
+                requested_at_.reset();
+            }
         }
-    }
+    } while (InterfaceValues(*this).close_any_fits());
 }
 
 namespace {
@@ -271,9 +275,12 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
         local_states_[lid].unusable = why_unusable(sig.later_params, later);
     }
 
+    left_out_branch_ = false;
     fn.body = lower_block(decl->body, {}, false, false, std::nullopt,
                           nullptr);
-    UnusedNames(*this).note_params(*decl, fn);
+    // Where `if T fits I` left code out, the generic body is what counts.
+    if (!left_out_branch_)
+        UnusedNames(*this).note_params(*decl, fn);
     pop_scope();
 
     cur_fn_ = nullptr;

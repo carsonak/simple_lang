@@ -139,6 +139,15 @@ struct AnalyzerState {
     /// the function keeps a closure's name the same whichever module is
     /// compiled, and in whatever order.
     std::map<std::string, std::size_t, std::less<>> closure_counts_;
+    /// Types that the program puts in an `Any`.
+    std::set<TypeId> any_sources_;
+    /// Interfaces that a `*I` pattern names on an `Any`.
+    std::set<TypeId> matched_ifaces_;
+    /// Pairs of interface and type already decided for `HirModule::any_fits`.
+    std::set<std::pair<TypeId, TypeId>> any_fits_decided_;
+    /// @brief Set while lowering a body when an `if T fits I` branch was left
+    ///        out, so its parameters are not reported as unused there.
+    bool left_out_branch_ = false;
 };
 
 } // namespace slang::sema

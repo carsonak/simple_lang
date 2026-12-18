@@ -484,6 +484,8 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                            : const_value_of(imported_item(*imported, e.field,
                                                           e.target->span));
             } else if constexpr (std::is_same_v<T, ast::CastExpr>) {
+                if (e.is_fits)
+                    return std::nullopt;
                 ConstantTypes types(*this);
                 const TypeId from = types.of(e.operand);
                 const auto inner = eval_const_expr(e.operand, from);

@@ -45,7 +45,7 @@ The nodes are declared and described in `include/slang/hir/hir.hpp`. `slangc bui
 
 ### Patterns
 
-- **M1**: The arms of a `match` cover every value: one for each variant, or one that takes the rest. No arm is for a variant that does not exist.
+- **M1**: The arms of a `match` cover every value: one for each variant, or one that takes the rest. An interface arm on a `Union` covers the members that fit. No arm is for a variant that does not exist.
 - **M2**: Each name in a pattern says which part of the payload it stands for, and has its type.
 
 ### Ownership

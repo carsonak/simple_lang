@@ -105,6 +105,20 @@ const ast::Expr* Parser::parse_expr(ast::BumpArena& arena, int min_bp)
             continue;
         }
 
+        // `x fits I` and `T fits I` compare like `==` and give a `bool`.
+        if (check(lexer::TokenKind::KwFits)) {
+            constexpr int kFitsBp = 5;
+            if (kFitsBp < min_bp)
+                break;
+            advance();
+            const ast::TypeNode* ty = parse_type(arena);
+            lhs = arena.make<ast::Expr>(ast::Expr{
+                .span = merge_span(lhs->span.start, ty->span),
+                .kind = ast::CastExpr{.operand = lhs, .target_type = ty, .is_fits = true},
+            });
+            continue;
+        }
+
         const auto info = lookup_infix(peek().kind);
         if (!info.has_value() || info->left_bp < min_bp)
             break;

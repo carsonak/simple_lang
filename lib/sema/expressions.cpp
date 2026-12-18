@@ -152,6 +152,8 @@ ModuleAnalyzer::lower_self_expr(source::SourceSpan span)
 std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
 {
+    if (e.is_fits)
+        return InterfaceValues(*this).fits(e, span);
     const TypeId dst = resolve_type(
         e.target_type, *cur_type_env_, cur_owner_struct_);
     // A literal takes the target type itself, so nothing is
@@ -430,17 +432,50 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_if_expr(const ast::IfExpr& e,
                         br.condition->span,
                         "remove the test; or give the value a name with "
                         "'const' if it is a switch");
+        // `if T fits I`: in generic code, the branch may use the methods of
+        // `I`; in an instance, only the branch that applies is made.
+        const auto* test = std::get_if<ast::CastExpr>(&br.condition->kind);
+        const auto type_test =
+            test != nullptr ? InterfaceValues(*this).type_test(*test) : std::nullopt;
+        if (type_test && !is_type_param(type_test->first)) {
+            if (!check_bound(type_test->first, type_test->second, std::nullopt)) {
+                left_out_branch_ = true;
+                continue;
+            }
+            left_out_branch_ = left_out_branch_ || &br != &e.branches.back() ||
+                               e.else_block != nullptr;
+            hi.else_block = lower_block(br.body, e.label, false, false,
+                                        std::nullopt, &yields);
+            break;
+        }
+        const auto outer_bounds = param_bounds_;
+        if (type_test)
+            param_bounds_[type_test->first].push_back(type_test->second);
         auto cond = lower_expr(br.condition, mod_.types.bool_ty());
         auto body = lower_block(br.body, e.label, false, false,
                                 std::nullopt, &yields);
+        param_bounds_ = outer_bounds;
         hi.branches.push_back(HirIfBranch{
             .condition = std::move(cond),
             .body = std::move(body),
         });
     }
-    if (e.else_block != nullptr) {
+    if (hi.else_block != nullptr) {
+        // A branch that always applies took the place of what follows.
+    } else if (e.else_block != nullptr) {
         hi.else_block = lower_block(e.else_block, e.label, false,
                                     false, std::nullopt, &yields);
+    }
+    if (hi.branches.empty()) {
+        // Only `T fits I` tests, decided: what remains is one block.
+        auto body = hi.else_block != nullptr ? std::move(hi.else_block)
+                                             : std::make_unique<HirBlock>();
+        body->span = span;
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = result_type(yields),
+            .span = span,
+            .kind = HirBlockExpr{.label = std::string(e.label), .body = std::move(body)},
+        });
     }
     return std::make_unique<HirExpr>(HirExpr{
         .type = result_type(yields),

@@ -365,6 +365,8 @@ struct BinaryExpr {
 struct CastExpr {
     const Expr* operand = nullptr;       ///< Source value expression.
     const TypeNode* target_type = nullptr; ///< Destination type.
+    /// `x fits I` or `T fits I` rather than `x as T`: a `bool`.
+    bool is_fits = false;
 };
 
 /// @brief Function or method call expression with optional `@(opts)` call options.

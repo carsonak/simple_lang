@@ -8,6 +8,8 @@
 #include "module_analyzer.hpp"
 
 #include <memory>
+#include <optional>
+#include <utility>
 #include <span>
 #include <string>
 #include <string_view>
@@ -80,7 +82,41 @@ public:
     void check_fits_blocks(std::span<const ast::Program* const> programs,
                            std::span<const ImportedModule> imports);
 
+    /// @brief Makes `s: *I` an arm of a `match` on an `Any` or a `Union`.
+    /// @param target The pattern's type, a pointer to an interface.
+    /// @param scrutinee The type of the matched value.
+    /// @param arm Receives what it matches.
+    /// @param span The pattern.
+    /// @return `false` after an error, when nothing is to be bound.
+    bool match_arm(TypeId target, TypeId scrutinee, HirMatchArm& arm,
+                   source::SourceSpan span);
+
+    /// @brief Decides, for each interface that a pattern names on an `Any`,
+    ///        which of the types put in an `Any` fit it, and makes their
+    ///        methods.
+    /// @return `true` when it found a new pair, whose methods may be still to
+    ///         lower.
+    bool close_any_fits();
+
+    /// @brief Lowers `x fits I`, as `match x { _: *I => true, _ => false }`,
+    ///        or `T fits I`, a `bool` decided while compiling.
+    /// @param e The expression.
+    /// @param span Where it is.
+    /// @return A `bool`.
+    std::unique_ptr<HirExpr> fits(const ast::CastExpr& e, source::SourceSpan span);
+
+    /// @brief Reads `T fits I` written about a type.
+    /// @param e The test.
+    /// @return The type and the bound, or nothing for a test of a value or
+    ///         after an error.
+    std::optional<std::pair<TypeId, Bound>> type_test(const ast::CastExpr& e);
+
 private:
+    /// @brief Builds the type that an expression such as `json.Value` names.
+    /// @param expr An expression that names_type() accepts.
+    /// @return The type as written, or null.
+    const ast::TypeNode* type_written(const ast::Expr* expr);
+
     /// @brief Checks one `fits` block.
     /// @param fits The block.
     /// @param prefix The module it is written in.

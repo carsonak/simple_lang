@@ -192,6 +192,69 @@ Ada
 
 The block must hold every method of the interface and nothing else, so a missing or misspelled method is reported at the block, not where the type is used later. Bounds on the type's parameters make the fit hold only for some of its instances: `fits core.Display for Pair![A: core.Display, B: core.Display] { ... }` lets a `Pair` be printed when both of its parts can be.
 
+### Asking whether a type fits
+
+`T fits Named` is `true` or `false`, known while compiling. Inside `if T fits Named { ... }`, a value of type `T` has the methods of `Named`, and each instance of the function keeps only the branch that applies to it:
+
+```slang run
+interface Named {
+    fun name(self: *Self) -> str;
+}
+
+struct Ship { title: str; fun name(self: *Self) -> str { return self.title; } }
+
+fun label![T](x: *T) -> str {
+    if T fits Named {
+        return x.name();
+    } else {
+        return "(no name)";
+    }
+}
+
+fun main() {
+    const ship = Ship.{ title: "Ada" };
+    println(label(ship.&));
+    println(label(42.&));
+    assert(Ship fits Named);
+}
+```
+
+```text output
+Ada
+(no name)
+```
+
+A value whose type is known only while the program runs, in an `Any` or a `Union![...]`, is taken as an interface by a `match` arm: `s: *Named => s.name()` matches when the value's type fits, and `x fits Named` asks the same question without taking it.
+
+```slang run
+interface Named {
+    fun name(self: *Self) -> str;
+}
+
+struct Ship { title: str; fun name(self: *Self) -> str { return self.title; } }
+
+fun describe(a: Any) -> str {
+    return match a {
+        s: *Named => s.name(),
+        _: i64 => "a number",
+        _ => "something else",
+    };
+}
+
+fun main() {
+    const ship = Ship.{ title: "Ada" } as Any;
+    println(describe(ship));
+    println(describe(7 as Any));
+    println(ship fits Named);
+}
+```
+
+```text output
+Ada
+a number
+true
+```
+
 ### Values of different types
 
 `greet` is made once for each type that it is called with. A list where each element has another type needs something else: an `Owned![Named]` owns a value of any type that fits, and a `*Named` lends one. Both are made with `as`:

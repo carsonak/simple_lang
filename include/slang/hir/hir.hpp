@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -252,6 +253,12 @@ struct HirMatchArm {
     std::unique_ptr<HirExpr> literal = {};     ///< Compared value where no tag exists (`str`, `bigint`, floats, wide integers).
     std::vector<LocalId> bound_locals;         ///< Locals bound by payload destructuring.
     std::vector<std::uint32_t> bound_payload_indices; ///< Payload position of each `bound_locals` entry (enum arms only).
+    /// For `s: *I` on an `Any` or a `Union`: the interface `I`. The arm takes
+    /// every value whose type fits, as a `*I`; for an `Any`, the types are
+    /// `HirModule::any_fits`.
+    TypeId by_interface = kInvalidTypeId;
+    /// For such an arm on a `Union`: each member that fits, by tag and type.
+    std::vector<std::pair<std::int64_t, TypeId>> fitting = {};
     std::unique_ptr<HirBlock> body;            ///< Arm body block.
 };
 
@@ -575,6 +582,9 @@ struct HirModule {
     std::deque<HirStruct> structs;          ///< All concrete & monomorphized structs.
     std::deque<HirEnum> enums;              ///< All concrete enums.
     std::vector<HirInterface> interfaces;   ///< All structural interfaces.
+    /// For each interface that a pattern names on an `Any`: the types put in
+    /// an `Any` anywhere in the program that fit it.
+    std::map<TypeId, std::vector<TypeId>> any_fits = {};
     std::vector<HirConst> consts;           ///< All compile-time constants.
     std::deque<HirFunction> functions;      ///< All concrete & monomorphized functions.
 };

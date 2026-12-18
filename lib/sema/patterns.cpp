@@ -2,6 +2,7 @@
 /// @brief `match`, patterns in `if`, and `select`.
 
 #include "module_analyzer.hpp"
+#include "interface_values.hpp"
 
 #include "slang/support/format.hpp"
 #include "slang/support/spelling.hpp"
@@ -156,6 +157,15 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                 }
                 const TypeId target_ty = resolve_type(
                     p.type, *cur_type_env_, cur_owner_struct_);
+                if (InterfaceValues(*this).behind(target_ty) != kInvalidTypeId) {
+                    if (InterfaceValues(*this).match_arm(target_ty, scrut_ty, ha,
+                                                         pat->span))
+                        ha.bound_locals.push_back(declare_local(
+                            p.binding, target_ty, is_const, false,
+                            name_span(p.binding), std::nullopt, std::nullopt,
+                            std::nullopt));
+                    return;
+                }
                 ha.is_type_match = true;
                 ha.match_type = target_ty;
                 if (const auto* ut = std::get_if<UnionType>(
@@ -408,6 +418,9 @@ void ModuleAnalyzer::check_match_arms(const HirMatch& hm,
     std::set<std::int64_t> seen;
     std::set<std::string> seen_literals;
     const auto is_repeated = [&](const HirMatchArm& arm) {
+        // An interface arm takes the members that fit and are still left.
+        for (const auto& [tag, _] : arm.fitting)
+            seen.insert(tag);
         if (arm.tag_value)
             return !seen.insert(*arm.tag_value).second;
         if (arm.literal == nullptr)

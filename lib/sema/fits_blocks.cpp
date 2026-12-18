@@ -1,11 +1,15 @@
 /// @file
-/// @brief The check of `fits I for T { ... }` blocks.
+/// @brief `fits I for T { ... }` blocks, interfaces in patterns, and `fits`
+///        tests.
 
 #include "interface_values.hpp"
 
 #include "slang/support/format.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -104,6 +108,160 @@ void InterfaceValues::check_fits(const ast::FitsDecl& fits, const std::string& p
                                       fits.owner, iface_name),
                       fits.span, std::move(detail));
     done();
+}
+
+bool InterfaceValues::match_arm(TypeId target, TypeId scrutinee,
+                                HirMatchArm& arm, source::SourceSpan span)
+{
+    ModuleAnalyzer& s = sema_;
+    auto& types = s.mod_.types;
+    const auto* pointer = std::get_if<PointerType>(&types.get(target).kind);
+    if (pointer == nullptr || pointer->is_mut) {
+        s.diag_.report(Code::S0027, "an interface pattern binds a '*I'", span,
+                       "write 's: *Shape'; the value stays where it is");
+        return false;
+    }
+    const TypeId iface = pointer->pointee;
+    const auto& it = std::get<InterfaceType>(types.get(iface).kind);
+    const Bound bound{.kind = Bound::Interface,
+                      .iface = s.interface_name_to_type_.at(it.name),
+                      .args = it.args};
+    arm.is_type_match = true;
+    arm.match_type = target;
+    arm.by_interface = iface;
+    if (scrutinee == types.any_ty()) {
+        s.matched_ifaces_.insert(iface);
+        return true;
+    }
+    if (const auto* ut = std::get_if<UnionType>(&types.get(scrutinee).kind)) {
+        for (std::size_t i = 0; i < ut->members.size(); ++i) {
+            const TypeId m = ut->members[i];
+            const auto& kind = types.get(m).kind;
+            if ((std::holds_alternative<StructType>(kind) ||
+                 std::holds_alternative<EnumType>(kind)) &&
+                s.check_bound(m, bound, std::nullopt))
+                arm.fitting.emplace_back(static_cast<std::int64_t>(i), m);
+        }
+        return true;
+    }
+    s.diag_.report(Code::S0027,
+                   support::format("a value of type '{}' always has that type, "
+                                   "so no interface pattern can choose",
+                                   types.to_string(scrutinee)),
+                   span, "match an 'Any' or a 'Union'; or call the methods directly");
+    return false;
+}
+
+bool InterfaceValues::close_any_fits()
+{
+    ModuleAnalyzer& s = sema_;
+    auto& types = s.mod_.types;
+    bool found = false;
+    // Copied: deciding makes methods, which may meet more types.
+    const auto ifaces = s.matched_ifaces_;
+    const auto sources = s.any_sources_;
+    for (const TypeId iface : ifaces) {
+        const auto& it = std::get<InterfaceType>(types.get(iface).kind);
+        const Bound bound{.kind = Bound::Interface,
+                          .iface = s.interface_name_to_type_.at(it.name),
+                          .args = it.args};
+        for (const TypeId type : sources) {
+            if (!s.any_fits_decided_.emplace(iface, type).second)
+                continue;
+            const auto& kind = types.get(type).kind;
+            if (!std::holds_alternative<StructType>(kind) &&
+                !std::holds_alternative<EnumType>(kind))
+                continue;
+            if (!s.check_bound(type, bound, std::nullopt))
+                continue;
+            s.mod_.any_fits[iface].push_back(type);
+            found = true;
+        }
+    }
+    return found;
+}
+
+std::optional<std::pair<TypeId, Bound>>
+InterfaceValues::type_test(const ast::CastExpr& e)
+{
+    ModuleAnalyzer& s = sema_;
+    if (!e.is_fits || !s.names_type(e.operand))
+        return std::nullopt;
+    const ast::TypeNode* written = type_written(e.operand);
+    if (written == nullptr)
+        return std::nullopt;
+    const auto& env = *s.cur_type_env_;
+    const TypeId type = s.resolve_type(written, env, s.cur_owner_struct_);
+    const auto bound = s.resolve_bound(e.target_type, env);
+    if (!bound || type == s.mod_.types.error_ty())
+        return std::nullopt;
+    return std::pair{type, *bound};
+}
+
+const ast::TypeNode* InterfaceValues::type_written(const ast::Expr* expr)
+{
+    auto& arena = sema_.derived_code_;
+    std::vector<std::string_view> path;
+    std::span<const ast::TypeNode*> args;
+    if (const auto* id = std::get_if<ast::IdentExpr>(&expr->kind)) {
+        path.push_back(id->name);
+        args = id->generic_args;
+    } else if (const auto* field = std::get_if<ast::FieldExpr>(&expr->kind)) {
+        const auto* mod = std::get_if<ast::IdentExpr>(&field->target->kind);
+        if (mod == nullptr)
+            return nullptr;
+        path = {mod->name, field->field};
+        args = field->generic_args;
+    } else {
+        return nullptr;
+    }
+    return arena.make<ast::TypeNode>(ast::TypeNode{
+        .span = expr->span,
+        .kind = ast::NamedType{.path = arena.alloc_span(path), .generic_args = args}});
+}
+
+std::unique_ptr<HirExpr> InterfaceValues::fits(const ast::CastExpr& e,
+                                               source::SourceSpan span)
+{
+    ModuleAnalyzer& s = sema_;
+    auto& types = s.mod_.types;
+    if (s.names_type(e.operand)) {
+        // A type fits or not whatever the program does, so the answer is a
+        // constant; in an instance of a generic function, for its arguments.
+        const auto test = type_test(e);
+        const bool ok = test && s.check_bound(test->first, test->second, std::nullopt);
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = types.bool_ty(), .span = span, .kind = HirBoolLit{.value = ok}});
+    }
+    // `x fits I` is exactly `match x { _: *I => true, _ => false }`.
+    auto& arena = s.derived_code_;
+    const auto* pointer = arena.make<ast::TypeNode>(ast::TypeNode{
+        .span = e.target_type->span,
+        .kind = ast::PointerType{.is_mut = false, .pointee = e.target_type}});
+    const auto literal = [&](bool value) {
+        return arena.make<ast::Expr>(
+            ast::Expr{.span = span, .kind = ast::BoolLitExpr{.value = value}});
+    };
+    std::vector<ast::MatchArm> arms{
+        ast::MatchArm{
+            .pattern = arena.make<ast::Pattern>(ast::Pattern{
+                .span = e.target_type->span,
+                .kind = ast::TypePattern{.binding = "_", .type = pointer}}),
+            .block_body = nullptr,
+            .expr_body = literal(true),
+            .span = span},
+        ast::MatchArm{
+            .pattern = arena.make<ast::Pattern>(
+                ast::Pattern{.span = span, .kind = ast::WildcardPattern{}}),
+            .block_body = nullptr,
+            .expr_body = literal(false),
+            .span = span},
+    };
+    const auto* match = arena.make<ast::Expr>(ast::Expr{
+        .span = span,
+        .kind = ast::MatchExpr{.label = {}, .scrutinee = e.operand,
+                               .arms = arena.alloc_span(arms)}});
+    return s.lower_expr(match, types.bool_ty());
 }
 
 } // namespace slang::sema

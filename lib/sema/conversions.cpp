@@ -166,6 +166,9 @@ ModuleAnalyzer::wrap_implicit_conversion(std::unique_ptr<HirExpr> res,
     if (expected == mod_.types.any_ty() &&
         res->type != mod_.types.void_ty()) {
         const TypeId src = res->type;
+        // An interface pattern on an `Any` may meet this type.
+        if (!mentions_param(src))
+            any_sources_.insert(src);
         return std::make_unique<HirExpr>(HirExpr{
             .type = expected,
             .span = sp,

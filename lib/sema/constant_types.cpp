@@ -54,7 +54,7 @@ TypeId ConstantTypes::of(const ast::Expr* expr)
                            : named(sema_.imported_item(*imported, e.field,
                                                        e.target->span));
             } else if constexpr (std::is_same_v<T, ast::CastExpr>) {
-                return target(e.target_type);
+                return e.is_fits ? sema_.mod_.types.bool_ty() : target(e.target_type);
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
                 return of(e.operand);
             } else if constexpr (std::is_same_v<T, ast::BinaryExpr>) {

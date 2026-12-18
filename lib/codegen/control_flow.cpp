@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -308,7 +309,8 @@ void IrEmitter::own_unbound_payload(const HirMatch& hm, const HirMatchArm& arm,
     const TypeId type = hm.scrutinee->type;
     const auto* et = std::get_if<EnumType>(&hir_.types.get(type).kind);
     if (et == nullptr || !arm.tag_value.has_value()) {
-        if (arm.bound_locals.empty())
+        // An interface arm only lends the value, which ends with the arm.
+        if (arm.bound_locals.empty() || arm.by_interface != kInvalidTypeId)
             push_drop(type, place, nullptr);
         return;
     }
@@ -394,9 +396,52 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty)
     });
 
     bool default_used = false;
+    // An interface arm adds a case for each type that fits and that no
+    // earlier arm took; a switch takes each value once.
+    std::set<std::uint64_t> cases;
     for (const auto& arm : hm.arms) {
         llvm::BasicBlock* arm_bb = nullptr;
-        if (arm.literal != nullptr) {
+        llvm::Value* iface_slot = nullptr;
+        if (arm.by_interface != kInvalidTypeId) {
+            arm_bb = llvm::BasicBlock::Create(ctx_, "match.iface", cur_llvm_fn_);
+            llvm::Type* fat = lower_type(arm.match_type);
+            iface_slot = create_entry_alloca(fat, "match.iface.val");
+            std::vector<std::pair<std::uint64_t, TypeId>> options;
+            if (is_any) {
+                if (const auto it = hir_.any_fits.find(arm.by_interface);
+                    it != hir_.any_fits.end())
+                    for (const TypeId t : it->second)
+                        options.emplace_back(fnv1a64(hir_.types.to_string(t)), t);
+            } else {
+                for (const auto& [tag, t] : arm.fitting)
+                    options.emplace_back(static_cast<std::uint64_t>(tag), t);
+            }
+            for (const auto& [value, type] : options) {
+                if (!cases.insert(value).second)
+                    continue;
+                auto* case_bb =
+                    llvm::BasicBlock::Create(ctx_, "match.fits", cur_llvm_fn_);
+                sw->addCase(llvm::ConstantInt::get(
+                                llvm::cast<llvm::IntegerType>(tag_val->getType()),
+                                value, !is_any),
+                            case_bb);
+                builder_.SetInsertPoint(case_bb);
+                // The value stays where it is: in the box, or in the word of
+                // the `Any` itself, or in the union's payload.
+                llvm::Value* at =
+                    !is_any ? builder_.CreateStructGEP(scrut->getType(), place, 1)
+                    : is_boxed_in_any(type)
+                        ? any_data_ptr
+                        : spill(builder_.CreatePtrToInt(any_data_ptr, i64_ty_),
+                                "any.inline");
+                llvm::Value* value_of = llvm::PoisonValue::get(fat);
+                value_of = builder_.CreateInsertValue(value_of, at, 0);
+                value_of = builder_.CreateInsertValue(
+                    value_of, interface_table(type, arm.by_interface), 1);
+                builder_.CreateStore(value_of, iface_slot);
+                builder_.CreateBr(arm_bb);
+            }
+        } else if (arm.literal != nullptr) {
             builder_.SetInsertPoint(compare_bb);
             llvm::Value* is_equal = emit_binary_values(
                 ast::BinaryOp::Eq, hm.scrutinee->type, scrut,
@@ -419,7 +464,8 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty)
                 (is_any && arm.is_type_match)
                     ? fnv1a64(hir_.types.to_string(arm.match_type))
                     : static_cast<std::uint64_t>(*arm.tag_value);
-            sw->addCase(
+            if (cases.insert(case_val).second)
+                sw->addCase(
                 llvm::ConstantInt::get(
                     llvm::cast<llvm::IntegerType>(tag_val->getType()),
                     case_val, !is_any),
@@ -433,7 +479,9 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty)
         // Bind destructured enum/Any/Union payload locals or wildcard binding.
         for (std::uint32_t i = 0; i < arm.bound_locals.size(); ++i) {
             const LocalId lid = arm.bound_locals[i];
-            if (is_enum && arm.tag_value.has_value()) {
+            if (iface_slot != nullptr) {
+                bind_matched(lid, iface_slot, false);
+            } else if (is_enum && arm.tag_value.has_value()) {
                 const auto eid =
                     std::get<EnumType>(
                         hir_.types.get(hm.scrutinee->type).kind)
