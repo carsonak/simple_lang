@@ -68,6 +68,20 @@ pub struct Percent {
 
 The standard library is imported in the same way: `import std.env;`. `Option`, `Result`, and `Ordering` need no import.
 
+### Builds reuse what did not change
+
+Each module is compiled once and kept in a cache, so the next `build`, `run`, or `test` only compiles the modules that changed. A new body for a function recompiles its own module; a new signature or type recompiles the modules that import it too. This needs no option, and optimised builds benefit as well.
+
+`slangc cache` shows where the cache is and how much it holds. It keeps 1 GiB at most; set another size in `slang.toml`, or put the cache elsewhere:
+
+```toml
+[cache]
+dir = "build/cache"
+limit = "4G"
+```
+
+`slangc cache --clean` empties it. That is never needed for correct builds, only to free the space.
+
 ## Tests
 
 Tests stand in files that end in `_test.sl`, beside the code that they test. They belong to the same module, so they reach names without `pub` too:
