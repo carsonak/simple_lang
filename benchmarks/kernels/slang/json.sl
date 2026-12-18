@@ -1,5 +1,4 @@
 /// Reads the JSON file on the command line three times.
-import std.core;
 import std.env;
 import std.fs;
 import std.json;

@@ -80,7 +80,7 @@ def build(language: str, name: str, out: Path, slangc: Path) -> list[str] | None
         return build_with_cargo(name, out)
     program = out / f"{language}-{name}"
     if language == "slang":
-        command = [str(slangc), "build", "-O3", "-o", str(program), str(source)]
+        command = [str(slangc), "build", "-O3", "--deny-warnings", "-o", str(program), str(source)]
     elif language == "go":
         command = ["go", "build", "-o", str(program), str(source)]
     else:
