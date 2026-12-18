@@ -7,6 +7,7 @@
 
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,12 @@ struct EmitOptions {
     /// info and the messages of traps name them, and a failed `assert` quotes
     /// them. May be empty; they must live as long as the emission.
     std::vector<const source::SourceBuffer*> sources = {};
+    /// When set, only the code of this module (`std.core`; empty for the
+    /// program's own) is emitted, and the functions of other modules are only
+    /// declared. Instances of generic functions and closures, which any module
+    /// can need, are emitted where they are used, as `linkonce_odr`. A library
+    /// module gets all its functions, so that its object serves every program.
+    std::optional<std::string> unit = {};
 };
 
 /// @brief Lowers a verified Typed hir::HirModule into an `llvm::Module` bound to @p backend.

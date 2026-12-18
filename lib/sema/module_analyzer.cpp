@@ -136,6 +136,7 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name)
         return;
     HirFunction fn;
     fn.name = name;
+    fn.module = sig.module_prefix;
     fn.is_pub = sig.ast->is_pub;
     fn.is_extern = sig.ast->is_extern;
     if (mark != sig.ast->attrs.end())
@@ -229,6 +230,7 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
     pop_scope();
 
     cur_fn_ = nullptr;
+    fn.module = cur_module_prefix_;
     cur_module_prefix_.clear();
     cur_type_env_ = nullptr;
     mod_.functions.push_back(std::move(fn));

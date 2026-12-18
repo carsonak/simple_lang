@@ -598,6 +598,7 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
     active_regions_ = std::move(saved_active_regions);
     cur_declares_return_ = saved_declares_return;
 
+    lifted.module = cur_module_prefix_;
     mod_.functions.push_back(std::move(lifted));
 
     return std::make_unique<HirExpr>(HirExpr{

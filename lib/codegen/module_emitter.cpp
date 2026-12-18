@@ -151,21 +151,34 @@ std::expected<void, std::string> IrEmitter::emit()
 
 void IrEmitter::emit_function_bodies(bool all)
 {
+    // In a unit, a function that any module may need is made where it is
+    // used; the rest belongs to the module whose source holds it.
+    const auto on_demand = [](const HirFunction& fn) {
+        return fn.is_monomorphized || fn.is_closure_lifted;
+    };
     std::vector<const HirFunction*> waiting;
     for (const auto& fn : hir_.functions) {
-        if (!fn.is_extern && fn.intrinsic_name.empty() && fn.body != nullptr)
-            waiting.push_back(&fn);
+        if (fn.is_extern || !fn.intrinsic_name.empty() || fn.body == nullptr)
+            continue;
+        if (opts_.unit && !on_demand(fn) && fn.module != *opts_.unit)
+            continue;
+        waiting.push_back(&fn);
     }
     // Each body can be the first to use other functions.
     for (bool found = true; found;) {
         found = false;
         std::vector<const HirFunction*> unused;
         for (const HirFunction* fn : waiting) {
-            if ((!all || is_std_declaration(fn->name)) &&
-                fn_map_.at(fn->name)->use_empty()) {
+            const bool optional =
+                opts_.unit ? on_demand(*fn) || (!all && fn->module.empty())
+                           : !all || is_std_declaration(fn->name);
+            if (optional && fn_map_.at(fn->name)->use_empty()) {
                 unused.push_back(fn);
                 continue;
             }
+            if (opts_.unit && on_demand(*fn))
+                fn_map_.at(fn->name)->setLinkage(
+                    llvm::Function::LinkOnceODRLinkage);
             emit_function_body(*fn);
             if (fn->is_suspending)
                 emit_coro_dual_entry(*fn);

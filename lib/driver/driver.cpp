@@ -5,6 +5,7 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Linker/Linker.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -436,7 +438,7 @@ private:
     make_ir(codegen::LlvmBackendContext& backend, const hir::HirModule& hir,
             const codegen::EmitOptions& emit_opts)
     {
-        auto module = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
+        auto module = emit_units(backend, hir, emit_opts);
         if (!module) {
             fail("codegen", module.error());
             return nullptr;
@@ -448,6 +450,49 @@ private:
             return nullptr;
         }
         return std::move(*module);
+    }
+
+    /// @brief Emits each module of the program on its own and joins them.
+    ///
+    /// The program's own code comes first, with the entry; each library
+    /// module after it, as a cached object of it would be made.
+    /// @param backend Owner of the LLVM context.
+    /// @param hir Checked program.
+    /// @param emit_opts What to emit for the program's own module.
+    /// @return The joined IR, or what went wrong.
+    std::expected<std::unique_ptr<llvm::Module>, std::string>
+    emit_units(codegen::LlvmBackendContext& backend, const hir::HirModule& hir,
+               codegen::EmitOptions emit_opts)
+    {
+        std::set<std::string> libraries;
+        for (const auto& fn : hir.functions) {
+            if (!fn.module.empty() && fn.body != nullptr)
+                libraries.insert(fn.module);
+        }
+        emit_opts.unit = std::string();
+        auto joined = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
+        if (!joined)
+            return joined;
+        llvm::Linker linker(**joined);
+        for (const std::string& name : libraries) {
+            codegen::EmitOptions library = emit_opts;
+            library.unit = name;
+            library.emit_entry_shim = false;
+            library.emit_run_entry = false;
+            library.tests.clear();
+            auto unit = codegen::emit_llvm_ir(backend, hir, library, &logger_);
+            if (!unit)
+                return unit;
+            if (linker.linkInModule(std::move(*unit)))
+                return std::unexpected("cannot join the code of " + name);
+        }
+        // Joined, each instance exists once, and may be shared by callers
+        // that the optimiser would otherwise each give a copy.
+        for (llvm::Function& fn : **joined) {
+            if (fn.hasLinkOnceODRLinkage())
+                fn.setLinkage(llvm::Function::ExternalLinkage);
+        }
+        return joined;
     }
 
     /// @brief Writes an object file and the `.slmod` beside it.

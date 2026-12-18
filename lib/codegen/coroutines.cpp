@@ -26,8 +26,9 @@ using namespace slang::hir;
 void IrEmitter::emit_coro_dual_entry(const HirFunction& fn)
 {
     auto* ft = llvm::FunctionType::get(ptr_ty_, {}, false);
-    auto* coro_fn = llvm::Function::Create(
-        ft, llvm::Function::ExternalLinkage, symbol_name(fn) + "$coro", mod_);
+    // Made beside its function, so it is shared as that function is.
+    auto* coro_fn = llvm::Function::Create(ft, fn_map_.at(fn.name)->getLinkage(),
+                                           symbol_name(fn) + "$coro", mod_);
     coro_fn->addFnAttr(llvm::Attribute::PresplitCoroutine);
 
     auto* entry = llvm::BasicBlock::Create(ctx_, "entry", coro_fn);
