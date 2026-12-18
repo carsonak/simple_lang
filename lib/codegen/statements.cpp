@@ -45,7 +45,11 @@ void IrEmitter::emit_stmt(const HirStmt& stmt)
             llvm::DILocation::get(ctx_, line, col, cur_di_sp_));
     }
     const std::size_t depth = cleanups_.size();
+    // A check that the statement makes itself, such as the overflow of `+=`,
+    // is reported where the statement is; expressions inside narrow it.
+    const source::SourceSpan outer = std::exchange(cur_span_, stmt.span);
     std::visit([this](const auto& s) { emit_stmt_kind(s); }, stmt.kind);
+    cur_span_ = outer;
     end_statement(depth);
 }
 

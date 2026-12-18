@@ -103,3 +103,17 @@ fun main() -> i32 {
 })SL",
                           "./program > /dev/null") == 0);
 }
+
+TEST_CASE("A trap names the line of the statement that failed",
+          "[driver][output]")
+{
+    // `+=` checks the result itself, outside any expression; the line is the
+    // statement's, not the start of the file.
+    CHECK(run_std_program("slang_trap_line", R"SL(fun main() {
+    var x: u8 = 255;
+    x += 1;
+    println(x);
+})SL",
+                          "(./program 2> err; grep -q 'main.sl:3:' err || "
+                          "{ cat err; exit 1; })") == 0);
+}
