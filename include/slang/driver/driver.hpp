@@ -31,6 +31,7 @@ enum class Command : std::uint8_t {
     Test,    ///< `test`: build and run the functions marked `@[test]`.
     Explain, ///< `explain`: print what codes mean.
     Repl,    ///< `repl`: read, evaluate, print.
+    Clean,   ///< `clean`: empty the cache of compiled modules.
 };
 
 /// @brief What `slangc build` makes (`--emit`).

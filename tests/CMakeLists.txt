@@ -19,6 +19,9 @@ target_compile_definitions(
     slang_test_core PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
 )
 
+# Builds made by tests keep their modules here, not in the user's cache
+set(SLANG_TEST_ENVIRONMENT "SLANG_CACHE_DIR=${CMAKE_BINARY_DIR}/test-cache")
+
 # slang_add_test(<name> [USES_LLVM] SOURCES <file>... LIBRARIES <target>...)
 function(slang_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "USES_LLVM" "" "SOURCES;LIBRARIES")
@@ -32,7 +35,9 @@ function(slang_add_test name)
     else()
         slang_use_pch(slang_pch_tests ${name})
     endif()
-    catch_discover_tests(${name})
+    catch_discover_tests(
+        ${name} PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+    )
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)
@@ -84,6 +89,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         test_driver USES_LLVM
         SOURCES
             driver/std_program.cpp
+            driver/test_build_cache.cpp
             driver/test_driver.cpp
             driver/test_json.cpp
             driver/test_language.cpp
@@ -130,6 +136,22 @@ endif()
 if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_FUZZING)
     add_subdirectory(fuzz)
 endif()
+
+# Every other test of this directory and the ones below it
+function(slang_set_test_environment directory)
+    get_property(tests DIRECTORY ${directory} PROPERTY TESTS)
+    if(tests)
+        set_tests_properties(
+            ${tests} DIRECTORY ${directory} PROPERTIES ENVIRONMENT
+                                                    "${SLANG_TEST_ENVIRONMENT}"
+        )
+    endif()
+    get_property(children DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
+    foreach(child IN LISTS children)
+        slang_set_test_environment(${child})
+    endforeach()
+endfunction()
+slang_set_test_environment(${CMAKE_CURRENT_SOURCE_DIR})
 
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)
     add_executable(slang_benchmarks benchmarks/bench_compiler.cpp)

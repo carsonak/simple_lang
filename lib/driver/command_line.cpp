@@ -69,6 +69,12 @@ constexpr std::array kCommands{
                 "Prints the page of each code, with a wrong and a right example."},
     CommandInfo{"repl", Command::Repl, "",
                 "Read, evaluate, and print, one line at a time", ""},
+    CommandInfo{"clean", Command::Clean, "",
+                "Empty the cache of compiled modules",
+                "Builds keep each compiled module in $SLANG_CACHE_DIR, else "
+                "$XDG_CACHE_HOME/slang, else ~/.cache/slang, and use it again "
+                "while its sources and options stay the same. The cache keeps at "
+                "most 1 GiB by itself."},
     CommandInfo{"help", Command::Help, "[<command>]",
                 "Show this text, or the options of a command", ""},
 };
@@ -395,6 +401,10 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
     case Command::Repl:
         if (count != 0)
             return std::unexpected("'slangc repl' takes no files");
+        return {};
+    case Command::Clean:
+        if (count != 0)
+            return std::unexpected("'slangc clean' takes no files");
         return {};
     case Command::Explain:
         if (count == 0)

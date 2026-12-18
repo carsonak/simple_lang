@@ -545,6 +545,7 @@ struct HirFunction {
     std::string traps;             ///< Code in `@[traps("...")]` that the test must stop with, or empty.
     std::string intrinsic_name;    ///< Non-empty when marked `@[intrinsic("...")]`.
     bool is_monomorphized = false; ///< `true` if instantiated from a generic template.
+    bool is_instance = false;      ///< `true` for a generic function's instance or a method of a generic type's instance: made where a program needs it.
     bool allocates = false;        ///< `true` when function receives implicit active `Region*`.
     bool is_suspending = false;    ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
     std::vector<LocalId> params;   ///< Formal parameter local IDs.

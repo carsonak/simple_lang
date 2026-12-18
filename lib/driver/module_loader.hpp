@@ -6,6 +6,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <set>
 #include <span>
@@ -52,6 +53,10 @@ struct LoadedModules {
     /// write; their warnings are not shown. `std` counts as written when its
     /// tests are run.
     std::set<std::uint32_t> foreign_files;
+    /// Modules that each module imports itself, by canonical name.
+    std::map<std::string, std::vector<std::string>> direct_imports;
+    /// Files of each module, by canonical name, as `file_id()`s.
+    std::map<std::string, std::vector<std::uint32_t>> module_files;
 };
 
 /// @brief Reads and parses every module that a program needs.

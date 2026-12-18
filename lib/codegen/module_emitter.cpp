@@ -154,7 +154,7 @@ void IrEmitter::emit_function_bodies(bool all)
     // In a unit, a function that any module may need is made where it is
     // used; the rest belongs to the module whose source holds it.
     const auto on_demand = [](const HirFunction& fn) {
-        return fn.is_monomorphized || fn.is_closure_lifted;
+        return fn.is_instance || fn.is_closure_lifted;
     };
     std::vector<const HirFunction*> waiting;
     for (const auto& fn : hir_.functions) {

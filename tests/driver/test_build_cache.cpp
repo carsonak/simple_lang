@@ -1,0 +1,186 @@
+/// @file
+/// @brief Builds compile only the modules whose code may have changed.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "slang/driver/driver.hpp"
+#include "slang/support/logger.hpp"
+
+using namespace slang::driver;
+
+namespace {
+
+namespace fs = std::filesystem;
+
+/// @brief What one build did.
+struct Built {
+    int status = 0;                 ///< Exit status of the build.
+    std::set<std::string> compiled; ///< Modules translated again.
+    std::set<std::string> reused;   ///< Modules taken from the cache.
+};
+
+/// @brief Writes a file, replacing what was there.
+/// @param path The file.
+/// @param text Its new contents.
+void write(const fs::path& path, const std::string& text)
+{
+    std::ofstream(path) << text;
+}
+
+/// @brief Builds the program of @p dir with the cache in @p cache.
+/// @param dir Directory of `main.sl`.
+/// @param debug_info Whether to build with `-g`, an option that changes code.
+/// @return Status, and the modules compiled and reused.
+Built build(const fs::path& dir, bool debug_info = false)
+{
+    DriverOptions opts;
+    opts.command = Command::Build;
+    opts.input_files = {(dir / "main.sl").string()};
+    opts.output_path = (dir / "program").string();
+    opts.emit_debug_info = debug_info;
+    opts.log_level = slang::support::LogLevel::Info;
+    opts.log_categories = slang::support::LogCategory::Driver;
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    std::ostringstream log;
+    Built built;
+    built.status = driver.run(in, out, err, &log);
+    std::istringstream lines(log.str());
+    for (std::string line; std::getline(lines, line);) {
+        for (const auto& [word, into] :
+             {std::pair{std::string("] compiled "), &built.compiled},
+              std::pair{std::string("] reused "), &built.reused}}) {
+            if (const auto at = line.find(word); at != std::string::npos)
+                into->insert(line.substr(at + word.size()));
+        }
+    }
+    return built;
+}
+
+/// @brief Runs the program that build() made.
+/// @param dir Directory of the program.
+/// @return Its exit status.
+int run(const fs::path& dir)
+{
+    const int rc = std::system((dir / "program").string().c_str());
+    return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
+}
+
+} // namespace
+
+TEST_CASE("A build translates only what may have changed", "[driver][build]")
+{
+    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "shapes", ec);
+    ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+    write(dir / "slang.toml", "[package]\nname = \"demo\"\n");
+    write(dir / "shapes/area.sl",
+          "pub fun area(w: i64, h: i64) -> i64 { return w * h; }\n");
+    write(dir / "main.sl", "import shapes;\n"
+                           "fun main() -> i64 { return shapes.area(3, 4); }\n");
+
+    const Built first = build(dir);
+    REQUIRE(first.status == 0);
+    CHECK(first.compiled.contains("shapes"));
+    CHECK(first.compiled.contains("std.core"));
+    CHECK(first.reused.empty());
+    CHECK(run(dir) == 12);
+
+    // Nothing changed: every module comes from the cache.
+    const Built same = build(dir);
+    CHECK(same.compiled.empty());
+    CHECK(same.reused == first.compiled);
+
+    // A changed body translates its module, and what imports it.
+    write(dir / "shapes/area.sl",
+          "pub fun area(w: i64, h: i64) -> i64 { return w * h + 1; }\n");
+    const Built body = build(dir);
+    CHECK(body.compiled == std::set<std::string>{"shapes"});
+    CHECK(body.reused.contains("std.core"));
+    CHECK(run(dir) == 13);
+
+    // So does a comment, since messages name lines.
+    write(dir / "shapes/area.sl",
+          "// Area of a rectangle.\n"
+          "pub fun area(w: i64, h: i64) -> i64 { return w * h + 1; }\n");
+    CHECK(build(dir).compiled == std::set<std::string>{"shapes"});
+
+    // An option that changes code translates everything.
+    const Built option = build(dir, true);
+    CHECK(option.compiled == first.compiled);
+    CHECK(run(dir) == 13);
+
+    // A cut-off object is made again, not linked.
+    for (const auto& entry : fs::recursive_directory_iterator(dir / "cache"))
+        if (entry.is_regular_file())
+            fs::resize_file(entry.path(), 2);
+    const Built damaged = build(dir);
+    CHECK(damaged.compiled == first.compiled);
+    CHECK(run(dir) == 13);
+
+    // `slangc clean` empties the cache.
+    DriverOptions clean;
+    clean.command = Command::Clean;
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(Driver(clean).run(in, out, err) == 0);
+    CHECK(err.str().empty());
+    CHECK(build(dir).compiled == first.compiled);
+
+    ::unsetenv("SLANG_CACHE_DIR");
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("clean takes no files", "[driver][cli]")
+{
+    std::vector<const char*> right{"slangc", "clean"};
+    CHECK(parse_cli_args(2, right.data()).has_value());
+    std::vector<const char*> args{"slangc", "clean", "main.sl"};
+    const auto wrong = parse_cli_args(3, args.data());
+    REQUIRE_FALSE(wrong.has_value());
+    CHECK(wrong.error().contains("takes no files"));
+}
+
+TEST_CASE("Programs that use different instances share the cache",
+          "[driver][build]")
+{
+    // A module's object must not depend on which instances of its generic
+    // types a program needs; once it did, and the second program did not link.
+    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_share";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "one", ec);
+    fs::create_directories(dir / "two", ec);
+    ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+    write(dir / "one/main.sl", "fun main() -> i64 { return 4; }\n");
+    write(dir / "two/main.sl",
+          "import std.collections;\n"
+          "import std.env;\n"
+          "fun main() -> i64 {\n"
+          "    var names = collections.Vec![String]();\n"
+          "    names.push(String(env.arg(5).unwrap_or(\"ab\")));\n"
+          "    const all: [2]Any = [1, \"x\"];\n"
+          "    return (names.len() + all.len()) as i64;\n"
+          "}\n");
+    for (int round = 0; round < 2; ++round) {
+        REQUIRE(build(dir / "one").status == 0);
+        CHECK(run(dir / "one") == 4);
+        REQUIRE(build(dir / "two").status == 0);
+        CHECK(run(dir / "two") == 3);
+    }
+    ::unsetenv("SLANG_CACHE_DIR");
+    fs::remove_all(dir, ec);
+}

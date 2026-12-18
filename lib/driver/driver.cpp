@@ -7,6 +7,8 @@
 #include <llvm/IR/Module.h>
 #include <llvm/Linker/Linker.h>
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -20,6 +22,7 @@
 #include <utility>
 #include <variant>
 
+#include "build_cache.hpp"
 #include "module_loader.hpp"
 #include "test_command.hpp"
 #include "slang/ast/ast_printer.hpp"
@@ -392,6 +395,13 @@ private:
         // see its arguments, nor report the error that its `main` returns.
         emit_opts.emit_entry_shim = emits(Emit::Exe) || emits(Emit::Obj);
         emit_opts.emit_run_entry = options_.command == Command::Run;
+        // Until optimised builds can join modules at link time, only they
+        // see the whole program at once; the others reuse modules.
+        if (emits(Emit::Exe) && options_.command == Command::Build &&
+            options_.opt_level == codegen::OptLevel::O0) {
+            if (const auto directory = cache_directory(); !directory.empty())
+                return build_incrementally(hir, emit_opts, directory);
+        }
         auto module = make_ir(backend, hir, emit_opts);
         if (module == nullptr)
             return 1;
@@ -452,6 +462,111 @@ private:
         return std::move(*module);
     }
 
+    /// @brief Lists the library modules whose code the program contains.
+    /// @param hir Checked program.
+    /// @return Their canonical names.
+    static std::set<std::string> libraries_of(const hir::HirModule& hir)
+    {
+        std::set<std::string> libraries;
+        for (const auto& fn : hir.functions) {
+            if (!fn.module.empty() && fn.body != nullptr)
+                libraries.insert(fn.module);
+        }
+        return libraries;
+    }
+
+    /// @brief Says how to emit one library module.
+    /// @param program How the program's own module is emitted.
+    /// @param name Canonical name of the library module.
+    /// @return The same options without an entry, for @p name.
+    static codegen::EmitOptions library_options(codegen::EmitOptions program,
+                                                const std::string& name)
+    {
+        program.unit = name;
+        program.emit_entry_shim = false;
+        program.emit_run_entry = false;
+        program.tests.clear();
+        return program;
+    }
+
+    /// @brief Builds an executable from one object per module, taking the
+    ///        objects of library modules from the cache when they are there.
+    /// @param hir Checked program.
+    /// @param emit_opts How to emit the program's own module.
+    /// @param directory The cache.
+    /// @return Exit status.
+    int build_incrementally(const hir::HirModule& hir,
+                            codegen::EmitOptions emit_opts,
+                            const std::filesystem::path& directory)
+    {
+        const std::filesystem::path exe =
+            options_.output_path.empty() ? "a.out" : options_.output_path;
+        ModuleKeys keys(modules_, code_options());
+        std::vector<std::filesystem::path> objects;
+        // Emits one module and writes its object to @p object.
+        const auto compile = [&](const codegen::EmitOptions& opts,
+                                 const std::filesystem::path& object) -> int {
+            codegen::LlvmBackendContext backend(&logger_);
+            auto module = codegen::emit_llvm_ir(backend, hir, opts, &logger_);
+            if (!module)
+                return fail("codegen", module.error());
+            if (auto res = codegen::run_optimization_pipeline(
+                    **module, options_.opt_level, &logger_, options_.sanitizer);
+                !res)
+                return fail("opt", res.error());
+            if (auto res = codegen::emit_object_file(**module, object,
+                                                     options_.opt_level, &logger_);
+                !res)
+                return fail("obj", res.error());
+            return 0;
+        };
+        std::filesystem::path own = exe;
+        own += ".slang.tmp.o";
+        emit_opts.unit = std::string();
+        if (const int status = compile(emit_opts, own); status != 0)
+            return status;
+        objects.push_back(own);
+        for (const std::string& name : libraries_of(hir)) {
+            const auto object = cached_object(directory, keys.key(name));
+            if (usable_object(object)) {
+                logger_.info(support::LogCategory::Driver, "reused " + name);
+                touch_object(object);
+                objects.push_back(object);
+                continue;
+            }
+            logger_.info(support::LogCategory::Driver, "compiled " + name);
+            std::error_code ec;
+            std::filesystem::create_directories(object.parent_path(), ec);
+            // Written under a name of its own and renamed, so that builds at
+            // the same time never see half an object.
+            auto partial = object;
+            partial += support::format(".{}.tmp", ::getpid());
+            if (const int status = compile(library_options(emit_opts, name), partial);
+                status != 0)
+                return status;
+            std::filesystem::rename(partial, object, ec);
+            objects.push_back(ec ? partial : object);
+        }
+        const int status = link(objects, exe);
+        std::error_code ec;
+        std::filesystem::remove(own, ec);
+        trim_cache(directory, kCacheLimit);
+        return status;
+    }
+
+    /// @brief Describes every option that changes the code of a module.
+    /// @return One line, for ModuleKeys.
+    std::string code_options() const
+    {
+        return support::format(
+            "O{} overflow={} sanitizer={} g={} fp={} profile={}{}{} trace={}",
+            static_cast<int>(options_.opt_level), checks_overflow(options_),
+            static_cast<int>(options_.sanitizer), options_.emit_debug_info,
+            options_.frame_pointers, options_.profile_alloc,
+            options_.profile_region, options_.profile_coro,
+            options_.instrument_functions);
+    }
+
     /// @brief Emits each module of the program on its own and joins them.
     ///
     /// The program's own code comes first, with the entry; each library
@@ -464,23 +579,14 @@ private:
     emit_units(codegen::LlvmBackendContext& backend, const hir::HirModule& hir,
                codegen::EmitOptions emit_opts)
     {
-        std::set<std::string> libraries;
-        for (const auto& fn : hir.functions) {
-            if (!fn.module.empty() && fn.body != nullptr)
-                libraries.insert(fn.module);
-        }
         emit_opts.unit = std::string();
         auto joined = codegen::emit_llvm_ir(backend, hir, emit_opts, &logger_);
         if (!joined)
             return joined;
         llvm::Linker linker(**joined);
-        for (const std::string& name : libraries) {
-            codegen::EmitOptions library = emit_opts;
-            library.unit = name;
-            library.emit_entry_shim = false;
-            library.emit_run_entry = false;
-            library.tests.clear();
-            auto unit = codegen::emit_llvm_ir(backend, hir, library, &logger_);
+        for (const std::string& name : libraries_of(hir)) {
+            auto unit = codegen::emit_llvm_ir(
+                backend, hir, library_options(emit_opts, name), &logger_);
             if (!unit)
                 return unit;
             if (linker.linkInModule(std::move(*unit)))
@@ -522,6 +628,25 @@ private:
     /// @return Exit status.
     int write_executable(llvm::Module& module, const std::filesystem::path& exe)
     {
+        std::filesystem::path object = exe;
+        object += ".slang.tmp.o";
+        if (auto res = codegen::emit_object_file(module, object,
+                                                 options_.opt_level, &logger_);
+            !res)
+            return fail("obj", res.error());
+        const int status = link({object}, exe);
+        std::error_code ec;
+        std::filesystem::remove(object, ec);
+        return status;
+    }
+
+    /// @brief Links objects with the runtime into an executable.
+    /// @param objects The program's objects.
+    /// @param exe Where the executable goes.
+    /// @return Exit status.
+    int link(const std::vector<std::filesystem::path>& objects,
+             const std::filesystem::path& exe)
+    {
         const auto libraries = find_runtime_archives(options_.sanitizer);
         if (libraries.empty()) {
             std::string message = "cannot find";
@@ -529,19 +654,9 @@ private:
                 message += " " + name.filename().string();
             return fail("link", message + " (set SLANG_LIB_DIR)");
         }
-
-        std::filesystem::path object = exe;
-        object += ".slang.tmp.o";
-        if (auto res = codegen::emit_object_file(module, object,
-                                                 options_.opt_level, &logger_);
-            !res)
-            return fail("obj", res.error());
-        const std::vector objects{object};
         const auto linked = codegen::link_native_executable(objects, libraries,
                                                             exe, &logger_,
                                                             options_.sanitizer);
-        std::error_code ec;
-        std::filesystem::remove(object, ec);
         if (!linked)
             return fail("link", linked.error());
         return 0;
@@ -693,6 +808,18 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     }
     if (options_.command == Command::Explain)
         return explain_codes(options_.input_files, out, err);
+    if (options_.command == Command::Clean) {
+        const auto directory = cache_directory();
+        std::error_code ec;
+        if (!directory.empty())
+            std::filesystem::remove_all(directory / "objects", ec);
+        if (ec) {
+            err << support::format("error: cannot empty {}: {}\n",
+                                   directory.string(), ec.message());
+            return 1;
+        }
+        return 0;
+    }
     if (options_.command == Command::Repl) {
         ReplSession repl(&logger);
         return repl.run(in, out, err);

@@ -248,6 +248,8 @@ private:
                 std::make_unique<parser::ParseResult>(parser.parse_program()));
             const ast::Program& program = out_.parsed.back()->program;
             programs_[import.to].push_back(&program);
+            out_.module_files[import.to].push_back(
+                out_.buffers.back()->file_id());
             add_imports(node, program);
         }
         graph_[import.to] = std::move(node);
@@ -272,6 +274,7 @@ private:
         for (const std::string& name : *order) {
             if (name == kEntryModule)
                 continue;
+            out_.direct_imports[name] = graph_[name].imports;
             out_.imports.push_back(sema::ImportedModule{
                 .canonical_name = name,
                 .programs = std::move(programs_[name]),

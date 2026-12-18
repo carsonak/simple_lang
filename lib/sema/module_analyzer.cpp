@@ -191,6 +191,8 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
                                      mod_.types.to_string(sig.ret_type)),
                      decl->span);
     fn.is_monomorphized = is_monomorphized;
+    // A method of `Box![i64]` exists only where a program uses that type.
+    fn.is_instance = is_monomorphized || !type_env.empty();
     fn.ret_type = sig.ret_type;
     fn.span = decl->span;
 
