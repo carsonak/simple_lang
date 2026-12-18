@@ -225,12 +225,22 @@ private:
         // that the author wrote.
         const bool errors = diags_.has_errors();
         std::size_t warnings = 0;
-        for (const auto& d : diags_.diagnostics()) {
+        std::size_t unused = 0;
+        // What a program built for others does not use is an error there.
+        const bool unused_fails =
+            options_.command == Command::Build && !options_.allow_unused;
+        for (const auto& written : diags_.diagnostics()) {
+            diag::Diagnostic d = written;
             const std::uint32_t file = d.span.start.file;
             if (d.severity == diag::DiagnosticSeverity::Warning) {
                 if (errors || modules_.foreign_files.contains(file))
                     continue;
-                ++warnings;
+                if (unused_fails && diag::is_unused_code(d.code)) {
+                    d.severity = diag::DiagnosticSeverity::Error;
+                    ++unused;
+                } else {
+                    ++warnings;
+                }
             }
             const source::SourceBuffer& source =
                 file == 0 ? buffer_ : *modules_.buffers.at(file - 1);
@@ -240,6 +250,12 @@ private:
                 diag::render_diagnostic(d, source, err_);
         }
         suggest_explain();
+        if (unused > 0) {
+            if (options_.error_format == diag::ErrorFormat::Full)
+                err_ << "note: 'slangc build' stops at names that are never used; "
+                        "'--allow-unused' lets it go on\n";
+            return 1;
+        }
         if (warnings > 0 && options_.deny_warnings) {
             // Tools that read the short form see the exit status.
             if (options_.error_format == diag::ErrorFormat::Short)

@@ -58,6 +58,7 @@ public:
 private:
     friend class ConstantTypes;
     friend class IntegerMethods;
+    friend class UnusedNames;
     friend class InterfaceValues;
     friend class Lengths;
     friend class LoopItems;

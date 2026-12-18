@@ -51,6 +51,12 @@ struct CodeInfo {
 /// @return Its name, e.g. `S0041`.
 [[nodiscard]] std::string_view to_string(Code code) noexcept;
 
+/// @brief Tells whether a code reports a name that is never used.
+/// @param code Code to look up.
+/// @return `true` for `W0001`, `W0002` and `W0006` to `W0008`, which
+///         `slangc build` treats as errors.
+[[nodiscard]] bool is_unused_code(Code code) noexcept;
+
 /// @brief Finds a code by its name.
 /// @param name For example `S0041`.
 /// @return The code, or `std::nullopt` when there is none of that name.

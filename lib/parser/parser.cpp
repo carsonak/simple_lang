@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -365,7 +366,8 @@ ParseResult Parser::parse_program()
     result.program.items = result.arena.alloc_span(items);
     // Every name written outside the imports, to find an import that is not
     // used: also in a generic function that nothing instantiates.
-    std::vector<std::string_view> names;
+    std::vector<std::pair<std::string_view, bool>> names;
+    std::ranges::sort(field_inits_);
     for (const lexer::Token& tok : tokens_) {
         if (tok.kind != lexer::TokenKind::Identifier)
             continue;
@@ -376,14 +378,26 @@ ParseResult Parser::parse_program()
                            import.span.start.offset + import.span.length;
             });
         if (!in_import)
-            names.push_back(tok.lexeme);
+            names.emplace_back(tok.lexeme,
+                               !std::ranges::binary_search(field_inits_,
+                                                           tok.span.start.offset));
     }
     std::ranges::sort(names);
-    names.erase(std::ranges::unique(names).begin(), names.end());
+    // How often each name is written, to find declarations that nothing uses.
+    std::vector<std::uint32_t> counts;
+    std::vector<std::string_view> unique;
+    for (const auto& [name, counts_as_use] : names) {
+        if (unique.empty() || unique.back() != name) {
+            unique.push_back(name);
+            counts.push_back(0);
+        }
+        counts.back() += counts_as_use ? 1 : 0;
+    }
     // The tokens end with the parser; the tree keeps its own copies.
-    for (auto& name : names)
+    for (auto& name : unique)
         name = result.arena.intern(name);
-    result.program.names = result.arena.alloc_span(names);
+    result.program.names = result.arena.alloc_span(unique);
+    result.program.name_counts = result.arena.alloc_span(counts);
     result.program.span = merge_span(start, peek().span);
     result.program.is_test_file = is_test_file_;
 

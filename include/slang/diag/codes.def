@@ -108,6 +108,9 @@ SLANG_CODE(W0002, Warning, "import that is never used")
 SLANG_CODE(W0003, Warning, "code that never runs")
 SLANG_CODE(W0004, Warning, "condition that is always the same")
 SLANG_CODE(W0005, Warning, "name in the wrong case")
+SLANG_CODE(W0006, Warning, "function, method or type that is never used")
+SLANG_CODE(W0007, Warning, "constant that is never used")
+SLANG_CODE(W0008, Warning, "parameter that is never used")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

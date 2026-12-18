@@ -41,6 +41,7 @@ slang::support::ProcessResult run_checked(const std::string& src,
 
     slang::driver::DriverOptions opts;
     opts.command = slang::driver::Command::Build;
+    opts.allow_unused = true; // Not what this test is about.
     opts.std_path = SLANG_SOURCE_STD_DIR;
     opts.sanitizer = sanitizer;
     opts.opt_level = level;

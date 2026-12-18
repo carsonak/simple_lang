@@ -50,6 +50,7 @@ Built build(const fs::path& dir, bool debug_info = false,
 {
     DriverOptions opts;
     opts.command = command;
+    opts.allow_unused = true; // Not what these tests are about.
     opts.opt_level = level;
     opts.input_files = {(dir / "main.sl").string()};
     opts.output_path = (dir / "program").string();

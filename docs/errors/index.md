@@ -118,6 +118,9 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [W0003](W0003.md) | code that never runs |
 | [W0004](W0004.md) | condition that is always the same |
 | [W0005](W0005.md) | name in the wrong case |
+| [W0006](W0006.md) | function, method or type that is never used |
+| [W0007](W0007.md) | constant that is never used |
+| [W0008](W0008.md) | parameter that is never used |
 
 ## Programs that were stopped
 

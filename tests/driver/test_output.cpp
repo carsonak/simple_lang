@@ -84,7 +84,7 @@ TEST_CASE("A text that is left unfinished gives its memory back",
           "[driver][output]")
 {
     CHECK(run_std_program("slang_output_left", R"SL(
-fun no(n: i64) -> Option![i64] { return Option![i64].None; }
+fun no(_n: i64) -> Option![i64] { return Option![i64].None; }
 fun make() -> Option![String] {
     return Option![String].Some(f"a long text that needs memory {no(1)?}");
 }

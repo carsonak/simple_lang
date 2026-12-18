@@ -45,7 +45,7 @@ hir::HirModule analyze_with_core(std::string_view name,
     static const Core core;
     const std::array programs{&program};
     const std::array imports{sema::ImportedModule{
-        .canonical_name = "std.core", .programs = {&core.tree.program}}};
+        .canonical_name = "std.core", .programs = {&core.tree.program}, .test_names = {}}};
     return sema::SemanticAnalyzer(diag).analyze_with_imports(name, programs,
                                                              imports);
 }

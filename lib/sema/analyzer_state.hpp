@@ -55,6 +55,11 @@ struct AnalyzerState {
     std::map<std::string, const ast::ConstDecl*> const_decls_;
     /// Signatures of all functions and methods, by canonical name.
     std::map<std::string, FnSig> fn_sigs_;
+    /// Functions used as values, whose signature the receiving type fixes.
+    std::set<std::string> fn_values_;
+    /// Parameters that their function never reads: function, name, place.
+    std::vector<std::tuple<std::string, std::string, source::SourceSpan>>
+        unused_params_;
     /// Type parameters in reach of each method, by its canonical name.
     std::map<std::string, std::map<std::string, TypeId>> method_type_envs_;
     /// Methods written outside the body of their type, by that type's name.

@@ -47,6 +47,8 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
         return error_expr(span);
     }
     const auto& sig = fn_sigs_.at(target);
+    fn_values_.insert(name);
+    fn_values_.insert(target);
     if (sig.ast != nullptr && sig.ast->is_extern)
         (void)require_unsafe("using an 'extern' function", span);
     const TypeId fty = mod_.types.intern_function(FunctionType{

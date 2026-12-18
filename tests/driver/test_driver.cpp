@@ -55,6 +55,7 @@ Outcome run_command(Command command, const std::string& src,
 {
     DriverOptions opts;
     opts.command = command;
+    opts.allow_unused = true; // Not what these tests are about.
     opts.emit = emit;
     opts.input_files = {"-"};
     Driver driver(opts);
@@ -196,6 +197,7 @@ TEST_CASE("build --emit=tokens prints tokens, or errors with a caret", "[driver]
     {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.emit = Emit::Tokens;
         opts.input_files = {"-"};
         opts.log_level = LogLevel::Debug;
@@ -224,7 +226,7 @@ TEST_CASE("build --emit=tokens prints tokens, or errors with a caret", "[driver]
 
 TEST_CASE("check reports errors and prints nothing else", "[driver]")
 {
-    const Outcome good = run_command(Command::Check, "fun f() -> i64 { return 1; }");
+    const Outcome good = run_command(Command::Check, "pub fun f() -> i64 { return 1; }");
     CHECK(good.status == 0);
     CHECK(good.out.empty());
     CHECK(good.err.empty());
@@ -274,7 +276,8 @@ TEST_CASE("explain prints the page of a code", "[driver][diag]")
 
 TEST_CASE("build --emit prints the syntax tree, the HIR, or the IR", "[driver]")
 {
-    const std::string src = "fun add(a: i64, b: i64) -> i64 { return a + b; }";
+    const std::string src = "fun add(a: i64, b: i64) -> i64 { return a + b; }\n"
+                            "fun main() { println(add(1, 2)); }";
     const auto dump = [&src](Emit emit) {
         const Outcome res = run_command(Command::Build, src, emit);
         CHECK(res.status == 0);
@@ -293,7 +296,7 @@ TEST_CASE("build --emit=layout shows sizes, unused bytes and stack frames",
 {
     const Outcome res = run_command(Command::Build,
                                     "struct Mixed { flag: bool; count: i64; }\n"
-                                    "struct Tight { count: i64; }\n"
+                                    "pub struct Tight { count: i64; }\n"
                                     "fun main() { const m = Mixed.{ flag: true, "
                                     "count: 2 }; println(f\"{m.count}\"); }\n",
                                     Emit::Layout);
@@ -414,6 +417,7 @@ TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build w
     {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.output_path = exe_out.string();
         opts.input_files = {entry_sl.string()};
         Driver driver(opts);
@@ -455,6 +459,7 @@ TEST_CASE("An object linked by hand behaves like the program that build makes",
     const auto build = [&](const fs::path& output, bool emit_obj) {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.emit = emit_obj ? Emit::Obj : Emit::Exe;
         opts.output_path = output.string();
         opts.input_files = {(tmp / "main.sl").string()};
@@ -513,6 +518,7 @@ TEST_CASE("Executables are linked without a shell, so any path works",
     const auto build_to = [&](const fs::path& exe_path, std::string& errors) {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.output_path = exe_path.string();
         opts.input_files = {(dir / "main.sl").string()};
         Driver driver(opts);
@@ -575,6 +581,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
     {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.emit = Emit::Ir;
         opts.emit_debug_info = true;
         opts.frame_pointers = true;
@@ -598,6 +605,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
     {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.emit_debug_info = true;
         opts.frame_pointers = true;
         opts.profile_alloc = true;
@@ -685,6 +693,7 @@ TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
 
     DriverOptions opts;
     opts.command = Command::Build;
+    opts.allow_unused = true; // Not what this test is about.
     opts.emit = Emit::Hir;
     opts.input_files = {(tmp / "main.sl").string()};
     Driver driver(opts);
@@ -744,6 +753,7 @@ TEST_CASE("build without a file builds the project around it",
     const auto build = [&tmp](const fs::path& from) {
         DriverOptions opts;
         opts.command = Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.output_path = (tmp / "program").string();
         Driver driver(opts);
         std::istringstream in;
@@ -923,6 +933,7 @@ TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]")
     fs::remove(file, ec);
     DriverOptions opts;
     opts.command = Command::Build;
+    opts.allow_unused = true; // Not what this test is about.
     opts.emit = Emit::Hir;
     opts.output_path = file.string();
     opts.input_files = {"-"};
@@ -936,4 +947,33 @@ TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]")
                            std::istreambuf_iterator<char>());
     CHECK(text.contains("fun add("));
     fs::remove(file, ec);
+}
+
+TEST_CASE("build stops at names that are never used, unless told to go on", "[driver]")
+{
+    const std::string src = "fun spare() {}\nfun main() { println(1); }\n";
+    const auto with = [&src](Command command, bool allow) {
+        DriverOptions opts;
+        opts.command = command;
+        opts.allow_unused = allow;
+        opts.emit = command == Command::Build ? Emit::Ir : Emit::Exe;
+        opts.input_files = {"-"};
+        Driver driver(opts);
+        std::istringstream in(src);
+        std::ostringstream out;
+        std::ostringstream err;
+        return std::pair{driver.run(in, out, err), err.str()};
+    };
+    const auto [built, built_err] = with(Command::Build, false);
+    CHECK(built == 1);
+    CHECK(built_err.contains("error[W0006]"));
+    CHECK(built_err.contains("--allow-unused"));
+    const auto [allowed, allowed_err] = with(Command::Build, true);
+    CHECK(allowed == 0);
+    CHECK(allowed_err.contains("warning[W0006]"));
+    const auto [checked, checked_err] = with(Command::Check, false);
+    CHECK(checked == 0);
+    CHECK(checked_err.contains("warning[W0006]"));
+    CHECK(parse({"build", "--allow-unused", "-"})->allow_unused);
+    CHECK_FALSE(parse({"run", "--allow-unused", "-"}).has_value());
 }

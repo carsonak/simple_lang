@@ -274,7 +274,7 @@ pub struct FmtBuf {
         self.text.push_char(c);
     }
 
-    fun write_i64(self: *mut Self, value: i64) {
+    pub fun write_i64(self: *mut Self, value: i64) {
         if value < 0 {
             self.text.push_str("-");
             // The distance from zero, which an `i64` cannot always hold.

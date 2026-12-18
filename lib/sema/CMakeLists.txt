@@ -38,6 +38,7 @@ add_library(
     sema.cpp
     statements.cpp
     syntax_queries.cpp
+    unused_names.cpp
     type_check.cpp
     type_queries.cpp
     type_resolution.cpp

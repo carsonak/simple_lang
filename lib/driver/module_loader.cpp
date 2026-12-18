@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "slang/diag/diagnostic.hpp"
+#include "slang/lexer/lexer.hpp"
 #include "slang/module/lockfile.hpp"
 #include "slang/module/manifest.hpp"
 #include "slang/support/format.hpp"
@@ -252,7 +253,37 @@ private:
                 out_.buffers.back()->file_id());
             add_imports(node, program);
         }
+        if (!with_tests && !foreign && dir)
+            read_test_names(import.to, *dir);
         graph_[import.to] = std::move(node);
+    }
+
+    /// @brief Collects the names that the test files of a module write.
+    /// @param module The module.
+    /// @param dir Its directory.
+    /// @note The files are only read and split into tokens: they are not
+    ///       compiled, and what is wrong in them is reported when they are.
+    void read_test_names(const std::string& module, const std::filesystem::path& dir)
+    {
+        const auto files = module::discover_module_files(dir, true);
+        if (!files)
+            return;
+        std::vector<std::string>& names = test_names_[module];
+        for (const auto& path : *files) {
+            if (!module::is_test_file(path))
+                continue;
+            auto text = read_file_contents(path.string());
+            if (!text)
+                continue;
+            const source::SourceBuffer buffer(path.string(), std::move(*text), 0);
+            diag::DiagnosticEngine quiet;
+            lexer::Lexer lexer(buffer, quiet);
+            for (const lexer::Token& token : lexer.tokenize_all())
+                if (token.kind == lexer::TokenKind::Identifier)
+                    names.push_back(token.lexeme);
+        }
+        std::ranges::sort(names);
+        names.erase(std::ranges::unique(names).begin(), names.end());
     }
 
     /// @brief Lists the modules so that each comes after the ones it imports.
@@ -278,6 +309,7 @@ private:
             out_.imports.push_back(sema::ImportedModule{
                 .canonical_name = name,
                 .programs = std::move(programs_[name]),
+                .test_names = std::move(test_names_[name]),
             });
         }
     }
@@ -291,6 +323,8 @@ private:
     /// Directories of the modules whose test files are compiled too.
     std::map<std::string, std::filesystem::path> test_directories_;
     std::map<std::string, std::vector<const ast::Program*>> programs_;
+    /// Names in the test files of each module that is compiled without them.
+    std::map<std::string, std::vector<std::string>> test_names_;
 };
 
 } // namespace

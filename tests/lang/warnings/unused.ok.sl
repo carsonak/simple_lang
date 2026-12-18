@@ -8,6 +8,6 @@ fun f(n: i64) -> i64 {
         Option.None => { return 0; },
     }
 }
-// A parameter is part of the signature, and needs no '_'.
-fun g(unused: i64) {}
+// A parameter of a 'pub' function belongs to its callers, and needs no '_'.
+pub fun g(unused: i64) {}
 fun main() { println(f(1)); g(2); }

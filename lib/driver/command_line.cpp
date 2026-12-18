@@ -123,6 +123,8 @@ constexpr std::array kOptions{
                "'short' prints each error on one line, for tools"},
     OptionInfo{"--deny-warnings", "", kCompiling,
                "Fail when there is a warning, as for an error"},
+    OptionInfo{"--allow-unused", "", bit(Command::Build),
+               "Build although a name is never used"},
     OptionInfo{"--std-path", "<dir>", kCompiling | bit(Command::Repl),
                "Use the standard library in <dir>"},
     OptionInfo{"--clean", "", bit(Command::Cache), "Empty the cache"},
@@ -350,6 +352,8 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
             *val == "short" ? diag::ErrorFormat::Short : diag::ErrorFormat::Full;
     } else if (name == "--deny-warnings") {
         opts.deny_warnings = true;
+    } else if (name == "--allow-unused") {
+        opts.allow_unused = true;
     } else if (name == "--std-path") {
         opts.std_path = *val;
     } else if (name == "--clean") {

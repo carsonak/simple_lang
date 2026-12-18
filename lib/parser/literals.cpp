@@ -269,6 +269,7 @@ const ast::Expr* Parser::parse_struct_literal_tail(ast::BumpArena& arena,
         std::string_view fname;
         if (check(lexer::TokenKind::Identifier)) {
             fname = arena.intern(advance().lexeme);
+            field_inits_.push_back(previous().span.start.offset);
         } else {
             expect(lexer::TokenKind::Identifier, "struct field name");
             if (!recover(Boundary::Element))

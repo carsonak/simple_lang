@@ -187,6 +187,9 @@ private:
     support::Logger* logger_;
     /// Receives the names in the default that is being read; null elsewhere.
     std::vector<std::string_view>* default_names_ = nullptr;
+    /// Where struct literals name the fields they set: writing a field is no
+    /// use of it.
+    std::vector<std::size_t> field_inits_;
     bool is_test_file_ = false; ///< The file is named `*_test.sl`.
 };
 

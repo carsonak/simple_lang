@@ -115,7 +115,8 @@ Outcome build_and_run(std::vector<std::string> flags, const std::string& source)
 {
     const fs::path exe = fs::temp_directory_path() /
                          ("slang_fuzz_" + std::to_string(::getpid()));
-    flags.insert(flags.begin(), {compiler_for(source), "build"});
+    // Generated programs declare more than they use.
+    flags.insert(flags.begin(), {compiler_for(source), "build", "--allow-unused"});
     flags.insert(flags.end(), {"-o", exe.string(), "-"});
     auto outcome = run(std::move(flags), source);
     if (outcome.failure.empty())
@@ -208,6 +209,7 @@ int compile(driver::Command command, const std::string& text, std::ostream& out,
 {
     driver::DriverOptions options;
     options.command = command;
+    options.allow_unused = true; // Generated programs declare more than they use.
     options.emit = emit;
     options.std_path = SLANG_SOURCE_STD_DIR;
     // Without the lines of the input, which may look like an error.

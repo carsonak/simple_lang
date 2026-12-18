@@ -35,6 +35,7 @@ int run_std_program(const std::string& name, const std::string& src,
     const fs::path exe_out = tmp / "program";
     DriverOptions opts;
     opts.command = slang::driver::Command::Build;
+    opts.allow_unused = true; // Not what this test is about.
     opts.std_path = std_dir.string();
     opts.output_path = exe_out.string();
     opts.input_files = {main_sl.string()};
@@ -63,6 +64,7 @@ std::string std_errors(const std::string& name, const std::string& src)
     std::ofstream(tmp / "main.sl") << src;
     DriverOptions opts;
     opts.command = slang::driver::Command::Build;
+    opts.allow_unused = true; // Not what this test is about.
     opts.std_path = std_dir.string();
     opts.output_path = (tmp / "program").string();
     opts.input_files = {(tmp / "main.sl").string()};

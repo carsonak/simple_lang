@@ -25,6 +25,9 @@ namespace sema {
 struct ImportedModule {
     std::string canonical_name;                 ///< Full dot-separated module name (e.g. `"app.math"`).
     std::vector<const ast::Program*> programs;  ///< Parsed AST programs of the imported module.
+    /// Names written in the module's `*_test.sl` files when they are not
+    /// compiled, so that what only tests use does not count as unused.
+    std::vector<std::string> test_names;
 };
 
 /// @brief Two-pass frontend analyzer turning one or more parsed AST Programs

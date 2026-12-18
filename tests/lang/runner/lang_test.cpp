@@ -358,11 +358,59 @@ private:
     /// @return As for start().
     std::optional<ProcessResult> compile(std::vector<std::string> command)
     {
+        // A test of another rule may declare what it does not use.
+        if (command.front() == "build" && !expects_unused())
+            command.push_back("--allow-unused");
         command.insert(command.begin(), tools_.slangc.string());
         command.insert(command.end(), test_.flags.begin(), test_.flags.end());
         command.push_back("--error-format=short");
         command.push_back(test_.entry.string());
         return start(std::move(command));
+    }
+
+    /// @brief Tells whether a code reports a function, type, constant,
+    ///        parameter or field that is never used.
+    /// @param code A code, such as `W0006`.
+    /// @return `true` for `W0006`, `W0007` and `W0008`.
+    static bool is_unused_item(std::string_view code)
+    {
+        return code == "W0006" || code == "W0007" || code == "W0008";
+    }
+
+    /// @brief Tells whether the test is about names that are never used.
+    /// @return `true` when it expects one of the codes of is_unused_item(),
+    ///         or tests one of the rules about them.
+    [[nodiscard]] bool expects_unused() const
+    {
+        return std::ranges::any_of(test_.expected,
+                                   [](const Finding& f) {
+                                       return is_unused_item(f.code);
+                                   }) ||
+               std::ranges::any_of(test_.rules, [](const std::string& rule) {
+                   return rule.starts_with("warn.unused_");
+               });
+    }
+
+    /// @brief Leaves out the warnings about unused names of a test that is
+    ///        about something else.
+    /// @param err What the compiler wrote, one diagnostic per line.
+    /// @return The other lines.
+    [[nodiscard]] std::string other_than_unused(std::string_view err) const
+    {
+        if (expects_unused())
+            return std::string(err);
+        std::string kept;
+        for (const std::string_view line : lines(err)) {
+            if (std::ranges::any_of(std::array{"W0006", "W0007", "W0008"},
+                                    [line](std::string_view code) {
+                                        return line.contains(std::format(
+                                            "warning[{}]", code));
+                                    }))
+                continue;
+            kept += line;
+            kept += '\n';
+        }
+        return kept;
     }
 
     /// @brief Checks that the compiler gives exactly the expected codes.
@@ -380,6 +428,8 @@ private:
                 if (line.contains(inner) && !line.contains("error[L"))
                     report_.push_back(std::format("internal name: {}", line));
             const auto finding = read_finding(line, root);
+            if (finding && is_unused_item(finding->code) && !expects_unused())
+                continue;
             auto it = finding ? expected.find(*finding) : expected.end();
             if (finding && it == expected.end())
                 it = expected.find({.file = {}, .line = 0, .code = finding->code});
@@ -483,7 +533,7 @@ private:
         const auto built = compile(std::move(flags));
         if (!built)
             return;
-        if (!built->succeeded() || !built->err.empty()) {
+        if (!built->succeeded() || !other_than_unused(built->err).empty()) {
             report_.push_back(
                 std::format("slangc build ended with {}", built->describe()));
             quote("stderr", built->err, report_);

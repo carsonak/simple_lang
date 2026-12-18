@@ -516,6 +516,7 @@ fun main() -> i32 {{
 )SL", rounds);
         DriverOptions opts;
         opts.command = slang::driver::Command::Build;
+        opts.allow_unused = true; // Not what this test is about.
         opts.profile_region = true;
         opts.std_path = std_dir.string();
         opts.output_path = (tmp / "program").string();

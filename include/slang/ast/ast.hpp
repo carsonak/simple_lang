@@ -277,6 +277,7 @@ struct Param {
     bool is_mut_self = false; ///< `true` for `self: *mut Self`.
     bool is_ptr_self = false; ///< `true` for `self: *Self` or `self: *mut Self`.
     std::string_view name;   ///< Parameter identifier (`"self"` if `is_self`).
+    source::SourceSpan name_span{}; ///< Where the name is written.
     const TypeNode* type = nullptr; ///< Its type; null for `self`.
     const Expr* default_value = nullptr; ///< Optional default parameter expression (`= expr`).
     std::span<std::string_view> default_names = {}; ///< Names in the default, outside of closure bodies.
@@ -660,6 +661,7 @@ struct FunDecl {
     std::string_view owner;
     std::span<GenericParam> owner_generics; ///< Names and bounds for the owner's parameters.
     std::string_view name;            ///< Function identifier.
+    source::SourceSpan name_span{};   ///< Where the name is written.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<Param> params;          ///< Formal parameter list.
     const TypeNode* ret_type = nullptr; ///< Optional return type (`nullptr` = `void`).
@@ -683,6 +685,7 @@ struct StructDecl {
     std::span<Attribute> attrs;       ///< Attached `@[...]` compiler directives.
     std::string_view doc_comment;     ///< Attached doc comment, if any.
     std::string_view name;            ///< Struct identifier.
+    source::SourceSpan name_span{};   ///< Where the name is written.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<StructField> fields;    ///< Ordered data fields.
     std::span<const FunDecl*> methods; ///< Explicit-`self` struct methods.
@@ -703,6 +706,7 @@ struct EnumDecl {
     std::span<Attribute> attrs;       ///< Marks such as `@[derive(Ord)]`.
     std::string_view doc_comment;     ///< Attached doc comment, if any.
     std::string_view name;            ///< Enum identifier.
+    source::SourceSpan name_span{};   ///< Where the name is written.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<EnumVariant> variants;  ///< Ordered enum variants.
     std::span<const FunDecl*> methods; ///< Explicit-`self` enum methods.
@@ -714,6 +718,7 @@ struct InterfaceDecl {
     bool is_pub = false;              ///< `true` when marked `pub`.
     std::string_view doc_comment;     ///< Attached doc comment, if any.
     std::string_view name;            ///< Interface identifier.
+    source::SourceSpan name_span{};   ///< Where the name is written.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     std::span<const FunDecl*> methods; ///< Required method signatures (`body == nullptr`).
     std::span<Attribute> attrs = {};  ///< Marks, as `@[coroutines(any)]`.
@@ -725,6 +730,7 @@ struct TypeAliasDecl {
     bool is_pub = false;              ///< `true` when marked `pub`.
     std::string_view doc_comment;     ///< Attached doc comment, if any.
     std::string_view name;            ///< Alias identifier.
+    source::SourceSpan name_span{};   ///< Where the name is written.
     std::span<GenericParam> generics; ///< Optional `![...]` generic parameters.
     const TypeNode* target = nullptr; ///< Aliased target type.
     source::SourceSpan span;          ///< Source span.
@@ -735,6 +741,7 @@ struct ConstDecl {
     bool is_pub = false;            ///< `true` when marked `pub`.
     std::string_view doc_comment;   ///< Attached doc comment, if any.
     std::string_view name;          ///< Constant identifier.
+    source::SourceSpan name_span{};   ///< Where the name is written.
     const TypeNode* type = nullptr; ///< Optional explicit type annotation.
     const Expr* init = nullptr;     ///< Compile-time constant initializer expression.
     source::SourceSpan span;        ///< Source span.
@@ -765,6 +772,7 @@ struct Program {
     std::span<const Item*> items;    ///< Top-level declarations.
     /// Every identifier written outside the imports, sorted, each once.
     std::span<std::string_view> names;
+    std::span<std::uint32_t> name_counts; ///< How often each of `names` is written.
     source::SourceSpan span;         ///< Full file span.
     bool is_test_file = false;       ///< `true` for a file named `*_test.sl`.
 };

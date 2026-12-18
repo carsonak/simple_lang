@@ -39,6 +39,12 @@ std::string_view to_string(Code code) noexcept
     return info(code).name;
 }
 
+bool is_unused_code(Code code) noexcept
+{
+    return code == Code::W0001 || code == Code::W0002 || code == Code::W0006 ||
+           code == Code::W0007 || code == Code::W0008;
+}
+
 std::optional<Code> find_code(std::string_view name) noexcept
 {
     const auto it = std::ranges::find(kCodes, name, &CodeInfo::name);

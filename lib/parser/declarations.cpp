@@ -232,8 +232,10 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
                             "list: 'f([a, b])'");
             const bool is_move = match(lexer::TokenKind::KwMove);
             std::string_view name;
+            source::SourceSpan name_span{};
             if (check(lexer::TokenKind::Identifier)) {
                 name = arena.intern(advance().lexeme);
+                name_span = previous().span;
             } else {
                 expect(lexer::TokenKind::Identifier, "parameter name");
                 break;
@@ -268,6 +270,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena,
                 .is_mut_self = false,
                 .is_ptr_self = false,
                 .name = name,
+                .name_span = name_span,
                 .type = ty,
                 .default_value = def_val,
                 .default_names = arena.alloc_span(names),
@@ -355,12 +358,14 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
     constexpr const char* kOwner =
         "write 'op Type.==(self: *Self, other: *Self) -> bool'";
     std::string_view name;
+    source::SourceSpan name_span{};
     const bool has_owner = is_operator && place == FunPlace::TopLevel;
     if (is_operator && !has_owner)
         name = parse_operator();
-    else if (check(lexer::TokenKind::Identifier))
+    else if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else if (is_operator)
+        name_span = previous().span;
+    } else if (is_operator)
         fail(Code::P0018, "an operator belongs to a type", peek().span, kOwner);
     else
         expect(lexer::TokenKind::Identifier, "function name");
@@ -382,6 +387,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
             break;
         }
         name = arena.intern(advance().lexeme);
+        name_span = previous().span;
         generics = parse_generic_params(arena);
     }
     expect(lexer::TokenKind::LParen, "'(' for parameter list");
@@ -416,6 +422,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
         .owner = arena.intern(owner),
         .owner_generics = owner_generics,
         .name = name,
+        .name_span = name_span,
         .generics = generics,
         .params = params,
         .ret_type = ret_type,
@@ -429,10 +436,13 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
 {
     const auto start = advance().span.start; // 'struct'
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    source::SourceSpan name_span{};
+    if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else
+        name_span = previous().span;
+    } else {
         expect(lexer::TokenKind::Identifier, "struct name");
+    }
 
     auto generics = parse_generic_params(arena);
     expect(lexer::TokenKind::LBrace, "'{' starting struct body");
@@ -488,6 +498,7 @@ ast::StructDecl Parser::parse_struct_decl(ast::BumpArena& arena, bool is_pub,
         .attrs = {},
         .doc_comment = doc,
         .name = name,
+        .name_span = name_span,
         .generics = generics,
         .fields = arena.alloc_span(fields),
         .methods = arena.alloc_span(methods),
@@ -500,10 +511,13 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
 {
     const auto start = advance().span.start; // 'enum'
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    source::SourceSpan name_span{};
+    if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else
+        name_span = previous().span;
+    } else {
         expect(lexer::TokenKind::Identifier, "enum name");
+    }
 
     auto generics = parse_generic_params(arena);
     expect(lexer::TokenKind::LBrace, "'{' starting enum body");
@@ -580,6 +594,7 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub,
         .attrs = {},
         .doc_comment = doc,
         .name = name,
+        .name_span = name_span,
         .generics = generics,
         .variants = arena.alloc_span(variants),
         .methods = arena.alloc_span(methods),
@@ -593,10 +608,13 @@ ast::InterfaceDecl Parser::parse_interface_decl(ast::BumpArena& arena,
 {
     const auto start = advance().span.start; // 'interface'
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    source::SourceSpan name_span{};
+    if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else
+        name_span = previous().span;
+    } else {
         expect(lexer::TokenKind::Identifier, "interface name");
+    }
 
     auto generics = parse_generic_params(arena);
     expect(lexer::TokenKind::LBrace, "'{' starting interface body");
@@ -622,6 +640,7 @@ ast::InterfaceDecl Parser::parse_interface_decl(ast::BumpArena& arena,
         .is_pub = is_pub,
         .doc_comment = doc,
         .name = name,
+        .name_span = name_span,
         .generics = generics,
         .methods = arena.alloc_span(methods),
         .span = merge_span(start, previous().span),
@@ -633,10 +652,13 @@ ast::TypeAliasDecl Parser::parse_type_alias(ast::BumpArena& arena, bool is_pub,
 {
     const auto start = advance().span.start; // 'type'
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    source::SourceSpan name_span{};
+    if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else
+        name_span = previous().span;
+    } else {
         expect(lexer::TokenKind::Identifier, "type alias name");
+    }
 
     auto generics = parse_generic_params(arena);
     expect(lexer::TokenKind::Equal, "'=' in type alias");
@@ -647,6 +669,7 @@ ast::TypeAliasDecl Parser::parse_type_alias(ast::BumpArena& arena, bool is_pub,
         .is_pub = is_pub,
         .doc_comment = doc,
         .name = name,
+        .name_span = name_span,
         .generics = generics,
         .target = target,
         .span = merge_span(start, previous().span),
@@ -658,10 +681,13 @@ ast::ConstDecl Parser::parse_const_decl(ast::BumpArena& arena, bool is_pub,
 {
     const auto start = advance().span.start; // 'const'
     std::string_view name;
-    if (check(lexer::TokenKind::Identifier))
+    source::SourceSpan name_span{};
+    if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
-    else
+        name_span = previous().span;
+    } else {
         expect(lexer::TokenKind::Identifier, "constant name");
+    }
 
     const ast::TypeNode* ty = nullptr;
     if (match(lexer::TokenKind::Colon))
@@ -675,6 +701,7 @@ ast::ConstDecl Parser::parse_const_decl(ast::BumpArena& arena, bool is_pub,
         .is_pub = is_pub,
         .doc_comment = doc,
         .name = name,
+        .name_span = name_span,
         .type = ty,
         .init = init,
         .span = merge_span(start, previous().span),
