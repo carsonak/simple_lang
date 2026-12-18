@@ -92,7 +92,7 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
                                                module_prefix_of(base_name), span)))
         return mod_.types.error_ty();
 
-    const std::string mangled = mangle_generic(base_name, args);
+    const std::string mangled = mod_.types.mangle(base_name, args);
     if (struct_name_to_type_.contains(mangled))
         return struct_name_to_type_.at(mangled);
 
@@ -153,7 +153,7 @@ TypeId ModuleAnalyzer::instantiate_generic_enum(const std::string& base_name,
                               module_prefix_of(base_name), span))
         return mod_.types.error_ty();
 
-    const std::string mangled = mangle_generic(base_name, args);
+    const std::string mangled = mod_.types.mangle(base_name, args);
     if (enum_name_to_type_.contains(mangled))
         return enum_name_to_type_.at(mangled);
 
@@ -199,7 +199,7 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
                               tmpl.module_prefix, span))
         return {};
 
-    const std::string mangled = mangle_generic(base_name, gargs);
+    const std::string mangled = mod_.types.mangle(base_name, gargs);
     if (fn_sigs_.contains(mangled))
         return mangled;
 

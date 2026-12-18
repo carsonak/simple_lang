@@ -100,7 +100,10 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 return emit_call(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirIndex>) {
                 llvm::Value* ptr = emit_lvalue_ptr(expr);
-                return builder_.CreateLoad(lower_type(expr->type), ptr);
+                // An element of `()` holds nothing to load; the bounds are
+                // still checked above.
+                llvm::Type* type = lower_type(expr->type);
+                return type->isVoidTy() ? nullptr : builder_.CreateLoad(type, ptr);
             } else if constexpr (std::is_same_v<T, HirSlice>) {
                 return emit_slice(e);
             } else if constexpr (std::is_same_v<T, HirField>) {
@@ -213,7 +216,7 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e)
     llvm::Value* total_len = nullptr;
     llvm::Type* elem_llvm_ty = i8_ty_;
     if (const auto* ar = std::get_if<ArrayType>(&tk)) {
-        elem_llvm_ty = lower_type(ar->elem);
+        elem_llvm_ty = storage_type(ar->elem);
         total_len = llvm::ConstantInt::get(i64_ty_, ar->length);
         llvm::Value* arr_ptr = emit_lvalue_ptr(e.target.get());
         if (arr_ptr == nullptr) {
@@ -225,7 +228,7 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e)
              llvm::ConstantInt::get(i64_ty_, 0)});
     } else {
         if (const auto* sl = std::get_if<SliceType>(&tk))
-            elem_llvm_ty = lower_type(sl->elem);
+            elem_llvm_ty = storage_type(sl->elem);
         llvm::Value* sv = emit_borrow(e.target.get());
         base_ptr = builder_.CreateExtractValue(sv, 0);
         total_len = builder_.CreateExtractValue(sv, 1);

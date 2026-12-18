@@ -82,7 +82,6 @@ TypeId TypeTable::intern_unsigned(std::uint32_t bits)
 
 std::optional<TypeId> TypeTable::resolve_builtin(std::string_view name)
 {
-    if (name == "void") return void_id_;
     if (name == "bool") return bool_id_;
     if (name == "char") return char_id_;
     if (name == "isize") return isize_id_;
@@ -330,7 +329,7 @@ std::string TypeTable::to_string(TypeId id) const
         [this](const auto& t) -> std::string {
             using T = std::decay_t<decltype(t)>;
             if constexpr (std::is_same_v<T, ErrorType>) return "<error>";
-            else if constexpr (std::is_same_v<T, VoidType>) return "void";
+            else if constexpr (std::is_same_v<T, VoidType>) return "()";
             else if constexpr (std::is_same_v<T, NeverType>) return "never";
             else if constexpr (std::is_same_v<T, BoolType>) return "bool";
             else if constexpr (std::is_same_v<T, CharType>) return "char";
@@ -474,6 +473,31 @@ std::string written_name(const HirFunction& fn, const TypeTable& types)
         out += name.substr(i, mark - i);
         const auto next = name.find('.', mark);
         i = next == std::string_view::npos ? name.size() : next;
+    }
+    return out;
+}
+
+std::string TypeTable::mangle(std::string_view base,
+                              const std::vector<TypeId>& args) const
+{
+    // Every other character becomes '_' and two hex digits, so a bare "__"
+    // only separates arguments, and two lists of types never share a name:
+    // `G![[](), []i64]` and `G![(), [][]i64]` once did.
+    static constexpr std::string_view kHex = "0123456789abcdef";
+    std::string out(base);
+    for (TypeId a : args) {
+        out += "__";
+        for (const char c : to_string(a)) {
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9')) {
+                out.push_back(c);
+            } else {
+                const auto byte = static_cast<unsigned char>(c);
+                out.push_back('_');
+                out.push_back(kHex[byte >> 4U]);
+                out.push_back(kHex[byte & 0xFU]);
+            }
+        }
     }
     return out;
 }

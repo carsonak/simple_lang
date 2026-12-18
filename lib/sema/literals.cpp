@@ -238,7 +238,10 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
             auto lv = lower_expr(f.value, kInvalidTypeId);
             if (lv->type == mod_.types.untyped_float_ty())
                 lv->type = mod_.types.f64_ty();
-            anon_name += support::format("__{}_{}", f.name, lv->type);
+            // The type is named by its spelling, not its number, which
+            // depends on the order of work; the length keeps names apart.
+            anon_name += support::format("__{}{}{}", f.name.size(), f.name,
+                                         mod_.types.mangle("", {lv->type}));
             lowered_vals.push_back(std::move(lv));
         }
         if (!struct_name_to_type_.contains(anon_name)) {

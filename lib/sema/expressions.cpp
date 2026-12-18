@@ -516,7 +516,8 @@ ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
 {
     HirClosure hc;
     hc.lifted_fn_name =
-        support::format("{}__closure_{}", cur_fn_->name, closure_counter_++);
+        support::format("{}__closure_{}", cur_fn_->name,
+                        closure_counts_[cur_fn_->name]++);
     std::vector<std::string> cap_names;
     for (const auto& cap : cl.captures) {
         if (lookup_local(cap.name) == nullptr) {

@@ -235,7 +235,7 @@ void IrEmitter::emit_drop_array(const ArrayType& at, llvm::Value* ptr,
         builder_.CreateICmpULT(i, llvm::ConstantInt::get(i64_ty_, at.length)),
         body, done);
     builder_.SetInsertPoint(body);
-    emit_drop_at(builder_.CreateGEP(lower_type(at.elem), ptr, {i}), at.elem,
+    emit_drop_at(builder_.CreateGEP(storage_type(at.elem), ptr, {i}), at.elem,
                  region);
     builder_.CreateStore(
         builder_.CreateAdd(i, llvm::ConstantInt::get(i64_ty_, 1)), idx);

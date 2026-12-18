@@ -390,7 +390,7 @@ private:
     void write_type(const TypeNode* ty, int indent)
     {
         if (ty == nullptr) {
-            out_ << "void";
+            out_ << "()";
             return;
         }
         std::visit(

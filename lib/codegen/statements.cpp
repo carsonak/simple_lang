@@ -262,7 +262,7 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
             llvm::Value* data_ptr = builder_.CreateExtractValue(slice_val, 0);
             llvm::Value* at =
                 checked(builder_.CreateExtractValue(slice_val, 1));
-            return builder_.CreateGEP(lower_type(sl->elem), data_ptr, {at});
+            return builder_.CreateGEP(storage_type(sl->elem), data_ptr, {at});
         }
     }
     if (const auto* dr = std::get_if<HirDeref>(&expr->kind)) {

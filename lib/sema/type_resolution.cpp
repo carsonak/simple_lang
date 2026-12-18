@@ -204,23 +204,4 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
         node->kind);
 }
 
-std::string
-ModuleAnalyzer::mangle_generic(std::string_view base,
-                               const std::vector<TypeId>& args) const
-{
-    std::string out(base);
-    for (TypeId a : args) {
-        out += "__";
-        for (char c : mod_.types.to_string(a)) {
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                (c >= '0' && c <= '9')) {
-                out.push_back(c);
-            } else {
-                out.push_back('_');
-            }
-        }
-    }
-    return out;
-}
-
 } // namespace slang::sema

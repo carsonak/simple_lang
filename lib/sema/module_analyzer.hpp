@@ -299,9 +299,6 @@ private:
                         const std::map<std::string, TypeId>& type_env,
                         const std::string& self_struct);
 
-    std::string mangle_generic(std::string_view base,
-                               const std::vector<TypeId>& args) const;
-
     // generics.cpp
 
     TypeId instantiate_generic_struct(

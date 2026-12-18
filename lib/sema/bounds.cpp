@@ -569,7 +569,7 @@ void ModuleAnalyzer::check_generic_types()
                                             decl->span);
         cur_fn_ = nullptr;
         if (self != mod_.types.error_ty())
-            templates.emplace(mangle_generic(base, params), std::move(t));
+            templates.emplace(mod_.types.mangle(base, params), std::move(t));
     };
     for (const auto& [name, decl] : struct_decls_)
         instantiate(name, decl);

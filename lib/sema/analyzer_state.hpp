@@ -130,8 +130,10 @@ struct AnalyzerState {
     /// Set while lowering `const p = x.&` in a region: only such a binding
     /// remembers the region, every other address is a plain pointer.
     bool track_address_ = false;
-    /// Gives each closure a name of its own.
-    std::size_t closure_counter_ = 0;
+    /// Closures made so far in each function, by its name. Counting within
+    /// the function keeps a closure's name the same whichever module is
+    /// compiled, and in whatever order.
+    std::map<std::string, std::size_t, std::less<>> closure_counts_;
 };
 
 } // namespace slang::sema

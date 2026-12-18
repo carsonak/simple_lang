@@ -65,7 +65,7 @@ void IrEmitter::emit_for(const HirFor& f)
                                  range_idx);
             const auto& ik = hir_.types.get(f.iterable->type).kind;
             if (const auto* ar = std::get_if<ArrayType>(&ik)) {
-                range_elem_ty = lower_type(ar->elem);
+                range_elem_ty = storage_type(ar->elem);
                 range_len = llvm::ConstantInt::get(i64_ty_, ar->length);
                 if (llvm::Value* lv = emit_lvalue_ptr(f.iterable.get())) {
                     range_base_ptr = lv;
@@ -74,7 +74,7 @@ void IrEmitter::emit_for(const HirFor& f)
                         spill(emit_borrow(f.iterable.get()), "range.arr");
                 }
             } else if (const auto* sl = std::get_if<SliceType>(&ik)) {
-                range_elem_ty = lower_type(sl->elem);
+                range_elem_ty = storage_type(sl->elem);
                 llvm::Value* sval = emit_borrow(f.iterable.get());
                 range_base_ptr = builder_.CreateExtractValue(sval, 0);
                 range_len = builder_.CreateExtractValue(sval, 1);

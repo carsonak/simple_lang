@@ -379,6 +379,15 @@ public:
     /// @return Canonical type name (e.g., `"*mut i24"`, `"Task![bigint]"`).
     [[nodiscard]] std::string to_string(TypeId id) const;
 
+    /// @brief Names an instance of a generic declaration.
+    /// @param base Name of the declaration.
+    /// @param args Its type arguments.
+    /// @return `base__arg1__arg2`, where each argument keeps letters and
+    ///         digits and writes any other character as `_` and two hex
+    ///         digits; different arguments always give different names.
+    [[nodiscard]] std::string mangle(std::string_view base,
+                                     const std::vector<TypeId>& args) const;
+
     /// @brief Formats @p id as a program writes it that imports its modules, such as
     ///        `collections.Vec![i64]` for `std.collections.Vec![i64]`.
     /// @param id TypeId to format.

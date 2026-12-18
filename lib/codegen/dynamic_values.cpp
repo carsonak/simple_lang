@@ -78,7 +78,8 @@ llvm::Value* IrEmitter::emit_box_any(const HirBoxAny& box)
         llvm::Function* destroy = nullptr;
         if (type_needs_drop(hir_, box.source_type)) {
             const std::string name =
-                support::format("__slang_any_drop_{}", box.source_type);
+                support::format("__slang_any_drop {}",
+                                hir_.types.to_string(box.source_type));
             destroy = mod_.getFunction(name);
             if (destroy == nullptr) {
                 destroy = emit_helper_fn(
