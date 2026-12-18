@@ -55,9 +55,10 @@ A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which it
 The page of a code has these parts, in this order:
 
 1. The title, as in `codes.def`, and what the code means.
-2. `## Cause`: what usually leads to it, with an example that fails.
-3. `## Fix`: what to do, with an example that works, or several when there are several ways.
-4. `Rule:` with a link to each rule that it belongs to. The text of the link is the id of the rule. Only a page whose example is marked `ignore=`, because no program can show the code yet, may lack it.
+2. `## Message`: the messages that the code comes with, exactly as printed, in a block marked `text message`, one per line. A part that changes, such as a name or a type, is written as a hole with a word for it: `'{name}' is never used`. The failing examples of the page must print one of these messages.
+3. `## Cause`: what usually leads to it, with an example that fails.
+4. `## Fix`: what to do, with an example that works, or several when there are several ways.
+5. `Rule:` with a link to each rule that it belongs to. The text of the link is the id of the rule. Only a page whose example is marked `ignore=`, because no program can show the code yet, may lack it.
 
 [SUMMARY.md](SUMMARY.md) is the table of contents, in the form that mdBook reads. The test also fails when a page is missing in it, when a link leads to no file or heading, and when the [list of errors](errors/index.md) is out of date. `SLANG_BLESS=1 ctest --preset debug -R "book is whole"` writes that list and its part of the table of contents from `codes.def`.
 

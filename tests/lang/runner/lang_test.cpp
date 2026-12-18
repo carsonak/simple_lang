@@ -481,8 +481,31 @@ private:
         if (!result)
             return;
         compare_findings(*result);
+        compare_messages(result->err, std::format("[{}]: ", test_.message_code));
         if (!result->out.empty())
             quote("stdout", result->out, report_);
+    }
+
+    /// @brief Checks that the message printed for the page's code is one the
+    ///        page gives.
+    /// @param err What the compiler or the program printed.
+    /// @param mark What precedes the message, such as `[S0010]: `.
+    void compare_messages(std::string_view err, std::string_view mark)
+    {
+        if (test_.messages.empty())
+            return;
+        for (const std::string_view line : lines(err)) {
+            const std::size_t at = line.find(mark);
+            if (at == std::string_view::npos)
+                continue;
+            const std::string_view message = line.substr(at + mark.size());
+            if (std::ranges::none_of(test_.messages, [&](const std::string& p) {
+                    return message_matches(p, message);
+                }))
+                report_.push_back(std::format(
+                    "the message '{}' is not in the page's Message section", message));
+            return;
+        }
     }
 
     void check_ir()
@@ -561,6 +584,8 @@ private:
                                               return line.starts_with(panic);
                                           }))
                 wrong.push_back(std::format("did not trap with {}", test_.trap));
+            else
+                compare_messages(result.err, std::format("panic[{}]: ", test_.trap));
         } else {
             if (result.signal != 0 || result.status != test_.exit_status)
                 wrong.push_back(std::format("ended with {}, not {}",
@@ -758,10 +783,25 @@ TestList doc_tests(const fs::path& path)
     bool in_output = false;  // Inside what the last example prints.
     bool in_other = false;   // Inside a block of something else.
     bool takes_output = false;
+    bool in_message = false;  // Inside the messages of an error page.
+    std::vector<std::string> messages;
     std::size_t number = 0;
     for (const std::string_view line : lines(text)) {
         ++number;
         const std::string_view bare = trim(line);
+        if (in_message && !bare.starts_with("```")) {
+            if (!bare.empty())
+                messages.emplace_back(bare);
+            continue;
+        }
+        if (in_message) {
+            in_message = false;
+            continue;
+        }
+        if (bare == "```text message") {
+            in_message = true;
+            continue;
+        }
         if (!bare.starts_with("```")) {
             if (in_example)
                 test.source.append(line).push_back('\n');
@@ -831,7 +871,48 @@ TestList doc_tests(const fs::path& path)
     if (!files.empty())
         found.problems.push_back(std::format(
             "{}: no example uses '{}'", path.string(), files.front().name.string()));
+    // A failing example of an error page must print one of the page's messages.
+    if (!messages.empty())
+        for (LangTest& example : found.tests)
+            if (example.kind == Kind::Reject || example.kind == Kind::Trap) {
+                example.messages = messages;
+                example.message_code = path.stem().string();
+            }
     return found;
+}
+
+bool message_matches(std::string_view pattern, std::string_view message)
+{
+    // Split the pattern at its holes; the literal parts must appear in order,
+    // the first at the start, the last at the end, each hole taking at least
+    // one character. Earliest matches leave the most room to what follows.
+    std::vector<std::string_view> parts;
+    std::size_t from = 0;
+    while (true) {
+        const std::size_t open = pattern.find('{', from);
+        const std::size_t close =
+            open == std::string_view::npos ? open : pattern.find('}', open);
+        if (close == std::string_view::npos) {
+            parts.push_back(pattern.substr(from));
+            break;
+        }
+        parts.push_back(pattern.substr(from, open - from));
+        from = close + 1;
+    }
+    if (parts.size() == 1)
+        return pattern == message;
+    if (!message.starts_with(parts.front()) || !message.ends_with(parts.back()) ||
+        message.size() < parts.front().size() + parts.back().size() + parts.size() - 1)
+        return false;
+    std::size_t at = parts.front().size();
+    const std::size_t end = message.size() - parts.back().size();
+    for (std::size_t i = 1; i + 1 < parts.size(); ++i) {
+        const std::size_t found = message.substr(0, end).find(parts[i], at + 1);
+        if (found == std::string_view::npos)
+            return false;
+        at = found + parts[i].size();
+    }
+    return at < end;
 }
 
 TestList find_examples(const fs::path& root)

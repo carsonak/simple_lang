@@ -50,8 +50,8 @@ TEST_CASE("Gaps between codes, rules, pages, and tests are found", "[lang]")
     codes.listed = {"S0002"};
     codes.emitted = {"S0003"};
     CHECK(find_gaps(codes) ==
-          Lines{"S0002: no page in docs/errors with its title, a failing "
-                "example, and a working one",
+          Lines{"S0002: no page in docs/errors with its title, its messages, "
+                "a failing example, and a working one",
                 "S0002: no test", "S0002: nothing reports it",
                 "S0003: not in codes.def"});
 

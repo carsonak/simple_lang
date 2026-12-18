@@ -49,11 +49,16 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
         diag_.report(Code::S0027, std::move(message), pat->span,
                      std::move(hint));
     };
+    // A name is declared where the pattern writes it, so that a warning
+    // about it points there, not at the whole statement or arm.
+    const auto name_span = [&](std::string_view name) {
+        return source::SourceSpan{pat->span.start, name.size()};
+    };
     // A plain name matches everything and refers to the whole value.
     const auto bind_whole = [&](std::string_view name) {
         ha.is_wildcard = true;
         ha.bound_locals.push_back(
-            declare_local(name, scrut_ty, is_const, false, span,
+            declare_local(name, scrut_ty, is_const, false, name_span(name),
                           std::nullopt, std::nullopt, std::nullopt));
     };
     if (scrut_ty == mod_.types.error_ty()) {
@@ -137,7 +142,7 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                             if (!v.payload.empty()) {
                                 ha.bound_locals.push_back(declare_local(
                                     p.binding, v.payload[0], is_const,
-                                    false, span, std::nullopt,
+                                    false, name_span(p.binding), std::nullopt,
                                     std::nullopt, std::nullopt));
                                 ha.bound_payload_indices.push_back(0);
                             }
@@ -168,8 +173,9 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                     reject_type("a type pattern");
                 }
                 ha.bound_locals.push_back(declare_local(
-                    p.binding, target_ty, is_const, false, span,
-                    std::nullopt, std::nullopt, std::nullopt));
+                    p.binding, target_ty, is_const, false,
+                    name_span(p.binding), std::nullopt, std::nullopt,
+                    std::nullopt));
             } else if constexpr (std::is_same_v<P, ast::PathPattern>) {
                 if (const auto* et = std::get_if<EnumType>(
                         &mod_.types.get(scrut_ty).kind)) {
@@ -212,7 +218,9 @@ void ModuleAnalyzer::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                                             declare_local(
                                                 sub->path[0],
                                                 v.payload[i], is_const,
-                                                false, span, std::nullopt,
+                                                false,
+                                                p.subpatterns[i]->span,
+                                                std::nullopt,
                                                 std::nullopt,
                                                 std::nullopt));
                                         ha.bound_payload_indices.push_back(

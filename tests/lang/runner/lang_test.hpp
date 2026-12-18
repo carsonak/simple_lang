@@ -58,7 +58,18 @@ struct LangTest {
     std::string source = {};                 ///< Program of an example.
     std::vector<ExampleFile> files = {};     ///< Other files of that program.
     std::string output = {};                 ///< What an example prints, when it says so.
+    /// The messages that an error page gives for its code, holes written as
+    /// `{name}`: the example's message for that code must match one of them.
+    std::vector<std::string> messages = {};
+    std::string message_code = {};          ///< The page's code, for `messages`.
 };
+
+/// @brief Tells whether a message matches a pattern of an error page.
+/// @param pattern The message as the page gives it; each `{name}` stands for
+///        any text of at least one character.
+/// @param message The message the compiler or the program printed.
+/// @return `true` when it matches.
+[[nodiscard]] bool message_matches(std::string_view pattern, std::string_view message);
 
 /// @brief Programs and settings that tests need.
 struct Tools {

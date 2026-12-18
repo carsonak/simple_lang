@@ -258,3 +258,38 @@ TEST_CASE("Examples in documents are tests", "[lang]")
                  "```\n")
               .empty());
 }
+
+TEST_CASE("A message matches the page's pattern, holes taking any text",
+          "[lang-runner]")
+{
+    using slang::lang_test::message_matches;
+    CHECK(message_matches("mismatched types", "mismatched types"));
+    CHECK_FALSE(message_matches("mismatched types", "mismatched type"));
+    CHECK(message_matches("'{name}' is not declared", "'x' is not declared"));
+    CHECK_FALSE(message_matches("'{name}' is not declared", "'' is not declared"));
+    CHECK(message_matches("expected {want}, found {got}", "expected i64, found str"));
+    CHECK_FALSE(message_matches("expected {want}, found {got}", "expected i64, found "));
+    CHECK_FALSE(message_matches("expected {want}, found {got}", "wanted i64, found str"));
+    CHECK(message_matches("{what}", "anything at all"));
+}
+
+TEST_CASE("The failing example of an error page prints one of its messages",
+          "[lang]")
+{
+    const TestDir dir("slang_runner_messages");
+    const auto report = [&dir](const std::string& message) {
+        const TestList found = find_tests(dir.write(
+            "S0010.md", "```text message\n" + message +
+                            "\n```\n\n```slang reject=S0010\n"
+                            "fun f() -> i64 { return true; }\n```\n"));
+        const Tools tools{.slangc = SLANG_TEST_SLANGC,
+                          .filecheck = SLANG_TEST_FILECHECK};
+        std::string out;
+        for (const LangTest& test : found.tests)
+            for (const std::string& line : run_test(test, tools))
+                out += line + "\n";
+        return out;
+    };
+    CHECK(report("{what}").empty());
+    CHECK(report("this message is never printed").contains("Message section"));
+}

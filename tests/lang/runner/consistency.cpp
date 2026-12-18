@@ -124,7 +124,9 @@ Inventory take_inventory(const fs::path& root)
             std::ranges::any_of(examples.tests, [](const LangTest& test) {
                 return test.kind == Kind::Ok || test.kind == Kind::Run;
             });
-        if (fails && works &&
+        const bool quotes = text.contains("\n## Message\n") &&
+                            text.contains("```text message\n");
+        if (fails && works && quotes &&
             text.starts_with(std::format("# {}: {}\n", code, info.title)))
             found.explained.insert(code);
     }
@@ -150,8 +152,8 @@ std::vector<std::string> find_gaps(const Inventory& inventory)
         if (!inventory.tested.contains(code))
             gaps.insert(code + ": no test");
         if (!inventory.explained.contains(code))
-            gaps.insert(code + ": no page in docs/errors with its title, a "
-                               "failing example, and a working one");
+            gaps.insert(code + ": no page in docs/errors with its title, its "
+                               "messages, a failing example, and a working one");
     }
     for (const auto& [rule, can_be_broken] : inventory.rules) {
         if (!inventory.accepted.contains(rule))
