@@ -160,7 +160,7 @@ deps = []
 | Package | Responsibility |
 | --- | --- |
 | `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `Owned`, `Cell`, `Rc`, `Arc` |
-| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort`, `sort_by` |
+| `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort`, `sort_by`, `sort_by_key`, `sort_unstable`, `sort_unstable_by`, `sort_unstable_by_key`, `sorted`, `sorted_by`, `sorted_by_key` |
 | `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
 | `std.sync` | `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
@@ -219,7 +219,7 @@ All containers have `len()`, `is_empty()`, and room for `cap` elements from the 
 - **`Deque![T]`**: `push_back(v: T)`, `push_front(v: T)`, `pop_front() -> Option![T]`, `pop_back() -> Option![T]`, `get`, `get_mut`, `get_or` and `d[i]` as for `Vec`, counted from the front, `len() -> usize`.
 - **`BinaryHeap![T: Ord]`**: `push(v: T)`, `pop() -> Option![T]`, `peek() -> Option![*T]`, `len() -> usize`.
 - **`ByteBuf`** (any bytes; text is built with the built-in `String`): `push_byte`, `push_bytes`, `push_str`, `b as []u8` for the bytes, `as_str() -> str` (stops the program when the bytes are not UTF-8), `as_bytes_mut() -> []mut u8`, `resize(len)` (cuts, or fills up with zeros), `clear()`.
-- **Sorting**: `sort![T: Ord](items: []mut T)` uses `<=>`, `sort_by(items, cmp)` a function: `sort(v[..])` for a `Vec` or an array, `sort(v[2..5])` for a part. Both keep equal elements in their order. Floats have no `<=>`; `core.compare_floats` puts every NaN last.
+- **Sorting**: `sort![T: Ord](items: []mut T)` uses `<`, `sort_by(items, cmp)` a function that returns an `Ordering`, `sort_by_key(items, key)` the `Ord` key that a function gives for each element: `sort(v[..])` for a `Vec` or an array, `sort(v[2..5])` for a part. These keep equal elements in their order and take n/2 elements of extra memory (natural runs merged in powersort order). `sort_unstable`, `sort_unstable_by` and `sort_unstable_by_key` may reorder equal elements and take no extra memory (pattern-defeating quicksort, heapsort when partitions stay uneven); they are usually faster for numbers. `sorted`, `sorted_by` and `sorted_by_key` return a sorted `Vec` and leave their input alone (`T: Copy`). Floats have no `<=>`; `core.compare_floats` puts every NaN last.
 
 ### 3.3 `std.io` & `std.env`
 ```slang
