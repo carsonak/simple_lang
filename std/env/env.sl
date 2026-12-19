@@ -23,6 +23,16 @@ pub fun arg(idx: usize) -> Option![str] {
     return Option![str].Some(slang_rt_arg_at(idx as i64));
 }
 
+/// Every argument, the program's name first, each as its own `String`.
+pub fun args() -> collections.Vec![String] {
+    const n = args_count();
+    var out = collections.Vec![String](cap: n);
+    for i <- 0..n {
+        out.push(String(arg(i).unwrap_or("")));
+    }
+    return out;
+}
+
 /// The environment variable `name`; `None` when it is unset or not UTF-8.
 @[unsafe]
 pub fun get(name: str) -> Option![String] {

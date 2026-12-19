@@ -145,6 +145,9 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_bigfloat_div", &slang_rt_bigfloat_div);
     bind("slang_rt_bigfloat_neg", &slang_rt_bigfloat_neg);
     bind("slang_rt_bigfloat_sqrt", &slang_rt_bigfloat_sqrt);
+    bind("slang_rt_bigrat_num", &slang_rt_bigrat_num);
+    bind("slang_rt_bigrat_den", &slang_rt_bigrat_den);
+    bind("slang_rt_bigint_bit_len", &slang_rt_bigint_bit_len);
     bind("slang_rt_bigfloat_cmp", &slang_rt_bigfloat_cmp);
 
     bind("slang_rt_region_new", &slang_rt_region_new);

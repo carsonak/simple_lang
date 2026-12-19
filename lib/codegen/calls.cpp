@@ -325,6 +325,16 @@ std::optional<llvm::Value*> IrEmitter::emit_big_builtin(const HirCall& call)
              coerce_to_i64(emit_borrow(call.args[1].get()),
                            call.args[1]->type)});
     }
+    if ((call.callee_name == "slang_rt_bigrat_num" ||
+         call.callee_name == "slang_rt_bigrat_den") &&
+        call.args.size() == 1) {
+        return builder_.CreateCall(rt_fn(call.callee_name, ptr_ty_, {ptr_ty_}),
+                                   {emit_borrow(call.args[0].get())});
+    }
+    if (call.callee_name == "slang_rt_bigint_bit_len" && call.args.size() == 1) {
+        return builder_.CreateCall(rt_fn(call.callee_name, i64_ty_, {ptr_ty_}),
+                                   {emit_borrow(call.args[0].get())});
+    }
     if (call.callee_name == "slang_rt_bigfloat_sqrt" &&
         call.args.size() == 1) {
         return builder_.CreateCall(

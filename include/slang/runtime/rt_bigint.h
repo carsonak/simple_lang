@@ -215,6 +215,21 @@ SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den);
 /// @return Newly allocated SlangBigRat handle.
 SlangBigRat* slang_rt_bigrat_from_bigint(const SlangBigInt* value);
 
+/// @brief The numerator of @p a in lowest terms; its sign is the number's.
+/// @param a The rational.
+/// @return A new integer.
+SlangBigInt* slang_rt_bigrat_num(const SlangBigRat* a);
+
+/// @brief The denominator of @p a in lowest terms, always positive.
+/// @param a The rational.
+/// @return A new integer.
+SlangBigInt* slang_rt_bigrat_den(const SlangBigRat* a);
+
+/// @brief Bits needed to write the magnitude of @p a; 0 for zero.
+/// @param a The integer.
+/// @return The count.
+uint64_t slang_rt_bigint_bit_len(const SlangBigInt* a);
+
 /// @brief Converts a SlangBigRat to the closest `f64`.
 /// @param a Operand.
 /// @return Converted value.

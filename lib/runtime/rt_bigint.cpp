@@ -298,6 +298,21 @@ SlangBigRat* slang_rt_bigrat_from_bigint(const SlangBigInt* value)
     return new SlangBigRat{.value = slang::bigint::BigRat(value->value)};
 }
 
+SlangBigInt* slang_rt_bigrat_num(const SlangBigRat* a)
+{
+    return new SlangBigInt{.value = a->value.numerator()};
+}
+
+SlangBigInt* slang_rt_bigrat_den(const SlangBigRat* a)
+{
+    return new SlangBigInt{.value = a->value.denominator()};
+}
+
+uint64_t slang_rt_bigint_bit_len(const SlangBigInt* a)
+{
+    return a->value.bit_length();
+}
+
 double slang_rt_bigrat_to_f64(const SlangBigRat* a)
 {
     return a->value.to_double();

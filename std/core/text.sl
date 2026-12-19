@@ -110,3 +110,79 @@ fun text_get(text: str, from: usize, to: usize) -> Option![str] {
     }
     return Option![str].Some(text[from..to]);
 }
+
+/// Why text is not a whole number: `s.to_i64()` and `s.to_u64()` say it.
+pub enum ParseIntError {
+    /// The text is empty, or only a sign.
+    Empty,
+    /// A character other than a digit, after an optional sign.
+    InvalidDigit,
+    /// The number does not fit the type.
+    OutOfRange,
+}
+
+/// What `s.to_i64()` calls: the decimal number in `text`, with an optional
+/// `+` or `-`, and nothing else around it.
+fun text_to_i64(text: str) -> Result![i64, ParseIntError] {
+    const b = text as []u8;
+    var i: usize = 0;
+    const negative = b.len() > 0 and b[0] == 45;
+    if b.len() > 0 and (b[0] == 45 or b[0] == 43) {
+        i = 1;
+    }
+    if i == b.len() {
+        return Result.Err(ParseIntError.Empty);
+    }
+    // Below zero there is room for the smallest i64.
+    var acc: i64 = 0;
+    for i < b.len() {
+        const d = b[i];
+        if d < 48 or d > 57 {
+            return Result.Err(ParseIntError.InvalidDigit);
+        }
+        acc = match acc.checked_mul(10) {
+            Option.Some(v) => match v.checked_sub((d - 48) as i64) {
+                Option.Some(w) => w,
+                Option.None => { return Result.Err(ParseIntError.OutOfRange); },
+            },
+            Option.None => { return Result.Err(ParseIntError.OutOfRange); },
+        };
+        i += 1;
+    }
+    if negative {
+        return Result.Ok(acc);
+    }
+    return match acc.checked_neg() {
+        Option.Some(v) => Result.Ok(v),
+        Option.None => Result.Err(ParseIntError.OutOfRange),
+    };
+}
+
+/// What `s.to_u64()` calls: the decimal number in `text`, with an optional
+/// `+`, and nothing else around it.
+fun text_to_u64(text: str) -> Result![u64, ParseIntError] {
+    const b = text as []u8;
+    var i: usize = 0;
+    if b.len() > 0 and b[0] == 43 {
+        i = 1;
+    }
+    if i == b.len() {
+        return Result.Err(ParseIntError.Empty);
+    }
+    var acc: u64 = 0;
+    for i < b.len() {
+        const d = b[i];
+        if d < 48 or d > 57 {
+            return Result.Err(ParseIntError.InvalidDigit);
+        }
+        acc = match acc.checked_mul(10) {
+            Option.Some(v) => match v.checked_add((d - 48) as u64) {
+                Option.Some(w) => w,
+                Option.None => { return Result.Err(ParseIntError.OutOfRange); },
+            },
+            Option.None => { return Result.Err(ParseIntError.OutOfRange); },
+        };
+        i += 1;
+    }
+    return Result.Ok(acc);
+}
