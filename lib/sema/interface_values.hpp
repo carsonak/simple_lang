@@ -111,7 +111,32 @@ public:
     ///         after an error.
     std::optional<std::pair<TypeId, Bound>> type_test(const ast::CastExpr& e);
 
+    /// @brief Lowers a `match` on a parameter whose type is a type parameter,
+    ///        such as `x: T` or `x: *T`, when an arm has a type pattern.
+    ///
+    /// The type is known in each instance, so the instance keeps only the
+    /// first arm that applies; the generic body checks every arm.
+    /// @param me The match.
+    /// @param expected Type the value must have, or the invalid type.
+    /// @param span Where it is.
+    /// @param discarded Whether its value is not used.
+    /// @return The lowered match, or null when it is not such a match.
+    std::unique_ptr<HirExpr> decided_match(const ast::MatchExpr& me, TypeId expected,
+                                           source::SourceSpan span, bool discarded);
+
 private:
+    /// @brief A parameter written with a type parameter as its type.
+    struct GenericParam {
+        TypeId type;     ///< The parameter's type here.
+        TypeId base;     ///< What the type parameter stands for here.
+        bool is_pointer; ///< Written `*T` or `*mut T` rather than `T`.
+    };
+
+    /// @brief Tells whether @p expr names such a parameter.
+    /// @param expr Any expression.
+    /// @return The parameter, or nothing.
+    std::optional<GenericParam> generic_param(const ast::Expr* expr);
+
     /// @brief Builds the type that an expression such as `json.Value` names.
     /// @param expr An expression that names_type() accepts.
     /// @return The type as written, or null.

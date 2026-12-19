@@ -108,6 +108,8 @@ struct AnalyzerState {
     std::unordered_map<std::string, std::set<std::string>> ctor_edges_;
     /// The function being lowered.
     HirFunction* cur_fn_ = nullptr;
+    /// Its declaration, whose parameters say which values have a type parameter's type.
+    const ast::FunDecl* cur_decl_ = nullptr;
     /// Whether the function being lowered writes a return type.
     bool cur_declares_return_ = false;
     /// Whether it is marked `@[unsafe]`; its closures count as part of it.

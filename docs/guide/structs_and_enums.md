@@ -224,6 +224,36 @@ Ada
 (no name)
 ```
 
+`else if T fits Other` tries a second interface, and so on; the first test that holds wins.
+
+The same arms work on a parameter whose type is a type parameter, `x: T` or `x: *T`. There the type is known in each instance, so the instance keeps only the first arm that applies, and `x fits Named` is a constant in it. Such a `match` always needs `_`:
+
+```slang run
+interface Named {
+    fun name(self: *Self) -> str;
+}
+
+struct Ship { title: str; fun name(self: *Self) -> str { return self.title; } }
+
+fun show![T](x: *T) -> str {
+    return match x {
+        s: *Named => s.name(),
+        _ => "(no name)",
+    };
+}
+
+fun main() {
+    const ship = Ship.{ title: "Ada" };
+    println(show(ship.&));
+    println(show(42.&));
+}
+```
+
+```text output
+Ada
+(no name)
+```
+
 A value whose type is known only while the program runs, in an `Any` or a `Union![...]`, is taken as an interface by a `match` arm: `s: *Named => s.name()` matches when the value's type fits, and `x fits Named` asks the same question without taking it.
 
 ```slang run

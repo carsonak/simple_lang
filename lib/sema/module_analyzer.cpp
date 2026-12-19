@@ -253,6 +253,7 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
     cur_unsafe_ = std::ranges::any_of(
         decl->attrs, [](const auto& a) { return a.name == "unsafe"; });
     cur_fn_ = &fn;
+    cur_decl_ = decl;
     cur_declares_return_ = decl->ret_type != nullptr;
     cur_owner_struct_ = owner_struct;
     cur_module_prefix_ = sig.module_prefix;
@@ -290,6 +291,7 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
     pop_scope();
 
     cur_fn_ = nullptr;
+    cur_decl_ = nullptr;
     fn.module = cur_module_prefix_;
     cur_module_prefix_.clear();
     cur_type_env_ = nullptr;

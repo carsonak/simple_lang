@@ -473,6 +473,9 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_match_expr(const ast::MatchExpr& me, TypeId expected,
                                  source::SourceSpan span, bool discarded)
 {
+    // On a parameter whose type is a type parameter, each instance keeps one arm.
+    if (auto decided = InterfaceValues(*this).decided_match(me, expected, span, discarded))
+        return decided;
     HirMatch hm;
     hm.label = std::string(me.label);
     hm.scrutinee = lend_string(lower_expr(me.scrutinee, kInvalidTypeId));
