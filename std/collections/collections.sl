@@ -88,16 +88,20 @@ pub struct Vec![T] {
         }
     }
 
-    /// Takes more memory, and moves the first `used` elements there.
+    /// Takes more memory, keeping the elements. Inlined into `push`, whose
+    /// loop then keeps the length and capacity in registers; a call would
+    /// make it store them on every element.
     @[unsafe]
     fun grow(self: *mut Self, used: usize, min_cap: usize) {
         const new_cap = core.grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
-        const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
-        if used > 0 {
-            slang_rt_mem_copy(fresh, self.data, (used * size_of![T]()) as i64);
+        const bytes = core.bytes_of![T](new_cap);
+        if self.cap == 0 or used == 0 {
+            const fresh = self.arena.alloc(bytes);
+            self.arena.free(self.data, self.cap * size_of![T]());
+            self.data = fresh;
+        } else {
+            self.data = self.arena.realloc(self.data, self.cap * size_of![T](), bytes);
         }
-        self.arena.free(self.data, self.cap * size_of![T]());
-        self.data = fresh;
         self.cap = new_cap;
     }
 
@@ -184,6 +188,25 @@ pub struct Vec![T] {
 
     pub fun clear(self: *mut Self) {
         self.truncate(0);
+    }
+
+    /// Moves the elements from `at` on into a new list of exactly their
+    /// number, from the same arena; this one keeps the first `at`. The
+    /// program stops when `at` is past the end (RT0010).
+    @[unsafe]
+    pub fun split_off(self: *mut Self, at: usize) -> Self {
+        self.arena.check();
+        if at > self.length {
+            slang_rt_panic(str_ptr("RT0010"), str_ptr("split_off past the end of a Vec"));
+        }
+        const n = self.length - at;
+        var rest = Vec![T].{ data: self.arena.alloc(core.bytes_of![T](n)), length: n,
+                             cap: n, arena: self.arena };
+        if n > 0 {
+            slang_rt_mem_copy(rest.data, self.slot(at), (n * size_of![T]()) as i64);
+        }
+        self.length = at;
+        return rest;
     }
 
     @[unsafe]

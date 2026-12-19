@@ -255,6 +255,15 @@ fun write_vec![W: io.Writer, T](w: *mut JsonWriter![W], items: *collections.Vec!
     return write_slice(w, items[..]);
 }
 
+/// Writes the members of an object in their order, which is that of their keys.
+fun write_object![W: io.Writer](w: *mut JsonWriter![W], object: *JsonObject) -> Written {
+    w.begin_object()?;
+    for m <- object.members() {
+        w.field(m.key[..], m.value.&)?;
+    }
+    return w.end_object();
+}
+
 fun write_string_map![W: io.Writer, V](w: *mut JsonWriter![W], map: *collections.HashMap![String, V]) -> Written {
     w.begin_object()?;
     for key, value <- map {
@@ -287,7 +296,7 @@ fun write_value![W: io.Writer](w: *mut JsonWriter![W], v: *JsonValue) -> Written
         JsonValue.Float(x) => w.write_f64(x),
         JsonValue.Str(s) => w.write_str(s as str),
         JsonValue.Array(items) => write_vec(w, items.&),
-        JsonValue.Object(members) => write_string_map(w, members.&),
+        JsonValue.Object(object) => write_object(w, object.&),
     };
 }
 

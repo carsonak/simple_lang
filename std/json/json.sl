@@ -438,7 +438,7 @@ pub enum JsonValue {
     Float(f64),
     Str(String),
     Array(collections.Vec![JsonValue]),
-    Object(collections.HashMap![String, JsonValue]),
+    Object(JsonObject),
 
     pub fun is_null(self: *Self) -> bool {
         return match self.* { JsonValue.Null => true, _ => false, };
@@ -481,10 +481,10 @@ pub enum JsonValue {
         };
     }
 
-    pub fun as_object(self: *Self) -> Option![*collections.HashMap![String, JsonValue]] {
+    pub fun as_object(self: *Self) -> Option![*JsonObject] {
         return match self.* {
-            JsonValue.Object(o) => Option![*collections.HashMap![String, JsonValue]].Some(o.&),
-            _ => Option![*collections.HashMap![String, JsonValue]].None,
+            JsonValue.Object(o) => Option![*JsonObject].Some(o.&),
+            _ => Option![*JsonObject].None,
         };
     }
 
@@ -523,13 +523,21 @@ fun start_of(tok: JsonToken) -> Start {
     };
 }
 
+/// Lists that `build` fills while it reads: the elements and members of the
+/// containers open at the moment, innermost last. Each container takes its
+/// own at its end, in a list of exactly their number.
+struct Pending {
+    items: collections.Vec![JsonValue];
+    members: collections.Vec![JsonMember];
+}
+
 /// Builds the value that starts with `first`. Recursion is bounded by the
 /// nesting limit of the reader.
-fun build![R: io.Reader](r: *mut JsonReader![R], first: Start) -> Result![JsonValue, JsonError] {
+fun build![R: io.Reader](r: *mut JsonReader![R], first: Start, pending: *mut Pending) -> Result![JsonValue, JsonError] {
     match move first {
         Start.Value(v) => { return Result.Ok(move v); }
         Start.Array => {
-            var items = collections.Vec![JsonValue]();
+            const start = pending.items.len();
             for {
                 const tok = r.next_token()?;
                 const at_end = match tok.&.* { JsonToken.EndArray => true, _ => false, };
@@ -537,24 +545,25 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: Start) -> Result![JsonVa
                     break;
                 }
                 const item = start_of(move tok);
-                items.push(build@(region: active_region())(r, move item)?);
+                const value = build@(region: active_region())(r, move item, pending)?;
+                pending.items.push(move value);
             }
-            return Result.Ok(JsonValue.Array(items));
+            return Result.Ok(JsonValue.Array(pending.items.split_off(start)));
         }
         Start.Object => {
-            var members = collections.HashMap![String, JsonValue](cap: 8);
+            const start = pending.members.len();
             for {
                 match r.next_token()? {
                     JsonToken.Key(k) => {
                         const key = String(k);
                         const item = start_of(r.next_token()?);
-                        // The last one of duplicate keys wins.
-                        _ = members.insert(move key, build@(region: active_region())(r, move item)?);
+                        const value = build@(region: active_region())(r, move item, pending)?;
+                        pending.members.push(JsonMember.{ key: move key, value: move value });
                     }
                     _ => { break; }
                 }
             }
-            return Result.Ok(JsonValue.Object(members));
+            return Result.Ok(JsonValue.Object(JsonObject.of(pending.members.split_off(start))));
         }
         Start.Other => {}
     }
@@ -566,7 +575,9 @@ fun build![R: io.Reader](r: *mut JsonReader![R], first: Start) -> Result![JsonVa
 pub fun parse_reader![R: io.Reader](source: *mut R) -> Result![JsonValue, JsonError] {
     var r = JsonReader(source);
     const first = start_of(r.next_token()?);
-    const doc = build@(region: active_region())(r.&mut, move first)?;
+    var pending = Pending.{ items: collections.Vec![JsonValue](),
+                            members: collections.Vec![JsonMember]() };
+    const doc = build@(region: active_region())(r.&mut, move first, pending.&mut)?;
     _ = r.next_token()?; // Anything but the end is an error.
     return Result.Ok(doc);
 }

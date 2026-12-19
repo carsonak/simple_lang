@@ -190,3 +190,50 @@ fun containers_allocate_from_the_active_region() {
     }
     assert(log.get() == 20 and outer.len() == 20);
 }
+
+@[test]
+fun vecs_in_a_region_grow_in_place_or_move_whole() {
+    region {
+        // Alone, a list grows where it is; two growing in turn move.
+        var a = Vec![i64]();
+        var b = Vec![i64]();
+        for i <- 0..50_000 {
+            a.push(i);
+            if i % 3 == 0 { b.push(-i); }
+        }
+        assert(a.arena.is_region() and b.arena.is_region());
+        var sum: i64 = 0;
+        for x <- a[..] { sum += x; }
+        assert(a.len() == 50_000 and sum == 1_249_975_000);
+        assert(b.len() == 16_667 and b[16_666] == -49_998);
+        var c = Vec![String]();
+        for i <- 0..3000 { c.push(f"{i}"); }
+        assert(c[2999][..] == "2999");
+    }
+}
+
+@[test]
+fun vecs_on_the_heap_keep_their_elements_when_they_grow() {
+    var v = Vec![String]();
+    for i <- 0..20_000 { v.push(f"n{i}"); }
+    assert(v[0][..] == "n0" and v[19_999][..] == "n19999");
+}
+
+@[test]
+fun split_off_moves_the_tail_into_a_list_of_its_size() {
+    var v = Vec![String]();
+    for i <- 0..10 { v.push(f"{i}"); }
+    const tail = v.split_off(7);
+    assert(v.len() == 7 and tail.len() == 3 and tail.cap() == 3);
+    assert(tail[0][..] == "7" and tail[2][..] == "9" and v[6][..] == "6");
+    const none = v.split_off(7);
+    assert(none.is_empty() and v.len() == 7);
+}
+
+@[test]
+@[traps("RT0010")]
+fun split_off_past_the_end_stops() {
+    var v = Vec![i64]();
+    v.push(1);
+    _ = v.split_off(2);
+}

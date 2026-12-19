@@ -7,6 +7,8 @@ extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: usize, align: usize) -> RawPtr;
 extern "C" fun slang_rt_region_gen(reg: RawPtr) -> u64;
 extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
+extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: usize, new_size: usize) -> RawPtr;
+extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, size: i64) -> RawPtr;
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
 extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
@@ -105,6 +107,19 @@ pub struct Arena {
         } else {
             slang_rt_mem_free(ptr);
         }
+    }
+
+    /// Gives `ptr`, from `alloc` with `old_bytes`, room for `new_bytes`,
+    /// keeping what it holds. It moves only when it cannot grow in place; the
+    /// heap moves large blocks by their pages, without copying.
+    @[unsafe]
+    pub fun realloc(self: *Self, ptr: RawPtr, old_bytes: usize, new_bytes: usize) -> RawPtr {
+        const n = if new_bytes == 0 { yield 1; } else { yield new_bytes; };
+        if self.is_region() {
+            self.check();
+            return slang_rt_region_realloc(self.reg, ptr, old_bytes, n);
+        }
+        return slang_rt_mem_realloc(ptr, n as i64);
     }
 }
 

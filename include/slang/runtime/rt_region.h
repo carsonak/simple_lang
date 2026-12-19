@@ -48,6 +48,17 @@ void slang_rt_region_drop(SlangRegion* region);
 /// @param size Size it was allocated with.
 void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
 
+/// @brief Gives a block of @p region a new size, keeping its first bytes. The
+///        newest large block grows in place while its slab has room; any other
+///        is copied to a new block and the old one given back.
+/// @param region Region the block came from.
+/// @param ptr Block from slang_rt_region_alloc(), or null.
+/// @param old_size Size it was allocated with.
+/// @param new_size Size wanted.
+/// @return The block, aligned to 16; bytes after @p old_size are zero.
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size,
+                              size_t new_size);
+
 /// @brief Empties @p region for reuse: its memory stays with it, and the
 ///        generation changes so that anything left from before traps.
 /// @param region Region to empty.

@@ -556,6 +556,35 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
     return fresh->payload;
 }
 
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size,
+                              size_t new_size)
+{
+    if (region == nullptr)
+        return nullptr;
+    // The newest bump allocation grows where it is, while its slab has room:
+    // a list that grows in a region then copies nothing. Smaller blocks are
+    // rounded to their class and may come from a free list.
+    if (!kBlocksOnHeap && ptr != nullptr && old_size > kMaxListedBlock &&
+        new_size > old_size && new_size <= kMaxBytes &&
+        region->active_slab != nullptr) {
+        auto* slab = static_cast<Slab*>(region->active_slab);
+        auto* const bytes = static_cast<unsigned char*>(ptr);
+        const auto offset = static_cast<size_t>(bytes - slab->payload);
+        if (bytes >= slab->payload && offset + old_size == region->bump_used &&
+            offset + new_size <= region->bump_cap) {
+            std::memset(bytes + old_size, 0, new_size - old_size);
+            region->bump_used = offset + new_size;
+            slang_rt_profile_record_alloc(new_size - old_size);
+            return ptr;
+        }
+    }
+    void* const fresh = slang_rt_region_alloc(region, new_size, 16);
+    if (ptr != nullptr && fresh != nullptr)
+        std::memcpy(fresh, ptr, std::min(old_size, new_size));
+    slang_rt_region_free(region, ptr, old_size);
+    return fresh;
+}
+
 void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size)
 {
     if (region == nullptr || ptr == nullptr || size == 0)
