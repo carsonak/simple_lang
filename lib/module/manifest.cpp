@@ -4,6 +4,7 @@
 #include "slang/module/manifest.hpp"
 
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
 
 #include <cctype>
 #include <fstream>
@@ -82,6 +83,64 @@ parse_string_array(std::string_view raw)
     return out;
 }
 
+/// @brief Reads one `key = value` of `[build]` or a `[profile.<name>]`.
+/// @param key The key.
+/// @param val The value as written.
+/// @param in_profile Whether the table is a profile, which may say `inherits`.
+/// @param out Receives the setting.
+/// @return Nothing, or what is wrong, without the line number.
+std::expected<void, std::string> parse_build_setting(std::string_view key, std::string_view val,
+                                                     bool in_profile, BuildSettings& out)
+{
+    const auto text = [&]() { return parse_quoted(val); };
+    const auto flag = [&]() -> std::expected<bool, std::string> {
+        if (val == "true")
+            return true;
+        if (val == "false")
+            return false;
+        return std::unexpected(support::format("'{}' is true or false, not {}", key, val));
+    };
+    if (key == "target-cpu") {
+        auto v = text();
+        if (!v)
+            return std::unexpected(v.error());
+        out.target_cpu = *v;
+    } else if (key == "opt-level") {
+        if (val.size() != 1 || val[0] < '0' || val[0] > '3')
+            return std::unexpected(support::format("'opt-level' is 0, 1, 2 or 3, not {}", val));
+        out.opt_level = val[0] - '0';
+    } else if (key == "trace") {
+        auto v = text();
+        if (!v)
+            return std::unexpected(v.error());
+        if (*v != "none" && *v != "names" && *v != "lines")
+            return std::unexpected(support::format(
+                "'trace' is \"none\", \"names\" or \"lines\", not \"{}\"", *v));
+        out.trace = *v;
+    } else if (key == "overflow-checks" || key == "frame-pointers") {
+        auto v = flag();
+        if (!v)
+            return std::unexpected(v.error());
+        (key == "overflow-checks" ? out.overflow_checks : out.frame_pointers) = *v;
+    } else if (key == "inherits" && in_profile) {
+        auto v = text();
+        if (!v)
+            return std::unexpected(v.error());
+        out.inherits = *v;
+    } else {
+        support::Closest near(key);
+        for (const std::string_view known :
+             {"target-cpu", "opt-level", "trace", "overflow-checks", "frame-pointers"})
+            near.offer(known);
+        if (in_profile)
+            near.offer("inherits");
+        const std::string hint = near.hint();
+        return std::unexpected(support::format("no setting '{}'{}{}", key,
+                                               hint.empty() ? "" : "; ", hint));
+    }
+    return {};
+}
+
 } // namespace
 
 std::expected<Manifest, std::string> parse_manifest(std::string_view content)
@@ -139,6 +198,13 @@ std::expected<Manifest, std::string> parse_manifest(std::string_view content)
                         return std::unexpected(support::format(
                             "slang.toml:{}: [cache] has 'dir' and 'limit', not '{}'",
                             line_no, key));
+                } else if (section == "build" || section.starts_with("profile.")) {
+                    const bool in_profile = section != "build";
+                    BuildSettings& into =
+                        in_profile ? manifest.profiles[section.substr(8)] : manifest.build;
+                    if (auto ok = parse_build_setting(key, val, in_profile, into); !ok)
+                        return std::unexpected(support::format(
+                            "slang.toml:{}: [{}]: {}", line_no, section, ok.error()));
                 } else if (section == "dependencies") {
                     auto str = parse_quoted(val);
                     if (!str) {

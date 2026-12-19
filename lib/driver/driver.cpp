@@ -25,6 +25,7 @@
 #include <variant>
 
 #include "build_cache.hpp"
+#include "build_profile.hpp"
 #include "module_loader.hpp"
 #include "test_command.hpp"
 #include "unit_compiler.hpp"
@@ -887,6 +888,24 @@ std::expected<std::string, std::string> project_entry_file()
 
 Driver::Driver(DriverOptions options) : options_(std::move(options)) {}
 
+std::expected<void, std::string> Driver::settings_from_project()
+{
+    const std::filesystem::path dir =
+        options_.input_files.empty() || options_.command == Command::Test
+            ? std::filesystem::path()
+            : std::filesystem::path(options_.input_files.front()).parent_path();
+    const auto cfg = build_search_config(dir, options_.std_path);
+    std::error_code ec;
+    const auto toml = cfg.project_root / "slang.toml";
+    if (cfg.project_root.empty() || !std::filesystem::exists(toml, ec))
+        return apply_build_settings(options_, nullptr);
+    // Read again here, so that a mistake in it is reported.
+    auto manifest = module::load_manifest_file(toml);
+    if (!manifest)
+        return std::unexpected(manifest.error());
+    return apply_build_settings(options_, &*manifest);
+}
+
 int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
                 std::ostream* log_sink)
 {
@@ -910,6 +929,10 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     }
     if (options_.command == Command::Explain)
         return diag::explain_codes(options_.input_files, out, err);
+    if (auto applied = settings_from_project(); !applied) {
+        err << "error: " << applied.error() << '\n';
+        return 2;
+    }
     if (auto cpu = codegen::select_target_cpu(target_cpu_name(options_)); !cpu) {
         err << "error: " << cpu.error() << '\n';
         return 2;

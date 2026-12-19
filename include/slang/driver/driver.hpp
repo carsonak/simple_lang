@@ -10,6 +10,7 @@
 #include <istream>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,11 +88,13 @@ struct DriverOptions {
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
     std::optional<TraceLevel> trace;   ///< `--trace`; see trace_level().
     std::string target_cpu;            ///< `--target-cpu`, or empty for the default.
+    std::string profile;               ///< `--profile`, or empty for `dev`.
+    std::set<std::string> given;       ///< Options written on the command line, by name.
     bool overflow_checks = false;      ///< `--overflow-checks`; see checks_overflow().
     bool frame_pointers = false;       ///< Preserve frame pointers (`--frame-pointers`).
-    bool profile_alloc = false;        ///< Enable allocation telemetry (`--profile=alloc`).
-    bool profile_region = false;       ///< Enable region telemetry (`--profile=region`).
-    bool profile_coro = false;         ///< Enable coroutine telemetry (`--profile=coro`).
+    bool profile_alloc = false;        ///< Enable allocation telemetry (`--count=alloc`).
+    bool profile_region = false;       ///< Enable region telemetry (`--count=region`).
+    bool profile_coro = false;         ///< Enable coroutine telemetry (`--count=coro`).
     bool instrument_functions = false; ///< Emit function entry/exit tracing (`--instrument-functions`).
     support::LogLevel log_level = support::LogLevel::Off; ///< Active logging severity threshold.
     support::LogCategory log_categories = support::LogCategory::All; ///< Enabled logging subsystem filter.
@@ -113,11 +116,13 @@ struct DriverOptions {
 
 /// @brief The processor to make code for.
 /// @param options Command line.
-/// @return `--target-cpu` when given; `native` for `run`, which makes code
-///         only for this machine; otherwise empty, for the default.
+/// @return `--target-cpu` (or `target-cpu` from slang.toml) when given;
+///         `native` for `run` and `test`, which make code only for this
+///         machine; otherwise empty, for the architecture's baseline.
 [[nodiscard]] inline std::string target_cpu_name(const DriverOptions& options)
 {
-    if (options.target_cpu.empty() && options.command == Command::Run)
+    if (options.target_cpu.empty() &&
+        (options.command == Command::Run || options.command == Command::Test))
         return "native";
     return options.target_cpu;
 }
@@ -166,6 +171,11 @@ public:
                           std::ostream& err, std::ostream* log_sink = nullptr);
 
 private:
+    /// @brief Fills the options that the command line leaves open from the
+    ///        profile and the project's `slang.toml`.
+    /// @return Nothing, or why the profile or `slang.toml` is wrong.
+    std::expected<void, std::string> settings_from_project();
+
     DriverOptions options_;
 };
 

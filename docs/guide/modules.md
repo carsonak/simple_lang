@@ -82,6 +82,24 @@ limit = "4G"
 
 `slangc cache --clean` empties it. That is never needed for correct builds, only to free the space.
 
+### Profiles and build settings
+
+A profile is a set of options with a name, chosen with `--profile`. `dev` is the default: no optimisation, and every check while the program runs. `--profile=release` builds with `-O2` and shows only function names when the program stops on an error. `slang.toml` sets options for every profile in `[build]`, changes a profile in `[profile.<name>]`, or makes a new one that starts from another:
+
+```toml
+[build]
+target-cpu = "x86-64-v3"
+
+[profile.release]
+opt-level = 3
+
+[profile.bench]
+inherits = "release"
+frame-pointers = true
+```
+
+The settings are `opt-level` (0 to 3), `target-cpu`, `trace` (`"none"`, `"names"`, `"lines"`), `overflow-checks` and `frame-pointers`. An option on the command line wins over the profile, which wins over `[build]`. Without `target-cpu` anywhere, `run` and `test` use the processor they run on and `build` makes a program for any processor of its kind.
+
 ## Tests
 
 Tests stand in files that end in `_test.sl`, beside the code that they test. They belong to the same module, so they reach names without `pub` too:

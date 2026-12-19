@@ -380,7 +380,7 @@ struct AsWritten: size 24, align 8, 14 unused
     17  7 unused
 ```
 
-To see how much memory a running program asks for, build it with `--profile`, or `--profile=alloc,region,coro` for some of the numbers. When it ends, it prints the number of allocations and their bytes, regions made and their largest size, and coroutines started, to standard error, or to the file that the variable `SLANG_PROFILE_OUT` names.
+To see how much memory a running program asks for, build it with `--count`, or `--count=alloc,region,coro` for some of the numbers. When it ends, it prints the number of allocations and their bytes, regions made and their largest size, and coroutines started, to standard error, or to the file that the variable `SLANG_PROFILE_OUT` names.
 
 ## Packed structs
 

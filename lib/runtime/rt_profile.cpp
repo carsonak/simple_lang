@@ -1,5 +1,5 @@
 /// @file
-/// @brief Runtime telemetry counters (`--profile`) and function entry/exit tracing (`--instrument-functions`).
+/// @brief Runtime telemetry counters (`--count`) and function entry/exit tracing (`--instrument-functions`).
 
 #include "slang/runtime/rt_profile.h"
 

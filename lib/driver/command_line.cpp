@@ -122,7 +122,10 @@ constexpr std::array kOptions{
                "-O0 always do"},
     OptionInfo{"--frame-pointers", "", kGenerating,
                "Keep frame pointers in all functions"},
-    OptionInfo{"--profile", "[alloc,region,coro]", kGenerating,
+    OptionInfo{"--profile", "name", kGenerating,
+               "Options from a profile: dev (the default), release, or one in "
+               "slang.toml"},
+    OptionInfo{"--count", "[alloc,region,coro]", kGenerating,
                "Count allocations, regions, and coroutines"},
     OptionInfo{"--instrument-functions", "", kGenerating, "Trace every call"},
     OptionInfo{"--error-format", "full|short", kCompiling,
@@ -239,7 +242,7 @@ take_value(int argc, const char* const* argv, int& idx, std::string_view arg,
     return std::unexpected(support::format("missing value for '{}'", name));
 }
 
-/// @brief Turns on the telemetry named by `--profile=<list>`.
+/// @brief Turns on the counters named by `--count=<list>`.
 /// @param list Comma-separated categories.
 /// @param opts Options to change.
 /// @return Nothing, or an error that names the unknown category.
@@ -253,7 +256,7 @@ std::expected<void, std::string> parse_profile(std::string_view list,
         const bool all = item == "all";
         if (!all && item != "alloc" && item != "region" && item != "coro") {
             return std::unexpected(
-                support::format("unknown --profile category '{}'", item));
+                support::format("unknown --count category '{}'", item));
         }
         opts.profile_alloc |= all || item == "alloc";
         opts.profile_region |= all || item == "region";
@@ -295,11 +298,13 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
                                        DriverOptions& opts)
 {
     const std::string_view arg = argv[i];
+    // What the command line sets wins over slang.toml and the profile.
+    opts.given.insert(std::string(name));
     const auto value = [&] { return take_value(argc, argv, i, arg, name); };
     std::expected<std::string, std::string> val;
     // Options that take a value read it first.
     const auto it = std::ranges::find(kOptions, name, &OptionInfo::name);
-    if (!it->value.empty() && name != "-O" && name != "--profile") {
+    if (!it->value.empty() && name != "-O" && name != "--count") {
         val = value();
         if (!val)
             return std::unexpected(val.error());
@@ -349,6 +354,8 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
     } else if (name == "--instrument-functions") {
         opts.instrument_functions = true;
     } else if (name == "--profile") {
+        opts.profile = *std::move(val);
+    } else if (name == "--count") {
         return parse_profile(arg == name ? "all" : arg.substr(name.size() + 1),
                              opts);
     } else if (name == "--target-cpu") {
@@ -578,7 +585,7 @@ void print_options(std::ostream& out, Commands commands)
         std::string head(o.name);
         if (o.name == "-O")
             head = "-O0 | -O1 | -O2 | -O3";
-        else if (o.name == "--profile")
+        else if (o.name == "--count")
             head += "[=alloc,region,coro]";
         else if (!o.value.empty())
             head += (o.name == "-o" ? " " : "=") + std::string(o.value);

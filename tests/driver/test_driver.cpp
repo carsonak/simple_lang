@@ -88,7 +88,7 @@ TEST_CASE("The command line names a command and its files", "[driver]")
     CHECK(run->opt_level == slang::codegen::OptLevel::O2);
     CHECK(run->run_args == std::vector<std::string>{"-x", "run"});
 
-    const auto build = parse({"build", "--profile=alloc,coro", "-o", "x", "a.sl"});
+    const auto build = parse({"build", "--count=alloc,coro", "-o", "x", "a.sl"});
     REQUIRE(build.has_value());
     CHECK(build->command == Command::Build);
     CHECK(build->output_path == "x");
@@ -137,7 +137,7 @@ TEST_CASE("Wrong command lines are rejected", "[driver]")
         {"run", "a.sl", "--emit-comments"},
         {"build", "a.sl", "b.sl"},
         {"build", "a.sl", "-o"},
-        {"build", "a.sl", "--profile=bogus"},
+        {"build", "a.sl", "--count=bogus"},
         {"build", "a.sl", "--", "x"},
         {"check"},
         {"check", "--emit-obj", "a.sl"},
@@ -565,7 +565,7 @@ TEST_CASE("Executables are linked without a shell, so any path works",
     fs::remove_all(tmp, ec);
 }
 
-TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions work E2E",
+TEST_CASE("DWARF -g, --frame-pointers, --count, and --instrument-functions work E2E",
           "[driver][codegen][profile][dwarf]")
 {
     namespace fs = std::filesystem;
@@ -615,7 +615,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --profile, and --instrument-functions wor
         CHECK(ir.find("\"frame-pointer\"=\"all\"") != std::string::npos);
     }
 
-    // 2. Build native AOT binary with -g --frame-pointers --profile --instrument-functions
+    // 2. Build native AOT binary with -g --frame-pointers --count --instrument-functions
     const fs::path exe_out = tmp / "telemetry_bin";
     const fs::path prof_out = tmp / "prof.json";
     const fs::path trace_out = tmp / "trace.json";

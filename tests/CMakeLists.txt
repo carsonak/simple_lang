@@ -99,6 +99,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_test_command.cpp
             driver/test_trace.cpp
             driver/test_target_cpu.cpp
+            driver/test_profiles.cpp
         LIBRARIES slang_driver
     )
     # The cache's settings are internal to the driver.

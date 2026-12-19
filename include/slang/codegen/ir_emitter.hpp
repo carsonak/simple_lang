@@ -35,9 +35,9 @@ struct EmitOptions {
     bool emit_line_tables = false;     ///< Emit only DWARF line tables, for traces (`--trace=lines`).
     bool frame_pointers = false;       ///< Preserve frame pointers (`"frame-pointer"="all"`).
     bool overflow_checks = false;      ///< Stop the program when an operator's result does not fit its integer type.
-    bool profile_alloc = false;        ///< Enable allocation counters (`--profile=alloc`).
-    bool profile_region = false;       ///< Enable region telemetry (`--profile=region`).
-    bool profile_coro = false;         ///< Enable coroutine telemetry (`--profile=coro`).
+    bool profile_alloc = false;        ///< Enable allocation counters (`--count=alloc`).
+    bool profile_region = false;       ///< Enable region telemetry (`--count=region`).
+    bool profile_coro = false;         ///< Enable coroutine telemetry (`--count=coro`).
     bool instrument_functions = false; ///< Emit function entry/exit trace hooks.
     /// Files of the program, the one with `SourceLocation::file` 0 first. Debug
     /// info and the messages of traps name them, and a failed `assert` quotes
