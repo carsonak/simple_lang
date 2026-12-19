@@ -57,7 +57,7 @@ constexpr std::array kCommands{
                 "Make an executable, or what --emit names",
                 "Without a file, builds main.sl in the entry directory that "
                 "slang.toml names. Text that --emit names goes to standard output "
-                "unless -o is given."},
+                "unless -o names a file (-o - is standard output)."},
     CommandInfo{"check", Command::Check, "<files>",
                 "Report errors and warnings without making anything", ""},
     CommandInfo{"test", Command::Test, "[<paths>]",

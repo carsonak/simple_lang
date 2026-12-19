@@ -291,6 +291,23 @@ TEST_CASE("build --emit prints the syntax tree, the HIR, or the IR", "[driver]")
     CHECK(dump(Emit::Ir).contains("define"));
 }
 
+TEST_CASE("build --emit with -o - prints to standard output", "[driver]")
+{
+    // `-` is standard output, as for an input; no file of that name is made.
+    DriverOptions opts;
+    opts.command = Command::Build;
+    opts.allow_unused = true;
+    opts.emit = Emit::Ir;
+    opts.output_path = "-";
+    opts.input_files = {"-"};
+    std::istringstream in("fun main() { println(1); }");
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(Driver(opts).run(in, out, err) == 0);
+    CHECK(out.str().contains("define"));
+    CHECK_FALSE(std::filesystem::exists("-"));
+}
+
 TEST_CASE("build --emit=layout shows sizes, unused bytes and stack frames",
           "[driver]")
 {

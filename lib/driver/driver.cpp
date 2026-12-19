@@ -197,10 +197,10 @@ private:
     }
 
     /// @brief Gives the stream for text that `--emit` names.
-    /// @return The file of `-o`, or standard output.
+    /// @return The file of `-o`, or standard output; `-o -` also names it.
     std::ostream& text()
     {
-        if (options_.output_path.empty())
+        if (options_.output_path.empty() || options_.output_path == "-")
             return out_;
         if (!file_out_.is_open())
             file_out_.open(options_.output_path);
