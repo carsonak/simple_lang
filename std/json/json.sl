@@ -324,6 +324,19 @@ pub struct JsonReader![R: io.Reader] {
         self.text.clear();
         self.skip();
         for {
+            // Plain bytes are copied as a run, straight from the read buffer.
+            if self.peek()? >= 0 {
+                const ahead = self.input.buffered();
+                var n: usize = 0;
+                for n < ahead.len() {
+                    const b = ahead[n];
+                    if b == 34 or b == 92 or b < 32 { break; }
+                    n += 1;
+                }
+                self.text.push_bytes(ahead[..n]);
+                self.input.consume(n);
+                self.pos += n;
+            }
             const c = self.take()?;
             if c == 34 {
                 break;

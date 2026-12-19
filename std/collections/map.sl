@@ -31,6 +31,11 @@ fun slots_for(entries: usize) -> usize {
     return slots;
 }
 
+/// `at` rounded up to a multiple of `align`, a power of two.
+fun align_up(at: usize, align: usize) -> usize {
+    return (at + align - 1) & ~(align - 1);
+}
+
 /// The bytes of `group` that equal `byte`, as their high bits. May also mark a byte
 /// just above a match, which the caller checks like any other.
 fun matching(group: u64, byte: u8) -> u64 {
@@ -94,13 +99,22 @@ pub struct HashMap![K: Eq + Hash, V] {
         return out;
     }
 
-    /// Gives an empty map new memory.
+    /// Where the keys and the values start in one block of `slots` slots, and the
+    /// size of the block: control bytes, then keys, then values.
+    fun block_layout(slots: usize) -> (usize, usize, usize) {
+        const keys_at = align_up(slots, align_of![K]() as usize);
+        const vals_at = align_up(keys_at + core.bytes_of![K](slots), align_of![V]() as usize);
+        return (keys_at, vals_at, vals_at + core.bytes_of![V](slots));
+    }
+
+    /// Gives an empty map new memory, in one block.
     @[unsafe]
     fun take_slots(self: *mut Self, slots: usize) {
-        self.states = self.arena.alloc(slots);
+        const (keys_at, vals_at, total) = HashMap![K, V].block_layout(slots);
+        self.states = self.arena.alloc(total);
         slang_rt_mem_set(self.states, EMPTY as i32, slots as i64);
-        self.keys = self.arena.alloc(core.bytes_of![K](slots));
-        self.vals = self.arena.alloc(core.bytes_of![V](slots));
+        self.keys = ptr_offset(self.states, keys_at);
+        self.vals = ptr_offset(self.states, vals_at);
         self.slots = slots;
         self.length = 0;
         self.tombstones = 0;
@@ -117,9 +131,10 @@ pub struct HashMap![K: Eq + Hash, V] {
         }
         if self.arena.uses(from) {
             const dest = core.Arena.of(to);
-            self.states = dest.copy_in(self.states, self.slots);
-            self.keys = dest.copy_in(self.keys, self.slots * size_of![K]());
-            self.vals = dest.copy_in(self.vals, self.slots * size_of![V]());
+            const (keys_at, vals_at, total) = HashMap![K, V].block_layout(self.slots);
+            self.states = dest.copy_in(self.states, total);
+            self.keys = ptr_offset(self.states, keys_at);
+            self.vals = ptr_offset(self.states, vals_at);
             self.arena = dest;
         }
         for var i: usize = 0; i < self.slots; i += 1 {
@@ -231,9 +246,8 @@ pub struct HashMap![K: Eq + Hash, V] {
         if old_slots == 0 {
             return;
         }
-        self.arena.free(old_states, old_slots);
-        self.arena.free(old_keys, old_slots * ksz);
-        self.arena.free(old_vals, old_slots * vsz);
+        const (_, _, old_total) = HashMap![K, V].block_layout(old_slots);
+        self.arena.free(old_states, old_total);
     }
 
     /// Adds or replaces the value of `key` and returns the replaced value.
@@ -354,9 +368,8 @@ pub struct HashMap![K: Eq + Hash, V] {
     pub fun drop(self: *mut Self) {
         if self.slots != 0 and self.arena.is_live() {
             self.clear();
-            self.arena.free(self.states, self.slots);
-            self.arena.free(self.keys, self.slots * size_of![K]());
-            self.arena.free(self.vals, self.slots * size_of![V]());
+            const (_, _, total) = HashMap![K, V].block_layout(self.slots);
+            self.arena.free(self.states, total);
         }
         self.length = 0;
         self.slots = 0;

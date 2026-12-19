@@ -50,3 +50,15 @@ fun values_are_reached_by_key_and_index() {
     assert(number == 10);
     assert(list.at(3).is_none() and doc.get("other").is_none() and doc.at(0).is_none());
 }
+
+@[test]
+fun long_strings_cross_the_read_buffer() {
+    // Past the reader's 4096 bytes, with an escape and a control character on
+    // the edge of a buffer.
+    var s = String();
+    for _ <- 0..4094 { s.push_str("a"); }
+    const escaped = f"\"{s}\\n\\u00fcb\"";
+    assert(again(escaped[..]) == f"\"{s}\\nüb\"");
+    const raw = f"[\"{s}x\ny\"]";
+    assert(again(raw[..]) == "error at 4098");
+}

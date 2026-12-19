@@ -246,6 +246,18 @@ pub struct BufReader![R: Reader] {
         return Result.Ok(());
     }
 
+    /// The bytes read ahead and not yet consumed; empty until `fill` finds some.
+    @[unsafe]
+    pub fun buffered(self: *Self) -> []u8 {
+        return slice_from_raw![u8](ptr_offset(self.buf, self.pos), self.filled - self.pos) as []u8;
+    }
+
+    /// Consumes the first `n` of the `buffered` bytes (at most all of them).
+    pub fun consume(self: *mut Self, n: usize) {
+        const left = self.filled - self.pos;
+        self.pos += if n < left { yield n; } else { yield left; };
+    }
+
     /// Returns the next byte without consuming it, or `-1` at end of input.
     @[unsafe]
     pub fun peek_byte(self: *mut Self) -> Result![i32, IoError] {

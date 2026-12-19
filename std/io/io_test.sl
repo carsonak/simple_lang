@@ -53,3 +53,17 @@ fun a_wrong_byte_count_is_an_error() -> Result![(), IoError] {
     assert(w.flush().is_err());
     return Result.Ok(());
 }
+
+@[test]
+@[unsafe]
+fun buffered_bytes_are_seen_and_consumed_in_one_go() -> Result![(), IoError] {
+    var r = BufReader![Cursor](Cursor("abcde" as []u8), cap: 3);
+    assert(r.buffered().len() == 0);
+    assert(r.fill()? == 3);
+    assert(r.buffered()[0] == 97 and r.buffered().len() == 3);
+    r.consume(2);
+    assert(r.read_byte()? == 99);
+    r.consume(9); // more than there is: only what is buffered goes
+    assert(r.fill()? == 2 and r.buffered()[1] == 101);
+    return Result.Ok(());
+}
