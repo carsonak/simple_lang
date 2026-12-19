@@ -51,7 +51,7 @@ llvm::lto::Config config(OptLevel level)
     conf.RelocModel = llvm::Reloc::PIC_;
     conf.Options.FunctionSections = true;
     conf.Options.DataSections = true;
-    conf.DefaultTriple = llvm::sys::getDefaultTargetTriple();
+    conf.DefaultTriple = target_triple();
     switch (level) {
     case OptLevel::O0:
         conf.OptLevel = 0;
@@ -78,7 +78,7 @@ llvm::lto::Config config(OptLevel level)
 std::expected<void, std::string>
 write_thin_bitcode(llvm::Module& module, const std::filesystem::path& path)
 {
-    module.setTargetTriple(llvm::Triple(llvm::sys::getDefaultTargetTriple()));
+    module.setTargetTriple(llvm::Triple(target_triple()));
     // Without profiles every count is unknown, but the summary still asks.
     llvm::ProfileSummaryInfo profile(module);
     const llvm::ModuleSummaryIndex index =

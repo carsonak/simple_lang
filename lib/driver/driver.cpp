@@ -714,13 +714,13 @@ private:
     {
         return support::format(
             "O{} overflow={} sanitizer={} g={} fp={} profile={}{}{} instrument={} "
-            "trace={} cpu={}{}",
+            "trace={} target={} cpu={}{}",
             static_cast<int>(options_.opt_level), checks_overflow(options_),
             static_cast<int>(options_.sanitizer), options_.emit_debug_info,
             options_.frame_pointers, options_.profile_alloc,
             options_.profile_region, options_.profile_coro,
             options_.instrument_functions, static_cast<int>(trace_level(options_)),
-            codegen::target_cpu().name, codegen::target_cpu().features);
+            codegen::target_triple(), codegen::target_cpu().name, codegen::target_cpu().features);
     }
 
     /// @brief Writes an object file and the `.slmod` beside it.
@@ -933,8 +933,8 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
         err << "error: " << applied.error() << '\n';
         return 2;
     }
-    if (auto cpu = codegen::select_target_cpu(target_cpu_name(options_)); !cpu) {
-        err << "error: " << cpu.error() << '\n';
+    if (auto target = select_code_target(options_); !target) {
+        err << "error: " << target.error() << '\n';
         return 2;
     }
     // Read once, before anything is compiled, so that a wrong limit is

@@ -24,6 +24,13 @@ namespace slang::driver {
 [[nodiscard]] std::expected<void, std::string>
 apply_build_settings(DriverOptions& opts, const module::Manifest* manifest);
 
+/// @brief Chooses the system and processor that code is made for, from
+///        `--target` and `--target-cpu` as settled.
+/// @param opts The options.
+/// @return Nothing, or why they cannot be used: an unknown name, or a command
+///         that would run or link code for another system.
+[[nodiscard]] std::expected<void, std::string> select_code_target(const DriverOptions& opts);
+
 } // namespace slang::driver
 
 #endif // SLANG_LIB_DRIVER_BUILD_PROFILE_HPP

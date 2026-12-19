@@ -84,7 +84,7 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
     if (sanitizer != Sanitizer::None) {
         // Where the shadow memory lies depends on the target.
         module.setTargetTriple(
-            llvm::Triple(llvm::sys::getDefaultTargetTriple()));
+            llvm::Triple(target_triple()));
         mark_functions(module, sanitizer);
     }
 

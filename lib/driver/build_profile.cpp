@@ -3,6 +3,7 @@
 
 #include "build_profile.hpp"
 
+#include "slang/codegen/target_cpu.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/spelling.hpp"
 
@@ -117,6 +118,26 @@ std::expected<void, std::string> apply_build_settings(DriverOptions& opts,
     if (settings->target_cpu && open("--target-cpu"))
         opts.target_cpu = *settings->target_cpu;
     return {};
+}
+
+std::expected<void, std::string> select_code_target(const DriverOptions& opts)
+{
+    if (auto target = codegen::select_target(opts.target); !target)
+        return target;
+    if (!codegen::targets_host()) {
+        if (opts.command == Command::Run || opts.command == Command::Test ||
+            opts.command == Command::Repl)
+            return std::unexpected(support::format(
+                "code made for {} cannot run here; only build can make it", opts.target));
+        if (opts.command == Command::Build && opts.emit == Emit::Exe)
+            return std::unexpected(support::format(
+                "a program for {} cannot be linked here; write --emit=obj and link it with "
+                "that system's tools",
+                opts.target));
+    }
+    // `run` and `test` make code for this machine unless told otherwise.
+    const std::string cpu = codegen::targets_host() ? target_cpu_name(opts) : opts.target_cpu;
+    return codegen::select_target_cpu(cpu);
 }
 
 } // namespace slang::driver

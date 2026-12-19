@@ -111,6 +111,9 @@ constexpr std::array kOptions{
     OptionInfo{"-O", "0|1|2|3", kGenerating,
                "How much to optimise (default -O0)"},
     OptionInfo{"-g", "", kGenerating, "Add debug information"},
+    OptionInfo{"--target", "triple", kGenerating,
+               "System to make code for, such as aarch64-linux-gnu (default: this "
+               "one); only build --emit=obj and text links nothing"},
     OptionInfo{"--target-cpu", "name|native", kGenerating,
                "Processor to make code for (default x86-64 on x86-64; native "
                "for this machine's, which may not run elsewhere)"},
@@ -358,6 +361,8 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
     } else if (name == "--count") {
         return parse_profile(arg == name ? "all" : arg.substr(name.size() + 1),
                              opts);
+    } else if (name == "--target") {
+        opts.target = *std::move(val);
     } else if (name == "--target-cpu") {
         if (val->empty())
             return std::unexpected("--target-cpu needs a name, such as native");

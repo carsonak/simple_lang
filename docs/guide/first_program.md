@@ -74,3 +74,5 @@ Most mistakes are found before the program runs: wrong types, forgotten cases, u
 `run` and builds without `-O` check more while the program runs, for example that [numbers fit their type](values_and_types.md#integers). `-O1` to `-O3` make it fast.
 
 A build runs on any x86-64 processor. `--target-cpu=native` makes it use everything the processor it is built on has, such as wider vector registers, so it may not run on older ones; `--target-cpu=x86-64-v3` and other names LLVM knows pick a level in between. `run` and `test` use the processor they run on, unless `slang.toml` or the command line names one (see [Profiles and build settings](modules.md#profiles-and-build-settings)).
+
+`--target=<triple>` makes code for another 64-bit system, such as `aarch64-linux-gnu`, `aarch64-apple-macos` or `x86_64-pc-windows-msvc`. Only `build --emit=obj` (and the text outputs) can do that: the object file is linked with that system's own tools, and the processor names are those of its architecture.

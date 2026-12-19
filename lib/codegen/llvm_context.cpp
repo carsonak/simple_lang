@@ -6,6 +6,8 @@
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 
+#include "target_machine.hpp"
+
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -95,8 +97,15 @@ LlvmBackendContext::create_module(std::string_view name)
         llvm::StringRef(name.data(), name.size()), *context_);
     // Lowering asks for type sizes and alignments, so the layout has to be the
     // final one from the start. LLVM's default aligns i64 to 4 bytes.
-    if (const auto& layout = host_data_layout())
+    if (!targets_host()) {
+        // Another system: its own layout, from the machine that makes its code.
+        if (auto tm = make_target_machine(OptLevel::O0)) {
+            module->setTargetTriple((*tm)->getTargetTriple());
+            module->setDataLayout((*tm)->createDataLayout());
+        }
+    } else if (const auto& layout = host_data_layout()) {
         module->setDataLayout(*layout);
+    }
     return module;
 }
 

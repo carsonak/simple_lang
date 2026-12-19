@@ -31,12 +31,32 @@ void init_target_once()
 
 namespace {
 
-/// @brief The default processor: a baseline every machine of the host's kind runs.
+/// @brief The chosen triple; written before any thread reads it.
+std::string& chosen_triple()
+{
+    static std::string triple = llvm::sys::getDefaultTargetTriple();
+    return triple;
+}
+
+/// @brief The default processor: a baseline every machine of the target's kind runs.
 /// @return Its name and no extra features.
 TargetCpu default_cpu()
 {
-    const llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
+    const llvm::Triple triple(chosen_triple());
     return {triple.getArch() == llvm::Triple::x86_64 ? "x86-64" : "generic", ""};
+}
+
+/// @brief Registers every target LLVM was built with, once per process.
+void init_all_targets_once()
+{
+    static std::once_flag flag;
+    std::call_once(flag, []() {
+        llvm::InitializeAllTargetInfos();
+        llvm::InitializeAllTargets();
+        llvm::InitializeAllTargetMCs();
+        llvm::InitializeAllAsmPrinters();
+        llvm::InitializeAllAsmParsers();
+    });
 }
 
 /// @brief The choice of select_target_cpu(); written before any thread reads it.
@@ -58,6 +78,41 @@ std::string host_features()
 
 } // namespace
 
+std::expected<void, std::string> select_target(const std::string& triple_name)
+{
+    if (triple_name.empty()) {
+        chosen_triple() = llvm::sys::getDefaultTargetTriple();
+        return {};
+    }
+    init_all_targets_once();
+    const llvm::Triple triple(llvm::Triple::normalize(triple_name));
+    std::string err;
+    if (llvm::TargetRegistry::lookupTarget(triple, err) == nullptr) {
+        support::Closest near(triple.getArchName());
+        for (const auto& target : llvm::TargetRegistry::targets())
+            near.offer(target.getName());
+        const std::string hint = near.hint();
+        return std::unexpected(support::format("unknown target '{}'{}{}", triple_name,
+                                               hint.empty() ? "" : "; ", hint));
+    }
+    if (!triple.isArch64Bit())
+        return std::unexpected(support::format(
+            "'{}' is a 32-bit system; simple_lang makes code for 64-bit systems only so far",
+            triple_name));
+    chosen_triple() = triple.str();
+    return {};
+}
+
+std::string target_triple()
+{
+    return chosen_triple();
+}
+
+bool targets_host()
+{
+    return chosen_triple() == llvm::sys::getDefaultTargetTriple();
+}
+
 std::expected<void, std::string> select_target_cpu(const std::string& name)
 {
     if (name.empty()) {
@@ -65,11 +120,14 @@ std::expected<void, std::string> select_target_cpu(const std::string& name)
         return {};
     }
     if (name == "native") {
+        if (!targets_host())
+            return std::unexpected(std::string(
+                "'native' names this machine's processor, but the target is another system"));
         chosen() = {std::string(llvm::sys::getHostCPUName()), host_features()};
         return {};
     }
     init_target_once();
-    const llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
+    const llvm::Triple triple(chosen_triple());
     std::string err;
     const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (target == nullptr)
@@ -101,7 +159,7 @@ std::expected<std::unique_ptr<llvm::TargetMachine>, std::string>
 make_target_machine(OptLevel level, const llvm::TargetOptions& options)
 {
     init_target_once();
-    const llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
+    const llvm::Triple triple(chosen_triple());
     std::string err;
     const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
     if (target == nullptr)

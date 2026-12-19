@@ -87,6 +87,7 @@ struct DriverOptions {
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
     std::optional<TraceLevel> trace;   ///< `--trace`; see trace_level().
+    std::string target;                ///< `--target`, a triple, or empty for this machine.
     std::string target_cpu;            ///< `--target-cpu`, or empty for the default.
     std::string profile;               ///< `--profile`, or empty for `dev`.
     std::set<std::string> given;       ///< Options written on the command line, by name.
