@@ -2,7 +2,7 @@
 ///
 /// Stable sorts (`sort`, `sort_by`, `sort_by_key`) keep equal elements in the order
 /// they had; unstable ones (`sort_unstable*`) may not, and are usually faster for
-/// numbers. `sorted*` return a sorted copy. Every sort compares O(n log n) times at
+/// numbers. Every sort compares O(n log n) times at
 /// most; the stable ones take n/2 elements of extra memory, the unstable ones none.
 
 
@@ -96,29 +96,9 @@ pub fun sort_unstable_by_key![T, K: Ord](items: []mut T, key: fun(*T) -> K) {
     unstable![T, ByKey![T, K]](slice_ptr(items) as RawPtr, items.len(), move how);
 }
 
-/// A sorted copy of `items`, as `sort` sorts.
-pub fun sorted![T: Ord + Copy](items: []T) -> Vec![T] {
-    var out = copy_of(items);
-    sort(out[..]);
-    return out;
-}
-
-/// A sorted copy of `items`, as `sort_by` sorts.
-pub fun sorted_by![T: Copy](items: []T, cmp: fun(*T, *T) -> Ordering) -> Vec![T] {
-    var out = copy_of(items);
-    sort_by(out[..], cmp);
-    return out;
-}
-
-/// A sorted copy of `items`, as `sort_by_key` sorts.
-pub fun sorted_by_key![T: Copy, K: Ord](items: []T, key: fun(*T) -> K) -> Vec![T] {
-    var out = copy_of(items);
-    sort_by_key(out[..], key);
-    return out;
-}
-
-/// A `Vec` holding the elements of `items`.
-fun copy_of![T: Copy](items: []T) -> Vec![T] {
+/// A new `Vec` holding copies of the elements of `items`: to sort a copy and
+/// keep the original, `var c = copy_of(v[..]); sort(c[..]);`.
+pub fun copy_of![T: Copy](items: []T) -> Vec![T] {
     var out = Vec![T](cap: items.len());
     for x <- items {
         out.push(x);

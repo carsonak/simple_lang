@@ -72,8 +72,6 @@ fun check_all_sorts(v: []i64, what: str) {
     var d = copy(v);
     sort_unstable_by_key(d[..], fun(x: *i64) -> i64 { return 0 - x.*; });
     check(descending(d[..]), msg: f"sort_unstable_by_key {what}");
-    const e = sorted(v);
-    check(ascending(e[..]) and fingerprint(v) == before, msg: f"sorted {what}");
 }
 
 /// A copy of `v`.
@@ -117,7 +115,8 @@ fun equal_keys_keep_their_order() {
         return core.compare(a.0.&, b.0.&);
     });
     sort_by_key(by_key[..], fun(a: *(i64, i64)) -> i64 { return a.0; });
-    const copied = sorted_by_key(by_key[..], fun(a: *(i64, i64)) -> i64 { return a.0; });
+    var copied = copy_of(by_key[..]);
+    sort_by_key(copied[..], fun(a: *(i64, i64)) -> i64 { return a.0; });
     for i <- 1..pairs.len() {
         for v <- [pairs[i - 1], by_key[i - 1], copied[i - 1]] {
             _ = v;
@@ -138,13 +137,12 @@ fun copy_pairs(v: [](i64, i64)) -> Vec![(i64, i64)] {
 }
 
 @[test]
-fun sorted_copies_leave_their_input() {
+fun a_copy_is_sorted_and_the_original_stays() {
     const v = [3, 1, 2];
-    const s = sorted(v[..]);
-    const by = sorted_by(v[..], fun(a: *i64, b: *i64) -> Ordering { return b.* <=> a.*; });
+    var c = copy_of(v[..]);
+    sort(c[..]);
     check(v[0] == 3 and v[1] == 1 and v[2] == 2);
-    check(s[0] == 1 and s[2] == 3);
-    check(by[0] == 3 and by[2] == 1);
+    check(c[0] == 1 and c[1] == 2 and c[2] == 3);
 }
 
 @[test]
