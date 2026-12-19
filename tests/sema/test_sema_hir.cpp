@@ -562,7 +562,7 @@ TEST_CASE("Raw memory and C functions need @[unsafe]", "[sema][diag][unsafe]")
     CHECK(error_codes("fun f() { const p = 8 as *i64; }") == "S0038");
     CHECK(error_codes("fun f(a: i32) { const p = a.& as *i64; }") == "S0038");
     CHECK(error_codes("fun f(a: i32) { const p = a.& as *mut i32; }") ==
-          "S0038");
+          "S0066");
     CHECK(error_codes("fun f(p: *i64) { _ = ptr_read![i64](p); }") == "S0038");
     CHECK(error_codes("fun f(s: str) { _ = str_ptr(s); }") == "S0038");
     CHECK(error_codes(c + "fun f() { _ = abs(1); }") == "S0038");

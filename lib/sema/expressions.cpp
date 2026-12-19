@@ -201,7 +201,17 @@ ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span)
             &mod_.types.get(op->type).kind);
         if (from == nullptr)
             (void)require_unsafe("making a pointer from an address", span);
-        else if (from->pointee != to->pointee ||
+        else if (to->is_mut && !from->is_mut) {
+            // A `*T` may be passed as `noalias readonly`: writing through it
+            // would be undefined, so not even @[unsafe] code may make one.
+            report_once(Code::S0066,
+                        support::format("cannot make '{}' from '{}', which "
+                                        "only reads",
+                                        mod_.types.to_string(dst),
+                                        mod_.types.to_string(op->type)),
+                        span);
+            return error_expr(span);
+        } else if (from->pointee != to->pointee ||
                  (to->is_mut && !from->is_mut))
             (void)require_unsafe("changing what a pointer points to", span);
     }

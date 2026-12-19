@@ -273,6 +273,9 @@ DescriptorRegistry& descriptor_registry()
 {
     // Never destroyed: a thread that ends after `main` returns still gives its
     // descriptors back, and stale fat pointers may still read them.
+    // Freeing it when the last thread ends would gain nothing: that is when
+    // the process ends, and the system takes back all of its memory at once.
+    // LeakSanitizer does not report it, since it stays reachable.
     static DescriptorRegistry& reg = *new DescriptorRegistry;
     return reg;
 }

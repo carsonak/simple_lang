@@ -104,6 +104,7 @@ SLANG_CODE(S0062, Error, "interface used as the type of a value")
 SLANG_CODE(S0063, Error, "interface that cannot be a value")
 SLANG_CODE(S0064, Error, "range with a step of zero")
 SLANG_CODE(S0065, Error, "struct in an extern signature without '@[layout(c)]'")
+SLANG_CODE(S0066, Error, "pointer that only reads made into one that writes")
 
 // Warnings: the program is valid, but probably not what was meant
 SLANG_CODE(W0001, Warning, "variable that is never used")

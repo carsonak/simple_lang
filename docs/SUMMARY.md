@@ -112,6 +112,7 @@
     - [S0063: interface that cannot be a value](errors/S0063.md)
     - [S0064: range with a step of zero](errors/S0064.md)
     - [S0065: struct in an extern signature without '@[layout(c)]'](errors/S0065.md)
+    - [S0066: pointer that only reads made into one that writes](errors/S0066.md)
     - [W0001: variable that is never used](errors/W0001.md)
     - [W0002: import that is never used](errors/W0002.md)
     - [W0003: code that never runs](errors/W0003.md)
