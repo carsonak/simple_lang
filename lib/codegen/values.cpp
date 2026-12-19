@@ -2,6 +2,7 @@
 /// @brief Slots, runtime functions, traps, and values passed as one word.
 
 #include "ir_emitter_impl.hpp"
+#include "runtime_attributes.hpp"
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
@@ -57,8 +58,11 @@ llvm::FunctionCallee IrEmitter::rt_fn(std::string_view name, llvm::Type* ret,
                                       std::vector<llvm::Type*> params)
 {
     auto* ft = llvm::FunctionType::get(ret, params, false);
-    return mod_.getOrInsertFunction(
+    llvm::FunctionCallee callee = mod_.getOrInsertFunction(
         llvm::StringRef(name.data(), name.size()), ft);
+    if (auto* fn = llvm::dyn_cast<llvm::Function>(callee.getCallee()))
+        apply_runtime_attributes(*fn);
+    return callee;
 }
 
 bool IrEmitter::is_boxed_word(TypeId id)

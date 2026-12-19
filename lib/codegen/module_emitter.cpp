@@ -2,6 +2,7 @@
 /// @brief Functions, the entry point, and debug information.
 
 #include "ir_emitter_impl.hpp"
+#include "runtime_attributes.hpp"
 
 #include <llvm/BinaryFormat/Dwarf.h>
 #include <llvm/IR/Attributes.h>
@@ -346,6 +347,8 @@ void IrEmitter::declare_function(const HirFunction& fn)
         (!fn.is_extern && !lfn->isDeclaration()))
         lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage,
                                      symbol_name(fn), mod_);
+    if (fn.is_extern)
+        apply_runtime_attributes(*lfn);
     if (fn.is_inline)
         lfn->addFnAttr(llvm::Attribute::AlwaysInline);
     if (fn.is_noinline)

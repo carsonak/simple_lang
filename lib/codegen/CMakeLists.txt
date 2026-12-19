@@ -18,6 +18,7 @@ add_library(
     layout_report.cpp
     thin_lto.cpp
     llvm_context.cpp
+    runtime_attributes.cpp
     module_emitter.cpp
     object_emitter.cpp
     operators.cpp

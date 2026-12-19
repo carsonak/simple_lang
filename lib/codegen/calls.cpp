@@ -93,6 +93,19 @@ llvm::Value* IrEmitter::emit_call(const HirCall& call, TypeId res_ty)
         if (meta->allocates && meta->name != "main" && !meta->is_extern) {
             args.push_back(emit_region_argument(call));
         }
+        // LLVM knows what copying memory does, and can shorten, merge or
+        // remove the copy; a call to the runtime it would have to keep.
+        if (meta->is_extern && args.size() == 3 &&
+            (meta->name == "slang_rt_mem_copy" || meta->name == "slang_rt_mem_move")) {
+            const llvm::MaybeAlign byte(1);
+            // The runtime copies nothing for a count below 1; so does this.
+            llvm::Value* zero = llvm::ConstantInt::get(args[2]->getType(), 0);
+            llvm::Value* count = builder_.CreateSelect(
+                builder_.CreateICmpSGT(args[2], zero), args[2], zero);
+            if (meta->name == "slang_rt_mem_copy")
+                return builder_.CreateMemCpy(args[0], byte, args[1], byte, count);
+            return builder_.CreateMemMove(args[0], byte, args[1], byte, count);
+        }
         return builder_.CreateCall(callee, args);
     }
 
