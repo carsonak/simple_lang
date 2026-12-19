@@ -40,7 +40,7 @@ All C++23 targets build under **`-fno-exceptions`**, **`-Wall -Wextra -Wpedantic
 
 ### How files are divided
 
-- **No source file has more than 1,000 lines.** The test `source_file_sizes` checks it and has no list of exceptions. Split by subject, so that code that changes together stays together, and leave room: 400 to 800 lines is a good size.
+- **No source file has more than 700 lines of code.** Blank lines and comments do not count, so documentation never pushes a file over. The test `source_file_sizes` checks it and has no list of exceptions. Split by subject, so that code that changes together stays together, and leave room: 300 to 550 lines of code is a good size.
 - **A class too large for one file** has its declarations in an internal header next to the `.cpp` files that define its methods. The header lists the methods under the name of their file.
 
 | Class | Header | Files |

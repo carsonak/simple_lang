@@ -2,7 +2,7 @@
 # only) they are fuzzers; the ordinary suite makes the same checks on the stored
 # inputs and on a few random ones.
 
-add_library(slang_fuzz_targets STATIC generator.cpp mistakes.cpp references.cpp
+add_library(slang_fuzz_targets STATIC generator.cpp generator_statements.cpp mistakes.cpp references.cpp
                                       specifiers.cpp targets.cpp)
 target_link_libraries(
     slang_fuzz_targets PUBLIC slang_driver slang_support

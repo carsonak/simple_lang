@@ -10,6 +10,7 @@ add_library(
     bounds.cpp
     builtins.cpp
     calls.cpp
+    construction_calls.cpp
     constant_types.cpp
     constants.cpp
     name_case.cpp

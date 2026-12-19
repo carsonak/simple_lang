@@ -2,6 +2,7 @@ add_library(
     slang_parser STATIC
     control_flow.cpp
     declarations.cpp
+    type_declarations.cpp
     expressions.cpp
     literals.cpp
     parser.cpp

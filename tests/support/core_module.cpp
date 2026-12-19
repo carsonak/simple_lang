@@ -3,10 +3,14 @@
 
 #include "core_module.hpp"
 
+#include <algorithm>
 #include <array>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "slang/parser/parser.hpp"
 #include "slang/sema/sema.hpp"
@@ -16,24 +20,45 @@ using namespace slang;
 
 namespace {
 
-/// @brief The parsed source of `std.core`.
-struct Core {
-    Core()
-        : buffer(kPath, read(), 1),
+/// @brief One parsed file of `std.core`.
+struct CoreFile {
+    explicit CoreFile(const std::filesystem::path& path)
+        : buffer(path.string(), read(path), 1),
           tree(parser::Parser(buffer, diag).parse_program())
     {
     }
 
-    static std::string read()
+    static std::string read(const std::filesystem::path& path)
     {
-        std::ifstream file(kPath, std::ios::binary);
+        std::ifstream file(path, std::ios::binary);
         return {std::istreambuf_iterator<char>(file), {}};
     }
 
-    static constexpr const char* kPath = SLANG_SOURCE_STD_DIR "/core/core.sl";
     source::SourceBuffer buffer;
     diag::DiagnosticEngine diag;
     parser::ParseResult tree;
+};
+
+/// @brief The parsed files of `std.core`, without its tests, in name order.
+struct Core {
+    Core()
+    {
+        std::vector<std::filesystem::path> paths;
+        for (const auto& entry :
+             std::filesystem::directory_iterator(SLANG_SOURCE_STD_DIR "/core")) {
+            const auto name = entry.path().filename().string();
+            if (name.ends_with(".sl") && !name.ends_with("_test.sl"))
+                paths.push_back(entry.path());
+        }
+        std::ranges::sort(paths);
+        for (const auto& path : paths) {
+            files.push_back(std::make_unique<CoreFile>(path));
+            programs.push_back(&files.back()->tree.program);
+        }
+    }
+
+    std::vector<std::unique_ptr<CoreFile>> files;
+    std::vector<const ast::Program*> programs;
 };
 
 } // namespace
@@ -45,7 +70,7 @@ hir::HirModule analyze_with_core(std::string_view name,
     static const Core core;
     const std::array programs{&program};
     const std::array imports{sema::ImportedModule{
-        .canonical_name = "std.core", .programs = {&core.tree.program}, .test_names = {}}};
+        .canonical_name = "std.core", .programs = core.programs, .test_names = {}}};
     return sema::SemanticAnalyzer(diag).analyze_with_imports(name, programs,
                                                              imports);
 }

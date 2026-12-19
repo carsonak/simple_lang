@@ -1,0 +1,200 @@
+/// Text that grows (`String`) and the buffer that formatting writes to (`FmtBuf`).
+
+/// Text that owns its bytes and can grow. They are always valid UTF-8.
+///
+/// `String(text)` copies `text`, `f"..."` makes one, and `s as str` or `s[..]`
+/// lends either. It takes no memory while it is empty.
+@[coroutines(any)]
+@[layout(c)]
+pub struct String {
+    data: RawPtr;
+    length: usize;
+    cap: usize;
+    arena: Arena;
+
+    @[unsafe]
+    pub fun new(cap: usize = 0) -> Self {
+        const arena = Arena.current@(region: active_region())();
+        return String.{
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap); },
+            length: 0,
+            cap: cap,
+            arena: arena,
+        };
+    }
+
+    /// What `String(text)` calls.
+    @[unsafe]
+    fun of(text: str) -> Self {
+        var s = String@(region: active_region())(cap: text.len());
+        s.append(str_ptr(text), text.len());
+        return s;
+    }
+
+    /// Moves the text out of the region `from`, which is about to end, into `to`.
+    @[unsafe]
+    fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
+        if self.arena.uses(from) {
+            const dest = Arena.of(to);
+            if self.cap > 0 {
+                self.data = dest.copy_in(self.data, self.cap);
+            }
+            self.arena = dest;
+        }
+    }
+
+    /// Number of bytes.
+    pub fun len(self: *Self) -> usize {
+        return self.length;
+    }
+
+    /// Number of bytes it can hold without taking more memory.
+    pub fun cap(self: *Self) -> usize {
+        return self.cap;
+    }
+
+    pub fun is_empty(self: *Self) -> bool {
+        return self.length == 0;
+    }
+
+    @[inline]
+    @[unsafe]
+    fun view(self: *Self) -> str {
+        self.arena.check();
+        return str_from_raw(self.data, self.length);
+    }
+
+    @[inline]
+    op borrow(self: *Self) -> str {
+        return self.view();
+    }
+
+    op [..](self: *Self, from: usize, to: usize) -> str {
+        return self.view()[from..to];
+    }
+
+    /// Takes memory for at least `min_cap` bytes in all.
+    pub fun reserve(self: *mut Self, min_cap: usize) {
+        self.arena.check();
+        if min_cap > self.cap {
+            self.grow(min_cap);
+        }
+    }
+
+    @[unsafe]
+    fun grow(self: *mut Self, min_cap: usize) {
+        slang_rt_string_grow(self, min_cap);
+    }
+
+    /// Returns the place for `count` more bytes, and counts them in. The caller
+    /// must write them all.
+    @[inline]
+    @[unsafe]
+    fun extend(self: *mut Self, count: usize) -> RawPtr {
+        self.arena.check();
+        const start = self.length;
+        if count > self.cap - start {
+            self.grow(start.checked_add(count).unwrap_or(-1 as usize));
+        }
+        self.length = start + count;
+        return ptr_offset(self.data, start);
+    }
+
+    @[inline]
+    @[unsafe]
+    fun append(self: *mut Self, bytes: RawPtr, count: usize) {
+        if count > 0 {
+            slang_rt_mem_copy(self.extend(count), bytes, count as i64);
+        }
+    }
+
+    @[inline]
+    @[unsafe]
+    pub fun push_str(self: *mut Self, text: str) {
+        self.append(str_ptr(text), text.len());
+    }
+
+    @[unsafe]
+    pub fun push_char(self: *mut Self, c: char) {
+        const code = c as u32;
+        if code < 0x80 {
+            ptr_write![u8](self.extend(1), code as u8);
+            return;
+        }
+        // The first byte tells how many follow; those hold 6 bits each.
+        var follow: usize = 1;
+        if code >= 0x800 { follow += 1; }
+        if code >= 0x10000 { follow += 1; }
+        const mark = (0xFF00 as u32 >> (follow + 1) as u32) & 0xFF;
+        const start = self.extend(follow + 1);
+        ptr_write![u8](start, (mark | (code >> (6 * follow as u32))) as u8);
+        for var i: usize = 1; i <= follow; i += 1 {
+            const bits = (code >> (6 * (follow - i) as u32)) & 0x3F;
+            ptr_write![u8](ptr_offset(start, i), (0x80 | bits) as u8);
+        }
+    }
+
+    /// Empties it, and keeps the memory.
+    pub fun clear(self: *mut Self) {
+        self.length = 0;
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        if not self.arena.is_region() {
+            slang_rt_mem_free(self.data);
+        }
+    }
+}
+
+/// Where `fmt` and `repr` write a value.
+pub struct FmtBuf {
+    // The runtime takes the buffer for this field, so it stays the only one.
+    text: String;
+
+    pub fun write_str(self: *mut Self, text: str) {
+        self.text.push_str(text);
+    }
+
+    pub fun write_char(self: *mut Self, c: char) {
+        self.text.push_char(c);
+    }
+
+    pub fun write_i64(self: *mut Self, value: i64) {
+        if value < 0 {
+            self.text.push_str("-");
+            // The distance from zero, which an `i64` cannot always hold.
+            self.write_u64((0 as u64).wrapping_sub(value as u64));
+        } else {
+            self.write_u64(value as u64);
+        }
+    }
+
+    @[unsafe]
+    fun write_u64(self: *mut Self, value: u64) {
+        var digits: usize = 1;
+        var rest = value;
+        for rest >= 10000 {
+            rest /= 10000;
+            digits += 4;
+        }
+        for rest >= 10 {
+            rest /= 10;
+            digits += 1;
+        }
+        const start = self.text.extend(digits);
+        rest = value;
+        // Two at a time, from the last one on.
+        for digits > 2 {
+            digits -= 2;
+            const pair = rest % 100;
+            rest /= 100;
+            ptr_write![u8](ptr_offset(start, digits), (48 + pair / 10) as u8);
+            ptr_write![u8](ptr_offset(start, digits + 1), (48 + pair % 10) as u8);
+        }
+        if digits == 2 {
+            ptr_write![u8](start, (48 + rest / 10) as u8);
+        }
+        ptr_write![u8](ptr_offset(start, digits - 1), (48 + rest % 10) as u8);
+    }
+}

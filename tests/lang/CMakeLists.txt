@@ -5,7 +5,8 @@ find_program(
     DOC "Checks the LLVM IR of tests/lang/**.ir.sl"
 )
 
-add_library(slang_lang_test STATIC runner/book.cpp runner/consistency.cpp runner/lang_test.cpp)
+add_library(slang_lang_test STATIC runner/book.cpp runner/consistency.cpp runner/examples.cpp
+    runner/lang_test.cpp runner/text.cpp)
 target_include_directories(
     slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner
 )

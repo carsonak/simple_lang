@@ -47,6 +47,13 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -P
             ${PROJECT_SOURCE_DIR}/cmake/check_file_sizes.cmake
     )
+    add_test(
+        NAME source_file_sizes_rule
+        COMMAND
+            ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+            -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/file_sizes -P
+            ${PROJECT_SOURCE_DIR}/cmake/test_file_sizes.cmake
+    )
     slang_add_test(
         test_bigint
         SOURCES
@@ -91,6 +98,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/std_program.cpp
             driver/test_build_cache.cpp
             driver/test_driver.cpp
+            driver/test_driver_build.cpp
             driver/test_json.cpp
             driver/test_language.cpp
             driver/test_output.cpp
