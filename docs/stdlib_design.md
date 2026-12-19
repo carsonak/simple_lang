@@ -234,7 +234,7 @@ pub interface Writer {
 pub interface Seeker { fun seek(self: *mut Self, pos: SeekFrom) -> Result![u64, IoError]; }
 pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 ```
-- `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Seeker`), `write_fully(w, data)`.
+- `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`, `fill()`, and `consume(n)` with the `@[unsafe]` `buffered()`, which shows the bytes read ahead so that a parser can take a run of them at once), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Seeker`), `write_fully(w, data)`.
 - `read` fills `buf` from its start and returns how many bytes it read; `Ok(0)` means the end of the input. `write` may write fewer bytes than it was given; `write_fully` repeats it. Reading or writing more than `buf` holds cannot be claimed: `BufReader` and `BufWriter` fail with `InvalidInput`.
 - `stdin()`, `stdout()`, `stderr()`.
 - `std.env`: `args_count() -> usize`, `arg(i: usize) -> Option![str]`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
