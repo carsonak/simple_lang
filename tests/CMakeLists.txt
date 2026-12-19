@@ -121,6 +121,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(
         test_runtime
         SOURCES runtime/test_trace.cpp runtime/test_utf8.cpp
+                runtime/test_region_descriptors.cpp
         LIBRARIES slang_rt
     )
     # The trace's helpers are internal to the runtime.

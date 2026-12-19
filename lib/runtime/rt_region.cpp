@@ -199,7 +199,10 @@ public:
             std::free(page);
     }
 
-    SlangRegionHeader* acquire()
+    /// @brief Moves up to @p n free descriptors into @p out, making more when none are left.
+    /// @param out Receives them.
+    /// @param n How many are wanted.
+    void take(std::vector<SlangRegionHeader*>& out, size_t n)
     {
         std::lock_guard lock(mu_);
         if (free_list_.empty()) {
@@ -207,7 +210,7 @@ public:
             auto* page = static_cast<SlangRegionHeader*>(
                 std::calloc(kSlotsPerPage, sizeof(SlangRegionHeader)));
             if (page == nullptr)
-                return nullptr;
+                return;
             pages_.push_back(page);
             for (size_t i = 0; i < kSlotsPerPage; ++i) {
                 // Initial generation = 1 (0 is permanently reserved as tombstone).
@@ -215,8 +218,25 @@ public:
                 free_list_.push_back(&page[i]);
             }
         }
-        SlangRegionHeader* hdr = free_list_.back();
-        free_list_.pop_back();
+        while (n-- > 0 && !free_list_.empty()) {
+            out.push_back(free_list_.back());
+            free_list_.pop_back();
+        }
+    }
+
+    /// @brief Takes back descriptors that a thread kept for reuse.
+    /// @param hdrs Retired descriptors; emptied.
+    void give(std::vector<SlangRegionHeader*>& hdrs)
+    {
+        std::lock_guard lock(mu_);
+        free_list_.insert(free_list_.end(), hdrs.begin(), hdrs.end());
+        hdrs.clear();
+    }
+
+    /// @brief Readies a free descriptor for a new region: the next generation, nothing in it.
+    /// @param hdr The descriptor.
+    static void prepare(SlangRegionHeader* hdr) noexcept
+    {
         const uint64_t next_gen = ((hdr->gen_flags >> kGenShift) + 1ULL);
         const uint64_t safe_gen = next_gen == 0 ? 1ULL : next_gen;
         hdr->gen_flags = (safe_gen << kGenShift);
@@ -227,21 +247,18 @@ public:
         hdr->active_slab = nullptr;
         hdr->bump_used = 0;
         hdr->bump_cap = 0;
-        return hdr;
     }
 
-    void retire(SlangRegionHeader* hdr)
+    /// @brief Marks @p hdr dead: every fat pointer into it now fails its check.
+    /// @param hdr The descriptor; it may be reused afterwards.
+    static void tombstone(SlangRegionHeader* hdr) noexcept
     {
-        if (hdr == nullptr)
-            return;
         // Bump generation and set tombstone flag before recycling descriptor slot.
         const uint64_t cur_gen = hdr->gen_flags >> kGenShift;
         const uint64_t bumped = (cur_gen + 1ULL) == 0 ? 1ULL : (cur_gen + 1ULL);
         std::atomic_ref<uint64_t>(hdr->gen_flags)
             .store((bumped << kGenShift) | kFlagTombstone,
                    std::memory_order_release);
-        std::lock_guard lock(mu_);
-        free_list_.push_back(hdr);
     }
 
 private:
@@ -254,9 +271,60 @@ private:
 /// @return Reference to DescriptorRegistry singleton.
 DescriptorRegistry& descriptor_registry()
 {
-    static DescriptorRegistry reg;
+    // Never destroyed: a thread that ends after `main` returns still gives its
+    // descriptors back, and stale fat pointers may still read them.
+    static DescriptorRegistry& reg = *new DescriptorRegistry;
     return reg;
 }
+
+/// @brief Free descriptors one thread keeps, so that making and ending a region
+///        takes the registry's lock once per kDescriptorBatch regions, not twice
+///        per region.
+class ThreadDescriptors {
+public:
+    /// How many descriptors move to or from the registry at once.
+    static constexpr size_t kDescriptorBatch = 32;
+
+    ~ThreadDescriptors()
+    {
+        if (!free_.empty())
+            descriptor_registry().give(free_);
+    }
+
+    /// @brief A descriptor for a new region.
+    /// @return It, ready, or null when there is no memory.
+    SlangRegionHeader* acquire()
+    {
+        if (free_.empty())
+            descriptor_registry().take(free_, kDescriptorBatch);
+        if (free_.empty())
+            return nullptr;
+        SlangRegionHeader* hdr = free_.back();
+        free_.pop_back();
+        DescriptorRegistry::prepare(hdr);
+        return hdr;
+    }
+
+    /// @brief Ends a region's descriptor and keeps it for reuse.
+    /// @param hdr The descriptor, or null.
+    void retire(SlangRegionHeader* hdr)
+    {
+        if (hdr == nullptr)
+            return;
+        DescriptorRegistry::tombstone(hdr);
+        free_.push_back(hdr);
+        if (free_.size() >= 2 * kDescriptorBatch) {
+            std::vector<SlangRegionHeader*> back(free_.end() - kDescriptorBatch, free_.end());
+            free_.resize(free_.size() - kDescriptorBatch);
+            descriptor_registry().give(back);
+        }
+    }
+
+private:
+    std::vector<SlangRegionHeader*> free_;
+};
+
+thread_local ThreadDescriptors tl_descriptors;
 
 /// @brief Returns every slab in the list starting at @p head to the
 ///        thread-local pool.
@@ -401,7 +469,7 @@ SlangRegion* slang_rt_region_new(void)
 
 SlangRegion* slang_rt_region_with_cap(size_t cap)
 {
-    SlangRegionHeader* hdr = descriptor_registry().acquire();
+    SlangRegionHeader* hdr = tl_descriptors.acquire();
     if (hdr == nullptr) {
         slang_rt_panic("RT0003", "out of memory allocating Region descriptor");
         return nullptr;
@@ -575,7 +643,7 @@ void slang_rt_region_drop(SlangRegion* region)
     if (kBlocksOnHeap)
         heap_blocks_free(region);
     reclaim_region_slabs(region);
-    descriptor_registry().retire(region);
+    tl_descriptors.retire(region);
 }
 
 } // extern "C"
