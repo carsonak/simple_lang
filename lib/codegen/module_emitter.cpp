@@ -1,6 +1,7 @@
 /// @file
 /// @brief Functions, the entry point, and debug information.
 
+#include "param_attributes.hpp"
 #include "ir_emitter_impl.hpp"
 #include "runtime_attributes.hpp"
 
@@ -349,6 +350,8 @@ void IrEmitter::declare_function(const HirFunction& fn)
                                      symbol_name(fn), mod_);
     if (fn.is_extern)
         apply_runtime_attributes(*lfn);
+    else
+        add_param_attributes(*lfn, fn, hir_, [this](TypeId t) { return lower_type(t); });
     if (fn.is_inline)
         lfn->addFnAttr(llvm::Attribute::AlwaysInline);
     if (fn.is_noinline)

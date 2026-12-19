@@ -26,6 +26,7 @@ add_library(
     pass_pipeline.cpp
     relocation.cpp
     statements.cpp
+    param_attributes.cpp
     target_machine.cpp
     values.cpp
 )

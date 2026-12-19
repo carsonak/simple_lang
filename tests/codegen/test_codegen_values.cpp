@@ -172,36 +172,37 @@ TEST_CASE("Owned values are destroyed exactly once on every exit path",
 {
     // Each destructor appends its id as a decimal digit to `log`.
     const std::string src = R"(
-// Destructors note their id in a Log shared by every D.
+// Destructors note their id in a Log shared by every D. They hold its address
+// as a number: a `*Log` would promise that nothing changes it meanwhile.
 struct Log { v: i64; }
 @[unsafe]
-fun note(log: *Log, id: i64) { const p = log as usize as *mut Log; p.v = p.v * 10 + id; }
+fun note(log: usize, id: i64) { const p = log as *mut Log; p.v = p.v * 10 + id; }
 @[unsafe]
-fun reset(log: *Log) { const p = log as usize as *mut Log; p.v = 0; }
+fun reset(log: usize) { const p = log as *mut Log; p.v = 0; }
 struct D {
     id: i64;
-    log: *Log;
+    log: usize;
     fun drop(self: *mut Self) { note(self.log, self.id); }
 }
 struct Two { a: D; b: D; }
 enum RD { Ok(D), Err(i64) }
 enum RI { Ok(i64), Err(i64) }
-fun mk(id: i64, log: *Log) -> D { return D.{ id: id, log: log }; }
-fun keep(log: *Log) -> D { const a = mk(1, log); const b = mk(2, log); return a; }
-fun get(ok: bool, log: *Log) -> RD {
+fun mk(id: i64, log: usize) -> D { return D.{ id: id, log: log }; }
+fun keep(log: usize) -> D { const a = mk(1, log); const b = mk(2, log); return a; }
+fun get(ok: bool, log: usize) -> RD {
     if ok { return RD.Ok(mk(3, log)); }
     return RD.Err(0);
 }
-fun early(ok: bool, log: *Log) -> RI {
+fun early(ok: bool, log: usize) -> RI {
     const a = mk(4, log);
     const t = Two.{ a: mk(5, log), b: get(ok, log)? };
     return RI.Ok(t.b.id);
 }
-fun maybe_drop(flag: bool, log: *Log) {
+fun maybe_drop(flag: bool, log: usize) {
     const c = mk(8, log);
     if flag { drop(move c); note(log, 9); }
 }
-fun with_finally(log: *Log) -> i64 {
+fun with_finally(log: usize) -> i64 {
     const outer = mk(1, log);
     for var i = 2; i < 5; i += 1 {
         const inner = mk(i, log);
@@ -212,8 +213,8 @@ fun with_finally(log: *Log) -> i64 {
     return 0;
 }
 fun main() -> i64 {
-    const log = Log.{ v: 0 };
-    const l = log.&;
+    var log = Log.{ v: 0 };
+    const l = log.&mut as usize;
     { const k = keep(l); if log.v != 2 { return -1; } }
     if log.v != 21 { return -2; }
 
