@@ -170,6 +170,15 @@ int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len)
 /// @return Monotonic nanoseconds since an arbitrary epoch.
 int64_t slang_rt_os_clock_ns(void);
 
+/// @brief Returns the time of the world clock, which may jump when it is set.
+/// @return Nanoseconds since 1970-01-01 00:00:00 UTC, leap seconds not counted.
+int64_t slang_rt_os_wall_ns(void);
+
+/// @brief Returns the processor time that all threads of the process used.
+/// @param out_user Gets the time spent in the program, in nanoseconds.
+/// @param out_system Gets the time spent in the system for it, in nanoseconds.
+void slang_rt_os_cpu_time(int64_t* out_user, int64_t* out_system);
+
 /// @brief Allocates @p size bytes on the C heap (profile-tracked when `--profile=alloc`).
 /// @param size Byte count (`>= 1`).
 /// @return Newly allocated, zeroed memory. Without any left the program stops (`RT0003`).

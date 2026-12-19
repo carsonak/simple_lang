@@ -166,6 +166,9 @@ deps = []
 | `std.sync` | `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
+| `std.time` | `Duration` and its units (`nanos` … `hours`), `Instant` for measuring, `Timestamp` in UTC, `Date`, `DateTime`, `Weekday`, `Zone` (`utc`, `fixed`, `local`, `load`, `posix`), `Local`, `Format`, `ParseError` |
+| `std.random` | `Random`: ChaCha8, from the system (`Random()`) or a seed (`Random.seeded(42)`); `u64`, `below`, `between`, `fraction`, `chance`, `fill`, `shuffle`, `pick`, `numbers` |
+| `std.process` | `cpu_time()`: processor time of the whole process |
 | `std.json` | Region-backed `JsonValue` DOM (`parse`, `parse_reader`, `encode`, `encode_pretty`, `encode_writer`) + streaming `JsonReader![R]` / `JsonWriter![W]` |
 | `std.net` (not yet available) | `SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket` (non-blocking `epoll`-integrated) |
 | `std.crypto` (not yet available) | Pure-`simple_lang` SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, X25519, Ed25519 |
@@ -270,7 +273,34 @@ Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
   `std.net` and `std.http` will take the pool the same way.
 - Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`; nesting is limited to `max_depth`, 512 by default, and a token's text points into the reader, so it is used up before the next call: the compiler rejects keeping it across one) and `JsonWriter![W: Writer]` (`write![T](val: T)`, `field![T](k: str, val: T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_u64()`, `write_f64()`, `write_bigint()`, `write_bool()`, `write_null()`, `flush()`). Calls that would produce invalid JSON fail with `InvalidInput`. The writer does not buffer: wrap files and sockets in `io.BufWriter`.
 
-### 3.7 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
+### 3.7 `std.time`, `std.random`, `std.process`
+
+```slang
+import std.random;
+import std.time;
+
+fun main() {
+    const start = time.Instant.now();
+    var dice = random.Random.seeded(7);
+    var total = 0;
+    for n <- dice.numbers(low: 1, high: 6, count: 1000) {
+        total += n;
+    }
+    assert(total >= 1000 and total <= 6000);
+    assert(start.elapsed() >= time.nanos(0));
+    const t = time.Timestamp.from_unix(1797675300);
+    println(t.text(format: time.Format.Http));
+    println(f"{time.minutes(90)}");
+}
+```
+
+- `Instant` and `Timestamp` cannot be mixed, so a clock that someone sets never spoils a measurement.
+- A day is not always 24 hours, so there is no `days` duration: `date.add_days(1)` counts days of the calendar, `t.add(d)` lengths of time. One month after 31 January is the last day of February.
+- `zone.resolve(dt)` gives `Local.One`, `Local.Two` (the hour that happens twice when clocks go back) or `Local.Never` (the hour that is skipped), so `match` asks for all three.
+- `Timestamp` reaches from 1677 to 2262; `Date` from 9999 years before 1 AD to 9999. Leap seconds are not counted.
+- The same seed gives the same numbers on every machine and in every later version. Keys and tokens come from the system's random bytes, not from `Random`.
+
+### 3.8 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
 None of these packages exists yet; this is their planned shape.
 - `std.net`: `SocketAddr.parse("127.0.0.1:8443")`, `TcpListener.bind(addr)`, `TcpStream.connect(addr)`, `UdpSocket.bind(addr)`.
 - `std.tls`: `TlsConfig` (self-signed/pinned Ed25519 cert + ALPN `["h2"]`), `TlsStream.connect(tcp, cfg)`, `TlsListener.accept(tcp, cfg)`.

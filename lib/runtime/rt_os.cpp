@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include <sys/random.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -337,6 +338,26 @@ int64_t slang_rt_os_clock_ns(void)
     ::clock_gettime(CLOCK_MONOTONIC, &ts);
     return static_cast<int64_t>(ts.tv_sec) * 1000000000LL +
            static_cast<int64_t>(ts.tv_nsec);
+}
+
+int64_t slang_rt_os_wall_ns(void)
+{
+    struct timespec ts {};
+    ::clock_gettime(CLOCK_REALTIME, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL +
+           static_cast<int64_t>(ts.tv_nsec);
+}
+
+void slang_rt_os_cpu_time(int64_t* out_user, int64_t* out_system)
+{
+    struct rusage usage {};
+    ::getrusage(RUSAGE_SELF, &usage);
+    const auto ns = [](const struct timeval& tv) {
+        return static_cast<int64_t>(tv.tv_sec) * 1000000000LL +
+               static_cast<int64_t>(tv.tv_usec) * 1000LL;
+    };
+    *out_user = ns(usage.ru_utime);
+    *out_system = ns(usage.ru_stime);
 }
 
 void* slang_rt_mem_alloc(int64_t size)
