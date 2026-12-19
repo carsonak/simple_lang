@@ -5,6 +5,7 @@
 #define SLANG_CODEGEN_TARGET_MACHINE_HPP
 
 #include "slang/codegen/pass_pipeline.hpp"
+#include "slang/codegen/target_cpu.hpp"
 
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Target/TargetOptions.h>

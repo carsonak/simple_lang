@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <ostream>
+#include <string>
+#include <utility>
 
 #include "slang/diag/codes.hpp"
 
@@ -83,6 +85,27 @@ void explain(Code code, std::ostream& out)
             line.remove_prefix(line.find(' ') + 1);
         print_line(line, out);
     }
+}
+
+int explain_codes(std::span<const std::string> names, std::ostream& out, std::ostream& err)
+{
+    int status = 0;
+    bool first = true;
+    for (std::string name : names) {
+        std::ranges::transform(name, name.begin(), [](char c) {
+            return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        });
+        const auto code = find_code(name);
+        if (!code || error_page(*code).empty()) {
+            err << "error: there is no error code '" << name << "'\n";
+            status = 1;
+            continue;
+        }
+        if (!std::exchange(first, false))
+            out << '\n';
+        explain(*code, out);
+    }
+    return status;
 }
 
 } // namespace slang::diag

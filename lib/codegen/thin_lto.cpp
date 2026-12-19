@@ -3,6 +3,8 @@
 
 #include "slang/codegen/thin_lto.hpp"
 
+#include "target_machine.hpp"
+
 #include <llvm/Analysis/ModuleSummaryAnalysis.h>
 #include <llvm/Analysis/ProfileSummaryInfo.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
@@ -42,7 +44,10 @@ std::string message(llvm::Error error)
 llvm::lto::Config config(OptLevel level)
 {
     llvm::lto::Config conf;
-    conf.CPU = "generic";
+    const TargetCpu cpu = target_cpu();
+    conf.CPU = cpu.name;
+    if (!cpu.features.empty())
+        conf.MAttrs.push_back(cpu.features);
     conf.RelocModel = llvm::Reloc::PIC_;
     conf.Options.FunctionSections = true;
     conf.Options.DataSections = true;

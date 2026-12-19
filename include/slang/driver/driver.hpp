@@ -86,6 +86,7 @@ struct DriverOptions {
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
     std::optional<TraceLevel> trace;   ///< `--trace`; see trace_level().
+    std::string target_cpu;            ///< `--target-cpu`, or empty for the default.
     bool overflow_checks = false;      ///< `--overflow-checks`; see checks_overflow().
     bool frame_pointers = false;       ///< Preserve frame pointers (`--frame-pointers`).
     bool profile_alloc = false;        ///< Enable allocation telemetry (`--profile=alloc`).
@@ -108,6 +109,17 @@ struct DriverOptions {
                    options.opt_level == codegen::OptLevel::O0
                ? TraceLevel::Lines
                : TraceLevel::Names;
+}
+
+/// @brief The processor to make code for.
+/// @param options Command line.
+/// @return `--target-cpu` when given; `native` for `run`, which makes code
+///         only for this machine; otherwise empty, for the default.
+[[nodiscard]] inline std::string target_cpu_name(const DriverOptions& options)
+{
+    if (options.target_cpu.empty() && options.command == Command::Run)
+        return "native";
+    return options.target_cpu;
 }
 
 /// @brief Tells whether integer arithmetic stops the program when a result

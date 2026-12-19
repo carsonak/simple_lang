@@ -34,7 +34,9 @@
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/codegen/layout_report.hpp"
 #include "slang/codegen/object_emitter.hpp"
+#include "slang/codegen/target_cpu.hpp"
 #include "slang/codegen/thin_lto.hpp"
+#include "slang/diag/codes.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/driver/repl.hpp"
 #include "slang/hir/hir_printer.hpp"
@@ -711,12 +713,13 @@ private:
     {
         return support::format(
             "O{} overflow={} sanitizer={} g={} fp={} profile={}{}{} instrument={} "
-            "trace={}",
+            "trace={} cpu={}{}",
             static_cast<int>(options_.opt_level), checks_overflow(options_),
             static_cast<int>(options_.sanitizer), options_.emit_debug_info,
             options_.frame_pointers, options_.profile_alloc,
             options_.profile_region, options_.profile_coro,
-            options_.instrument_functions, static_cast<int>(trace_level(options_)));
+            options_.instrument_functions, static_cast<int>(trace_level(options_)),
+            codegen::target_cpu().name, codegen::target_cpu().features);
     }
 
     /// @brief Writes an object file and the `.slmod` beside it.
@@ -863,33 +866,6 @@ private:
     LoadedModules modules_;
 };
 
-/// @brief Prints the pages of error codes.
-/// @param names Codes as the user wrote them; lower case is accepted.
-/// @param out Receives the pages.
-/// @param err Receives an error for each name that is no code.
-/// @return 0, or 1 when a name is no code.
-int explain_codes(std::span<const std::string> names, std::ostream& out,
-                  std::ostream& err)
-{
-    int status = 0;
-    bool first = true;
-    for (std::string name : names) {
-        std::ranges::transform(name, name.begin(), [](char c) {
-            return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
-        });
-        const auto code = diag::find_code(name);
-        if (!code || diag::error_page(*code).empty()) {
-            err << "error: there is no error code '" << name << "'\n";
-            status = 1;
-            continue;
-        }
-        if (!std::exchange(first, false))
-            out << '\n';
-        diag::explain(*code, out);
-    }
-    return status;
-}
-
 /// @brief Finds the program of the project around the current directory.
 /// @return `main.sl` in the entry directory that `slang.toml` names, or why
 ///         there is none.
@@ -933,7 +909,11 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
         return 0;
     }
     if (options_.command == Command::Explain)
-        return explain_codes(options_.input_files, out, err);
+        return diag::explain_codes(options_.input_files, out, err);
+    if (auto cpu = codegen::select_target_cpu(target_cpu_name(options_)); !cpu) {
+        err << "error: " << cpu.error() << '\n';
+        return 2;
+    }
     // Read once, before anything is compiled, so that a wrong limit is
     // reported even when the cache is not needed.
     const std::filesystem::path first_dir =

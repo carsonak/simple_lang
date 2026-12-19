@@ -72,3 +72,5 @@ Most mistakes are found before the program runs: wrong types, forgotten cases, u
 | `slangc explain S0010` | explains an error |
 
 `run` and builds without `-O` check more while the program runs, for example that [numbers fit their type](values_and_types.md#integers). `-O1` to `-O3` make it fast.
+
+A build runs on any x86-64 processor. `--target-cpu=native` makes it use everything the processor it is built on has, such as wider vector registers, so it may not run on older ones; `--target-cpu=x86-64-v3` and other names LLVM knows pick a level in between. `run` always uses the processor it runs on.

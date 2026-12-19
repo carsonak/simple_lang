@@ -8,6 +8,7 @@
 #include <iosfwd>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace slang::diag {
@@ -71,6 +72,13 @@ struct CodeInfo {
 /// @param code Code to explain.
 /// @param out Receives the text.
 void explain(Code code, std::ostream& out);
+
+/// @brief Prints the pages of error codes, as `slangc explain` does.
+/// @param names Codes as the user wrote them; lower case is accepted.
+/// @param out Receives the pages.
+/// @param err Receives an error for each name that is no code.
+/// @return 0, or 1 when a name is no code.
+int explain_codes(std::span<const std::string> names, std::ostream& out, std::ostream& err);
 
 } // namespace slang::diag
 

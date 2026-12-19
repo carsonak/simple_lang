@@ -111,6 +111,9 @@ constexpr std::array kOptions{
     OptionInfo{"-O", "0|1|2|3", kGenerating,
                "How much to optimise (default -O0)"},
     OptionInfo{"-g", "", kGenerating, "Add debug information"},
+    OptionInfo{"--target-cpu", "name|native", kGenerating,
+               "Processor to make code for (default x86-64 on x86-64; native "
+               "for this machine's, which may not run elsewhere)"},
     OptionInfo{"--trace", "none|names|lines", kGenerating,
                "What a trap prints of the calls that led to it (default lines "
                "for run, test, and -O0, names otherwise)"},
@@ -348,6 +351,10 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
     } else if (name == "--profile") {
         return parse_profile(arg == name ? "all" : arg.substr(name.size() + 1),
                              opts);
+    } else if (name == "--target-cpu") {
+        if (val->empty())
+            return std::unexpected("--target-cpu needs a name, such as native");
+        opts.target_cpu = std::string(*val);
     } else if (name == "--trace") {
         if (*val == "none")
             opts.trace = TraceLevel::None;
