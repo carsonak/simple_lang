@@ -49,8 +49,12 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
     const auto& sig = fn_sigs_.at(target);
     fn_values_.insert(name);
     fn_values_.insert(target);
-    if (sig.ast != nullptr && sig.ast->is_extern)
-        (void)require_unsafe("using an 'extern' function", span);
+    if (is_unsafe_to_call(sig.ast))
+        (void)require_unsafe(sig.ast->is_extern
+                                 ? std::string("using an 'extern' function")
+                                 : support::format("using '{}', marked '@[unsafe(call)]',",
+                                                   sig.ast->name),
+                             span);
     const TypeId fty = mod_.types.intern_function(FunctionType{
         .params = sig.param_types,
         .ret = sig.ret_type,

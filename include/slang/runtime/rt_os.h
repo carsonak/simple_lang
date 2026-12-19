@@ -166,6 +166,19 @@ int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap)
 int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len)
     SLANG_ACCESS(write_only, 1, 2);
 
+/// @brief Maps the first @p len bytes of the open file @p fd, read only and private.
+/// @param fd An open file descriptor; it may be closed afterwards.
+/// @param len Byte count, more than 0.
+/// @param out Receives the address of the bytes.
+/// @return 0 on success, or `-errno` on failure.
+int32_t slang_rt_os_map(int32_t fd, int64_t len, void** out);
+
+/// @brief Unmaps what slang_rt_os_map() mapped.
+/// @param at The address it gave.
+/// @param len The byte count it was given.
+/// @return 0 on success, or `-errno` on failure.
+int32_t slang_rt_os_unmap(void* at, int64_t len);
+
 /// @brief Returns monotonic clock timestamp in nanoseconds.
 /// @return Monotonic nanoseconds since an arbitrary epoch.
 int64_t slang_rt_os_clock_ns(void);

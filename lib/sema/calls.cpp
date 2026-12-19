@@ -284,8 +284,12 @@ ModuleAnalyzer::build_direct_call(std::string target,
     }
 
     const FnSig& sig = fn_sigs_.at(target); // std::map: stable reference
-    if (sig.ast != nullptr && sig.ast->is_extern)
-        (void)require_unsafe("calling an 'extern' function", site.span);
+    if (is_unsafe_to_call(sig.ast))
+        (void)require_unsafe(sig.ast->is_extern
+                                 ? std::string("calling an 'extern' function")
+                                 : support::format("calling '{}', marked '@[unsafe(call)]',",
+                                                   sig.ast->name),
+                             site.span);
     HirCall hc;
     hc.callee_name = target;
     hc.is_coro_spawn = site.is_coro_spawn;

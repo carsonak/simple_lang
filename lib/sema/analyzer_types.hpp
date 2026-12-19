@@ -58,6 +58,21 @@ private:
     std::string saved_;
 };
 
+/// @brief Tells whether only `@[unsafe]` functions may call a function.
+/// @param decl Its declaration, or null.
+/// @return True for an `extern "C"` function and one marked `@[unsafe(call)]`.
+[[nodiscard]] inline bool is_unsafe_to_call(const ast::FunDecl* decl)
+{
+    if (decl == nullptr)
+        return false;
+    if (decl->is_extern)
+        return true;
+    for (const ast::Attribute& mark : decl->attrs)
+        if (mark.name == "unsafe" && mark.arg == "call")
+            return true;
+    return false;
+}
+
 /// @brief What the analyzer knows about one variable of the current function.
 struct ScopeLocal {
     LocalId id = 0;               ///< Index in `HirFunction::locals`.

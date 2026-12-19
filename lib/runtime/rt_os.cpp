@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -312,6 +313,22 @@ int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap)
         return -errno;
     }
     return static_cast<int64_t>(std::strlen(reinterpret_cast<const char*>(buf)));
+}
+
+int32_t slang_rt_os_map(int32_t fd, int64_t len, void** out)
+{
+    if (len <= 0)
+        return -EINVAL;
+    void* at = ::mmap(nullptr, static_cast<size_t>(len), PROT_READ, MAP_PRIVATE, fd, 0);
+    if (at == MAP_FAILED)
+        return -errno;
+    *out = at;
+    return 0;
+}
+
+int32_t slang_rt_os_unmap(void* at, int64_t len)
+{
+    return ::munmap(at, static_cast<size_t>(len)) == 0 ? 0 : -errno;
 }
 
 int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len)

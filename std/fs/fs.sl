@@ -22,6 +22,8 @@ extern "C" fun slang_rt_os_fchmod(fd: i32, mode: u32) -> i32;
 extern "C" fun slang_rt_os_stat(path: RawPtr, path_len: i64, out_size: *mut i64, out_mode: *mut u32, out_kind: *mut i32, out_mtime_ns: *mut i64) -> i32;
 extern "C" fun slang_rt_os_fstat(fd: i32, out_size: *mut i64, out_mode: *mut u32, out_kind: *mut i32, out_mtime_ns: *mut i64) -> i32;
 extern "C" fun slang_rt_os_getrandom(buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_os_map(fd: i32, len: i64, out: *mut RawPtr) -> i32;
+extern "C" fun slang_rt_os_unmap(at: RawPtr, len: i64) -> i32;
 
 /// Turns a runtime status code (`0` or `-errno`) into a `Result`.
 fun status(rc: i32) -> Result![(), io.IoError] {
@@ -229,6 +231,47 @@ pub struct File {
         if self.fd >= 0 {
             _ = slang_rt_os_close(self.fd);
             self.fd = -1;
+        }
+    }
+}
+
+/// The bytes of a file, read through the operating system's page cache instead of
+/// being copied: fast for large files read in parts or more than once.
+///
+/// Opening one is `@[unsafe(call)]`: while the mapping lives, another program may change
+/// the file, and what `bytes` gives changes with it; if it shortens the file, reading past
+/// the new end stops the program (SIGBUS). The caller vouches that neither happens.
+pub struct Mapping {
+    at: RawPtr;
+    length: usize;
+
+    /// Maps the whole file at `path`, read only. An empty file gives no bytes.
+    @[unsafe(call)]
+    pub fun open(path: str) -> Result![Self, io.IoError] {
+        const file = File.open(path)?;
+        const size = file.metadata()?.size;
+        var at = 0 as RawPtr;
+        if size > 0 {
+            status(slang_rt_os_map(file.fd, size as i64, at.&mut))?;
+        }
+        return Result![Self, io.IoError].Ok(Mapping.{ at: at, length: size as usize });
+    }
+
+    pub fun len(self: *Self) -> usize {
+        return self.length;
+    }
+
+    /// The file's bytes, for as long as the mapping lives.
+    @[unsafe]
+    pub fun bytes(self: *Self) -> []u8 {
+        return slice_from_raw![u8](self.at, self.length) as []u8;
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        if self.length > 0 {
+            _ = slang_rt_os_unmap(self.at, self.length as i64);
+            self.length = 0;
         }
     }
 }

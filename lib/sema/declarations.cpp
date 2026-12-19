@@ -188,6 +188,12 @@ void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_tes
     static constexpr std::array<std::string_view, 7> kFunctionMarks{
         "inline", "noinline", "no_profile", "intrinsic", "test", "traps", "unsafe"};
     for (const ast::Attribute& mark : decl.attrs) {
+        if (mark.name == "unsafe" && !mark.arg.empty() && mark.arg != "call") {
+            diag_.report(Code::S0052,
+                         support::format("'@[unsafe]' takes only 'call', not '{}'", mark.arg),
+                         mark.span, "write '@[unsafe(call)]' or '@[unsafe]'");
+            continue;
+        }
         if (std::ranges::contains(kFunctionMarks, mark.name))
             continue;
         support::Closest near(mark.name);

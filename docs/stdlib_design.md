@@ -164,7 +164,7 @@ deps = []
 | `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
 | `std.sync` | `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
-| `std.fs` | `File`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
+| `std.fs` | `File`, `Mapping`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.time` | `Duration` and its units (`nanos` … `hours`), `Instant` for measuring, `Timestamp` in UTC, `Date`, `DateTime`, `Weekday`, `Zone` (`utc`, `fixed`, `local`, `load`, `posix`), `Local`, `Format`, `ParseError` |
 | `std.random` | `Random`: ChaCha8, from the system (`Random()`) or a seed (`Random.seeded(42)`); `u64`, `below`, `between`, `fraction`, `chance`, `fill`, `shuffle`, `pick`, `numbers` |
@@ -252,6 +252,7 @@ Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
   - `File.open(path: str)`, `File.create(path: str)`, `File.open_append(path: str)`, `File.open_rw(path: str)`, `File.open_with(path: str, opts: OpenOptions)`.
   - `read`, `write`, `pread(offset: u64, buf: []mut u8)`, `pwrite(offset: u64, buf: []u8)`, `seek`, `truncate(len: u64)`, `sync()`, `set_permissions(perms: Permissions)`, `metadata() -> Result![Metadata, IoError]`, `close()`.
 - `Permissions(mode: u32)`, `Metadata` (`size: u64`, `mode: u32`, `mtime_ns: i64`, `is_file: bool`, `is_dir: bool`).
+- `Mapping`: `Mapping.open(path: str) -> Result![Mapping, IoError]` maps a whole file read only, `bytes() -> []u8` gives its bytes for as long as it lives, `len()`; unmapped when it is destroyed. `open` is `@[unsafe(call)]`: another program may change the file underneath it, and shortening the file stops the program when the lost part is read.
 - Free helpers: `rename(old: str, new: str)`, `remove(path: str)`, `remove_dir(path: str)`, `create_dir(path: str)`, `set_permissions(path: str, perms: Permissions)`, `read_all(path: str) -> Result![ByteBuf, IoError]`, `read_text(path: str) -> Result![String, IoError]`, `write_all(path: str, data: []u8)`, `append_all(path: str, data: []u8)`, `edit_atomic(path: str, editor: fun([]u8) -> Result![Vec![u8], IoError])`.
 
 ### 3.6 `std.json`
