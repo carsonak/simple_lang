@@ -619,6 +619,9 @@ void ModuleAnalyzer::populate_interface(const std::string& name,
     std::map<std::string, TypeId> base_env;
     for (const auto& g : decl->generics)
         base_env[std::string(g.name)] = mod_.types.intern_type_param(std::string(g.name));
+    // `Self` is a type parameter that each type that fits replaces, so it may
+    // stand anywhere, even in `Result![Self, E]` of a function without `self`.
+    base_env["Self"] = mod_.types.intern_type_param("Self");
     std::vector<HirInterfaceMethod> methods;
     for (const ast::FunDecl* m : decl->methods) {
         std::map<std::string, TypeId> m_env = base_env;

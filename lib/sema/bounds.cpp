@@ -5,6 +5,7 @@
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
+#include "static_calls.hpp"
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
@@ -95,7 +96,7 @@ bool ModuleAnalyzer::mentions_param(TypeId type) const
 TypeId ModuleAnalyzer::substitute(TypeId type, TypeId self, TypeId iface,
                                   const std::map<TypeId, TypeId>& env)
 {
-    if (type == iface)
+    if (type == iface || type == mod_.types.intern_type_param("Self"))
         return self;
     if (const auto it = env.find(type); it != env.end())
         return it->second;
@@ -231,6 +232,9 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
         concrete = ptr->pointee;
     const std::string iface_name = mod_.interfaces[iface_id].name;
     if (iface_name == "Drop" && type_needs_drop(mod_, concrete))
+        return {};
+    if (iface_name == "std.core.FromStr" &&
+        StaticCalls(*this).is_parsed_number(concrete))
         return {};
     std::string owner;
     const auto& kind = mod_.types.get(concrete).kind;

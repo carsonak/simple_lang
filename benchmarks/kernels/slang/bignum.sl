@@ -52,7 +52,7 @@ fun mod_pow(base: bigint, exp: bigint, mod_n: bigint) -> bigint {
 
 fun main() -> Result![(), io.IoError] {
     // Each term of the series gives about 14 digits of pi.
-    const terms = env.arg(1).unwrap_or("20000").to_i64().unwrap_or(20000);
+    const terms = i64.from_str(env.arg(1).unwrap_or("20000")).unwrap_or(20000);
     const prec_digits = terms * 14;
 
     // 1. Chudnovsky pi via binary splitting + bigfloat

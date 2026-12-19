@@ -366,24 +366,19 @@ ModuleAnalyzer::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
     // Cutting text without stopping the program: `get`, `is_char_boundary`
     // and `char_start` of `str` are functions of `std.core`.
     if (std::holds_alternative<StrType>(mod_.types.get(recv_ty).kind)) {
-        static constexpr std::array<std::pair<std::string_view, std::string_view>, 5>
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 3>
             kTextMethods{{{"get", "std.core.text_get"},
                           {"is_char_boundary", "std.core.text_is_boundary"},
-                          {"char_start", "std.core.text_char_start"},
-                          {"to_i64", "std.core.text_to_i64"},
-                          {"to_u64", "std.core.text_to_u64"}}};
+                          {"char_start", "std.core.text_char_start"}}};
         for (const auto& [name, target] : kTextMethods) {
             if (method != name)
                 continue;
-            const std::size_t wanted =
-                name == "get" ? 2 : (name.starts_with("to_") ? 0 : 1);
+            const std::size_t wanted = name == "get" ? 2 : 1;
             const auto sig = fn_sigs_.find(std::string(target));
             if (call.args.size() != wanted || sig == fn_sigs_.end()) {
                 report_once(Code::S0016,
-                            wanted == 0
-                                ? support::format("'{}' takes nothing", name)
-                                : support::format("'{}' takes {} number(s) of bytes",
-                                                  name, wanted),
+                            support::format("'{}' takes {} number(s) of bytes",
+                                            name, wanted),
                             span);
                 return error_expr(span);
             }

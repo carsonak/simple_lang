@@ -1,3 +1,0 @@
-Result![i64, core.ParseIntError].Ok(-42) Result![i64, core.ParseIntError].Ok(7) Result![u64, core.ParseIntError].Ok(18446744073709551615)
-Result![i64, core.ParseIntError].Ok(-9223372036854775808) Result![i64, core.ParseIntError].Err(core.ParseIntError.OutOfRange)
-Result![i64, core.ParseIntError].Err(core.ParseIntError.Empty) Result![i64, core.ParseIntError].Err(core.ParseIntError.Empty) Result![i64, core.ParseIntError].Err(core.ParseIntError.InvalidDigit) Result![u64, core.ParseIntError].Err(core.ParseIntError.InvalidDigit) Result![u64, core.ParseIntError].Err(core.ParseIntError.OutOfRange)

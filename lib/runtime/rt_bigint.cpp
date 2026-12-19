@@ -90,8 +90,15 @@ int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
 
 int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
 {
+    const char* end = text + len;
+    // from_chars takes no '+', which a number may have in front.
+    if (len > 1 && text[0] == '+' && text[1] != '-')
+        ++text;
     double value = 0.0;
-    const auto res = std::from_chars(text, text + len, value);
+    const auto res = std::from_chars(text, end, value);
+    if (res.ptr != end || (res.ec != std::errc{} &&
+                           res.ec != std::errc::result_out_of_range))
+        return -1;
     if (res.ec == std::errc::result_out_of_range) {
         // from_chars does not tell overflow from underflow; strtod does.
         value = std::strtod(

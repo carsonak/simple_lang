@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -22,6 +23,11 @@ namespace slang::driver {
 
 std::expected<std::string, std::string> read_file_contents(const std::string& path)
 {
+    // Reading a directory as a stream fails with an exception, not an error.
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec))
+        return std::unexpected(support::format(
+            "'{}' is a directory; name a .sl file in it", path));
     std::ifstream file(path, std::ios::binary);
     if (!file)
         return std::unexpected(support::format("failed to open '{}'", path));

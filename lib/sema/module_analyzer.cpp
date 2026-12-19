@@ -90,8 +90,17 @@ void ModuleAnalyzer::pass2_lower_bodies()
     // Snapshot initial concrete functions (monomorphized functions may append).
     std::vector<std::string> concrete_names;
     for (const auto& [name, sig] : fn_sigs_) {
-        if (!sig.is_generic && sig.ast != nullptr && sig.ast->body != nullptr)
-            concrete_names.push_back(name);
+        if (sig.is_generic || sig.ast == nullptr || sig.ast->body == nullptr)
+            continue;
+        // A method of a type made for the signature of an interface, such as
+        // `Result![Self, E]`, stands for the method of every type that fits.
+        const auto env = method_type_envs_.find(name);
+        if (env != method_type_envs_.end() &&
+            std::ranges::any_of(env->second, [this](const auto& entry) {
+                return mentions_param(entry.second);
+            }))
+            continue;
+        concrete_names.push_back(name);
     }
 
     for (const std::string& name : concrete_names) {

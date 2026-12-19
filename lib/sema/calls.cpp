@@ -7,6 +7,7 @@
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
+#include "static_calls.hpp"
 #include "syntax_queries.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -494,6 +495,9 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
                      span, "write 'Type(...)'");
         return error_expr(span);
     }
+    // `T.method(...)` on a type parameter, `i64.from_str(...)`.
+    if (auto e = StaticCalls(*this).lower(fld, site))
+        return e;
     // Static struct method `Struct.method(...)` / `mod.Struct![T].method(...)`.
     if (auto st_ref = resolve_static_owner(fld.target)) {
         std::string owner = st_ref->first;

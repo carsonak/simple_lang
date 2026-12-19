@@ -89,7 +89,7 @@ fun process_batch(path: str) -> Result![(i64, u64), Failure] {
 }
 
 fun main() -> i64 {
-    const n = env.arg(1).unwrap_or("200000").to_i64().unwrap_or(200000);
+    const n = i64.from_str(env.arg(1).unwrap_or("200000")).unwrap_or(200000);
     // In the temporary directory unless named.
     const dir = env.get("TMPDIR").unwrap_or(String("/tmp"));
     const default_path = f"{dir}/region_json_bench.json";

@@ -242,6 +242,19 @@ TEST_CASE("check reports errors and prints nothing else", "[driver]")
     CHECK_FALSE(syntax.err.contains("slangc explain"));
 }
 
+TEST_CASE("A directory named as the file is an error, not a crash", "[driver]")
+{
+    DriverOptions opts;
+    opts.command = Command::Check;
+    opts.input_files = {std::filesystem::temp_directory_path().string()};
+    Driver driver(opts);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(driver.run(in, out, err) == 1);
+    CHECK(err.str().contains("is a directory"));
+}
+
 TEST_CASE("explain prints the page of a code", "[driver][diag]")
 {
     const auto explain = [](std::vector<std::string> codes) {

@@ -40,12 +40,14 @@ int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
                                    int64_t cap)
     SLANG_ACCESS(write_only, 2, 3);
 
-/// @brief Parses a JSON number with correct rounding.
-/// @param text Number in JSON syntax.
+/// @brief Parses a decimal floating-point number that fills @p text, with
+///        correct rounding: JSON numbers and `f64.from_str`.
+/// @param text The number, with an optional sign; `inf` and `nan` too.
 /// @param len Byte length of @p text.
 /// @param out Receives the result; values too small to represent become zero
 ///        or a subnormal number.
-/// @return `1` on success, `0` when the magnitude is too large.
+/// @return `1` on success, `0` when the magnitude is too large, `-1` when
+///         @p text is no number or has more after it.
 int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
     SLANG_ACCESS(read_only, 1, 2);
 
