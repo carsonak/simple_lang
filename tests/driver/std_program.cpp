@@ -22,6 +22,13 @@ using slang::driver::DriverOptions;
 int run_std_program(const std::string& name, const std::string& src,
                     const std::string& command)
 {
+    return run_std_program_with(name, src, [](DriverOptions&) {}, command);
+}
+
+int run_std_program_with(const std::string& name, const std::string& src,
+                         const std::function<void(DriverOptions&)>& adjust,
+                         const std::string& command)
+{
     namespace fs = std::filesystem;
     const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
@@ -39,6 +46,7 @@ int run_std_program(const std::string& name, const std::string& src,
     opts.std_path = std_dir.string();
     opts.output_path = exe_out.string();
     opts.input_files = {main_sl.string()};
+    adjust(opts);
     Driver driver(opts);
     std::istringstream in;
     std::ostringstream out;

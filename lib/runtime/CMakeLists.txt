@@ -14,6 +14,7 @@ set(
     rt_net_poll.cpp
     rt_sync.cpp
     rt_test.cpp
+    rt_trace.cpp
 )
 add_library(slang_rt STATIC ${sources})
 

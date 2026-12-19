@@ -29,9 +29,11 @@ class JitEngine {
 public:
     /// @brief Creates and initializes a new ORC `LLJIT` instance bound to host `slang_rt` symbols.
     /// @param logger Optional logger for JIT compilation and lookup traces.
+    /// @param traces Registers the code as for a debugger, so that a trap
+    ///        can name its functions and lines.
     /// @return Owning JitEngine on success, or an LLVM error string.
     [[nodiscard]] static std::expected<std::unique_ptr<JitEngine>, std::string>
-    create(support::Logger* logger = nullptr);
+    create(support::Logger* logger = nullptr, bool traces = false);
 
     /// @brief Destroys the underlying ORC `LLJIT` instance.
     ~JitEngine();

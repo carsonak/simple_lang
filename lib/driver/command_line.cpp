@@ -111,6 +111,9 @@ constexpr std::array kOptions{
     OptionInfo{"-O", "0|1|2|3", kGenerating,
                "How much to optimise (default -O0)"},
     OptionInfo{"-g", "", kGenerating, "Add debug information"},
+    OptionInfo{"--trace", "none|names|lines", kGenerating,
+               "What a trap prints of the calls that led to it (default lines "
+               "for run, test, and -O0, names otherwise)"},
     OptionInfo{"--overflow-checks", "", kGenerating,
                "Stop when a result does not fit its integer type; run, test, and "
                "-O0 always do"},
@@ -345,6 +348,15 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
     } else if (name == "--profile") {
         return parse_profile(arg == name ? "all" : arg.substr(name.size() + 1),
                              opts);
+    } else if (name == "--trace") {
+        if (*val == "none")
+            opts.trace = TraceLevel::None;
+        else if (*val == "names")
+            opts.trace = TraceLevel::Names;
+        else if (*val == "lines")
+            opts.trace = TraceLevel::Lines;
+        else
+            return std::unexpected("--trace is 'none', 'names', or 'lines'");
     } else if (name == "--error-format") {
         if (*val != "short" && *val != "full")
             return std::unexpected("--error-format is 'full' or 'short'");

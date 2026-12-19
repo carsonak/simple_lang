@@ -42,13 +42,14 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
 /// @param output_exe Destination executable path.
 /// @param logger Optional logger for link invocation trace.
 /// @param sanitizer Sanitizer that the objects and libraries were built with.
+/// @param strip Leaves the symbols out of the executable (`--trace=none`).
 /// @return Empty expected on success, or linker error output.
 [[nodiscard]] std::expected<void, std::string>
 link_native_executable(std::span<const std::filesystem::path> object_files,
                        std::span<const std::filesystem::path> runtime_libs,
                        const std::filesystem::path& output_exe,
                        support::Logger* logger = nullptr,
-                       Sanitizer sanitizer = Sanitizer::None);
+                       Sanitizer sanitizer = Sanitizer::None, bool strip = false);
 
 } // namespace slang::codegen
 

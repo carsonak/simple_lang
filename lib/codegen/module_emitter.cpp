@@ -51,7 +51,8 @@ IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod,
 
 std::expected<void, std::string> IrEmitter::emit()
 {
-    if (opts_.emit_debug_info) {
+    // `--trace=lines` needs only the line tables; `-g` adds the rest.
+    if (opts_.emit_debug_info || opts_.emit_line_tables) {
         mod_.addModuleFlag(llvm::Module::Warning, "Dwarf Version", 5);
         mod_.addModuleFlag(llvm::Module::Warning, "Debug Info Version",
                            llvm::DEBUG_METADATA_VERSION);
@@ -60,9 +61,10 @@ std::expected<void, std::string> IrEmitter::emit()
             di_files_.push_back(create_di_file(file->name()));
         if (di_files_.empty())
             di_files_.push_back(create_di_file(hir_.name));
-        di_cu_ = dib_->createCompileUnit(llvm::dwarf::DW_LANG_C,
-                                         di_files_.front(),
-                                         "slangc", false, "", 0);
+        di_cu_ = dib_->createCompileUnit(
+            llvm::dwarf::DW_LANG_C, di_files_.front(), "slangc", false, "", 0, "",
+            opts_.emit_debug_info ? llvm::DICompileUnit::FullDebug
+                                  : llvm::DICompileUnit::LineTablesOnly);
     }
 
     // Step 1: Pre-declare nominal struct and enum LLVM types.

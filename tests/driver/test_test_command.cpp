@@ -133,6 +133,20 @@ TEST_CASE("slangc test reports each failing test and counts them",
     CHECK(one.out == "1 passed\n");
 }
 
+TEST_CASE("A failed assert in a test shows the calls that led to it",
+          "[driver][test_command][trace]")
+{
+    const Project project;
+    project.write("src/util/util.sl", "fun two() -> i64 { return 2; }\n");
+    project.write("src/util/util_test.sl", R"(fun helper(x: i64) { assert(x == two()); }
+@[test] fun calls() { helper(3); }
+)");
+    const Outcome all = run_tests({project.at("")});
+    CHECK(all.status == 1);
+    CHECK(all.out.contains("      at util.helper (util_test.sl:1)\n"
+                           "      at util.calls (util_test.sl:2)\n"));
+}
+
 TEST_CASE("A failed check is recorded and the test goes on",
           "[driver][test_command]")
 {

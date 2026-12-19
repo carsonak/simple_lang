@@ -5,10 +5,12 @@
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_profile.h"
 #include "slang/runtime/rt_stack.h"
-#include "slang/runtime/rt_stack.h"
+
+#include "rt_trace.hpp"
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -28,6 +30,7 @@ struct SlangTask {
     int64_t result = 0;
     void (*env_dtor)(void*) = nullptr;   // destroys env if entry never runs
     SlangWordDtor result_dtor = nullptr; // destroys a result nobody claimed
+    std::uintptr_t spawned_at = 0;       // return address of the spawning call, for traces
     bool result_taken = false;           // guarded by mu
     std::mutex mu;
     std::condition_variable cv;
@@ -153,7 +156,9 @@ private:
             worker_busy_[id].store(true, std::memory_order_release);
             if (!task->cancelled.load(std::memory_order_acquire) &&
                 task->entry != nullptr) {
+                slang::rt::set_coroutine_start(task->spawned_at);
                 task->result = task->entry(task->env);
+                slang::rt::set_coroutine_start(0);
             } else if (task->env_dtor != nullptr && task->env != nullptr) {
                 task->env_dtor(task->env);
             }
@@ -220,6 +225,8 @@ SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env)
     auto* task = new SlangTask{};
     task->entry = entry;
     task->env = env;
+    // One byte back lies inside the call that started it.
+    task->spawned_at = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0)) - 1;
     slang_rt_profile_record_coro_spawn();
     has_spawned.store(true, std::memory_order_release);
     scheduler().submit(task);

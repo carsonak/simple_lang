@@ -134,7 +134,7 @@ std::expected<void, std::string>
 link_native_executable(std::span<const std::filesystem::path> object_files,
                        std::span<const std::filesystem::path> runtime_libs,
                        const std::filesystem::path& output_exe,
-                       support::Logger* logger, Sanitizer sanitizer)
+                       support::Logger* logger, Sanitizer sanitizer, bool strip)
 {
     support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen,
                                     "link_native_executable");
@@ -154,6 +154,8 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
         break;
     }
     args.insert(args.end(), {"-pthread", "-lm", "-ldl", "-Wl,--gc-sections"});
+    if (strip)
+        args.emplace_back("-s");
     if (const std::string linker = fast_linker_flag(); !linker.empty())
         args.push_back(linker);
 

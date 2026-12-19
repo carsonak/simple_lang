@@ -54,6 +54,13 @@ enum class Emit : std::uint8_t {
     return emit != Emit::Exe && emit != Emit::Obj;
 }
 
+/// @brief What a trap prints of the calls that led to it (`--trace`).
+enum class TraceLevel : std::uint8_t {
+    None,  ///< Nothing: no line tables, and the symbols are stripped.
+    Names, ///< The name of each function.
+    Lines, ///< Names, and the file and line of each call.
+};
+
 /// @brief Parsed command line.
 struct DriverOptions {
     Command command = Command::Help;      ///< What to do.
@@ -78,6 +85,7 @@ struct DriverOptions {
     bool allow_unused = false;  ///< `--allow-unused`: `build` goes on past unused names.
     codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`).
+    std::optional<TraceLevel> trace;   ///< `--trace`; see trace_level().
     bool overflow_checks = false;      ///< `--overflow-checks`; see checks_overflow().
     bool frame_pointers = false;       ///< Preserve frame pointers (`--frame-pointers`).
     bool profile_alloc = false;        ///< Enable allocation telemetry (`--profile=alloc`).
@@ -87,6 +95,20 @@ struct DriverOptions {
     support::LogLevel log_level = support::LogLevel::Off; ///< Active logging severity threshold.
     support::LogCategory log_categories = support::LogCategory::All; ///< Enabled logging subsystem filter.
 };
+
+/// @brief What a trap prints of the calls that led to it.
+/// @param options Command line.
+/// @return `--trace` when given; otherwise lines for `run`, `test`, and
+///         `-O0`, and names at the other levels.
+[[nodiscard]] constexpr TraceLevel trace_level(const DriverOptions& options)
+{
+    if (options.trace)
+        return *options.trace;
+    return options.command == Command::Run || options.command == Command::Test ||
+                   options.opt_level == codegen::OptLevel::O0
+               ? TraceLevel::Lines
+               : TraceLevel::Names;
+}
 
 /// @brief Tells whether integer arithmetic stops the program when a result
 ///        does not fit, instead of wrapping.

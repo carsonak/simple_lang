@@ -32,6 +32,7 @@ struct EmitOptions {
     bool emit_run_entry = false;       ///< Emit kRunEntry, which the JIT calls to run the program.
     std::vector<std::string> tests = {}; ///< Functions that kRunEntry can call: the program's first argument is the index of one. Empty for `main`.
     bool emit_debug_info = false;      ///< Emit DWARF v5 debug info (`-g`) via `llvm::DIBuilder`.
+    bool emit_line_tables = false;     ///< Emit only DWARF line tables, for traces (`--trace=lines`).
     bool frame_pointers = false;       ///< Preserve frame pointers (`"frame-pointer"="all"`).
     bool overflow_checks = false;      ///< Stop the program when an operator's result does not fit its integer type.
     bool profile_alloc = false;        ///< Enable allocation counters (`--profile=alloc`).

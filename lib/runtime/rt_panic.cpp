@@ -4,6 +4,8 @@
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_string.h"
 
+#include "rt_trace.hpp"
+
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +33,7 @@ void slang_rt_panic(const char* code, const char* message)
     // What was printed comes before the message; the program stops anyhow.
     (void)slang_rt_stdout_flush();
     std::fprintf(stderr, "panic[%s]: %s\n", code, message);
+    slang::rt::print_trace(stderr);
     std::abort();
 }
 

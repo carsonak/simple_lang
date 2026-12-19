@@ -466,6 +466,7 @@ private:
     {
         codegen::EmitOptions emit_opts{
             .emit_debug_info = options_.emit_debug_info,
+            .emit_line_tables = trace_level(options_) == TraceLevel::Lines,
             .frame_pointers = options_.frame_pointers,
             .overflow_checks = checks_overflow(options_),
             .profile_alloc = options_.profile_alloc,
@@ -709,12 +710,13 @@ private:
     std::string code_options() const
     {
         return support::format(
-            "O{} overflow={} sanitizer={} g={} fp={} profile={}{}{} trace={}",
+            "O{} overflow={} sanitizer={} g={} fp={} profile={}{}{} instrument={} "
+            "trace={}",
             static_cast<int>(options_.opt_level), checks_overflow(options_),
             static_cast<int>(options_.sanitizer), options_.emit_debug_info,
             options_.frame_pointers, options_.profile_alloc,
             options_.profile_region, options_.profile_coro,
-            options_.instrument_functions);
+            options_.instrument_functions, static_cast<int>(trace_level(options_)));
     }
 
     /// @brief Writes an object file and the `.slmod` beside it.
@@ -770,9 +772,9 @@ private:
                 message += " " + name.filename().string();
             return fail("link", message + " (set SLANG_LIB_DIR)");
         }
-        const auto linked = codegen::link_native_executable(objects, libraries,
-                                                            exe, &logger_,
-                                                            options_.sanitizer);
+        const auto linked = codegen::link_native_executable(
+            objects, libraries, exe, &logger_, options_.sanitizer,
+            trace_level(options_) == TraceLevel::None);
         if (!linked)
             return fail("link", linked.error());
         return 0;
@@ -832,7 +834,8 @@ private:
             args.push_back(arg.c_str());
         slang_rt_set_args(static_cast<std::int32_t>(args.size()), args.data());
 
-        auto jit = codegen::JitEngine::create(&logger_);
+        auto jit = codegen::JitEngine::create(
+            &logger_, trace_level(options_) != TraceLevel::None);
         if (!jit)
             return fail("jit", jit.error());
         if (auto res =

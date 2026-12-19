@@ -97,6 +97,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_sanitizers.cpp
             driver/test_std.cpp
             driver/test_test_command.cpp
+            driver/test_trace.cpp
         LIBRARIES slang_driver
     )
     # The cache's settings are internal to the driver.
@@ -116,9 +117,11 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     slang_add_test(
         test_runtime
-        SOURCES runtime/test_utf8.cpp
+        SOURCES runtime/test_trace.cpp runtime/test_utf8.cpp
         LIBRARIES slang_rt
     )
+    # The trace's helpers are internal to the runtime.
+    target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
     slang_add_test(
         test_process
         SOURCES support/test_process.cpp

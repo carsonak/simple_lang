@@ -9,6 +9,7 @@
 
 #include <llvm/ExecutionEngine/Orc/Core.h>
 
+#include <llvm/ExecutionEngine/Orc/Debugging/DebuggerSupport.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
@@ -286,12 +287,18 @@ JitEngine::~JitEngine()
 }
 
 std::expected<std::unique_ptr<JitEngine>, std::string>
-JitEngine::create(support::Logger* logger)
+JitEngine::create(support::Logger* logger, bool traces)
 {
     init_native_jit_once();
     auto jit_or_err = llvm::orc::LLJITBuilder().create();
     if (!jit_or_err)
         return std::unexpected(consume_llvm_error(jit_or_err.takeError()));
+    // Registered as for a debugger, the objects keep their symbols and line
+    // tables where the runtime finds them when a trap prints its calls.
+    if (traces) {
+        if (auto err = llvm::orc::enableDebuggerSupport(**jit_or_err))
+            return std::unexpected(consume_llvm_error(std::move(err)));
+    }
 
     auto impl = std::make_unique<Impl>();
     impl->logger = logger;

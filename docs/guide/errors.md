@@ -136,3 +136,20 @@ fun main() {
 ```
 
 The message has a code like any other error, here `RT0010`, and `slangc explain RT0010` explains it.
+
+After the message come the calls that led there, the most recent first:
+
+```text
+panic[RT0010]: index out of bounds
+  at main.sl:5:16
+  at month_length (main.sl:5)
+  at main (main.sl:9)
+```
+
+How much a trap shows is chosen with `--trace`:
+
+- `--trace=lines`, the default for `slangc run`, `slangc test` and `-O0`, shows each function with the file and line of the call.
+- `--trace=names`, the default of optimised builds, shows only the names, so that the executable carries no line tables.
+- `--trace=none` shows no calls and leaves the names out of the executable.
+
+Each frame shows what is known of it: code written in C shows its address and `(no name)`. In an optimised build, a function that the compiler merged into its caller has no frame of its own. A trap in a coroutine ends with the call that started the coroutine.
