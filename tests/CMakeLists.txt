@@ -126,6 +126,25 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
+    # The benchmark programs keep compiling and give their known output on a
+    # small input: a language change that breaks one fails the suite.
+    add_test(
+        NAME bench_bignum_runs
+        COMMAND $<TARGET_FILE:slangc> run
+                ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/bignum.sl -- 20
+    )
+    set_tests_properties(bench_bignum_runs PROPERTIES
+        ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+        PASS_REGULAR_EXPRESSION "bignum terms=20 pi_head=3\\.141592653589793238 harmonic_num_bits=13 mp_mod=383848568")
+    add_test(
+        NAME bench_region_json_runs
+        COMMAND $<TARGET_FILE:slangc> run
+                ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/region_json.sl --
+                300 ${CMAKE_CURRENT_BINARY_DIR}/bench_region_json.json
+    )
+    set_tests_properties(bench_region_json_runs PROPERTIES
+        ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+        PASS_REGULAR_EXPRESSION "region_json count=300 acc=[0-9a-f]+")
     slang_add_test(
         test_process
         SOURCES support/test_process.cpp

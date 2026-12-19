@@ -7,21 +7,23 @@ same result.
 | Kernel | What it does |
 | --- | --- |
 | `big` | adds to a `bigint` 100,000 times |
+| `bignum` | computes 280,000 digits of pi, a harmonic sum of 2,000 fractions, and a power modulo a prime |
 | `chan` | sends 3,000,000 integers through a channel |
 | `json` | reads a file of 13.5 MB three times |
 | `loop` | does arithmetic 500,000,000 times |
 | `loop_modules` | is `loop` split over modules, only in simple_lang |
 | `map` | puts 2,000,000 integers in a hash map and looks them up |
+| `region_json` | writes 200,000 records as JSON, reads them back in a region, sorts and summarises them |
 | `slice` | sums 1,000,000 integers 1,000 times |
 | `sort` | sorts 50,000 integers with the standard library |
 | `spawn` | starts 500,000 tasks and waits for each |
 | `strs` | formats 5,000,000 strings |
 | `vecpush` | fills growing arrays 100 times |
 
-In Rust, `big`, `json` and `spawn` need crates (`num-bigint`, `serde_json` and `tokio`),
+In Rust, `big`, `bignum`, `json`, `region_json` and `spawn` need crates (`num-bigint`, `serde_json` and `tokio`),
 since its standard library has no big integers, no JSON and no tasks. Cargo builds them
 from `rust/Cargo.toml`, in the exact versions of `Cargo.lock`, and downloads the crates
-the first time. `CARGO_HOME` says where they are kept. Without Cargo these three are
+the first time. `CARGO_HOME` says where they are kept. Without Cargo these are
 left out. `rustc` alone builds the others.
 
 `loop_modules` must take as many instructions as `loop`: a call to another module costs

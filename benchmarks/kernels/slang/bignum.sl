@@ -1,8 +1,10 @@
-import std.core;
 import std.env;
 import std.io;
 
-/// Binary-splitting integer series term for Chudnovsky-style pi & factorial benchmark.
+/// Big numbers: pi by the Chudnovsky series (bigint, bigfloat), a harmonic sum
+/// (bigrat), and a modular power (bigint).
+
+/// One part of the series, from binary splitting.
 struct SplitTerm {
     p: bigint;
     q: bigint;
@@ -49,9 +51,9 @@ fun mod_pow(base: bigint, exp: bigint, mod_n: bigint) -> bigint {
 }
 
 fun main() -> Result![(), io.IoError] {
-    const args = env.args();
-    const terms = if args.len() > 1 { yield i64.parse(args[1]).unwrap_or(150); } else { yield 150; };
-    const prec_digits = if args.len() > 2 { yield i64.parse(args[2]).unwrap_or(2000); } else { yield 2000; };
+    // Each term of the series gives about 14 digits of pi.
+    const terms = env.arg(1).unwrap_or("20000").to_i64().unwrap_or(20000);
+    const prec_digits = terms * 14;
 
     // 1. Chudnovsky pi via binary splitting + bigfloat
     const split = binary_split(0, terms);
@@ -60,7 +62,8 @@ fun main() -> Result![(), io.IoError] {
 
     // 2. Exact rational harmonic partial sum (bigrat)
     var harmonic: bigrat = 0;
-    for var k: i64 = 1; k <= 80; k += 1 {
+    const last = if terms > 100 { yield terms / 10; } else { yield 10; };
+    for var k: i64 = 1; k <= last; k += 1 {
         harmonic = harmonic + bigrat.from_i64(1, k);
     }
 
@@ -68,6 +71,6 @@ fun main() -> Result![(), io.IoError] {
     const big_p = (1 as bigint << 521) - 1;
     const mp = mod_pow(65537, (1 as bigint << 256) + 17, big_p);
 
-    println(f"bench_bignum terms={terms} pi_head={pi_approx:.18f} harmonic_num_bits={harmonic.num().bit_len()} mp_mod={mp % 1_000_000_007}");
+    println(f"bignum terms={terms} pi_head={pi_approx:.18f} harmonic_num_bits={harmonic.num().bit_len()} mp_mod={mp % 1_000_000_007}");
     return Result.Ok(());
 }

@@ -12,6 +12,14 @@ name = "big"
 path = "big.rs"
 
 [[bin]]
+name = "bignum"
+path = "bignum.rs"
+
+[[bin]]
+name = "region_json"
+path = "region_json.rs"
+
+[[bin]]
 name = "json"
 path = "json.rs"
 
