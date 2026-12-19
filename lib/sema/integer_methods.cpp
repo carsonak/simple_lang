@@ -25,7 +25,7 @@ struct IntegerMethod {
     bool has_operand;      ///< Whether it takes a second number.
 };
 
-constexpr std::array<IntegerMethod, 9> kMethods{{
+constexpr std::array<IntegerMethod, 12> kMethods{{
     {"checked_add", true},
     {"checked_sub", true},
     {"checked_mul", true},
@@ -35,6 +35,9 @@ constexpr std::array<IntegerMethod, 9> kMethods{{
     {"wrapping_sub", true},
     {"wrapping_mul", true},
     {"wrapping_neg", false},
+    {"trailing_zeros", false},
+    {"leading_zeros", false},
+    {"count_ones", false},
 }};
 
 } // namespace

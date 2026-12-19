@@ -459,6 +459,16 @@ std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call,
     if (!name.starts_with("__slang_"))
         return std::nullopt;
     name.remove_prefix(std::string_view("__slang_").size());
+    if (name == "trailing_zeros" || name == "leading_zeros" || name == "count_ones") {
+        // Of all bits, so a zero has as many trailing zeros as its width.
+        llvm::Value* a = emit_operands(call.args)[0];
+        const auto id = name == "trailing_zeros" ? llvm::Intrinsic::cttz
+                        : name == "leading_zeros" ? llvm::Intrinsic::ctlz
+                                                  : llvm::Intrinsic::ctpop;
+        if (id == llvm::Intrinsic::ctpop)
+            return builder_.CreateUnaryIntrinsic(id, a);
+        return builder_.CreateBinaryIntrinsic(id, a, builder_.getFalse());
+    }
     const bool wraps = name.starts_with("wrapping_");
     if (!wraps && !name.starts_with("checked_"))
         return std::nullopt;

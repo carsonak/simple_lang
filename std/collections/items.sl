@@ -122,7 +122,7 @@ pub struct MovedMap![K: Eq + Hash, V] {
             const at = self.slot;
             self.slot += 1;
             if self.map.state(at) == 1 {
-                ptr_write![u8](ptr_offset(self.map.states, at), 2);
+                self.map.mark_deleted(at);
                 return Option![(K, V)].Some((ptr_read![K](self.map.key_slot(at)), ptr_read![V](self.map.val_slot(at))));
             }
         }

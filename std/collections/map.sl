@@ -6,13 +6,42 @@ extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
 extern "C" fun slang_rt_hash_seed() -> u64;
 
-/// Slots of the smallest table.
-const LEAST_SLOTS: usize = 8;
+// A Swiss table: slots come in groups of 8, and each slot has a control byte, the 7
+// high bits of its key's hash when it holds one. A lookup compares the 8 control
+// bytes of a group at once, as one u64, and compares keys only where they match.
 
-/// Slots for `entries` entries, of which at most seven in ten are used.
+/// Slots of the smallest table; one group.
+const LEAST_SLOTS: usize = 8;
+/// Control byte of a slot that was never used; lookups stop at a group with one.
+const EMPTY: u8 = 0x80;
+/// Control byte of a slot whose entry was removed.
+const DELETED: u8 = 0xFE;
+/// The lowest bit of each byte of a group.
+const LOW_BITS: u64 = 0x0101010101010101;
+/// The highest bit of each byte of a group.
+const HIGH_BITS: u64 = 0x8080808080808080;
+
+/// Slots for `entries` entries, of which at most seven in eight are used: a power of
+/// two, so that a group is found with a mask.
 fun slots_for(entries: usize) -> usize {
-    const slots = entries / 7 * 10 + entries % 7 * 10 / 7 + 1;
-    return if slots < LEAST_SLOTS { yield LEAST_SLOTS; } else { yield slots; };
+    var slots = LEAST_SLOTS;
+    for slots - slots / 8 < entries {
+        slots *= 2;
+    }
+    return slots;
+}
+
+/// The bytes of `group` that equal `byte`, as their high bits. May also mark a byte
+/// just above a match, which the caller checks like any other.
+fun matching(group: u64, byte: u8) -> u64 {
+    const x = group ^ LOW_BITS.wrapping_mul(byte as u64);
+    return x.wrapping_sub(LOW_BITS) & ~x & HIGH_BITS;
+}
+
+/// The bytes of `group` that are EMPTY, as their high bits: the high bit set and the
+/// second lowest clear, which tells EMPTY from DELETED.
+fun empties(group: u64) -> u64 {
+    return group & ~(group << 6) & HIGH_BITS;
 }
 
 /// A lookup only looks at its key, so `map.get("a")` works with `String` keys too; see
@@ -69,7 +98,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     @[unsafe]
     fun take_slots(self: *mut Self, slots: usize) {
         self.states = self.arena.alloc(slots);
-        slang_rt_mem_set(self.states, 0, slots as i64);
+        slang_rt_mem_set(self.states, EMPTY as i32, slots as i64);
         self.keys = self.arena.alloc(core.bytes_of![K](slots));
         self.vals = self.arena.alloc(core.bytes_of![V](slots));
         self.slots = slots;
@@ -107,16 +136,32 @@ pub struct HashMap![K: Eq + Hash, V] {
 
     /// How many entries fit before it takes more memory.
     pub fun cap(self: *Self) -> usize {
-        return if self.slots == 0 { yield 0; } else { yield (self.slots / 10) * 7 + (self.slots % 10 * 7 - 1) / 10; };
+        return self.slots - self.slots / 8;
     }
 
     pub fun is_empty(self: *Self) -> bool {
         return self.len() == 0;
     }
 
+    /// 1 when slot `idx` holds an entry, 0 when it was never used, 2 when its entry
+    /// was removed.
     @[unsafe]
     fun state(self: *Self, idx: usize) -> u8 {
-        return ptr_read![u8](ptr_offset(self.states, idx));
+        const c = ptr_read![u8](ptr_offset(self.states, idx));
+        return if c < EMPTY { yield 1; } else if c == EMPTY { yield 0; } else { yield 2; };
+    }
+
+    /// Marks the entry of slot `idx` removed, without destroying it.
+    @[unsafe]
+    fun mark_deleted(self: *mut Self, idx: usize) {
+        ptr_write![u8](ptr_offset(self.states, idx), DELETED);
+    }
+
+    /// The control bytes of group `g`.
+    @[unsafe]
+    @[inline]
+    fun group(self: *Self, g: usize) -> u64 {
+        return ptr_read![u64](ptr_offset(self.states, g * 8));
     }
 
     @[unsafe]
@@ -136,16 +181,33 @@ pub struct HashMap![K: Eq + Hash, V] {
         if self.slots == 0 {
             return 0;
         }
-        var idx = (core.hash_of_key(key, self.seed) as usize) % self.slots;
-        for var step: usize = 0; step < self.slots; step += 1 {
-            const st = self.state(idx);
-            if st == 0 {
+        return self.find_hashed(key, core.hash_of_key(key, self.seed));
+    }
+
+    /// As `find`, for a key whose hash is `hash`.
+    @[unsafe]
+    fun find_hashed![Q](self: *Self, key: *Q, hash: u64) -> usize {
+        if self.slots == 0 {
+            return 0;
+        }
+        const tag = (hash >> 57) as u8;
+        const mask = self.slots / 8 - 1;
+        var g = (hash as usize) & mask;
+        // Steps of 1, 2, 3 ... groups visit every group once in a power of two.
+        for var step: usize = 1; step <= mask + 1; step += 1 {
+            const group = self.group(g);
+            var hits = matching(group, tag);
+            for hits != 0 {
+                const idx = g * 8 + (hits.trailing_zeros() / 8) as usize;
+                if core.is_same_key(self.key_slot(idx) as *K, key) {
+                    return idx;
+                }
+                hits &= hits - 1;
+            }
+            if empties(group) != 0 {
                 break;
             }
-            if st == 1 and core.is_same_key(self.key_slot(idx) as *K, key) {
-                return idx;
-            }
-            idx = (idx + 1) % self.slots;
+            g = (g + step) & mask;
         }
         return self.slots;
     }
@@ -162,7 +224,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         self.take_slots(new_slots);
 
         for var i: usize = 0; i < old_slots; i += 1 {
-            if ptr_read![u8](ptr_offset(old_states, i)) == 1 {
+            if ptr_read![u8](ptr_offset(old_states, i)) < EMPTY {
                 _ = self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
             }
         }
@@ -177,24 +239,32 @@ pub struct HashMap![K: Eq + Hash, V] {
     /// Adds or replaces the value of `key` and returns the replaced value.
     @[unsafe]
     pub fun insert(self: *mut Self, key: K, val: V) -> Option![V] {
-        const found = self.find(key.&);
+        self.arena.check();
+        const hash = core.hash_of_key(key.&, self.seed);
+        const found = self.find_hashed(key.&, hash);
         if found < self.slots {
             const old = ptr_read![V](self.val_slot(found));
             ptr_write![V](self.val_slot(found), move val);
             return Option![V].Some(old);
         }
-        // Tombstones count too: lookups only stop at a never-used slot.
-        if (self.length + self.tombstones + 1) * 10 >= self.slots * 7 {
-            self.rehash(if self.length * 2 >= self.slots { yield core.grown(self.slots, LEAST_SLOTS); } else { yield self.slots; });
+        // Removed entries count too: lookups only stop at a group with an EMPTY slot.
+        if self.length + self.tombstones + 1 > self.cap() {
+            self.rehash(if (self.length + 1) * 2 > self.cap() { yield core.grown(self.slots, LEAST_SLOTS); } else { yield self.slots; });
         }
-        var idx = (core.hash_of_key(key.&, self.seed) as usize) % self.slots;
-        for self.state(idx) == 1 {
-            idx = (idx + 1) % self.slots;
+        const mask = self.slots / 8 - 1;
+        var g = (hash as usize) & mask;
+        var step: usize = 1;
+        var free = self.group(g) & HIGH_BITS;
+        for free == 0 {
+            g = (g + step) & mask;
+            step += 1;
+            free = self.group(g) & HIGH_BITS;
         }
+        const idx = g * 8 + (free.trailing_zeros() / 8) as usize;
         if self.state(idx) == 2 {
             self.tombstones -= 1;
         }
-        ptr_write![u8](ptr_offset(self.states, idx), 1);
+        ptr_write![u8](ptr_offset(self.states, idx), (hash >> 57) as u8);
         ptr_write![K](self.key_slot(idx), move key);
         ptr_write![V](self.val_slot(idx), move val);
         self.length += 1;
@@ -251,7 +321,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         if idx == self.slots {
             return Option![V].None;
         }
-        ptr_write![u8](ptr_offset(self.states, idx), 2);
+        self.mark_deleted(idx);
         self.length -= 1;
         self.tombstones += 1;
         drop_in_place![K](self.key_slot(idx));
@@ -270,7 +340,7 @@ pub struct HashMap![K: Eq + Hash, V] {
                 drop_in_place![V](self.val_slot(i));
             }
         }
-        slang_rt_mem_set(self.states, 0, self.slots as i64);
+        slang_rt_mem_set(self.states, EMPTY as i32, self.slots as i64);
         self.length = 0;
         self.tombstones = 0;
     }
