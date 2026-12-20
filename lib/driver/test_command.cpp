@@ -198,7 +198,9 @@ int run_test_cases(const std::filesystem::path& exe,
     };
     {
         const std::size_t cores =
-            std::max(1U, std::thread::hardware_concurrency());
+            limits.jobs > 0
+                ? limits.jobs
+                : std::max(1U, std::thread::hardware_concurrency());
         std::vector<std::jthread> workers;
         for (std::size_t i = 1; i < std::min(cores, tests.size()); ++i)
             workers.emplace_back(work);

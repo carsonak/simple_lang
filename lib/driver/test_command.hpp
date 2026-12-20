@@ -54,6 +54,7 @@ struct TestCase {
 struct TestLimits {
     std::chrono::seconds timeout{10}; ///< Longest time of one test; 0 for no limit.
     bool fail_fast = false;           ///< Whether the first failure ends all tests.
+    std::size_t jobs = 0;             ///< Concurrent test workers; 0 for all cores.
 };
 
 /// @brief Runs each test in a process of its own, several at a time.

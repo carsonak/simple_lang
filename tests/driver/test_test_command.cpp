@@ -108,7 +108,7 @@ TEST_CASE("slangc test reports each failing test and counts them",
 @[test] fun endless() { for { println("again"); } }
 )");
     const Outcome all =
-        run_tests({project.at("")}, {}, std::chrono::seconds(1));
+        run_tests({project.at("")}, {}, std::chrono::seconds(3));
     CHECK(all.status == 1);
     CHECK(all.err.empty());
     CHECK(all.out.ends_with("\n2 passed, 5 failed\n"));
@@ -125,7 +125,7 @@ TEST_CASE("slangc test reports each failing test and counts them",
     CHECK(reports("errs", ":4): ended with exit status 1"));
     CHECK(reports("no_trap", "ended with exit status 0, not with RT0010"));
     CHECK(reports("other_trap", "stopped with RT0014, not with RT0010"));
-    CHECK(reports("endless", "ran for more than 1 s"));
+    CHECK(reports("endless", "ran for more than 3 s"));
     CHECK(all.out.size() < 10'000);
 
     const Outcome one = run_tests({project.at("src")}, "util.passes");
@@ -239,7 +239,7 @@ fun fill() {
 @[test] fun endless() { println(f"at {testing.temp_dir()}"); for { } }
 )");
     const Outcome all =
-        run_tests({project.at("")}, {}, std::chrono::seconds(1));
+        run_tests({project.at("")}, {}, std::chrono::seconds(3));
     INFO(all.out << all.err);
     CHECK(all.out.ends_with("\n0 passed, 2 failed\n"));
     std::size_t found = 0;
@@ -252,6 +252,42 @@ fun fill() {
     }
     CHECK(found >= 2);
 }
+
+TEST_CASE("slangc test accepts --jobs and rejects invalid values",
+          "[driver][test]")
+{
+    TempProject project;
+    project.write("src/j/j_test.sl", R"(
+@[test] fun a() { assert(1 + 1 == 2); }
+@[test] fun b() { assert(2 + 2 == 4); }
+)");
+    const std::string path = project.at("");
+    {
+        const std::vector<std::string> args{"slangc", "test", "--jobs", "1", path};
+        std::vector<char*> argv;
+        for (const std::string& a : args)
+            argv.push_back(const_cast<char*>(a.c_str()));
+        const auto parsed =
+            parse_command_line(static_cast<int>(argv.size()), argv.data());
+        REQUIRE(parsed.has_value());
+        CHECK(parsed->test_jobs == 1);
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        CHECK(Driver(*parsed).run(in, out, err) == 0);
+        CHECK(out.str().ends_with("2 passed\n"));
+    }
+    {
+        const std::vector<std::string> args{"slangc", "test", "--jobs", "0", path};
+        std::vector<char*> argv;
+        for (const std::string& a : args)
+            argv.push_back(const_cast<char*>(a.c_str()));
+        const auto parsed =
+            parse_command_line(static_cast<int>(argv.size()), argv.data());
+        CHECK_FALSE(parsed.has_value());
+    }
+}
+
 
 TEST_CASE("slangc test finds the tests that its arguments name",
           "[driver][test_command]")

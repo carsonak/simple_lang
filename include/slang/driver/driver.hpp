@@ -80,6 +80,7 @@ struct DriverOptions {
     bool fail_fast = false;               ///< `--fail-fast`: stop at the first failed test.
     std::string test_filter;              ///< `--filter`: part of the names of the tests to run.
     std::chrono::seconds test_timeout{10}; ///< `--timeout` of each test; 0 for none.
+    std::size_t test_jobs = 0;            ///< `--jobs` for `test`; 0 for all cores.
     codegen::Sanitizer sanitizer = codegen::Sanitizer::None; ///< `--asan` or `--race`.
     diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.
     bool deny_warnings = false; ///< `--deny-warnings`: a warning fails like an error.

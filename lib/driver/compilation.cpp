@@ -288,7 +288,8 @@ int Compilation::test()
     if (status == 0)
         status = run_test_cases(exe, tests,
                                 {.timeout = options_.test_timeout,
-                                 .fail_fast = options_.fail_fast},
+                                 .fail_fast = options_.fail_fast,
+                                 .jobs = options_.test_jobs},
                                 out_);
     std::filesystem::remove_all(directory, ec);
     return status;

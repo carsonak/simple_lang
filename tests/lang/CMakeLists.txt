@@ -35,9 +35,13 @@ slang_add_test(
 )
 add_dependencies(test_lang_runner slangc)
 
-# One test for each directory. It runs as many programs at a time as there are
-# cores, so CTest runs nothing beside it.
+# One test for each directory. Give each half the cores (at least 1) so two can
+# run side by side under CTest instead of waiting for all other tests to finish.
 cmake_host_system_information(RESULT cores QUERY NUMBER_OF_LOGICAL_CORES)
+math(EXPR half_cores "${cores} / 2")
+if(half_cores LESS 1)
+    set(half_cores 1)
+endif()
 file(
     GLOB entries
     LIST_DIRECTORIES true
@@ -48,26 +52,26 @@ foreach(entry IN LISTS entries)
     if(IS_DIRECTORY ${entry} AND NOT name STREQUAL "runner")
         add_test(
             NAME lang.${name}
-            COMMAND slang_lang_tests tests/lang/${name}
+            COMMAND slang_lang_tests -j${half_cores} tests/lang/${name}
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         )
-        set_tests_properties(lang.${name} PROPERTIES PROCESSORS ${cores})
+        set_tests_properties(lang.${name} PROPERTIES PROCESSORS ${half_cores})
     endif()
 endforeach()
 
 # The tests of std, in its own files; std has no warnings either
 add_test(
     NAME std.tests
-    COMMAND slangc test --deny-warnings std
+    COMMAND slangc test --deny-warnings --jobs ${half_cores} std
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
-set_tests_properties(std.tests PROPERTIES PROCESSORS ${cores})
+set_tests_properties(std.tests PROPERTIES PROCESSORS ${half_cores})
 
 # The examples in the documents, such as the page of every error, and in the
 # comments of std
 add_test(
     NAME docs.examples
-    COMMAND slang_lang_tests --examples docs std README.md
+    COMMAND slang_lang_tests -j${half_cores} --examples docs std README.md
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
-set_tests_properties(docs.examples PROPERTIES PROCESSORS ${cores})
+set_tests_properties(docs.examples PROPERTIES PROCESSORS ${half_cores} COST 90)

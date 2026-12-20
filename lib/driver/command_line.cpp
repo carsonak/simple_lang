@@ -103,6 +103,8 @@ constexpr std::array kOptions{
     OptionInfo{"--fail-fast", "", bit(Command::Test), "Stop at the first failure"},
     OptionInfo{"--timeout", "<seconds>", bit(Command::Test),
                "Time for each test (default 10, 0 for no limit)"},
+    OptionInfo{"--jobs", "<n>", bit(Command::Test),
+               "Tests to run at once (default: number of cores)"},
     OptionInfo{"--asan", "", bit(Command::Build) | bit(Command::Test),
                "Check every access for freed memory and bounds, to find mistakes "
                "in @[unsafe] functions (slower)"},
@@ -333,6 +335,13 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
         if (error != std::errc{} || end != last)
             return std::unexpected("'--timeout' takes a whole number of seconds");
         opts.test_timeout = std::chrono::seconds(seconds);
+    } else if (name == "--jobs") {
+        std::size_t jobs = 0;
+        const char* const last = val->data() + val->size();
+        const auto [end, error] = std::from_chars(val->data(), last, jobs);
+        if (error != std::errc{} || end != last || jobs == 0)
+            return std::unexpected("'--jobs' takes a positive whole number");
+        opts.test_jobs = jobs;
     } else if (name == "--fail-fast") {
         opts.fail_fast = true;
     } else if (name == "--asan" || name == "--race") {
