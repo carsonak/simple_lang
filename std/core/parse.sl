@@ -61,14 +61,14 @@ fun check_digits(b: []u8, at: usize) -> Result![(), ParseError] {
     return Result.Ok(());
 }
 
-/// The size of a whole number in `b`, after its sign, while it fits 128 bits.
-fun magnitude(b: []u8, at: usize) -> Result![u128, ParseError] {
+/// The size of a whole number in `b`, after its sign, while it fits 512 bits.
+fun magnitude(b: []u8, at: usize) -> Result![u512, ParseError] {
     check_digits(b, at)?;
-    var acc: u128 = 0;
+    var acc: u512 = 0;
     var i = at;
     for i < b.len() {
         acc = match acc.checked_mul(10) {
-            Option.Some(v) => match v.checked_add((b[i] - 48) as u128) {
+            Option.Some(v) => match v.checked_add((b[i] - 48) as u512) {
                 Option.Some(w) => w,
                 Option.None => { return Result.Err(ParseError.OutOfRange); },
             },
@@ -85,64 +85,31 @@ fun magnitude(b: []u8, at: usize) -> Result![u128, ParseError] {
 fun int_from_str![T: Numeric + Ord](text: str) -> Result![T, ParseError] {
     const b = text as []u8;
     const sign = read_sign(b);
-    const ten = 10 as T;
-    // Tiny widths (i1..i4, u1..u3) cannot hold 10 directly: accumulate in u128.
-    if (ten as i64) != 10 {
-        const mag = magnitude(b, sign.at)?;
-        if not sign.negative {
-            const v = mag as T;
-            if v < (0 as T) or (v as u128) != mag {
-                return Result.Err(ParseError.OutOfRange);
-            }
-            return Result.Ok(v);
-        }
-        if mag == 0 {
-            return Result.Ok(0 as T);
-        }
-        const is_signed = ((-1 as i128) as T) < (0 as T);
-        if not is_signed or mag > 170141183460469231731687303715884105728 {
-            return Result.Err(ParseError.OutOfRange);
-        }
-        const w = 0 - ((mag - 1) as i128) - 1;
-        const v = w as T;
-        if (v as i128) != w {
+    const mag = magnitude(b, sign.at)?;
+    // Converting back tells whether the value fits: a cast keeps only the
+    // bits of T.
+    if not sign.negative {
+        const v = mag as T;
+        if v < (0 as T) or (v as u512) != mag {
             return Result.Err(ParseError.OutOfRange);
         }
         return Result.Ok(v);
     }
-    check_digits(b, sign.at)?;
-    const is_signed = ((-1 as i8) as T) < (0 as T);
-    if sign.negative and not is_signed {
-        var j = sign.at;
-        for j < b.len() {
-            if b[j] != 48 {
-                return Result.Err(ParseError.OutOfRange);
-            }
-            j += 1;
-        }
+    if mag == 0 {
         return Result.Ok(0 as T);
     }
-    var acc = 0 as T;
-    var i = sign.at;
-    for i < b.len() {
-        const d = (b[i] - 48) as T;
-        acc = match acc.checked_mul(ten) {
-            Option.Some(v) => {
-                const next = if sign.negative {
-                    yield v.checked_sub(d);
-                } else {
-                    yield v.checked_add(d);
-                };
-                yield match next {
-                    Option.Some(w) => w,
-                    Option.None => { return Result.Err(ParseError.OutOfRange); },
-                };
-            },
-            Option.None => { return Result.Err(ParseError.OutOfRange); },
-        };
-        i += 1;
+    const is_signed = ((-1 as i512) as T) < (0 as T);
+    const half: u512 = 1 as u512 << 511;
+    if not is_signed or mag > half {
+        return Result.Err(ParseError.OutOfRange);
     }
-    return Result.Ok(acc);
+    // -(mag - 1) - 1 reaches the smallest i512 without overflow.
+    const w = 0 - ((mag - 1) as i512) - 1;
+    const v = w as T;
+    if (v as i512) != w {
+        return Result.Err(ParseError.OutOfRange);
+    }
+    return Result.Ok(v);
 }
 
 /// What `f64.from_str` calls: a decimal number such as `"-1.5e3"`, or `inf`
