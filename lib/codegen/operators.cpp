@@ -711,10 +711,11 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
         builder_.CreateCondBr(out_of_range, bb_done, bb_conv);
 
         builder_.SetInsertPoint(bb_conv);
-        llvm::Value* big =
-            call_rt("slang_rt_bigint_from_f64", ptr_ty_, {f64_ty_}, {f64v});
+        llvm::Value* big = builder_.CreateCall(
+            rt_fn("slang_rt_bigint_from_f64", ptr_ty_, {f64_ty_}), {f64v});
         llvm::Value* wide = emit_big_cast(big, hir_.types.bigint_ty(), dst_ty);
-        call_rt("slang_rt_bigint_drop", void_ty_, {ptr_ty_}, {big});
+        builder_.CreateCall(rt_fn("slang_rt_bigint_drop", void_ty_, {ptr_ty_}),
+                            {big});
         auto* bb_conv_end = builder_.GetInsertBlock();
         builder_.CreateBr(bb_done);
 
