@@ -33,14 +33,22 @@ check() {
 
 # preset <name> <runs> [cmake arguments]: configures, builds and tests a preset.
 # Tests run more than once to find the ones that pass only sometimes.
+# Run 1 uses CTest COST ordering and baseline fuzz seeds (offset 0); later runs
+# randomize test order and shift fuzz seeds so each run checks fresh programs.
 preset() {
   local name="$1" runs="$2" i
   shift 2
   check "configure $name" "configure-$name" cmake --preset "$name" "$@" || return
   check "build $name" "build-$name" cmake --build --preset "$name" || return
   for i in $(seq "$runs"); do
+    local extra=() offset=0
+    if [ "$i" -gt 1 ]; then
+      extra=(--schedule-random)
+      offset=$(((i - 1) * 1000))
+    fi
     check "test $name, run $i of $runs" "test-$name-$i" \
-      ctest --preset "$name" "${ctest_args[@]}"
+      env SLANG_FUZZ_SEED_OFFSET="$offset" \
+      ctest --preset "$name" "${ctest_args[@]}" "${extra[@]}"
   done
 }
 

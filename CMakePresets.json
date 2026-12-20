@@ -83,8 +83,7 @@
         {
             "name": "tests-base",
             "hidden": true,
-            "output": { "outputOnFailure": true },
-            "execution": { "scheduleRandom": true }
+            "output": { "outputOnFailure": true }
         },
         {
             "name": "debug",

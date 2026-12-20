@@ -34,26 +34,58 @@ target_link_libraries(
                               slang_sanitizer_options
 )
 if(SIMPLE_LANG_ENABLE_TESTING)
+    # Sharded so long fuzz runs start first (via COST) and fit well under the
+    # 600 s per-test timeout even in debug-gcc.
+    foreach(idx RANGE 0 5)
+        add_test(
+            NAME fuzz.references.${idx}
+            COMMAND slang_fuzz_replay references --seed=${idx} --random=1
+        )
+        set_tests_properties(
+            fuzz.references.${idx} PROPERTIES TIMEOUT 600 COST 120
+        )
+    endforeach()
+
+    foreach(idx RANGE 0 3)
+        add_test(
+            NAME fuzz.frontend.${idx}
+            COMMAND slang_fuzz_replay frontend --random=200 --shard=${idx}/4
+                    ${CMAKE_CURRENT_SOURCE_DIR}/corpus/frontend
+                    ${PROJECT_SOURCE_DIR}/tests/lang
+        )
+        set_tests_properties(
+            fuzz.frontend.${idx} PROPERTIES TIMEOUT 600 COST 100
+        )
+    endforeach()
+
+    foreach(idx RANGE 0 3)
+        math(EXPR seed "${idx} * 25")
+        add_test(
+            NAME fuzz.rejected.${idx}
+            COMMAND slang_fuzz_replay rejected --seed=${seed} --random=25
+        )
+        set_tests_properties(
+            fuzz.rejected.${idx} PROPERTIES TIMEOUT 600 COST 80
+        )
+    endforeach()
+
+    foreach(idx RANGE 0 3)
+        math(EXPR seed "${idx} * 6")
+        add_test(
+            NAME fuzz.programs.${idx}
+            COMMAND slang_fuzz_replay programs --seed=${seed} --random=6
+        )
+        set_tests_properties(
+            fuzz.programs.${idx} PROPERTIES TIMEOUT 600 COST 60
+        )
+    endforeach()
+
     add_test(
-        NAME fuzz.programs
-        COMMAND slang_fuzz_replay programs --random=24
-    )
-    add_test(
-        NAME fuzz.references
-        COMMAND slang_fuzz_replay references --random=6
-    )
-    add_test(
-        NAME fuzz.rejected
-        COMMAND slang_fuzz_replay rejected --random=100
-    )
-    add_test(
-        NAME fuzz.frontend
-        COMMAND slang_fuzz_replay frontend --random=200
+        NAME fuzz.shard_parity
+        COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test_shards.py
+                $<TARGET_FILE:slang_fuzz_replay>
                 ${CMAKE_CURRENT_SOURCE_DIR}/corpus/frontend
                 ${PROJECT_SOURCE_DIR}/tests/lang
     )
-    set_tests_properties(
-        fuzz.programs fuzz.references fuzz.rejected fuzz.frontend
-        PROPERTIES TIMEOUT 600
-    )
+    set_tests_properties(fuzz.shard_parity PROPERTIES TIMEOUT 60)
 endif()
