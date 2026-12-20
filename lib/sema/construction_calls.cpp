@@ -92,10 +92,23 @@ bool ModuleAnalyzer::names_type(const ast::Expr* expr)
 bool ModuleAnalyzer::names_type(std::string_view written,
                                 const std::string& qualified) const
 {
+    const auto is_builtin_scalar = [](std::string_view n) {
+        if (n == "bool" || n == "char" || n == "isize" || n == "usize" ||
+            n == "f32" || n == "f64" || n == "str" || n == "bigint" ||
+            n == "bigrat" || n == "bigfloat")
+            return true;
+        if (n.size() >= 2 && (n[0] == 'i' || n[0] == 'u') && n[1] != '0') {
+            std::uint32_t bits = 0;
+            const auto [ptr, ec] =
+                std::from_chars(n.data() + 1, n.data() + n.size(), bits);
+            return ec == std::errc{} && ptr == n.data() + n.size() &&
+                   bits >= 1 && bits <= 512;
+        }
+        return false;
+    };
     return struct_decls_.contains(qualified) ||
            enum_decls_.contains(qualified) ||
-           alias_decls_.contains(qualified) ||
-           mod_.types.lookup_primitive(written).has_value() ||
+           alias_decls_.contains(qualified) || is_builtin_scalar(written) ||
            written == "Region" || written == "String" || written == "Chan" ||
            written == "Task" ||
            cur_type_env_->contains(std::string(written)) ||
