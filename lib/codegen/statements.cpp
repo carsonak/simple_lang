@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string_view>
 #include <variant>
+#include "slang/diag/codes.hpp"
 
 namespace slang::codegen {
 

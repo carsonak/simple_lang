@@ -8,6 +8,7 @@
 #include "slang/lexer/lexer.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"
+#include "slang/diag/codes.hpp"
 
 using namespace slang::lexer;
 using namespace slang::source;

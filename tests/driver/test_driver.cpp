@@ -23,6 +23,7 @@
 #include "slang/support/logger.hpp"
 #include "slang/support/process.hpp"
 #include "std_program.hpp"
+#include "slang/diag/codes.hpp"
 
 using namespace slang::driver;
 using namespace slang::support;

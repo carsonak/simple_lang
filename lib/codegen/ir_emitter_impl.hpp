@@ -5,8 +5,8 @@
 #ifndef SLANG_LIB_CODEGEN_IR_EMITTER_IMPL_HPP
 #define SLANG_LIB_CODEGEN_IR_EMITTER_IMPL_HPP
 
-#include "slang/diag/codes.hpp"
 #include "slang/codegen/ir_emitter.hpp"
+#include "slang/diag/diagnostic.hpp"
 #include "emitter_state.hpp"
 #include "scope_exits.hpp"
 

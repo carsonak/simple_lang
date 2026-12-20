@@ -21,6 +21,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "slang/diag/codes.hpp"
 
 namespace slang::sema {
 
@@ -231,6 +232,14 @@ void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_tes
                      test->span, "call the generic function from a test");
     else if (!decl.params.empty())
         diag_.report(Code::S0045, "a test takes no parameters", test->span);
+}
+
+void ModuleAnalyzer::report_duplicate(std::string_view what,
+                                      std::string_view name,
+                                      source::SourceSpan span)
+{
+    report_once(Code::S0001, support::format("duplicate {} '{}'", what, name),
+                span);
 }
 
 void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,

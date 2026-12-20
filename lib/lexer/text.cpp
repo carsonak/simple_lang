@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include "slang/diag/codes.hpp"
 
 namespace slang::lexer {
 

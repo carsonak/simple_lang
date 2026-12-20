@@ -65,6 +65,13 @@ private:
     friend class LoopItems;
     friend class OperatorMethods;
 
+    /// @brief Reports a duplicate declaration (`S0001`).
+    /// @param what Kind of declaration, for the message.
+    /// @param name Duplicate identifier.
+    /// @param span Source location of the duplicate.
+    void report_duplicate(std::string_view what, std::string_view name,
+                          source::SourceSpan span);
+
     /// @brief Reports names that occur twice in @p items (`S0001`).
     /// @param items Declarations with a `name` and a `span`.
     /// @param what Kind of declaration, for the message.
@@ -75,9 +82,7 @@ private:
         for (const auto& item : items) {
             const auto& decl = deref_item(item);
             if (decl.name != "_" && !seen.insert(decl.name).second)
-                report_once(Code::S0001,
-                            support::format("duplicate {} '{}'", what, decl.name),
-                            decl.span);
+                report_duplicate(what, decl.name, decl.span);
         }
     }
 

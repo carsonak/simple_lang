@@ -18,6 +18,7 @@
 #include "slang/module/lockfile.hpp"
 #include "slang/module/manifest.hpp"
 #include "slang/support/format.hpp"
+#include "slang/diag/codes.hpp"
 
 namespace slang::driver {
 

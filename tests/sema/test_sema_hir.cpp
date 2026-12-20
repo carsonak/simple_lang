@@ -9,6 +9,7 @@
 #include "slang/parser/parser.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "../../lib/sema/name_case.hpp"
+#include "slang/diag/codes.hpp"
 
 using namespace slang::diag;
 using namespace slang::hir;

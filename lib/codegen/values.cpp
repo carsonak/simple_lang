@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "slang/diag/codes.hpp"
 
 namespace slang::codegen {
 

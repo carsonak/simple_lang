@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 #include <vector>
+#include "slang/diag/codes.hpp"
 
 namespace slang::parser {
 

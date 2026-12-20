@@ -22,6 +22,7 @@
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/codegen/object_emitter.hpp"
 #include "slang/codegen/pass_pipeline.hpp"
+#include "slang/diag/codes.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/module/slmod_io.hpp"
 #include "slang/parser/parser.hpp"

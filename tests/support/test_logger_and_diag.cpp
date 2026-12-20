@@ -6,6 +6,7 @@
 #include "slang/diag/diagnostic.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"
+#include "slang/diag/codes.hpp"
 
 using namespace slang::support;
 using namespace slang::source;

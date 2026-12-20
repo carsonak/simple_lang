@@ -15,6 +15,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include "slang/diag/codes.hpp"
 
 namespace slang::codegen {
 

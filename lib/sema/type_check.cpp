@@ -16,6 +16,7 @@
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
+#include "slang/diag/codes.hpp"
 
 namespace slang::sema {
 

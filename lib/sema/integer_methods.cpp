@@ -12,6 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include "slang/diag/codes.hpp"
 
 namespace slang::sema {
 

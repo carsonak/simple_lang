@@ -11,12 +11,13 @@
 #include <string_view>
 #include <vector>
 
-#include "slang/diag/codes.hpp"
 #include "slang/source/source_buffer.hpp"
 
 namespace slang {
 /// @brief Diagnostic collection and human-readable source-snippet rendering.
 namespace diag {
+
+enum class Code : std::uint8_t;
 
 /// @brief Diagnostic severity level.
 enum class DiagnosticSeverity : std::uint8_t {

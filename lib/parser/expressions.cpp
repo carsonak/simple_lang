@@ -17,6 +17,7 @@
 #include <vector>
 #include <charconv>
 #include <cstdlib>
+#include "slang/diag/codes.hpp"
 
 namespace slang::parser {
 

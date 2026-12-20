@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <iterator>
 #include <utility>
+#include "slang/diag/codes.hpp"
 
 namespace slang::diag {
 
