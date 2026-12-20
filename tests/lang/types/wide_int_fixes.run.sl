@@ -1,5 +1,4 @@
 //@ rule: type.wide
-import std.core;
 
 fun main() {
     // Bare primitive zero constructors

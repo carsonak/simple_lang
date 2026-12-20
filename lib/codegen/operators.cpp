@@ -690,10 +690,10 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
         auto* bb_done = llvm::BasicBlock::Create(ctx_, "f2i.done", fn);
         llvm::Value* zero = llvm::ConstantInt::get(ldst, 0);
         llvm::Value* min_int = llvm::ConstantInt::get(
-            ldst, is_u ? llvm::APInt::getMinValue(db)
+            ldst, is_u ? llvm::APInt::getZero(db)
                        : llvm::APInt::getSignedMinValue(db));
         llvm::Value* max_int = llvm::ConstantInt::get(
-            ldst, is_u ? llvm::APInt::getMaxValue(db)
+            ldst, is_u ? llvm::APInt::getAllOnes(db)
                        : llvm::APInt::getSignedMaxValue(db));
         llvm::Value* is_nan = builder_.CreateFCmpUNO(f64v, f64v);
         auto* bb_entry = builder_.GetInsertBlock();
