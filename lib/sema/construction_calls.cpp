@@ -108,7 +108,8 @@ bool ModuleAnalyzer::names_type(std::string_view written,
     };
     return struct_decls_.contains(qualified) ||
            enum_decls_.contains(qualified) ||
-           alias_decls_.contains(qualified) || is_builtin_scalar(written) ||
+           alias_decls_.contains(qualified) ||
+           (!fn_sigs_.contains(qualified) && is_builtin_scalar(written)) ||
            written == "Region" || written == "String" || written == "Chan" ||
            written == "Task" ||
            cur_type_env_->contains(std::string(written)) ||

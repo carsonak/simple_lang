@@ -20,10 +20,10 @@ fun main() {
     // T.from_str above 128 bits
     const p256 = u256.from_str("340282366920938463463374607431768211456");
     assert(p256.is_ok());
-    assert(p256.unwrap() == (1 as u256 << 128));
+    assert(match p256 { Result.Ok(v) => v == ((1 as u256) << 128), Result.Err(_) => false });
     const n256 = i256.from_str("-340282366920938463463374607431768211456");
     assert(n256.is_ok());
-    assert(n256.unwrap() == -(1 as i256 << 128));
+    assert(match n256 { Result.Ok(v) => v == -((1 as i256) << 128), Result.Err(_) => false });
     assert(u256.from_str("-1").is_err());
 
     // Narrowing to u1 / i1 truncates (does not compute x != 0)
@@ -53,9 +53,10 @@ fun main() {
     assert(((1 as u256) << 200) > 0);
 
     // Aligned Union![i32, u256]
-    const u: Union![i32, u256] = (1 as u256 << 200);
+    const big_val: u256 = (1 as u256) << 200;
+    const u: Union![i32, u256] = big_val;
     const matched = match u {
-        v: u256 => v == (1 as u256 << 200),
+        v: u256 => v == big_val,
         _: i32 => false,
     };
     assert(matched);
