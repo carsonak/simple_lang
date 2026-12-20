@@ -337,11 +337,13 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
         unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
     }
     for (const std::size_t i : literals) {
-        const bool is_int =
-            std::holds_alternative<ast::IntLitExpr>(site.args[i]->kind);
-        unify_generic(formals[i]->type,
-                      is_int ? mod_.types.i64_ty() : mod_.types.f64_ty(),
-                      names, found);
+        if (const auto* il =
+                std::get_if<ast::IntLitExpr>(&site.args[i]->kind)) {
+            unify_generic(formals[i]->type,
+                          default_int_type_for_literal(il->value), names, found);
+        } else {
+            unify_generic(formals[i]->type, mod_.types.f64_ty(), names, found);
+        }
     }
 
 

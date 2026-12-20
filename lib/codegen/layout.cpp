@@ -236,8 +236,10 @@ llvm::Type* IrEmitter::lower_type(TypeId id)
                             max_bytes = sz;
                     }
                 }
+                const std::uint64_t max_words =
+                    std::max<std::uint64_t>(1, (max_bytes + 7) / 8);
                 auto* sty = llvm::StructType::get(
-                    ctx_, {i32_ty_, llvm::ArrayType::get(i8_ty_, max_bytes)});
+                    ctx_, {i32_ty_, llvm::ArrayType::get(i64_ty_, max_words)});
                 union_types_[id] = sty;
                 return sty;
             } else {

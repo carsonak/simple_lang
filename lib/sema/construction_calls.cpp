@@ -94,8 +94,10 @@ bool ModuleAnalyzer::names_type(std::string_view written,
 {
     return struct_decls_.contains(qualified) ||
            enum_decls_.contains(qualified) ||
-           alias_decls_.contains(qualified) || written == "Region" ||
-           written == "String" || written == "Chan" || written == "Task" ||
+           alias_decls_.contains(qualified) ||
+           mod_.types.lookup_primitive(written).has_value() ||
+           written == "Region" || written == "String" || written == "Chan" ||
+           written == "Task" ||
            cur_type_env_->contains(std::string(written)) ||
            (written == "Self" && !cur_owner_struct_.empty());
 }

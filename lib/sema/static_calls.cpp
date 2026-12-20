@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <limits>
 #include <string>
 #include <variant>
 #include <vector>
@@ -41,11 +42,9 @@ bool StaticCalls::is_parsed_number(TypeId type) const
 {
     const TypeTable& types = sema_.mod_.types;
     const auto& kind = types.get(type).kind;
-    if (const auto* i = std::get_if<SignedIntType>(&kind))
-        return i->bits <= 128;
-    if (const auto* u = std::get_if<UnsignedIntType>(&kind))
-        return u->bits <= 128;
-    return std::holds_alternative<FloatType>(kind) ||
+    return std::holds_alternative<SignedIntType>(kind) ||
+           std::holds_alternative<UnsignedIntType>(kind) ||
+           std::holds_alternative<FloatType>(kind) ||
            type == types.bigint_ty() || type == types.bigrat_ty() ||
            type == types.bigfloat_ty();
 }
@@ -60,7 +59,9 @@ std::optional<TypeId> StaticCalls::named_type(const ast::Expr* target,
     if (const auto param = sema_.cur_type_env_->find(std::string(id->name));
         param != sema_.cur_type_env_->end())
         return param->second;
-    if (method != "from_str" || !is_number_name(id->name))
+    if (method != "from_str" && method != "min" && method != "max")
+        return std::nullopt;
+    if (!is_number_name(id->name))
         return std::nullopt;
     std::array<std::string_view, 1> path{id->name};
     const ast::TypeNode node{.span = target->span,
@@ -93,6 +94,46 @@ std::unique_ptr<HirExpr> StaticCalls::lower(const ast::FieldExpr& fld,
             return sema_.build_direct_call(target, nullptr, std::move(site));
     } else if (fld.field == "from_str" && is_parsed_number(*type)) {
         return parse_number(*type, site);
+    } else if ((fld.field == "min" || fld.field == "max") &&
+               (std::holds_alternative<SignedIntType>(kind) ||
+                std::holds_alternative<UnsignedIntType>(kind) ||
+                std::holds_alternative<FloatType>(kind))) {
+        if (!site.args.empty()) {
+            sema_.diag_.report(
+                Code::S0016,
+                support::format("'{}' takes no arguments", fld.field),
+                site.span);
+            return sema_.error_expr(site.span);
+        }
+        const bool is_max = fld.field == "max";
+        if (const auto* si = std::get_if<SignedIntType>(&kind)) {
+            const bigint::BigInt half = bigint::BigInt(1) << (si->bits - 1);
+            const bigint::BigInt val = is_max ? (half - bigint::BigInt(1)) : -half;
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = *type,
+                .span = site.span,
+                .kind = HirIntLit{.value = val},
+            });
+        }
+        if (const auto* ui = std::get_if<UnsignedIntType>(&kind)) {
+            const bigint::BigInt val =
+                is_max ? ((bigint::BigInt(1) << ui->bits) - bigint::BigInt(1))
+                       : bigint::BigInt(0);
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = *type,
+                .span = site.span,
+                .kind = HirIntLit{.value = val},
+            });
+        }
+        const auto& fl = std::get<FloatType>(kind);
+        const double bound =
+            fl.bits == 32 ? static_cast<double>(std::numeric_limits<float>::max())
+                          : std::numeric_limits<double>::max();
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = *type,
+            .span = site.span,
+            .kind = HirFloatLit{.value = is_max ? bound : -bound},
+        });
     }
     sema_.report_once(Code::S0030,
                       support::format("'{}' has no function '{}'",

@@ -11,6 +11,7 @@
 #include <llvm/IR/Intrinsics.h>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <string>
 #include <string_view>
@@ -656,7 +657,7 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
                          diag::Code::RT0021, "no character has this number");
         }
         if (db == sb) return src;
-        if (db == 1)
+        if (dst_ty == hir_.types.bool_ty())
             return builder_.CreateICmpNE(
                 src, llvm::ConstantInt::get(lsrc, 0));
         if (db < sb) return builder_.CreateTrunc(src, ldst);
@@ -669,11 +670,60 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
                                         : builder_.CreateSIToFP(src, ldst);
     }
     if (lsrc->isFloatingPointTy() && ldst->isIntegerTy()) {
-        // Out-of-range values become the closest integer and NaN zero.
-        return builder_.CreateIntrinsic(
-            is_unsigned_type(dst_ty) ? llvm::Intrinsic::fptoui_sat
-                                     : llvm::Intrinsic::fptosi_sat,
-            {ldst, lsrc}, {src});
+        const unsigned db = ldst->getIntegerBitWidth();
+        const bool is_u = is_unsigned_type(dst_ty);
+        if (db <= 128) {
+            // Out-of-range values become the closest integer and NaN zero.
+            return builder_.CreateIntrinsic(
+                is_u ? llvm::Intrinsic::fptoui_sat
+                     : llvm::Intrinsic::fptosi_sat,
+                {ldst, lsrc}, {src});
+        }
+        // LLVM 21's SelectionDAG lacks fptosi.sat/fptoui.sat libcalls above 128
+        // bits. Saturate NaN and out-of-range values explicitly, then convert
+        // finite in-range doubles through bigint.
+        llvm::Value* f64v =
+            lsrc->isDoubleTy() ? src : builder_.CreateFPExt(src, f64_ty_);
+        llvm::Function* fn = builder_.GetInsertBlock()->getParent();
+        auto* bb_fin = llvm::BasicBlock::Create(ctx_, "f2i.fin", fn);
+        auto* bb_conv = llvm::BasicBlock::Create(ctx_, "f2i.conv", fn);
+        auto* bb_done = llvm::BasicBlock::Create(ctx_, "f2i.done", fn);
+        llvm::Value* zero = llvm::ConstantInt::get(ldst, 0);
+        llvm::Value* min_int = llvm::ConstantInt::get(
+            ldst, is_u ? llvm::APInt::getMinValue(db)
+                       : llvm::APInt::getSignedMinValue(db));
+        llvm::Value* max_int = llvm::ConstantInt::get(
+            ldst, is_u ? llvm::APInt::getMaxValue(db)
+                       : llvm::APInt::getSignedMaxValue(db));
+        llvm::Value* is_nan = builder_.CreateFCmpUNO(f64v, f64v);
+        auto* bb_entry = builder_.GetInsertBlock();
+        builder_.CreateCondBr(is_nan, bb_done, bb_fin);
+
+        builder_.SetInsertPoint(bb_fin);
+        const double lo = is_u ? 0.0 : -std::ldexp(1.0, static_cast<int>(db - 1));
+        const double hi = std::ldexp(1.0, static_cast<int>(is_u ? db : db - 1));
+        llvm::Value* is_lo =
+            builder_.CreateFCmpOLT(f64v, llvm::ConstantFP::get(f64_ty_, lo));
+        llvm::Value* is_hi =
+            builder_.CreateFCmpOGE(f64v, llvm::ConstantFP::get(f64_ty_, hi));
+        llvm::Value* clamped = builder_.CreateSelect(is_lo, min_int, max_int);
+        llvm::Value* out_of_range = builder_.CreateOr(is_lo, is_hi);
+        builder_.CreateCondBr(out_of_range, bb_done, bb_conv);
+
+        builder_.SetInsertPoint(bb_conv);
+        llvm::Value* big =
+            call_rt("slang_rt_bigint_from_f64", ptr_ty_, {f64_ty_}, {f64v});
+        llvm::Value* wide = emit_big_cast(big, hir_.types.bigint_ty(), dst_ty);
+        call_rt("slang_rt_bigint_drop", void_ty_, {ptr_ty_}, {big});
+        auto* bb_conv_end = builder_.GetInsertBlock();
+        builder_.CreateBr(bb_done);
+
+        builder_.SetInsertPoint(bb_done);
+        llvm::PHINode* phi = builder_.CreatePHI(ldst, 3);
+        phi->addIncoming(zero, bb_entry);
+        phi->addIncoming(clamped, bb_fin);
+        phi->addIncoming(wide, bb_conv_end);
+        return phi;
     }
     if (lsrc->isFloatingPointTy() && ldst->isFloatingPointTy()) {
         return ldst->isDoubleTy() ? builder_.CreateFPExt(src, ldst)

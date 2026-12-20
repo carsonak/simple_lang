@@ -96,13 +96,14 @@ std::optional<TypeId> TypeTable::resolve_builtin(std::string_view name)
     if (name == "Any") return any_id_;
     if (name == "RawPtr") return raw_ptr_id_;
 
-    // Zig-style arbitrary bit-width integers: i1..i65535 and u1..u65535.
-    if (name.size() >= 2 && (name[0] == 'i' || name[0] == 'u')) {
+    // Zig-style arbitrary bit-width integers: i1..i512 and u1..u512.
+    if (name.size() >= 2 && (name[0] == 'i' || name[0] == 'u') &&
+        name[1] != '0') {
         std::uint32_t bits = 0;
         const char* begin = name.data() + 1;
         const char* end = name.data() + name.size();
         const auto [ptr, ec] = std::from_chars(begin, end, bits);
-        if (ec == std::errc{} && ptr == end && bits >= 1 && bits <= 65535) {
+        if (ec == std::errc{} && ptr == end && bits >= 1 && bits <= 512) {
             return name[0] == 'i' ? intern_signed(bits) : intern_unsigned(bits);
         }
     }

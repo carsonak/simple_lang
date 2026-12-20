@@ -32,7 +32,7 @@ A name may use the letters of any language: `const größe = 2;` and `const 计�
 
 ## Integers
 
-`i64` is a whole number with a sign in 64 bits, and the type of `3` when nothing says otherwise. `u8` has no sign and 8 bits. Any width from 1 to 65,535 bits works: `i24`, `u12`, `u256`. `usize` is as wide as an address; lengths and positions have this type.
+`i64` is a whole number with a sign in 64 bits, and the type of `3` when nothing says otherwise. `u8` has no sign and 8 bits. Any width from 1 to 512 bits works: `i24`, `u12`, `u256`, `u512`. `usize` is as wide as an address; lengths and positions have this type.
 
 ```slang run
 fun main() {

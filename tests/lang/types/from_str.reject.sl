@@ -11,7 +11,6 @@ fun read![T: core.FromStr](text: str) -> Result![T, core.ParseError] {
 fun main() {
     _ = i64.from_str();             //~ S0016
     _ = i64.from_str("1", "2");     //~ S0016
-    _ = i200.from_str("1");         //~ S0030
     _ = read![Pt]("1");             //~ S0008
     _ = "12".to_i64();              //~ S0030
 }
