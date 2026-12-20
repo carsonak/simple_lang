@@ -256,7 +256,7 @@ fun fill() {
 TEST_CASE("slangc test accepts --jobs and rejects invalid values",
           "[driver][test]")
 {
-    TempProject project;
+    Project project;
     project.write("src/j/j_test.sl", R"(
 @[test] fun a() { assert(1 + 1 == 2); }
 @[test] fun b() { assert(2 + 2 == 4); }
@@ -267,14 +267,14 @@ TEST_CASE("slangc test accepts --jobs and rejects invalid values",
         std::vector<char*> argv;
         for (const std::string& a : args)
             argv.push_back(const_cast<char*>(a.c_str()));
-        const auto parsed =
-            parse_command_line(static_cast<int>(argv.size()), argv.data());
+        const auto parsed = slang::driver::parse_command_line(
+            static_cast<int>(argv.size()), argv.data());
         REQUIRE(parsed.has_value());
         CHECK(parsed->test_jobs == 1);
         std::istringstream in;
         std::ostringstream out;
         std::ostringstream err;
-        CHECK(Driver(*parsed).run(in, out, err) == 0);
+        CHECK(slang::driver::Driver(*parsed).run(in, out, err) == 0);
         CHECK(out.str().ends_with("2 passed\n"));
     }
     {
@@ -282,8 +282,8 @@ TEST_CASE("slangc test accepts --jobs and rejects invalid values",
         std::vector<char*> argv;
         for (const std::string& a : args)
             argv.push_back(const_cast<char*>(a.c_str()));
-        const auto parsed =
-            parse_command_line(static_cast<int>(argv.size()), argv.data());
+        const auto parsed = slang::driver::parse_command_line(
+            static_cast<int>(argv.size()), argv.data());
         CHECK_FALSE(parsed.has_value());
     }
 }
