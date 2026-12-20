@@ -19,6 +19,8 @@
 #include <llvm/Support/SHA256.h>
 
 #include "slang/support/format.hpp"
+#include "slang/ast/declarations.hpp"
+#include "slang/ast/statements.hpp"
 
 namespace slang::driver {
 

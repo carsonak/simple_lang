@@ -4,7 +4,12 @@
 #ifndef SLANG_AST_AST_PRINTER_IMPL_HPP
 #define SLANG_AST_AST_PRINTER_IMPL_HPP
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/declarations.hpp"
+#include "slang/ast/expressions.hpp"
+#include "slang/ast/operators.hpp"
+#include "slang/ast/patterns.hpp"
+#include "slang/ast/statements.hpp"
+#include "slang/ast/types.hpp"
 #include <ostream>
 #include <span>
 #include <string_view>

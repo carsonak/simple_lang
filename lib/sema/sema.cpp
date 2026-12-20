@@ -11,6 +11,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include "slang/ast/declarations.hpp"
 
 namespace slang::sema {
 

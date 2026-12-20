@@ -12,6 +12,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "slang/ast/operators.hpp"
 
 namespace slang::sema {
 

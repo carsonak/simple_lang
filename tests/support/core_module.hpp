@@ -6,7 +6,7 @@
 
 #include <string_view>
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/declarations.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/hir.hpp"
 

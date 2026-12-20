@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/operators.hpp"
 #include "slang/bigint/bigint.hpp"
 #include "slang/hir/types.hpp"
 #include "slang/source/source_buffer.hpp"
@@ -245,7 +245,7 @@ struct HirIf {
 
 /// @brief Single arm of a typed HirMatch expression.
 struct HirMatchArm {
-    const ast::Pattern* ast_pattern = nullptr; ///< Source pattern metadata (optional).
+    source::SourceSpan pattern_span; ///< Source span of the arm pattern.
     bool is_wildcard = false;                  ///< `true` for `_` or catch-all binding.
     bool is_type_match = false;                ///< `true` for `Any`/`Union` type-narrowing pattern.
     TypeId match_type = kInvalidTypeId;        ///< Target type for `is_type_match` arms.

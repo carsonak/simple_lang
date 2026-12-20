@@ -20,6 +20,8 @@
 #include <variant>
 #include <vector>
 #include "slang/diag/codes.hpp"
+#include "slang/ast/declarations.hpp"
+#include "slang/ast/expressions.hpp"
 
 namespace slang::sema {
 

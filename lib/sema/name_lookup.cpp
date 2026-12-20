@@ -13,6 +13,8 @@
 #include <string_view>
 #include <utility>
 #include "slang/diag/codes.hpp"
+#include "slang/ast/prelude.hpp"
+#include "slang/ast/types.hpp"
 
 namespace slang::sema {
 

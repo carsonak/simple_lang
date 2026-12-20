@@ -5,7 +5,7 @@
 #define SLANG_LIB_SEMA_SYNTAX_QUERIES_HPP
 
 #include "analyzer_types.hpp"
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 
 #include <cstddef>
 #include <map>

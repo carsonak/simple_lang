@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/hir.hpp"
 

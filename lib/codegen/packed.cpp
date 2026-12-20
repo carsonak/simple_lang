@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <variant>
+#include "slang/ast/operators.hpp"
 
 namespace slang::codegen {
 

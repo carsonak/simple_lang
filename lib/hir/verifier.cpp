@@ -16,6 +16,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "slang/ast/operators.hpp"
+#include "slang/ast/types.hpp"
 
 namespace slang::hir {
 

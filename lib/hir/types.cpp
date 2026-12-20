@@ -4,11 +4,12 @@
 #include "slang/hir/types.hpp"
 #include "slang/hir/hir.hpp"
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/prelude.hpp"
 
 #include "slang/support/format.hpp"
 
 #include <charconv>
+#include "slang/ast/types.hpp"
 
 namespace slang::hir {
 

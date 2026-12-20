@@ -20,6 +20,9 @@
 #include <variant>
 #include <vector>
 #include "slang/diag/codes.hpp"
+#include "slang/ast/expressions.hpp"
+#include "slang/ast/patterns.hpp"
+#include "slang/ast/types.hpp"
 
 namespace slang::sema {
 
@@ -301,7 +304,7 @@ ModuleAnalyzer::lower_pattern_if_expr(const ast::IfExpr& ie, std::size_t idx,
         hm.scrutinee = lend_string(lower_expr(br.scrutinee, kInvalidTypeId));
 
         HirMatchArm then_arm;
-        then_arm.ast_pattern = br.pattern;
+        then_arm.pattern_span = br.pattern->span;
         push_scope(ie.label, false, false, std::nullopt, &yields);
         bind_match_pattern(br.pattern, !br.is_mut, hm.scrutinee->type,
                            then_arm, br.span);
@@ -436,7 +439,7 @@ void ModuleAnalyzer::check_match_arms(const HirMatch& hm,
     for (const auto& arm : hm.arms) {
         if (catch_all || is_repeated(arm)) {
             diag_.report(Code::S0033, "an earlier arm already matches this",
-                         arm.ast_pattern->span);
+                         arm.pattern_span);
         }
         catch_all = catch_all || arm.is_wildcard;
     }
@@ -484,7 +487,7 @@ ModuleAnalyzer::lower_match_expr(const ast::MatchExpr& me, TypeId expected,
 
     for (const auto& arm : me.arms) {
         HirMatchArm ha;
-        ha.ast_pattern = arm.pattern;
+        ha.pattern_span = arm.pattern->span;
         push_scope(me.label, false, false, std::nullopt, &yields);
         bind_match_pattern(arm.pattern, true, hm.scrutinee->type, ha,
                            arm.span);

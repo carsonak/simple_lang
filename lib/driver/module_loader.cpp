@@ -19,6 +19,7 @@
 #include "slang/module/manifest.hpp"
 #include "slang/support/format.hpp"
 #include "slang/diag/codes.hpp"
+#include "slang/ast/declarations.hpp"
 
 namespace slang::driver {
 

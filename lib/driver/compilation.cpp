@@ -46,6 +46,7 @@
 #include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/format.hpp"
+#include "slang/ast/declarations.hpp"
 
 namespace slang::driver::detail {
 

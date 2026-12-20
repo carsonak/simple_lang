@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "test_command.hpp"
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/module/module_graph.hpp"
 #include "slang/parser/parser.hpp"

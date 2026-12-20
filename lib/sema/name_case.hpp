@@ -4,7 +4,8 @@
 #ifndef SLANG_LIB_SEMA_NAME_CASE_HPP
 #define SLANG_LIB_SEMA_NAME_CASE_HPP
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
+#include "slang/source/source_buffer.hpp"
 
 #include <cstdint>
 #include <functional>

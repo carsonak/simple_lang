@@ -13,6 +13,7 @@
 #include <utility>
 #include <variant>
 #include "slang/diag/codes.hpp"
+#include "slang/ast/expressions.hpp"
 
 namespace slang::sema {
 

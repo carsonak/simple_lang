@@ -11,7 +11,8 @@
 #include <vector>
 
 #include "slang/ast/arena.hpp"
-#include "slang/ast/ast.hpp"
+#include "slang/ast/declarations.hpp"
+#include "slang/ast/operators.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/lexer/token.hpp"
 #include "slang/source/source_buffer.hpp"

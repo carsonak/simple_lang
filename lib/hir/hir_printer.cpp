@@ -7,6 +7,7 @@
 
 #include <sstream>
 #include <type_traits>
+#include "slang/ast/types.hpp"
 
 namespace slang::hir {
 

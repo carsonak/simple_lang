@@ -18,6 +18,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "slang/ast/expressions.hpp"
+#include "slang/ast/types.hpp"
 
 namespace slang::sema {
 

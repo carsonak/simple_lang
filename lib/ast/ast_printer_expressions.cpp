@@ -2,6 +2,7 @@
 /// @brief How the AST printer writes expressions.
 
 #include "ast_printer_impl.hpp"
+#include "slang/ast/expressions.hpp"
 
 namespace slang::ast::detail {
 

@@ -17,6 +17,7 @@
 #include <variant>
 #include <vector>
 #include "slang/diag/codes.hpp"
+#include "slang/ast/types.hpp"
 
 namespace slang::sema {
 

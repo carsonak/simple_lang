@@ -15,6 +15,7 @@
 #include "slang/parser/parser.hpp"
 #include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
+#include "slang/ast/declarations.hpp"
 
 using namespace slang;
 

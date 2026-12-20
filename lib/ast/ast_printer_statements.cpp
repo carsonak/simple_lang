@@ -2,6 +2,8 @@
 /// @brief How the AST printer writes statements, blocks and patterns.
 
 #include "ast_printer_impl.hpp"
+#include "slang/ast/patterns.hpp"
+#include "slang/ast/statements.hpp"
 
 namespace slang::ast::detail {
 

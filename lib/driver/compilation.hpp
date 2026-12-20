@@ -14,7 +14,7 @@
 #include "slang/diag/diagnostic.hpp"
 #include "slang/driver/driver.hpp"
 #include "slang/hir/hir.hpp"
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"
 

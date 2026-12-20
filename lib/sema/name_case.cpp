@@ -7,6 +7,7 @@
 #include <span>
 #include <variant>
 #include <vector>
+#include "slang/ast/declarations.hpp"
 
 namespace slang::sema {
 

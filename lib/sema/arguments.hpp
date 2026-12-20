@@ -7,7 +7,7 @@
 #include "analyzer_types.hpp"
 
 #include "slang/ast/arena.hpp"
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 #include "slang/diag/diagnostic.hpp"
 
 #include <initializer_list>

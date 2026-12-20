@@ -17,6 +17,8 @@
 #include <string_view>
 #include <variant>
 #include "slang/diag/codes.hpp"
+#include "slang/ast/operators.hpp"
+#include "slang/ast/types.hpp"
 
 namespace slang::codegen {
 

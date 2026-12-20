@@ -7,7 +7,7 @@
 #include <ostream>
 #include <string>
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 
 namespace slang::ast {
 

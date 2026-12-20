@@ -4,7 +4,8 @@
 #ifndef SLANG_LIB_SEMA_ANALYZER_TYPES_HPP
 #define SLANG_LIB_SEMA_ANALYZER_TYPES_HPP
 
-#include "slang/ast/ast.hpp"
+#include "slang/ast/declarations.hpp"
+#include "slang/ast/expressions.hpp"
 #include "slang/hir/hir.hpp"
 
 #include <cstddef>

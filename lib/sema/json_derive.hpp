@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "slang/ast/arena.hpp"
-#include "slang/ast/ast.hpp"
+#include "slang/ast/fwd.hpp"
 #include "slang/hir/hir.hpp"
 
 namespace slang::sema {

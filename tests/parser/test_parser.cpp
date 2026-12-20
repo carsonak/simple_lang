@@ -12,6 +12,8 @@
 #include "slang/module/module_graph.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/source/source_buffer.hpp"
+#include "slang/ast/declarations.hpp"
+#include "slang/ast/expressions.hpp"
 
 using namespace slang::ast;
 using namespace slang::diag;
