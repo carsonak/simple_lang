@@ -74,4 +74,4 @@ add_test(
     COMMAND slang_lang_tests -j${half_cores} --examples docs std README.md
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
-set_tests_properties(docs.examples PROPERTIES PROCESSORS ${half_cores} COST 90)
+set_tests_properties(docs.examples PROPERTIES PROCESSORS ${half_cores} COST 200)
