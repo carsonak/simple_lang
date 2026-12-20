@@ -2,6 +2,7 @@
 /// @brief The standard library, run through the driver.
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -25,7 +26,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
     namespace fs = std::filesystem;
     const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
-    const fs::path tmp = fs::temp_directory_path() / "slang_std_phase3_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_std_phase3_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp, ec);

@@ -2,6 +2,7 @@
 /// @brief Language rules that need std or a compiled program.
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -480,7 +481,7 @@ TEST_CASE("A stored Region is reused by every block that activates it",
     // slabs regions took from the pool or the system.
     const auto slabs_for = [&](int rounds) -> long {
         const fs::path tmp =
-            fs::temp_directory_path() / std::format("slang_pool_{}", rounds);
+            slang::test_support::unique_temp_dir(std::format("slang_pool_{}", rounds));
         std::error_code ec;
         fs::remove_all(tmp, ec);
         fs::create_directories(tmp, ec);

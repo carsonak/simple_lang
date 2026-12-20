@@ -13,6 +13,9 @@
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <system_error>
 #include <unistd.h>
 
@@ -55,6 +58,16 @@ extern "C" {
 
 int64_t slang_rt_test_index(void)
 {
+#if defined(__linux__)
+    // Ubuntu pipes crash dumps to apport when RLIMIT_CORE is 0, adding ~3.4 s
+    // per trapping test. A soft limit of 1 byte tells the kernel to skip the
+    // pipe without writing a core file.
+    struct rlimit rl {};
+    if (::getrlimit(RLIMIT_CORE, &rl) == 0 && rl.rlim_max >= 1) {
+        rl.rlim_cur = 1;
+        (void)::setrlimit(RLIMIT_CORE, &rl);
+    }
+#endif
     const std::string_view text = argument(1);
     int64_t index = -1;
     const auto [end, error] =

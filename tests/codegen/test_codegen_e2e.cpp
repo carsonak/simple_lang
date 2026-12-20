@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -595,7 +596,7 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
           "[runtime][os][epoll][sync]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_rt_os_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_rt_os_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp, ec);

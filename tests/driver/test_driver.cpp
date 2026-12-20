@@ -2,6 +2,7 @@
 /// @brief The command line, the REPL, output of `--emit`, and the exit status of programs.
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -438,7 +439,7 @@ TEST_CASE("Warnings concern only the code that the author wrote",
           "[driver][module][warnings]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_warnings_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_warnings_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "app/util", ec);
@@ -523,7 +524,8 @@ TEST_CASE("Every command has its own help, and misspelt words a suggestion",
 TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]")
 {
     namespace fs = std::filesystem;
-    const fs::path file = fs::temp_directory_path() / "slang_emit_hir.txt";
+    const fs::path file = slang::test_support::unique_temp_dir("slang_emit_hir") / "hir.txt";
+    fs::create_directories(file.parent_path());
     std::error_code ec;
     fs::remove(file, ec);
     DriverOptions opts;

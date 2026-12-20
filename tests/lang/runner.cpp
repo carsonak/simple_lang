@@ -11,6 +11,9 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <thread>
 #include <vector>
 
@@ -41,6 +44,15 @@ void print_failure(const std::string& name, const std::vector<std::string>& repo
 int main(int argc, char* argv[])
 {
     using namespace slang::lang_test;
+
+#if defined(__linux__)
+    // Skip piped crash reporters (e.g. Ubuntu apport) on trapping tests.
+    struct rlimit rl {};
+    if (::getrlimit(RLIMIT_CORE, &rl) == 0 && rl.rlim_max >= 1) {
+        rl.rlim_cur = 1;
+        (void)::setrlimit(RLIMIT_CORE, &rl);
+    }
+#endif
 
     // A compiler built with AddressSanitizer runs programs in itself. Running
     // out of memory must reach them, as it does without the sanitizer.

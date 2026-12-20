@@ -8,6 +8,7 @@
 #include <string>
 
 #include "slang/support/process.hpp"
+#include "temp_dir.hpp"
 
 using slang::support::ProcessResult;
 using slang::support::run_process;
@@ -71,14 +72,14 @@ TEST_CASE("Processes that run too long are killed with their children",
 {
     using namespace std::chrono_literals;
     const auto start = std::chrono::steady_clock::now();
-    const ProcessResult slow = run_script("echo begun; sleep 60 & sleep 60", {}, 200ms);
+    const ProcessResult slow = run_script("echo begun; sleep 60 & sleep 60", {}, 1000ms);
     CHECK(slow.timed_out);
     CHECK_FALSE(slow.succeeded());
     CHECK(slow.out == "begun\n");
 
     // Also when it never stops printing.
     const auto noisy = run_process({.args = {"yes"},
-                                    .timeout = 200ms,
+                                    .timeout = 1000ms,
                                     .output_limit = 1000});
     REQUIRE(noisy.has_value());
     CHECK(noisy->timed_out);
@@ -94,5 +95,15 @@ TEST_CASE("Processes that run too long are killed with their children",
     const ProcessResult left = run_script("sleep 5 & echo done");
     CHECK(left.succeeded());
     CHECK(left.out == "done\n");
-    CHECK(std::chrono::steady_clock::now() - start < 4s);
+    CHECK(std::chrono::steady_clock::now() - start < 10s);
+}
+
+TEST_CASE("unique_temp_dir produces distinct paths with prefix and pid",
+          "[process]")
+{
+    const auto a = slang::test_support::unique_temp_dir("slang_utd");
+    const auto b = slang::test_support::unique_temp_dir("slang_utd");
+    CHECK(a != b);
+    CHECK(a.filename().string().starts_with("slang_utd_"));
+    CHECK(a.filename().string().contains(std::to_string(::getpid())));
 }

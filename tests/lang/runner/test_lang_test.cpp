@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "lang_test.hpp"
+#include "../../support/temp_dir.hpp"
 
 namespace fs = std::filesystem;
 using namespace slang::lang_test;
@@ -23,7 +24,7 @@ public:
     /// @brief Makes the directory.
     /// @param name Unique name.
     explicit TestDir(std::string_view name)
-        : path_(fs::temp_directory_path() / name)
+        : path_(slang::test_support::unique_temp_dir(name))
     {
         std::error_code ec;
         fs::remove_all(path_, ec);

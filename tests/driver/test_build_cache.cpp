@@ -2,6 +2,7 @@
 /// @brief Builds compile only the modules whose code may have changed.
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -89,7 +90,7 @@ int run(const fs::path& dir)
 
 TEST_CASE("A build translates only what may have changed", "[driver][build]")
 {
-    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_test";
+    const fs::path dir = slang::test_support::unique_temp_dir("slang_build_cache_test");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "shapes", ec);
@@ -183,7 +184,7 @@ TEST_CASE("Sizes of the cache are read with binary units", "[driver][build]")
 TEST_CASE("Cache settings come from the option, the environment, then slang.toml",
           "[driver][build]")
 {
-    const fs::path dir = fs::temp_directory_path() / "slang_cache_settings";
+    const fs::path dir = slang::test_support::unique_temp_dir("slang_cache_settings");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);
@@ -229,7 +230,7 @@ TEST_CASE("Programs that use different instances share the cache",
 {
     // A module's object must not depend on which instances of its generic
     // types a program needs; once it did, and the second program did not link.
-    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_share";
+    const fs::path dir = slang::test_support::unique_temp_dir("slang_build_cache_share");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "one", ec);
@@ -258,7 +259,7 @@ TEST_CASE("Programs that use different instances share the cache",
 TEST_CASE("A changed body leaves the modules that import it alone",
           "[driver][build]")
 {
-    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_iface";
+    const fs::path dir = slang::test_support::unique_temp_dir("slang_build_cache_iface");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "shapes", ec);
@@ -306,7 +307,7 @@ TEST_CASE("A changed body leaves the modules that import it alone",
 
 TEST_CASE("run and optimised builds reuse modules too", "[driver][build]")
 {
-    const fs::path dir = fs::temp_directory_path() / "slang_build_cache_run";
+    const fs::path dir = slang::test_support::unique_temp_dir("slang_build_cache_run");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "shapes", ec);

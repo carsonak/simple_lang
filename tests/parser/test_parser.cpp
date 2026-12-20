@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <fstream>
 #include <map>
@@ -236,7 +237,7 @@ deps = ["acme_crypto"]
     CHECK(lf->packages[1].deps == std::vector<std::string>{"acme_crypto"});
 
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_mod_resolve_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_mod_resolve_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "std/io", ec);

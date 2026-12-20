@@ -2,6 +2,7 @@
 /// @brief Implementation of the helpers that run programs against std.
 
 #include "std_program.hpp"
+#include "../support/temp_dir.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -32,7 +33,7 @@ int run_std_program_with(const std::string& name, const std::string& src,
     namespace fs = std::filesystem;
     const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
-    const fs::path tmp = fs::temp_directory_path() / name;
+    const fs::path tmp = slang::test_support::unique_temp_dir(name);
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp, ec);
@@ -65,7 +66,7 @@ std::string std_errors(const std::string& name, const std::string& src)
 {
     namespace fs = std::filesystem;
     const fs::path std_dir = SLANG_SOURCE_STD_DIR;
-    const fs::path tmp = fs::temp_directory_path() / name;
+    const fs::path tmp = slang::test_support::unique_temp_dir(name);
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp, ec);

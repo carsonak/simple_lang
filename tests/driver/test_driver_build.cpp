@@ -3,6 +3,7 @@
 ///        information, and the project around the entry file.
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/temp_dir.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -31,7 +32,7 @@ TEST_CASE("Multi-module imports via slang.toml/slang.lock and AOT slangc build w
           "[driver][module][build]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_aot_multimod_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_aot_multimod_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "app/math", ec);
@@ -106,7 +107,7 @@ TEST_CASE("An object linked by hand behaves like the program that build makes",
           "[driver][module][build]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_object_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_object_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "greeting");
@@ -172,7 +173,7 @@ TEST_CASE("Executables are linked without a shell, so any path works",
           "[driver][link]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_link_path_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_link_path_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     const fs::path dir = tmp / "it's \"$(exit 1)\" `x` & co";
@@ -219,7 +220,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --count, and --instrument-functions work 
           "[driver][codegen][profile][dwarf]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_phase2_telemetry_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_phase2_telemetry_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp, ec);
@@ -323,7 +324,7 @@ TEST_CASE("DWARF -g, --frame-pointers, --count, and --instrument-functions work 
 TEST_CASE("Errors in an imported module name its file", "[driver][diag]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_import_error_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_import_error_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "util", ec);
@@ -351,7 +352,7 @@ TEST_CASE("An entry file named without a directory finds its modules",
           "[driver][e2e][modules]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_bare_entry_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_bare_entry_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "tables", ec);
@@ -385,7 +386,7 @@ TEST_CASE("build without a file builds the project around it",
           "[driver][e2e][modules]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_project_build_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_project_build_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "app/util", ec);
@@ -426,7 +427,7 @@ TEST_CASE("Imports that cannot be loaded are reported where they stand",
           "[driver][modules][diag]")
 {
     namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "slang_bad_import_test";
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_bad_import_test");
     std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "a", ec);

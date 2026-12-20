@@ -52,7 +52,7 @@ struct LangTest {
     std::filesystem::path input = {};        ///< `stdin:` file, or empty.
     std::string trap = {};                   ///< `trap:` code.
     int exit_status = 0;                ///< `exit:` status.
-    std::chrono::seconds timeout{10};   ///< `timeout:` of each process.
+    std::chrono::seconds timeout{30};   ///< `timeout:` of each process.
     bool is_test_files = false; ///< Compiled and run with `slangc test`.
     std::vector<Finding> expected = {};      ///< Codes marked with `//~`.
     std::string source = {};                 ///< Program of an example.

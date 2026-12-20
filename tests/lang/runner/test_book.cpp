@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "book.hpp"
+#include "../../support/temp_dir.hpp"
 #include "slang/diag/codes.hpp"
 
 using namespace slang::lang_test;
@@ -38,7 +39,7 @@ constexpr std::string_view kPage = "# S0030: unknown field or method\n"
 /// @brief A small book in a directory that goes away with the test.
 class Book {
 public:
-    Book() : root_(fs::temp_directory_path() / "slang_book_test")
+    Book() : root_(slang::test_support::unique_temp_dir("slang_book_test"))
     {
         fs::remove_all(root_);
         write("README.md", "[Names](docs/spec.md#names--types)\n");

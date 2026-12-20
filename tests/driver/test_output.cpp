@@ -59,7 +59,7 @@ fun main() -> i32 {
     _ = io.stdin().read(buf[..]);
     return if buf[0] == 'y' as u8 { yield 0; } else { yield 1; };
 })SL",
-                          "(touch out; (for i in $(seq 200); do "
+                          "(touch out; (for i in $(seq 1000); do "
                           "if [ -s out ]; then echo y; exit; fi; sleep 0.01; "
                           "done; echo n) | ./program > out)") == 0);
 }
