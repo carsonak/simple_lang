@@ -114,7 +114,7 @@ llvm::Value* IrEmitter::emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty)
     builder_.CreateStore(llvm::ConstantInt::get(i32_ty_, uw.member_index),
                          tag_ptr);
     llvm::Value* pay_ptr = builder_.CreateStructGEP(u_ll, slot, 1);
-    store_enum_payload(payload, pay_ptr);
+    builder_.CreateAlignedStore(payload, pay_ptr, llvm::Align(8));
     return builder_.CreateLoad(u_ll, slot);
 }
 
