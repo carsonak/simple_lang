@@ -24,6 +24,7 @@
 #include "slang/diag/codes.hpp"
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/types.hpp"
+#include "slang/hir/items.hpp"
 
 namespace slang::sema {
 

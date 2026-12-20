@@ -18,6 +18,7 @@
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/codegen/object_emitter.hpp"
 #include "slang/codegen/thin_lto.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::driver {
 

@@ -5,7 +5,8 @@
 #ifndef SLANG_LIB_CODEGEN_SCOPE_EXITS_HPP
 #define SLANG_LIB_CODEGEN_SCOPE_EXITS_HPP
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
+#include "slang/hir/types.hpp"
 
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/DerivedTypes.h>

@@ -8,7 +8,8 @@
 #include <string_view>
 #include <variant>
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/items.hpp"
 
 namespace slang::sema {
 

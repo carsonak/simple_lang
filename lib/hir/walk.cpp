@@ -8,6 +8,8 @@
 #include <type_traits>
 #include <variant>
 #include <vector>
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/statements.hpp"
 
 namespace slang::hir {
 namespace {

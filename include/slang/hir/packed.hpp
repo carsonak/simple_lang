@@ -4,7 +4,8 @@
 #ifndef SLANG_HIR_PACKED_HPP
 #define SLANG_HIR_PACKED_HPP
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
+#include "slang/hir/types.hpp"
 
 #include <cstdint>
 #include <optional>

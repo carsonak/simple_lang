@@ -12,7 +12,7 @@
 
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/pass_pipeline.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 #include "slang/support/logger.hpp"
 
 namespace slang::driver {

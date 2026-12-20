@@ -10,6 +10,7 @@
 #include "slang/ast/patterns.hpp"
 #include "slang/ast/statements.hpp"
 #include "slang/ast/types.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::sema {
 

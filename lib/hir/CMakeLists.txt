@@ -1,6 +1,7 @@
 add_library(
     slang_hir STATIC
     types.cpp
+    hir_nodes.cpp
     drop_info.cpp
     hir_printer.cpp
     packed.cpp

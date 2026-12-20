@@ -8,7 +8,7 @@
 
 #include "slang/ast/declarations.hpp"
 #include "slang/diag/diagnostic.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/module.hpp"
 
 /// @brief Analyzes a program as the compiler does, with `std.core` beside it.
 /// @param name Name of the module.

@@ -10,6 +10,7 @@
 #include "slang/source/source_buffer.hpp"
 #include "../../lib/sema/name_case.hpp"
 #include "slang/diag/codes.hpp"
+#include "slang/hir/module.hpp"
 
 using namespace slang::diag;
 using namespace slang::hir;

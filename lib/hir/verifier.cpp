@@ -18,6 +18,8 @@
 #include <vector>
 #include "slang/ast/operators.hpp"
 #include "slang/ast/types.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::hir {
 

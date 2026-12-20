@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 namespace slang::module {
 

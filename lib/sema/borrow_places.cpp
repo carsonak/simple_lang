@@ -10,6 +10,7 @@
 #include <optional>
 #include <utility>
 #include <variant>
+#include "slang/hir/expressions.hpp"
 
 namespace slang::sema {
 

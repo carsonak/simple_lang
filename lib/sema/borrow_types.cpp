@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 #include "slang/ast/types.hpp"
+#include "slang/hir/items.hpp"
 
 namespace slang::sema {
 

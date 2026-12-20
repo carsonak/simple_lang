@@ -2,7 +2,7 @@
 /// @brief Implementation of slang::hir::TypeTable.
 
 #include "slang/hir/types.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/items.hpp"
 
 #include "slang/ast/prelude.hpp"
 

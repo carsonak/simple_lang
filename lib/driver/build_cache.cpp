@@ -21,6 +21,7 @@
 #include "slang/support/format.hpp"
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/statements.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::driver {
 

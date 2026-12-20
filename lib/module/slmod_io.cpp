@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <fstream>
+#include "slang/hir/module.hpp"
 
 namespace slang::module {
 

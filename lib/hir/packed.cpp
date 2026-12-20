@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <optional>
 #include <variant>
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::hir {
 

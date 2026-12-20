@@ -4,6 +4,7 @@
 #ifndef SLANG_LIB_SEMA_ANALYZER_STATE_HPP
 #define SLANG_LIB_SEMA_ANALYZER_STATE_HPP
 
+#include "slang/hir/module.hpp"
 #include "slang/sema/sema.hpp"
 
 #include "analyzer_types.hpp"

@@ -16,6 +16,8 @@
 #include "slang/hir/walk.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/source/source_buffer.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/module.hpp"
 
 using namespace slang;
 using namespace slang::hir;

@@ -12,7 +12,7 @@
 
 #include "slang/ast/arena.hpp"
 #include "slang/ast/fwd.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::sema {
 

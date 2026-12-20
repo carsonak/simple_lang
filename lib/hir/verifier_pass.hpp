@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/module.hpp"
 #include "slang/support/format.hpp"
 
 #include <cstddef>

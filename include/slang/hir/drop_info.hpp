@@ -7,7 +7,8 @@
 #include <string>
 #include <string_view>
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
+#include "slang/hir/types.hpp"
 
 namespace slang {
 namespace hir {

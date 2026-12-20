@@ -7,7 +7,7 @@
 #include <ostream>
 #include <string>
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 namespace slang::hir {
 

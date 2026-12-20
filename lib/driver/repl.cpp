@@ -27,6 +27,7 @@
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 #include "slang/diag/codes.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::driver {
 

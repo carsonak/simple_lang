@@ -4,7 +4,8 @@
 #ifndef SLANG_CODEGEN_PARAM_ATTRIBUTES_HPP
 #define SLANG_CODEGEN_PARAM_ATTRIBUTES_HPP
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
+#include "slang/hir/types.hpp"
 
 #include <llvm/IR/Function.h>
 

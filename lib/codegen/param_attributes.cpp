@@ -10,6 +10,7 @@
 #include <set>
 #include <variant>
 #include <vector>
+#include "slang/hir/module.hpp"
 
 namespace slang::codegen {
 

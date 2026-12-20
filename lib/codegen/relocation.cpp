@@ -17,6 +17,7 @@
 #include <optional>
 #include <variant>
 #include <vector>
+#include "slang/hir/expressions.hpp"
 
 namespace slang::codegen {
 

@@ -12,6 +12,7 @@
 #include <llvm/IR/Module.h>
 
 #include "slang/support/format.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::codegen {
 

@@ -7,7 +7,8 @@
 #include <functional>
 
 #include "slang/diag/diagnostic.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
+#include "slang/hir/types.hpp"
 
 namespace slang::sema {
 

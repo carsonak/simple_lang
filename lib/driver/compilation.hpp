@@ -13,7 +13,7 @@
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/driver/driver.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 #include "slang/ast/fwd.hpp"
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"

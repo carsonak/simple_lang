@@ -11,7 +11,7 @@
 
 #include "slang/ast/fwd.hpp"
 #include "slang/diag/diagnostic.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 namespace slang::support {
 class Logger;

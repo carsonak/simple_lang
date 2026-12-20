@@ -17,6 +17,8 @@
 #include "slang/ast/patterns.hpp"
 #include "slang/ast/statements.hpp"
 #include "slang/ast/types.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/statements.hpp"
 
 namespace slang::sema {
 

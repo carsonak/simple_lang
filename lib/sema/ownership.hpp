@@ -5,7 +5,7 @@
 #define SLANG_SEMA_OWNERSHIP_HPP
 
 #include "slang/diag/diagnostic.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 namespace slang::sema {
 

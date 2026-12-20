@@ -18,6 +18,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "slang/hir/items.hpp"
 
 namespace slang::codegen {
 

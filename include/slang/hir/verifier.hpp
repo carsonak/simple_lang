@@ -4,7 +4,7 @@
 #ifndef SLANG_HIR_VERIFIER_HPP
 #define SLANG_HIR_VERIFIER_HPP
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 #include <optional>
 #include <string>

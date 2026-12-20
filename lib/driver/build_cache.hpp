@@ -14,7 +14,7 @@
 #include <string>
 
 #include "module_loader.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 namespace slang::driver {
 

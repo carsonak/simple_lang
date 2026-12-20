@@ -7,6 +7,8 @@
 
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/diag/diagnostic.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/module.hpp"
 #include "emitter_state.hpp"
 #include "scope_exits.hpp"
 

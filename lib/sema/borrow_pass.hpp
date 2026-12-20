@@ -5,7 +5,8 @@
 #define SLANG_LIB_SEMA_BORROW_PASS_HPP
 
 #include "slang/diag/diagnostic.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/module.hpp"
 
 #include <cstddef>
 #include <cstdint>

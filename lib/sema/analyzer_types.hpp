@@ -6,7 +6,8 @@
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/expressions.hpp"
+#include "slang/hir/items.hpp"
 
 #include <cstddef>
 #include <cstdint>

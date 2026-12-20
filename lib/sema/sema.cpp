@@ -12,6 +12,7 @@
 #include <string_view>
 #include <utility>
 #include "slang/ast/declarations.hpp"
+#include "slang/hir/module.hpp"
 
 namespace slang::sema {
 

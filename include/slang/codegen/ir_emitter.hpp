@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "slang/codegen/llvm_context.hpp"
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 #include "slang/source/source_buffer.hpp"
 
 namespace slang::support {

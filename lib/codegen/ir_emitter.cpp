@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include "slang/hir/module.hpp"
 
 namespace slang::codegen {
 

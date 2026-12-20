@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-#include "slang/hir/hir.hpp"
+#include "slang/hir/fwd.hpp"
 
 /// @cond
 namespace llvm {
