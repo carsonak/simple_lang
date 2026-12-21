@@ -1,6 +1,7 @@
 /// @file
 /// @brief The value of `Type()` and of a variable declared without one.
 
+#include "zero_values.hpp"
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
@@ -20,8 +21,10 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-std::string ModuleAnalyzer::missing_zero(TypeId ty) const
+std::string ZeroValues::missing_zero(TypeId ty) const
 {
+    const auto& mod_ = a_.mod_;
+    const auto& fn_sigs_ = a_.fn_sigs_;
     const auto inside = [this](std::string_view what, TypeId part) {
         const std::string why = missing_zero(part);
         return why.empty() ? why : support::format("{}: {}", what, why);
@@ -85,8 +88,10 @@ std::string ModuleAnalyzer::missing_zero(TypeId ty) const
         mod_.types.get(ty).kind);
 }
 
-bool ModuleAnalyzer::zero_takes_code(TypeId ty) const
+bool ZeroValues::zero_takes_code(TypeId ty) const
 {
+    const auto& mod_ = a_.mod_;
+    const auto& fn_sigs_ = a_.fn_sigs_;
     const auto& kind = mod_.types.get(ty).kind;
     if (const auto* array = std::get_if<ArrayType>(&kind))
         return array->length != 0 && zero_takes_code(array->elem);
@@ -107,8 +112,11 @@ bool ModuleAnalyzer::zero_takes_code(TypeId ty) const
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::build_zero(TypeId ty, source::SourceSpan span)
+ZeroValues::build_zero(TypeId ty, source::SourceSpan span)
 {
+    auto& mod_ = a_.mod_;
+    auto& fn_sigs_ = a_.fn_sigs_;
+    auto& cur_fn_ = a_.cur_fn_;
     const auto make = [ty, span](auto kind) {
         return std::make_unique<HirExpr>(
             HirExpr{.type = ty, .span = span, .kind = std::move(kind)});
@@ -140,7 +148,7 @@ ModuleAnalyzer::build_zero(TypeId ty, source::SourceSpan span)
     if (const auto* st = std::get_if<StructType>(&kind)) {
         const std::string ctor = support::format("{}.new", st->name);
         if (fn_sigs_.contains(ctor))
-            return build_direct_call(ctor, nullptr, CallSite{.span = span});
+            return a_.build_direct_call(ctor, nullptr, CallSite{.span = span});
         HirStructLit lit{.struct_id = st->struct_id, .fields = {}};
         for (const auto& f : mod_.structs[st->struct_id].fields)
             lit.fields.push_back(build_zero(f.type, span));
@@ -169,15 +177,15 @@ ModuleAnalyzer::build_zero(TypeId ty, source::SourceSpan span)
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::zero_value(TypeId ty, source::SourceSpan span)
+ZeroValues::zero_value(TypeId ty, source::SourceSpan span)
 {
     if (const std::string why = missing_zero(ty); !why.empty()) {
-        report_once(Code::S0020,
-                    support::format("type '{}' has no zero value: {}",
-                                    mod_.types.to_string(ty), why),
-                    span, "give it a value, or use an Option, which starts "
-                          "as None");
-        return error_expr(span);
+        a_.report_once(Code::S0020,
+                       support::format("type '{}' has no zero value: {}",
+                                       a_.mod_.types.to_string(ty), why),
+                       span, "give it a value, or use an Option, which starts "
+                             "as None");
+        return a_.error_expr(span);
     }
     return build_zero(ty, span);
 }

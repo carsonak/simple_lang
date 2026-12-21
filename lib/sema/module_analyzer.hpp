@@ -30,7 +30,7 @@ namespace slang::sema {
 using namespace slang::hir;
 
 /// @brief Internal Pass 1 + Pass 2 semantic analysis context for a single module.
-class ModuleAnalyzer : private TypeQueries {
+class ModuleAnalyzer : public TypeQueries {
 public:
     /// @brief Prepares the analysis of one module.
     /// @param module_name Canonical name of the module.
@@ -54,16 +54,6 @@ public:
     /// @param imports Imported modules.
     void check_generics(std::span<const ast::Program* const> programs,
                         std::span<const ImportedModule> imports);
-
-private:
-    friend class ConstantTypes;
-    friend class IntegerMethods;
-    friend class StaticCalls;
-    friend class UnusedNames;
-    friend class InterfaceValues;
-    friend class Lengths;
-    friend class LoopItems;
-    friend class OperatorMethods;
 
     /// @brief Reports a duplicate declaration (`S0001`).
     /// @param what Kind of declaration, for the message.
@@ -518,20 +508,6 @@ private:
     std::optional<std::size_t>
     find_target_scope(std::string_view label, bool must_be_loop,
                       source::SourceSpan span, std::string_view kw);
-
-    /// @brief Says why a type has no zero value, or nothing if it has one.
-    [[nodiscard]] std::string missing_zero(TypeId ty) const;
-
-    /// @brief Tells whether a zero value is more than zero bytes, because a
-    ///        constructor or the runtime makes a part of it.
-    [[nodiscard]] bool zero_takes_code(TypeId ty) const;
-
-    /// @brief Builds the zero value of a type that has one.
-    std::unique_ptr<HirExpr> build_zero(TypeId ty, source::SourceSpan span);
-
-    /// @brief Builds the value of `Type()` and `var x: Type;`.
-    /// @return The value, or an error expression if there is none (`S0020`).
-    std::unique_ptr<HirExpr> zero_value(TypeId ty, source::SourceSpan span);
 
     /// @brief Reports that the active region of a `region` block would leave it.
     void report_active_region(source::SourceSpan span);

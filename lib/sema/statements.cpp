@@ -1,6 +1,7 @@
 /// @file
 /// @brief Statements and loops.
 
+#include "zero_values.hpp"
 #include "module_analyzer.hpp"
 
 #include "loop_items.hpp"
@@ -89,7 +90,7 @@ ModuleAnalyzer::lower_var_decl(const ast::VarDeclStmt& s,
         final_ty =
             expected != kInvalidTypeId ? expected : init->type;
     } else {
-        init = zero_value(expected, span);
+        init = ZeroValues(*this).zero_value(expected, span);
         // Zero bytes are written in place.
         if (const auto* zero = std::get_if<HirCall>(&init->kind);
             zero != nullptr && zero->callee_name == "__slang_zero")

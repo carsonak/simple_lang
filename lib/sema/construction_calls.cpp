@@ -5,6 +5,7 @@
 #include "integer_methods.hpp"
 #include "interface_values.hpp"
 #include "lengths.hpp"
+#include "zero_values.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "syntax_queries.hpp"
@@ -197,7 +198,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::construct(TypeId type, CallSite site)
             lower_expr(arg, kInvalidTypeId);
         return error_expr(site.span);
     }
-    return zero_value(type, site.span);
+    return ZeroValues(*this).zero_value(type, site.span);
 }
 
 std::unique_ptr<HirExpr>
