@@ -9,7 +9,7 @@ fun quarter(n: i64) -> Result![i64, str] {
     var job = Job.{ task: Option.Some(cor half(wait t?)) };
     const q = match job.task.take() {
         Option.Some(u) => wait u?,
-        Option.None => return Result.Err("none"),
+        Option.None => { return Result.Err("none"); },
     };
     return Result.Ok(q);
 }

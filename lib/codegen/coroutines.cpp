@@ -906,11 +906,6 @@ bool Coroutines::type_drop_suspends_impl(TypeId type,
     }
     if (const auto* en = std::get_if<EnumType>(&kind)) {
         const HirEnum& he = e_.hir_.enums[en->enum_id];
-        if (he.implements_drop) {
-            if (const auto it = e_.fn_meta_.find(he.drop_fn_name);
-                it != e_.fn_meta_.end() && it->second->is_suspending)
-                return true;
-        }
         for (const auto& v : he.variants) {
             for (const TypeId p : v.payload) {
                 if (type_drop_suspends_impl(p, seen))
