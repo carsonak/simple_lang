@@ -6,8 +6,11 @@
 #include "coroutines.hpp"
 #include "formatting.hpp"
 #include "hashing.hpp"
+#include "intrinsics.hpp"
 #include "relocation.hpp"
+#include "simd.hpp"
 #include "ir_emitter_impl.hpp"
+#include "slang/codegen/target_cpu.hpp"
 
 #include "slang/hir/drop_info.hpp"
 
@@ -44,6 +47,14 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
         Formatting(e_).emit_assert_call(call);
         return nullptr;
     }
+    if (call.callee_name == "__slang_cpu_has" && call.args.size() == 1) {
+        llvm::Value* s = e_.emit_borrow(call.args[0].get());
+        llvm::Value* res = e_.builder_.CreateCall(
+            e_.rt_fn("slang_rt_cpu_has", e_.i32_ty_, {e_.ptr_ty_, e_.i64_ty_}),
+            {e_.builder_.CreateExtractValue(s, 0),
+             e_.builder_.CreateExtractValue(s, 1)});
+        return e_.builder_.CreateICmpNE(res, llvm::ConstantInt::get(e_.i32_ty_, 0));
+    }
     if (const auto done = emit_ownership_builtin(call, res_ty))
         return *done;
     if (const auto done = emit_memory_builtin(call, res_ty))
@@ -51,6 +62,8 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
     if (const auto done = emit_big_builtin(call))
         return *done;
     if (const auto done = e_.emit_integer_builtin(call, res_ty))
+        return *done;
+    if (const auto done = SimdEmitter(e_).emit_builtin(call, res_ty))
         return *done;
 
     // `cor foo(args...)`: synthesize a thunk unpacking heap-allocated env and spawn onto M:N scheduler.
@@ -114,7 +127,22 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
                 return e_.builder_.CreateMemCpy(args[0], byte, args[1], byte, count);
             return e_.builder_.CreateMemMove(args[0], byte, args[1], byte, count);
         }
-        return e_.builder_.CreateCall(callee, args);
+        llvm::CallInst* ci = e_.builder_.CreateCall(callee, args);
+        if (!meta->target_features.empty()) {
+            // Never inline a `@[target_feature]` callee into a caller that does
+            // not statically guarantee all of its required features.
+            const support::TargetInfo info = current_target_info();
+            const bool caller_has_all = std::ranges::all_of(
+                meta->target_features, [&](const std::string& f) {
+                    return info.features.contains(f) ||
+                           (e_.cur_hir_fn_ != nullptr &&
+                            std::ranges::contains(
+                                e_.cur_hir_fn_->target_features, f));
+                });
+            if (!caller_has_all)
+                ci->setIsNoInline();
+        }
+        return ci;
     }
 
     if (call.callee_name == kInterfaceCall) {
@@ -430,7 +458,7 @@ CallEmitter::emit_intrinsic_call(std::string_view iname,
                   {e_.ptr_ty_, e_.i64_ty_, e_.i64_ty_}),
             args);
     }
-    return nullptr;
+    return IntrinsicsEmitter(e_).emit(iname, args, res_ty);
 }
 
 } // namespace slang::codegen

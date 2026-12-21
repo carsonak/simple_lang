@@ -12,6 +12,7 @@ add_library(
     formatting.cpp
     hashing.cpp
     interface_values.cpp
+    intrinsics.cpp
     ir_emitter.cpp
     jit_engine.cpp
     layout.cpp
@@ -25,6 +26,7 @@ add_library(
     packed.cpp
     pass_pipeline.cpp
     relocation.cpp
+    simd.cpp
     statements.cpp
     param_attributes.cpp
     target_machine.cpp

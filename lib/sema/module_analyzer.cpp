@@ -3,6 +3,7 @@
 
 #include "bounds.hpp"
 #include "calls.hpp"
+#include "intrinsics.hpp"
 #include "module_analyzer.hpp"
 #include "interface_values.hpp"
 #include "unused_names.hpp"
@@ -43,10 +44,13 @@ using namespace slang::hir;
 
 ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name,
                                diag::DiagnosticEngine& diag,
-                               support::Logger* logger)
+                               support::Logger* logger,
+                               support::TargetInfo target)
     : TypeQueries(diag, logger)
 {
     mod_.name = std::string(module_name);
+    target_info_ = std::move(target);
+    cur_target_features_ = target_info_.features;
 }
 
 HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
@@ -194,8 +198,11 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name)
     fn.module = sig.module_prefix;
     fn.is_pub = sig.ast->is_pub;
     fn.is_extern = sig.ast->is_extern;
-    if (mark != sig.ast->attrs.end())
+    if (mark != sig.ast->attrs.end()) {
         fn.intrinsic_name = std::string(mark->arg);
+        validate_intrinsic_signature(*this, sig, fn.intrinsic_name,
+                                     requested_at_.value_or(sig.ast->span));
+    }
     fn.ret_type = sig.ret_type;
     fn.span = sig.ast->span;
     if (sig.ast->is_extern) {
@@ -253,6 +260,16 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
             fn.is_test = true;
         else if (attr.name == "traps")
             fn.traps = std::string(attr.arg);
+        else if (attr.name == "target_feature") {
+            std::string bad;
+            if (auto feats =
+                    support::parse_target_feature_list(attr.arg, bad)) {
+                for (std::string& f : *feats) {
+                    if (!std::ranges::contains(fn.target_features, f))
+                        fn.target_features.push_back(std::move(f));
+                }
+            }
+        }
     }
     if (fn.is_test && sig.ret_type != mod_.types.void_ty() &&
         sig.ret_type != mod_.types.error_ty() &&
@@ -269,6 +286,9 @@ ModuleAnalyzer::lower_function(const std::string& canonical_name,
 
     cur_unsafe_ = std::ranges::any_of(
         decl->attrs, [](const auto& a) { return a.name == "unsafe"; });
+    cur_target_features_ = target_info_.features;
+    for (const std::string& f : fn.target_features)
+        cur_target_features_.insert(f);
     cur_fn_ = &fn;
     cur_decl_ = decl;
     cur_declares_return_ = decl->ret_type != nullptr;

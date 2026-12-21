@@ -127,6 +127,7 @@ struct HirFunction {
     bool is_test = false;          ///< `true` when marked `@[test]`.
     std::string traps;             ///< Code in `@[traps("...")]` that the test must stop with, or empty.
     std::string intrinsic_name;    ///< Non-empty when marked `@[intrinsic("...")]`.
+    std::vector<std::string> target_features; ///< Canonical CPU features required via `@[target_feature("...")]`.
     bool is_monomorphized = false; ///< `true` if instantiated from a generic template.
     bool is_instance = false;      ///< `true` for a generic function's instance or a method of a generic type's instance: made where a program needs it.
     bool allocates = false;        ///< `true` when function receives implicit active `Region*`.

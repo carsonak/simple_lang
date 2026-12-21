@@ -20,6 +20,8 @@ add_library(
     expressions.cpp
     generics.cpp
     integer_methods.cpp
+    intrinsics.cpp
+    simd_methods.cpp
     fits_blocks.cpp
     decided_match.cpp
     interface_values.cpp

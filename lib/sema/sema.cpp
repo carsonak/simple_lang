@@ -17,8 +17,9 @@
 namespace slang::sema {
 
 SemanticAnalyzer::SemanticAnalyzer(diag::DiagnosticEngine& diag,
-                                   support::Logger* logger) noexcept
-    : diag_(diag), logger_(logger)
+                                   support::Logger* logger,
+                                   support::TargetInfo target) noexcept
+    : diag_(diag), logger_(logger), target_(std::move(target))
 {
 }
 
@@ -41,11 +42,11 @@ hir::HirModule SemanticAnalyzer::analyze_with_imports(
     std::span<const ast::Program* const> programs,
     std::span<const ImportedModule> imports)
 {
-    ModuleAnalyzer analyzer(module_name, diag_, logger_);
+    ModuleAnalyzer analyzer(module_name, diag_, logger_, target_);
     hir::HirModule module = analyzer.run(programs, imports);
 
     diag::DiagnosticEngine generic_diag;
-    ModuleAnalyzer(module_name, generic_diag, nullptr)
+    ModuleAnalyzer(module_name, generic_diag, nullptr, target_)
         .check_generics(programs, imports);
     // An instance may already have reported the same place.
     std::set<std::pair<std::uint32_t, std::size_t>> seen;

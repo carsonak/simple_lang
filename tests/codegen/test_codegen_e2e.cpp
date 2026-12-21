@@ -553,6 +553,7 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
         @[intrinsic("atomic_compare_exchange")]
         fun atomic_cas(p: *mut i64, expected: i64, desired: i64) -> bool;
 
+        @[unsafe]
         fun main() -> i64 {
             var counter: i64 = 10;
             const prev = atomic_add(counter.&mut, 5);

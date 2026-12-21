@@ -88,6 +88,13 @@ void Verifier::check_type(TypeId type, source::SourceSpan span)
         check_type(slice->elem, span);
     } else if (const auto* array = as<ArrayType>(type)) {
         check_type(array->elem, span);
+    } else if (const auto* simd = as<SimdType>(type)) {
+        check_type(simd->elem, span);
+        if (simd->lanes_param != kInvalidTypeId ||
+            !mod_.types.is_valid_simd_elem(simd->elem) ||
+            !TypeTable::is_valid_simd_lanes(simd->lanes))
+            broken("T1", support::format("invalid SIMD type '{}'", name(type)),
+                   span);
     } else if (const auto* tuple = as<TupleType>(type)) {
         all(tuple->elems);
     } else if (const auto* fn = as<FunctionType>(type)) {

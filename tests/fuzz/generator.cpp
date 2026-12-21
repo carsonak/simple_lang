@@ -95,7 +95,7 @@ void Generator::make_type()
 {
     Type type;
     const std::size_t number = types_.size();
-    switch (choices_.below(4)) {
+    switch (choices_.below(5)) {
     case 0: {
         type.shape = Shape::Struct;
         type.name = std::format("S{}", number);
@@ -133,6 +133,25 @@ void Generator::make_type()
         type.parts = {any_type()};
         type.name = std::format("[{}]{}", type.width, types_[type.parts[0]].name);
         break;
+    case 3: {
+        type.shape = Shape::Simd;
+        constexpr std::array<unsigned, 4> kLanes{2, 4, 8, 16};
+        type.width = kLanes[choices_.below(kLanes.size())];
+        std::vector<TypeId> valid_elems;
+        for (TypeId tid = 1; tid < scalars_; ++tid) {
+            const Type& st = types_[tid];
+            if (st.shape == Shape::Float ||
+                (st.shape == Shape::Int &&
+                 (st.width == 8 || st.width == 16 || st.width == 32 ||
+                  st.width == 64)))
+                valid_elems.push_back(tid);
+        }
+        const TypeId elem =
+            valid_elems[choices_.below(static_cast<std::uint32_t>(valid_elems.size()))];
+        type.parts = {elem};
+        type.name = std::format("Simd![{}, {}]", types_[elem].name, type.width);
+        break;
+    }
     default:
         type.shape = Shape::Tuple;
         type.parts = {any_type(), any_type()};
@@ -260,6 +279,14 @@ std::string Generator::literal(TypeId id, unsigned depth)
                                type.width);
         return "[" + values(std::vector(type.width, type.parts[0]), depth) + "]";
     }
+    case Shape::Simd: {
+        if (choices_.below(2) != 0)
+            return std::format("{}.splat({})", type.name,
+                               value(type.parts[0], depth));
+        return std::format(
+            "{}.from_array([{}])", type.name,
+            values(std::vector(type.width, type.parts[0]), depth));
+    }
     case Shape::Tuple: return "(" + values(type.parts, depth) + ")";
     case Shape::Struct: {
         std::string out = type.name + ".{ ";
@@ -342,6 +369,63 @@ std::string Generator::calculate(TypeId id, unsigned depth)
                                kOperators[choices_.below(4)], value(id, depth));
         }
     }
+    if (type.shape == Shape::Simd) {
+        const Type& elem = types_[type.parts[0]];
+        if (elem.shape == Shape::Float) {
+            constexpr std::array kOps{"+", "-", "*", "/"};
+            switch (choices_.below(7)) {
+            case 4: return std::format("(-{})", value(id, depth));
+            case 5:
+                return std::format("{}.set({}, {})", value(id, depth),
+                                   choices_.below(type.width),
+                                   value(type.parts[0], depth));
+            case 6: {
+                std::string mask;
+                for (unsigned i = 0; i < type.width; ++i)
+                    mask += std::format("{}{}", i == 0 ? "" : ", ",
+                                        choices_.below(type.width * 2));
+                return std::format("{}.shuffle({}, [{}])", value(id, depth),
+                                   value(id, depth), mask);
+            }
+            default:
+                return std::format("({} {} {})", value(id, depth),
+                                   kOps[choices_.below(4)], value(id, depth));
+            }
+        }
+        const auto small_vec = [&] {
+            return std::format("({} & {}.splat(7 as {}))", value(id, depth),
+                               type.name, elem.name);
+        };
+        switch (choices_.below(10)) {
+        case 0: return std::format("(~{})", value(id, depth));
+        case 1: return std::format("{}.wrapping_neg()", value(id, depth));
+        case 2: {
+            constexpr std::array kMethods{"add", "sub", "mul"};
+            return std::format("{}.wrapping_{}({})", value(id, depth),
+                               kMethods[choices_.below(3)], value(id, depth));
+        }
+        case 3:
+            return std::format("({} {} {})", small_vec(),
+                               choices_.below(2) != 0 ? "+" : "*", small_vec());
+        case 4:
+            return std::format("{}.set({}, {})", value(id, depth),
+                               choices_.below(type.width),
+                               value(type.parts[0], depth));
+        case 5: {
+            std::string mask;
+            for (unsigned i = 0; i < type.width; ++i)
+                mask += std::format("{}{}", i == 0 ? "" : ", ",
+                                    choices_.below(type.width * 2));
+            return std::format("{}.shuffle({}, [{}])", value(id, depth),
+                               value(id, depth), mask);
+        }
+        default: {
+            constexpr std::array kOps{"&", "|", "^", "<<", ">>"};
+            return std::format("({} {} {})", value(id, depth),
+                               kOps[choices_.below(5)], value(id, depth));
+        }
+        }
+    }
     if (type.shape != Shape::Int)
         return {};
     // Results that do not fit stop a checked build, so `+` and the like get
@@ -396,6 +480,10 @@ std::string Generator::calculate(TypeId id, unsigned depth)
                            type.name, types_[other].name, value(id, depth),
                            value(other, depth), value(id, depth));
     }
+    case 16:
+        return std::format("{}.{}({})", value(id, depth),
+                           choices_.below(2) != 0 ? "rotl" : "rotr",
+                           value(id, depth));
     default: {
         constexpr std::array kOperators{"&", "|", "^", "<<", ">>"};
         return std::format("({} {} {})", value(id, depth),
