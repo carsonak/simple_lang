@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "runner/batch_worker.hpp"
 #include "runner/lang_test.hpp"
 
 namespace {
@@ -36,10 +37,11 @@ void print_failure(const std::string& name, const std::vector<std::string>& repo
 /// @brief Runs every test below the paths on the command line.
 /// @param argc Number of arguments.
 /// @param argv Paths, or none for `tests/lang`; `--slangc=<path>` names another
-///             compiler, `-j<n>` the number of tests at a time, and
-///             `--examples` takes the examples in documents and in the comments
-///             of std from the paths after it. With `--asan` or `--race`
-///             only the tests that run are taken, built with that flag.
+///             compiler, `-j<n>` the number of tests at a time, `--shard=K/N`
+///             runs shard K of N, `--no-batch` disables persistent `slangc`
+///             workers, and `--examples` takes the examples in documents and
+///             in the comments of std from the paths after it. With `--asan` or
+///             `--race` only the tests that run are taken, built with that flag.
 /// @return `0` when there are tests and all of them passed, otherwise `1`.
 int main(int argc, char* argv[])
 {
@@ -69,6 +71,9 @@ int main(int argc, char* argv[])
         .bless = std::getenv("SLANG_BLESS") != nullptr,
     };
     std::size_t jobs = std::max(1U, std::thread::hardware_concurrency());
+    std::size_t shard_index = 0;
+    std::size_t shard_total = 1;
+    bool use_batch = true;
     TestList all;
     bool examples = false;
     const auto add = [&](const std::filesystem::path& path) {
@@ -83,6 +88,23 @@ int main(int argc, char* argv[])
             tools.slangc = std::filesystem::absolute(arg.substr(9));
         } else if (arg.starts_with("-j")) {
             jobs = std::max<std::size_t>(1, std::strtoul(argv[i] + 2, nullptr, 10));
+        } else if (arg.starts_with("--shard=")) {
+            const std::string_view spec = arg.substr(8);
+            const std::size_t slash = spec.find('/');
+            if (slash == std::string_view::npos) {
+                std::cerr << "invalid --shard (expected K/N): " << spec << '\n';
+                return 1;
+            }
+            shard_index = std::strtoull(std::string(spec.substr(0, slash)).c_str(),
+                                        nullptr, 10);
+            shard_total = std::strtoull(std::string(spec.substr(slash + 1)).c_str(),
+                                        nullptr, 10);
+            if (shard_total == 0 || shard_index >= shard_total) {
+                std::cerr << "invalid --shard (need 0 <= K < N): " << spec << '\n';
+                return 1;
+            }
+        } else if (arg == "--no-batch") {
+            use_batch = false;
         } else if (arg == "--asan" || arg == "--race") {
             tools.sanitizer = arg;
         } else if (arg == "--examples") {
@@ -107,6 +129,17 @@ int main(int argc, char* argv[])
         });
     }
 
+    if (shard_total > 1) {
+        std::vector<LangTest> sharded;
+        for (std::size_t i = 0; i < all.tests.size(); ++i) {
+            if (i % shard_total == shard_index)
+                sharded.push_back(std::move(all.tests[i]));
+        }
+        all.tests = std::move(sharded);
+        if (shard_index != 0)
+            all.problems.clear();
+    }
+
     for (const std::string& problem : all.problems)
         std::cout << "FAILED " << problem << '\n';
     std::atomic<std::size_t> next = 0;
@@ -116,9 +149,13 @@ int main(int argc, char* argv[])
         std::vector<std::jthread> workers;
         for (std::size_t i = 0; i < std::min(jobs, all.tests.size()); ++i) {
             workers.emplace_back([&] {
+                BatchWorker worker(tools.slangc);
+                Tools thread_tools = tools;
+                if (use_batch)
+                    thread_tools.worker = &worker;
                 for (std::size_t at = next++; at < all.tests.size(); at = next++) {
                     const LangTest& test = all.tests[at];
-                    const auto report = run_test(test, tools);
+                    const auto report = run_test(test, thread_tools);
                     if (report.empty())
                         continue;
                     ++failures;

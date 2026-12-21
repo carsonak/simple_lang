@@ -22,6 +22,8 @@ struct SlmodFunction {
     std::string ret_type = {};        ///< Return type spelling.
     bool allocates = false;           ///< `true` when function receives implicit `Region*`.
     bool is_suspending = false;       ///< `true` when dual `$sync`/`$coro` entry exists.
+    bool hides_region = false;        ///< `true` when return value may hide a region allocation.
+    bool hides_one_coroutine = false; ///< `true` when return value may hide a single-coroutine value.
 };
 
 /// @brief Exported struct signature metadata stored inside a `.slmod` binary cache.
@@ -34,7 +36,7 @@ struct SlmodStruct {
 
 /// @brief Compact binary interface artifact (`.slmod`) for partial and incremental builds.
 struct SlmodArtifact {
-    std::uint32_t format_version = 1;       ///< Binary schema version.
+    std::uint32_t format_version = 2;       ///< Binary schema version.
     std::string module_name = {};           ///< Canonical module identifier.
     std::uint64_t source_hash = 0;          ///< FNV-1a 64-bit hash of module sources.
     std::vector<SlmodStruct> structs = {};  ///< Public exported structs.
@@ -52,6 +54,16 @@ struct SlmodArtifact {
 /// @return Populated SlmodArtifact.
 [[nodiscard]] SlmodArtifact
 extract_slmod(const hir::HirModule& mod, std::uint64_t source_hash);
+
+/// @brief Extracts a per-module sema summary (all non-generic functions of @p module_name)
+///        for caching foreign (`std`/package) module effects across compilations.
+/// @param mod Verified HirModule containing @p module_name.
+/// @param module_name Canonical module name (e.g. `"std.core"`).
+/// @param source_hash 64-bit source digest of @p module_name and its direct imports.
+/// @return Populated SlmodArtifact.
+[[nodiscard]] SlmodArtifact
+extract_slmod_summary(const hir::HirModule& mod, std::string_view module_name,
+                      std::uint64_t source_hash);
 
 /// @brief Serializes @p artifact into a compact binary `.slmod` file on disk.
 /// @param artifact Module interface metadata to write.

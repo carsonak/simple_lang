@@ -5,8 +5,8 @@ find_program(
     DOC "Checks the LLVM IR of tests/lang/**.ir.sl"
 )
 
-add_library(slang_lang_test STATIC runner/book.cpp runner/consistency.cpp runner/examples.cpp
-    runner/lang_test.cpp runner/text.cpp)
+add_library(slang_lang_test STATIC runner/batch_worker.cpp runner/book.cpp
+    runner/consistency.cpp runner/examples.cpp runner/lang_test.cpp runner/text.cpp)
 target_include_directories(
     slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner
 )
@@ -68,10 +68,12 @@ add_test(
 set_tests_properties(std.tests PROPERTIES PROCESSORS ${half_cores})
 
 # The examples in the documents, such as the page of every error, and in the
-# comments of std
-add_test(
-    NAME docs.examples
-    COMMAND slang_lang_tests -j${half_cores} --examples docs std README.md
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-)
-set_tests_properties(docs.examples PROPERTIES PROCESSORS ${half_cores} COST 200)
+# comments of std, sharded 4 ways so all cores stay busy from second 0.
+foreach(shard RANGE 0 3)
+    add_test(
+        NAME docs.examples.${shard}
+        COMMAND slang_lang_tests -j1 --shard=${shard}/4 --examples docs std README.md
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    )
+    set_tests_properties(docs.examples.${shard} PROPERTIES PROCESSORS 1 COST 200)
+endforeach()

@@ -10,6 +10,7 @@
 #include <system_error>
 #include <vector>
 
+#include "batch_worker.hpp"
 #include "lang_test.hpp"
 #include "../../support/temp_dir.hpp"
 
@@ -293,4 +294,30 @@ TEST_CASE("The failing example of an error page prints one of its messages",
     };
     CHECK(report("{what}").empty());
     CHECK(report("this message is never printed").contains("Message section"));
+}
+
+TEST_CASE("BatchWorker compiles multiple requests and recovers from failures",
+          "[lang]")
+{
+    const TestDir dir("slang_batch_worker");
+    const fs::path ok_file = dir.write("ok.sl", "fun f() -> i64 { return 1; }\n");
+    const fs::path bad_file = dir.write("bad.sl", "fun f() -> i64 { return true; }\n");
+
+    BatchWorker worker(SLANG_TEST_SLANGC);
+    const std::vector<std::string> ok_args{SLANG_TEST_SLANGC, "check", ok_file.string()};
+    auto r1 = worker.run(ok_args, dir.path, std::chrono::seconds(10));
+    REQUIRE(r1.has_value());
+    CHECK(r1->status == 0);
+
+    const std::vector<std::string> bad_args{SLANG_TEST_SLANGC, "check", "--error-format=short",
+                                            bad_file.string()};
+    auto r2 = worker.run(bad_args, dir.path, std::chrono::seconds(10));
+    REQUIRE(r2.has_value());
+    CHECK(r2->status == 1);
+    CHECK(r2->err.contains("S0010"));
+
+    // Subsequent valid request on the same worker continues working cleanly.
+    auto r3 = worker.run(ok_args, dir.path, std::chrono::seconds(10));
+    REQUIRE(r3.has_value());
+    CHECK(r3->status == 0);
 }

@@ -20,6 +20,7 @@
 #include <memory>
 #include <set>
 #include <span>
+#include <sstream>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -110,6 +111,74 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
     support::ScopedPhaseTimer total_timer(&logger, support::LogCategory::Driver,
                                           "driver_run");
 
+    if (options_.command == Command::Batch) {
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.starts_with("REQ ")) {
+                err << "error[batch]: invalid request header\n";
+                return 2;
+            }
+            std::istringstream hs(line.substr(4));
+            std::size_t cwd_len = 0;
+            std::size_t argc = 0;
+            if (!(hs >> cwd_len >> argc) || cwd_len > 65536 || argc > 1024) {
+                err << "error[batch]: malformed request header\n";
+                return 2;
+            }
+            std::string cwd(cwd_len, '\0');
+            if (cwd_len > 0 && !in.read(cwd.data(), static_cast<std::streamsize>(cwd_len)))
+                break;
+            std::vector<std::string> arg_storage;
+            arg_storage.reserve(argc);
+            for (std::size_t i = 0; i < argc; ++i) {
+                std::size_t alen = 0;
+                if (!(in >> alen) || alen > (1U << 20U))
+                    return 2;
+                in.get(); // consume '\n'
+                std::string a(alen, '\0');
+                if (alen > 0 && !in.read(a.data(), static_cast<std::streamsize>(alen)))
+                    return 2;
+                arg_storage.push_back(std::move(a));
+            }
+            // Consume trailing newline if present before next REQ.
+            if (in.peek() == '\n')
+                in.get();
+
+            std::error_code ec;
+            const auto prev_cwd = std::filesystem::current_path(ec);
+            if (!cwd.empty())
+                std::filesystem::current_path(cwd, ec);
+
+            std::vector<const char*> argv;
+            argv.reserve(arg_storage.size());
+            for (const std::string& s : arg_storage)
+                argv.push_back(s.c_str());
+
+            std::ostringstream req_out;
+            std::ostringstream req_err;
+            int status = 0;
+            auto parsed = parse_args(static_cast<int>(argv.size()), argv.data());
+            if (!parsed) {
+                req_err << "error: " << parsed.error() << '\n';
+                status = 2;
+            } else {
+                std::istringstream empty_in;
+                status = Driver(*parsed).run(empty_in, req_out, req_err);
+            }
+
+            if (!prev_cwd.empty())
+                std::filesystem::current_path(prev_cwd, ec);
+
+            const std::string out_str = req_out.str();
+            const std::string err_str = req_err.str();
+            out << "RES " << status << ' ' << out_str.size() << ' '
+                << err_str.size() << '\n';
+            out.write(out_str.data(), static_cast<std::streamsize>(out_str.size()));
+            out.write(err_str.data(), static_cast<std::streamsize>(err_str.size()));
+            out.flush();
+        }
+        return 0;
+    }
     if (options_.command == Command::Help) {
         print_usage(out, options_.help_topic);
         return 0;

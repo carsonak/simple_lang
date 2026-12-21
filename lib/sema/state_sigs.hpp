@@ -5,6 +5,7 @@
 #define SLANG_LIB_SEMA_STATE_SIGS_HPP
 
 #include "analyzer_types.hpp"
+#include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
 
 #include <cstddef>
@@ -40,6 +41,8 @@ struct SigState {
     /// the function keeps a closure's name the same whichever module is
     /// compiled, and in whatever order.
     std::map<std::string, std::size_t, std::less<>> closure_counts_;
+    /// Cached body-derived effects for unchanged foreign functions whose bodies are skipped.
+    std::unordered_map<std::string, ForeignFnSummary> cached_foreign_summaries_;
 };
 
 } // namespace slang::sema
