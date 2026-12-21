@@ -101,13 +101,15 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 Instead of Python/JS "function coloring" (`async fn` vs `fn`), **every function in `simple_lang` is declared with `fun`**:
 
 - Calling `foo(x)` executes synchronously on the caller's stack/frame.
-- Calling `let t = cor foo(x);` launches `foo` as a concurrent coroutine task returning a first-class **`Task![T]`**:
+- Calling `const t = cor foo(x);` launches `foo` as a concurrent coroutine task returning a first-class **`Task![T]`**:
   - `wait t` waits until it is done and yields `T` (or `Option![T]`/`Result![T, E]`).
   - `t.wait_timeout(dur)`, `t.is_done()`, `t.cancel()`, `t.detach()`.
   - Structured combinators: `Task.all(tasks)`, `Task.race(tasks)`, and `Task.opts(...)`.
   - **Cancel-on-drop**: Dropping an un-waited, un-detached `Task![T]` cancels the child cleanly and waits for its deterministic `Drop` cleanup before returning.
 
-### Dual-Entry LLVM Lowering (`llvm.coro.*`)
+### Dual-Entry LLVM Lowering (`llvm.coro.*`) — Planned Runtime Architecture
+> **Current status**: Today `cor` runs tasks on OS threads; the stackless `llvm.coro.*` lowering and M:N work-stealing scheduler below describe the planned runtime design that preserves the same surface syntax (`cor`, `wait`, `Task![T]`).
+
 To support both zero-overhead synchronous calls and separate `.slmod` module compilation (even across function pointers and interfaces):
 
 1. Every `fun` that may suspend (directly, via `wait`, or via I/O) lowers to a **`$sync` direct entry** (stack-only, zero heap coroutine frame when called normally) and a **`$coro` stackless state-machine entry** lowered via `llvm.coro.id` / `llvm.coro.begin` / `llvm.coro.split` (typically 64–256 byte idle frames).

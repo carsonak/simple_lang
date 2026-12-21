@@ -1,0 +1,54 @@
+# Compiler Architecture & Layout
+
+`slangc` is a C++23 compiler targeting LLVM 21. All C++23 targets build with `-fno-exceptions`, strict warnings (`-Wall -Wextra -Wpedantic -Wformat=2 -Wshadow -Werror`), and `std::expected<T, E>` / `DiagnosticEngine` for error handling.
+
+## Subsystem Dependency Architecture
+
+```mermaid
+flowchart TD
+    SLANGC["tools/slangc (CLI)"] --> DRIVER["slang::driver"]
+    DRIVER --> MODULE["slang::module"]
+    DRIVER --> LEXER["slang::lexer"]
+    DRIVER --> PARSER["slang::parser"]
+    DRIVER --> SEMA["slang::sema"]
+    DRIVER --> HIR["slang::hir"]
+    DRIVER --> CODEGEN["slang::codegen"]
+    PARSER --> AST["slang::ast"]
+    PARSER --> LEXER
+    SEMA --> AST
+    SEMA --> HIR
+    HIR --> AST
+    CODEGEN --> HIR
+    CODEGEN --> RUNTIME["slang::runtime"]
+    CODEGEN --> LLVM["LLVM 21"]
+    LEXER --> SOURCE["slang::source"]
+    LEXER --> DIAG["slang::diag"]
+    AST --> BIGINT["slang::bigint"]
+    DIAG --> SOURCE
+```
+
+## Repository Layout
+
+| Component | Public Headers (`include/slang/`) | Implementation (`lib/`) | Responsibility |
+| --- | --- | --- | --- |
+| **Support** | `support/{compiler.h,format.hpp,logger.hpp,process.hpp,spelling.hpp}` | `support/*.cpp` | Compiler attribute macros, out-of-line `support::format`, category-filtered `Logger`, timed `run_process`, and `Closest` typo suggestions. |
+| **Source** | `source/{source_buffer,source_reader}.hpp` | `source/*.cpp` | Pre-indexed line slicing / byte-offset lookup (`SourceBuffer`) and byte-safe `SourceReader`. |
+| **Diagnostics** | `diag/{codes.def,codes.hpp,diagnostic.hpp,explain.hpp}` | `diag/*.cpp` | Exhaustive diagnostic code registry (`codes.def`), `DiagnosticEngine` with forward-declared `Code`, caret/short rendering, and `slangc explain` lookup. |
+| **BigInt** | `bigint/{bigint,bigrat,bigfloat}.hpp` | `bigint/*.cpp` | Arbitrary-precision integers (`base 10^9`, radices `2..62`, Karatsuba, Knuth Alg. D), rationals, and floats. |
+| **Lexer & AST** | `lexer/*.hpp`, `ast/{fwd,arena,operators,prelude,types,patterns,expressions,statements,declarations,ast_printer}.hpp` | `lexer/*.cpp`, `ast/*.cpp` | UTF-8 tokenization, bump-arena AST nodes split into narrow headers, and S-expression AST printer. |
+| **Parser** | `parser/parser.hpp` | `parser/*.cpp` | Recursive-descent + Pratt expression parser split by grammar construct. |
+| **HIR** | `hir/{fwd,types,expressions,statements,items,module,drop_info,hir_printer,packed,verifier,walk}.hpp` | `hir/*.cpp` | Interned semantic types, typed HIR nodes with out-of-line `std::default_delete`, HIR printer, walker, and pre-codegen verifier. |
+| **Sema** | `sema/sema.hpp` | `sema/*.{hpp,cpp}` | Order-independent Pass 1 declarations, Pass 2 HIR lowering, ownership, borrow checking, and type checking. |
+| **Codegen** | `codegen/{ir_emitter,jit_engine,layout_report,llvm_context,object_emitter,pass_pipeline,thin_lto}.hpp` | `codegen/*.{hpp,cpp}` | LLVM 21 IR lowering, ORC LLJIT execution, ThinLTO bitcode/object emission, and struct layout reporting. |
+| **Runtime** | `runtime/rt_*.h`, `runtime/runtime_abi.h` | `runtime/*.cpp` | C ABI runtime for regions, arenas, channels, tasks, formatting, bignums, OS I/O, and stack traces (built in plain, ASan, and TSan variants). |
+| **Module & Driver** | `module/*.hpp`, `driver/driver.hpp` | `module/*.cpp`, `driver/*.{hpp,cpp}`, `tools/slangc/main.cpp` | `slang.toml` / `slang.lock` manifests, module loading, per-module build cache, REPL, and CLI orchestration. |
+
+## Modularity Principles
+
+- **One file, one subject**: keep cohesive data and behavior together; split along real subsystem boundaries rather than arbitrary line counts.
+- **Narrow headers**: include only what a header needs to be complete, forward-declare the rest (`ast/fwd.hpp`, `hir/fwd.hpp`, forward-declared `diag::Code`), and keep fast-changing headers out of shared includes.
+- **Composition over god-classes**: large passes decompose state and behavior into focused internal parts:
+  - `lib/sema/`: `AnalyzerState` is composed of 6 subject state headers (`state_{body,consts,decls,diag,sigs,types}.hpp`), and `ModuleAnalyzer` delegates to narrow part classes (`Bounds`, `Builtins`, `Calls`, `Constants`, `FormatSpecs`, `Generics`, `Literals`, `OutsideMethods`, `Patterns`, `ZeroValues`) alongside `BorrowPass`, `OwnershipPass`, and `TypeChecker`.
+  - `lib/codegen/`: `EmitterState` is composed of 5 subject state headers (`state_{debug,decls,fn,layout,llvm}.hpp`), and `IrEmitter` delegates to narrow part classes (`CallEmitter`, `CleanupEmitter`, `Comparison`, `Coroutines`, `Formatting`, `Hashing`, `PackedEmitter`, `Relocation`).
+  - `std/`: structs keep required lifecycle methods (`new`, `drop`, `relocate`) inside the struct body and define other methods outside (`fun Type.method(...)`).
+- **Advisory inspection**: `scripts/rebuild_cost.py` reports header rebuild fanout and `scripts/check_code_shape.py` highlights unusually large files or blocks during audits.

@@ -18,9 +18,17 @@
 # Reference
 
 - [Language specification](specification.md)
+    - [Philosophy & lexical structure](reference/lexical.md)
+    - [Bindings, types & structs](reference/types_and_structs.md)
+    - [Generics, pointers & precedence](reference/generics_and_pointers.md)
+    - [Control flow & ownership](reference/control_flow_and_ownership.md)
+    - [Modules & manifests](reference/modules.md)
+    - [Matching & warnings](reference/matching_and_warnings.md)
 - [Memory and coroutines](memory_and_coroutines.md)
 - [The typed program (HIR)](hir.md)
 - [Standard library](stdlib_design.md)
+    - [Ergonomics & package map](library/ergonomics.md)
+    - [Core package signatures](library/packages.md)
 - [Errors](errors/index.md)
     - [L0001: block comment without an end](errors/L0001.md)
     - [L0002: malformed number](errors/L0002.md)
@@ -148,4 +156,7 @@
 # Inside the compiler
 
 - [Architecture](architecture_and_bootstrap.md)
+    - [Layout & modularity](compiler/layout.md)
+    - [Command-line interface](compiler/cli.md)
+    - [Building, checks & separate compilation](compiler/building_and_checks.md)
 - [How it is tested](testing.md)

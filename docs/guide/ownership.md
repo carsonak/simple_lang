@@ -213,4 +213,4 @@ All copies of a closure share what it took, so these names cannot be changed in 
 
 Start with plain values and references, and turn to these when the compiler shows you that two parts of a program need the same value.
 
-The exact rules are in the [specification](../specification.md#references-t-mut-t-t-str).
+The exact rules are in the [specification](../reference/control_flow_and_ownership.md#references-t-mut-t-t-str).

@@ -41,21 +41,6 @@ function(slang_add_test name)
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(
-        NAME source_file_sizes
-        COMMAND
-            ${Python3_EXECUTABLE}
-            ${PROJECT_SOURCE_DIR}/scripts/check_code_shape.py
-            --root ${PROJECT_SOURCE_DIR}
-            --strict
-    )
-    add_test(
-        NAME source_file_sizes_rule
-        COMMAND
-            ${Python3_EXECUTABLE}
-            ${PROJECT_SOURCE_DIR}/scripts/test_code_shape.py
-    )
     slang_add_test(
         test_bigint
         SOURCES

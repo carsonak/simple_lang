@@ -56,7 +56,7 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-See [Compilers and checks](docs/architecture_and_bootstrap.md#5-compilers-and-checks) for how warnings, sanitizers, and attributes are chosen.
+See [Compilers and checks](docs/compiler/building_and_checks.md#compilers-and-checks) for how warnings, sanitizers, and attributes are chosen.
 
 ## Using `slangc`
 

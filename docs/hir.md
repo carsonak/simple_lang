@@ -13,7 +13,7 @@ The compiler checks a program in stages. Each stage may rely on what the one bef
 
 Semantic analysis is the last stage that may blame the program. It turns the syntax tree into the HIR (high-level intermediate representation): a tree in which every name is resolved, every type is known, and every conversion, copy and move is written out. Generic functions are gone; there is one function for each set of types that they are used with.
 
-The nodes are declared and described in `include/slang/hir/hir.hpp`. `slangc build --emit=hir file.sl` prints them. The printed form is for people: nothing reads it back.
+The nodes are declared and described across `include/slang/hir/` (`fwd.hpp`, `types.hpp`, `expressions.hpp`, `statements.hpp`, `items.hpp`, `module.hpp`). `slangc build --emit=hir file.sl` prints them. The printed form is for people: nothing reads it back.
 
 ## Rules
 
