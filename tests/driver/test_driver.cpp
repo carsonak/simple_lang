@@ -620,6 +620,7 @@ TEST_CASE("slangc --batch and --check-deps match standalone driver output",
 {
     namespace fs = std::filesystem;
     const fs::path tmp = slang::test_support::unique_temp_dir("slang_batch_test");
+    fs::create_directories(tmp);
     const fs::path cache_dir = tmp / "cache";
     const fs::path ok_sl = tmp / "ok.sl";
     const fs::path bad_sl = tmp / "bad.sl";
