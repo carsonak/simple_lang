@@ -3,9 +3,6 @@ import std.sync;
 
 struct DropCount {
     n: *sync.Atomic![i64];
-}
-
-impl Drop for DropCount {
     fun drop(self: *mut Self) {
         _ = self.n.fetch_add(1);
     }

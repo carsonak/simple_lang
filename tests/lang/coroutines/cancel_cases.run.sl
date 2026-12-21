@@ -3,9 +3,6 @@ import std.sync;
 
 struct LogDrop {
     count: *sync.Atomic![i64];
-}
-
-impl Drop for LogDrop {
     fun drop(self: *mut Self) {
         _ = self.count.fetch_add(1);
     }
@@ -19,9 +16,6 @@ fun bump(count: *sync.Atomic![i64]) -> i64 {
 
 struct WaitInDrop {
     count: *sync.Atomic![i64];
-}
-
-impl Drop for WaitInDrop {
     fun drop(self: *mut Self) {
         const t = cor bump(self.count);
         _ = wait t;

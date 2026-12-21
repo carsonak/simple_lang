@@ -7,7 +7,10 @@ fun half(n: i64) -> Result![i64, str] {
 fun quarter(n: i64) -> Result![i64, str] {
     const t = cor half(n);
     var job = Job.{ task: Option.Some(cor half(wait t?)) };
-    const q = wait job.task.take().unwrap()?;
+    const q = match job.task.take() {
+        Option.Some(u) => wait u?,
+        Option.None => return Result.Err("none"),
+    };
     return Result.Ok(q);
 }
 fun main() { println(f"{quarter(12)} {quarter(6)}"); }

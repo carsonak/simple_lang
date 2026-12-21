@@ -432,8 +432,9 @@ public:
             p->id = i;
             p->rng = seeded_
                          ? (base_seed_ ^ (static_cast<uint64_t>(i + 1) * 0x9e3779b97f4a7c15ULL))
-                         : (static_cast<uint64_t>(steady_now_ns()) ^
-                            (static_cast<uint64_t>(i + 1) * 0x9e3779b97f4a7c15ULL) | 1ULL);
+                         : ((static_cast<uint64_t>(steady_now_ns()) ^
+                             (static_cast<uint64_t>(i + 1) * 0x9e3779b97f4a7c15ULL)) |
+                            1ULL);
             if (p->rng == 0)
                 p->rng = 1;
             procs_.push_back(std::move(p));
