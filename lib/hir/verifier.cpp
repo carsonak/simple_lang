@@ -178,7 +178,7 @@ void Verifier::check_function(const HirFunction& fn)
         define(id, fn.span);
     for (const LocalId id : fn.capture_unpack_locals)
         define(id, fn.span);
-    if (fn.is_extern || !fn.intrinsic_name.empty()) {
+    if (fn.is_extern || !fn.intrinsic_name.empty() || fn.is_cached_foreign) {
         if (fn.body != nullptr)
             broken("F1", "a function that is elsewhere has a body", fn.span);
         return;

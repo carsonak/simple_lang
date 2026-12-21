@@ -58,6 +58,13 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
 {
     support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema,
                                     "analyze_module");
+    cached_foreign_summaries_.clear();
+    for (const auto& imp : imports) {
+        if (imp.is_foreign && !imp.need_bodies && imp.cached_summary != nullptr) {
+            for (const auto& [fn_name, sum] : *imp.cached_summary)
+                cached_foreign_summaries_[fn_name] = sum;
+        }
+    }
     pass1_index_symbols(programs, imports);
     InterfaceValues(*this).check_fits_blocks(programs, imports);
     OperatorMethods operators(*this);
@@ -117,6 +124,33 @@ void ModuleAnalyzer::pass2_lower_bodies()
 
     for (const std::string& name : concrete_names) {
         const auto& sig = fn_sigs_.at(name);
+        if (const auto sum_it = cached_foreign_summaries_.find(name);
+            sum_it != cached_foreign_summaries_.end() && sig.ast != nullptr) {
+            HirFunction fn;
+            fn.name = name;
+            fn.module = sig.module_prefix;
+            fn.is_pub = sig.ast->is_pub;
+            fn.is_extern = sig.ast->is_extern;
+            fn.is_cached_foreign = true;
+            fn.allocates = sum_it->second.allocates;
+            fn.is_suspending = sum_it->second.is_suspending;
+            fn.hides_region = sum_it->second.hides_region;
+            fn.ret_type = sig.ret_type;
+            fn.span = sig.ast->span;
+            for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
+                fn.locals.push_back(HirLocal{
+                    .id = static_cast<LocalId>(i),
+                    .name = std::string(sig.ast->params[i].name),
+                    .type = sig.param_types[i],
+                    .is_const = true,
+                    .is_param = true,
+                    .span = sig.ast->params[i].span,
+                });
+                fn.params.push_back(static_cast<LocalId>(i));
+            }
+            mod_.functions.push_back(std::move(fn));
+            continue;
+        }
         const auto env_it = method_type_envs_.find(name);
         // So that the ownership in a default is checked without a call, too.
         for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {

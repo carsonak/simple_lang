@@ -385,10 +385,17 @@ private:
             if (name == kEntryModule)
                 continue;
             out_.direct_imports[name] = graph_[name].imports;
+            const auto& fids = out_.module_files[name];
+            const bool all_foreign =
+                !fids.empty() &&
+                std::ranges::all_of(fids, [&](std::uint32_t id) {
+                    return out_.foreign_files.contains(id);
+                });
             out_.imports.push_back(sema::ImportedModule{
                 .canonical_name = name,
                 .programs = std::move(programs_[name]),
                 .test_names = std::move(test_names_[name]),
+                .is_foreign = all_foreign,
             });
         }
     }

@@ -2,6 +2,7 @@
 /// @brief Finds, reads, and runs language tests.
 
 #include "lang_test.hpp"
+#include "batch_worker.hpp"
 #include "text.hpp"
 
 #include <unistd.h>
@@ -386,6 +387,21 @@ std::optional<ProcessResult> Run::compile(std::vector<std::string> command)
     command.insert(command.end(), test_.flags.begin(), test_.flags.end());
     command.push_back("--error-format=short");
     command.push_back(test_.entry.string());
+    if (tools_.worker != nullptr && command.size() > 1 &&
+        (command[1] == "check" || command[1] == "build")) {
+        auto result = tools_.worker->run(command, dir_.path(), test_.timeout);
+        if (!result) {
+            report_.push_back(result.error());
+            return std::nullopt;
+        }
+        if (result->timed_out) {
+            report_.push_back(std::format("ran for more than {} s",
+                                          test_.timeout.count()));
+            quote("stderr", result->err, report_);
+            return std::nullopt;
+        }
+        return *std::move(result);
+    }
     return start(std::move(command));
 }
 

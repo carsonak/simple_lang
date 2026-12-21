@@ -227,12 +227,43 @@ pub fun sum_pair(p: Pair) -> i64 {
 
     auto loaded = read_slmod_file(slmod_path);
     REQUIRE(loaded.has_value());
+    CHECK(loaded->format_version == 2);
     CHECK(loaded->module_name == "demo.math");
     CHECK(loaded->source_hash == hash);
     REQUIRE(loaded->structs.size() == 1);
     CHECK(loaded->structs[0].name == "Pair");
     REQUIRE(loaded->functions.size() == 1);
     CHECK(loaded->functions[0].name == "sum_pair");
+
+    // Verify `.slmod` v2 summary round-trips hides_region/hides_one_coroutine and rejects v1.
+    SlmodArtifact v2;
+    v2.module_name = "std.demo";
+    v2.source_hash = 42;
+    v2.functions.push_back(SlmodFunction{
+        .name = "std.demo.make",
+        .ret_type = "String",
+        .allocates = true,
+        .is_suspending = true,
+        .hides_region = true,
+        .hides_one_coroutine = true,
+    });
+    const auto v2_path = tmp_dir / "slang_test_v2.slmod";
+    REQUIRE(write_slmod_file(v2, v2_path).has_value());
+    auto loaded_v2 = read_slmod_file(v2_path);
+    REQUIRE(loaded_v2.has_value());
+    REQUIRE(loaded_v2->functions.size() == 1);
+    CHECK(loaded_v2->functions[0].allocates);
+    CHECK(loaded_v2->functions[0].is_suspending);
+    CHECK(loaded_v2->functions[0].hides_region);
+    CHECK(loaded_v2->functions[0].hides_one_coroutine);
+
+    SlmodArtifact v1 = v2;
+    v1.format_version = 1;
+    const auto v1_path = tmp_dir / "slang_test_v1.slmod";
+    REQUIRE(write_slmod_file(v1, v1_path).has_value());
+    CHECK_FALSE(read_slmod_file(v1_path).has_value());
+    std::filesystem::remove(v2_path);
+    std::filesystem::remove(v1_path);
 
     // Emit native `.o` object file via LLVM 21 TargetMachine.
     LlvmBackendContext backend;

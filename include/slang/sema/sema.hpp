@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "slang/ast/fwd.hpp"
@@ -22,6 +23,14 @@ namespace slang {
 /// @brief Name resolution, type checking, monomorphization, ownership, region, and HIR lowering.
 namespace sema {
 
+/// @brief Cached body-derived semantic effects for one non-generic foreign function.
+struct ForeignFnSummary {
+    bool allocates = false;           ///< Receives implicit active `Region*`.
+    bool is_suspending = false;       ///< May suspend its coroutine.
+    bool hides_region = false;        ///< Return value may hide a region allocation.
+    bool hides_one_coroutine = false; ///< Return value may hide a single-coroutine value.
+};
+
 /// @brief Parsed AST files of an imported module.
 struct ImportedModule {
     std::string canonical_name;                 ///< Full dot-separated module name (e.g. `"app.math"`).
@@ -29,6 +38,10 @@ struct ImportedModule {
     /// Names written in the module's `*_test.sl` files when they are not
     /// compiled, so that what only tests use does not count as unused.
     std::vector<std::string> test_names;
+    bool is_foreign = false;  ///< `true` for `std` and external packages (not `slangc test std`).
+    bool need_bodies = true;  ///< `false` to skip lowering/checking concrete bodies using `cached_summary`.
+    /// Optional cached summary for non-generic functions of this foreign module.
+    const std::unordered_map<std::string, ForeignFnSummary>* cached_summary = nullptr;
 };
 
 /// @brief Two-pass frontend analyzer turning one or more parsed AST Programs

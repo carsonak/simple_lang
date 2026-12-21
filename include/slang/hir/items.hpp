@@ -123,6 +123,8 @@ struct HirFunction {
     bool is_extern = false;        ///< `true` when declared `extern "C" fun ...;`.
     bool is_inline = false;        ///< `true` when marked `@[inline]`.
     bool is_noinline = false;      ///< `true` when marked `@[noinline]`.
+    bool is_cached_foreign = false; ///< `true` when body was skipped via cached foreign summary.
+    bool hides_region = false;      ///< `true` when return value may hide a region allocation.
     bool is_no_profile = false;    ///< `true` when marked `@[no_profile]`.
     bool is_test = false;          ///< `true` when marked `@[test]`.
     std::string traps;             ///< Code in `@[traps("...")]` that the test must stop with, or empty.

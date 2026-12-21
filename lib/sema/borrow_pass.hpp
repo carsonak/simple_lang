@@ -188,7 +188,7 @@ public:
     /// @brief Prepares the check of one module.
     /// @param mod Module to check; must outlive the pass.
     /// @param diag Receives the errors.
-    BorrowPass(const HirModule& mod, diag::DiagnosticEngine& diag);
+    BorrowPass(HirModule& mod, diag::DiagnosticEngine& diag);
     /// @brief Checks every function of the module.
     void run();
 
@@ -645,9 +645,9 @@ private:
     ///        closures and `Any`s made there.
     void find_hidden_values();
 
-    const HirModule& mod_;
+    HirModule& mod_;
     diag::DiagnosticEngine& diag_;
-    std::unordered_map<std::string_view, const HirFunction*> functions_;
+    std::unordered_map<std::string_view, HirFunction*> functions_;
     /// One error of a kind for each place in the program.
     std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t>>
         reported_;
