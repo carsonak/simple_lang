@@ -360,16 +360,15 @@ TEST_CASE("A module matching *I on Any recompiles when new types are boxed into 
           "}\n"
           "pub fun check_tag(a: Any) -> i64 {\n"
           "    return match a {\n"
-          "        *Tag as t => t.tag(),\n"
+          "        t: *Tag => t.tag(),\n"
           "        _ => 0,\n"
           "    };\n"
           "}\n");
     write(dir / "main.sl",
           "import checker;\n"
-          "struct A { v: i64, fun tag(self: *Self) -> i64 { return self.v; } }\n"
+          "struct A { v: i64; pub fun tag(self: *Self) -> i64 { return self.v; } }\n"
           "fun main() -> i64 {\n"
-          "    const a: Any = A { v: 11 };\n"
-          "    return checker.check_tag(a);\n"
+          "    return checker.check_tag(A.{ v: 11 } as Any);\n"
           "}\n");
 
     const Built first = build(dir);
@@ -380,10 +379,9 @@ TEST_CASE("A module matching *I on Any recompiles when new types are boxed into 
     // interface dispatch table includes B.
     write(dir / "main.sl",
           "import checker;\n"
-          "struct B { v: i64, fun tag(self: *Self) -> i64 { return self.v; } }\n"
+          "struct B { v: i64; pub fun tag(self: *Self) -> i64 { return self.v; } }\n"
           "fun main() -> i64 {\n"
-          "    const b: Any = B { v: 22 };\n"
-          "    return checker.check_tag(b);\n"
+          "    return checker.check_tag(B.{ v: 22 } as Any);\n"
           "}\n");
 
     const Built second = build(dir);
