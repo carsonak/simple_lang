@@ -2,6 +2,7 @@
 /// @brief Expressions that have no file of their own.
 
 #include "interface_values.hpp"
+#include "builtins.hpp"
 #include "patterns.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
@@ -264,7 +265,7 @@ ModuleAnalyzer::lower_index_expr(const ast::IndexExpr& e,
         return place;
     // A text is indexed by its bytes.
     if (tgt->type == mod_.types.str_ty() || tgt->type == mod_.types.string_ty())
-        tgt = view_string(std::move(tgt), true, e.target->span);
+        tgt = Builtins(*this).view_string(std::move(tgt), true, e.target->span);
     auto idx = lower_expr(e.index, mod_.types.usize_ty());
     TypeId elem_ty = mod_.types.error_ty();
     const auto& tk = mod_.types.get(tgt->type).kind;

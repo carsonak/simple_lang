@@ -1,6 +1,7 @@
 /// @file
 /// @brief Which types fit where, and the conversions between them.
 
+#include "builtins.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -87,7 +88,7 @@ bool ModuleAnalyzer::lend_as(std::unique_ptr<HirExpr>& value, TypeId to,
                               wanted->elem == mod_.types.intern_unsigned(8);
         if (!is_bytes && to != mod_.types.str_ty())
             return false;
-        value = view_string(std::move(value), is_bytes, span);
+        value = Builtins(*this).view_string(std::move(value), is_bytes, span);
         return true;
     }
     if (wanted == nullptr)

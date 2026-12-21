@@ -5,6 +5,7 @@
 #include "integer_methods.hpp"
 #include "interface_values.hpp"
 #include "lengths.hpp"
+#include "builtins.hpp"
 #include "outside_methods.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
@@ -407,12 +408,12 @@ ModuleAnalyzer::lower_call_expr(const ast::CallExpr& call, TypeId expected,
     if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
         if (auto e = lower_named_call(*id, call, span, is_coro_spawn))
             return e;
-        if (auto e = lower_builtin_call(*id, call, span))
+        if (auto e = Builtins(*this).lower_builtin_call(*id, call, span))
             return e;
-        if (auto e = lower_raw_memory_call(*id, call, span))
+        if (auto e = Builtins(*this).lower_raw_memory_call(*id, call, span))
             return e;
         if (id->name == "drop" && call.args.size() == 1)
-            return lower_drop_call(call, span);
+            return Builtins(*this).lower_drop_call(call, span);
     }
     if (const auto* fld = std::get_if<ast::FieldExpr>(&call.callee->kind)) {
         if (auto e = lower_field_call(*fld, call, expected, span,
@@ -561,7 +562,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
                                          std::move(site));
             }
         }
-        if (auto e = lower_static_builtin_call(*id, fld.field, call, span))
+        if (auto e = Builtins(*this).lower_static_builtin_call(*id, fld.field, call, span))
             return e;
     }
 
@@ -574,7 +575,7 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
             std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
         recv_ty = pt->pointee;
     }
-    if (auto e = lower_builtin_method(recv, recv_ty, fld.field, call, span))
+    if (auto e = Builtins(*this).lower_builtin_method(recv, recv_ty, fld.field, call, span))
         return e;
     if (auto e = IntegerMethods(*this).lower(recv, recv_ty, fld, call, span))
         return e;
