@@ -6,6 +6,8 @@
 /// `rt_shared.h`, with the methods after it in the order of the interface. Every
 /// method in it takes a region as its last argument, whether it needs one or not.
 
+#include "cleanup.hpp"
+#include "relocation.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -50,7 +52,7 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
         destroy = emit_helper_fn(
             support::format("__slang_object_drop_{}", name), void_ty_, {ptr_ty_},
             [&](llvm::Function* fn) {
-                emit_drop_at(fn->getArg(0), type, none);
+                CleanupEmitter(*this).emit_drop_at(fn->getArg(0), type, none);
                 builder_.CreateRetVoid();
             });
     }
@@ -60,7 +62,7 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
             llvm::ConstantInt::get(
                 i64_ty_, mod_.getDataLayout().getTypeAllocSize(lower_type(type))),
             ptr_ty_),
-        type_needs_relocate(hir_, type) ? relocate_glue(type) : none};
+        type_needs_relocate(hir_, type) ? Relocation(*this).relocate_glue(type) : none};
     const auto& wanted = std::get<InterfaceType>(hir_.types.get(iface).kind);
     for (const auto& method : hir_.interfaces[wanted.iface_id].methods) {
         const std::string callee = support::format("{}.{}", owner, method.name);

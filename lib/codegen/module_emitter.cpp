@@ -2,6 +2,9 @@
 /// @brief Functions, the entry point, and debug information.
 
 #include "param_attributes.hpp"
+#include "cleanup.hpp"
+#include "coroutines.hpp"
+#include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
 #include "runtime_attributes.hpp"
 
@@ -199,7 +202,7 @@ void IrEmitter::emit_function_bodies(bool all)
                     llvm::Function::LinkOnceODRLinkage);
             emit_function_body(*fn);
             if (fn->is_suspending)
-                emit_coro_dual_entry(*fn);
+                Coroutines(*this).emit_coro_dual_entry(*fn);
             found = true;
         }
         waiting = std::move(unused);
@@ -300,19 +303,19 @@ void IrEmitter::emit_error_status(llvm::Value* res, TypeId type,
     if (err != variants.end() && err->payload.size() == 1 &&
         !lower_type(err->payload[0])->isVoidTy()) {
         const std::size_t depth = cleanups_.size();
-        llvm::Value* buf = begin_print();
-        emit_append_cstr(buf, "error: ");
+        llvm::Value* buf = Formatting(*this).begin_print();
+        Formatting(*this).emit_append_cstr(buf, "error: ");
         llvm::Value* payload = builder_.CreateLoad(
             lower_type(err->payload[0]),
             enum_payload_ptr(place, enum_id, err->tag, 0));
-        emit_value_to_fmt_buf(buf, payload, err->payload[0], false);
-        end_print(buf, true, true);
-        end_statement(depth);
+        Formatting(*this).emit_value_to_fmt_buf(buf, payload, err->payload[0], false);
+        Formatting(*this).end_print(buf, true, true);
+        CleanupEmitter(*this).end_statement(depth);
     }
     builder_.CreateBr(end_bb);
 
     builder_.SetInsertPoint(end_bb);
-    emit_drop_at(place, type, llvm::ConstantPointerNull::get(ptr_ty_));
+    CleanupEmitter(*this).emit_drop_at(place, type, llvm::ConstantPointerNull::get(ptr_ty_));
     builder_.CreateRet(builder_.CreateZExt(is_err, i64_ty_));
 }
 
@@ -422,7 +425,7 @@ void IrEmitter::emit_function_body(const HirFunction& fn)
         const LocalId pid = fn.params[i];
         builder_.CreateStore(lfn->getArg(static_cast<unsigned>(i)),
                              local_slots_[pid]);
-        own_local(pid);
+        CleanupEmitter(*this).own_local(pid);
     }
     if (fn.is_closure_lifted && !fn.capture_unpack_locals.empty())
         emit_capture_unpack(fn);
@@ -437,7 +440,7 @@ void IrEmitter::emit_function_body(const HirFunction& fn)
         emit_block(*fn.body);
 
     // Ensure every function exits with a valid LLVM terminator.
-    pop_cleanups(0);
+    CleanupEmitter(*this).pop_cleanups(0);
     if (!is_terminated()) {
         if (lfn->getReturnType()->isVoidTy())
             builder_.CreateRetVoid();

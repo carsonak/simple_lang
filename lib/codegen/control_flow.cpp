@@ -1,6 +1,8 @@
 /// @file
 /// @brief Loops, `if`, `match`, and blocks.
 
+#include "cleanup.hpp"
+#include "relocation.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -155,7 +157,7 @@ void IrEmitter::emit_for(const HirFor& f)
         const TypeId ity = cur_hir_fn_->locals[*f.item_local].type;
         if (llvm::Value* item = decode_word(chan_word, ity))
             builder_.CreateStore(item, local_slots_[*f.item_local]);
-        own_local(*f.item_local);
+        CleanupEmitter(*this).own_local(*f.item_local);
     }
     if (counter != nullptr && f.item_local.has_value()) {
         // A copy, so that the body cannot change the count.
@@ -171,7 +173,7 @@ void IrEmitter::emit_for(const HirFor& f)
         if (f.item_local.has_value()) {
             llvm::Value* elem_ptr =
                 builder_.CreateGEP(range_elem_ty, range_base_ptr, {i_val});
-            bind_borrowed(
+            CleanupEmitter(*this).bind_borrowed(
                 *f.item_local, elem_ptr,
                 mod_.getDataLayout().getABITypeAlign(range_elem_ty));
         }
@@ -191,7 +193,7 @@ void IrEmitter::emit_for(const HirFor& f)
     if (f.body != nullptr)
         emit_block(*f.body);
     control_stack_.pop_back();
-    pop_cleanups(loop_depth);
+    CleanupEmitter(*this).pop_cleanups(loop_depth);
 
     if (builder_.GetInsertBlock()->getTerminator() == nullptr)
         builder_.CreateBr(step_bb);
@@ -236,7 +238,7 @@ void IrEmitter::emit_for(const HirFor& f)
         builder_.CreateBr(finally_bb);
 
     builder_.SetInsertPoint(finally_bb);
-    pop_cleanups(scope_depth);
+    CleanupEmitter(*this).pop_cleanups(scope_depth);
     if (builder_.GetInsertBlock()->getTerminator() == nullptr)
         builder_.CreateBr(after_bb);
 
@@ -299,13 +301,13 @@ void IrEmitter::bind_matched(LocalId id, llvm::Value* ptr, bool owned)
     if (ty->isVoidTy())
         return;
     if (!owned) {
-        bind_borrowed(id, ptr, payload_align(ty));
+        CleanupEmitter(*this).bind_borrowed(id, ptr, payload_align(ty));
         return;
     }
     builder_.CreateStore(
         builder_.CreateAlignedLoad(ty, ptr, payload_align(ty)),
         local_slots_[id]);
-    own_local(id);
+    CleanupEmitter(*this).own_local(id);
 }
 
 void IrEmitter::own_unbound_payload(const HirMatch& hm, const HirMatchArm& arm,
@@ -316,7 +318,7 @@ void IrEmitter::own_unbound_payload(const HirMatch& hm, const HirMatchArm& arm,
     if (et == nullptr || !arm.tag_value.has_value()) {
         // An interface arm only lends the value, which ends with the arm.
         if (arm.bound_locals.empty() || arm.by_interface != kInvalidTypeId)
-            push_drop(type, place, nullptr);
+            CleanupEmitter(*this).push_drop(type, place, nullptr);
         return;
     }
     const auto variant = static_cast<std::uint32_t>(*arm.tag_value);
@@ -325,7 +327,7 @@ void IrEmitter::own_unbound_payload(const HirMatch& hm, const HirMatchArm& arm,
         if (type_needs_drop(hir_, payload[i]) &&
             std::ranges::find(arm.bound_payload_indices, i) ==
                 arm.bound_payload_indices.end()) {
-            push_drop(payload[i],
+            CleanupEmitter(*this).push_drop(payload[i],
                       enum_payload_ptr(place, et->enum_id, variant, i),
                       nullptr);
         }
@@ -517,7 +519,7 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty)
         }
         if (arm.body != nullptr)
             emit_block(*arm.body);
-        pop_cleanups(arm_depth);
+        CleanupEmitter(*this).pop_cleanups(arm_depth);
         if (builder_.GetInsertBlock()->getTerminator() == nullptr)
             builder_.CreateBr(merge_bb);
     }
@@ -600,18 +602,18 @@ llvm::Value* IrEmitter::emit_region_expr(const HirRegionExpr& re, TypeId res_ty)
         cleanups_.push_back(
             Cleanup{.kind = Cleanup::Kind::ResetRegion, .ptr = reg_slot});
     } else {
-        push_drop(hir_.types.region_ty(), reg_slot, nullptr);
+        CleanupEmitter(*this).push_drop(hir_.types.region_ty(), reg_slot, nullptr);
     }
 
     llvm::Value* res = emit_block_expr(re.label, re.body.get(), res_ty);
     // The block's own value leaves this region too.
     if (res != nullptr && !is_terminated() &&
         type_needs_relocate(hir_, res_ty)) {
-        res = relocate_value(res, res_ty, {cleanups_[depth].region},
+        res = Relocation(*this).relocate_value(res, res_ty, {cleanups_[depth].region},
                              builder_.CreateLoad(ptr_ty_, prev_slot));
     }
 
-    pop_cleanups(depth);
+    CleanupEmitter(*this).pop_cleanups(depth);
     return res;
 }
 

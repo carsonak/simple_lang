@@ -1,6 +1,8 @@
 /// @file
 /// @brief Slots, runtime functions, traps, and values passed as one word.
 
+#include "cleanup.hpp"
+#include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
 #include "runtime_attributes.hpp"
 
@@ -138,7 +140,7 @@ llvm::Function* IrEmitter::word_dtor(TypeId id)
                                ? builder_.CreateIntToPtr(fn->getArg(0), ptr_ty_)
                                : spill(fn->getArg(0), "word");
         if (owning)
-            emit_drop_at(ptr, id, llvm::ConstantPointerNull::get(ptr_ty_));
+            CleanupEmitter(*this).emit_drop_at(ptr, id, llvm::ConstantPointerNull::get(ptr_ty_));
         if (boxed)
             builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}), {ptr});
         builder_.CreateRetVoid();
@@ -210,7 +212,7 @@ std::string IrEmitter::source_text(source::SourceSpan span) const
 
 void IrEmitter::emit_panic(llvm::Value* buf, diag::Code code)
 {
-    emit_append_cstr(buf, place_line());
+    Formatting(*this).emit_append_cstr(buf, place_line());
     builder_.CreateCall(
         rt_fn("slang_rt_fmt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
         {buf, make_global_cstr(to_string(code))});

@@ -1,6 +1,8 @@
 /// @file
 /// @brief Values of type `Any` and of unions.
 
+#include "cleanup.hpp"
+#include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -54,7 +56,7 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty)
          llvm::ConstantInt::get(i64_ty_, sz),
          llvm::ConstantInt::get(i64_ty_, align),
          llvm::ConstantInt::get(i64_ty_, is_boxed_in_any(ty) ? 1 : 0),
-         any_formatter(ty)});
+         Formatting(*this).any_formatter(ty)});
     auto* gv = new llvm::GlobalVariable(
         mod_, desc_ty, true, llvm::GlobalValue::InternalLinkage, init,
         support::format("__slang_td_{:016x}", tid));
@@ -85,7 +87,7 @@ llvm::Value* IrEmitter::emit_box_any(const HirBoxAny& box)
             if (destroy == nullptr) {
                 destroy = emit_helper_fn(
                     name, void_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
-                        emit_drop_at(fn->getArg(0), box.source_type,
+                        CleanupEmitter(*this).emit_drop_at(fn->getArg(0), box.source_type,
                                      llvm::ConstantPointerNull::get(ptr_ty_));
                         builder_.CreateRetVoid();
                     });

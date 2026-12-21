@@ -1,6 +1,9 @@
 /// @file
 /// @brief Operators and conversions between numbers.
 
+#include "comparison.hpp"
+#include "coroutines.hpp"
+#include "packed.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/support/format.hpp"
@@ -28,7 +31,7 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty)
 {
     if (u.op == ast::UnaryOp::Wait) {
         llvm::Value* task = emit_borrow(u.operand.get());
-        return emit_task_wait(task, res_ty);
+        return Coroutines(*this).emit_task_wait(task, res_ty);
     }
     if (u.op == ast::UnaryOp::ChanRecv) {
         llvm::Value* ch = emit_borrow(u.operand.get());
@@ -100,8 +103,8 @@ llvm::Value* IrEmitter::emit_binary(const HirBinary& b, TypeId res_ty)
         return phi;
     }
 
-    if (b.op == ast::BinaryOp::Order || is_compared_by_parts(b.lhs->type))
-        return emit_comparison(b, res_ty);
+    if (b.op == ast::BinaryOp::Order || Comparison(*this).is_compared_by_parts(b.lhs->type))
+        return Comparison(*this).emit_comparison(b, res_ty);
 
     llvm::Value* lhs = emit_borrow(b.lhs.get());
     llvm::Value* rhs = emit_borrow(b.rhs.get());
@@ -649,9 +652,9 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty)
         return src; // A `*mut Shape` as a `*Shape`.
     // A packed struct and an integer of as many bits.
     if (lsrc->isStructTy() && ldst->isIntegerTy())
-        return value_to_bits(src, src_ty);
+        return PackedEmitter(*this).value_to_bits(src, src_ty);
     if (lsrc->isIntegerTy() && ldst->isStructTy())
-        return bits_to_value(src, dst_ty);
+        return PackedEmitter(*this).bits_to_value(src, dst_ty);
     if (lsrc->isIntegerTy() && ldst->isIntegerTy()) {
         const unsigned sb = lsrc->getIntegerBitWidth();
         const unsigned db = ldst->getIntegerBitWidth();

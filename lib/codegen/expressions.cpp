@@ -1,6 +1,12 @@
 /// @file
 /// @brief Expressions that have no file of their own.
 
+#include "calls.hpp"
+#include "cleanup.hpp"
+#include "coroutines.hpp"
+#include "formatting.hpp"
+#include "relocation.hpp"
+#include "packed.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -83,9 +89,9 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 return llvm::ConstantInt::get(i1_ty_, e.value ? 1 : 0);
             } else if constexpr (std::is_same_v<T, HirLocalRef>) {
                 llvm::Value* val = builder_.CreateLoad(
-                    local_types_[e.local_id], local_ptr(e.local_id), e.name);
+                    local_types_[e.local_id], CleanupEmitter(*this).local_ptr(e.local_id), e.name);
                 if (e.is_move)
-                    set_flag(local_flags_[e.local_id], false);
+                    CleanupEmitter(*this).set_flag(local_flags_[e.local_id], false);
                 return val;
             } else if constexpr (std::is_same_v<T, HirArgumentRef>) {
                 Operands& outer = *operands_[operands_.size() - 2];
@@ -100,7 +106,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
             } else if constexpr (std::is_same_v<T, HirCast>) {
                 return emit_cast(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirCall>) {
-                return emit_call(e, expr->type);
+                return CallEmitter(*this).emit_call(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirIndex>) {
                 llvm::Value* ptr = emit_lvalue_ptr(expr);
                 // An element of `()` holds nothing to load; the bounds are
@@ -111,7 +117,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 return emit_slice(e);
             } else if constexpr (std::is_same_v<T, HirField>) {
                 if (const HirStruct* owner = packed_owner(hir_, *expr))
-                    return emit_packed_field(e, *owner, expr->type);
+                    return PackedEmitter(*this).emit_packed_field(e, *owner, expr->type);
                 if (e.auto_deref) {
                     llvm::Value* ptr = emit_lvalue_ptr(expr);
                     return builder_.CreateLoad(lower_type(expr->type), ptr);
@@ -133,7 +139,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                 return emit_try(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirStructLit>) {
                 if (hir_.structs[e.struct_id].is_packed)
-                    return emit_packed_literal(e);
+                    return PackedEmitter(*this).emit_packed_literal(e);
                 llvm::Type* sty = struct_types_[e.struct_id];
                 llvm::Value* agg = llvm::Constant::getNullValue(sty);
                 const auto vals = emit_operands(e.fields, e.order);
@@ -157,7 +163,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
                     agg = builder_.CreateInsertValue(agg, vals[i], i);
                 return agg;
             } else if constexpr (std::is_same_v<T, HirFormatExpr>) {
-                return emit_format_expr(e);
+                return Formatting(*this).emit_format_expr(e);
             } else if constexpr (std::is_same_v<T, HirClosure>) {
                 return emit_closure(e);
             } else if constexpr (std::is_same_v<T, HirIf>) {
@@ -165,7 +171,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
             } else if constexpr (std::is_same_v<T, HirMatch>) {
                 return emit_match(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirSelect>) {
-                return emit_select(e, expr->type);
+                return Coroutines(*this).emit_select(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirInterfaceValue>) {
                 return emit_interface_value(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirBoxAny>) {
@@ -330,7 +336,7 @@ llvm::Value* IrEmitter::emit_try(const HirTry& e, TypeId type)
                               0));
     }
     // The error leaves every region block of this function.
-    emit_return(relocate_for_exit(
+    emit_return(Relocation(*this).relocate_for_exit(
         builder_.CreateLoad(fn_ret_ty, err_slot),
         cur_hir_fn_->ret_type, 0));
 
@@ -379,7 +385,7 @@ llvm::Value* IrEmitter::emit_referent(const HirExpr* expr)
     llvm::Value* val = emit_expr(expr);
     if (is_borrowed_value(*expr) || !type_needs_drop(hir_, expr->type))
         return spill(val, "addr.tmp");
-    return hold_temporary(val, expr->type, !lives_in_block).first;
+    return CleanupEmitter(*this).hold_temporary(val, expr->type, !lives_in_block).first;
 }
 
 llvm::Value* IrEmitter::emit_borrow(const HirExpr* expr)
@@ -387,7 +393,7 @@ llvm::Value* IrEmitter::emit_borrow(const HirExpr* expr)
     llvm::Value* val = emit_expr(expr);
     if (expr != nullptr && val != nullptr && !is_borrowed_value(*expr) &&
         type_needs_drop(hir_, expr->type)) {
-        hold_temporary(val, expr->type);
+        CleanupEmitter(*this).hold_temporary(val, expr->type);
     }
     return val;
 }
@@ -396,7 +402,7 @@ llvm::Value* IrEmitter::emit_condition(const HirExpr* expr)
 {
     const std::size_t depth = cleanups_.size();
     llvm::Value* val = emit_expr(expr);
-    end_statement(depth);
+    CleanupEmitter(*this).end_statement(depth);
     return val;
 }
 
@@ -435,7 +441,7 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
         if (step < last_complex && val != nullptr &&
             type_needs_drop(hir_, expr->type))
         {
-            const auto [slot, flag] = hold_temporary(val, expr->type);
+            const auto [slot, flag] = CleanupEmitter(*this).hold_temporary(val, expr->type);
             all.slots[steps[step]] = slot;
             held.push_back(flag);
         }
@@ -443,7 +449,7 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
     }
     operands_.pop_back();
     for (llvm::AllocaInst* flag : held)
-        set_flag(flag, false);
+        CleanupEmitter(*this).set_flag(flag, false);
     // A default may have changed a value with a mark such as `Cell`.
     for (std::size_t i = 0; i < exprs.size(); ++i) {
         if (all.is_lent[i])

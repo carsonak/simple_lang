@@ -1,6 +1,10 @@
 /// @file
 /// @brief Statements, assignment, and jumps.
 
+#include "cleanup.hpp"
+#include "formatting.hpp"
+#include "relocation.hpp"
+#include "packed.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -36,7 +40,7 @@ void IrEmitter::emit_block(const HirBlock& blk)
             emit_stmt(*s);
     }
     if (blk.is_scope)
-        pop_cleanups(depth);
+        CleanupEmitter(*this).pop_cleanups(depth);
 }
 
 void IrEmitter::emit_stmt(const HirStmt& stmt)
@@ -55,12 +59,12 @@ void IrEmitter::emit_stmt(const HirStmt& stmt)
     const source::SourceSpan outer = std::exchange(cur_span_, stmt.span);
     std::visit([this](const auto& s) { emit_stmt_kind(s); }, stmt.kind);
     cur_span_ = outer;
-    end_statement(depth);
+    CleanupEmitter(*this).end_statement(depth);
 }
 
 void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
 {
-    local_region_depth_[s.local_id] = open_region_count();
+    local_region_depth_[s.local_id] = Relocation(*this).open_region_count();
     if (s.init == nullptr) {
         if (!lower_type(cur_hir_fn_->locals[s.local_id].type)->isVoidTy()) {
             // One store of a large array would become one per element.
@@ -70,7 +74,7 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
                     local_types_[s.local_id]),
                 local_slots_[s.local_id]->getAlign());
         }
-        own_local(s.local_id);
+        CleanupEmitter(*this).own_local(s.local_id);
         return;
     }
     // Filled in place; a large array is not built as a value first.
@@ -78,7 +82,7 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
         lit != nullptr && lit->repeat != 0) {
         fill_array(local_slots_[s.local_id], *lit->elements.front(),
                    lit->repeat, lit->each_anew);
-        own_local(s.local_id);
+        CleanupEmitter(*this).own_local(s.local_id);
         return;
     }
     if (const HirConst* array = const_array(*s.init)) {
@@ -88,7 +92,7 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
             local_slots_[s.local_id], llvm::MaybeAlign(), source,
             llvm::MaybeAlign(),
             layout.getTypeAllocSize(source->getValueType()));
-        own_local(s.local_id);
+        CleanupEmitter(*this).own_local(s.local_id);
         return;
     }
     // `var p = make().&;` keeps the pointee alive as long as `p`.
@@ -98,7 +102,7 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
     else if (const auto* sl = std::get_if<HirSlice>(&s.init->kind))
         block_lived_ = sl->target.get();
     // `const s: str = make();` keeps the String as long as `s`.
-    if (const HirExpr* owner = viewed_string(*s.init))
+    if (const HirExpr* owner = Formatting(*this).viewed_string(*s.init))
         block_lived_ = owner;
     llvm::Value* val = emit_expr(s.init.get());
     block_lived_ = saved;
@@ -106,7 +110,7 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s)
         return;
     if (val != nullptr && !val->getType()->isVoidTy())
         builder_.CreateStore(val, local_slots_[s.local_id]);
-    own_local(s.local_id);
+    CleanupEmitter(*this).own_local(s.local_id);
 }
 
 void IrEmitter::emit_stmt_kind(const HirAssign& s)
@@ -133,7 +137,7 @@ void IrEmitter::emit_stmt_kind(const HirReturn& s)
 {
     llvm::Value* val = s.value ? emit_expr(s.value.get()) : nullptr;
     if (s.value != nullptr && val != nullptr && !is_terminated())
-        val = relocate_for_exit(val, s.value->type, 0);
+        val = Relocation(*this).relocate_for_exit(val, s.value->type, 0);
     emit_return(val);
 }
 
@@ -158,7 +162,7 @@ void IrEmitter::emit_stmt_kind(const HirYield& s)
     if (tgt->result_slot != nullptr && val != nullptr &&
         !val->getType()->isVoidTy()) {
         builder_.CreateStore(
-            relocate_for_exit(val, s.value->type, tgt->cleanup_depth),
+            Relocation(*this).relocate_for_exit(val, s.value->type, tgt->cleanup_depth),
             tgt->result_slot);
     }
     emit_jump(tgt->yield_bb, tgt->cleanup_depth);
@@ -184,7 +188,7 @@ void IrEmitter::emit_return(llvm::Value* val)
 {
     if (is_terminated())
         return;
-    emit_cleanups_for_jump(0);
+    CleanupEmitter(*this).emit_cleanups_for_jump(0);
     if (is_terminated())
         return;
     llvm::Type* ret_ty = cur_llvm_fn_->getReturnType();
@@ -200,7 +204,7 @@ void IrEmitter::emit_jump(llvm::BasicBlock* bb, std::size_t cleanup_depth)
 {
     if (is_terminated())
         return;
-    emit_cleanups_for_jump(cleanup_depth);
+    CleanupEmitter(*this).emit_cleanups_for_jump(cleanup_depth);
     if (!is_terminated())
         builder_.CreateBr(bb);
 }
@@ -225,7 +229,7 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr)
     if (expr == nullptr)
         return nullptr;
     if (const auto* lr = std::get_if<HirLocalRef>(&expr->kind))
-        return lr->is_move ? nullptr : local_ptr(lr->local_id);
+        return lr->is_move ? nullptr : CleanupEmitter(*this).local_ptr(lr->local_id);
     if (const auto* fld = std::get_if<HirField>(&expr->kind)) {
         // It may start inside a byte, so it has no address.
         if (packed_owner(hir_, *expr) != nullptr)
@@ -301,7 +305,7 @@ llvm::Value* IrEmitter::field_base(const HirField& field)
 void IrEmitter::emit_assign(const HirAssign& a)
 {
     if (packed_owner(hir_, *a.target) != nullptr) {
-        emit_packed_assign(a);
+        PackedEmitter(*this).emit_packed_assign(a);
         return;
     }
     // The value first: making it may move what the place is in.
@@ -310,7 +314,7 @@ void IrEmitter::emit_assign(const HirAssign& a)
         llvm::Value* ptr = emit_lvalue_ptr(a.target.get());
         if (ptr == nullptr || val == nullptr)
             return;
-        val = relocate_for_store(val, a.value->type, *a.target);
+        val = Relocation(*this).relocate_for_store(val, a.value->type, *a.target);
         emit_replace(*a.target, ptr, val);
         return;
     }
@@ -333,11 +337,11 @@ void IrEmitter::emit_replace(const HirExpr& target, llvm::Value* ptr,
         const auto* lref = std::get_if<HirLocalRef>(&target.kind);
         llvm::AllocaInst* flag =
             lref != nullptr ? local_flags_[lref->local_id] : nullptr;
-        emit_cleanup(Cleanup{.kind = Cleanup::Kind::Drop,
+        CleanupEmitter(*this).emit_cleanup(Cleanup{.kind = Cleanup::Kind::Drop,
                              .type = target.type,
                              .ptr = ptr,
                              .flag = flag});
-        set_flag(flag, true);
+        CleanupEmitter(*this).set_flag(flag, true);
     }
     builder_.CreateStore(val, ptr);
 }

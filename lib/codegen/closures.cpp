@@ -1,6 +1,7 @@
 /// @file
 /// @brief Closures and the environments that they capture.
 
+#include "cleanup.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -32,9 +33,9 @@ void IrEmitter::emit_capture_unpack(const HirFunction& fn)
             env_ty, env_ptr, static_cast<unsigned>(i));
         // A `Cell` changes although its name is `const`: name it in place.
         if (fields[i]->isAggregateType())
-            alias_local(fn.capture_unpack_locals[i], field);
+            CleanupEmitter(*this).alias_local(fn.capture_unpack_locals[i], field);
         else
-            bind_borrowed(fn.capture_unpack_locals[i], field,
+            CleanupEmitter(*this).bind_borrowed(fn.capture_unpack_locals[i], field,
                           mod_.getDataLayout().getABITypeAlign(fields[i]));
     }
 }
@@ -66,7 +67,7 @@ llvm::Function* IrEmitter::capture_env_dtor(const HirClosure& e,
     return emit_helper_fn(name, void_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
         for (std::size_t i = 0; i < e.captures.size(); ++i) {
             if (is_owned(e.captures[i])) {
-                emit_drop_at(
+                CleanupEmitter(*this).emit_drop_at(
                     builder_.CreateStructGEP(env_ty, fn->getArg(0),
                                              static_cast<unsigned>(i)),
                     e.captures[i]->type,
