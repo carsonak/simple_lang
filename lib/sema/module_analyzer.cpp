@@ -493,12 +493,6 @@ void ModuleAnalyzer::propagate_call_graph_effects()
         }
         if (const auto* en = std::get_if<EnumType>(&kind)) {
             const HirEnum& he = mod_.enums[en->enum_id];
-            if (!he.drop_fn_name.empty()) {
-                if (const auto it = name_to_idx.find(he.drop_fn_name);
-                    it != name_to_idx.end() &&
-                    mod_.functions[it->second].is_suspending)
-                    return true;
-            }
             for (const auto& v : he.variants) {
                 for (const TypeId p : v.payload) {
                     if (self(self, p, seen))

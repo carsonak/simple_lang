@@ -77,7 +77,7 @@ constexpr int64_t kSlowWarnNs = 1'000'000'000LL; // 1 s (checked builds)
 
 constexpr std::array<std::size_t, 7> kSizeClasses{
     64, 128, 256, 512, 1024, 2048, 4096};
-constexpr std::size_t kMaxCachedPerClass = 64;
+[[maybe_unused]] constexpr std::size_t kMaxCachedPerClass = 64;
 
 int64_t steady_now_ns() noexcept
 {
