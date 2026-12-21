@@ -17,9 +17,11 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <span>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include "build_cache.hpp"
@@ -90,6 +92,56 @@ void check_entry_point(const hir::HirModule& mod, bool is_program,
                     main_fn->span,
                     "it takes no parameters and returns nothing, 'i32', "
                     "'i64', or 'Result![(), E]'");
+}
+
+using ForeignSummaryMap = std::unordered_map<std::string, sema::ForeignFnSummary>;
+
+struct ForeignSummaryCache {
+    std::mutex mu;
+    std::unordered_map<std::uint64_t, ForeignSummaryMap> by_hash;
+};
+
+ForeignSummaryCache& foreign_summary_cache()
+{
+    static ForeignSummaryCache cache;
+    return cache;
+}
+
+std::uint64_t compute_foreign_module_hash(
+    const LoadedModules& modules, const std::string& mod_name,
+    const std::unordered_map<std::string, std::uint64_t>& dep_hashes)
+{
+    std::uint64_t h = 14695981039346656037ULL;
+    const auto mix = [&h](std::string_view sv) {
+        h ^= module::compute_source_hash(sv);
+        h *= 1099511628211ULL;
+    };
+    mix("slmod_v2");
+    mix(mod_name);
+    if (const auto fit = modules.module_files.find(mod_name);
+        fit != modules.module_files.end()) {
+        for (std::uint32_t fid : fit->second) {
+            const auto& buf = *modules.buffers.at(fid - 1);
+            mix(buf.name());
+            mix(buf.content());
+        }
+    }
+    if (const auto dit = modules.direct_imports.find(mod_name);
+        dit != modules.direct_imports.end()) {
+        for (const std::string& dep : dit->second) {
+            if (const auto it = dep_hashes.find(dep); it != dep_hashes.end()) {
+                h ^= it->second;
+                h *= 1099511628211ULL;
+            }
+        }
+    }
+    return h;
+}
+
+std::filesystem::path slmod_cache_path(const std::filesystem::path& dir,
+                                       std::uint64_t hash)
+{
+    return dir / support::format("sema_{:016x}.slmod", hash);
 }
 
 } // namespace
@@ -315,6 +367,60 @@ int Compilation::build_tests(const hir::HirModule& hir, std::span<const TestCase
 
 hir::HirModule Compilation::analyze(const ast::Program& program)
 {
+    std::unordered_map<std::string, std::uint64_t> foreign_hashes;
+    std::vector<ForeignSummaryMap> held_summaries;
+    const bool allow_skip_foreign =
+        options_.command == Command::Check && !options_.check_deps;
+
+    if (!modules_.imports.empty()) {
+        held_summaries.reserve(modules_.imports.size());
+        for (auto& imp : modules_.imports) {
+            if (!imp.is_foreign)
+                continue;
+            const std::uint64_t h = compute_foreign_module_hash(
+                modules_, imp.canonical_name, foreign_hashes);
+            foreign_hashes[imp.canonical_name] = h;
+            if (!allow_skip_foreign)
+                continue;
+
+            bool found = false;
+            ForeignSummaryMap map;
+            {
+                auto& cache = foreign_summary_cache();
+                const std::scoped_lock lock(cache.mu);
+                if (const auto it = cache.by_hash.find(h);
+                    it != cache.by_hash.end()) {
+                    map = it->second;
+                    found = true;
+                }
+            }
+            if (!found && !cache_.directory.empty()) {
+                const auto path = slmod_cache_path(cache_.directory, h);
+                if (auto art = module::read_slmod_file(path);
+                    art && art->source_hash == h &&
+                    art->module_name == imp.canonical_name) {
+                    for (const auto& fn : art->functions) {
+                        map[fn.name] = sema::ForeignFnSummary{
+                            .allocates = fn.allocates,
+                            .is_suspending = fn.is_suspending,
+                            .hides_region = fn.hides_region,
+                            .hides_one_coroutine = fn.hides_one_coroutine,
+                        };
+                    }
+                    found = true;
+                    auto& cache = foreign_summary_cache();
+                    const std::scoped_lock lock(cache.mu);
+                    cache.by_hash[h] = map;
+                }
+            }
+            if (found) {
+                held_summaries.push_back(std::move(map));
+                imp.cached_summary = &held_summaries.back();
+                imp.need_bodies = false;
+            }
+        }
+    }
+
     sema::SemanticAnalyzer analyzer(diags_, &logger_);
     const ast::Program* entry = &program;
     auto hir =
@@ -324,6 +430,46 @@ hir::HirModule Compilation::analyze(const ast::Program& program)
                   buffer_.name(),
                   std::span<const ast::Program* const>(&entry, 1),
                   modules_.imports);
+
+    if (!diags_.has_errors() && !modules_.imports.empty()) {
+        for (const auto& imp : modules_.imports) {
+            if (!imp.is_foreign || !imp.need_bodies)
+                continue;
+            const auto hit = foreign_hashes.find(imp.canonical_name);
+            if (hit == foreign_hashes.end())
+                continue;
+            const std::uint64_t h = hit->second;
+            const auto art =
+                module::extract_slmod_summary(hir, imp.canonical_name, h);
+            ForeignSummaryMap map;
+            for (const auto& fn : art.functions) {
+                map[fn.name] = sema::ForeignFnSummary{
+                    .allocates = fn.allocates,
+                    .is_suspending = fn.is_suspending,
+                    .hides_region = fn.hides_region,
+                    .hides_one_coroutine = fn.hides_one_coroutine,
+                };
+            }
+            {
+                auto& cache = foreign_summary_cache();
+                const std::scoped_lock lock(cache.mu);
+                cache.by_hash[h] = std::move(map);
+            }
+            if (!cache_.directory.empty()) {
+                std::error_code ec;
+                std::filesystem::create_directories(cache_.directory, ec);
+                const auto final_path = slmod_cache_path(cache_.directory, h);
+                if (!std::filesystem::exists(final_path, ec)) {
+                    const auto tmp_path = cache_.directory /
+                                          support::format("sema_{:016x}.{}.tmp",
+                                                          h, ::getpid());
+                    if (module::write_slmod_file(art, tmp_path))
+                        std::filesystem::rename(tmp_path, final_path, ec);
+                }
+            }
+        }
+    }
+
     const bool needs_main =
         options_.command == Command::Run ||
         emits(Emit::Exe);

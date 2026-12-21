@@ -28,10 +28,10 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-BorrowPass::BorrowPass(const HirModule& mod, diag::DiagnosticEngine& diag)
+BorrowPass::BorrowPass(HirModule& mod, diag::DiagnosticEngine& diag)
     : mod_(mod), diag_(diag)
 {
-    for (const auto& fn : mod_.functions)
+    for (auto& fn : mod_.functions)
         functions_.emplace(fn.name, &fn);
 }
 
@@ -50,6 +50,11 @@ void BorrowPass::find_hidden_values()
     std::unordered_map<std::string_view, std::vector<std::string_view>> users;
     for (const auto& fn : mod_.functions) {
         Loans& own = hidden_[fn.name];
+        if (fn.is_cached_foreign) {
+            if (fn.hides_region)
+                add_loan(own, new_loan(OriginKind::Region, kInvalidLocalId, false));
+            continue;
+        }
         for_each_expression(fn.body.get(), [&](const HirExpr& expr) {
             const auto keep = [&](const HirExpr* value) {
                 if (value != nullptr)
@@ -83,6 +88,17 @@ void BorrowPass::find_hidden_values()
             add_loans(theirs, values);
             if (theirs.size() != before)
                 changed.push_back(user);
+        }
+    }
+    for (auto& fn : mod_.functions) {
+        const auto it = hidden_.find(fn.name);
+        if (it == hidden_.end())
+            continue;
+        for (const Loan& l : it->second) {
+            if (l.kind == OriginKind::Region) {
+                fn.hides_region = true;
+                break;
+            }
         }
     }
 }
@@ -636,7 +652,7 @@ void BorrowPass::check_call_conflicts(const std::vector<PassedValue>& values,
     }
 }
 
-void check_borrows(const hir::HirModule& mod, diag::DiagnosticEngine& diag)
+void check_borrows(hir::HirModule& mod, diag::DiagnosticEngine& diag)
 {
     BorrowPass(mod, diag).run();
 }
