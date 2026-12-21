@@ -343,3 +343,53 @@ TEST_CASE("run and optimised builds reuse modules too", "[driver][build]")
     ::unsetenv("SLANG_CACHE_DIR");
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("A module matching *I on Any recompiles when new types are boxed into Any",
+          "[driver][build]")
+{
+    const fs::path dir =
+        slang::test_support::unique_temp_dir("slang_build_cache_any_fits");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "checker", ec);
+    ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+    write(dir / "slang.toml", "[package]\nname = \"demo\"\n");
+    write(dir / "checker/check.sl",
+          "pub interface Tag {\n"
+          "    fun tag(self: *Self) -> i64;\n"
+          "}\n"
+          "pub fun check_tag(a: Any) -> i64 {\n"
+          "    return match a {\n"
+          "        *Tag as t => t.tag(),\n"
+          "        _ => 0,\n"
+          "    };\n"
+          "}\n");
+    write(dir / "main.sl",
+          "import checker;\n"
+          "struct A { v: i64, fun tag(self: *Self) -> i64 { return self.v; } }\n"
+          "fun main() -> i64 {\n"
+          "    const a: Any = A { v: 11 };\n"
+          "    return checker.check_tag(a);\n"
+          "}\n");
+
+    const Built first = build(dir);
+    REQUIRE(first.status == 0);
+    CHECK(run(dir) == 11);
+
+    // Replace A with B in main.sl; checker must recompile so its `Any`
+    // interface dispatch table includes B.
+    write(dir / "main.sl",
+          "import checker;\n"
+          "struct B { v: i64, fun tag(self: *Self) -> i64 { return self.v; } }\n"
+          "fun main() -> i64 {\n"
+          "    const b: Any = B { v: 22 };\n"
+          "    return checker.check_tag(b);\n"
+          "}\n");
+
+    const Built second = build(dir);
+    REQUIRE(second.status == 0);
+    CHECK(second.compiled.contains("checker"));
+    CHECK(run(dir) == 22);
+
+    fs::remove_all(dir, ec);
+}

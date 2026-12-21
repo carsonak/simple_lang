@@ -276,6 +276,27 @@ const std::string& ModuleKeys::key(const std::string& module)
         for (const std::string& name : imports->second)
             feed(hash, interface_key(name));
     }
+    // Codegen for `*I` patterns on `Any` reads the whole-program `any_fits`
+    // table; hash it by canonical type names so adding a boxed type invalidates
+    // cached objects that may match on it.
+    if (!hir_.any_fits.empty()) {
+        std::vector<std::pair<std::string, std::vector<std::string>>> entries;
+        entries.reserve(hir_.any_fits.size());
+        for (const auto& [iface, types] : hir_.any_fits) {
+            std::vector<std::string> names;
+            names.reserve(types.size());
+            for (const hir::TypeId t : types)
+                names.push_back(hir_.types.to_string(t));
+            std::ranges::sort(names);
+            entries.emplace_back(hir_.types.to_string(iface), std::move(names));
+        }
+        std::ranges::sort(entries);
+        for (const auto& [iface_name, names] : entries) {
+            feed(hash, iface_name);
+            for (const auto& n : names)
+                feed(hash, n);
+        }
+    }
     std::string text;
     for (const std::uint8_t byte : hash.final())
         text += support::format("{:02x}", byte);
