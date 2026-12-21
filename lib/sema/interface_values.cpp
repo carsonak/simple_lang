@@ -184,15 +184,6 @@ InterfaceValues::convert(std::unique_ptr<HirExpr> value, TypeId to,
             span, "use a type that owns its values, or lend it as a pointer");
         return sema_.error_expr(span);
     }
-    if (!is_param) {
-        const std::string owner = types.get(source).kind.index() ==
-                                          Type{.kind = StructType{}}.kind.index()
-                                      ? std::get<StructType>(kind).name
-                                      : std::get<EnumType>(kind).name;
-        for (const auto& method : sema_.mod_.interfaces[target.iface_id].methods)
-            sema_.call_edges_[sema_.cur_fn_->name].insert(
-                support::format("{}.{}", owner, method.name));
-    }
     return std::make_unique<HirExpr>(
         HirExpr{.type = to,
                 .span = span,
@@ -251,6 +242,8 @@ InterfaceValues::call(TypeId self, std::unique_ptr<HirExpr> recv,
         made.callee_name = "__slang_bound_method";
         made.is_coro_spawn = site.is_coro_spawn;
         if (is_value) {
+            if (!site.is_coro_spawn)
+                sema_.cur_fn_->is_suspending = true;
             made.callee_name = kInterfaceCall;
             made.interface_method =
                 static_cast<std::uint32_t>(found - methods.begin());

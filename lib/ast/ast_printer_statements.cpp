@@ -182,8 +182,10 @@ void AstPrinter::write_stmt(const Stmt* stmt, int indent)
             } else if constexpr (std::is_same_v<T, YieldStmt>) {
                 out_ << "(yield";
                 if (!node.label.empty()) out_ << " :" << node.label;
-                out_ << ' ';
-                write_expr(node.value, indent + 1);
+                if (node.value != nullptr) {
+                    out_ << ' ';
+                    write_expr(node.value, indent + 1);
+                }
                 out_ << ')';
             } else if constexpr (std::is_same_v<T, ExprStmt>) {
                 out_ << "(expr-stmt ";

@@ -30,7 +30,7 @@ using namespace slang::hir;
 llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty)
 {
     if (u.op == ast::UnaryOp::Wait) {
-        llvm::Value* task = emit_borrow(u.operand.get());
+        llvm::Value* task = emit_expr(u.operand.get());
         return Coroutines(*this).emit_task_wait(task, res_ty);
     }
     if (u.op == ast::UnaryOp::ChanRecv) {

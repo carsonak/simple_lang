@@ -444,6 +444,8 @@ Builtins::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
                                            "detach()");
             return a_.error_expr(span);
         }
+        if (method == "cancel")
+            a_.cur_fn_->is_suspending = true;
         HirCall hc;
         hc.callee_name = support::format("slang_rt_task_{}", method);
         hc.args.push_back(value_of(std::move(recv)));

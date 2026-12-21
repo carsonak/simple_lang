@@ -46,7 +46,6 @@
   - Converting NaN or infinity to `bigint`, and the square root of a negative `bigfloat` (`RT0006`). <!-- rule: trap.number -->
   - No memory left, or a size that no memory can have, such as `Vec![i64](cap: 1 << 61)` (`RT0003`). <!-- rule: trap.memory -->
   - Calls that are nested too deeply, or local arrays that are too large, for the stack (`RT0017`). <!-- rule: trap.stack -->
-  - Taking the result of a task a second time when it can only be moved (`RT0008`). <!-- rule: trap.task -->
   - Using a container whose region has ended (`RT0002`). <!-- rule: trap.region -->
   - Text from bytes that are not UTF-8, where a function does not return a `Result` (`RT0012`). <!-- rule: trap.utf8 -->
   - `text[from..to]` that cuts a character of several bytes (`RT0020`). The message says where it starts and ends. <!-- rule: trap.text --> `text.get(from, to)` gives an `Option![str]` instead, `None` where `[from..to]` would stop the program; `text.is_char_boundary(i)` tells whether `i` is the start of a character or the end, and `text.char_start(i)` gives the start of the character that holds byte `i` (the end, past it). <!-- rule: type.text_cut -->

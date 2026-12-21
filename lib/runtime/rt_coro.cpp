@@ -238,11 +238,16 @@ int64_t slang_rt_task_wait(SlangTask* task)
     if (task == nullptr)
         return 0;
     task->waited.store(true, std::memory_order_release);
-    std::unique_lock lock(task->mu);
-    task->cv.wait(lock, [task]() {
-        return task->done.load(std::memory_order_acquire);
-    });
-    return task->result;
+    int64_t res = 0;
+    {
+        std::unique_lock lock(task->mu);
+        task->cv.wait(lock, [task]() {
+            return task->done.load(std::memory_order_acquire);
+        });
+        res = task->result;
+    }
+    release_task(task);
+    return res;
 }
 
 void slang_rt_task_set_env_dtor(SlangTask* task, void (*dtor)(void* env))
@@ -265,16 +270,18 @@ int64_t slang_rt_task_take(SlangTask* task)
 {
     if (task == nullptr)
         return 0;
-    const int64_t word = slang_rt_task_wait(task);
+    task->waited.store(true, std::memory_order_release);
+    int64_t word = 0;
     {
-        std::lock_guard lock(task->mu);
-        if (!task->result_taken) {
-            task->result_taken = true;
-            return word;
-        }
+        std::unique_lock lock(task->mu);
+        task->cv.wait(lock, [task]() {
+            return task->done.load(std::memory_order_acquire);
+        });
+        task->result_taken = true;
+        word = task->result;
     }
-    slang_rt_panic("RT0008", "task result was already taken by an earlier wait");
-    return 0;
+    release_task(task);
+    return word;
 }
 
 int32_t slang_rt_task_is_done(const SlangTask* task)
@@ -286,14 +293,24 @@ int32_t slang_rt_task_is_done(const SlangTask* task)
 
 void slang_rt_task_cancel(SlangTask* task)
 {
-    if (task != nullptr)
-        task->cancelled.store(true, std::memory_order_release);
+    if (task == nullptr)
+        return;
+    task->cancelled.store(true, std::memory_order_release);
+    {
+        std::unique_lock lock(task->mu);
+        task->cv.wait(lock, [task]() {
+            return task->done.load(std::memory_order_acquire);
+        });
+    }
+    release_task(task);
 }
 
 void slang_rt_task_detach(SlangTask* task)
 {
-    if (task != nullptr)
-        task->detached.store(true, std::memory_order_release);
+    if (task == nullptr)
+        return;
+    task->detached.store(true, std::memory_order_release);
+    release_task(task);
 }
 
 void slang_rt_task_drop(SlangTask* task)

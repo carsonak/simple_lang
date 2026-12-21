@@ -753,3 +753,52 @@ TEST_CASE("Names are respelled word by word", "[sema][names]")
     CHECK(respell("type_", NameCase::Snake) == "type_");
     CHECK(respell("T", NameCase::Pascal) == "T");
 }
+
+TEST_CASE("Sema marks suspending functions accurately across select, indirect, interface, yield, and spawn",
+          "[sema][hir][coroutines]")
+{
+    const std::string src = R"(
+interface Job { fun run(self: *Self) -> i64; }
+struct Worker { v: i64; }
+fun Worker.run(self: *Self) -> i64 {
+    yield;
+    return self.v;
+}
+
+fun plain(x: i64) -> i64 { return x + 1; }
+fun yielder() { yield; }
+fun selector(ch: Chan![i64]) { select { _v <- ch {} default {} } }
+fun indirect(f: fun(i64) -> i64) -> i64 { return f(1); }
+fun via_iface(j: *Job) -> i64 { return j.run(); }
+fun just_convert(w: *Worker) -> *Job { return w as *Job; }
+fun spawner() -> Task![i64] { return cor plain(1); }
+fun spawner_of_suspending() -> Task![()] { return cor yielder(); }
+fun canceller() { const t = cor plain(1); t.cancel(); }
+fun calls_yielder() { yielder(); }
+)";
+    DiagnosticEngine diag;
+    const HirModule mod = analyze_src(src, diag);
+    CHECK_FALSE(diag.has_errors());
+    const auto is_susp = [&](std::string_view name) {
+        const auto it = std::ranges::find(mod.functions, name, &HirFunction::name);
+        REQUIRE(it != mod.functions.end());
+        return it->is_suspending;
+    };
+    CHECK_FALSE(is_susp("plain"));
+    CHECK(is_susp("yielder"));
+    CHECK(is_susp("selector"));
+    CHECK(is_susp("indirect"));
+    CHECK(is_susp("via_iface"));
+    CHECK_FALSE(is_susp("just_convert"));
+    CHECK_FALSE(is_susp("spawner"));
+    CHECK_FALSE(is_susp("spawner_of_suspending"));
+    CHECK(is_susp("canceller"));
+    CHECK(is_susp("calls_yielder"));
+
+    const std::string printed = format_hir(mod);
+    CHECK(printed.contains("fun yielder() -> () [dual=$sync/$coro]"));
+    CHECK(printed.contains("fun selector("));
+    CHECK(printed.contains("fun via_iface("));
+    CHECK_FALSE(printed.contains("fun just_convert(w: *Worker) -> *Job [dual=$sync/$coro]"));
+    CHECK_FALSE(printed.contains("fun spawner_of_suspending() -> Task![()] [dual=$sync/$coro]"));
+}

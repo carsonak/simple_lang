@@ -345,6 +345,7 @@ std::unique_ptr<HirExpr>
 Patterns::lower_select_expr(const ast::SelectExpr& se, TypeId expected,
                                   source::SourceSpan span)
 {
+    a_.cur_fn_->is_suspending = true;
     HirSelect hs;
     YieldInfo yields{.type = expected};
     for (const auto& arm : se.arms) {

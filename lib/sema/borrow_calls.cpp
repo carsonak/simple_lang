@@ -115,6 +115,22 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
     }
     store_passed(values, call.callee_name == kInterfaceCall);
 
+    if (call.callee_name == "slang_rt_task_detach" && !values.empty() &&
+        values[0].expr != nullptr) {
+        check_sendable(values[0].loans, values[0].expr->span,
+                       "a detached coroutine");
+        if (const auto* lref = std::get_if<HirLocalRef>(&values[0].expr->kind);
+            lref != nullptr && lref->local_id < flow_.loans.size()) {
+            flow_.loans[lref->local_id].clear();
+        }
+    }
+    if (call.callee_name == "slang_rt_task_cancel" && !values.empty() &&
+        values[0].expr != nullptr) {
+        if (const auto* lref = std::get_if<HirLocalRef>(&values[0].expr->kind);
+            lref != nullptr && lref->local_id < flow_.loans.size()) {
+            flow_.loans[lref->local_id].clear();
+        }
+    }
     if (call.is_coro_spawn) {
         for (const PassedValue& v : values) {
             if (v.expr != nullptr)

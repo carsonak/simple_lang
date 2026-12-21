@@ -172,11 +172,15 @@ void IrEmitter::emit_stmt_kind(const HirExprStmt& s)
 {
     const auto* call =
         s.expr != nullptr ? std::get_if<HirCall>(&s.expr->kind) : nullptr;
-    llvm::Value* val = emit_borrow(s.expr.get());
-    // A bare `cor f();` has no handle left to wait on, so it runs detached.
-    if (call != nullptr && call->is_coro_spawn && val != nullptr)
-        builder_.CreateCall(
-            rt_fn("slang_rt_task_detach", void_ty_, {ptr_ty_}), {val});
+    // A bare `cor f();` has no handle left to wait on, so it runs detached
+    // and transfers ownership directly to `slang_rt_task_detach`.
+    if (call != nullptr && call->is_coro_spawn) {
+        if (llvm::Value* val = emit_expr(s.expr.get()))
+            builder_.CreateCall(
+                rt_fn("slang_rt_task_detach", void_ty_, {ptr_ty_}), {val});
+        return;
+    }
+    (void)emit_borrow(s.expr.get());
 }
 
 void IrEmitter::emit_stmt_kind(const HirBlock& s)

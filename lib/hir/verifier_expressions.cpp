@@ -26,11 +26,11 @@ namespace {
 
 /// Operations with a name of their own that code generation makes. Those whose
 /// names start with `__slang_` are too many to list.
-constexpr std::array<std::string_view, 19> kOperations{
+constexpr std::array<std::string_view, 20> kOperations{
     "print", "println", "eprint", "eprintln", "dbg",
     "slang_rt_region_new", "slang_rt_region_with_cap", "slang_rt_chan_new",
     "slang_rt_task_wait", "slang_rt_task_is_done", "slang_rt_task_cancel",
-    "slang_rt_task_detach", "slang_rt_bigrat_from_i64",
+    "slang_rt_task_detach", "slang_rt_coro_yield", "slang_rt_bigrat_from_i64",
     "slang_rt_bigfloat_from_i64", "slang_rt_bigfloat_sqrt",
     "slang_rt_bigrat_num", "slang_rt_bigrat_den", "slang_rt_bigint_bit_len",
     "slang_rt_bigfloat_from_bigint"};

@@ -217,7 +217,10 @@ const ast::Stmt* Parser::parse_stmt(ast::BumpArena& arena)
             advance();
             label = arena.intern(advance().lexeme);
         }
-        const ast::Expr* val = parse_expr(arena);
+        // Bare `yield;` suspends the current coroutine to let others run.
+        const ast::Expr* val = nullptr;
+        if (!label.empty() || !check(lexer::TokenKind::Semicolon))
+            val = parse_expr(arena);
         expect(lexer::TokenKind::Semicolon, "';' after yield statement");
         return arena.make<ast::Stmt>(ast::Stmt{
             .span = merge_span(start, previous().span),

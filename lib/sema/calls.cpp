@@ -363,7 +363,8 @@ Calls::build_direct_call(std::string target,
             hc.order.clear();
     }
 
-    a_.call_edges_[a_.cur_fn_->name].insert(target);
+    if (!site.is_coro_spawn)
+        a_.call_edges_[a_.cur_fn_->name].insert(target);
     return std::make_unique<HirExpr>(HirExpr{
         .type = site.is_coro_spawn ? a_.mod_.types.intern_task(sig.ret_type)
                                    : sig.ret_type,
@@ -696,6 +697,8 @@ Calls::lower_value_call(const ast::CallExpr& call,
             for (const ast::Expr* a : call.args)
                 hc.args.push_back(a_.lower_expr(a, kInvalidTypeId));
         }
+        if (!is_coro_spawn)
+            a_.cur_fn_->is_suspending = true;
         hc.callee_expr = std::move(callee);
     }
 

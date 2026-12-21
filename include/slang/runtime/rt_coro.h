@@ -19,8 +19,8 @@ typedef int64_t (*SlangTaskEntry)(void* env);
 /// @return Owning SlangTask handle (`Task![T]`).
 SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env);
 
-/// @brief Blocks/awaits completion of @p task and returns its 64-bit result payload.
-/// @param task Active task handle.
+/// @brief Blocks/awaits completion of @p task, consumes the handle, and returns its 64-bit result payload.
+/// @param task Owning task handle (consumed by this call).
 /// @return Task return value.
 int64_t slang_rt_task_wait(SlangTask* task);
 
@@ -38,10 +38,9 @@ void slang_rt_task_set_env_dtor(SlangTask* task, void (*dtor)(void* env));
 /// @param dtor Destructor for the result word.
 void slang_rt_task_set_result_dtor(SlangTask* task, SlangWordDtor dtor);
 
-/// @brief Awaits @p task and transfers ownership of its result word to the caller.
-/// @param task Active task handle.
+/// @brief Awaits @p task, consumes the handle, and transfers ownership of its result word to the caller.
+/// @param task Owning task handle (consumed by this call).
 /// @return Result word, or `0` when the task was cancelled before running.
-/// @note Panics with `RT0008` if the result was already taken.
 int64_t slang_rt_task_take(SlangTask* task);
 
 /// @brief Polls whether @p task has completed without blocking.
@@ -49,12 +48,12 @@ int64_t slang_rt_task_take(SlangTask* task);
 /// @return `1` if completed, `0` otherwise.
 int32_t slang_rt_task_is_done(const SlangTask* task);
 
-/// @brief Requests cooperative cancellation of @p task.
-/// @param task Active task handle.
+/// @brief Requests cooperative cancellation of @p task, awaits cleanup, and consumes the handle.
+/// @param task Owning task handle (consumed by this call).
 void slang_rt_task_cancel(SlangTask* task);
 
-/// @brief Detaches @p task so dropping the handle does not cancel or block on it.
-/// @param task Active task handle.
+/// @brief Detaches @p task and consumes the handle so it runs independently until completion.
+/// @param task Owning task handle (consumed by this call).
 void slang_rt_task_detach(SlangTask* task);
 
 /// @brief Drops a `Task![T]` handle (implements cancel-on-drop if un-waited and un-detached).

@@ -137,7 +137,6 @@
     - [RT0005: shift amount or exponent out of range](errors/RT0005.md)
     - [RT0006: number without a result in its type](errors/RT0006.md)
     - [RT0007: send on a closed channel](errors/RT0007.md)
-    - [RT0008: result of a task taken twice](errors/RT0008.md)
     - [RT0009: missing value](errors/RT0009.md)
     - [RT0010: index out of range](errors/RT0010.md)
     - [RT0011: slice bounds out of range](errors/RT0011.md)

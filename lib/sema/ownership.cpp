@@ -611,6 +611,10 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>& expr, HirUnary& u, Use 
         // `+x` yields its operand unchanged.
         visit(u.operand, Use::Consume);
         return;
+    case ast::UnaryOp::Wait:
+        // `wait t` consumes the task handle.
+        visit(u.operand, Use::Exit);
+        return;
     default:
         visit(u.operand, Use::Borrow);
         return;
@@ -662,6 +666,12 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use)
             flow_.merge(holds);
         else
             flow_ = holds;
+        return;
+    }
+    if ((name == "slang_rt_task_cancel" || name == "slang_rt_task_detach" ||
+         name == "slang_rt_task_wait") &&
+        !call.args.empty()) {
+        visit(call.args[0], Use::Exit);
         return;
     }
     const auto it = functions_.find(name);

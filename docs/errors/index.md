@@ -138,7 +138,6 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0005](RT0005.md) | shift amount or exponent out of range |
 | [RT0006](RT0006.md) | number without a result in its type |
 | [RT0007](RT0007.md) | send on a closed channel |
-| [RT0008](RT0008.md) | result of a task taken twice |
 | [RT0009](RT0009.md) | missing value |
 | [RT0010](RT0010.md) | index out of range |
 | [RT0011](RT0011.md) | slice bounds out of range |

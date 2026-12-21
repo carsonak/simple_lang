@@ -316,6 +316,19 @@ std::unique_ptr<HirStmt>
 ModuleAnalyzer::lower_yield_stmt(const ast::YieldStmt& s,
                                  source::SourceSpan span)
 {
+    if (s.label.empty() && s.value == nullptr) {
+        cur_fn_->is_suspending = true;
+        HirCall hc;
+        hc.callee_name = "slang_rt_coro_yield";
+        return std::make_unique<HirStmt>(HirStmt{
+            .span = span,
+            .kind = HirExprStmt{.expr = std::make_unique<HirExpr>(HirExpr{
+                .type = mod_.types.void_ty(),
+                .span = span,
+                .kind = std::move(hc),
+            })},
+        });
+    }
     const auto target_idx =
         find_target_scope(s.label, false, span, "yield");
     YieldInfo nowhere;
