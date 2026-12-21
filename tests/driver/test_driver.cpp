@@ -442,7 +442,6 @@ TEST_CASE("Warnings concern only the code that the author wrote",
     namespace fs = std::filesystem;
     const fs::path tmp = slang::test_support::unique_temp_dir("slang_warnings_test");
     std::error_code ec;
-    std::error_code ec;
     fs::remove_all(tmp, ec);
     fs::create_directories(tmp / "app/util", ec);
     fs::create_directories(tmp / ".slang/vendor/extpkg/src", ec);
@@ -478,7 +477,6 @@ TEST_CASE("Warnings concern only the code that the author wrote",
     CHECK(err.contains("util.sl:1:24: warning[W0001]"));
     CHECK(!err.contains("ext.sl"));
     CHECK(check(true).first == 1);
-    std::error_code ec;
     fs::remove_all(tmp, ec);
 }
 
@@ -614,7 +612,6 @@ TEST_CASE("in-memory std AST cache reuses unchanged files and invalidates on edi
     const auto [status, err] = check_src(prog);
     CHECK(status == 1);
     CHECK(err.contains("S0016"));
-    std::error_code ec;
     fs::remove_all(tmp, ec);
 }
 
