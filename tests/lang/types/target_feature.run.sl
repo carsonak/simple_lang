@@ -13,6 +13,6 @@ fun main() {
         // Dead branch pruned before type checking on baseline targets.
         _ = this_identifier_does_not_exist;
     }
-    const ok = cpu_has("sse2") || cpu_has("neon");
+    const ok = cpu_has("sse2") or cpu_has("neon");
     println(f"{ok} {with_sse2()}");
 }
