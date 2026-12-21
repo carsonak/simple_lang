@@ -135,7 +135,8 @@ void CleanupEmitter::emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* re
 
 llvm::Function* CleanupEmitter::region_dtor(TypeId type)
 {
-    const std::string name = support::format("__slang_region_dtor_{}", type);
+    const std::string name =
+        support::format("__slang_region_dtor_{}", e_.hir_.types.to_string(type));
     if (llvm::Function* fn = e_.mod_.getFunction(name))
         return fn;
     return e_.emit_helper_fn(name, e_.void_ty_, {e_.ptr_ty_},
@@ -152,7 +153,7 @@ llvm::Function* CleanupEmitter::drop_glue(TypeId type)
     if (const auto it = e_.drop_glue_.find(type); it != e_.drop_glue_.end())
         return it->second;
     return e_.emit_helper_fn(
-        support::format("__slang_drop_glue_{}", type), e_.void_ty_,
+        support::format("__slang_drop_glue_{}", e_.hir_.types.to_string(type)), e_.void_ty_,
         {e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
             // Registered first: a destructor may reach its own type again.
             e_.drop_glue_[type] = fn;

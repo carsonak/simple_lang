@@ -59,7 +59,8 @@ void Hashing::emit_hash_at(TypeId type, llvm::Value* place,
                            hasher);
         return;
     }
-    const std::string name = support::format("__slang_hash_{}", type);
+    const std::string name =
+        support::format("__slang_hash_{}", e_.hir_.types.to_string(type));
     llvm::Function* glue = e_.compare_glue_[name];
     if (glue == nullptr) {
         glue = e_.emit_helper_fn(

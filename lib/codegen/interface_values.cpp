@@ -38,7 +38,8 @@ constexpr unsigned kTableHead = 3;
 llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
 {
     const std::string name =
-        support::format("__slang_table_{}_{}", type, iface);
+        support::format("__slang_table_{}_{}", hir_.types.to_string(type),
+                        hir_.types.to_string(iface));
     if (auto* made = mod_.getNamedGlobal(name))
         return made;
     const auto& kind = hir_.types.get(type).kind;

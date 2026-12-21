@@ -206,7 +206,8 @@ bool Formatting::is_formatted_in_parts(TypeId ty) const
 
 llvm::Function* Formatting::formatter(TypeId ty)
 {
-    const std::string name = support::format("__slang_fmt_{}", ty);
+    const std::string name =
+        support::format("__slang_fmt_{}", e_.hir_.types.to_string(ty));
     if (llvm::Function* existing = e_.mod_.getFunction(name))
         return existing;
     return e_.emit_helper_fn(
@@ -396,7 +397,7 @@ void Formatting::emit_place_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
 llvm::Function* Formatting::any_formatter(TypeId ty)
 {
     return e_.emit_helper_fn(
-        support::format("__slang_any_fmt_{}", ty), e_.void_ty_,
+        support::format("__slang_any_fmt_{}", e_.hir_.types.to_string(ty)), e_.void_ty_,
         {e_.ptr_ty_, e_.ptr_ty_, e_.i32_ty_}, [&](llvm::Function* fn) {
             emit_place_fmt(fn->getArg(1), fn->getArg(0), ty, fn->getArg(2));
             e_.builder_.CreateRetVoid();

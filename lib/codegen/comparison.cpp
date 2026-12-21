@@ -102,7 +102,8 @@ llvm::Value* Comparison::emit_compare_at(TypeId type, llvm::Value* a,
             e_.builder_.CreateAlignedLoad(lowered, b, align), is_order);
 
     const std::string name =
-        support::format("__slang_{}_{}", is_order ? "order" : "differ", type);
+        support::format("__slang_{}_{}", is_order ? "order" : "differ",
+                        e_.hir_.types.to_string(type));
     llvm::Function* glue = e_.compare_glue_[name];
     if (glue == nullptr) {
         glue = e_.emit_helper_fn(name, e_.i32_ty_, {e_.ptr_ty_, e_.ptr_ty_},

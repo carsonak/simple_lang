@@ -132,7 +132,8 @@ llvm::Function* IrEmitter::word_dtor(TypeId id)
     if (!boxed && !owning)
         return nullptr;
     const std::string name =
-        owning ? support::format("__slang_word_drop_{}", id) : "__slang_word_free";
+        owning ? support::format("__slang_word_drop_{}", hir_.types.to_string(id))
+               : "__slang_word_free";
     if (llvm::Function* existing = mod_.getFunction(name))
         return existing;
     return emit_helper_fn(name, void_ty_, {i64_ty_}, [&](llvm::Function* fn) {

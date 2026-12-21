@@ -191,7 +191,7 @@ llvm::Function* Relocation::relocate_glue(TypeId type)
         it != e_.relocate_glue_.end())
         return it->second;
     return e_.emit_helper_fn(
-        support::format("__slang_relocate_glue_{}", type), e_.void_ty_,
+        support::format("__slang_relocate_glue_{}", e_.hir_.types.to_string(type)), e_.void_ty_,
         {e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
             e_.relocate_glue_[type] = fn;
             emit_relocate_members(type, fn->getArg(0), fn->getArg(1),

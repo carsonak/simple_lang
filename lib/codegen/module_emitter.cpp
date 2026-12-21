@@ -184,6 +184,9 @@ void IrEmitter::emit_function_bodies(bool all)
             continue;
         waiting.push_back(&fn);
     }
+    // Sort by canonical name so on-demand generic emission order does not
+    // depend on monomorphization order across unrelated modules.
+    std::ranges::sort(waiting, {}, &HirFunction::name);
     // Each body can be the first to use other functions.
     for (bool found = true; found;) {
         found = false;
