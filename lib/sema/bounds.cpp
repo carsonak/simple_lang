@@ -3,6 +3,7 @@
 
 #include "interface_values.hpp"
 #include "lengths.hpp"
+#include "outside_methods.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "static_calls.hpp"
@@ -263,11 +264,11 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
         const std::string name = support::format("{}.{}", owner, req.name);
         const auto found = fn_sigs_.find(name);
         const bool exists = !owner.empty() && found != fn_sigs_.end() &&
-                            (!has_owner_bounds(*found->second.ast) ||
-                             meets_owner_bounds(name, std::nullopt));
+                            (!OutsideMethods::has_owner_bounds(*found->second.ast) ||
+                             OutsideMethods(*this).meets_owner_bounds(name, std::nullopt));
         if (exists && found->second.is_generic &&
             found->second.ast->generics.empty())
-            make_bounded_method(name, found->second.ast->span);
+            OutsideMethods(*this).make_bounded_method(name, found->second.ast->span);
         if (!exists) {
             problems.push_back(support::format("missing method '{}': {}",
                                            req.name,
@@ -533,12 +534,12 @@ ModuleAnalyzer::check_generic_methods(
 {
     const auto outer_bounds = param_bounds_;
     for (const ast::FunDecl* m : methods) {
-        if (m->generics.empty() && !has_owner_bounds(*m))
+        if (m->generics.empty() && !OutsideMethods::has_owner_bounds(*m))
             continue;
         const std::string name = support::format("{}.{}", owner, m->name);
         auto env = m->owner.empty() ? outer : method_type_envs_.at(name);
         param_bounds_ = outer_bounds;
-        add_owner_bounds(*m, env);
+        OutsideMethods(*this).add_owner_bounds(*m, env);
         const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(owner));
         declare_params(m->generics, env);
         FnSig sig = fn_sigs_.at(name);
@@ -568,7 +569,7 @@ void ModuleAnalyzer::check_generic_types()
         const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(base));
         const auto params = declare_params(decl->generics, t.env);
         t.bounds = param_bounds_;
-        t.methods = methods_of(base, decl->methods);
+        t.methods = OutsideMethods(*this).methods_of(base, decl->methods);
         cur_fn_ = &nowhere;
         TypeId self = kInvalidTypeId;
         if constexpr (std::is_same_v<std::decay_t<decltype(*decl)>,
@@ -594,7 +595,7 @@ void ModuleAnalyzer::check_generic_types()
         const PendingMonoFun body = pending_mono_funs_[i];
         const auto t = templates.find(body.owner_struct);
         // Those with bounds of their own are checked below, as written.
-        if (t == templates.end() || has_owner_bounds(*body.ast) ||
+        if (t == templates.end() || OutsideMethods::has_owner_bounds(*body.ast) ||
             !checked.insert(body.canonical_name).second)
             continue;
         param_bounds_ = t->second.bounds;
@@ -629,11 +630,11 @@ void ModuleAnalyzer::check_generic_functions()
     param_bounds_.clear();
     for (const auto& [name, decl] : struct_decls_) {
         if (decl->generics.empty())
-            check_generic_methods(name, methods_of(name, decl->methods), {});
+            check_generic_methods(name, OutsideMethods(*this).methods_of(name, decl->methods), {});
     }
     for (const auto& [name, decl] : enum_decls_) {
         if (decl->generics.empty())
-            check_generic_methods(name, methods_of(name, decl->methods), {});
+            check_generic_methods(name, OutsideMethods(*this).methods_of(name, decl->methods), {});
     }
 }
 

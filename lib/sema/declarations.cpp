@@ -1,6 +1,7 @@
 /// @file
 /// @brief Module symbol indexing: declarations, signatures, and methods.
 
+#include "outside_methods.hpp"
 #include "module_analyzer.hpp"
 #include "name_case.hpp"
 #include "operator_methods.hpp"
@@ -119,10 +120,10 @@ ModuleAnalyzer::pass1_index_symbols(
 
     for (const auto& imp : imports) {
         for (const ast::Program* prog : imp.programs)
-            attach_outside_methods(prog, imp.canonical_name);
+            OutsideMethods(*this).attach(prog, imp.canonical_name);
     }
     for (const ast::Program* prog : programs)
-        attach_outside_methods(prog, {});
+        OutsideMethods(*this).attach(prog, {});
 
     // Resolve concrete struct fields, enum payloads, interface methods,
     // module constants, and non-generic function signatures.
@@ -456,7 +457,8 @@ ModuleAnalyzer::populate_concrete_struct(
 
     auto methods =
         register_methods(canonical_name, mod_pref,
-                         methods_of(qualify_name(mod_pref, decl->name),
+                         OutsideMethods(*this).methods_of(
+                             qualify_name(mod_pref, decl->name),
                                     decl->methods),
                          decl->generics, type_env);
     auto& hs = mod_.structs[sid];
@@ -497,10 +499,10 @@ ModuleAnalyzer::register_methods(const std::string& owner,
             .owner_struct = owner,
             .module_prefix = mod_pref,
             // One with bounds of its own is made when it is first called.
-            .is_generic = !m->generics.empty() || has_owner_bounds(*m),
+            .is_generic = !m->generics.empty() || OutsideMethods::has_owner_bounds(*m),
         };
         auto env = m->owner.empty() ? type_env
-                                    : rename_params(*m, generics, type_env);
+                                    : OutsideMethods::rename_params(*m, generics, type_env);
         if (!sig.is_generic)
             resolve_fun_signature(sig, env, owner);
         check_called_by_language(sig);
@@ -511,12 +513,12 @@ ModuleAnalyzer::register_methods(const std::string& owner,
         // The language calls `fmt` and `repr` by itself when a value is
         // printed, so an instance that meets their bounds gets them now.
         if ((m->name == "fmt" || m->name == "repr") && m->generics.empty() &&
-            has_owner_bounds(*m) &&
+            OutsideMethods::has_owner_bounds(*m) &&
             std::ranges::none_of(type_env, [this](const auto& entry) {
                 return mentions_param(entry.second);
             }) &&
-            meets_owner_bounds(mname, std::nullopt))
-            make_bounded_method(mname, m->span);
+            OutsideMethods(*this).meets_owner_bounds(mname, std::nullopt))
+            OutsideMethods(*this).make_bounded_method(mname, m->span);
     }
     return names;
 }
@@ -610,7 +612,8 @@ ModuleAnalyzer::populate_concrete_enum(
     const std::string mod_pref = cur_module_prefix_;
     const auto methods =
         register_methods(canonical_name, mod_pref,
-                         methods_of(qualify_name(mod_pref, decl->name),
+                         OutsideMethods(*this).methods_of(
+                             qualify_name(mod_pref, decl->name),
                                     decl->methods),
                          decl->generics, type_env);
     for (const ast::FunDecl* m : decl->methods) {

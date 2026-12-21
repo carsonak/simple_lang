@@ -5,6 +5,7 @@
 #include "integer_methods.hpp"
 #include "interface_values.hpp"
 #include "lengths.hpp"
+#include "outside_methods.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "static_calls.hpp"
@@ -257,8 +258,8 @@ ModuleAnalyzer::build_direct_call(std::string target,
     if (!site.is_chosen)
         require_visible_method(fn_sigs_.at(target), site.span);
     if (const auto* decl = fn_sigs_.at(target).ast;
-        decl != nullptr && has_owner_bounds(*decl) &&
-        !meets_owner_bounds(target, site.span))
+        decl != nullptr && OutsideMethods::has_owner_bounds(*decl) &&
+        !OutsideMethods(*this).meets_owner_bounds(target, site.span))
         return error_expr(site.span);
     if (const auto* decl = fn_sigs_.at(target).ast;
         decl != nullptr &&
@@ -457,7 +458,7 @@ ModuleAnalyzer::infer_owner(const std::string& owner, std::string_view method,
                                                     : std::span<ast::GenericParam>{};
     if (generics.empty())
         return owner;
-    const auto methods = methods_of(
+    const auto methods = OutsideMethods(*this).methods_of(
         owner, st != struct_decls_.end() ? st->second->methods
                                          : en->second->methods);
     const auto called = std::ranges::find(methods, method, &ast::FunDecl::name);

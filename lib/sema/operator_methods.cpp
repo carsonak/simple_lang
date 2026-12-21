@@ -1,6 +1,7 @@
 /// @file
 /// @brief Operators that types define, and the comparisons they get for free.
 
+#include "outside_methods.hpp"
 #include "operator_methods.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -201,10 +202,10 @@ OperatorMethods::Method OperatorMethods::find(TypeId type, std::string_view name
     const auto sig = sema_.fn_sigs_.find(method);
     if (sig == sema_.fn_sigs_.end())
         return {};
-    if (ModuleAnalyzer::has_owner_bounds(*sig->second.ast)) {
-        if (!sema_.meets_owner_bounds(method, std::nullopt))
+    if (OutsideMethods::has_owner_bounds(*sig->second.ast)) {
+        if (!OutsideMethods(sema_).meets_owner_bounds(method, std::nullopt))
             return {.is_declared = true};
-        sema_.make_bounded_method(method, sig->second.ast->span);
+        OutsideMethods(sema_).make_bounded_method(method, sig->second.ast->span);
     }
     return {.is_declared = true, .name = std::move(method)};
 }
@@ -395,7 +396,7 @@ void OperatorMethods::check_borrowed(
 {
     if (module_prefix_of(type) != sema_.cur_module_prefix_)
         return;
-    const auto all = sema_.methods_of(type, methods);
+    const auto all = OutsideMethods(sema_).methods_of(type, methods);
     const auto has = [&](std::string_view name) {
         return std::ranges::contains(all, name, &ast::FunDecl::name);
     };

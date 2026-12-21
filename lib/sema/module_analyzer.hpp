@@ -181,51 +181,6 @@ public:
     void queue_method_bodies(const std::string& owner,
                              const std::vector<std::string>& methods);
 
-    // outside_methods.cpp
-
-    /// @brief Gives the methods that @p prog writes as `fun Type.method(...)`
-    ///        to their types (`S0049` when that cannot be).
-    /// @param prog One file of the module.
-    /// @param prefix Canonical name of the module.
-    void attach_outside_methods(const ast::Program* prog,
-                                std::string_view prefix);
-
-    /// @brief Lists the methods of a type, wherever they are written.
-    /// @param type Canonical name of its declaration.
-    /// @param inside Methods in its body.
-    [[nodiscard]] std::vector<const ast::FunDecl*>
-    methods_of(const std::string& type,
-               std::span<const ast::FunDecl* const> inside) const;
-
-    /// @brief Tells whether a method asks more of the type arguments than its
-    ///        type does, as in `fun Vec![T: Ord].sort(...)`.
-    [[nodiscard]] static bool has_owner_bounds(const ast::FunDecl& method);
-
-    /// @brief Gives a method the type arguments under the names it uses.
-    /// @param method Method written outside its type.
-    /// @param declared Type parameters as the type names them.
-    /// @param type_env Arguments under the type's names.
-    [[nodiscard]] static std::map<std::string, TypeId>
-    rename_params(const ast::FunDecl& method,
-                  std::span<const ast::GenericParam> declared,
-                  const std::map<std::string, TypeId>& type_env);
-
-    /// @brief Checks the type arguments against the bounds of a method.
-    /// @param method Canonical name of the method.
-    /// @param span Where to report a failure (`S0008`), if at all.
-    bool meets_owner_bounds(const std::string& method,
-                            std::optional<source::SourceSpan> span);
-
-    /// @brief Resolves a method whose bounds are met and queues its body.
-    /// @return @p method.
-    std::string make_bounded_method(const std::string& method,
-                                    source::SourceSpan span);
-
-    /// @brief Adds the bounds of a method to the type parameters they name,
-    ///        while the method is checked as written.
-    void add_owner_bounds(const ast::FunDecl& method,
-                          const std::map<std::string, TypeId>& env);
-
     /// @brief Finds the declaration span of a struct/enum by canonical name.
     /// @param name Canonical or monomorphized type name.
     /// @return Declaration span, or an empty span for synthesized types.

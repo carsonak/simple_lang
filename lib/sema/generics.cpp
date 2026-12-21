@@ -3,6 +3,7 @@
 
 #include "interface_values.hpp"
 #include "lengths.hpp"
+#include "outside_methods.hpp"
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
@@ -192,7 +193,7 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
         return {};
     const auto& tmpl = fn_sigs_.at(base_name);
     if (tmpl.ast->generics.empty())
-        return make_bounded_method(base_name, span);
+        return OutsideMethods(*this).make_bounded_method(base_name, span);
     if (gargs.size() != tmpl.ast->generics.size()) {
         diag_.report(
             Code::S0009,
