@@ -193,7 +193,7 @@ void IrEmitter::emit_function_bodies(bool all)
         std::vector<const HirFunction*> unused;
         for (const HirFunction* fn : waiting) {
             const bool optional =
-                opts_.unit ? on_demand(*fn) || (!all && fn->module.empty())
+                opts_.unit ? on_demand(*fn)
                            : !all || is_std_declaration(fn->name);
             if (optional && (!fn_map_.declared(fn->name) ||
                              fn_map_.at(fn->name)->use_empty())) {
