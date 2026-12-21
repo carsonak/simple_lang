@@ -676,7 +676,6 @@ private:
     ///        (`S0058`).
     /// @param spec Specifier.
     /// @param type Type of the value.
-    void check_format_spec(const ast::FormatSpec& spec, TypeId type);
 
     /// @brief Lowers `f"..."`, which builds a `String`.
     std::unique_ptr<HirExpr> lower_format_string(const ast::FormatStringExpr& e,

@@ -2,6 +2,7 @@
 /// @brief Literals: numbers, text, arrays, tuples, and structs.
 
 #include "lengths.hpp"
+#include "format_specs.hpp"
 #include "module_analyzer.hpp"
 #include "syntax_queries.hpp"
 
@@ -112,7 +113,7 @@ ModuleAnalyzer::lower_format_string(const ast::FormatStringExpr& e,
             auto sub = lower_expr(part.expr, kInvalidTypeId);
             auto spec = part.spec;
             if (spec) {
-                check_format_spec(*spec, sub->type);
+                FormatSpecs(*this).check(*spec, sub->type);
                 spec->raw = {}; // It ends with the syntax tree.
             }
             hf.parts.push_back(HirFormatPart{

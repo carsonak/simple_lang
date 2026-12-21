@@ -1,7 +1,8 @@
 /// @file
 /// @brief Which values understand which format specifiers.
 
-#include "module_analyzer.hpp"
+#include "format_specs.hpp"
+#include "type_queries.hpp"
 
 #include "slang/support/format.hpp"
 
@@ -54,10 +55,11 @@ SpecRules rules_of(const TypeTable& types, TypeId type)
 
 } // namespace
 
-void ModuleAnalyzer::check_format_spec(const ast::FormatSpec& spec, TypeId type)
+void FormatSpecs::check(const ast::FormatSpec& spec, TypeId type)
 {
+    auto& mod_ = queries_.mod_;
     // What an instance puts there decides for a type parameter.
-    if (type == mod_.types.error_ty() || is_type_param(type))
+    if (type == mod_.types.error_ty() || queries_.is_type_param(type))
         return;
     const SpecRules rules = rules_of(mod_.types, type);
     const std::string name = mod_.types.to_string(type);
@@ -98,7 +100,8 @@ void ModuleAnalyzer::check_format_spec(const ast::FormatSpec& spec, TypeId type)
         hint = "write ':08' for eight characters";
     }
     if (!what.empty())
-        report_once(Code::S0058, std::move(what), spec.span, std::move(hint));
+        queries_.report_once(Code::S0058, std::move(what), spec.span,
+                             std::move(hint));
 }
 
 } // namespace slang::sema

@@ -208,15 +208,35 @@ public:
     /// @return Such as `op []`; nothing for other names.
     [[nodiscard]] static std::string_view read_by(std::string_view writes);
 
-private:
-    friend class LoopItems;
-
     /// @brief A method of a type for one operator.
     struct Method {
         bool is_declared = false; ///< The type writes one.
         std::string name = {};    ///< Its canonical name; empty when the type
                                   ///< parameters lack what it asks for.
     };
+
+    /// @brief Looks up an operator of a struct or an enum.
+    /// @param type Any type.
+    /// @param name Internal name, such as `op ==`.
+    /// @return What was found. Its body is compiled from now on.
+    Method find(TypeId type, std::string_view name);
+
+    /// @brief Lends a place, or a value that lives to the end of the statement.
+    /// @param place Place expression to borrow.
+    /// @param is_mut `true` for a mutable borrow.
+    /// @return Borrowed pointer expression.
+    std::unique_ptr<HirExpr> lend(std::unique_ptr<HirExpr> place, bool is_mut);
+
+    /// @brief Calls an operator method.
+    /// @param method Canonical method name.
+    /// @param args Lowered call arguments.
+    /// @param span Source span of the call.
+    /// @return Lowered call expression.
+    std::unique_ptr<HirExpr> call(const std::string& method,
+                                  std::vector<std::unique_ptr<HirExpr>> args,
+                                  source::SourceSpan span);
+
+private:
 
     /// @brief What comparing a type by its parts asks of each of them.
     enum class Need : std::uint8_t { Equal, Order, Hash };
@@ -226,12 +246,6 @@ private:
 
     /// @brief Reports one wrong `@[derive(Ord)]`.
     void report_underived(TypeId type, source::SourceSpan span);
-
-    /// @brief Looks up an operator of a struct or an enum.
-    /// @param type Any type.
-    /// @param name Internal name, such as `op ==`.
-    /// @return What was found. Its body is compiled from now on.
-    Method find(TypeId type, std::string_view name);
 
     /// @brief Reports `op ==` and its like on a type with `op borrow`.
     void check_borrowed(const std::string& type,
@@ -255,14 +269,6 @@ private:
     /// @brief Returns whether comparing the fields would mislead: an address
     ///        stands for a content, or another coroutine changes them.
     [[nodiscard]] bool hides_content(TypeId type) const;
-
-    /// @brief Lends a place, or a value that lives to the end of the statement.
-    std::unique_ptr<HirExpr> lend(std::unique_ptr<HirExpr> place, bool is_mut);
-
-    /// @brief Calls an operator method.
-    std::unique_ptr<HirExpr> call(const std::string& method,
-                                  std::vector<std::unique_ptr<HirExpr>> args,
-                                  source::SourceSpan span);
 
     /// @brief Returns what a pointer leads to, as a place.
     /// @param value Result of an operator.
