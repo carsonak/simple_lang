@@ -157,7 +157,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err,
             std::ostringstream req_out;
             std::ostringstream req_err;
             int status = 0;
-            auto parsed = parse_args(static_cast<int>(argv.size()), argv.data());
+            auto parsed = parse_cli_args(static_cast<int>(argv.size()), argv.data());
             if (!parsed) {
                 req_err << "error: " << parsed.error() << '\n';
                 status = 2;
