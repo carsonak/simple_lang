@@ -111,6 +111,28 @@ SlmodArtifact extract_slmod(const hir::HirModule& mod,
     return art;
 }
 
+SlmodArtifact extract_slmod_summary(const hir::HirModule& mod,
+                                    std::string_view module_name,
+                                    std::uint64_t source_hash)
+{
+    SlmodArtifact art;
+    art.module_name = std::string(module_name);
+    art.source_hash = source_hash;
+    for (const auto& fn : mod.functions) {
+        if (fn.is_instance || fn.is_closure_lifted || fn.module != module_name)
+            continue;
+        SlmodFunction sf{
+            .name = fn.name,
+            .ret_type = mod.types.to_string(fn.ret_type),
+            .allocates = fn.allocates,
+            .is_suspending = fn.is_suspending,
+            .hides_region = fn.hides_region,
+        };
+        art.functions.push_back(std::move(sf));
+    }
+    return art;
+}
+
 std::expected<void, std::string>
 write_slmod_file(const SlmodArtifact& artifact,
                  const std::filesystem::path& path)
@@ -150,6 +172,8 @@ write_slmod_file(const SlmodArtifact& artifact,
         write_string(os, f.ret_type);
         write_scalar<std::uint8_t>(os, f.allocates ? 1U : 0U);
         write_scalar<std::uint8_t>(os, f.is_suspending ? 1U : 0U);
+        write_scalar<std::uint8_t>(os, f.hides_region ? 1U : 0U);
+        write_scalar<std::uint8_t>(os, f.hides_one_coroutine ? 1U : 0U);
     }
 
     if (!os.good()) {
@@ -181,6 +205,11 @@ read_slmod_file(const std::filesystem::path& path)
         !read_scalar(is, art.source_hash)) {
         return std::unexpected(
             support::format("truncated .slmod header in '{}'", path.string()));
+    }
+    if (art.format_version != 2) {
+        return std::unexpected(
+            support::format("unsupported .slmod version {} in '{}'",
+                            art.format_version, path.string()));
     }
 
     std::uint32_t n_structs = 0;
@@ -217,6 +246,8 @@ read_slmod_file(const std::filesystem::path& path)
         std::uint32_t n_params = 0;
         std::uint8_t allocs = 0;
         std::uint8_t susp = 0;
+        std::uint8_t hides_reg = 0;
+        std::uint8_t hides_coro = 0;
         if (!read_string(is, f.name) || !read_scalar(is, n_params))
             return std::unexpected(std::string("truncated .slmod function"));
         f.params.resize(n_params);
@@ -225,11 +256,14 @@ read_slmod_file(const std::filesystem::path& path)
                 return std::unexpected(std::string("truncated .slmod param"));
         }
         if (!read_string(is, f.ret_type) || !read_scalar(is, allocs) ||
-            !read_scalar(is, susp)) {
+            !read_scalar(is, susp) || !read_scalar(is, hides_reg) ||
+            !read_scalar(is, hides_coro)) {
             return std::unexpected(std::string("truncated .slmod metadata"));
         }
         f.allocates = allocs != 0;
         f.is_suspending = susp != 0;
+        f.hides_region = hides_reg != 0;
+        f.hides_one_coroutine = hides_coro != 0;
         art.functions.push_back(std::move(f));
     }
 

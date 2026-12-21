@@ -15,6 +15,8 @@
 
 namespace slang::lang_test {
 
+class BatchWorker;
+
 /// @brief What a test must show, taken from its name (`x.reject.sl`).
 enum class Kind : std::uint8_t {
     Ok,     ///< Compiles without an error or a warning.
@@ -77,6 +79,7 @@ struct Tools {
     std::filesystem::path filecheck; ///< LLVM's FileCheck, for `x.ir.sl`.
     std::string sanitizer = {};      ///< `--asan` or `--race`: run programs built with it.
     bool bless = false;              ///< Rewrite `x.out` files instead of comparing.
+    BatchWorker* worker = nullptr;   ///< Optional persistent `slangc --batch` worker.
 };
 
 /// @brief What `find_tests` found.

@@ -139,12 +139,14 @@ constexpr std::array kOptions{
                "Fail when there is a warning, as for an error"},
     OptionInfo{"--allow-unused", "", bit(Command::Build),
                "Build although a name is never used"},
+    OptionInfo{"--check-deps", "", kCompiling,
+               "Also type- and borrow-check imported std/package bodies"},
     OptionInfo{"--std-path", "<dir>", kCompiling | bit(Command::Repl),
                "Use the standard library in <dir>"},
     OptionInfo{"--clean", "", bit(Command::Cache), "Empty the cache"},
     OptionInfo{"--trim", "", bit(Command::Cache),
                "Drop what was used longest ago until the cache fits its limit"},
-    OptionInfo{"--cache-dir", "<dir>", kGenerating | bit(Command::Cache),
+    OptionInfo{"--cache-dir", "<dir>", kCompiling | bit(Command::Cache),
                "Keep compiled modules in <dir>"},
     OptionInfo{"--cache-limit", "<size>", kGenerating | bit(Command::Cache),
                "Size the cache keeps, such as 512M or 2G"},
@@ -394,6 +396,8 @@ std::expected<void, std::string> apply(std::string_view name, int argc,
         opts.deny_warnings = true;
     } else if (name == "--allow-unused") {
         opts.allow_unused = true;
+    } else if (name == "--check-deps") {
+        opts.check_deps = true;
     } else if (name == "--std-path") {
         opts.std_path = *val;
     } else if (name == "--clean") {
@@ -464,6 +468,8 @@ std::expected<void, std::string> check_files(const DriverOptions& opts)
     case Command::Repl:
         if (count != 0)
             return std::unexpected("'slangc repl' takes no files");
+        return {};
+    case Command::Batch:
         return {};
     case Command::Cache:
         if (count != 0)
@@ -617,6 +623,10 @@ parse_cli_args(int argc, const char* const* argv)
         return opts;
 
     const std::string_view word = argv[1];
+    if (word == "--batch" && argc == 2) {
+        opts.command = Command::Batch;
+        return opts;
+    }
     if (auto res = parse_command(word, argc > 2 ? argv[2] : "", opts); !res)
         return std::unexpected(res.error());
     if (opts.command == Command::Help && word == "help" && argc > 2) {

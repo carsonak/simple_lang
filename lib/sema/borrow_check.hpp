@@ -33,7 +33,7 @@ namespace slang::sema {
 ///   other than to constants.
 /// @param mod Module after the ownership pass.
 /// @param diag Sink for errors; each one is reported once.
-void check_borrows(const hir::HirModule& mod, diag::DiagnosticEngine& diag);
+void check_borrows(hir::HirModule& mod, diag::DiagnosticEngine& diag);
 
 } // namespace slang::sema
 

@@ -614,3 +614,51 @@ TEST_CASE("in-memory std AST cache reuses unchanged files and invalidates on edi
     CHECK(err.contains("S0016"));
     fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("slangc --batch and --check-deps match standalone driver output",
+          "[driver]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_batch_test");
+    fs::create_directories(tmp);
+    const fs::path cache_dir = tmp / "cache";
+    const fs::path ok_sl = tmp / "ok.sl";
+    const fs::path bad_sl = tmp / "bad.sl";
+    {
+        std::ofstream out(ok_sl);
+        out << "fun main() { const x = 1; _ = x; }\n";
+    }
+    {
+        std::ofstream out(bad_sl);
+        out << "fun f() -> i64 { return true; }\n";
+    }
+
+    const auto make_req = [&](const std::vector<std::string>& args) {
+        std::string req = std::format("REQ {} {}\n{}", tmp.string().size(),
+                                      args.size(), tmp.string());
+        for (const auto& a : args)
+            req += std::format("{}\n{}", a.size(), a);
+        req.push_back('\n');
+        return req;
+    };
+
+    const std::string batch_input =
+        make_req({"slangc", "check", "--cache-dir", cache_dir.string(), ok_sl.string()}) +
+        make_req({"slangc", "check", "--check-deps", "--cache-dir", cache_dir.string(),
+                  ok_sl.string()}) +
+        make_req({"slangc", "check", "--error-format=short", bad_sl.string()});
+
+    auto parsed = parse({"--batch"});
+    REQUIRE(parsed.has_value());
+    std::istringstream in(batch_input);
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(Driver(*parsed).run(in, out, err) == 0);
+    INFO("out: " << out.str());
+    CHECK(err.str().empty());
+    CHECK(out.str().contains("RES 0 0 0\n"));
+    CHECK(out.str().contains("RES 1 0 "));
+    CHECK(out.str().contains("S0010"));
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+}
