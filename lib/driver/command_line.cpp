@@ -623,8 +623,10 @@ parse_cli_args(int argc, const char* const* argv)
         return opts;
 
     const std::string_view word = argv[1];
-    if (word == "--batch" && argc == 2)
-        return DriverOptions{.command = Command::Batch};
+    if (word == "--batch" && argc == 2) {
+        opts.command = Command::Batch;
+        return opts;
+    }
     if (auto res = parse_command(word, argc > 2 ? argv[2] : "", opts); !res)
         return std::unexpected(res.error());
     if (opts.command == Command::Help && word == "help" && argc > 2) {
