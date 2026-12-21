@@ -575,3 +575,42 @@ TEST_CASE("build stops at names that are never used, unless told to go on", "[dr
     CHECK(parse({"build", "--allow-unused", "-"})->allow_unused);
     CHECK_FALSE(parse({"run", "--allow-unused", "-"}).has_value());
 }
+
+TEST_CASE("in-memory std AST cache reuses unchanged files and invalidates on edit",
+          "[driver]")
+{
+    namespace fs = std::filesystem;
+    const fs::path tmp = slang::test_support::unique_temp_dir("slang_std_ast_cache");
+    const fs::path core_dir = tmp / "core";
+    std::error_code ec;
+    fs::create_directories(core_dir, ec);
+    const fs::path core_file = core_dir / "core.sl";
+    {
+        std::ofstream out(core_file);
+        out << "pub fun helper() -> i64 { return 1; }\n";
+    }
+    const auto check_src = [&](const std::string& src) {
+        DriverOptions opts;
+        opts.command = Command::Check;
+        opts.std_path = tmp.string();
+        opts.input_files = {"-"};
+        std::istringstream in(src);
+        std::ostringstream out;
+        std::ostringstream err;
+        return std::pair{Driver(opts).run(in, out, err), err.str()};
+    };
+    const std::string prog = "import std.core;\nfun main() { const x = core.helper(); _ = x; }\n";
+    CHECK(check_src(prog).first == 0);
+    // Second run hits the in-memory cache and gives the same result.
+    CHECK(check_src(prog).first == 0);
+
+    // Editing the std file changes its size/mtime and must invalidate the cache.
+    {
+        std::ofstream out(core_file);
+        out << "pub fun helper(a: i64) -> i64 { return a + 1; }\n";
+    }
+    const auto [status, err] = check_src(prog);
+    CHECK(status == 1);
+    CHECK(err.contains("S0016"));
+    fs::remove_all(tmp, ec);
+}

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -109,6 +110,37 @@ constexpr std::string_view kEntryModule = "__entry__";
 /// Every file needs it: it declares the types known without an import, and
 /// `String`, which every format string makes.
 constexpr std::string_view kCoreModule = "std.core";
+
+/// @brief Key for a cached parsed foreign (`std` or package) source file.
+struct ParsedFileKey {
+    std::string path;      ///< File path on disk.
+    std::uint32_t file_id; ///< Assigned `SourceBuffer::file_id()`.
+
+    /// @brief Strict weak ordering for `std::map`.
+    auto operator<=>(const ParsedFileKey&) const = default;
+};
+
+/// @brief Cached immutable source buffer and AST for a foreign file.
+struct ParsedFileEntry {
+    std::filesystem::file_time_type mtime{}; ///< Last write time when parsed.
+    std::uintmax_t size = 0;                 ///< File size in bytes when parsed.
+    std::shared_ptr<const source::SourceBuffer> buffer; ///< Cached source text.
+    std::shared_ptr<const parser::ParseResult> parsed;  ///< Cached AST + arena.
+};
+
+/// @brief Process-wide thread-safe cache of parsed foreign (`std`/package) files.
+struct ParsedFileCache {
+    std::mutex mu;                              ///< Guards `entries`.
+    std::map<ParsedFileKey, ParsedFileEntry> entries; ///< Cached files.
+};
+
+/// @brief Returns the process-wide parsed foreign file cache.
+/// @return Reference to the singleton cache.
+ParsedFileCache& parsed_file_cache()
+{
+    static ParsedFileCache cache;
+    return cache;
+}
 
 /// @brief Reads the modules of one program, one after the other.
 class ModuleLoader {
@@ -242,19 +274,58 @@ private:
             fail(std::move(files.error()));
         }
         for (const auto& path : node.files) {
-            auto text = read_file_contents(path.string());
-            if (!text) {
-                fail(std::move(text.error()));
-                continue;
+            const auto file_id =
+                static_cast<std::uint32_t>(out_.buffers.size() + 1);
+            std::shared_ptr<const source::SourceBuffer> buf;
+            std::shared_ptr<const parser::ParseResult> res;
+            std::error_code stat_ec;
+            const auto mtime =
+                foreign ? std::filesystem::last_write_time(path, stat_ec)
+                        : std::filesystem::file_time_type{};
+            const auto fsize =
+                foreign && !stat_ec ? std::filesystem::file_size(path, stat_ec)
+                                    : std::uintmax_t{0};
+            if (foreign && !stat_ec) {
+                auto& cache = parsed_file_cache();
+                const std::scoped_lock lock(cache.mu);
+                const auto it =
+                    cache.entries.find(ParsedFileKey{path.string(), file_id});
+                if (it != cache.entries.end() && it->second.mtime == mtime &&
+                    it->second.size == fsize) {
+                    buf = it->second.buffer;
+                    res = it->second.parsed;
+                }
             }
-            out_.buffers.push_back(std::make_unique<source::SourceBuffer>(
-                path.string(), std::move(*text),
-                static_cast<std::uint32_t>(out_.buffers.size() + 1)));
+            if (buf == nullptr) {
+                auto text = read_file_contents(path.string());
+                if (!text) {
+                    fail(std::move(text.error()));
+                    continue;
+                }
+                buf = std::make_shared<const source::SourceBuffer>(
+                    path.string(), std::move(*text), file_id);
+                const std::size_t errs_before = diag_.diagnostics().size();
+                parser::Parser parser(*buf, diag_, logger_);
+                res = std::make_shared<const parser::ParseResult>(
+                    parser.parse_program());
+                if (foreign && !stat_ec &&
+                    diag_.diagnostics().size() == errs_before) {
+                    auto& cache = parsed_file_cache();
+                    const std::scoped_lock lock(cache.mu);
+                    cache.entries.insert_or_assign(
+                        ParsedFileKey{path.string(), file_id},
+                        ParsedFileEntry{
+                            .mtime = mtime,
+                            .size = fsize,
+                            .buffer = buf,
+                            .parsed = res,
+                        });
+                }
+            }
+            out_.buffers.push_back(std::move(buf));
             if (foreign)
                 out_.foreign_files.insert(out_.buffers.back()->file_id());
-            parser::Parser parser(*out_.buffers.back(), diag_, logger_);
-            out_.parsed.push_back(
-                std::make_unique<parser::ParseResult>(parser.parse_program()));
+            out_.parsed.push_back(std::move(res));
             const ast::Program& program = out_.parsed.back()->program;
             programs_[import.to].push_back(&program);
             out_.module_files[import.to].push_back(

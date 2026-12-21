@@ -46,8 +46,8 @@ build_search_config(const std::filesystem::path& entry_dir,
 /// @brief The modules that a program imports, with everything they refer to.
 struct LoadedModules {
     /// Files; the one with `file_id()` N is at N - 1.
-    std::vector<std::unique_ptr<source::SourceBuffer>> buffers;
-    std::vector<std::unique_ptr<parser::ParseResult>> parsed; ///< Trees of the files.
+    std::vector<std::shared_ptr<const source::SourceBuffer>> buffers;
+    std::vector<std::shared_ptr<const parser::ParseResult>> parsed; ///< Trees of the files.
     std::vector<sema::ImportedModule> imports; ///< A module comes after its own imports.
     /// Files of `std` and of packages, which the program's author did not
     /// write; their warnings are not shown. `std` counts as written when its
