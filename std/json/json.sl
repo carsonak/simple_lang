@@ -96,336 +96,336 @@ pub struct JsonReader![R: io.Reader] {
             max_depth: max_depth,
         };
     }
+}
 
-    fun error(self: *Self, kind: JsonErrorKind) -> JsonError {
-        return JsonError.{ kind: kind, pos: self.pos };
+fun JsonReader![R].error(self: *Self, kind: JsonErrorKind) -> JsonError {
+    return JsonError.{ kind: kind, pos: self.pos };
+}
+
+/// Next byte, or `-1` at the end of the input.
+fun JsonReader![R].peek(self: *mut Self) -> Result![i32, JsonError] {
+    return match self.input.peek_byte() {
+        Result.Ok(b) => Result![i32, JsonError].Ok(b),
+        Result.Err(e) => Result![i32, JsonError].Err(self.error(JsonErrorKind.Io(e))),
+    };
+}
+
+fun JsonReader![R].skip(self: *mut Self) {
+    self.input.skip_byte();
+    self.pos += 1;
+}
+
+/// Consumes the next byte, which must exist.
+fun JsonReader![R].take(self: *mut Self) -> Result![u8, JsonError] {
+    const b = self.peek()?;
+    if b < 0 {
+        return Result.Err(self.error(JsonErrorKind.UnexpectedEof));
     }
+    self.skip();
+    return Result.Ok(b as u8);
+}
 
-    /// Next byte, or `-1` at the end of the input.
-    fun peek(self: *mut Self) -> Result![i32, JsonError] {
-        return match self.input.peek_byte() {
-            Result.Ok(b) => Result![i32, JsonError].Ok(b),
-            Result.Err(e) => Result![i32, JsonError].Err(self.error(JsonErrorKind.Io(e))),
-        };
-    }
+fun JsonReader![R].unexpected(self: *Self, b: i32) -> JsonError {
+    return self.error(if b < 0 { yield JsonErrorKind.UnexpectedEof; } else { yield JsonErrorKind.UnexpectedChar; });
+}
 
-    fun skip(self: *mut Self) {
-        self.input.skip_byte();
-        self.pos += 1;
-    }
-
-    /// Consumes the next byte, which must exist.
-    fun take(self: *mut Self) -> Result![u8, JsonError] {
-        const b = self.peek()?;
-        if b < 0 {
-            return Result.Err(self.error(JsonErrorKind.UnexpectedEof));
-        }
+/// Skips whitespace and returns the byte after it.
+fun JsonReader![R].peek_token(self: *mut Self) -> Result![i32, JsonError] {
+    var b = self.peek()?;
+    for b == 32 or b == 10 or b == 13 or b == 9 {
         self.skip();
-        return Result.Ok(b as u8);
+        b = self.peek()?;
     }
+    return Result.Ok(b);
+}
 
-    fun unexpected(self: *Self, b: i32) -> JsonError {
-        return self.error(if b < 0 { yield JsonErrorKind.UnexpectedEof; } else { yield JsonErrorKind.UnexpectedChar; });
-    }
-
-    /// Skips whitespace and returns the byte after it.
-    fun peek_token(self: *mut Self) -> Result![i32, JsonError] {
-        var b = self.peek()?;
-        for b == 32 or b == 10 or b == 13 or b == 9 {
-            self.skip();
-            b = self.peek()?;
+pub fun JsonReader![R].next_token(self: *mut Self) -> Result![JsonToken, JsonError] {
+    var b = self.peek_token()?;
+    if self.expect == READ_COMMA_OR_END {
+        const depth = self.open.len();
+        if depth == 0 {
+            if b < 0 {
+                return Result.Ok(JsonToken.Eof);
+            }
+            return Result.Err(self.error(JsonErrorKind.TrailingData));
         }
-        return Result.Ok(b);
-    }
-
-    pub fun next_token(self: *mut Self) -> Result![JsonToken, JsonError] {
-        var b = self.peek_token()?;
-        if self.expect == READ_COMMA_OR_END {
-            const depth = self.open.len();
-            if depth == 0 {
-                if b < 0 {
-                    return Result.Ok(JsonToken.Eof);
-                }
-                return Result.Err(self.error(JsonErrorKind.TrailingData));
-            }
-            if b != 44 {
-                return self.close(b);
-            }
-            self.skip();
-            self.expect = if self.inner == IN_OBJECT { yield READ_KEY; } else { yield READ_VALUE; };
-            b = self.peek_token()?;
-        }
-        if self.expect == READ_KEY or self.expect == READ_KEY_OR_END {
-            if b != 34 {
-                if self.expect == READ_KEY_OR_END {
-                    return self.close(b);
-                }
-                return Result.Err(self.unexpected(b));
-            }
-            self.read_string()?;
-            const colon = self.peek_token()?;
-            if colon != 58 {
-                return Result.Err(self.unexpected(colon));
-            }
-            self.skip();
-            self.expect = READ_VALUE;
-            return Result.Ok(JsonToken.Key(self.text.as_str()));
-        }
-        if b == 93 and self.expect == READ_VALUE_OR_END {
+        if b != 44 {
             return self.close(b);
         }
-        return self.read_value(b);
+        self.skip();
+        self.expect = if self.inner == IN_OBJECT { yield READ_KEY; } else { yield READ_VALUE; };
+        b = self.peek_token()?;
     }
-
-    /// Ends the innermost container, whose closing bracket `b` must be.
-    fun close(self: *mut Self, b: i32) -> Result![JsonToken, JsonError] {
-        const in_object = self.inner == IN_OBJECT;
-        const closing: i32 = if in_object { yield 125; } else { yield 93; };
-        if b != closing {
+    if self.expect == READ_KEY or self.expect == READ_KEY_OR_END {
+        if b != 34 {
+            if self.expect == READ_KEY_OR_END {
+                return self.close(b);
+            }
             return Result.Err(self.unexpected(b));
         }
+        self.read_string()?;
+        const colon = self.peek_token()?;
+        if colon != 58 {
+            return Result.Err(self.unexpected(colon));
+        }
         self.skip();
-        self.inner = self.open.pop().unwrap_or(IN_ARRAY);
-        self.expect = READ_COMMA_OR_END;
-        return Result.Ok(if in_object { yield JsonToken.EndObject; } else { yield JsonToken.EndArray; });
+        self.expect = READ_VALUE;
+        return Result.Ok(JsonToken.Key(self.text.as_str()));
     }
+    if b == 93 and self.expect == READ_VALUE_OR_END {
+        return self.close(b);
+    }
+    return self.read_value(b);
+}
 
-    fun read_value(self: *mut Self, b: i32) -> Result![JsonToken, JsonError] {
-        if b == 123 or b == 91 {
-            if self.open.len() >= self.max_depth {
-                return Result.Err(self.error(JsonErrorKind.TooDeep));
-            }
-            self.skip();
-            if b == 123 {
-                self.open.push(self.inner);
-                self.inner = IN_OBJECT;
-                self.expect = READ_KEY_OR_END;
-                return Result.Ok(JsonToken.BeginObject);
-            }
-            self.open.push(self.inner);
-            self.inner = IN_ARRAY;
-            self.expect = READ_VALUE_OR_END;
-            return Result.Ok(JsonToken.BeginArray);
-        }
-        self.expect = READ_COMMA_OR_END;
-        if b == 34 {
-            self.read_string()?;
-            return Result.Ok(JsonToken.Str(self.text.as_str()));
-        }
-        if b == 45 or (b >= 48 and b <= 57) {
-            return self.read_number();
-        }
-        if b == 116 {
-            self.read_literal("true")?;
-            return Result.Ok(JsonToken.Bool(true));
-        }
-        if b == 102 {
-            self.read_literal("false")?;
-            return Result.Ok(JsonToken.Bool(false));
-        }
-        if b == 110 {
-            self.read_literal("null")?;
-            return Result.Ok(JsonToken.Null);
-        }
+/// Ends the innermost container, whose closing bracket `b` must be.
+fun JsonReader![R].close(self: *mut Self, b: i32) -> Result![JsonToken, JsonError] {
+    const in_object = self.inner == IN_OBJECT;
+    const closing: i32 = if in_object { yield 125; } else { yield 93; };
+    if b != closing {
         return Result.Err(self.unexpected(b));
     }
+    self.skip();
+    self.inner = self.open.pop().unwrap_or(IN_ARRAY);
+    self.expect = READ_COMMA_OR_END;
+    return Result.Ok(if in_object { yield JsonToken.EndObject; } else { yield JsonToken.EndArray; });
+}
 
-    fun read_literal(self: *mut Self, word: str) -> Result![(), JsonError] {
-        const bytes = word as []u8;
-        for var i: usize = 0; i < bytes.len(); i += 1 {
-            const b = self.peek()?;
-            if b != (bytes[i] as i32) {
-                return Result.Err(self.error(JsonErrorKind.InvalidLiteral));
-            }
-            self.skip();
+fun JsonReader![R].read_value(self: *mut Self, b: i32) -> Result![JsonToken, JsonError] {
+    if b == 123 or b == 91 {
+        if self.open.len() >= self.max_depth {
+            return Result.Err(self.error(JsonErrorKind.TooDeep));
         }
-        return Result.Ok(());
+        self.skip();
+        if b == 123 {
+            self.open.push(self.inner);
+            self.inner = IN_OBJECT;
+            self.expect = READ_KEY_OR_END;
+            return Result.Ok(JsonToken.BeginObject);
+        }
+        self.open.push(self.inner);
+        self.inner = IN_ARRAY;
+        self.expect = READ_VALUE_OR_END;
+        return Result.Ok(JsonToken.BeginArray);
     }
+    self.expect = READ_COMMA_OR_END;
+    if b == 34 {
+        self.read_string()?;
+        return Result.Ok(JsonToken.Str(self.text.as_str()));
+    }
+    if b == 45 or (b >= 48 and b <= 57) {
+        return self.read_number();
+    }
+    if b == 116 {
+        self.read_literal("true")?;
+        return Result.Ok(JsonToken.Bool(true));
+    }
+    if b == 102 {
+        self.read_literal("false")?;
+        return Result.Ok(JsonToken.Bool(false));
+    }
+    if b == 110 {
+        self.read_literal("null")?;
+        return Result.Ok(JsonToken.Null);
+    }
+    return Result.Err(self.unexpected(b));
+}
 
-    /// Appends digits to the text; there must be at least one.
-    fun read_digits(self: *mut Self) -> Result![(), JsonError] {
-        var b = self.peek()?;
-        if b < 48 or b > 57 {
-            return Result.Err(self.error(JsonErrorKind.InvalidNumber));
+fun JsonReader![R].read_literal(self: *mut Self, word: str) -> Result![(), JsonError] {
+    const bytes = word as []u8;
+    for var i: usize = 0; i < bytes.len(); i += 1 {
+        const b = self.peek()?;
+        if b != (bytes[i] as i32) {
+            return Result.Err(self.error(JsonErrorKind.InvalidLiteral));
         }
-        for b >= 48 and b <= 57 {
+        self.skip();
+    }
+    return Result.Ok(());
+}
+
+/// Appends digits to the text; there must be at least one.
+fun JsonReader![R].read_digits(self: *mut Self) -> Result![(), JsonError] {
+    var b = self.peek()?;
+    if b < 48 or b > 57 {
+        return Result.Err(self.error(JsonErrorKind.InvalidNumber));
+    }
+    for b >= 48 and b <= 57 {
+        self.text.push_byte(b as u8);
+        self.skip();
+        b = self.peek()?;
+    }
+    return Result.Ok(());
+}
+
+@[unsafe]
+fun JsonReader![R].read_number(self: *mut Self) -> Result![JsonToken, JsonError] {
+    self.text.clear();
+    var b = self.peek()?;
+    const negative = b == 45;
+    if negative {
+        self.text.push_byte(45);
+        self.skip();
+        b = self.peek()?;
+    }
+    const first = self.text.len();
+    self.read_digits()?;
+    if b == 48 and self.text.len() > first + 1 {
+        return Result.Err(self.error(JsonErrorKind.InvalidNumber));
+    }
+    var is_int = true;
+    b = self.peek()?;
+    if b == 46 {
+        is_int = false;
+        self.text.push_byte(46);
+        self.skip();
+        self.read_digits()?;
+        b = self.peek()?;
+    }
+    if b == 101 or b == 69 {
+        is_int = false;
+        self.text.push_byte(101);
+        self.skip();
+        b = self.peek()?;
+        if b == 43 or b == 45 {
             self.text.push_byte(b as u8);
             self.skip();
-            b = self.peek()?;
         }
-        return Result.Ok(());
+        self.read_digits()?;
     }
 
-    @[unsafe]
-    fun read_number(self: *mut Self) -> Result![JsonToken, JsonError] {
-        self.text.clear();
-        var b = self.peek()?;
-        const negative = b == 45;
-        if negative {
-            self.text.push_byte(45);
-            self.skip();
-            b = self.peek()?;
+    const bytes = self.text as []u8;
+    if not is_int {
+        var value: f64 = 0.0;
+        if slang_rt_parse_f64(slice_ptr(bytes), bytes.len() as i64, value.&mut) == 0 {
+            return Result.Err(self.error(JsonErrorKind.NumberOutOfRange));
         }
-        const first = self.text.len();
-        self.read_digits()?;
-        if b == 48 and self.text.len() > first + 1 {
-            return Result.Err(self.error(JsonErrorKind.InvalidNumber));
-        }
-        var is_int = true;
-        b = self.peek()?;
-        if b == 46 {
-            is_int = false;
-            self.text.push_byte(46);
-            self.skip();
-            self.read_digits()?;
-            b = self.peek()?;
-        }
-        if b == 101 or b == 69 {
-            is_int = false;
-            self.text.push_byte(101);
-            self.skip();
-            b = self.peek()?;
-            if b == 43 or b == 45 {
-                self.text.push_byte(b as u8);
-                self.skip();
-            }
-            self.read_digits()?;
-        }
-
-        const bytes = self.text as []u8;
-        if not is_int {
-            var value: f64 = 0.0;
-            if slang_rt_parse_f64(slice_ptr(bytes), bytes.len() as i64, value.&mut) == 0 {
-                return Result.Err(self.error(JsonErrorKind.NumberOutOfRange));
-            }
-            return Result.Ok(JsonToken.Float(value));
-        }
-        // Accumulate below zero: that side has room for the smallest i64.
-        var acc: i64 = 0;
-        for var i = first; i < bytes.len(); i += 1 {
-            const digit = (bytes[i] - 48) as i64;
-            if acc < (-9223372036854775807 - 1 + digit) / 10 {
-                return Result.Ok(JsonToken.BigInt(slang_rt_bigint_from_decimal(slice_ptr(bytes), bytes.len() as i64)));
-            }
-            acc = acc * 10 - digit;
-        }
-        if negative {
-            return Result.Ok(JsonToken.Int(acc));
-        }
-        if acc < -9223372036854775807 {
+        return Result.Ok(JsonToken.Float(value));
+    }
+    // Accumulate below zero: that side has room for the smallest i64.
+    var acc: i64 = 0;
+    for var i = first; i < bytes.len(); i += 1 {
+        const digit = (bytes[i] - 48) as i64;
+        if acc < (-9223372036854775807 - 1 + digit) / 10 {
             return Result.Ok(JsonToken.BigInt(slang_rt_bigint_from_decimal(slice_ptr(bytes), bytes.len() as i64)));
         }
-        return Result.Ok(JsonToken.Int(-acc));
+        acc = acc * 10 - digit;
     }
-
-    /// Reads a string, opening quote included, into `text`.
-    @[unsafe]
-    fun read_string(self: *mut Self) -> Result![(), JsonError] {
-        self.text.clear();
-        self.skip();
-        for {
-            // Plain bytes are copied as a run, straight from the read buffer.
-            if self.peek()? >= 0 {
-                const ahead = self.input.buffered();
-                var n: usize = 0;
-                for n < ahead.len() {
-                    const b = ahead[n];
-                    if b == 34 or b == 92 or b < 32 { break; }
-                    n += 1;
-                }
-                self.text.push_bytes(ahead[..n]);
-                self.input.consume(n);
-                self.pos += n;
-            }
-            const c = self.take()?;
-            if c == 34 {
-                break;
-            }
-            if c == 92 {
-                self.read_escape()?;
-            } else if c < 32 {
-                return Result.Err(self.error(JsonErrorKind.ControlChar));
-            } else {
-                self.text.push_byte(c);
-            }
-        }
-        if str.from_utf8(self.text as []u8).is_err() {
-            return Result.Err(self.error(JsonErrorKind.InvalidUtf8));
-        }
-        return Result.Ok(());
+    if negative {
+        return Result.Ok(JsonToken.Int(acc));
     }
+    if acc < -9223372036854775807 {
+        return Result.Ok(JsonToken.BigInt(slang_rt_bigint_from_decimal(slice_ptr(bytes), bytes.len() as i64)));
+    }
+    return Result.Ok(JsonToken.Int(-acc));
+}
 
-    /// Reads what follows a backslash.
-    fun read_escape(self: *mut Self) -> Result![(), JsonError] {
+/// Reads a string, opening quote included, into `text`.
+@[unsafe]
+fun JsonReader![R].read_string(self: *mut Self) -> Result![(), JsonError] {
+    self.text.clear();
+    self.skip();
+    for {
+        // Plain bytes are copied as a run, straight from the read buffer.
+        if self.peek()? >= 0 {
+            const ahead = self.input.buffered();
+            var n: usize = 0;
+            for n < ahead.len() {
+                const b = ahead[n];
+                if b == 34 or b == 92 or b < 32 { break; }
+                n += 1;
+            }
+            self.text.push_bytes(ahead[..n]);
+            self.input.consume(n);
+            self.pos += n;
+        }
         const c = self.take()?;
-        if c == 117 {
-            return self.read_unicode_escape();
+        if c == 34 {
+            break;
         }
-        const plain: u8 = match c {
-            34 => 34,
-            92 => 92,
-            47 => 47,
-            98 => 8,
-            102 => 12,
-            110 => 10,
-            114 => 13,
-            116 => 9,
-            _ => 0,
-        };
-        if plain == 0 {
+        if c == 92 {
+            self.read_escape()?;
+        } else if c < 32 {
+            return Result.Err(self.error(JsonErrorKind.ControlChar));
+        } else {
+            self.text.push_byte(c);
+        }
+    }
+    if str.from_utf8(self.text as []u8).is_err() {
+        return Result.Err(self.error(JsonErrorKind.InvalidUtf8));
+    }
+    return Result.Ok(());
+}
+
+/// Reads what follows a backslash.
+fun JsonReader![R].read_escape(self: *mut Self) -> Result![(), JsonError] {
+    const c = self.take()?;
+    if c == 117 {
+        return self.read_unicode_escape();
+    }
+    const plain: u8 = match c {
+        34 => 34,
+        92 => 92,
+        47 => 47,
+        98 => 8,
+        102 => 12,
+        110 => 10,
+        114 => 13,
+        116 => 9,
+        _ => 0,
+    };
+    if plain == 0 {
+        return Result.Err(self.error(JsonErrorKind.InvalidEscape));
+    }
+    self.text.push_byte(plain);
+    return Result.Ok(());
+}
+
+fun JsonReader![R].read_hex4(self: *mut Self) -> Result![u32, JsonError] {
+    var value: u32 = 0;
+    for var i = 0; i < 4; i += 1 {
+        const c = self.take()? as u32;
+        var digit: u32 = 16;
+        if c >= 48 and c <= 57 { digit = c - 48; }
+        else if c >= 97 and c <= 102 { digit = c - 87; }
+        else if c >= 65 and c <= 70 { digit = c - 55; }
+        if digit == 16 {
             return Result.Err(self.error(JsonErrorKind.InvalidEscape));
         }
-        self.text.push_byte(plain);
+        value = value * 16 + digit;
+    }
+    return Result.Ok(value);
+}
+
+fun JsonReader![R].read_unicode_escape(self: *mut Self) -> Result![(), JsonError] {
+    var cp = self.read_hex4()?;
+    if cp >= 0xD800 and cp <= 0xDFFF {
+        // Characters past U+FFFF are written as a high and a low surrogate.
+        var low: u32 = 0;
+        if cp < 0xDC00 and self.take()? == 92 and self.take()? == 117 {
+            low = self.read_hex4()?;
+        }
+        if low < 0xDC00 or low > 0xDFFF {
+            return Result.Err(self.error(JsonErrorKind.InvalidEscape));
+        }
+        cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+    }
+    if cp < 0x80 {
+        self.text.push_byte(cp as u8);
         return Result.Ok(());
     }
-
-    fun read_hex4(self: *mut Self) -> Result![u32, JsonError] {
-        var value: u32 = 0;
-        for var i = 0; i < 4; i += 1 {
-            const c = self.take()? as u32;
-            var digit: u32 = 16;
-            if c >= 48 and c <= 57 { digit = c - 48; }
-            else if c >= 97 and c <= 102 { digit = c - 87; }
-            else if c >= 65 and c <= 70 { digit = c - 55; }
-            if digit == 16 {
-                return Result.Err(self.error(JsonErrorKind.InvalidEscape));
-            }
-            value = value * 16 + digit;
-        }
-        return Result.Ok(value);
-    }
-
-    fun read_unicode_escape(self: *mut Self) -> Result![(), JsonError] {
-        var cp = self.read_hex4()?;
-        if cp >= 0xD800 and cp <= 0xDFFF {
-            // Characters past U+FFFF are written as a high and a low surrogate.
-            var low: u32 = 0;
-            if cp < 0xDC00 and self.take()? == 92 and self.take()? == 117 {
-                low = self.read_hex4()?;
-            }
-            if low < 0xDC00 or low > 0xDFFF {
-                return Result.Err(self.error(JsonErrorKind.InvalidEscape));
-            }
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-        }
-        if cp < 0x80 {
-            self.text.push_byte(cp as u8);
-            return Result.Ok(());
-        }
-        if cp < 0x800 {
-            self.text.push_byte((0xC0 | (cp >> 6)) as u8);
+    if cp < 0x800 {
+        self.text.push_byte((0xC0 | (cp >> 6)) as u8);
+    } else {
+        if cp < 0x10000 {
+            self.text.push_byte((0xE0 | (cp >> 12)) as u8);
         } else {
-            if cp < 0x10000 {
-                self.text.push_byte((0xE0 | (cp >> 12)) as u8);
-            } else {
-                self.text.push_byte((0xF0 | (cp >> 18)) as u8);
-                self.text.push_byte((0x80 | ((cp >> 12) & 63)) as u8);
-            }
-            self.text.push_byte((0x80 | ((cp >> 6) & 63)) as u8);
+            self.text.push_byte((0xF0 | (cp >> 18)) as u8);
+            self.text.push_byte((0x80 | ((cp >> 12) & 63)) as u8);
         }
-        self.text.push_byte((0x80 | (cp & 63)) as u8);
-        return Result.Ok(());
+        self.text.push_byte((0x80 | ((cp >> 6) & 63)) as u8);
     }
+    self.text.push_byte((0x80 | (cp & 63)) as u8);
+    return Result.Ok(());
 }
 
 /// A JSON document or part of one. It owns its strings, arrays, and objects;

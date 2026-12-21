@@ -82,42 +82,26 @@ pub struct HashMap![K: Eq + Hash, V] {
         return out;
     }
 
-    /// Takes over the entries of an array. Of two with the same key, the last one
-    /// stays.
     @[unsafe]
-    pub fun from![N: usize](items: [N](K, V)) -> Self {
-        const all = core.Items![(K, V)].over(items.& as RawPtr, N);
-        forget(move items);
-        return HashMap![K, V].from_items(move all);
+    op [](self: *Self, key: core.Lent![K]) -> *V {
+        return self.checked_slot(key) as *V;
     }
 
-    fun from_items(entries: core.Items![(K, V)]) -> Self {
-        var out = HashMap![K, V](cap: entries.left);
-        for key, value <- move entries {
-            _ = out.insert(move key, move value);
+    /// Only replaces a value that is there; `insert` adds one.
+    @[unsafe]
+    op []mut(self: *mut Self, key: core.Lent![K]) -> *mut V {
+        return self.checked_slot(key) as *mut V;
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        if self.slots != 0 and self.arena.is_live() {
+            self.clear();
+            const (_, _, total) = HashMap![K, V].block_layout(self.slots);
+            self.arena.free(self.states, total);
         }
-        return out;
-    }
-
-    /// Where the keys and the values start in one block of `slots` slots, and the
-    /// size of the block: control bytes, then keys, then values.
-    fun block_layout(slots: usize) -> (usize, usize, usize) {
-        const keys_at = align_up(slots, align_of![K]() as usize);
-        const vals_at = align_up(keys_at + core.bytes_of![K](slots), align_of![V]() as usize);
-        return (keys_at, vals_at, vals_at + core.bytes_of![V](slots));
-    }
-
-    /// Gives an empty map new memory, in one block.
-    @[unsafe]
-    fun take_slots(self: *mut Self, slots: usize) {
-        const (keys_at, vals_at, total) = HashMap![K, V].block_layout(slots);
-        self.states = self.arena.alloc(total);
-        slang_rt_mem_set(self.states, EMPTY as i32, slots as i64);
-        self.keys = ptr_offset(self.states, keys_at);
-        self.vals = ptr_offset(self.states, vals_at);
-        self.slots = slots;
         self.length = 0;
-        self.tombstones = 0;
+        self.slots = 0;
     }
 
     /// Moves what lives in the region `from`, which is about to end, into `to`.
@@ -144,236 +128,252 @@ pub struct HashMap![K: Eq + Hash, V] {
             }
         }
     }
+}
 
-    pub fun len(self: *Self) -> usize {
-        return self.length;
+/// Takes over the entries of an array. Of two with the same key, the last one
+/// stays.
+@[unsafe]
+pub fun HashMap![K, V].from![N: usize](items: [N](K, V)) -> Self {
+    const all = core.Items![(K, V)].over(items.& as RawPtr, N);
+    forget(move items);
+    return HashMap![K, V].from_items(move all);
+}
+
+fun HashMap![K, V].from_items(entries: core.Items![(K, V)]) -> Self {
+    var out = HashMap![K, V](cap: entries.left);
+    for key, value <- move entries {
+        _ = out.insert(move key, move value);
     }
+    return out;
+}
 
-    /// How many entries fit before it takes more memory.
-    pub fun cap(self: *Self) -> usize {
-        return self.slots - self.slots / 8;
+/// Where the keys and the values start in one block of `slots` slots, and the
+/// size of the block: control bytes, then keys, then values.
+fun HashMap![K, V].block_layout(slots: usize) -> (usize, usize, usize) {
+    const keys_at = align_up(slots, align_of![K]() as usize);
+    const vals_at = align_up(keys_at + core.bytes_of![K](slots), align_of![V]() as usize);
+    return (keys_at, vals_at, vals_at + core.bytes_of![V](slots));
+}
+
+/// Gives an empty map new memory, in one block.
+@[unsafe]
+fun HashMap![K, V].take_slots(self: *mut Self, slots: usize) {
+    const (keys_at, vals_at, total) = HashMap![K, V].block_layout(slots);
+    self.states = self.arena.alloc(total);
+    slang_rt_mem_set(self.states, EMPTY as i32, slots as i64);
+    self.keys = ptr_offset(self.states, keys_at);
+    self.vals = ptr_offset(self.states, vals_at);
+    self.slots = slots;
+    self.length = 0;
+    self.tombstones = 0;
+}
+
+pub fun HashMap![K, V].len(self: *Self) -> usize {
+    return self.length;
+}
+
+/// How many entries fit before it takes more memory.
+pub fun HashMap![K, V].cap(self: *Self) -> usize {
+    return self.slots - self.slots / 8;
+}
+
+pub fun HashMap![K, V].is_empty(self: *Self) -> bool {
+    return self.len() == 0;
+}
+
+/// 1 when slot `idx` holds an entry, 0 when it was never used, 2 when its entry
+/// was removed.
+@[unsafe]
+fun HashMap![K, V].state(self: *Self, idx: usize) -> u8 {
+    const c = ptr_read![u8](ptr_offset(self.states, idx));
+    return if c < EMPTY { yield 1; } else if c == EMPTY { yield 0; } else { yield 2; };
+}
+
+/// Marks the entry of slot `idx` removed, without destroying it.
+@[unsafe]
+fun HashMap![K, V].mark_deleted(self: *mut Self, idx: usize) {
+    ptr_write![u8](ptr_offset(self.states, idx), DELETED);
+}
+
+/// The control bytes of group `g`.
+@[unsafe]
+@[inline]
+fun HashMap![K, V].group(self: *Self, g: usize) -> u64 {
+    return ptr_read![u64](ptr_offset(self.states, g * 8));
+}
+
+@[unsafe]
+fun HashMap![K, V].key_slot(self: *Self, idx: usize) -> RawPtr {
+    return ptr_offset(self.keys, idx * size_of![K]());
+}
+
+@[unsafe]
+fun HashMap![K, V].val_slot(self: *Self, idx: usize) -> RawPtr {
+    return ptr_offset(self.vals, idx * size_of![V]());
+}
+
+/// Returns the slot holding `key`, or `slots` when it is absent.
+@[unsafe]
+fun HashMap![K, V].find![Q](self: *Self, key: *Q) -> usize {
+    self.arena.check();
+    if self.slots == 0 {
+        return 0;
     }
+    return self.find_hashed(key, core.hash_of_key(key, self.seed));
+}
 
-    pub fun is_empty(self: *Self) -> bool {
-        return self.len() == 0;
+/// As `find`, for a key whose hash is `hash`.
+@[unsafe]
+fun HashMap![K, V].find_hashed![Q](self: *Self, key: *Q, hash: u64) -> usize {
+    if self.slots == 0 {
+        return 0;
     }
-
-    /// 1 when slot `idx` holds an entry, 0 when it was never used, 2 when its entry
-    /// was removed.
-    @[unsafe]
-    fun state(self: *Self, idx: usize) -> u8 {
-        const c = ptr_read![u8](ptr_offset(self.states, idx));
-        return if c < EMPTY { yield 1; } else if c == EMPTY { yield 0; } else { yield 2; };
-    }
-
-    /// Marks the entry of slot `idx` removed, without destroying it.
-    @[unsafe]
-    fun mark_deleted(self: *mut Self, idx: usize) {
-        ptr_write![u8](ptr_offset(self.states, idx), DELETED);
-    }
-
-    /// The control bytes of group `g`.
-    @[unsafe]
-    @[inline]
-    fun group(self: *Self, g: usize) -> u64 {
-        return ptr_read![u64](ptr_offset(self.states, g * 8));
-    }
-
-    @[unsafe]
-    fun key_slot(self: *Self, idx: usize) -> RawPtr {
-        return ptr_offset(self.keys, idx * size_of![K]());
-    }
-
-    @[unsafe]
-    fun val_slot(self: *Self, idx: usize) -> RawPtr {
-        return ptr_offset(self.vals, idx * size_of![V]());
-    }
-
-    /// Returns the slot holding `key`, or `slots` when it is absent.
-    @[unsafe]
-    fun find![Q](self: *Self, key: *Q) -> usize {
-        self.arena.check();
-        if self.slots == 0 {
-            return 0;
-        }
-        return self.find_hashed(key, core.hash_of_key(key, self.seed));
-    }
-
-    /// As `find`, for a key whose hash is `hash`.
-    @[unsafe]
-    fun find_hashed![Q](self: *Self, key: *Q, hash: u64) -> usize {
-        if self.slots == 0 {
-            return 0;
-        }
-        const tag = (hash >> 57) as u8;
-        const mask = self.slots / 8 - 1;
-        var g = (hash as usize) & mask;
-        // Steps of 1, 2, 3 ... groups visit every group once in a power of two.
-        for var step: usize = 1; step <= mask + 1; step += 1 {
-            const group = self.group(g);
-            var hits = matching(group, tag);
-            for hits != 0 {
-                const idx = g * 8 + (hits.trailing_zeros() / 8) as usize;
-                if core.is_same_key(self.key_slot(idx) as *K, key) {
-                    return idx;
-                }
-                hits &= hits - 1;
+    const tag = (hash >> 57) as u8;
+    const mask = self.slots / 8 - 1;
+    var g = (hash as usize) & mask;
+    // Steps of 1, 2, 3 ... groups visit every group once in a power of two.
+    for var step: usize = 1; step <= mask + 1; step += 1 {
+        const group = self.group(g);
+        var hits = matching(group, tag);
+        for hits != 0 {
+            const idx = g * 8 + (hits.trailing_zeros() / 8) as usize;
+            if core.is_same_key(self.key_slot(idx) as *K, key) {
+                return idx;
             }
-            if empties(group) != 0 {
-                break;
-            }
-            g = (g + step) & mask;
+            hits &= hits - 1;
         }
-        return self.slots;
+        if empties(group) != 0 {
+            break;
+        }
+        g = (g + step) & mask;
     }
+    return self.slots;
+}
 
-    @[unsafe]
-    fun rehash(self: *mut Self, new_slots: usize) {
-        const ksz = size_of![K]();
-        const vsz = size_of![V]();
-        const old_states = self.states;
-        const old_keys = self.keys;
-        const old_vals = self.vals;
-        const old_slots = self.slots;
+@[unsafe]
+fun HashMap![K, V].rehash(self: *mut Self, new_slots: usize) {
+    const ksz = size_of![K]();
+    const vsz = size_of![V]();
+    const old_states = self.states;
+    const old_keys = self.keys;
+    const old_vals = self.vals;
+    const old_slots = self.slots;
 
-        self.take_slots(new_slots);
+    self.take_slots(new_slots);
 
-        for var i: usize = 0; i < old_slots; i += 1 {
-            if ptr_read![u8](ptr_offset(old_states, i)) < EMPTY {
-                _ = self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
-            }
+    for var i: usize = 0; i < old_slots; i += 1 {
+        if ptr_read![u8](ptr_offset(old_states, i)) < EMPTY {
+            _ = self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
         }
-        if old_slots == 0 {
-            return;
-        }
-        const (_, _, old_total) = HashMap![K, V].block_layout(old_slots);
-        self.arena.free(old_states, old_total);
     }
+    if old_slots == 0 {
+        return;
+    }
+    const (_, _, old_total) = HashMap![K, V].block_layout(old_slots);
+    self.arena.free(old_states, old_total);
+}
 
-    /// Adds or replaces the value of `key` and returns the replaced value.
-    @[unsafe]
-    pub fun insert(self: *mut Self, key: K, val: V) -> Option![V] {
-        self.arena.check();
-        const hash = core.hash_of_key(key.&, self.seed);
-        const found = self.find_hashed(key.&, hash);
-        if found < self.slots {
-            const old = ptr_read![V](self.val_slot(found));
-            ptr_write![V](self.val_slot(found), move val);
-            return Option![V].Some(old);
-        }
-        // Removed entries count too: lookups only stop at a group with an EMPTY slot.
-        if self.length + self.tombstones + 1 > self.cap() {
-            self.rehash(if (self.length + 1) * 2 > self.cap() { yield core.grown(self.slots, LEAST_SLOTS); } else { yield self.slots; });
-        }
-        const mask = self.slots / 8 - 1;
-        var g = (hash as usize) & mask;
-        var step: usize = 1;
-        var free = self.group(g) & HIGH_BITS;
-        for free == 0 {
-            g = (g + step) & mask;
-            step += 1;
-            free = self.group(g) & HIGH_BITS;
-        }
-        const idx = g * 8 + (free.trailing_zeros() / 8) as usize;
-        if self.state(idx) == 2 {
-            self.tombstones -= 1;
-        }
-        ptr_write![u8](ptr_offset(self.states, idx), (hash >> 57) as u8);
-        ptr_write![K](self.key_slot(idx), move key);
-        ptr_write![V](self.val_slot(idx), move val);
-        self.length += 1;
+/// Adds or replaces the value of `key` and returns the replaced value.
+@[unsafe]
+pub fun HashMap![K, V].insert(self: *mut Self, key: K, val: V) -> Option![V] {
+    self.arena.check();
+    const hash = core.hash_of_key(key.&, self.seed);
+    const found = self.find_hashed(key.&, hash);
+    if found < self.slots {
+        const old = ptr_read![V](self.val_slot(found));
+        ptr_write![V](self.val_slot(found), move val);
+        return Option![V].Some(old);
+    }
+    // Removed entries count too: lookups only stop at a group with an EMPTY slot.
+    if self.length + self.tombstones + 1 > self.cap() {
+        self.rehash(if (self.length + 1) * 2 > self.cap() { yield core.grown(self.slots, LEAST_SLOTS); } else { yield self.slots; });
+    }
+    const mask = self.slots / 8 - 1;
+    var g = (hash as usize) & mask;
+    var step: usize = 1;
+    var free = self.group(g) & HIGH_BITS;
+    for free == 0 {
+        g = (g + step) & mask;
+        step += 1;
+        free = self.group(g) & HIGH_BITS;
+    }
+    const idx = g * 8 + (free.trailing_zeros() / 8) as usize;
+    if self.state(idx) == 2 {
+        self.tombstones -= 1;
+    }
+    ptr_write![u8](ptr_offset(self.states, idx), (hash >> 57) as u8);
+    ptr_write![K](self.key_slot(idx), move key);
+    ptr_write![V](self.val_slot(idx), move val);
+    self.length += 1;
+    return Option![V].None;
+}
+
+@[unsafe]
+pub fun HashMap![K, V].get(self: *Self, key: core.Lent![K]) -> Option![*V] {
+    const idx = self.find(key.&);
+    if idx == self.slots {
+        return Option![*V].None;
+    }
+    return Option![*V].Some(self.val_slot(idx) as *V);
+}
+
+@[unsafe]
+pub fun HashMap![K, V].get_mut(self: *mut Self, key: core.Lent![K]) -> Option![*mut V] {
+    const idx = self.find(key.&);
+    if idx == self.slots {
+        return Option![*mut V].None;
+    }
+    return Option![*mut V].Some(self.val_slot(idx) as *mut V);
+}
+
+/// The address of the value of `key`; the program stops when there is none.
+@[unsafe]
+fun HashMap![K, V].checked_slot(self: *Self, key: core.Lent![K]) -> RawPtr {
+    const idx = self.find(key.&);
+    if idx == self.slots {
+        slang_rt_panic(str_ptr("RT0019"), str_ptr("the HashMap has no such key"));
+    }
+    return self.val_slot(idx);
+}
+
+pub fun HashMap![K, V].contains(self: *Self, key: core.Lent![K]) -> bool {
+    return self.find(key.&) < self.slots;
+}
+
+/// Removes `key` and returns its value.
+@[unsafe]
+pub fun HashMap![K, V].remove(self: *mut Self, key: core.Lent![K]) -> Option![V] {
+    const idx = self.find(key.&);
+    if idx == self.slots {
         return Option![V].None;
     }
+    self.mark_deleted(idx);
+    self.length -= 1;
+    self.tombstones += 1;
+    drop_in_place![K](self.key_slot(idx));
+    return Option![V].Some(ptr_read![V](self.val_slot(idx)));
+}
 
-    @[unsafe]
-    pub fun get(self: *Self, key: core.Lent![K]) -> Option![*V] {
-        const idx = self.find(key.&);
-        if idx == self.slots {
-            return Option![*V].None;
+@[unsafe]
+pub fun HashMap![K, V].clear(self: *mut Self) {
+    self.arena.check();
+    if self.slots == 0 {
+        return;
+    }
+    for var i: usize = 0; i < self.slots; i += 1 {
+        if self.state(i) == 1 {
+            drop_in_place![K](self.key_slot(i));
+            drop_in_place![V](self.val_slot(i));
         }
-        return Option![*V].Some(self.val_slot(idx) as *V);
     }
+    slang_rt_mem_set(self.states, EMPTY as i32, self.slots as i64);
+    self.length = 0;
+    self.tombstones = 0;
+}
 
-    @[unsafe]
-    pub fun get_mut(self: *mut Self, key: core.Lent![K]) -> Option![*mut V] {
-        const idx = self.find(key.&);
-        if idx == self.slots {
-            return Option![*mut V].None;
-        }
-        return Option![*mut V].Some(self.val_slot(idx) as *mut V);
-    }
-
-    /// The address of the value of `key`; the program stops when there is none.
-    @[unsafe]
-    fun checked_slot(self: *Self, key: core.Lent![K]) -> RawPtr {
-        const idx = self.find(key.&);
-        if idx == self.slots {
-            slang_rt_panic(str_ptr("RT0019"), str_ptr("the HashMap has no such key"));
-        }
-        return self.val_slot(idx);
-    }
-
-    @[unsafe]
-    op [](self: *Self, key: core.Lent![K]) -> *V {
-        return self.checked_slot(key) as *V;
-    }
-
-    /// Only replaces a value that is there; `insert` adds one.
-    @[unsafe]
-    op []mut(self: *mut Self, key: core.Lent![K]) -> *mut V {
-        return self.checked_slot(key) as *mut V;
-    }
-
-    pub fun contains(self: *Self, key: core.Lent![K]) -> bool {
-        return self.find(key.&) < self.slots;
-    }
-
-    /// Removes `key` and returns its value.
-    @[unsafe]
-    pub fun remove(self: *mut Self, key: core.Lent![K]) -> Option![V] {
-        const idx = self.find(key.&);
-        if idx == self.slots {
-            return Option![V].None;
-        }
-        self.mark_deleted(idx);
-        self.length -= 1;
-        self.tombstones += 1;
-        drop_in_place![K](self.key_slot(idx));
-        return Option![V].Some(ptr_read![V](self.val_slot(idx)));
-    }
-
-    @[unsafe]
-    pub fun clear(self: *mut Self) {
-        self.arena.check();
-        if self.slots == 0 {
-            return;
-        }
-        for var i: usize = 0; i < self.slots; i += 1 {
-            if self.state(i) == 1 {
-                drop_in_place![K](self.key_slot(i));
-                drop_in_place![V](self.val_slot(i));
-            }
-        }
-        slang_rt_mem_set(self.states, EMPTY as i32, self.slots as i64);
-        self.length = 0;
-        self.tombstones = 0;
-    }
-
-    @[unsafe]
-    pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap()})" as str);
-    }
-
-    @[unsafe]
-    pub fun drop(self: *mut Self) {
-        if self.slots != 0 and self.arena.is_live() {
-            self.clear();
-            const (_, _, total) = HashMap![K, V].block_layout(self.slots);
-            self.arena.free(self.states, total);
-        }
-        self.length = 0;
-        self.slots = 0;
-    }
+@[unsafe]
+pub fun HashMap![K, V].repr(self: *Self, buf: *mut FmtBuf) {
+    buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap()})" as str);
 }
 
 /// A copy of the value of `key`, or `fallback` when there is none.

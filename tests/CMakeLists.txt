@@ -48,7 +48,6 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/scripts/check_code_shape.py
             --root ${PROJECT_SOURCE_DIR}
-            --skip-sl-structs
             --strict
     )
     add_test(
