@@ -3,7 +3,7 @@
 @[target_feature("aes,pclmul")]
 fun aes_kernel(x: i64) -> i64 {
     if target_has("aes") and target_has("pclmul") {
-        return x + 1;
+        return x.wrapping_add(1);
     }
     return 0;
 }
@@ -15,9 +15,9 @@ fun aes_kernel(x: i64) -> i64 {
 @[noinline]
 fun baseline(x: i64) -> i64 {
     if target_has("avx512f") {
-        return x + 999;
+        return x.wrapping_add(999);
     }
-    return x + 2;
+    return x.wrapping_add(2);
 }
 // CHECK: define {{.*}}i64 @_.baseline(i64{{.*}})
 // CHECK-NOT: add i64 {{.*}}, 999

@@ -1,9 +1,9 @@
 //@ rule: unsafe.intrinsic
-@[intrinsic("not_an_intrinsic")] //~ S0052
-fun bad_name(x: u32) -> u32;
+@[intrinsic("not_an_intrinsic")]
+fun bad_name(x: u32) -> u32; //~ S0052
 
-@[intrinsic("llvm.bswap")]        //~ S0052
-fun bad_sig(x: u8) -> u8;
+@[intrinsic("llvm.bswap")]
+fun bad_sig(x: u8) -> u8; //~ S0052
 
 @[intrinsic("llvm.bswap")]
 fun bswap32(x: u32) -> u32;
