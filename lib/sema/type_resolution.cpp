@@ -3,6 +3,7 @@
 
 #include "interface_values.hpp"
 #include "lengths.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -142,7 +143,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 if (struct_decls_.contains(name)) {
                     const auto* sdecl = struct_decls_.at(name);
                     if (!sdecl->generics.empty()) {
-                        return instantiate_generic_struct(
+                        return Generics(*this).instantiate_generic_struct(
                             name, sdecl, t.generic_args, type_env,
                             self_struct, node->span);
                     }
@@ -152,7 +153,7 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                 if (enum_decls_.contains(name)) {
                     const auto* edecl = enum_decls_.at(name);
                     if (!edecl->generics.empty()) {
-                        return instantiate_generic_enum(
+                        return Generics(*this).instantiate_generic_enum(
                             name, edecl, t.generic_args, type_env,
                             self_struct, node->span);
                     }

@@ -76,12 +76,19 @@ public:
         }
     }
 
+    /// @brief Dereferences an item value for `check_unique`.
+    /// @tparam Item Value item type.
+    /// @param item Item reference.
+    /// @return Reference to @p item.
     template <typename Item>
     static const Item& deref_item(const Item& item)
     {
         return item;
     }
 
+    /// @brief Dereferences a `FunDecl*` for `check_unique`.
+    /// @param item Function declaration pointer.
+    /// @return Reference to the declaration.
     static const ast::FunDecl& deref_item(const ast::FunDecl* item)
     {
         return *item;
@@ -89,11 +96,18 @@ public:
 
     // module_analyzer.cpp
 
+    /// @brief `pass2_lower_bodies`.
     void pass2_lower_bodies();
 
     /// @brief Adds an `extern` function or an intrinsic, which have no body.
     /// @param name Canonical name in `fn_sigs_`.
     void declare_bodyless(const std::string& name);
+    /// @brief `lower_function`.
+    /// @param canonical_name Input parameter.
+    /// @param decl Input parameter.
+    /// @param owner_struct Input parameter.
+    /// @param type_env Input parameter.
+    /// @param is_monomorphized Input parameter.
     void lower_function(const std::string& canonical_name,
                         const ast::FunDecl* decl,
                         const std::string& owner_struct,
@@ -103,6 +117,7 @@ public:
     /// @brief Reports structs/enums that contain themselves by value (infinite size).
     void check_finite_layouts();
 
+    /// @brief `propagate_call_graph_effects`.
     void propagate_call_graph_effects();
 
     /// @brief Records the modules that a file imports.
@@ -125,10 +140,19 @@ public:
 
     // declarations.cpp
 
+    /// @brief `index_program_items`.
+    /// @param prog Input parameter.
+    /// @param prefix Input parameter.
     void index_program_items(const ast::Program* prog,
                              std::string_view prefix);
+    /// @brief `pass1_index_symbols`.
+    /// @param programs Input parameter.
+    /// @param imports Input parameter.
     void pass1_index_symbols(std::span<const ast::Program* const> programs,
                              std::span<const ImportedModule> imports);
+    /// @brief `check_duplicate`.
+    /// @param name Input parameter.
+    /// @param span Input parameter.
     void check_duplicate(std::string_view name, source::SourceSpan span);
 
     /// @brief Checks the marks of a function: each must exist (`S0052`), and
@@ -138,20 +162,43 @@ public:
     void check_function_marks(const ast::FunDecl& decl, bool may_test);
 
     /// @brief Checks the type and value parameter names of one function.
+    /// @param decl Input parameter.
     void check_signature_names(const ast::FunDecl& decl);
 
+    /// @brief `register_struct_decl`.
+    /// @param decl Input parameter.
+    /// @param prefix Input parameter.
     void register_struct_decl(const ast::StructDecl* decl,
                               std::string_view prefix = {});
+    /// @brief `register_enum_decl`.
+    /// @param decl Input parameter.
+    /// @param prefix Input parameter.
     void register_enum_decl(const ast::EnumDecl* decl,
                             std::string_view prefix = {});
+    /// @brief `register_interface_decl`.
+    /// @param decl Input parameter.
+    /// @param prefix Input parameter.
     void register_interface_decl(const ast::InterfaceDecl* decl,
                                  std::string_view prefix = {});
+    /// @brief `register_alias_decl`.
+    /// @param decl Input parameter.
+    /// @param prefix Input parameter.
     void register_alias_decl(const ast::TypeAliasDecl* decl,
                              std::string_view prefix = {});
+    /// @brief `register_const_decl`.
+    /// @param decl Input parameter.
+    /// @param prefix Input parameter.
     void register_const_decl(const ast::ConstDecl* decl,
                              std::string_view prefix = {});
+    /// @brief `register_fun_decl`.
+    /// @param decl Input parameter.
+    /// @param prefix Input parameter.
     void register_fun_decl(const ast::FunDecl* decl,
                            std::string_view prefix = {});
+    /// @brief `populate_concrete_struct`.
+    /// @param canonical_name Input parameter.
+    /// @param decl Input parameter.
+    /// @param type_env Input parameter.
     void populate_concrete_struct(
         const std::string& canonical_name, const ast::StructDecl* decl,
         const std::map<std::string, TypeId>& type_env);
@@ -186,60 +233,25 @@ public:
     /// @return Declaration span, or an empty span for synthesized types.
     source::SourceSpan type_decl_span(const std::string& name) const;
 
+    /// @brief `populate_concrete_enum`.
+    /// @param canonical_name Input parameter.
+    /// @param decl Input parameter.
+    /// @param type_env Input parameter.
     void populate_concrete_enum(const std::string& canonical_name,
                                 const ast::EnumDecl* decl,
                                 const std::map<std::string, TypeId>& type_env);
+    /// @brief `populate_interface`.
+    /// @param name Input parameter.
+    /// @param decl Input parameter.
     void populate_interface(const std::string& name,
                             const ast::InterfaceDecl* decl);
+    /// @brief `resolve_fun_signature`.
+    /// @param sig Input parameter.
+    /// @param type_env Input parameter.
+    /// @param self_struct Input parameter.
     void resolve_fun_signature(FnSig& sig,
                                const std::map<std::string, TypeId>& type_env,
                                const std::string& self_struct);
-
-    // constants.cpp
-
-    void resolve_top_const(const std::string& name, const ast::ConstDecl* decl);
-
-    /// @brief Returns the type a constant has when none is written.
-    [[nodiscard]] TypeId const_value_type(const ConstValue& value) const;
-
-    /// @brief Reports an initializer that cannot be evaluated (`S0003`), unless
-    ///        it uses a constant that has an error of its own.
-    /// @param name Constant being defined.
-    /// @param span Initializer.
-    void report_not_constant(std::string_view name, source::SourceSpan span);
-
-    /// @brief Reports a folded value that cannot have type @p type.
-    /// @param what Names the value in the message.
-    void require_const_type(const ConstValue& value, TypeId type,
-                            std::string_view what, source::SourceSpan span);
-
-    /// @brief Folds one module constant and records it.
-    void define_const(const std::string& name, const ast::ConstDecl* decl);
-
-    /// @brief Folds a constant array, written as a list or `[value; length]`.
-    /// @param expected Written type, or `kInvalidTypeId`.
-    void define_const_array(const std::string& name,
-                            const ast::ConstDecl* decl,
-                            const ast::ArrayLitExpr& list, TypeId expected);
-
-    /// @brief Evaluates the length of an array type or `[value; length]`.
-    /// @return The length, or nothing after a diagnostic (`S0007`).
-    std::optional<std::uint64_t> array_length(const ast::Expr* expr);
-
-    /// @brief Returns the value of a constant, which it resolves first.
-    /// @param name Full name, with its module.
-    /// @return The value, or nothing when there is no such constant, it is an
-    ///         array, or it has an error (then `const_failed_` is set).
-    std::optional<ConstValue> const_value_of(const std::string& name);
-
-    std::optional<ConstValue> eval_const_expr(const ast::Expr* expr,
-                                              TypeId /*expected*/);
-    TypeId default_int_type_for_literal(const BigInt& val) const;
-    void validate_int_fits_type(const BigInt& val, TypeId target,
-                                source::SourceSpan span);
-
-    /// @brief Reports text that is not UTF-8 (`S0040`).
-    void require_text(std::string_view text, source::SourceSpan span);
 
     // type_resolution.cpp
 
@@ -252,152 +264,6 @@ public:
                         const std::map<std::string, TypeId>& type_env,
                         const std::string& self_struct);
 
-    // generics.cpp
-
-    TypeId instantiate_generic_struct(
-        const std::string& base_name, const ast::StructDecl* decl,
-        std::span<const ast::TypeNode*> ast_args,
-        const std::map<std::string, TypeId>& type_env,
-        const std::string& self_struct, source::SourceSpan span);
-
-    /// @brief Instantiates generic struct @p base_name with resolved arguments.
-    TypeId instantiate_generic_struct(const std::string& base_name,
-                                      const ast::StructDecl* decl,
-                                      const std::vector<TypeId>& args,
-                                      source::SourceSpan span);
-
-    TypeId instantiate_generic_enum(
-        const std::string& base_name, const ast::EnumDecl* decl,
-        std::span<const ast::TypeNode*> ast_args,
-        const std::map<std::string, TypeId>& type_env,
-        const std::string& self_struct, source::SourceSpan span);
-
-    /// @brief Instantiates generic enum @p base_name with resolved arguments.
-    TypeId instantiate_generic_enum(const std::string& base_name,
-                                    const ast::EnumDecl* decl,
-                                    const std::vector<TypeId>& args,
-                                    source::SourceSpan span);
-
-    std::string instantiate_generic_fun(
-        const std::string& base_name, const std::vector<TypeId>& gargs,
-        source::SourceSpan span);
-
-    /// @brief Matches a parameter type pattern against an argument type, binding type parameters.
-    /// @param pat Declared parameter type.
-    /// @param actual Type of the argument.
-    /// @param names Type parameters being inferred.
-    /// @param out Bindings found so far; the first binding of a name wins.
-    void unify_generic(const ast::TypeNode* pat, TypeId actual,
-                       const std::set<std::string_view>& names,
-                       std::map<std::string_view, TypeId>& out);
-
-    /// @brief Infers type arguments for a generic callee from its call arguments.
-    ///
-    /// Arguments whose parameter type mentions a type parameter are lowered once
-    /// here and kept in `site.lowered`. Bare literals are left for later so they
-    /// can still adopt the inferred type; they only decide a parameter (through
-    /// their default type) when nothing else does.
-    /// @param generics Type parameters to infer.
-    /// @param params Declared parameters of the callee.
-    /// @param site Call being lowered.
-    /// @param what Callee name for diagnostics.
-    /// @return Type arguments in declaration order, or `std::nullopt` after a diagnostic.
-    std::optional<std::vector<TypeId>>
-    infer_generic_args(std::span<const ast::GenericParam> generics,
-                       std::span<const ast::Param> params, CallSite& site,
-                       std::string_view what);
-
-    // bounds.cpp
-
-    /// @brief Resolves one bound of a type parameter.
-    /// @param node Bound as written.
-    /// @param env Type parameters the bound may mention.
-    /// @return The bound, or nothing after a diagnostic.
-    std::optional<Bound> resolve_bound(const ast::TypeNode* node,
-                                       const std::map<std::string, TypeId>& env);
-
-    /// @brief Returns whether @p type is or is built from a type parameter.
-    [[nodiscard]] bool mentions_param(TypeId type) const;
-
-    /// @brief Replaces the placeholders of an interface method signature.
-    /// @param type Type as the interface writes it.
-    /// @param self Type that stands for `Self`.
-    /// @param iface Interface the signature belongs to.
-    /// @param env Its type parameters and their arguments.
-    TypeId substitute(TypeId type, TypeId self, TypeId iface,
-                      const std::map<TypeId, TypeId>& env);
-
-    /// @brief Maps the type parameters of the interface in @p bound to the
-    ///        arguments the bound gives.
-    [[nodiscard]] std::map<TypeId, TypeId> interface_env(const Bound& bound);
-
-    /// @brief Spells a method signature for a diagnostic.
-    [[nodiscard]] std::string signature_text(std::span<const TypeId> params,
-                                             TypeId ret) const;
-
-    /// @brief Gives the type parameters of a method the names and bounds that
-    ///        an interface declares for them, so that signatures compare.
-    ///        Replaces those bounds in `param_bounds_`.
-    /// @param problem Set to why the parameters do not fit, if they do not.
-    /// @return The signature in terms of the interface.
-    FnSig as_interface_declares(FnSig sig, std::uint32_t iface_id,
-                                const std::string& method,
-                                std::string& problem);
-
-    /// @brief Lists what @p concrete lacks to satisfy the interface in
-    ///        @p bound; empty when nothing.
-    std::vector<std::string> interface_problems(TypeId concrete,
-                                                const Bound& bound);
-
-    /// @brief Reports that @p type does not meet @p bound, if so (`S0008`).
-    /// @param span Where to report it; nothing is reported without one.
-    bool check_bound(TypeId type, const Bound& bound,
-                     std::optional<source::SourceSpan> span);
-
-    /// @brief Checks type arguments against the bounds of their parameters.
-    /// @return Whether they all fit; errors have been reported otherwise.
-    bool check_generic_bounds(std::span<const ast::GenericParam> gparams,
-                              const std::vector<TypeId>& gargs,
-                              const std::string& module_prefix,
-                              std::optional<source::SourceSpan> span);
-
-    /// @brief Makes placeholders for @p generics, records their bounds, and
-    ///        adds them to @p env.
-    /// @return The placeholders in declaration order.
-    std::vector<TypeId>
-    declare_params(std::span<const ast::GenericParam> generics,
-                   std::map<std::string, TypeId>& env);
-
-    /// @brief Lowers one body whose types may be placeholders.
-    void check_body(const std::string& name, const ast::FunDecl* decl,
-                    const std::string& owner,
-                    const std::map<std::string, TypeId>& env);
-
-    /// @brief Checks the generic methods of @p owner, whose own type
-    ///        parameters are in @p outer.
-    void check_generic_methods(const std::string& owner,
-                               std::span<const ast::FunDecl* const> methods,
-                               const std::map<std::string, TypeId>& outer);
-
-    /// @brief Instantiates each generic type with its own placeholders and
-    ///        checks its methods.
-    void check_generic_types();
-
-    /// @brief Checks generic functions and the generic methods of plain types.
-    void check_generic_functions();
-
-    /// @brief Checks the defaults of a function, also when no call uses them.
-    /// @param name Canonical name in `fn_sigs_`.
-    /// @param decl The function.
-    /// @param owner Type it is a method of, or empty.
-    /// @param env Types of its type parameters.
-    void check_defaults(const std::string& name, const ast::FunDecl* decl,
-                        const std::string& owner,
-                        const std::map<std::string, TypeId>& env);
-
-    /// @brief Checks the defaults of all functions that check_body() has not seen.
-    void check_concrete_defaults();
-
     // conversions.cpp
 
     /// @brief Converts a region-tracked pointer to a plain one.
@@ -406,10 +272,15 @@ public:
     std::unique_ptr<HirExpr> to_plain_pointer(std::unique_ptr<HirExpr> e);
 
     /// @brief Gives a method with `self: *Self` what a `*mut` object leads to.
+    /// @param self Input parameter.
+    /// @param wanted Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> to_read_only(std::unique_ptr<HirExpr> self,
                                           TypeId wanted);
 
     /// @brief Views a `String` as a `str`; other values are returned as they are.
+    /// @param value Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lend_string(std::unique_ptr<HirExpr> value);
 
     /// @brief Lowers an `as` that lends: to `str`, to bytes, or to a slice.
@@ -420,10 +291,15 @@ public:
     bool lend_as(std::unique_ptr<HirExpr>& value, TypeId to,
                  source::SourceSpan span);
 
+    /// @brief `wrap_implicit_conversion`.
+    /// @param res Input parameter.
+    /// @param expected Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> wrap_implicit_conversion(
         std::unique_ptr<HirExpr> res, TypeId expected);
 
     /// @brief Reports a statement that loses a value (`S0037`).
+    /// @param value Input parameter.
     void check_used_result(const HirExpr& value);
 
     /// @brief Checks that `?` can hand its failure to the current function.
@@ -435,22 +311,52 @@ public:
 
     // scopes.cpp
 
+    /// @brief `push_scope`.
+    /// @param label Input parameter.
+    /// @param is_loop Input parameter.
+    /// @param is_region Input parameter.
+    /// @param region_local Input parameter.
+    /// @param yields Input parameter.
     void push_scope(std::string_view label, bool is_loop, bool is_region,
                     std::optional<LocalId> region_local,
                     YieldInfo* yields = nullptr);
+    /// @brief `pop_scope`.
     void pop_scope();
+    /// @brief `declare_local`.
+    /// @param name Input parameter.
+    /// @param type Input parameter.
+    /// @param is_const Input parameter.
+    /// @param is_param Input parameter.
+    /// @param span Input parameter.
+    /// @param region_depth Input parameter.
+    /// @param region_local Input parameter.
+    /// @param const_val Input parameter.
+    /// @return Computed result.
     LocalId declare_local(std::string_view name, TypeId type, bool is_const,
                           bool is_param, source::SourceSpan span,
                           std::optional<std::size_t> region_depth,
                           std::optional<LocalId> region_local,
                           std::optional<ConstValue> const_val);
+    /// @brief `lookup_local`.
+    /// @param name Input parameter.
+    /// @return Computed result.
     ScopeLocal* lookup_local(std::string_view name) noexcept;
+    /// @brief `lower_block`.
+    /// @param blk Input parameter.
+    /// @param label Input parameter.
+    /// @param is_loop Input parameter.
+    /// @param is_region Input parameter.
+    /// @param region_local Input parameter.
+    /// @param yields Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirBlock>
     lower_block(const ast::BlockStmt* blk, std::string_view label, bool is_loop,
                 bool is_region, std::optional<LocalId> region_local,
                 YieldInfo* yields);
 
     /// @brief Type of a construct once all its `yield` statements are lowered.
+    /// @param yields Input parameter.
+    /// @return Computed result.
     [[nodiscard]] TypeId result_type(const YieldInfo& yields) const;
 
     /// @brief Lowers the value of a `yield` and settles the type it agrees on.
@@ -460,16 +366,24 @@ public:
     std::unique_ptr<HirExpr> lower_yielded(const ast::Expr* value,
                                            YieldInfo& yields);
 
+    /// @brief `find_target_scope`.
+    /// @param label Input parameter.
+    /// @param must_be_loop Input parameter.
+    /// @param span Input parameter.
+    /// @param kw Input parameter.
+    /// @return Computed result.
     std::optional<std::size_t>
     find_target_scope(std::string_view label, bool must_be_loop,
                       source::SourceSpan span, std::string_view kw);
 
     /// @brief Reports that the active region of a `region` block would leave it.
+    /// @param span Input parameter.
     void report_active_region(source::SourceSpan span);
 
     /// @brief Reports @p value if it is the active region of a `region` block
     ///        (`S0039`).
     /// @return Whether it was.
+    /// @param value Input parameter.
     bool reject_region(const HirExpr& value);
 
     /// @brief Lowers the region given to a call with `@(region: r)`.
@@ -483,61 +397,110 @@ public:
 
     /// @brief Reports @p what outside a function marked `@[unsafe]` (`S0038`).
     /// @return Whether the current function is marked.
+    /// @param what Input parameter.
+    /// @param span Input parameter.
     bool require_unsafe(std::string_view what, source::SourceSpan span);
 
     // statements.cpp
 
+    /// @brief `lower_stmt`.
+    /// @param stmt Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_stmt(const ast::Stmt* stmt);
 
     /// @brief Lowers `const` and `var` declarations.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_var_decl(const ast::VarDeclStmt& s,
                                             source::SourceSpan span);
 
     /// @brief Lowers `const (a, b) = pair;`.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_tuple_decl(const ast::VarDeclStmt& s,
                                               source::SourceSpan span);
 
     /// @brief Lowers plain and compound assignment.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_assign_stmt(const ast::AssignStmt& s,
                                                source::SourceSpan span);
 
     /// @brief Lowers `channel <- value`.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_send_stmt(const ast::ChannelSendStmt& s,
                                              source::SourceSpan span);
 
     /// @brief Lowers `return`.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_return_stmt(const ast::ReturnStmt& s,
                                                source::SourceSpan span);
 
     /// @brief Lowers `break`.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_break_stmt(const ast::BreakStmt& s,
                                               source::SourceSpan span);
 
     /// @brief Lowers `continue`.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_continue_stmt(const ast::ContinueStmt& s,
                                                  source::SourceSpan span);
 
     /// @brief Lowers `yield`.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_yield_stmt(const ast::YieldStmt& s,
                                               source::SourceSpan span);
 
     /// @brief Lowers an expression used as a statement.
+    /// @param s Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_expr_stmt(const ast::ExprStmt& s,
                                              source::SourceSpan span);
 
+    /// @brief `lower_for_stmt`.
+    /// @param fs Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirStmt> lower_for_stmt(const ast::ForStmt& fs,
                                             source::SourceSpan span);
 
     // expressions.cpp
 
+    /// @brief `lower_expr`.
+    /// @param expr Input parameter.
+    /// @param expected Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_expr(const ast::Expr* expr, TypeId expected);
+    /// @brief `lower_expr_inner`.
+    /// @param expr Input parameter.
+    /// @param expected Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_expr_inner(const ast::Expr* expr,
                                               TypeId expected);
 
     /// @brief Lowers `self`.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_self_expr(source::SourceSpan span);
 
     /// @brief Lowers `value as Type`.
+    /// @param e Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_cast_expr(const ast::CastExpr& e,
                                              source::SourceSpan span);
 
@@ -547,84 +510,78 @@ public:
     std::unique_ptr<HirExpr> deref(std::unique_ptr<HirExpr> tgt);
 
     /// @brief Lowers `target[index]`.
+    /// @param e Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_index_expr(const ast::IndexExpr& e,
                                               source::SourceSpan span);
 
     /// @brief Lowers `target[start..end]`.
+    /// @param e Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_slice_expr(const ast::SliceExpr& e,
                                               source::SourceSpan span);
 
     /// @brief Lowers `pointer.*`.
+    /// @param e Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_deref_expr(const ast::DerefExpr& e,
                                               source::SourceSpan span);
 
     /// @brief Lowers `place.&` and `place.&mut`.
+    /// @param e Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_addr_of_expr(const ast::AddrOfExpr& e,
                                                 source::SourceSpan span);
 
     /// @brief Lowers `value?`.
+    /// @param e Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_try_expr(const ast::TryExpr& e,
                                             source::SourceSpan span);
 
     /// @brief Lowers an `if` expression.
+    /// @param e Input parameter.
+    /// @param expected Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_if_expr(const ast::IfExpr& e,
                                            TypeId expected,
                                            source::SourceSpan span);
 
     /// @brief Lowers a labelled block used as a value.
+    /// @param e Input parameter.
+    /// @param expected Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_block_expr(const ast::BlockExpr& e,
                                               TypeId expected,
                                               source::SourceSpan span);
 
     /// @brief Lowers a `region` block.
+    /// @param e Input parameter.
+    /// @param expected Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_region_expr(const ast::RegionExpr& e,
                                                TypeId expected,
                                                source::SourceSpan span);
 
+    /// @brief `lower_closure`.
+    /// @param cl Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_closure(const ast::ClosureExpr& cl,
                                            source::SourceSpan span);
 
     /// @brief Builds a placeholder for an expression that failed to lower.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> error_expr(source::SourceSpan span);
-
-    // literals.cpp
-
-    /// @brief Lowers an integer literal, which takes the expected number type.
-    std::unique_ptr<HirExpr> lower_int_lit(const ast::IntLitExpr& e,
-                                           TypeId expected,
-                                           source::SourceSpan span);
-
-    /// @brief Lowers a float literal, which takes the expected float type.
-    std::unique_ptr<HirExpr> lower_float_lit(const ast::FloatLitExpr& e,
-                                             TypeId expected,
-                                             source::SourceSpan span);
-
-    /// @brief Lowers a text or byte string literal.
-    std::unique_ptr<HirExpr> lower_string_lit(const ast::StringLitExpr& e,
-                                              source::SourceSpan span);
-
-    /// @brief Checks that values of a type can be shown as a specifier says
-    ///        (`S0058`).
-    /// @param spec Specifier.
-    /// @param type Type of the value.
-
-    /// @brief Lowers `f"..."`, which builds a `String`.
-    std::unique_ptr<HirExpr> lower_format_string(const ast::FormatStringExpr& e,
-                                                 source::SourceSpan span);
-
-    /// @brief Lowers `[a, b]` and `[value; length]`.
-    std::unique_ptr<HirExpr> lower_array_lit(const ast::ArrayLitExpr& e,
-                                             TypeId expected,
-                                             source::SourceSpan span);
-
-    /// @brief Lowers `(a, b)`.
-    std::unique_ptr<HirExpr> lower_tuple_lit(const ast::TupleLitExpr& e,
-                                             TypeId expected,
-                                             source::SourceSpan span);
-
-    std::unique_ptr<HirExpr> lower_struct_lit(const ast::StructLitExpr& sl,
-                                              TypeId expected,
-                                              source::SourceSpan span);
 
     // names.cpp
 
@@ -641,8 +598,14 @@ public:
 
     /// @brief Lowers a name in front of `.` or `(`, where types, modules, and
     ///        built-in functions may stand as well as values.
+    /// @param expr Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_name_or_value(const ast::Expr* expr);
 
+    /// @brief `lower_ident_expr`.
+    /// @param id Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_ident_expr(const ast::IdentExpr& id,
                                               source::SourceSpan span);
 
@@ -671,6 +634,11 @@ public:
                                             TypeId expected,
                                             source::SourceSpan span);
 
+    /// @brief `lower_field_expr`.
+    /// @param f Input parameter.
+    /// @param expected Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_field_expr(const ast::FieldExpr& f,
                                               TypeId expected,
                                               source::SourceSpan span);
@@ -686,11 +654,17 @@ public:
 
     /// @brief Resolves `Type` or `mod.Type` used as the target of a static call.
     /// @return Canonical struct or enum name plus its explicit type arguments.
+    /// @param target Input parameter.
     std::optional<std::pair<std::string, std::span<const ast::TypeNode*>>>
     resolve_static_owner(const ast::Expr* target);
 
     // operators.cpp
 
+    /// @brief `lower_unary_expr`.
+    /// @param u Input parameter.
+    /// @param expected Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_unary_expr(const ast::UnaryExpr& u,
                                               TypeId expected,
                                               source::SourceSpan span);
@@ -704,125 +678,14 @@ public:
     bool check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                         source::SourceSpan span);
 
+    /// @brief `lower_binary_expr`.
+    /// @param b Input parameter.
+    /// @param expected Input parameter.
+    /// @param span Input parameter.
+    /// @return Computed result.
     std::unique_ptr<HirExpr> lower_binary_expr(const ast::BinaryExpr& b,
                                                TypeId expected,
                                                source::SourceSpan span);
-
-    // calls.cpp
-
-    /// @brief The active region, as the region argument of a constructor call.
-    ///
-    /// Only constructors receive a region without asking. The caller takes one of
-    /// its own only if @p ctor turns out to allocate.
-    /// @param ctor Constructor being called.
-    /// @param span Source span of the call.
-    /// @return Expression reading the active region.
-    std::unique_ptr<HirExpr> region_of_construction(const std::string& ctor,
-                                                    source::SourceSpan span);
-
-    /// @brief Returns whether a result can only hold references that the arguments
-    ///        held before, see `HirCall::returns_held`.
-    [[nodiscard]] bool returns_held(const FnSig& sig) const;
-
-    /// @brief Lowers the default value of a parameter for a call that leaves it
-    ///        out, with the names that its function sees, not its caller.
-    /// @param callee Signature of the function.
-    /// @param index The parameter.
-    std::unique_ptr<HirExpr> lower_default(const FnSig& callee,
-                                           std::size_t index);
-
-    /// @brief Declares the function that computes a default from the parameters
-    ///        before it, once, and plans its body.
-    /// @param function Canonical name of the function with the default.
-    /// @param index The parameter.
-    /// @return Name of the new function.
-    std::string declare_default(const std::string& function, std::size_t index);
-
-    /// @brief Reads a variable, or a parameter in the function of a default.
-    std::unique_ptr<HirExpr> read_local(const ScopeLocal& local,
-                                        source::SourceSpan span);
-
-    /// @brief Lowers a call to the known function, method, or constructor @p target.
-    ///        Every direct call syntax ends here, so all behave the same.
-    /// @param target Canonical callee name in `fn_sigs_`.
-    /// @param recv Lowered `self` argument, or `nullptr`.
-    /// @param site Call being lowered.
-    /// @return Typed call expression.
-    std::unique_ptr<HirExpr> build_direct_call(std::string target,
-                                               std::unique_ptr<HirExpr> recv,
-                                               CallSite site);
-
-    /// @brief Adapts a method receiver: takes its address when `self` is a pointer.
-    std::unique_ptr<HirExpr> pass_receiver(std::unique_ptr<HirExpr> recv,
-                                           const FnSig& sig);
-
-    /// @brief Lowers `Type(args...)`: a call of `Type.new`, inferring type
-    ///        arguments if omitted, or the zero value of a type without one.
-    /// @param base Canonical struct name in `struct_decls_`.
-    /// @param site Call being lowered; `generic_args` applies to the struct.
-    std::unique_ptr<HirExpr> lower_constructor_call(const std::string& base,
-                                                    CallSite site);
-
-    /// @brief Tells whether @p expr, such as `Vec` or `col.Vec![i64]`, names a type.
-    [[nodiscard]] bool names_type(const ast::Expr* expr);
-
-    /// @brief Tells whether a name without a module in front names a type.
-    /// @param written Name as written.
-    /// @param qualified Name with the module it is declared in.
-    [[nodiscard]] bool names_type(std::string_view written,
-                                  const std::string& qualified) const;
-
-    /// @brief Lowers `Type(args...)` for a name that `names_type` accepts.
-    /// @param path Name as written, after the module's if there is one.
-    /// @param qualified Name with the module it is declared in.
-    std::unique_ptr<HirExpr> lower_type_call(std::span<std::string_view> path,
-                                             const std::string& qualified,
-                                             CallSite site);
-
-    /// @brief Calls `new` of @p type, or gives the zero value if there is none.
-    std::unique_ptr<HirExpr> construct(TypeId type, CallSite site);
-
-    /// @brief Says why @p callee cannot be called, or nothing if it can.
-    [[nodiscard]] std::string not_callable(const HirExpr& callee) const;
-
-    /// @brief Lowers `Enum.Variant(args...)`.
-    /// @return Enum literal, or `nullptr` when @p variant does not exist.
-    std::unique_ptr<HirExpr> lower_variant_call(TypeId ety,
-                                                std::string_view variant,
-                                                std::span<const ast::Expr*> args,
-                                                source::SourceSpan span);
-
-    std::unique_ptr<HirExpr> lower_call_expr(const ast::CallExpr& call,
-                                             TypeId expected,
-                                             source::SourceSpan span,
-                                             bool is_coro_spawn);
-
-    /// @brief Lowers `Type(args...)`, `Type![T](args...)`, and `function(args...)`.
-    /// @return Null when @p id names neither a type nor a function.
-    std::unique_ptr<HirExpr> lower_named_call(const ast::IdentExpr& id,
-                                              const ast::CallExpr& call,
-                                              source::SourceSpan span,
-                                              bool is_coro_spawn);
-
-    /// @brief Infers the type arguments of `Type` in `Type.method(args...)`.
-    /// @return Canonical name of the type, or nothing after an error.
-    std::optional<std::string> infer_owner(const std::string& owner,
-                                           std::string_view method,
-                                           CallSite& site);
-
-    /// @brief Lowers `target.name(args...)`: a static method, an enum variant, a
-    ///        function of a module, or a method of a value.
-    /// @return Null when nothing of that name can be called.
-    std::unique_ptr<HirExpr> lower_field_call(const ast::FieldExpr& fld,
-                                              const ast::CallExpr& call,
-                                              TypeId expected,
-                                              source::SourceSpan span,
-                                              bool is_coro_spawn);
-
-    /// @brief Lowers a call of any other expression, such as a closure in a variable.
-    std::unique_ptr<HirExpr> lower_value_call(const ast::CallExpr& call,
-                                              source::SourceSpan span,
-                                              bool is_coro_spawn);
 
 };
 

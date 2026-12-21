@@ -2,6 +2,8 @@
 /// @brief `fits I for T { ... }` blocks, interfaces in patterns, and `fits`
 ///        tests.
 
+#include "bounds.hpp"
+#include "calls.hpp"
 #include "interface_values.hpp"
 
 #include "slang/support/format.hpp"
@@ -47,8 +49,8 @@ void InterfaceValues::check_fits(const ast::FitsDecl& fits, const std::string& p
     const ScopedModulePrefix in_module(s.cur_module_prefix_, prefix);
     const auto outer_bounds = s.param_bounds_;
     std::map<std::string, TypeId> env;
-    (void)s.declare_params(fits.owner_generics, env);
-    const auto bound = s.resolve_bound(fits.iface, env);
+    (void)Bounds(s).declare_params(fits.owner_generics, env);
+    const auto bound = Bounds(s).resolve_bound(fits.iface, env);
     const auto done = [&] { s.param_bounds_ = outer_bounds; };
     if (!bound) {
         done();
@@ -105,7 +107,7 @@ void InterfaceValues::check_fits(const ast::FitsDecl& fits, const std::string& p
                  en != s.enum_name_to_type_.end())
             type = en->second;
         if (type != kInvalidTypeId)
-            for (const std::string& p : s.interface_problems(type, *bound))
+            for (const std::string& p : Bounds(s).interface_problems(type, *bound))
                 detail += (detail.empty() ? "" : "; ") + p;
     }
     if (!detail.empty())
@@ -145,7 +147,7 @@ bool InterfaceValues::match_arm(TypeId target, TypeId scrutinee,
             const auto& kind = types.get(m).kind;
             if ((std::holds_alternative<StructType>(kind) ||
                  std::holds_alternative<EnumType>(kind)) &&
-                s.check_bound(m, bound, std::nullopt))
+                Bounds(s).check_bound(m, bound, std::nullopt))
                 arm.fitting.emplace_back(static_cast<std::int64_t>(i), m);
         }
         return true;
@@ -178,7 +180,7 @@ bool InterfaceValues::close_any_fits()
             if (!std::holds_alternative<StructType>(kind) &&
                 !std::holds_alternative<EnumType>(kind))
                 continue;
-            if (!s.check_bound(type, bound, std::nullopt))
+            if (!Bounds(s).check_bound(type, bound, std::nullopt))
                 continue;
             s.mod_.any_fits[iface].push_back(type);
             found = true;
@@ -191,14 +193,14 @@ std::optional<std::pair<TypeId, Bound>>
 InterfaceValues::type_test(const ast::CastExpr& e)
 {
     ModuleAnalyzer& s = sema_;
-    if (!e.is_fits || !s.names_type(e.operand))
+    if (!e.is_fits || !Calls(s).names_type(e.operand))
         return std::nullopt;
     const ast::TypeNode* written = type_written(e.operand);
     if (written == nullptr)
         return std::nullopt;
     const auto& env = *s.cur_type_env_;
     const TypeId type = s.resolve_type(written, env, s.cur_owner_struct_);
-    const auto bound = s.resolve_bound(e.target_type, env);
+    const auto bound = Bounds(s).resolve_bound(e.target_type, env);
     if (!bound || type == s.mod_.types.error_ty())
         return std::nullopt;
     return std::pair{type, *bound};
@@ -231,11 +233,11 @@ std::unique_ptr<HirExpr> InterfaceValues::fits(const ast::CastExpr& e,
 {
     ModuleAnalyzer& s = sema_;
     auto& types = s.mod_.types;
-    if (s.names_type(e.operand)) {
+    if (Calls(s).names_type(e.operand)) {
         // A type fits or not whatever the program does, so the answer is a
         // constant; in an instance of a generic function, for its arguments.
         const auto test = type_test(e);
-        const bool ok = test && s.check_bound(test->first, test->second, std::nullopt);
+        const bool ok = test && Bounds(s).check_bound(test->first, test->second, std::nullopt);
         return std::make_unique<HirExpr>(HirExpr{
             .type = types.bool_ty(), .span = span, .kind = HirBoolLit{.value = ok}});
     }

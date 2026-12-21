@@ -7,6 +7,8 @@
 #include "lengths.hpp"
 #include "builtins.hpp"
 #include "outside_methods.hpp"
+#include "calls.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "static_calls.hpp"
@@ -88,28 +90,28 @@ bool is_constructor(const FnSig& sig, const TypeTable& types)
 } // namespace
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::region_of_construction(const std::string& ctor,
+Calls::region_of_construction(const std::string& ctor,
                                        source::SourceSpan span)
 {
-    ctor_edges_[cur_fn_->name].insert(ctor);
+    a_.ctor_edges_[a_.cur_fn_->name].insert(ctor);
     HirCall region;
     region.callee_name = "__slang_active_region";
     return std::make_unique<HirExpr>(HirExpr{
-        .type = mod_.types.raw_ptr_ty(),
+        .type = a_.mod_.types.raw_ptr_ty(),
         .span = span,
         .kind = std::move(region),
     });
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_default(const FnSig& callee, std::size_t index)
+Calls::lower_default(const FnSig& callee, std::size_t index)
 {
     const ast::Param& param = callee.ast->params[index];
     const TypeId type = callee.param_types[index];
     if (default_reads_params(*callee.ast, index)) {
         HirCall call;
         call.callee_name = declare_default(callee.name, index);
-        const FnSig& computes = fn_sigs_.at(call.callee_name);
+        const FnSig& computes = a_.fn_sigs_.at(call.callee_name);
         for (std::size_t i = 0; i < index; ++i) {
             call.args.push_back(std::make_unique<HirExpr>(HirExpr{
                 .type = computes.param_types[i],
@@ -118,38 +120,38 @@ ModuleAnalyzer::lower_default(const FnSig& callee, std::size_t index)
                                        .is_lent = computes.lent_params[i]},
             }));
         }
-        call_edges_[cur_fn_->name].insert(call.callee_name);
+        a_.call_edges_[a_.cur_fn_->name].insert(call.callee_name);
         return std::make_unique<HirExpr>(
             HirExpr{.type = type,
                     .span = param.default_value->span,
                     .kind = std::move(call)});
     }
-    const ScopedModulePrefix in_module(cur_module_prefix_,
+    const ScopedModulePrefix in_module(a_.cur_module_prefix_,
                                        callee.module_prefix);
     static const std::map<std::string, TypeId> kNoParams;
-    const auto env = method_type_envs_.find(callee.name);
+    const auto env = a_.method_type_envs_.find(callee.name);
     const auto* outer_env = std::exchange(
-        cur_type_env_, env != method_type_envs_.end() ? &env->second
+        a_.cur_type_env_, env != a_.method_type_envs_.end() ? &env->second
                                                       : &kNoParams);
-    auto outer_owner = std::exchange(cur_owner_struct_, callee.owner_struct);
-    auto outer_scopes = std::exchange(scopes_, {});
+    auto outer_owner = std::exchange(a_.cur_owner_struct_, callee.owner_struct);
+    auto outer_scopes = std::exchange(a_.scopes_, {});
     const bool outer_unsafe = std::exchange(
-        cur_unsafe_,
+        a_.cur_unsafe_,
         std::ranges::any_of(callee.ast->attrs, [](const auto& attr) {
             return attr.name == "unsafe";
         }));
-    auto lowered = lower_expr(param.default_value, type);
-    cur_unsafe_ = outer_unsafe;
-    scopes_ = std::move(outer_scopes);
-    cur_owner_struct_ = std::move(outer_owner);
-    cur_type_env_ = outer_env;
+    auto lowered = a_.lower_expr(param.default_value, type);
+    a_.cur_unsafe_ = outer_unsafe;
+    a_.scopes_ = std::move(outer_scopes);
+    a_.cur_owner_struct_ = std::move(outer_owner);
+    a_.cur_type_env_ = outer_env;
     return lowered;
 }
 
-bool ModuleAnalyzer::returns_held(const FnSig& sig) const
+bool Calls::returns_held(const FnSig& sig) const
 {
-    const auto env = method_type_envs_.find(sig.name);
-    if (sig.ast == nullptr || env == method_type_envs_.end() ||
+    const auto env = a_.method_type_envs_.find(sig.name);
+    if (sig.ast == nullptr || env == a_.method_type_envs_.end() ||
         env->second.empty() ||
         !is_made_of_params(sig.ast->ret_type, env->second))
         return false;
@@ -165,20 +167,20 @@ bool ModuleAnalyzer::returns_held(const FnSig& sig) const
     if (!std::ranges::all_of(sig.ast->generics, is_plain))
         return false;
     const std::string owner = sig.owner_struct.substr(0, sig.owner_struct.find("__"));
-    if (const auto st = struct_decls_.find(owner); st != struct_decls_.end())
+    if (const auto st = a_.struct_decls_.find(owner); st != a_.struct_decls_.end())
         return std::ranges::all_of(st->second->generics, is_plain);
-    const auto en = enum_decls_.find(owner);
-    return en == enum_decls_.end() ||
+    const auto en = a_.enum_decls_.find(owner);
+    return en == a_.enum_decls_.end() ||
            std::ranges::all_of(en->second->generics, is_plain);
 }
 
-std::string ModuleAnalyzer::declare_default(const std::string& function,
+std::string Calls::declare_default(const std::string& function,
                                             std::size_t index)
 {
-    const FnSig& whole = fn_sigs_.at(function); // std::map: stable reference
+    const FnSig& whole = a_.fn_sigs_.at(function); // std::map: stable reference
     const ast::Param& param = whole.ast->params[index];
     std::string name = support::format("{}$default${}", function, param.name);
-    if (fn_sigs_.contains(name))
+    if (a_.fn_sigs_.contains(name))
         return name;
 
     FnSig sig{
@@ -191,7 +193,7 @@ std::string ModuleAnalyzer::declare_default(const std::string& function,
     for (std::size_t i = 0; i < index; ++i) {
         // Read-only, whatever the function itself may do with it.
         const TypeId type = whole.param_types[i];
-        const auto kind = mod_.types.get(type).kind;
+        const auto kind = a_.mod_.types.get(type).kind;
         const auto* pointer = std::get_if<PointerType>(&kind);
         const auto* slice = std::get_if<SliceType>(&kind);
         const bool is_copied = pointer != nullptr || slice != nullptr ||
@@ -199,102 +201,102 @@ std::string ModuleAnalyzer::declare_default(const std::string& function,
         sig.lent_params.push_back(!is_copied);
         sig.param_types.push_back(
             pointer != nullptr
-                ? mod_.types.intern_pointer(pointer->pointee, false,
+                ? a_.mod_.types.intern_pointer(pointer->pointee, false,
                                             pointer->is_region_fat)
-            : slice != nullptr ? mod_.types.intern_slice(slice->elem, false)
+            : slice != nullptr ? a_.mod_.types.intern_slice(slice->elem, false)
             : is_copied        ? type
-                               : mod_.types.intern_pointer(type, false));
+                               : a_.mod_.types.intern_pointer(type, false));
     }
-    if (type_holds_reference(mod_, sig.ret_type) &&
-        sig.ret_type != mod_.types.error_ty())
-        report_once(Code::S0041,
+    if (type_holds_reference(a_.mod_, sig.ret_type) &&
+        sig.ret_type != a_.mod_.types.error_ty())
+        a_.report_once(Code::S0041,
                     support::format("the default of '{}' is computed from another "
                                     "parameter, so it cannot be a '{}', which "
                                     "may hold a reference to it",
                                     param.name,
-                                    mod_.types.to_string(sig.ret_type)),
+                                    a_.mod_.types.to_string(sig.ret_type)),
                     param.default_value->span,
                     "use a type that owns its value, or compute it in the body");
 
-    const auto* result = derived_code_.make<ast::Stmt>(
+    const auto* result = a_.derived_code_.make<ast::Stmt>(
         ast::Stmt{.span = param.default_value->span,
                   .kind = ast::ReturnStmt{.value = param.default_value}});
     ast::FunDecl decl = *whole.ast;
-    decl.name = derived_code_.intern(name);
+    decl.name = a_.derived_code_.intern(name);
     decl.is_pub = false;
     decl.generics = {};
     decl.params = whole.ast->params.first(index);
     decl.ret_type = param.type;
     decl.span = param.span;
-    decl.body = derived_code_.make<ast::BlockStmt>(ast::BlockStmt{
+    decl.body = a_.derived_code_.make<ast::BlockStmt>(ast::BlockStmt{
         .label = {},
-        .stmts = derived_code_.alloc_span(std::vector{result}),
+        .stmts = a_.derived_code_.alloc_span(std::vector{result}),
         .span = param.default_value->span});
     std::vector<ast::Attribute> attrs;
     std::ranges::copy_if(whole.ast->attrs, std::back_inserter(attrs),
                          [](const auto& a) { return a.name == "unsafe"; });
-    decl.attrs = derived_code_.alloc_span(attrs);
-    sig.ast = derived_code_.make<ast::FunDecl>(decl);
+    decl.attrs = a_.derived_code_.alloc_span(attrs);
+    sig.ast = a_.derived_code_.make<ast::FunDecl>(decl);
 
-    const auto env = method_type_envs_.find(function);
-    auto types = env != method_type_envs_.end()
+    const auto env = a_.method_type_envs_.find(function);
+    auto types = env != a_.method_type_envs_.end()
                      ? env->second
                      : std::map<std::string, TypeId>{};
-    method_type_envs_[name] = types;
-    pending_mono_funs_.push_back(PendingMonoFun{
+    a_.method_type_envs_[name] = types;
+    a_.pending_mono_funs_.push_back(PendingMonoFun{
         .canonical_name = name,
         .ast = sig.ast,
         .owner_struct = sig.owner_struct,
         .type_env = std::move(types),
-        .requested_at = requested_at_,
+        .requested_at = a_.requested_at_,
     });
-    fn_sigs_[name] = std::move(sig);
+    a_.fn_sigs_[name] = std::move(sig);
     return name;
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::build_direct_call(std::string target,
+Calls::build_direct_call(std::string target,
                                   std::unique_ptr<HirExpr> recv, CallSite site)
 {
     if (!site.is_chosen)
-        require_visible_method(fn_sigs_.at(target), site.span);
-    if (const auto* decl = fn_sigs_.at(target).ast;
+        a_.require_visible_method(a_.fn_sigs_.at(target), site.span);
+    if (const auto* decl = a_.fn_sigs_.at(target).ast;
         decl != nullptr && OutsideMethods::has_owner_bounds(*decl) &&
-        !OutsideMethods(*this).meets_owner_bounds(target, site.span))
-        return error_expr(site.span);
-    if (const auto* decl = fn_sigs_.at(target).ast;
+        !OutsideMethods(a_).meets_owner_bounds(target, site.span))
+        return a_.error_expr(site.span);
+    if (const auto* decl = a_.fn_sigs_.at(target).ast;
         decl != nullptr &&
         !bind_arguments(site, decl->params, recv != nullptr,
                         shown_name(target, decl->name),
-                        derived_code_, diag_))
-        return error_expr(site.span);
-    if (const FnSig& tmpl = fn_sigs_.at(target); tmpl.is_generic) {
+                        a_.derived_code_, a_.diag_))
+        return a_.error_expr(site.span);
+    if (const FnSig& tmpl = a_.fn_sigs_.at(target); tmpl.is_generic) {
         std::vector<TypeId> gargs;
         if (!site.generic_args.empty()) {
             for (const ast::TypeNode* a : site.generic_args) {
                 gargs.push_back(
-                    Lengths(*this).argument(a, *cur_type_env_, cur_owner_struct_));
+                    Lengths(a_).argument(a, *a_.cur_type_env_, a_.cur_owner_struct_));
             }
-        } else if (auto inferred = infer_generic_args(
+        } else if (auto inferred = Generics(a_).infer_generic_args(
                        tmpl.ast->generics, tmpl.ast->params, site,
                        tmpl.ast->name)) {
             gargs = std::move(*inferred);
         } else {
-            return error_expr(site.span);
+            return a_.error_expr(site.span);
         }
         if (gargs.size() != tmpl.ast->generics.size()) {
             // Reports S0009.
-            instantiate_generic_fun(target, gargs, site.span);
-            return error_expr(site.span);
+            Generics(a_).instantiate_generic_fun(target, gargs, site.span);
+            return a_.error_expr(site.span);
         }
-        target = instantiate_generic_fun(target, gargs, site.span);
+        target = Generics(a_).instantiate_generic_fun(target, gargs, site.span);
         if (target.empty())
-            return error_expr(site.span);
+            return a_.error_expr(site.span);
     }
 
-    const FnSig& sig = fn_sigs_.at(target); // std::map: stable reference
+    const FnSig& sig = a_.fn_sigs_.at(target); // std::map: stable reference
     if (is_unsafe_to_call(sig.ast))
-        (void)require_unsafe(sig.ast->is_extern
+        (void)a_.require_unsafe(sig.ast->is_extern
                                  ? std::string("calling an 'extern' function")
                                  : support::format("calling '{}', marked '@[unsafe(call)]',",
                                                    sig.ast->name),
@@ -307,13 +309,13 @@ ModuleAnalyzer::build_direct_call(std::string target,
     hc.returns_held = !site.is_coro_spawn && returns_held(sig);
     for (const auto& opt : site.options) {
         if (opt.name == "region") {
-            hc.region_override = lower_region_option(opt.value);
+            hc.region_override = a_.lower_region_option(opt.value);
         }
     }
     // A constructor uses the region its call is written in.
     if (hc.region_override == nullptr && recv == nullptr &&
         !site.is_coro_spawn &&
-        is_constructor(sig, mod_.types)) {
+        is_constructor(sig, a_.mod_.types)) {
         hc.region_override = region_of_construction(target, site.span);
     }
 
@@ -333,13 +335,13 @@ ModuleAnalyzer::build_direct_call(std::string target,
         }
         // Arguments lowered during inference had no expected type yet.
         hc.args.push_back(site.lowered[i] != nullptr
-                              ? wrap_implicit_conversion(
+                              ? a_.wrap_implicit_conversion(
                                     std::move(site.lowered[i]), pty)
-                              : lower_expr(site.args[i], pty));
+                              : a_.lower_expr(site.args[i], pty));
     }
     if (hc.args.size() != formal_count) {
         // Only without a declaration; bind_arguments() has counted others.
-        diag_.report(
+        a_.diag_.report(
             Code::S0016,
             support::format("'{}' expects {} argument(s), got {}", target,
                         formal_count - std::min(self_count, formal_count),
@@ -361,9 +363,9 @@ ModuleAnalyzer::build_direct_call(std::string target,
             hc.order.clear();
     }
 
-    call_edges_[cur_fn_->name].insert(target);
+    a_.call_edges_[a_.cur_fn_->name].insert(target);
     return std::make_unique<HirExpr>(HirExpr{
-        .type = site.is_coro_spawn ? mod_.types.intern_task(sig.ret_type)
+        .type = site.is_coro_spawn ? a_.mod_.types.intern_task(sig.ret_type)
                                    : sig.ret_type,
         .span = site.span,
         .kind = std::move(hc),
@@ -371,21 +373,21 @@ ModuleAnalyzer::build_direct_call(std::string target,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig)
+Calls::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig)
 {
     if (sig.param_types.empty())
         return recv;
     const TypeId self_ty = sig.param_types[0];
-    if (std::holds_alternative<PointerType>(mod_.types.get(recv->type).kind))
-        return to_read_only(std::move(recv), self_ty);
-    const auto* pt = std::get_if<PointerType>(&mod_.types.get(self_ty).kind);
+    if (std::holds_alternative<PointerType>(a_.mod_.types.get(recv->type).kind))
+        return a_.to_read_only(std::move(recv), self_ty);
+    const auto* pt = std::get_if<PointerType>(&a_.mod_.types.get(self_ty).kind);
     if (pt == nullptr)
         return recv;
     const bool is_mut = pt->is_mut;
     const auto span = recv->span;
     if (is_mut)
-        OperatorMethods(*this).make_writable(*recv);
-    require_address(*recv);
+        OperatorMethods(a_).make_writable(*recv);
+    a_.require_address(*recv);
     return std::make_unique<HirExpr>(HirExpr{
         .type = self_ty,
         .span = span,
@@ -394,11 +396,11 @@ ModuleAnalyzer::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig)
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_call_expr(const ast::CallExpr& call, TypeId expected,
+Calls::lower_call_expr(const ast::CallExpr& call, TypeId expected,
                                 source::SourceSpan span, bool is_coro_spawn)
 {
     if (const ast::CallOption* opt = wrong_option(call.options))
-        report_once(Code::S0050,
+        a_.report_once(Code::S0050,
                     opt->name == "region"
                         ? std::string("the option 'region' is given twice")
                         : support::format("a call has no option '{}'",
@@ -408,12 +410,12 @@ ModuleAnalyzer::lower_call_expr(const ast::CallExpr& call, TypeId expected,
     if (const auto* id = std::get_if<ast::IdentExpr>(&call.callee->kind)) {
         if (auto e = lower_named_call(*id, call, span, is_coro_spawn))
             return e;
-        if (auto e = Builtins(*this).lower_builtin_call(*id, call, span))
+        if (auto e = Builtins(a_).lower_builtin_call(*id, call, span))
             return e;
-        if (auto e = Builtins(*this).lower_raw_memory_call(*id, call, span))
+        if (auto e = Builtins(a_).lower_raw_memory_call(*id, call, span))
             return e;
         if (id->name == "drop" && call.args.size() == 1)
-            return Builtins(*this).lower_drop_call(call, span);
+            return Builtins(a_).lower_drop_call(call, span);
     }
     if (const auto* fld = std::get_if<ast::FieldExpr>(&call.callee->kind)) {
         if (auto e = lower_field_call(*fld, call, expected, span,
@@ -424,24 +426,24 @@ ModuleAnalyzer::lower_call_expr(const ast::CallExpr& call, TypeId expected,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
+Calls::lower_named_call(const ast::IdentExpr& id,
                                  const ast::CallExpr& call,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
     const std::string sname(id.name);
-    const std::string q_sname = resolve_local_or_qualified(sname);
+    const std::string q_sname = a_.resolve_local_or_qualified(sname);
     CallSite site{.args = call.args,
                   .generic_args = id.generic_args,
                   .options = call.options,
                   .span = span,
                   .is_coro_spawn = is_coro_spawn};
-    if (lookup_local(sname) == nullptr) {
+    if (a_.lookup_local(sname) == nullptr) {
         if (names_type(sname, q_sname)) {
             std::string_view path = id.name;
             return lower_type_call({&path, 1}, q_sname, std::move(site));
         }
-        if (fn_sigs_.contains(q_sname) &&
-                   !resolved_consts_.contains(q_sname)) {
+        if (a_.fn_sigs_.contains(q_sname) &&
+                   !a_.resolved_consts_.contains(q_sname)) {
             return build_direct_call(q_sname, nullptr, std::move(site));
         }
     }
@@ -449,18 +451,18 @@ ModuleAnalyzer::lower_named_call(const ast::IdentExpr& id,
 }
 
 std::optional<std::string>
-ModuleAnalyzer::infer_owner(const std::string& owner, std::string_view method,
+Calls::infer_owner(const std::string& owner, std::string_view method,
                             CallSite& site)
 {
-    const auto st = struct_decls_.find(owner);
-    const auto en = enum_decls_.find(owner);
-    const auto generics = st != struct_decls_.end()   ? st->second->generics
-                          : en != enum_decls_.end() ? en->second->generics
+    const auto st = a_.struct_decls_.find(owner);
+    const auto en = a_.enum_decls_.find(owner);
+    const auto generics = st != a_.struct_decls_.end()   ? st->second->generics
+                          : en != a_.enum_decls_.end() ? en->second->generics
                                                     : std::span<ast::GenericParam>{};
     if (generics.empty())
         return owner;
-    const auto methods = OutsideMethods(*this).methods_of(
-        owner, st != struct_decls_.end() ? st->second->methods
+    const auto methods = OutsideMethods(a_).methods_of(
+        owner, st != a_.struct_decls_.end() ? st->second->methods
                                          : en->second->methods);
     const auto called = std::ranges::find(methods, method, &ast::FunDecl::name);
     if (called == methods.end() ||
@@ -468,27 +470,27 @@ ModuleAnalyzer::infer_owner(const std::string& owner, std::string_view method,
         return owner; // Such as a variant, which finds its type itself.
     const std::string what = support::format(
         "{}.{}",
-        st != struct_decls_.end() ? st->second->name : en->second->name, method);
-    if (!bind_arguments(site, (*called)->params, false, what, derived_code_,
-                        diag_))
+        st != a_.struct_decls_.end() ? st->second->name : en->second->name, method);
+    if (!bind_arguments(site, (*called)->params, false, what, a_.derived_code_,
+                        a_.diag_))
         return std::nullopt;
     const auto args =
-        infer_generic_args(generics, (*called)->params, site, what);
+        Generics(a_).infer_generic_args(generics, (*called)->params, site, what);
     if (!args)
         return std::nullopt;
     const TypeId type =
-        st != struct_decls_.end()
-            ? instantiate_generic_struct(owner, st->second, *args, site.span)
-            : instantiate_generic_enum(owner, en->second, *args, site.span);
-    if (type == mod_.types.error_ty())
+        st != a_.struct_decls_.end()
+            ? Generics(a_).instantiate_generic_struct(owner, st->second, *args, site.span)
+            : Generics(a_).instantiate_generic_enum(owner, en->second, *args, site.span);
+    if (type == a_.mod_.types.error_ty())
         return std::nullopt;
-    const auto& kind = mod_.types.get(type).kind;
+    const auto& kind = a_.mod_.types.get(type).kind;
     const auto* made = std::get_if<StructType>(&kind);
     return made != nullptr ? made->name : std::get<EnumType>(kind).name;
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
+Calls::lower_field_call(const ast::FieldExpr& fld,
                                  const ast::CallExpr& call, TypeId expected,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
@@ -498,93 +500,93 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
                   .span = span,
                   .is_coro_spawn = is_coro_spawn};
     if (fld.field == "new" && names_type(fld.target)) {
-        diag_.report(Code::S0046,
+        a_.diag_.report(Code::S0046,
                      "'new' runs when the type is called, not by its name",
                      span, "write 'Type(...)'");
-        return error_expr(span);
+        return a_.error_expr(span);
     }
     // `T.method(...)` on a type parameter, `i64.from_str(...)`.
-    if (auto e = StaticCalls(*this).lower(fld, site))
+    if (auto e = StaticCalls(a_).lower(fld, site))
         return e;
     // Static struct method `Struct.method(...)` / `mod.Struct![T].method(...)`.
-    if (auto st_ref = resolve_static_owner(fld.target)) {
+    if (auto st_ref = a_.resolve_static_owner(fld.target)) {
         std::string owner = st_ref->first;
         if (st_ref->second.empty()) {
             const auto made = infer_owner(owner, fld.field, site);
             if (!made)
-                return error_expr(span);
+                return a_.error_expr(span);
             owner = *made;
-        } else if (const auto en = enum_decls_.find(owner);
-            en != enum_decls_.end()) {
-            const TypeId ety = instantiate_generic_enum(
-                owner, en->second, st_ref->second, *cur_type_env_,
-                cur_owner_struct_, span);
+        } else if (const auto en = a_.enum_decls_.find(owner);
+            en != a_.enum_decls_.end()) {
+            const TypeId ety = Generics(a_).instantiate_generic_enum(
+                owner, en->second, st_ref->second, *a_.cur_type_env_,
+                a_.cur_owner_struct_, span);
             if (const auto* et =
-                    std::get_if<EnumType>(&mod_.types.get(ety).kind))
+                    std::get_if<EnumType>(&a_.mod_.types.get(ety).kind))
                 owner = et->name;
         } else {
-            const TypeId sty = instantiate_generic_struct(
-                owner, struct_decls_.at(owner), st_ref->second,
-                *cur_type_env_, cur_owner_struct_, span);
+            const TypeId sty = Generics(a_).instantiate_generic_struct(
+                owner, a_.struct_decls_.at(owner), st_ref->second,
+                *a_.cur_type_env_, a_.cur_owner_struct_, span);
             if (const auto* st =
-                    std::get_if<StructType>(&mod_.types.get(sty).kind))
+                    std::get_if<StructType>(&a_.mod_.types.get(sty).kind))
                 owner = st->name;
         }
         const std::string target =
             support::format("{}.{}", owner, fld.field);
-        if (fn_sigs_.contains(target))
+        if (a_.fn_sigs_.contains(target))
             return build_direct_call(target, nullptr, std::move(site));
     }
 
     if (auto ety =
-            resolve_enum_target_type(fld.target, expected, span)) {
-        if (*ety == mod_.types.error_ty())
-            return error_expr(span);
+            a_.resolve_enum_target_type(fld.target, expected, span)) {
+        if (*ety == a_.mod_.types.error_ty())
+            return a_.error_expr(span);
         if (auto lit =
                 lower_variant_call(*ety, fld.field, call.args, span))
             return lit;
     }
     // `mod.fn(args...)` / `mod.Struct(args...)`
     if (const auto* id = std::get_if<ast::IdentExpr>(&fld.target->kind)) {
-        const std::string* imported = lookup_local(id->name) == nullptr
-                                          ? find_import(id->name, span)
+        const std::string* imported = a_.lookup_local(id->name) == nullptr
+                                          ? a_.find_import(id->name, span)
                                           : nullptr;
         if (imported != nullptr) {
             const std::string qname =
-                imported_item(*imported, fld.field, fld.target->span);
-            if (struct_decls_.contains(qname) || enum_decls_.contains(qname) ||
-                alias_decls_.contains(qname)) {
+                a_.imported_item(*imported, fld.field, fld.target->span);
+            if (a_.struct_decls_.contains(qname) || a_.enum_decls_.contains(qname) ||
+                a_.alias_decls_.contains(qname)) {
                 std::array<std::string_view, 2> path{id->name, fld.field};
                 return lower_type_call(path, qname, std::move(site));
             }
-            if (fn_sigs_.contains(qname)) {
+            if (a_.fn_sigs_.contains(qname)) {
                 return build_direct_call(qname, nullptr,
                                          std::move(site));
             }
         }
-        if (auto e = Builtins(*this).lower_static_builtin_call(*id, fld.field, call, span))
+        if (auto e = Builtins(a_).lower_static_builtin_call(*id, fld.field, call, span))
             return e;
     }
 
     // Receiver method call (`x.norm_sq()`)
-    auto recv = lower_name_or_value(fld.target);
-    if (auto inner = OperatorMethods(*this).look_inside(recv, fld.field, fld.target->span))
+    auto recv = a_.lower_name_or_value(fld.target);
+    if (auto inner = OperatorMethods(a_).look_inside(recv, fld.field, fld.target->span))
         recv = std::move(inner);
     TypeId recv_ty = recv->type;
     if (const auto* pt =
-            std::get_if<PointerType>(&mod_.types.get(recv_ty).kind)) {
+            std::get_if<PointerType>(&a_.mod_.types.get(recv_ty).kind)) {
         recv_ty = pt->pointee;
     }
-    if (auto e = Builtins(*this).lower_builtin_method(recv, recv_ty, fld.field, call, span))
+    if (auto e = Builtins(a_).lower_builtin_method(recv, recv_ty, fld.field, call, span))
         return e;
-    if (auto e = IntegerMethods(*this).lower(recv, recv_ty, fld, call, span))
+    if (auto e = IntegerMethods(a_).lower(recv, recv_ty, fld, call, span))
         return e;
 
-    if (InterfaceValues values(*this);
-        is_type_param(recv_ty) || values.is_interface(recv_ty))
+    if (InterfaceValues values(a_);
+        a_.is_type_param(recv_ty) || values.is_interface(recv_ty))
         return values.call(recv_ty, std::move(recv), fld.field, std::move(site));
 
-    const auto& recv_kind = mod_.types.get(recv_ty).kind;
+    const auto& recv_kind = a_.mod_.types.get(recv_ty).kind;
     std::string owner;
     if (const auto* st = std::get_if<StructType>(&recv_kind))
         owner = st->name;
@@ -593,14 +595,14 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     if (!owner.empty()) {
         const std::string mname =
             support::format("{}.{}", owner, fld.field);
-        if (fn_sigs_.contains(mname)) {
+        if (a_.fn_sigs_.contains(mname)) {
             if (fld.field == "drop") {
                 // The owner would run the destructor a second time.
-                diag_.report(
+                a_.diag_.report(
                     Code::S0026,
                     "destructors cannot be called as methods", span,
                     "write 'drop(move value)'");
-                return error_expr(span);
+                return a_.error_expr(span);
             }
             return build_direct_call(mname, std::move(recv),
                                      std::move(site));
@@ -609,17 +611,17 @@ ModuleAnalyzer::lower_field_call(const ast::FieldExpr& fld,
     return nullptr;
 }
 
-std::string ModuleAnalyzer::not_callable(const HirExpr& callee) const
+std::string Calls::not_callable(const HirExpr& callee) const
 {
-    if (callee.type == mod_.types.error_ty() ||
-        std::holds_alternative<FunctionType>(mod_.types.get(callee.type).kind))
+    if (callee.type == a_.mod_.types.error_ty() ||
+        std::holds_alternative<FunctionType>(a_.mod_.types.get(callee.type).kind))
         return "";
     const auto* name = std::get_if<HirGlobalRef>(&callee.kind);
     if (name == nullptr || name->is_const ||
-        callee.type != mod_.types.void_ty())
+        callee.type != a_.mod_.types.void_ty())
         return support::format("this value is '{}', not a function, so it cannot "
                                "be called",
-                               mod_.types.to_string(callee.type));
+                               a_.mod_.types.to_string(callee.type));
     static constexpr std::array<std::string_view, 5> kPrinters{
         "print", "println", "eprint", "eprintln", "dbg"};
     if (std::ranges::find(kPrinters, name->name) != kPrinters.end())
@@ -628,41 +630,41 @@ std::string ModuleAnalyzer::not_callable(const HirExpr& callee) const
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_value_call(const ast::CallExpr& call,
+Calls::lower_value_call(const ast::CallExpr& call,
                                  source::SourceSpan span, bool is_coro_spawn)
 {
-    auto callee = lower_name_or_value(call.callee);
+    auto callee = a_.lower_name_or_value(call.callee);
     if (const std::string why = not_callable(*callee); !why.empty()) {
-        report_once(Code::S0013, std::string(why), span);
-        callee = error_expr(span);
+        a_.report_once(Code::S0013, std::string(why), span);
+        callee = a_.error_expr(span);
     }
     HirCall hc;
     hc.is_coro_spawn = is_coro_spawn;
     for (const auto& opt : call.options) {
         if (opt.name == "region") {
-            hc.region_override = lower_region_option(opt.value);
+            hc.region_override = a_.lower_region_option(opt.value);
         }
     }
 
-    TypeId ret_ty = mod_.types.void_ty();
-    if (callee->type == mod_.types.error_ty()) {
+    TypeId ret_ty = a_.mod_.types.void_ty();
+    if (callee->type == a_.mod_.types.error_ty()) {
         for (const ast::Expr* a : call.args)
-            lower_expr(a, kInvalidTypeId);
-        return error_expr(span);
+            a_.lower_expr(a, kInvalidTypeId);
+        return a_.error_expr(span);
     }
     if (const auto* gref = std::get_if<HirGlobalRef>(&callee->kind)) {
         hc.callee_name = gref->name;
         if (gref->name == "dbg") {
             if (call.args.size() != 1) {
-                diag_.report(
+                a_.diag_.report(
                     Code::S0016, "dbg() expects exactly 1 argument", span);
                 return std::make_unique<HirExpr>(HirExpr{
-                    .type = mod_.types.error_ty(),
+                    .type = a_.mod_.types.error_ty(),
                     .span = span,
                     .kind = std::move(hc),
                 });
             }
-            auto arg = lower_expr(call.args[0], kInvalidTypeId);
+            auto arg = a_.lower_expr(call.args[0], kInvalidTypeId);
             const TypeId arg_ty = arg->type;
             hc.args.push_back(std::move(arg));
             return std::make_unique<HirExpr>(HirExpr{
@@ -672,33 +674,33 @@ ModuleAnalyzer::lower_value_call(const ast::CallExpr& call,
             });
         }
         for (const ast::Expr* a : call.args)
-            hc.args.push_back(lower_expr(a, kInvalidTypeId));
+            hc.args.push_back(a_.lower_expr(a, kInvalidTypeId));
         hc.returns_nothing =
             !is_coro_spawn &&
             (gref->name == "print" || gref->name == "println" ||
              gref->name == "eprint" || gref->name == "eprintln");
     } else {
         if (const auto* ft =
-                std::get_if<FunctionType>(&mod_.types.get(callee->type).kind)) {
+                std::get_if<FunctionType>(&a_.mod_.types.get(callee->type).kind)) {
             ret_ty = ft->ret;
             // In a generic instance `()` may stand for a type parameter.
             hc.returns_nothing = !is_coro_spawn &&
-                                 ret_ty == mod_.types.void_ty() &&
-                                 !cur_fn_->is_monomorphized;
+                                 ret_ty == a_.mod_.types.void_ty() &&
+                                 !a_.cur_fn_->is_monomorphized;
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 const TypeId pty = i < ft->params.size() ? ft->params[i]
                                                          : kInvalidTypeId;
-                hc.args.push_back(lower_expr(call.args[i], pty));
+                hc.args.push_back(a_.lower_expr(call.args[i], pty));
             }
         } else {
             for (const ast::Expr* a : call.args)
-                hc.args.push_back(lower_expr(a, kInvalidTypeId));
+                hc.args.push_back(a_.lower_expr(a, kInvalidTypeId));
         }
         hc.callee_expr = std::move(callee);
     }
 
     if (is_coro_spawn)
-        ret_ty = mod_.types.intern_task(ret_ty);
+        ret_ty = a_.mod_.types.intern_task(ret_ty);
 
     return std::make_unique<HirExpr>(HirExpr{
         .type = ret_ty,

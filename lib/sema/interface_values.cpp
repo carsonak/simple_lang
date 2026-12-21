@@ -24,6 +24,7 @@
 #include "slang/ast/types.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/items.hpp"
+#include "bounds.hpp"
 
 namespace slang::sema {
 
@@ -171,9 +172,9 @@ InterfaceValues::convert(std::unique_ptr<HirExpr> value, TypeId to,
     const Bound bound{.kind = Bound::Interface,
                       .iface = sema_.interface_name_to_type_.at(target.name),
                       .args = target.args};
-    if (!sema_.check_bound(source, bound, span))
+    if (!Bounds(sema_).check_bound(source, bound, span))
         return sema_.error_expr(span);
-    if (!to_pointer && !sema_.mentions_param(source) &&
+    if (!to_pointer && !Bounds(sema_).mentions_param(source) &&
         type_holds_reference(sema_.mod_, source)) {
         sema_.diag_.report(
             Code::S0041,
@@ -242,9 +243,9 @@ InterfaceValues::call(TypeId self, std::unique_ptr<HirExpr> recv,
                 site.span);
             return sema_.error_expr(site.span);
         }
-        const auto env = sema_.interface_env(bound);
+        const auto env = Bounds(sema_).interface_env(bound);
         FunctionType type{.params = {},
-                          .ret = sema_.substitute(found->ret, self, bound.iface,
+                          .ret = Bounds(sema_).substitute(found->ret, self, bound.iface,
                                                   env)};
         HirCall made;
         made.callee_name = "__slang_bound_method";
@@ -266,7 +267,7 @@ InterfaceValues::call(TypeId self, std::unique_ptr<HirExpr> recv,
         made.args.push_back(std::move(recv));
         for (std::size_t i = 0; i < site.args.size(); ++i) {
             const TypeId want =
-                sema_.substitute(found->params[i], self, bound.iface, env);
+                Bounds(sema_).substitute(found->params[i], self, bound.iface, env);
             type.params.push_back(want);
             made.args.push_back(sema_.lower_expr(site.args[i], want));
         }

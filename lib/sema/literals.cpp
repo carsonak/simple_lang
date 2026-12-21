@@ -3,6 +3,8 @@
 
 #include "lengths.hpp"
 #include "format_specs.hpp"
+#include "constants.hpp"
+#include "literals.hpp"
 #include "module_analyzer.hpp"
 #include "syntax_queries.hpp"
 
@@ -28,19 +30,19 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-std::unique_ptr<HirExpr> ModuleAnalyzer::lower_int_lit(const ast::IntLitExpr& e,
+std::unique_ptr<HirExpr> Literals::lower_int_lit(const ast::IntLitExpr& e,
                                                        TypeId expected,
                                                        source::SourceSpan span)
 {
-    TypeId resolved = default_int_type_for_literal(e.value);
+    TypeId resolved = Constants(a_).default_int_type_for_literal(e.value);
     if (expected != kInvalidTypeId &&
-        (mod_.types.is_fixed_int(expected) ||
-         expected == mod_.types.bigint_ty() ||
-         expected == mod_.types.bigrat_ty() ||
-         expected == mod_.types.bigfloat_ty() ||
-         mod_.types.is_float(expected) ||
-         has_bound(expected, Bound::Numeric))) {
-        validate_int_fits_type(e.value, expected, span);
+        (a_.mod_.types.is_fixed_int(expected) ||
+         expected == a_.mod_.types.bigint_ty() ||
+         expected == a_.mod_.types.bigrat_ty() ||
+         expected == a_.mod_.types.bigfloat_ty() ||
+         a_.mod_.types.is_float(expected) ||
+         a_.has_bound(expected, Bound::Numeric))) {
+        Constants(a_).validate_int_fits_type(e.value, expected, span);
         resolved = expected;
     }
     return std::make_unique<HirExpr>(HirExpr{
@@ -51,16 +53,16 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_int_lit(const ast::IntLitExpr& e,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_float_lit(const ast::FloatLitExpr& e, TypeId expected,
+Literals::lower_float_lit(const ast::FloatLitExpr& e, TypeId expected,
                                 source::SourceSpan span)
 {
     TypeId resolved =
         (expected != kInvalidTypeId &&
-         (mod_.types.is_float(expected) ||
-          expected == mod_.types.bigfloat_ty() ||
-          has_bound(expected, Bound::Numeric)))
+         (a_.mod_.types.is_float(expected) ||
+          expected == a_.mod_.types.bigfloat_ty() ||
+          a_.has_bound(expected, Bound::Numeric)))
             ? expected
-            : mod_.types.f64_ty();
+            : a_.mod_.types.f64_ty();
     return std::make_unique<HirExpr>(HirExpr{
         .type = resolved,
         .span = span,
@@ -69,51 +71,51 @@ ModuleAnalyzer::lower_float_lit(const ast::FloatLitExpr& e, TypeId expected,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_string_lit(const ast::StringLitExpr& e,
+Literals::lower_string_lit(const ast::StringLitExpr& e,
                                  source::SourceSpan span)
 {
     if (e.is_bytes) {
         HirCall hc;
         hc.callee_name = "__slang_str_as_bytes";
         hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.str_ty(),
+            .type = a_.mod_.types.str_ty(),
             .span = span,
             .kind = HirStringLit{.value = std::string(e.value)},
         }));
         return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.intern_slice(
-                mod_.types.intern_unsigned(8)),
+            .type = a_.mod_.types.intern_slice(
+                a_.mod_.types.intern_unsigned(8)),
             .span = span,
             .kind = std::move(hc),
         });
     }
-    require_text(e.value, span);
+    Constants(a_).require_text(e.value, span);
     return std::make_unique<HirExpr>(HirExpr{
-        .type = mod_.types.str_ty(),
+        .type = a_.mod_.types.str_ty(),
         .span = span,
         .kind = HirStringLit{.value = std::string(e.value)},
     });
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_format_string(const ast::FormatStringExpr& e,
+Literals::lower_format_string(const ast::FormatStringExpr& e,
                                     source::SourceSpan span)
 {
-    cur_fn_->allocates = true;
+    a_.cur_fn_->allocates = true;
     HirFormatExpr hf;
     for (const auto& part : e.parts) {
         if (!part.is_expr) {
-            require_text(part.text, span);
+            Constants(a_).require_text(part.text, span);
             hf.parts.push_back(HirFormatPart{
                 .is_expr = false,
                 .text = std::string(part.text),
                 .expr = nullptr,
             });
         } else {
-            auto sub = lower_expr(part.expr, kInvalidTypeId);
+            auto sub = a_.lower_expr(part.expr, kInvalidTypeId);
             auto spec = part.spec;
             if (spec) {
-                FormatSpecs(*this).check(*spec, sub->type);
+                FormatSpecs(a_).check(*spec, sub->type);
                 spec->raw = {}; // It ends with the syntax tree.
             }
             hf.parts.push_back(HirFormatPart{
@@ -128,19 +130,19 @@ ModuleAnalyzer::lower_format_string(const ast::FormatStringExpr& e,
         }
     }
     return std::make_unique<HirExpr>(HirExpr{
-        .type = mod_.types.string_ty(),
+        .type = a_.mod_.types.string_ty(),
         .span = span,
         .kind = std::move(hf),
     });
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
+Literals::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
                                 source::SourceSpan span)
 {
     TypeId elem_expected = kInvalidTypeId;
     if (expected != kInvalidTypeId) {
-        const auto& ek = mod_.types.get(expected).kind;
+        const auto& ek = a_.mod_.types.get(expected).kind;
         if (const auto* ar = std::get_if<ArrayType>(&ek))
             elem_expected = ar->elem;
         else if (const auto* sl = std::get_if<SliceType>(&ek))
@@ -149,7 +151,7 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
     HirArrayLit hal;
     TypeId elem_ty = elem_expected != kInvalidTypeId
                          ? elem_expected
-                         : mod_.types.i64_ty();
+                         : a_.mod_.types.i64_ty();
     // Without a type from outside, the first element that is no number literal
     // says what the numbers around it are.
     std::size_t leader = 0;
@@ -160,29 +162,29 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
     }
     std::unique_ptr<HirExpr> first;
     if (leader < e.elements.size()) {
-        first = lower_expr(e.elements[leader], elem_expected);
+        first = a_.lower_expr(e.elements[leader], elem_expected);
         if (elem_expected == kInvalidTypeId)
             elem_ty = first->type;
     }
     for (std::size_t i = 0; i < e.elements.size(); ++i)
         hal.elements.push_back(i == leader ? std::move(first)
-                                           : lower_expr(e.elements[i], elem_ty));
+                                           : a_.lower_expr(e.elements[i], elem_ty));
     TypeId arr_ty = kInvalidTypeId;
     if (e.repeat == nullptr) {
-        arr_ty = mod_.types.intern_array(elem_ty, hal.elements.size());
+        arr_ty = a_.mod_.types.intern_array(elem_ty, hal.elements.size());
     } else {
         const auto repeated =
-            Lengths(*this).array_of(elem_ty, e.repeat, *cur_type_env_);
+            Lengths(a_).array_of(elem_ty, e.repeat, *a_.cur_type_env_);
         if (!repeated)
-            return error_expr(span);
+            return a_.error_expr(span);
         arr_ty = *repeated;
-        hal.repeat = std::get<ArrayType>(mod_.types.get(arr_ty).kind).length;
-        if (type_needs_drop(mod_, elem_ty)) {
-            report_once(Code::S0025,
+        hal.repeat = std::get<ArrayType>(a_.mod_.types.get(arr_ty).kind).length;
+        if (type_needs_drop(a_.mod_, elem_ty)) {
+            a_.report_once(Code::S0025,
                         support::format("'[value; length]' copies "
                                     "its value, and '{}' can "
                                     "only be moved",
-                                    mod_.types.to_string(
+                                    a_.mod_.types.to_string(
                                         elem_ty)),
                         span);
         }
@@ -197,13 +199,13 @@ ModuleAnalyzer::lower_array_lit(const ast::ArrayLitExpr& e, TypeId expected,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_tuple_lit(const ast::TupleLitExpr& e, TypeId expected,
+Literals::lower_tuple_lit(const ast::TupleLitExpr& e, TypeId expected,
                                 source::SourceSpan span)
 {
     const auto* exp_tt =
         expected != kInvalidTypeId
             ? std::get_if<TupleType>(
-                  &mod_.types.get(expected).kind)
+                  &a_.mod_.types.get(expected).kind)
             : nullptr;
     HirTupleLit htl;
     std::vector<TypeId> elem_tys;
@@ -212,12 +214,12 @@ ModuleAnalyzer::lower_tuple_lit(const ast::TupleLitExpr& e, TypeId expected,
             (exp_tt != nullptr && i < exp_tt->elems.size())
                 ? exp_tt->elems[i]
                 : kInvalidTypeId;
-        auto el = lower_expr(e.elements[i], el_exp);
+        auto el = a_.lower_expr(e.elements[i], el_exp);
         elem_tys.push_back(el->type);
         htl.elements.push_back(std::move(el));
     }
     const TypeId tup_ty =
-        mod_.types.intern_tuple(std::move(elem_tys));
+        a_.mod_.types.intern_tuple(std::move(elem_tys));
     return std::make_unique<HirExpr>(HirExpr{
         .type = tup_ty,
         .span = span,
@@ -226,33 +228,33 @@ ModuleAnalyzer::lower_tuple_lit(const ast::TupleLitExpr& e, TypeId expected,
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
+Literals::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
                                  source::SourceSpan span)
 {
     TypeId sty = sl.type != nullptr
-                     ? resolve_type(sl.type, *cur_type_env_, cur_owner_struct_)
+                     ? a_.resolve_type(sl.type, *a_.cur_type_env_, a_.cur_owner_struct_)
                      : expected;
     const auto* st =
         sty != kInvalidTypeId
-            ? std::get_if<StructType>(&mod_.types.get(sty).kind)
+            ? std::get_if<StructType>(&a_.mod_.types.get(sty).kind)
             : nullptr;
     if (st == nullptr && sl.type == nullptr) {
         // Standalone inferred anonymous structural struct `.{ a: 1, b: "x" }`
         std::vector<std::unique_ptr<HirExpr>> lowered_vals;
         std::string anon_name = "__anon";
         for (const auto& f : sl.fields) {
-            auto lv = lower_expr(f.value, kInvalidTypeId);
-            if (lv->type == mod_.types.untyped_float_ty())
-                lv->type = mod_.types.f64_ty();
+            auto lv = a_.lower_expr(f.value, kInvalidTypeId);
+            if (lv->type == a_.mod_.types.untyped_float_ty())
+                lv->type = a_.mod_.types.f64_ty();
             // The type is named by its spelling, not its number, which
             // depends on the order of work; the length keeps names apart.
             anon_name += support::format("__{}{}{}", f.name.size(), f.name,
-                                         mod_.types.mangle("", {lv->type}));
+                                         a_.mod_.types.mangle("", {lv->type}));
             lowered_vals.push_back(std::move(lv));
         }
-        if (!struct_name_to_type_.contains(anon_name)) {
+        if (!a_.struct_name_to_type_.contains(anon_name)) {
             const auto sid =
-                static_cast<std::uint32_t>(mod_.structs.size());
+                static_cast<std::uint32_t>(a_.mod_.structs.size());
             HirStruct hs{.id = sid, .name = anon_name, .is_pub = true};
             for (std::size_t i = 0; i < sl.fields.size(); ++i) {
                 hs.fields.push_back(HirStructField{
@@ -261,13 +263,13 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
                     .is_pub = true,
                 });
             }
-            mod_.structs.push_back(std::move(hs));
-            struct_name_to_id_[anon_name] = sid;
-            struct_name_to_type_[anon_name] =
-                mod_.types.intern_struct(sid, anon_name);
+            a_.mod_.structs.push_back(std::move(hs));
+            a_.struct_name_to_id_[anon_name] = sid;
+            a_.struct_name_to_type_[anon_name] =
+                a_.mod_.types.intern_struct(sid, anon_name);
         }
-        const TypeId anon_ty = struct_name_to_type_.at(anon_name);
-        const auto& ast_st = std::get<StructType>(mod_.types.get(anon_ty).kind);
+        const TypeId anon_ty = a_.struct_name_to_type_.at(anon_name);
+        const auto& ast_st = std::get<StructType>(a_.mod_.types.get(anon_ty).kind);
         HirStructLit hsl{.struct_id = ast_st.struct_id,
                          .fields = std::move(lowered_vals)};
         return std::make_unique<HirExpr>(HirExpr{
@@ -277,19 +279,19 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         });
     }
     // An unknown type has had its error.
-    if (sty == mod_.types.error_ty())
-        return error_expr(span);
+    if (sty == a_.mod_.types.error_ty())
+        return a_.error_expr(span);
     if (st == nullptr) {
-        diag_.report(Code::S0016, "cannot infer struct type for struct literal",
+        a_.diag_.report(Code::S0016, "cannot infer struct type for struct literal",
                      span);
         return std::make_unique<HirExpr>(HirExpr{
-            .type = mod_.types.error_ty(),
+            .type = a_.mod_.types.error_ty(),
             .span = span,
             .kind = HirBoolLit{.value = false},
         });
     }
 
-    const HirStruct hs = mod_.structs[st->struct_id];
+    const HirStruct hs = a_.mod_.structs[st->struct_id];
     HirStructLit hsl{.struct_id = st->struct_id, .fields = {}};
     hsl.fields.resize(hs.fields.size());
 
@@ -297,16 +299,16 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
         bool found = false;
         for (std::size_t i = 0; i < hs.fields.size(); ++i) {
             if (hs.fields[i].name == f.name) {
-                require_visible_field(hs, hs.fields[i], f.span,
-                                      FieldUse::Literal);
+                a_.require_visible_field(hs, hs.fields[i], f.span,
+                                      ModuleAnalyzer::FieldUse::Literal);
                 if (hsl.fields[i] != nullptr)
-                    diag_.report(
+                    a_.diag_.report(
                         Code::S0017,
                         support::format("field '{}' is set twice", f.name),
                         f.span);
                 else
                     hsl.order.push_back(static_cast<std::uint32_t>(i));
-                hsl.fields[i] = lower_expr(f.value, hs.fields[i].type);
+                hsl.fields[i] = a_.lower_expr(f.value, hs.fields[i].type);
                 found = true;
                 break;
             }
@@ -315,7 +317,7 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
             support::Closest near(f.name);
             for (const auto& field : hs.fields)
                 near.offer(field.name);
-            diag_.report(
+            a_.diag_.report(
                 Code::S0017,
                 support::format("struct '{}' has no field '{}'", hs.name, f.name),
                 f.span, near.hint());
@@ -323,12 +325,12 @@ ModuleAnalyzer::lower_struct_lit(const ast::StructLitExpr& sl, TypeId expected,
     }
     for (std::size_t i = 0; i < hsl.fields.size(); ++i) {
         if (hsl.fields[i] == nullptr) {
-            diag_.report(
+            a_.diag_.report(
                 Code::S0017,
                 support::format("field '{}' of '{}' is missing",
                             hs.fields[i].name, hs.name),
                 span);
-            hsl.fields[i] = error_expr(span);
+            hsl.fields[i] = a_.error_expr(span);
             hsl.order.push_back(static_cast<std::uint32_t>(i));
         }
     }

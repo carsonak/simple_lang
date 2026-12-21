@@ -24,6 +24,7 @@
 #include "slang/ast/types.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/items.hpp"
+#include "calls.hpp"
 
 namespace slang::sema {
 
@@ -526,7 +527,7 @@ OperatorMethods::call(const std::string& method,
     call.callee_name = method;
     call.args = std::move(args);
     call.returns_nothing = sig.ast->ret_type == nullptr;
-    call.returns_held = sema_.returns_held(sig);
+    call.returns_held = Calls(sema_).returns_held(sig);
     sema_.call_edges_[sema_.cur_fn_->name].insert(method);
     return std::make_unique<HirExpr>(
         HirExpr{.type = sig.ret_type, .span = span, .kind = std::move(call)});

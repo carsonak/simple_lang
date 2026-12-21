@@ -15,6 +15,7 @@
 #include "slang/diag/codes.hpp"
 #include "slang/ast/expressions.hpp"
 #include "slang/hir/expressions.hpp"
+#include "generics.hpp"
 
 namespace slang::sema {
 
@@ -61,7 +62,7 @@ TypeId IntegerMethods::option_of(TypeId value, source::SourceSpan span)
                     span);
         return sema_.mod_.types.error_ty();
     }
-    return sema_.instantiate_generic_enum(name, decl->second,
+    return Generics(sema_).instantiate_generic_enum(name, decl->second,
                                     std::vector<TypeId>{value}, span);
 }
 

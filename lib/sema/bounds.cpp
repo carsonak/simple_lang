@@ -4,6 +4,9 @@
 #include "interface_values.hpp"
 #include "lengths.hpp"
 #include "outside_methods.hpp"
+#include "bounds.hpp"
+#include "calls.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "static_calls.hpp"
@@ -37,30 +40,30 @@ namespace slang::sema {
 using namespace slang::hir;
 
 std::optional<Bound>
-ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
+Bounds::resolve_bound(const ast::TypeNode* node,
                               const std::map<std::string, TypeId>& env)
 {
     const auto* named = std::get_if<ast::NamedType>(&node->kind);
     if (named != nullptr && named->path.size() == 1) {
         const auto built_in = builtin_bound(named->path[0]);
-        if (built_in && !interface_decls_.contains(
-                            resolve_local_or_qualified(named->path[0])))
+        if (built_in && !a_.interface_decls_.contains(
+                            a_.resolve_local_or_qualified(named->path[0])))
             return Bound{.kind = *built_in};
     }
-    interface_use_ = InterfaceUse::Bound;
-    const TypeId type = resolve_type(node, env, {});
-    if (type == mod_.types.error_ty())
+    a_.interface_use_ = InterfaceUse::Bound;
+    const TypeId type = a_.resolve_type(node, env, {});
+    if (type == a_.mod_.types.error_ty())
         return std::nullopt;
-    if (type == mod_.types.usize_ty())
+    if (type == a_.mod_.types.usize_ty())
         return Bound{.kind = Bound::Length};
     const auto* iface =
-        std::get_if<InterfaceType>(&mod_.types.get(type).kind);
+        std::get_if<InterfaceType>(&a_.mod_.types.get(type).kind);
     if (iface == nullptr) {
-        report_once(Code::S0008,
+        a_.report_once(Code::S0008,
                     support::format("'{}' is not an interface",
-                                mod_.types.to_string(type)),
+                                a_.mod_.types.to_string(type)),
                     node->span,
-                    mod_.types.is_fixed_int(type)
+                    a_.mod_.types.is_fixed_int(type)
                         ? "only 'usize' can stand here, for an array length"
                         : "");
         return std::nullopt;
@@ -70,21 +73,21 @@ ModuleAnalyzer::resolve_bound(const ast::TypeNode* node,
             return Bound{.kind = *built_in};
     }
     return Bound{.kind = Bound::Interface,
-                 .iface = interface_name_to_type_.at(iface->name),
+                 .iface = a_.interface_name_to_type_.at(iface->name),
                  .args = iface->args};
 }
 
-bool ModuleAnalyzer::mentions_param(TypeId type) const
+bool Bounds::mentions_param(TypeId type) const
 {
     if (type == kInvalidTypeId)
         return false;
-    if (const auto origin = generic_origins_.find(type);
-        origin != generic_origins_.end()) {
+    if (const auto origin = a_.generic_origins_.find(type);
+        origin != a_.generic_origins_.end()) {
         return std::ranges::any_of(origin->second.args, [this](TypeId a) {
             return mentions_param(a);
         });
     }
-    const auto& kind = mod_.types.get(type).kind;
+    const auto& kind = a_.mod_.types.get(type).kind;
     if (std::holds_alternative<TypeParamType>(kind))
         return true;
     if (const auto* p = std::get_if<PointerType>(&kind))
@@ -101,37 +104,37 @@ bool ModuleAnalyzer::mentions_param(TypeId type) const
     return false;
 }
 
-TypeId ModuleAnalyzer::substitute(TypeId type, TypeId self, TypeId iface,
+TypeId Bounds::substitute(TypeId type, TypeId self, TypeId iface,
                                   const std::map<TypeId, TypeId>& env)
 {
-    if (type == iface || type == mod_.types.intern_type_param("Self"))
+    if (type == iface || type == a_.mod_.types.intern_type_param("Self"))
         return self;
     if (const auto it = env.find(type); it != env.end())
         return it->second;
     const auto sub = [&](TypeId t) {
         return substitute(t, self, iface, env);
     };
-    if (const auto origin = generic_origins_.find(type);
-        origin != generic_origins_.end()) {
+    if (const auto origin = a_.generic_origins_.find(type);
+        origin != a_.generic_origins_.end()) {
         const std::string base = origin->second.base;
         std::vector<TypeId> args = origin->second.args;
         for (TypeId& a : args)
             a = sub(a);
-        if (args == generic_origins_.at(type).args)
+        if (args == a_.generic_origins_.at(type).args)
             return type;
-        if (const auto en = enum_decls_.find(base); en != enum_decls_.end())
-            return instantiate_generic_enum(base, en->second, args,
+        if (const auto en = a_.enum_decls_.find(base); en != a_.enum_decls_.end())
+            return Generics(a_).instantiate_generic_enum(base, en->second, args,
                                             en->second->span);
-        return instantiate_generic_struct(
-            base, struct_decls_.at(base), args,
-            struct_decls_.at(base)->span);
+        return Generics(a_).instantiate_generic_struct(
+            base, a_.struct_decls_.at(base), args,
+            a_.struct_decls_.at(base)->span);
     }
     // Copied, since interning can move the storage.
-    const auto kind = mod_.types.get(type).kind;
+    const auto kind = a_.mod_.types.get(type).kind;
     if (const auto* p = std::get_if<PointerType>(&kind))
-        return mod_.types.intern_pointer(sub(p->pointee), p->is_mut);
+        return a_.mod_.types.intern_pointer(sub(p->pointee), p->is_mut);
     if (const auto* sl = std::get_if<SliceType>(&kind))
-        return mod_.types.intern_slice(sub(sl->elem), sl->is_mut);
+        return a_.mod_.types.intern_slice(sub(sl->elem), sl->is_mut);
     if (const auto* a = std::get_if<ArrayType>(&kind))
     {
         const TypeId elem = sub(a->elem);
@@ -141,65 +144,65 @@ TypeId ModuleAnalyzer::substitute(TypeId type, TypeId self, TypeId iface,
         const auto* known = length == kInvalidTypeId
                                 ? nullptr
                                 : std::get_if<LengthType>(
-                                      &mod_.types.get(length).kind);
+                                      &a_.mod_.types.get(length).kind);
         return known != nullptr
-                   ? mod_.types.intern_array(elem, known->value)
-                   : mod_.types.intern_array(elem, a->length, length);
+                   ? a_.mod_.types.intern_array(elem, known->value)
+                   : a_.mod_.types.intern_array(elem, a->length, length);
     }
     if (const auto* i = std::get_if<InterfaceType>(&kind);
         i != nullptr && !i->args.empty()) {
         std::vector<TypeId> args;
         for (const TypeId arg : i->args)
             args.push_back(sub(arg));
-        return mod_.types.intern_interface(i->iface_id, i->name, std::move(args));
+        return a_.mod_.types.intern_interface(i->iface_id, i->name, std::move(args));
     }
     if (const auto* t = std::get_if<TupleType>(&kind)) {
         std::vector<TypeId> elems;
         for (const TypeId e : t->elems)
             elems.push_back(sub(e));
-        return mod_.types.intern_tuple(std::move(elems));
+        return a_.mod_.types.intern_tuple(std::move(elems));
     }
     return type;
 }
 
-std::map<TypeId, TypeId> ModuleAnalyzer::interface_env(const Bound& bound)
+std::map<TypeId, TypeId> Bounds::interface_env(const Bound& bound)
 {
     std::map<TypeId, TypeId> env;
     const auto& name =
-        std::get<InterfaceType>(mod_.types.get(bound.iface).kind).name;
-    const auto decl = interface_decls_.find(name);
-    if (decl == interface_decls_.end())
+        std::get<InterfaceType>(a_.mod_.types.get(bound.iface).kind).name;
+    const auto decl = a_.interface_decls_.find(name);
+    if (decl == a_.interface_decls_.end())
         return env;
     for (std::size_t i = 0;
          i < decl->second->generics.size() && i < bound.args.size(); ++i) {
-        env[mod_.types.intern_type_param(std::string(
+        env[a_.mod_.types.intern_type_param(std::string(
             decl->second->generics[i].name))] = bound.args[i];
     }
     return env;
 }
 
-std::string ModuleAnalyzer::signature_text(std::span<const TypeId> params,
+std::string Bounds::signature_text(std::span<const TypeId> params,
                                            TypeId ret) const
 {
     std::string out = "fun(";
     for (std::size_t i = 0; i < params.size(); ++i)
-        out += (i == 0 ? "" : ", ") + mod_.types.to_string(params[i]);
+        out += (i == 0 ? "" : ", ") + a_.mod_.types.to_string(params[i]);
     out += ")";
-    if (ret != mod_.types.void_ty())
-        out += " -> " + mod_.types.to_string(ret);
+    if (ret != a_.mod_.types.void_ty())
+        out += " -> " + a_.mod_.types.to_string(ret);
     return out;
 }
 
-FnSig ModuleAnalyzer::as_interface_declares(FnSig sig, std::uint32_t iface_id,
+FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id,
                                             const std::string& method,
                                             std::string& problem)
 {
-    const std::string& iface = mod_.interfaces[iface_id].name;
-    const auto& declared = interface_decls_.at(iface)->methods;
+    const std::string& iface = a_.mod_.interfaces[iface_id].name;
+    const auto& declared = a_.interface_decls_.at(iface)->methods;
     const auto generics =
         (*std::ranges::find(declared, method, &ast::FunDecl::name))->generics;
     if (generics.size() != sig.ast->generics.size()) {
-        problem = support::format("'{}' has {} type parameter(s), not {}",
+        problem = support::format("'{}' has {} type Generics(a_).parameter(s), not {}",
                                   method, sig.ast->generics.size(),
                                   generics.size());
         return sig;
@@ -210,7 +213,7 @@ FnSig ModuleAnalyzer::as_interface_declares(FnSig sig, std::uint32_t iface_id,
     std::vector<TypeId> params;
     {
         const ScopedModulePrefix in_module(
-            cur_module_prefix_, module_prefix_of(iface));
+            a_.cur_module_prefix_, module_prefix_of(iface));
         params = declare_params(generics, names);
     }
     if (!check_generic_bounds(sig.ast->generics, params, sig.module_prefix,
@@ -220,41 +223,41 @@ FnSig ModuleAnalyzer::as_interface_declares(FnSig sig, std::uint32_t iface_id,
                                   method);
         return sig;
     }
-    auto env = method_type_envs_.at(sig.name);
+    auto env = a_.method_type_envs_.at(sig.name);
     for (std::size_t i = 0; i < params.size(); ++i)
         env[std::string(sig.ast->generics[i].name)] = params[i];
-    const ScopedModulePrefix in_module(cur_module_prefix_, sig.module_prefix);
-    resolve_fun_signature(sig, env, sig.owner_struct);
+    const ScopedModulePrefix in_module(a_.cur_module_prefix_, sig.module_prefix);
+    a_.resolve_fun_signature(sig, env, sig.owner_struct);
     return sig;
 }
 
-std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
+std::vector<std::string> Bounds::interface_problems(TypeId concrete,
                                                             const Bound& bound)
 {
     const std::uint32_t iface_id =
-        std::get<InterfaceType>(mod_.types.get(bound.iface).kind).iface_id;
+        std::get<InterfaceType>(a_.mod_.types.get(bound.iface).kind).iface_id;
     // Method calls go through pointers, so `*mut T` can stand in for `T`.
     if (const auto* ptr =
-            std::get_if<PointerType>(&mod_.types.get(concrete).kind);
+            std::get_if<PointerType>(&a_.mod_.types.get(concrete).kind);
         ptr != nullptr && ptr->is_mut)
         concrete = ptr->pointee;
-    const std::string iface_name = mod_.interfaces[iface_id].name;
-    if (iface_name == "Drop" && type_needs_drop(mod_, concrete))
+    const std::string iface_name = a_.mod_.interfaces[iface_id].name;
+    if (iface_name == "Drop" && type_needs_drop(a_.mod_, concrete))
         return {};
     if (iface_name == "std.core.FromStr" &&
-        StaticCalls(*this).is_parsed_number(concrete))
+        StaticCalls(a_).is_parsed_number(concrete))
         return {};
     std::string owner;
-    const auto& kind = mod_.types.get(concrete).kind;
+    const auto& kind = a_.mod_.types.get(concrete).kind;
     if (const auto* st = std::get_if<StructType>(&kind))
-        owner = mod_.structs[st->struct_id].name;
+        owner = a_.mod_.structs[st->struct_id].name;
     else if (const auto* et = std::get_if<EnumType>(&kind))
-        owner = mod_.enums[et->enum_id].name;
+        owner = a_.mod_.enums[et->enum_id].name;
 
     const auto env = interface_env(bound);
     std::vector<std::string> problems;
     // Copied, since substituting can instantiate types.
-    const auto methods = mod_.interfaces[iface_id].methods;
+    const auto methods = a_.mod_.interfaces[iface_id].methods;
     for (const auto& req : methods) {
         std::vector<TypeId> want;
         for (const TypeId p : req.params)
@@ -262,24 +265,24 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
         const TypeId ret =
             substitute(req.ret, concrete, bound.iface, env);
         const std::string name = support::format("{}.{}", owner, req.name);
-        const auto found = fn_sigs_.find(name);
-        const bool exists = !owner.empty() && found != fn_sigs_.end() &&
+        const auto found = a_.fn_sigs_.find(name);
+        const bool exists = !owner.empty() && found != a_.fn_sigs_.end() &&
                             (!OutsideMethods::has_owner_bounds(*found->second.ast) ||
-                             OutsideMethods(*this).meets_owner_bounds(name, std::nullopt));
+                             OutsideMethods(a_).meets_owner_bounds(name, std::nullopt));
         if (exists && found->second.is_generic &&
             found->second.ast->generics.empty())
-            OutsideMethods(*this).make_bounded_method(name, found->second.ast->span);
+            OutsideMethods(a_).make_bounded_method(name, found->second.ast->span);
         if (!exists) {
             problems.push_back(support::format("missing method '{}': {}",
                                            req.name,
                                            signature_text(want, ret)));
             continue;
         }
-        const auto outer_bounds = param_bounds_;
+        const auto outer_bounds = a_.param_bounds_;
         std::string problem;
         const FnSig sig = as_interface_declares(found->second, iface_id,
                                                 req.name, problem);
-        param_bounds_ = outer_bounds;
+        a_.param_bounds_ = outer_bounds;
         if (!problem.empty()) {
             problems.push_back(std::move(problem));
             continue;
@@ -300,16 +303,16 @@ std::vector<std::string> ModuleAnalyzer::interface_problems(TypeId concrete,
     return problems;
 }
 
-bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
+bool Bounds::check_bound(TypeId type, const Bound& bound,
                                  std::optional<source::SourceSpan> span)
 {
-    if (type == mod_.types.error_ty())
+    if (type == a_.mod_.types.error_ty())
         return true;
-    const TypeTable& types = mod_.types;
+    const TypeTable& types = a_.mod_.types;
     // `*mut T` stands in for `T` where methods are asked for.
     if (const auto* ptr = std::get_if<PointerType>(&types.get(type).kind);
         ptr != nullptr && ptr->is_mut && bound.kind == Bound::Interface &&
-        is_type_param(ptr->pointee))
+        a_.is_type_param(ptr->pointee))
         type = ptr->pointee;
     const auto& kind = types.get(type).kind;
     std::string name;
@@ -322,22 +325,22 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         break;
     case Bound::Ord:
         name = "Ord";
-        ok = OperatorMethods(*this).is_ordered(type);
-        detail = OperatorMethods(*this).hint(ast::BinaryOp::Lt, type);
+        ok = OperatorMethods(a_).is_ordered(type);
+        detail = OperatorMethods(a_).hint(ast::BinaryOp::Lt, type);
         break;
     case Bound::Eq:
         name = "Eq";
-        ok = OperatorMethods(*this).is_equatable(type);
-        detail = OperatorMethods(*this).hint(ast::BinaryOp::Eq, type);
+        ok = OperatorMethods(a_).is_equatable(type);
+        detail = OperatorMethods(a_).hint(ast::BinaryOp::Eq, type);
         break;
     case Bound::Hash:
         name = "Hash";
-        ok = OperatorMethods(*this).is_hashable(type);
-        detail = OperatorMethods(*this).hash_hint(type);
+        ok = OperatorMethods(a_).is_hashable(type);
+        detail = OperatorMethods(a_).hash_hint(type);
         break;
     case Bound::Copy:
         name = "Copy";
-        ok = !type_needs_drop(mod_, type) && !type_holds_mut(mod_, type);
+        ok = !type_needs_drop(a_.mod_, type) && !type_holds_mut(a_.mod_, type);
         detail = "a value with a destructor or a '*mut' inside has one owner";
         break;
     case Bound::Word: {
@@ -361,7 +364,7 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         break;
     case Bound::Interface:
         name = types.to_string(bound.iface);
-        if (!is_type_param(type)) {
+        if (!a_.is_type_param(type)) {
             const auto problems = interface_problems(type, bound);
             ok = problems.empty();
             for (const std::string& p : problems)
@@ -369,11 +372,11 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
         }
         break;
     }
-    if (is_type_param(type)) {
-        const auto it = param_bounds_.find(type);
+    if (a_.is_type_param(type)) {
+        const auto it = a_.param_bounds_.find(type);
         ok = bound.kind != Bound::Interface
-                 ? has_bound(type, bound.kind)
-                 : it != param_bounds_.end() &&
+                 ? a_.has_bound(type, bound.kind)
+                 : it != a_.param_bounds_.end() &&
                        std::ranges::any_of(it->second, [&](const Bound& b) {
                            return b.iface == bound.iface &&
                                   b.args == bound.args;
@@ -382,37 +385,37 @@ bool ModuleAnalyzer::check_bound(TypeId type, const Bound& bound,
                              name);
     }
     if (!ok && span) {
-        report_once(Code::S0008,
+        a_.report_once(Code::S0008,
                     support::format("type '{}' does not satisfy '{}'",
-                                mod_.types.to_string(type), name),
+                                a_.mod_.types.to_string(type), name),
                     *span, std::move(detail));
     }
     return ok;
 }
 
 bool
-ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
+Bounds::check_generic_bounds(std::span<const ast::GenericParam> gparams,
                                      const std::vector<TypeId>& gargs,
                                      const std::string& module_prefix,
                                      std::optional<source::SourceSpan> span)
 {
     // Bounds name interfaces from the declaring module, not the caller's.
-    const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix);
+    const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix);
     std::map<std::string, TypeId> env;
     for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i)
         env[std::string(gparams[i].name)] = gargs[i];
     bool ok = true;
     for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i) {
         bool takes_length = false;
-        if (InterfaceValues(*this).is_interface(gargs[i])) {
+        if (InterfaceValues(a_).is_interface(gargs[i])) {
             ok = false;
             if (span)
-                report_once(
+                a_.report_once(
                     Code::S0062,
                     support::format("'{}' cannot stand for the interface '{}', "
                                     "which is no type of a value",
                                     gparams[i].name,
-                                    mod_.types.to_string(gargs[i])),
+                                    a_.mod_.types.to_string(gargs[i])),
                     *span, "write the function for a pointer to the interface");
             continue;
         }
@@ -421,13 +424,13 @@ ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
             takes_length |= bound && bound->kind == Bound::Length;
             ok = bound && check_bound(gargs[i], *bound, span) && ok;
         }
-        if (ok && !takes_length && Lengths(*this).is_length(gargs[i])) {
+        if (ok && !takes_length && Lengths(a_).is_length(gargs[i])) {
             ok = false;
             if (span)
-                report_once(
+                a_.report_once(
                     Code::S0008,
                     support::format("'{}' is a length, but '{}' stands for a type",
-                                    mod_.types.to_string(gargs[i]),
+                                    a_.mod_.types.to_string(gargs[i]),
                                     gparams[i].name),
                     *span);
         }
@@ -436,121 +439,121 @@ ModuleAnalyzer::check_generic_bounds(std::span<const ast::GenericParam> gparams,
 }
 
 std::vector<TypeId>
-ModuleAnalyzer::declare_params(std::span<const ast::GenericParam> generics,
+Bounds::declare_params(std::span<const ast::GenericParam> generics,
                                std::map<std::string, TypeId>& env)
 {
     std::vector<TypeId> params;
     for (const auto& g : generics) {
         const TypeId id =
-            mod_.types.intern_type_param(std::string(g.name));
+            a_.mod_.types.intern_type_param(std::string(g.name));
         params.push_back(id);
         env[std::string(g.name)] = id;
-        param_bounds_.erase(id);
+        a_.param_bounds_.erase(id);
     }
     for (std::size_t i = 0; i < generics.size(); ++i) {
         for (const ast::TypeNode* node : generics[i].bounds) {
             if (auto bound = resolve_bound(node, env))
-                param_bounds_[params[i]].push_back(std::move(*bound));
+                a_.param_bounds_[params[i]].push_back(std::move(*bound));
         }
     }
     return params;
 }
 
-void ModuleAnalyzer::check_body(const std::string& name,
+void Bounds::check_body(const std::string& name,
                                 const ast::FunDecl* decl,
                                 const std::string& owner,
                                 const std::map<std::string, TypeId>& env)
 {
     if (decl->body != nullptr)
-        lower_function(name, decl, owner, env, false);
+        a_.lower_function(name, decl, owner, env, false);
     check_defaults(name, decl, owner, env);
 }
 
-void ModuleAnalyzer::check_defaults(const std::string& name,
+void Bounds::check_defaults(const std::string& name,
                                     const ast::FunDecl* decl,
                                     const std::string& owner,
                                     const std::map<std::string, TypeId>& env)
 {
-    if (!checked_defaults_.insert(decl).second)
+    if (!a_.checked_defaults_.insert(decl).second)
         return;
     for (std::size_t i = 0; i < decl->params.size(); ++i) {
         const ast::Param& param = decl->params[i];
         if (param.default_value == nullptr)
             continue;
         if (default_reads_params(*decl, i)) {
-            const std::string computes = declare_default(name, i);
-            lower_function(computes, fn_sigs_.at(computes).ast, owner, env,
+            const std::string computes = Calls(a_).declare_default(name, i);
+            a_.lower_function(computes, a_.fn_sigs_.at(computes).ast, owner, env,
                            false);
             continue;
         }
         // A function without parameters, since this default uses none.
-        const ast::Stmt* use = derived_code_.make<ast::Stmt>(
+        const ast::Stmt* use = a_.derived_code_.make<ast::Stmt>(
             ast::Stmt{.span = param.span,
                       .kind = ast::VarDeclStmt{.is_const = true,
                                                .name = param.name,
                                                .tuple_names = {},
                                                .type = param.type,
                                                .init = param.default_value}});
-        const auto* body = derived_code_.make<ast::BlockStmt>(ast::BlockStmt{
+        const auto* body = a_.derived_code_.make<ast::BlockStmt>(ast::BlockStmt{
             .label = {},
-            .stmts = derived_code_.alloc_span(std::vector{use}),
+            .stmts = a_.derived_code_.alloc_span(std::vector{use}),
             .span = param.span});
         ast::FunDecl alone = *decl;
         alone.params = {};
         alone.ret_type = nullptr;
         alone.body = body;
-        FnSig sig = fn_sigs_.at(name);
+        FnSig sig = a_.fn_sigs_.at(name);
         sig.param_types.clear();
-        sig.ret_type = mod_.types.void_ty();
-        sig.ast = derived_code_.make<ast::FunDecl>(alone);
+        sig.ret_type = a_.mod_.types.void_ty();
+        sig.ast = a_.derived_code_.make<ast::FunDecl>(alone);
         const std::string own_name =
             support::format("{}$default${}", name, param.name);
-        fn_sigs_[own_name] = sig;
-        lower_function(own_name, sig.ast, owner, env, false);
+        a_.fn_sigs_[own_name] = sig;
+        a_.lower_function(own_name, sig.ast, owner, env, false);
     }
 }
 
-void ModuleAnalyzer::check_concrete_defaults()
+void Bounds::check_concrete_defaults()
 {
     std::vector<std::string> names;
-    for (const auto& [name, sig] : fn_sigs_) {
+    for (const auto& [name, sig] : a_.fn_sigs_) {
         if (!sig.is_generic && sig.ast != nullptr &&
-            !checked_defaults_.contains(sig.ast))
+            !a_.checked_defaults_.contains(sig.ast))
             names.push_back(name);
     }
     static const std::map<std::string, TypeId> kNoTypes;
     for (const std::string& name : names) {
-        const FnSig sig = fn_sigs_.at(name);
-        const auto env = method_type_envs_.find(name);
+        const FnSig sig = a_.fn_sigs_.at(name);
+        const auto env = a_.method_type_envs_.find(name);
         check_defaults(name, sig.ast, sig.owner_struct,
-                       env != method_type_envs_.end() ? env->second : kNoTypes);
+                       env != a_.method_type_envs_.end() ? env->second : kNoTypes);
     }
 }
 
 void
-ModuleAnalyzer::check_generic_methods(
+Bounds::check_generic_methods(
     const std::string& owner, std::span<const ast::FunDecl* const> methods,
     const std::map<std::string, TypeId>& outer)
 {
-    const auto outer_bounds = param_bounds_;
+    const auto outer_bounds = a_.param_bounds_;
     for (const ast::FunDecl* m : methods) {
         if (m->generics.empty() && !OutsideMethods::has_owner_bounds(*m))
             continue;
         const std::string name = support::format("{}.{}", owner, m->name);
-        auto env = m->owner.empty() ? outer : method_type_envs_.at(name);
-        param_bounds_ = outer_bounds;
-        OutsideMethods(*this).add_owner_bounds(*m, env);
-        const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(owner));
+        auto env = m->owner.empty() ? outer : a_.method_type_envs_.at(name);
+        a_.param_bounds_ = outer_bounds;
+        OutsideMethods(a_).add_owner_bounds(*m, env);
+        const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(owner));
         declare_params(m->generics, env);
-        FnSig sig = fn_sigs_.at(name);
-        resolve_fun_signature(sig, env, owner);
-        fn_sigs_[name + "$check"] = sig;
+        FnSig sig = a_.fn_sigs_.at(name);
+        a_.resolve_fun_signature(sig, env, owner);
+        a_.fn_sigs_[name + "$check"] = sig;
         check_body(name + "$check", m, owner, env);
     }
-    param_bounds_ = outer_bounds;
+    a_.param_bounds_ = outer_bounds;
 }
 
-void ModuleAnalyzer::check_generic_types()
+void Bounds::check_generic_types()
 {
     struct Template {
         std::map<std::string, TypeId> env = {};
@@ -564,77 +567,77 @@ void ModuleAnalyzer::check_generic_types()
                                  const auto* decl) {
         if (decl->generics.empty())
             return;
-        param_bounds_.clear();
+        a_.param_bounds_.clear();
         Template t;
-        const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(base));
+        const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(base));
         const auto params = declare_params(decl->generics, t.env);
-        t.bounds = param_bounds_;
-        t.methods = OutsideMethods(*this).methods_of(base, decl->methods);
-        cur_fn_ = &nowhere;
+        t.bounds = a_.param_bounds_;
+        t.methods = OutsideMethods(a_).methods_of(base, decl->methods);
+        a_.cur_fn_ = &nowhere;
         TypeId self = kInvalidTypeId;
         if constexpr (std::is_same_v<std::decay_t<decltype(*decl)>,
                                      ast::StructDecl>)
-            self = instantiate_generic_struct(base, decl, params,
+            self = Generics(a_).instantiate_generic_struct(base, decl, params,
                                               decl->span);
         else
-            self = instantiate_generic_enum(base, decl, params,
+            self = Generics(a_).instantiate_generic_enum(base, decl, params,
                                             decl->span);
-        cur_fn_ = nullptr;
-        if (self != mod_.types.error_ty())
-            templates.emplace(mod_.types.mangle(base, params), std::move(t));
+        a_.cur_fn_ = nullptr;
+        if (self != a_.mod_.types.error_ty())
+            templates.emplace(a_.mod_.types.mangle(base, params), std::move(t));
     };
-    for (const auto& [name, decl] : struct_decls_)
+    for (const auto& [name, decl] : a_.struct_decls_)
         instantiate(name, decl);
-    for (const auto& [name, decl] : enum_decls_)
+    for (const auto& [name, decl] : a_.enum_decls_)
         instantiate(name, decl);
 
     // One template may have instantiated another, so all of the queue
     // belongs to them. Lowering a body can grow it.
     std::set<std::string> checked;
-    for (std::size_t i = 0; i < pending_mono_funs_.size(); ++i) {
-        const PendingMonoFun body = pending_mono_funs_[i];
+    for (std::size_t i = 0; i < a_.pending_mono_funs_.size(); ++i) {
+        const PendingMonoFun body = a_.pending_mono_funs_[i];
         const auto t = templates.find(body.owner_struct);
         // Those with bounds of their own are checked below, as written.
         if (t == templates.end() || OutsideMethods::has_owner_bounds(*body.ast) ||
             !checked.insert(body.canonical_name).second)
             continue;
-        param_bounds_ = t->second.bounds;
+        a_.param_bounds_ = t->second.bounds;
         check_body(body.canonical_name, body.ast, body.owner_struct,
                    body.type_env);
     }
     for (const auto& [owner, t] : templates) {
-        param_bounds_ = t.bounds;
+        a_.param_bounds_ = t.bounds;
         check_generic_methods(owner, t.methods, t.env);
     }
 }
 
-void ModuleAnalyzer::check_generic_functions()
+void Bounds::check_generic_functions()
 {
     std::vector<std::string> names;
-    for (const auto& [name, sig] : fn_sigs_) {
+    for (const auto& [name, sig] : a_.fn_sigs_) {
         if (sig.is_generic && sig.owner_struct.empty() &&
             sig.ast != nullptr)
             names.push_back(name);
     }
     for (const std::string& name : names) {
-        param_bounds_.clear();
+        a_.param_bounds_.clear();
         std::map<std::string, TypeId> env;
-        FnSig sig = fn_sigs_.at(name);
-        const ScopedModulePrefix in_module(cur_module_prefix_, sig.module_prefix);
+        FnSig sig = a_.fn_sigs_.at(name);
+        const ScopedModulePrefix in_module(a_.cur_module_prefix_, sig.module_prefix);
         declare_params(sig.ast->generics, env);
-        resolve_fun_signature(sig, env, {});
+        a_.resolve_fun_signature(sig, env, {});
         sig.is_generic = false;
-        fn_sigs_[name + "$check"] = sig;
+        a_.fn_sigs_[name + "$check"] = sig;
         check_body(name + "$check", sig.ast, {}, env);
     }
-    param_bounds_.clear();
-    for (const auto& [name, decl] : struct_decls_) {
+    a_.param_bounds_.clear();
+    for (const auto& [name, decl] : a_.struct_decls_) {
         if (decl->generics.empty())
-            check_generic_methods(name, OutsideMethods(*this).methods_of(name, decl->methods), {});
+            check_generic_methods(name, OutsideMethods(a_).methods_of(name, decl->methods), {});
     }
-    for (const auto& [name, decl] : enum_decls_) {
+    for (const auto& [name, decl] : a_.enum_decls_) {
         if (decl->generics.empty())
-            check_generic_methods(name, OutsideMethods(*this).methods_of(name, decl->methods), {});
+            check_generic_methods(name, OutsideMethods(a_).methods_of(name, decl->methods), {});
     }
 }
 

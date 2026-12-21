@@ -21,6 +21,7 @@
 #include "slang/ast/types.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/statements.hpp"
+#include "generics.hpp"
 
 namespace slang::sema {
 
@@ -31,7 +32,7 @@ LoopItems::take_array(std::unique_ptr<HirExpr> array, TypeId elem)
 {
     auto& types = sema_.mod_.types;
     const auto span = array->span;
-    const TypeId items = sema_.instantiate_generic_struct(
+    const TypeId items = Generics(sema_).instantiate_generic_struct(
         "std.core.Items", sema_.struct_decls_.at("std.core.Items"),
         std::vector{elem}, span);
     const auto* length = std::get_if<ArrayType>(&types.get(array->type).kind);

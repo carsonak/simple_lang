@@ -1,6 +1,8 @@
 /// @file
 /// @brief Unary and binary operators.
 
+#include "constants.hpp"
+#include "calls.hpp"
 #include "module_analyzer.hpp"
 
 #include "operator_methods.hpp"
@@ -28,7 +30,7 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
     if (u.op == ast::UnaryOp::Cor) {
         const auto* call = std::get_if<ast::CallExpr>(&u.operand->kind);
         auto started = call != nullptr
-                           ? lower_call_expr(*call, expected, span, true)
+                           ? Calls(*this).lower_call_expr(*call, expected, span, true)
                            : lower_expr(u.operand, kInvalidTypeId);
         const auto* hc = std::get_if<HirCall>(&started->kind);
         const bool is_function =
@@ -105,14 +107,14 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
     if (u.op == ast::UnaryOp::Neg) {
         if (const auto* il = std::get_if<ast::IntLitExpr>(&u.operand->kind)) {
             const BigInt neg_val = -(il->value);
-            TypeId resolved = default_int_type_for_literal(neg_val);
+            TypeId resolved = Constants(*this).default_int_type_for_literal(neg_val);
             if (expected != kInvalidTypeId &&
                 (mod_.types.is_fixed_int(expected) ||
                  expected == mod_.types.bigint_ty() ||
                  expected == mod_.types.bigrat_ty() ||
                  expected == mod_.types.bigfloat_ty() ||
                  mod_.types.is_float(expected))) {
-                validate_int_fits_type(neg_val, expected, span);
+                Constants(*this).validate_int_fits_type(neg_val, expected, span);
                 resolved = expected;
             }
             return std::make_unique<HirExpr>(HirExpr{

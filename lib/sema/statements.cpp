@@ -3,6 +3,7 @@
 
 #include "zero_values.hpp"
 #include "patterns.hpp"
+#include "constants.hpp"
 #include "module_analyzer.hpp"
 
 #include "loop_items.hpp"
@@ -101,7 +102,7 @@ ModuleAnalyzer::lower_var_decl(const ast::VarDeclStmt& s,
         final_ty = mod_.types.f64_ty();
     std::optional<ConstValue> cval;
     if (s.is_const && s.init != nullptr)
-        cval = eval_const_expr(s.init, final_ty);
+        cval = Constants(*this).eval_const_expr(s.init, final_ty);
 
     std::optional<std::size_t> orig_reg_depth;
     std::optional<LocalId> orig_reg_local;

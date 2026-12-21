@@ -3,6 +3,8 @@
 
 #include "arguments.hpp"
 #include "builtins.hpp"
+#include "bounds.hpp"
+#include "calls.hpp"
 #include "module_analyzer.hpp"
 
 #include "json_derive.hpp"
@@ -301,7 +303,7 @@ Builtins::lower_static_builtin_call(const ast::IdentExpr& id,
 {
     const std::string ename = a_.resolve_local_or_qualified(id.name);
     if (ename == "str" && method == "from_utf8")
-        return a_.build_direct_call("std.core.text_of", nullptr,
+        return Calls(a_).build_direct_call("std.core.text_of", nullptr,
                                  CallSite{.args = call.args,
                                           .options = call.options,
                                           .span = span});
@@ -529,7 +531,7 @@ Builtins::lower_derive_to_json(const ast::CallExpr& call,
         pointee = ptr->pointee;
     // Errors were reported where they came from, and an unknown type is
     // derived in each instance.
-    if (pointee == a_.mod_.types.error_ty() || a_.mentions_param(pointee))
+    if (pointee == a_.mod_.types.error_ty() || Bounds(a_).mentions_param(pointee))
         return a_.error_expr(span);
     const JsonDeriveQueries queries{
         .generic_base = [this](TypeId id) -> std::string_view {

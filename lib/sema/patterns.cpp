@@ -2,6 +2,7 @@
 /// @brief `match`, patterns in `if`, and `select`.
 
 #include "patterns.hpp"
+#include "constants.hpp"
 #include "module_analyzer.hpp"
 #include "interface_values.hpp"
 
@@ -100,7 +101,7 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                     reject_type("a number");
                     return;
                 }
-                a_.validate_int_fits_type(p.value, scrut_ty, pat->span);
+                Constants(a_).validate_int_fits_type(p.value, scrut_ty, pat->span);
                 if (a_.has_word_tag(scrut_ty)) {
                     // Values past the i64 range only occur for u64 and
                     // wrap around, like the tag that codegen compares.

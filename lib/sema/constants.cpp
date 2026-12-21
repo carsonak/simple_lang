@@ -3,6 +3,7 @@
 
 #include "constant_types.hpp"
 #include "lengths.hpp"
+#include "constants.hpp"
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
@@ -168,68 +169,68 @@ bool is_utf8(std::string_view text)
 
 } // namespace
 
-void ModuleAnalyzer::resolve_top_const(const std::string& name,
+void Constants::resolve_top_const(const std::string& name,
                                        const ast::ConstDecl* decl)
 {
-    if (resolved_consts_.contains(name))
+    if (a_.resolved_consts_.contains(name))
         return;
-    if (!resolving_consts_.insert(name).second) {
-        diag_.report(
+    if (!a_.resolving_consts_.insert(name).second) {
+        a_.diag_.report(
             Code::S0002, support::format("cyclic const initializer for '{}'", name),
             decl->span);
-        resolved_consts_[name] = {mod_.types.error_ty(), std::monostate{}};
+        a_.resolved_consts_[name] = {a_.mod_.types.error_ty(), std::monostate{}};
         return;
     }
     // Names in the initializer are looked up in the constant's module.
     const auto dot = name.rfind('.');
     const std::string outer = std::exchange(
-        cur_module_prefix_,
+        a_.cur_module_prefix_,
         dot == std::string::npos ? std::string{} : name.substr(0, dot));
-    const bool outer_failed = std::exchange(const_failed_, false);
+    const bool outer_failed = std::exchange(a_.const_failed_, false);
     define_const(name, decl);
-    const_failed_ = outer_failed;
+    a_.const_failed_ = outer_failed;
     // The error has been reported; using the constant is not another one.
-    resolved_consts_.try_emplace(name, mod_.types.error_ty(), std::monostate{});
-    cur_module_prefix_ = outer;
-    resolving_consts_.erase(name);
+    a_.resolved_consts_.try_emplace(name, a_.mod_.types.error_ty(), std::monostate{});
+    a_.cur_module_prefix_ = outer;
+    a_.resolving_consts_.erase(name);
 }
 
-void ModuleAnalyzer::report_not_constant(std::string_view name,
+void Constants::report_not_constant(std::string_view name,
                                          source::SourceSpan span)
 {
-    if (const_failed_)
+    if (a_.const_failed_)
         return;
-    diag_.report(Code::S0003,
+    a_.diag_.report(Code::S0003,
                  support::format("module const '{}' requires a compile-time "
                                  "constant initializer",
                                  name),
                  span);
 }
 
-TypeId ModuleAnalyzer::const_value_type(const ConstValue& value) const
+TypeId Constants::const_value_type(const ConstValue& value) const
 {
     if (const auto* number = std::get_if<BigInt>(&value))
         return default_int_type_for_literal(*number);
     if (std::holds_alternative<double>(value))
-        return mod_.types.f64_ty();
+        return a_.mod_.types.f64_ty();
     if (std::holds_alternative<bool>(value))
-        return mod_.types.bool_ty();
+        return a_.mod_.types.bool_ty();
     if (std::holds_alternative<std::uint32_t>(value))
-        return mod_.types.char_ty();
+        return a_.mod_.types.char_ty();
     if (std::holds_alternative<std::string>(value))
-        return mod_.types.str_ty();
-    return mod_.types.error_ty();
+        return a_.mod_.types.str_ty();
+    return a_.mod_.types.error_ty();
 }
 
-void ModuleAnalyzer::require_const_type(const ConstValue& value, TypeId type,
+void Constants::require_const_type(const ConstValue& value, TypeId type,
                                         std::string_view what,
                                         source::SourceSpan span)
 {
     if (const auto* text = std::get_if<std::string>(&value))
         require_text(*text, span);
-    if (type == mod_.types.error_ty())
+    if (type == a_.mod_.types.error_ty())
         return;
-    const TypeTable& types = mod_.types;
+    const TypeTable& types = a_.mod_.types;
     const bool fits = std::visit(
         [&](const auto& v) {
             using V = std::decay_t<decltype(v)>;
@@ -248,20 +249,20 @@ void ModuleAnalyzer::require_const_type(const ConstValue& value, TypeId type,
         },
         value);
     if (!fits) {
-        diag_.report(Code::S0010,
+        a_.diag_.report(Code::S0010,
                      support::format("{} is not a '{}'", what,
-                                 mod_.types.to_string(type)),
+                                 a_.mod_.types.to_string(type)),
                      span);
     } else if (const auto* number = std::get_if<BigInt>(&value)) {
         validate_int_fits_type(*number, type, span);
     }
 }
 
-void ModuleAnalyzer::define_const(const std::string& name,
+void Constants::define_const(const std::string& name,
                                   const ast::ConstDecl* decl)
 {
     const TypeId expected = decl->type != nullptr
-                                ? resolve_type(decl->type, {}, {})
+                                ? a_.resolve_type(decl->type, {}, {})
                                 : kInvalidTypeId;
     if (const auto* list =
             std::get_if<ast::ArrayLitExpr>(&decl->init->kind)) {
@@ -269,8 +270,8 @@ void ModuleAnalyzer::define_const(const std::string& name,
         return;
     }
 
-    const TypeId own = ConstantTypes(*this).of(decl->init);
-    if (own == mod_.types.error_ty())
+    const TypeId own = ConstantTypes(a_).of(decl->init);
+    if (own == a_.mod_.types.error_ty())
         return;
     auto val = eval_const_expr(decl->init,
                                expected != kInvalidTypeId ? expected : own);
@@ -280,11 +281,11 @@ void ModuleAnalyzer::define_const(const std::string& name,
     }
 
     if (expected != kInvalidTypeId && own != kInvalidTypeId && own != expected) {
-        if (expected != mod_.types.error_ty())
-            diag_.report(Code::S0010,
+        if (expected != a_.mod_.types.error_ty())
+            a_.diag_.report(Code::S0010,
                          support::format("'{}' must be '{}', not '{}'", name,
-                                         mod_.types.to_string(expected),
-                                         mod_.types.to_string(own)),
+                                         a_.mod_.types.to_string(expected),
+                                         a_.mod_.types.to_string(own)),
                          decl->init->span, "convert it with 'as'");
         return;
     }
@@ -294,8 +295,8 @@ void ModuleAnalyzer::define_const(const std::string& name,
     require_const_type(*val, type,
                        support::format("the value of '{}'", name),
                        decl->init->span);
-    resolved_consts_[name] = std::pair<TypeId, ConstValue>{type, *val};
-    mod_.consts.push_back(HirConst{
+    a_.resolved_consts_[name] = std::pair<TypeId, ConstValue>{type, *val};
+    a_.mod_.consts.push_back(HirConst{
         .name = name,
         .is_pub = decl->is_pub,
         .type = type,
@@ -303,23 +304,23 @@ void ModuleAnalyzer::define_const(const std::string& name,
     });
 }
 
-void ModuleAnalyzer::define_const_array(const std::string& name,
+void Constants::define_const_array(const std::string& name,
                                         const ast::ConstDecl* decl,
                                         const ast::ArrayLitExpr& list,
                                         TypeId expected)
 {
-    if (expected == mod_.types.error_ty())
+    if (expected == a_.mod_.types.error_ty())
         return;
     TypeId elem = kInvalidTypeId;
     std::optional<std::uint64_t> wanted;
     if (expected != kInvalidTypeId) {
         const auto* array =
-            std::get_if<ArrayType>(&mod_.types.get(expected).kind);
+            std::get_if<ArrayType>(&a_.mod_.types.get(expected).kind);
         if (array == nullptr) {
-            diag_.report(
+            a_.diag_.report(
                 Code::S0010,
                 support::format("'{}' is given an array, not a '{}'", name,
-                            mod_.types.to_string(expected)),
+                            a_.mod_.types.to_string(expected)),
                 decl->init->span, "write its type as '[N]T'");
             return;
         }
@@ -330,16 +331,16 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
     std::vector<ConstValue> values;
     for (const ast::Expr* item : list.elements) {
         // `0 as u8` states the element type.
-        const TypeId own = ConstantTypes(*this).of(item);
+        const TypeId own = ConstantTypes(a_).of(item);
         if (elem == kInvalidTypeId)
             elem = own;
         if (own != kInvalidTypeId && own != elem) {
-            if (own != mod_.types.error_ty() && elem != mod_.types.error_ty())
-                diag_.report(
+            if (own != a_.mod_.types.error_ty() && elem != a_.mod_.types.error_ty())
+                a_.diag_.report(
                     Code::S0010,
                     support::format("an element of '{}' must be '{}', not '{}'",
-                                    name, mod_.types.to_string(elem),
-                                    mod_.types.to_string(own)),
+                                    name, a_.mod_.types.to_string(elem),
+                                    a_.mod_.types.to_string(own)),
                     item->span, "convert it with 'as'");
             return;
         }
@@ -356,22 +357,22 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         values.push_back(std::move(*folded));
     }
     if (elem == kInvalidTypeId) {
-        diag_.report(Code::S0010,
+        a_.diag_.report(Code::S0010,
                      support::format("'{}' needs a type", name),
                      decl->span, "write its type as '[0]T'");
         return;
     }
-    const auto& kind = mod_.types.get(elem).kind;
+    const auto& kind = a_.mod_.types.get(elem).kind;
     if (!std::holds_alternative<SignedIntType>(kind) &&
         !std::holds_alternative<UnsignedIntType>(kind) &&
         !std::holds_alternative<FloatType>(kind) &&
-        elem != mod_.types.bool_ty() && elem != mod_.types.char_ty() &&
-        elem != mod_.types.str_ty()) {
-        if (elem != mod_.types.error_ty())
-            diag_.report(
+        elem != a_.mod_.types.bool_ty() && elem != a_.mod_.types.char_ty() &&
+        elem != a_.mod_.types.str_ty()) {
+        if (elem != a_.mod_.types.error_ty())
+            a_.diag_.report(
                 Code::S0003,
                 support::format("a constant array cannot hold '{}'",
-                            mod_.types.to_string(elem)),
+                            a_.mod_.types.to_string(elem)),
                 decl->init->span,
                 "use numbers, 'bool', 'char', or 'str'");
         return;
@@ -385,17 +386,17 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
         length = *repeat;
     }
     if (wanted.has_value() && *wanted != length) {
-        diag_.report(
+        a_.diag_.report(
             Code::S0010,
             support::format("'{}' has {} element(s), not {}", name, length,
                         *wanted),
             decl->init->span);
         return;
     }
-    const TypeId type = mod_.types.intern_array(elem, length);
-    resolved_consts_[name] =
+    const TypeId type = a_.mod_.types.intern_array(elem, length);
+    a_.resolved_consts_[name] =
         std::pair<TypeId, ConstValue>{type, std::monostate{}};
-    mod_.consts.push_back(HirConst{
+    a_.mod_.consts.push_back(HirConst{
         .name = name,
         .is_pub = decl->is_pub,
         .type = type,
@@ -404,18 +405,18 @@ void ModuleAnalyzer::define_const_array(const std::string& name,
     });
 }
 
-std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
+std::optional<std::uint64_t> Constants::array_length(const ast::Expr* expr)
 {
-    const bool outer_failed = std::exchange(const_failed_, false);
-    const auto value = eval_const_expr(expr, mod_.types.usize_ty());
-    const bool reported = std::exchange(const_failed_, outer_failed);
+    const bool outer_failed = std::exchange(a_.const_failed_, false);
+    const auto value = eval_const_expr(expr, a_.mod_.types.usize_ty());
+    const bool reported = std::exchange(a_.const_failed_, outer_failed);
     if (reported) {
-        const_failed_ = true;
+        a_.const_failed_ = true;
         return std::nullopt;
     }
     const auto* number = value ? std::get_if<BigInt>(&*value) : nullptr;
     if (number == nullptr) {
-        report_once(Code::S0007,
+        a_.report_once(Code::S0007,
                     "array length must be a compile-time constant integer",
                     expr->span,
                     "write a number, a constant, or a length parameter on its "
@@ -423,7 +424,7 @@ std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
         return std::nullopt;
     }
     if (number->is_negative() || !fits_unsigned_bits(*number, 32)) {
-        report_once(Code::S0007, "array length must be a non-negative u32",
+        a_.report_once(Code::S0007, "array length must be a non-negative u32",
                     expr->span);
         return std::nullopt;
     }
@@ -431,22 +432,22 @@ std::optional<std::uint64_t> ModuleAnalyzer::array_length(const ast::Expr* expr)
 }
 
 std::optional<ConstValue>
-ModuleAnalyzer::const_value_of(const std::string& name)
+Constants::const_value_of(const std::string& name)
 {
-    const auto decl = const_decls_.find(name);
-    if (decl == const_decls_.end())
+    const auto decl = a_.const_decls_.find(name);
+    if (decl == a_.const_decls_.end())
         return std::nullopt;
     resolve_top_const(name, decl->second);
-    const auto& [type, value] = resolved_consts_.at(name);
-    if (type == mod_.types.error_ty())
-        const_failed_ = true;
+    const auto& [type, value] = a_.resolved_consts_.at(name);
+    if (type == a_.mod_.types.error_ty())
+        a_.const_failed_ = true;
     // An array has no single value to fold.
     else if (!std::holds_alternative<std::monostate>(value))
         return value;
     return std::nullopt;
 }
 
-std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
+std::optional<ConstValue> Constants::eval_const_expr(const ast::Expr* expr,
                                                           TypeId expected)
 {
     if (expr == nullptr)
@@ -457,7 +458,7 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
             if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
                 return ConstValue{e.value};
             } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
-                return ConstValue{expected == mod_.types.f32_ty()
+                return ConstValue{expected == a_.mod_.types.f32_ty()
                                       ? static_cast<double>(static_cast<float>(e.value))
                                       : e.value};
             } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
@@ -470,32 +471,32 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                 return ConstValue{std::string(e.value)};
             } else if constexpr (std::is_same_v<T, ast::IdentExpr>) {
                 const std::string name(e.name);
-                if (const auto* loc = lookup_local(name)) {
+                if (const auto* loc = a_.lookup_local(name)) {
                     // Also without a value: it hides a constant of that name.
                     return loc->is_const ? loc->const_val : std::nullopt;
                 }
-                if (auto length = Lengths(*this).number(name))
+                if (auto length = Lengths(a_).number(name))
                     return ConstValue{std::move(*length)};
-                return const_value_of(resolve_local_or_qualified(name));
+                return const_value_of(a_.resolve_local_or_qualified(name));
             } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
                 // `module.NAME`; a local of that name hides the module.
                 const auto* base = std::get_if<ast::IdentExpr>(&e.target->kind);
                 if (base == nullptr ||
-                    lookup_local(std::string(base->name)) != nullptr)
+                    a_.lookup_local(std::string(base->name)) != nullptr)
                     return std::nullopt;
                 const std::string* imported =
-                    find_import(base->name, e.target->span);
+                    a_.find_import(base->name, e.target->span);
                 return imported == nullptr
                            ? std::nullopt
-                           : const_value_of(imported_item(*imported, e.field,
+                           : const_value_of(a_.imported_item(*imported, e.field,
                                                           e.target->span));
             } else if constexpr (std::is_same_v<T, ast::CastExpr>) {
                 if (e.is_fits)
                     return std::nullopt;
-                ConstantTypes types(*this);
+                ConstantTypes types(a_);
                 const TypeId from = types.of(e.operand);
                 const auto inner = eval_const_expr(e.operand, from);
-                if (!inner || (from != kInvalidTypeId && !fits_type(mod_.types, *inner, from)))
+                if (!inner || (from != kInvalidTypeId && !fits_type(a_.mod_.types, *inner, from)))
                     return std::nullopt;
                 return types.cast(*inner, types.target(e.target_type));
             } else if constexpr (std::is_same_v<T, ast::UnaryExpr>) {
@@ -517,7 +518,7 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                     if (bits == nullptr)
                         return std::nullopt;
                     const auto* u = std::get_if<UnsignedIntType>(
-                        &mod_.types.get(expected).kind);
+                        &a_.mod_.types.get(expected).kind);
                     // Flips the bits that the type has.
                     return u == nullptr
                                ? ConstValue{~*bits}
@@ -537,7 +538,7 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
                 if (std::holds_alternative<double>(*lv) ||
                     std::holds_alternative<double>(*rv))
                     return fold_floats(e.op, *lv, *rv,
-                                       expected == mod_.types.f32_ty());
+                                       expected == a_.mod_.types.f32_ty());
                 if (auto* l = std::get_if<BigInt>(&*lv)) {
                     if (auto* r = std::get_if<BigInt>(&*rv)) {
                         switch (e.op) {
@@ -598,42 +599,42 @@ std::optional<ConstValue> ModuleAnalyzer::eval_const_expr(const ast::Expr* expr,
         expr->kind);
 }
 
-TypeId ModuleAnalyzer::default_int_type_for_literal(const BigInt& val) const
+TypeId Constants::default_int_type_for_literal(const BigInt& val) const
 {
     if (fits_signed_bits(val, 64))
-        return mod_.types.i64_ty();
+        return a_.mod_.types.i64_ty();
     // Auto-promote unannotated integer literals exceeding i64 to bigint.
-    return mod_.types.bigint_ty();
+    return a_.mod_.types.bigint_ty();
 }
 
-void ModuleAnalyzer::validate_int_fits_type(const BigInt& val, TypeId target,
+void Constants::validate_int_fits_type(const BigInt& val, TypeId target,
                                             source::SourceSpan span)
 {
-    const auto& tk = mod_.types.get(target).kind;
+    const auto& tk = a_.mod_.types.get(target).kind;
     if (const auto* s = std::get_if<SignedIntType>(&tk)) {
         if (!fits_signed_bits(val, s->bits)) {
-            diag_.report(
+            a_.diag_.report(
                 Code::S0004,
                 support::format("integer literal {} overflows signed type '{}'",
-                            val.to_string(), mod_.types.to_string(target)),
+                            val.to_string(), a_.mod_.types.to_string(target)),
                 span);
         }
     } else if (const auto* u = std::get_if<UnsignedIntType>(&tk)) {
         if (!fits_unsigned_bits(val, u->bits)) {
-            diag_.report(
+            a_.diag_.report(
                 Code::S0004,
                 support::format("integer literal {} does not fit unsigned type '{}'",
-                            val.to_string(), mod_.types.to_string(target)),
+                            val.to_string(), a_.mod_.types.to_string(target)),
                 span);
         }
     }
 }
 
-void ModuleAnalyzer::require_text(std::string_view text,
+void Constants::require_text(std::string_view text,
                                   source::SourceSpan span)
 {
     if (!is_utf8(text))
-        report_once(Code::S0040, "a 'str' holds text, and these bytes are not "
+        a_.report_once(Code::S0040, "a 'str' holds text, and these bytes are not "
                     "UTF-8", span, "write 'b\"...\"' for arbitrary bytes");
 }
 

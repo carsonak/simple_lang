@@ -16,6 +16,7 @@
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/operators.hpp"
 #include "slang/ast/types.hpp"
+#include "constants.hpp"
 
 namespace slang::sema {
 
@@ -34,7 +35,7 @@ TypeId ConstantTypes::of(const ast::Expr* expr)
     const auto named = [this](const std::string& name) {
         if (!sema_.const_decls_.contains(name))
             return kInvalidTypeId;
-        (void)sema_.const_value_of(name);
+        (void)Constants(sema_).const_value_of(name);
         return sema_.resolved_consts_.at(name).first;
     };
     return std::visit(

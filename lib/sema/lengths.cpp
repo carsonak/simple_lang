@@ -11,6 +11,7 @@
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/types.hpp"
 #include "slang/hir/expressions.hpp"
+#include "constants.hpp"
 
 namespace slang::sema {
 
@@ -35,7 +36,7 @@ TypeId Lengths::find(std::string_view name,
 
 TypeId Lengths::from_constant(const ast::Expr* constant)
 {
-    const auto value = sema_.array_length(constant);
+    const auto value = Constants(sema_).array_length(constant);
     return value ? sema_.mod_.types.intern_length(*value)
                  : sema_.mod_.types.error_ty();
 }
@@ -96,7 +97,7 @@ Lengths::array_of(TypeId elem, const ast::Expr* length,
                                     : types.intern_array(elem, 0, param);
         }
     }
-    const auto value = sema_.array_length(length);
+    const auto value = Constants(sema_).array_length(length);
     return value ? std::optional(types.intern_array(elem, *value))
                  : std::nullopt;
 }

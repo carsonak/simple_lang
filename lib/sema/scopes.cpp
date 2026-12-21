@@ -1,6 +1,7 @@
 /// @file
 /// @brief Scopes, locals, blocks, and the values that blocks yield.
 
+#include "constants.hpp"
 #include "module_analyzer.hpp"
 #include "name_case.hpp"
 
@@ -208,7 +209,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_yielded(const ast::Expr* value,
         if (!adapt || (number == nullptr && !mod_.types.is_float(val->type)))
             continue;
         if (number != nullptr)
-            validate_int_fits_type(number->value, val->type, lit->span);
+            Constants(*this).validate_int_fits_type(number->value, val->type, lit->span);
         lit->type = val->type;
     }
     if (is_literal)

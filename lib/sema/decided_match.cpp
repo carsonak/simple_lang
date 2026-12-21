@@ -2,6 +2,7 @@
 /// @brief Type patterns on a parameter whose type is a type parameter: in each
 ///        instance of a generic function, only the arm that applies is made.
 
+#include "bounds.hpp"
 #include "interface_values.hpp"
 
 #include "slang/support/format.hpp"
@@ -162,7 +163,7 @@ std::unique_ptr<HirExpr> InterfaceValues::decided_match(const ast::MatchExpr& me
                 applies = !generic &&
                           (std::holds_alternative<StructType>(kind) ||
                            std::holds_alternative<EnumType>(kind)) &&
-                          s.check_bound(param->base, bound, std::nullopt);
+                          Bounds(s).check_bound(param->base, bound, std::nullopt);
                 const ast::Expr* place =
                     param->is_pointer
                         ? me.scrutinee

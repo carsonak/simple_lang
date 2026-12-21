@@ -4,6 +4,9 @@
 #include "interface_values.hpp"
 #include "builtins.hpp"
 #include "patterns.hpp"
+#include "bounds.hpp"
+#include "calls.hpp"
+#include "literals.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -64,9 +67,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
         [this, expr, expected](const auto& e) -> std::unique_ptr<HirExpr> {
             using T = std::decay_t<decltype(e)>;
             if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
-                return lower_int_lit(e, expected, expr->span);
+                return Literals(*this).lower_int_lit(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
-                return lower_float_lit(e, expected, expr->span);
+                return Literals(*this).lower_float_lit(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = mod_.types.char_ty(),
@@ -74,9 +77,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
                     .kind = HirCharLit{.codepoint = e.codepoint},
                 });
             } else if constexpr (std::is_same_v<T, ast::StringLitExpr>) {
-                return lower_string_lit(e, expr->span);
+                return Literals(*this).lower_string_lit(e, expr->span);
             } else if constexpr (std::is_same_v<T, ast::FormatStringExpr>) {
-                return lower_format_string(e, expr->span);
+                return Literals(*this).lower_format_string(e, expr->span);
             } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
                 return std::make_unique<HirExpr>(HirExpr{
                     .type = mod_.types.bool_ty(),
@@ -101,7 +104,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
                             expr->span, "leave the name out");
                 return lower_expr(e.value, expected);
             } else if constexpr (std::is_same_v<T, ast::CallExpr>) {
-                return lower_call_expr(e, expected, expr->span, false);
+                return Calls(*this).lower_call_expr(e, expected, expr->span, false);
             } else if constexpr (std::is_same_v<T, ast::IndexExpr>) {
                 return lower_index_expr(e, expr->span);
             } else if constexpr (std::is_same_v<T, ast::SliceExpr>) {
@@ -115,11 +118,11 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
             } else if constexpr (std::is_same_v<T, ast::TryExpr>) {
                 return lower_try_expr(e, expr->span);
             } else if constexpr (std::is_same_v<T, ast::StructLitExpr>) {
-                return lower_struct_lit(e, expected, expr->span);
+                return Literals(*this).lower_struct_lit(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::ArrayLitExpr>) {
-                return lower_array_lit(e, expected, expr->span);
+                return Literals(*this).lower_array_lit(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::TupleLitExpr>) {
-                return lower_tuple_lit(e, expected, expr->span);
+                return Literals(*this).lower_tuple_lit(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::ClosureExpr>) {
                 return lower_closure(e, expr->span);
             } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
@@ -147,7 +150,7 @@ std::unique_ptr<HirExpr>
 ModuleAnalyzer::lower_self_expr(source::SourceSpan span)
 {
     if (const auto* loc = lookup_local("self"))
-        return read_local(*loc, span);
+        return Calls(*this).read_local(*loc, span);
     diag_.report(Code::S0006, "'self' not in scope", span);
     return std::make_unique<HirExpr>(HirExpr{
         .type = mod_.types.error_ty(),
@@ -481,7 +484,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_if_expr(const ast::IfExpr& e,
         const auto type_test =
             test != nullptr ? InterfaceValues(*this).type_test(*test) : std::nullopt;
         if (type_test && !is_type_param(type_test->first)) {
-            if (!check_bound(type_test->first, type_test->second, std::nullopt)) {
+            if (!Bounds(*this).check_bound(type_test->first, type_test->second, std::nullopt)) {
                 left_out_branch_ = true;
                 continue;
             }

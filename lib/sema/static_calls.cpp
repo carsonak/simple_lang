@@ -17,6 +17,9 @@
 #include "slang/ast/types.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/items.hpp"
+#include "bounds.hpp"
+#include "calls.hpp"
+#include "generics.hpp"
 
 namespace slang::sema {
 
@@ -96,7 +99,7 @@ std::unique_ptr<HirExpr> StaticCalls::lower(const ast::FieldExpr& fld,
     if (!owner.empty()) {
         const std::string target = support::format("{}.{}", owner, fld.field);
         if (sema_.fn_sigs_.contains(target))
-            return sema_.build_direct_call(target, nullptr, std::move(site));
+            return Calls(sema_).build_direct_call(target, nullptr, std::move(site));
     } else if (fld.field == "from_str" && is_parsed_number(*type)) {
         return parse_number(*type, site);
     } else if ((fld.field == "min" || fld.field == "max") &&
@@ -177,18 +180,18 @@ StaticCalls::through_bounds(TypeId param, std::string_view method,
                 site.span);
             return sema_.error_expr(site.span);
         }
-        const auto env = sema_.interface_env(bound);
+        const auto env = Bounds(sema_).interface_env(bound);
         // Each instance calls the function of its type; this call only
         // stands for them while the generic body is checked.
         HirCall made;
         made.callee_name = "__slang_bound_method";
         for (std::size_t i = 0; i < site.args.size(); ++i) {
             const TypeId want =
-                sema_.substitute(found->params[i], param, bound.iface, env);
+                Bounds(sema_).substitute(found->params[i], param, bound.iface, env);
             made.args.push_back(sema_.lower_expr(site.args[i], want));
         }
         const TypeId result =
-            sema_.substitute(found->ret, param, bound.iface, env);
+            Bounds(sema_).substitute(found->ret, param, bound.iface, env);
         return std::make_unique<HirExpr>(HirExpr{
             .type = result, .span = site.span, .kind = std::move(made)});
     }
@@ -210,7 +213,7 @@ std::unique_ptr<HirExpr> StaticCalls::parse_number(TypeId type,
     if (std::holds_alternative<SignedIntType>(types.get(type).kind) ||
         std::holds_alternative<UnsignedIntType>(types.get(type).kind)) {
         // One generic body serves every width.
-        target = sema_.instantiate_generic_fun("std.core.int_from_str", {type},
+        target = Generics(sema_).instantiate_generic_fun("std.core.int_from_str", {type},
                                                site.span);
         if (target.empty())
             return sema_.error_expr(site.span);
@@ -226,7 +229,7 @@ std::unique_ptr<HirExpr> StaticCalls::parse_number(TypeId type,
         target = "std.core.bigfloat_from_str";
     }
     site.is_chosen = true;
-    return sema_.build_direct_call(target, nullptr, std::move(site));
+    return Calls(sema_).build_direct_call(target, nullptr, std::move(site));
 }
 
 } // namespace slang::sema

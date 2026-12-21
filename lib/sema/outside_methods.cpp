@@ -2,6 +2,8 @@
 /// @brief Methods written outside the body of their type.
 
 #include "outside_methods.hpp"
+#include "bounds.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -61,7 +63,7 @@ void OutsideMethods::attach(const ast::Program* prog, std::string_view prefix)
                                   : en->second->generics;
         if (method->owner_generics.size() != generics.size()) {
             a_.diag_.report(Code::S0009,
-                            support::format("'{}' has {} type parameter(s), not {}",
+                            support::format("'{}' has {} type Generics(a_).parameter(s), not {}",
                                             method->owner, generics.size(),
                                             method->owner_generics.size()),
                             method->span,
@@ -128,7 +130,7 @@ OutsideMethods::meets_owner_bounds(const std::string& method,
     std::vector<TypeId> args;
     for (const auto& g : sig.ast->owner_generics)
         args.push_back(env.at(std::string(g.name)));
-    return a_.check_generic_bounds(sig.ast->owner_generics, args,
+    return Bounds(a_).check_generic_bounds(sig.ast->owner_generics, args,
                                    sig.module_prefix, span);
 }
 
@@ -158,7 +160,7 @@ OutsideMethods::add_owner_bounds(const ast::FunDecl& method,
 {
     for (const auto& g : method.owner_generics) {
         for (const ast::TypeNode* node : g.bounds) {
-            if (auto bound = a_.resolve_bound(node, env))
+            if (auto bound = Bounds(a_).resolve_bound(node, env))
                 a_.param_bounds_[env.at(std::string(g.name))].push_back(
                     std::move(*bound));
         }

@@ -1,6 +1,8 @@
 /// @file
 /// @brief The passes over one module.
 
+#include "bounds.hpp"
+#include "calls.hpp"
 #include "module_analyzer.hpp"
 #include "interface_values.hpp"
 #include "unused_names.hpp"
@@ -79,9 +81,9 @@ ModuleAnalyzer::check_generics(std::span<const ast::Program* const> programs,
 {
     pass1_index_symbols(programs, imports);
     const std::size_t signature_work = pending_mono_funs_.size();
-    check_generic_types();
-    check_generic_functions();
-    check_concrete_defaults();
+    Bounds(*this).check_generic_types();
+    Bounds(*this).check_generic_functions();
+    Bounds(*this).check_concrete_defaults();
     check_types(
         mod_,
         [this](TypeId actual, TypeId expected) {
@@ -103,7 +105,7 @@ void ModuleAnalyzer::pass2_lower_bodies()
         const auto env = method_type_envs_.find(name);
         if (env != method_type_envs_.end() &&
             std::ranges::any_of(env->second, [this](const auto& entry) {
-                return mentions_param(entry.second);
+                return Bounds(*this).mentions_param(entry.second);
             }))
             continue;
         concrete_names.push_back(name);
@@ -115,7 +117,7 @@ void ModuleAnalyzer::pass2_lower_bodies()
         // So that the ownership in a default is checked without a call, too.
         for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
             if (default_reads_params(*sig.ast, i))
-                (void)declare_default(name, i);
+                (void)Calls(*this).declare_default(name, i);
         }
         lower_function(name, sig.ast, sig.owner_struct,
                        env_it != method_type_envs_.end()

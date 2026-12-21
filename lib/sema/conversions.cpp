@@ -2,6 +2,7 @@
 /// @brief Which types fit where, and the conversions between them.
 
 #include "builtins.hpp"
+#include "bounds.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -172,7 +173,7 @@ ModuleAnalyzer::wrap_implicit_conversion(std::unique_ptr<HirExpr> res,
         res->type != mod_.types.void_ty()) {
         const TypeId src = res->type;
         // An interface pattern on an `Any` may meet this type.
-        if (!mentions_param(src))
+        if (!Bounds(*this).mentions_param(src))
             any_sources_.insert(src);
         return std::make_unique<HirExpr>(HirExpr{
             .type = expected,

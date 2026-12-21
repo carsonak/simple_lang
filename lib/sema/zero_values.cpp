@@ -2,6 +2,7 @@
 /// @brief The value of `Type()` and of a variable declared without one.
 
 #include "zero_values.hpp"
+#include "calls.hpp"
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
@@ -148,7 +149,7 @@ ZeroValues::build_zero(TypeId ty, source::SourceSpan span)
     if (const auto* st = std::get_if<StructType>(&kind)) {
         const std::string ctor = support::format("{}.new", st->name);
         if (fn_sigs_.contains(ctor))
-            return a_.build_direct_call(ctor, nullptr, CallSite{.span = span});
+            return Calls(a_).build_direct_call(ctor, nullptr, CallSite{.span = span});
         HirStructLit lit{.struct_id = st->struct_id, .fields = {}};
         for (const auto& f : mod_.structs[st->struct_id].fields)
             lit.fields.push_back(build_zero(f.type, span));

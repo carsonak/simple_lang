@@ -1,6 +1,9 @@
 /// @file
 /// @brief Names of functions, constants, enum variants, and fields.
 
+#include "constants.hpp"
+#include "calls.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 
 #include "lengths.hpp"
@@ -39,7 +42,7 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
         for (const ast::TypeNode* a : generic_args)
             gargs.push_back(
                 Lengths(*this).argument(a, *cur_type_env_, cur_owner_struct_));
-        target = instantiate_generic_fun(name, gargs, span);
+        target = Generics(*this).instantiate_generic_fun(name, gargs, span);
         if (target.empty())
             return error_expr(span);
     } else if (fn_sigs_.at(name).is_generic) {
@@ -82,13 +85,13 @@ ModuleAnalyzer::lower_name_or_value(const ast::Expr* expr)
     return lower_expr(expr, kInvalidTypeId);
 }
 
-std::unique_ptr<HirExpr> ModuleAnalyzer::read_local(const ScopeLocal& local,
-                                                    source::SourceSpan span)
+std::unique_ptr<HirExpr> Calls::read_local(const ScopeLocal& local,
+                                           source::SourceSpan span)
 {
     if (!local.unusable.empty()) {
-        report_once(Code::S0059, local.unusable, span,
-                    "a default may read the parameters before it");
-        return error_expr(span);
+        a_.report_once(Code::S0059, local.unusable, span,
+                       "a default may read the parameters before it");
+        return a_.error_expr(span);
     }
     auto ref = std::make_unique<HirExpr>(HirExpr{
         .type = local.type,
@@ -98,12 +101,12 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::read_local(const ScopeLocal& local,
     if (!local.is_lent)
         return ref;
     const TypeId seen =
-        std::get<PointerType>(mod_.types.get(local.type).kind).pointee;
+        std::get<PointerType>(a_.mod_.types.get(local.type).kind).pointee;
     return std::make_unique<HirExpr>(HirExpr{
         .type = seen,
         .span = span,
         .kind = HirDeref{.target = std::move(ref),
-                         .is_parameter = cur_fn_->locals[local.id].is_param},
+                         .is_parameter = a_.cur_fn_->locals[local.id].is_param},
     });
 }
 
@@ -113,7 +116,7 @@ ModuleAnalyzer::lower_ident_expr(const ast::IdentExpr& id,
 {
     const std::string raw_name(id.name);
     if (const auto* loc = lookup_local(raw_name))
-        return read_local(*loc, span);
+        return Calls(*this).read_local(*loc, span);
     if (auto length = Lengths(*this).read(raw_name, span))
         return length;
     if (const std::string* imported = find_import(raw_name, span)) {
@@ -211,7 +214,7 @@ ModuleAnalyzer::resolve_enum_name(const std::string& name,
     if (decl == enum_decls_.end())
         return std::nullopt;
     if (!generic_args.empty()) {
-        return instantiate_generic_enum(name, decl->second, generic_args,
+        return Generics(*this).instantiate_generic_enum(name, decl->second, generic_args,
                                         *cur_type_env_, cur_owner_struct_,
                                         span);
     }
@@ -261,7 +264,7 @@ ModuleAnalyzer::lower_field_expr(const ast::FieldExpr& f, TypeId expected,
         if (imported != nullptr) {
             const std::string qname = imported_item(*imported, f.field, span);
             if (const_decls_.contains(qname)) {
-                resolve_top_const(qname, const_decls_.at(qname));
+                Constants(*this).resolve_top_const(qname, const_decls_.at(qname));
                 // The failure was reported at the declaration.
                 if (!resolved_consts_.contains(qname))
                     return error_expr(span);

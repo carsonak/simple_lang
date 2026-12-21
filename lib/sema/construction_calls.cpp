@@ -6,6 +6,8 @@
 #include "interface_values.hpp"
 #include "lengths.hpp"
 #include "zero_values.hpp"
+#include "calls.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 #include "syntax_queries.hpp"
@@ -38,65 +40,65 @@ namespace slang::sema {
 using namespace slang::hir;
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_constructor_call(const std::string& base, CallSite site)
+Calls::lower_constructor_call(const std::string& base, CallSite site)
 {
-    const ast::StructDecl* decl = struct_decls_.at(base);
+    const ast::StructDecl* decl = a_.struct_decls_.at(base);
     if (!decl->generics.empty()) {
         const auto ctor_it = std::ranges::find_if(
             decl->methods,
             [](const ast::FunDecl* m) { return m->name == "new"; });
         TypeId sty = kInvalidTypeId;
         if (!site.generic_args.empty()) {
-            sty = instantiate_generic_struct(
-                base, decl, site.generic_args, *cur_type_env_,
-                cur_owner_struct_, site.span);
+            sty = Generics(a_).instantiate_generic_struct(
+                base, decl, site.generic_args, *a_.cur_type_env_,
+                a_.cur_owner_struct_, site.span);
         } else if (ctor_it == decl->methods.end()) {
-            diag_.report(
+            a_.diag_.report(
                 Code::S0022,
                 support::format("the type arguments of '{}' cannot be "
                                 "inferred here",
                                 decl->name),
                 site.span,
                 support::format("write '{}![...]()'", decl->name));
-            return error_expr(site.span);
+            return a_.error_expr(site.span);
         } else if (!bind_arguments(site, (*ctor_it)->params, false, decl->name,
-                                   derived_code_, diag_)) {
-            return error_expr(site.span);
-        } else if (auto inferred = infer_generic_args(
+                                   a_.derived_code_, a_.diag_)) {
+            return a_.error_expr(site.span);
+        } else if (auto inferred = Generics(a_).infer_generic_args(
                        decl->generics, (*ctor_it)->params, site,
                        decl->name)) {
-            sty = instantiate_generic_struct(base, decl, *inferred,
+            sty = Generics(a_).instantiate_generic_struct(base, decl, *inferred,
                                              site.span);
         } else {
-            return error_expr(site.span);
+            return a_.error_expr(site.span);
         }
         site.generic_args = {};
         return construct(sty, std::move(site));
     }
-    return construct(struct_name_to_type_.at(base), std::move(site));
+    return construct(a_.struct_name_to_type_.at(base), std::move(site));
 }
 
-bool ModuleAnalyzer::names_type(const ast::Expr* expr)
+bool Calls::names_type(const ast::Expr* expr)
 {
     if (const auto* id = std::get_if<ast::IdentExpr>(&expr->kind))
-        return lookup_local(id->name) == nullptr &&
-               names_type(id->name, resolve_local_or_qualified(id->name));
+        return a_.lookup_local(id->name) == nullptr &&
+               names_type(id->name, a_.resolve_local_or_qualified(id->name));
     const auto* field = std::get_if<ast::FieldExpr>(&expr->kind);
     const auto* mod =
         field == nullptr ? nullptr
                          : std::get_if<ast::IdentExpr>(&field->target->kind);
     const std::string* imported =
-        mod == nullptr || lookup_local(mod->name) != nullptr
+        mod == nullptr || a_.lookup_local(mod->name) != nullptr
             ? nullptr
-            : find_import(mod->name, expr->span);
+            : a_.find_import(mod->name, expr->span);
     if (imported == nullptr)
         return false;
     const std::string name = support::format("{}.{}", *imported, field->field);
-    return struct_decls_.contains(name) || enum_decls_.contains(name) ||
-           alias_decls_.contains(name);
+    return a_.struct_decls_.contains(name) || a_.enum_decls_.contains(name) ||
+           a_.alias_decls_.contains(name);
 }
 
-bool ModuleAnalyzer::names_type(std::string_view written,
+bool Calls::names_type(std::string_view written,
                                 const std::string& qualified) const
 {
     const auto is_builtin_scalar = [](std::string_view n) {
@@ -113,104 +115,104 @@ bool ModuleAnalyzer::names_type(std::string_view written,
         }
         return false;
     };
-    return struct_decls_.contains(qualified) ||
-           enum_decls_.contains(qualified) ||
-           alias_decls_.contains(qualified) ||
-           (!fn_sigs_.contains(qualified) && is_builtin_scalar(written)) ||
+    return a_.struct_decls_.contains(qualified) ||
+           a_.enum_decls_.contains(qualified) ||
+           a_.alias_decls_.contains(qualified) ||
+           (!a_.fn_sigs_.contains(qualified) && is_builtin_scalar(written)) ||
            written == "Region" || written == "String" || written == "Chan" ||
            written == "Task" ||
-           cur_type_env_->contains(std::string(written)) ||
-           (written == "Self" && !cur_owner_struct_.empty());
+           a_.cur_type_env_->contains(std::string(written)) ||
+           (written == "Self" && !a_.cur_owner_struct_.empty());
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_type_call(std::span<std::string_view> path,
+Calls::lower_type_call(std::span<std::string_view> path,
                                 const std::string& qualified, CallSite site)
 {
-    if (const auto decl = struct_decls_.find(qualified);
-        decl != struct_decls_.end())
+    if (const auto decl = a_.struct_decls_.find(qualified);
+        decl != a_.struct_decls_.end())
         return lower_constructor_call(qualified, std::move(site));
     const bool is_chan = path.back() == "Chan";
     if ((is_chan || path.back() == "Task") && site.generic_args.size() != 1) {
-        diag_.report(Code::S0022,
+        a_.diag_.report(Code::S0022,
                      support::format("'{}' needs the type of its value",
                                      path.back()),
                      site.span,
                      is_chan ? "write 'Chan![T]()'"
                              : "'cor f()' starts a task");
-        return error_expr(site.span);
+        return a_.error_expr(site.span);
     }
     const ast::TypeNode node{
         .span = site.span,
         .kind = ast::NamedType{.path = path,
                                .generic_args = site.generic_args}};
-    const TypeId type = resolve_type(&node, *cur_type_env_, cur_owner_struct_);
+    const TypeId type = a_.resolve_type(&node, *a_.cur_type_env_, a_.cur_owner_struct_);
     site.generic_args = {};
     return construct(type, std::move(site));
 }
 
-std::unique_ptr<HirExpr> ModuleAnalyzer::construct(TypeId type, CallSite site)
+std::unique_ptr<HirExpr> Calls::construct(TypeId type, CallSite site)
 {
-    if (type == mod_.types.error_ty())
-        return error_expr(site.span);
+    if (type == a_.mod_.types.error_ty())
+        return a_.error_expr(site.span);
     if (const auto* st =
-            std::get_if<StructType>(&mod_.types.get(type).kind)) {
+            std::get_if<StructType>(&a_.mod_.types.get(type).kind)) {
         // `String(text)` is a copy of a text; its other arguments have names.
         const bool copies =
-            type == mod_.types.string_ty() && site.args.size() == 1 &&
+            type == a_.mod_.types.string_ty() && site.args.size() == 1 &&
             !std::holds_alternative<ast::NamedArgExpr>(site.args[0]->kind);
         const std::string ctor =
             support::format("{}.{}", st->name, copies ? "of" : "new");
         site.is_chosen = copies;
-        if (fn_sigs_.contains(ctor))
+        if (a_.fn_sigs_.contains(ctor))
             return build_direct_call(ctor, nullptr, std::move(site));
     }
-    const auto& kind = mod_.types.get(type).kind;
+    const auto& kind = a_.mod_.types.get(type).kind;
     const bool is_chan = std::holds_alternative<ChanType>(kind);
     if (!site.args.empty() &&
         (is_chan || std::holds_alternative<RegionType>(kind))) {
         if (!bind_builtin_arguments(site, {}, {"cap"},
-                                    is_chan ? "Chan" : "Region", derived_code_,
-                                    diag_))
-            return error_expr(site.span);
+                                    is_chan ? "Chan" : "Region", a_.derived_code_,
+                                    a_.diag_))
+            return a_.error_expr(site.span);
         HirCall hc;
         hc.callee_name =
             is_chan ? "slang_rt_chan_new" : "slang_rt_region_with_cap";
-        hc.args.push_back(lower_expr(site.args[0], mod_.types.usize_ty()));
-        cur_fn_->allocates = true;
+        hc.args.push_back(a_.lower_expr(site.args[0], a_.mod_.types.usize_ty()));
+        a_.cur_fn_->allocates = true;
         return std::make_unique<HirExpr>(HirExpr{
             .type = type, .span = site.span, .kind = std::move(hc)});
     }
     if (!site.args.empty()) {
-        const std::string name = mod_.types.to_string(type);
+        const std::string name = a_.mod_.types.to_string(type);
         const bool is_struct =
-            std::holds_alternative<StructType>(mod_.types.get(type).kind);
-        diag_.report(
+            std::holds_alternative<StructType>(a_.mod_.types.get(type).kind);
+        a_.diag_.report(
             Code::S0016,
             support::format("'{}' has no 'new', so '{}()' takes no arguments",
                             name, name),
             site.span,
-            InterfaceValues(*this).behind(type) != kInvalidTypeId
+            InterfaceValues(a_).behind(type) != kInvalidTypeId
                 ? support::format("write 'Owned(value) as {}'", name)
             : is_struct ? "name the fields: 'Type.{ field: value }'"
                       : "write the value itself, or convert it with 'as'");
         for (const ast::Expr* arg : site.args)
-            lower_expr(arg, kInvalidTypeId);
-        return error_expr(site.span);
+            a_.lower_expr(arg, kInvalidTypeId);
+        return a_.error_expr(site.span);
     }
-    return ZeroValues(*this).zero_value(type, site.span);
+    return ZeroValues(a_).zero_value(type, site.span);
 }
 
 std::unique_ptr<HirExpr>
-ModuleAnalyzer::lower_variant_call(TypeId ety, std::string_view variant,
+Calls::lower_variant_call(TypeId ety, std::string_view variant,
                                    std::span<const ast::Expr*> args,
                                    source::SourceSpan span)
 {
-    const auto* et = std::get_if<EnumType>(&mod_.types.get(ety).kind);
+    const auto* et = std::get_if<EnumType>(&a_.mod_.types.get(ety).kind);
     if (et == nullptr)
         return nullptr;
     const std::uint32_t eid = et->enum_id;
-    const auto& variants = mod_.enums[eid].variants;
+    const auto& variants = a_.mod_.enums[eid].variants;
     const auto it = std::ranges::find_if(
         variants,
         [variant](const HirEnumVariant& v) { return v.name == variant; });
@@ -219,7 +221,7 @@ ModuleAnalyzer::lower_variant_call(TypeId ety, std::string_view variant,
     // Copy: lowering arguments can instantiate enums and move this storage.
     const HirEnumVariant v = *it;
     if (args.size() != v.payload.size()) {
-        diag_.report(
+        a_.diag_.report(
             Code::S0016,
             support::format("variant '{}' expects {} value(s), got {}", v.name,
                         v.payload.size(), args.size()),
@@ -227,7 +229,7 @@ ModuleAnalyzer::lower_variant_call(TypeId ety, std::string_view variant,
     }
     HirEnumLit hel{.enum_id = eid, .variant_index = v.tag, .payload = {}};
     for (std::size_t i = 0; i < args.size() && i < v.payload.size(); ++i)
-        hel.payload.push_back(lower_expr(args[i], v.payload[i]));
+        hel.payload.push_back(a_.lower_expr(args[i], v.payload[i]));
     return std::make_unique<HirExpr>(HirExpr{
         .type = ety,
         .span = span,

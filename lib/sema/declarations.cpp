@@ -2,6 +2,8 @@
 /// @brief Module symbol indexing: declarations, signatures, and methods.
 
 #include "outside_methods.hpp"
+#include "bounds.hpp"
+#include "constants.hpp"
 #include "module_analyzer.hpp"
 #include "name_case.hpp"
 #include "operator_methods.hpp"
@@ -157,7 +159,7 @@ ModuleAnalyzer::pass1_index_symbols(
 
     for (const auto& [name, decl] : const_decls_) {
         cur_module_prefix_ = prefix_of(name);
-        resolve_top_const(name, decl);
+        Constants(*this).resolve_top_const(name, decl);
         cur_module_prefix_.clear();
     }
 
@@ -515,7 +517,7 @@ ModuleAnalyzer::register_methods(const std::string& owner,
         if ((m->name == "fmt" || m->name == "repr") && m->generics.empty() &&
             OutsideMethods::has_owner_bounds(*m) &&
             std::ranges::none_of(type_env, [this](const auto& entry) {
-                return mentions_param(entry.second);
+                return Bounds(*this).mentions_param(entry.second);
             }) &&
             OutsideMethods(*this).meets_owner_bounds(mname, std::nullopt))
             OutsideMethods(*this).make_bounded_method(mname, m->span);
@@ -641,7 +643,7 @@ void ModuleAnalyzer::populate_interface(const std::string& name,
     for (const ast::FunDecl* m : decl->methods) {
         std::map<std::string, TypeId> m_env = base_env;
         const auto outer_bounds = param_bounds_;
-        declare_params(m->generics, m_env);
+        Bounds(*this).declare_params(m->generics, m_env);
         HirInterfaceMethod hm{.name = std::string(m->name)};
         for (const auto& p : m->params) {
             if (p.is_self) {

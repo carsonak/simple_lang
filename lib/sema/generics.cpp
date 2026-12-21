@@ -4,6 +4,9 @@
 #include "interface_values.hpp"
 #include "lengths.hpp"
 #include "outside_methods.hpp"
+#include "bounds.hpp"
+#include "constants.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 
 #include "syntax_queries.hpp"
@@ -57,53 +60,53 @@ std::string_view length_name(const ast::ArrayType& array,
 } // namespace
 
 TypeId
-ModuleAnalyzer::instantiate_generic_struct(
+Generics::instantiate_generic_struct(
     const std::string& base_name, const ast::StructDecl* decl,
     std::span<const ast::TypeNode*> ast_args,
     const std::map<std::string, TypeId>& type_env,
     const std::string& self_struct, source::SourceSpan span)
 {
     if (ast_args.size() != decl->generics.size()) {
-        diag_.report(
+        a_.diag_.report(
             Code::S0009,
             support::format("struct '{}' expects {} generic arguments, got {}",
                         base_name, decl->generics.size(), ast_args.size()),
             span);
-        return mod_.types.error_ty();
+        return a_.mod_.types.error_ty();
     }
     std::vector<TypeId> args;
     for (const ast::TypeNode* a : ast_args) {
         if (base_name == "std.core.Owned")
-            interface_use_ = InterfaceUse::Value;
-        args.push_back(Lengths(*this).argument(a, type_env, self_struct));
+            a_.interface_use_ = InterfaceUse::Value;
+        args.push_back(Lengths(a_).argument(a, type_env, self_struct));
     }
     if (base_name == "std.core.Owned" &&
-        InterfaceValues(*this).is_interface(args[0])) {
+        InterfaceValues(a_).is_interface(args[0])) {
         const std::string owner = "std.core.OwnedObject";
-        return instantiate_generic_struct(owner, struct_decls_.at(owner), args,
+        return instantiate_generic_struct(owner, a_.struct_decls_.at(owner), args,
                                           span);
     }
     return instantiate_generic_struct(base_name, decl, args, span);
 }
 
 TypeId
-ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
+Generics::instantiate_generic_struct(const std::string& base_name,
                                            const ast::StructDecl* decl,
                                            const std::vector<TypeId>& args,
                                            source::SourceSpan span)
 {
     const bool owns_object = base_name == "std.core.OwnedObject";
-    if (std::ranges::contains(args, mod_.types.error_ty()) ||
-        (!owns_object && !check_generic_bounds(decl->generics, args,
+    if (std::ranges::contains(args, a_.mod_.types.error_ty()) ||
+        (!owns_object && !Bounds(a_).check_generic_bounds(decl->generics, args,
                                                module_prefix_of(base_name), span)))
-        return mod_.types.error_ty();
+        return a_.mod_.types.error_ty();
 
-    const std::string mangled = mod_.types.mangle(base_name, args);
-    if (struct_name_to_type_.contains(mangled))
-        return struct_name_to_type_.at(mangled);
+    const std::string mangled = a_.mod_.types.mangle(base_name, args);
+    if (a_.struct_name_to_type_.contains(mangled))
+        return a_.struct_name_to_type_.at(mangled);
 
-    const auto sid = static_cast<std::uint32_t>(mod_.structs.size());
-    mod_.structs.push_back(HirStruct{
+    const auto sid = static_cast<std::uint32_t>(a_.mod_.structs.size());
+    a_.mod_.structs.push_back(HirStruct{
         .id = sid,
         .name = mangled,
         .is_pub = decl->is_pub,
@@ -113,107 +116,107 @@ ModuleAnalyzer::instantiate_generic_struct(const std::string& base_name,
         .derives_order = has_mark(decl->attrs, "derive"),
         .coroutines = coroutine_use(*decl),
     });
-    struct_name_to_id_[mangled] = sid;
+    a_.struct_name_to_id_[mangled] = sid;
     // Programs only know `Owned`.
-    const TypeId tid = mod_.types.intern_struct(
+    const TypeId tid = a_.mod_.types.intern_struct(
         sid, mangled, {owns_object ? "std.core.Owned" : base_name, args});
-    struct_name_to_type_[mangled] = tid;
-    generic_origins_[tid] = GenericOrigin{base_name, args};
-    mod_.structs[sid].type_args = args;
+    a_.struct_name_to_type_[mangled] = tid;
+    a_.generic_origins_[tid] = GenericOrigin{base_name, args};
+    a_.mod_.structs[sid].type_args = args;
 
     std::map<std::string, TypeId> sub_env;
     for (std::size_t i = 0; i < decl->generics.size(); ++i)
         sub_env[std::string(decl->generics[i].name)] = args[i];
-    populate_concrete_struct(mangled, decl, sub_env);
-    queue_method_bodies(mangled, std::vector(mod_.structs[sid].methods));
+    a_.populate_concrete_struct(mangled, decl, sub_env);
+    a_.queue_method_bodies(mangled, std::vector(a_.mod_.structs[sid].methods));
     return tid;
 }
 
 TypeId
-ModuleAnalyzer::instantiate_generic_enum(
+Generics::instantiate_generic_enum(
     const std::string& base_name, const ast::EnumDecl* decl,
     std::span<const ast::TypeNode*> ast_args,
     const std::map<std::string, TypeId>& type_env,
     const std::string& self_struct, source::SourceSpan span)
 {
     if (ast_args.size() != decl->generics.size()) {
-        diag_.report(
+        a_.diag_.report(
             Code::S0009,
             support::format("enum '{}' expects {} generic arguments, got {}",
                         base_name, decl->generics.size(), ast_args.size()),
             span);
-        return mod_.types.error_ty();
+        return a_.mod_.types.error_ty();
     }
     std::vector<TypeId> args;
     for (const ast::TypeNode* a : ast_args)
-        args.push_back(Lengths(*this).argument(a, type_env, self_struct));
+        args.push_back(Lengths(a_).argument(a, type_env, self_struct));
     return instantiate_generic_enum(base_name, decl, args, span);
 }
 
-TypeId ModuleAnalyzer::instantiate_generic_enum(const std::string& base_name,
+TypeId Generics::instantiate_generic_enum(const std::string& base_name,
                                                 const ast::EnumDecl* decl,
                                                 const std::vector<TypeId>& args,
                                                 source::SourceSpan span)
 {
-    if (std::ranges::contains(args, mod_.types.error_ty()) ||
-        !check_generic_bounds(decl->generics, args,
+    if (std::ranges::contains(args, a_.mod_.types.error_ty()) ||
+        !Bounds(a_).check_generic_bounds(decl->generics, args,
                               module_prefix_of(base_name), span))
-        return mod_.types.error_ty();
+        return a_.mod_.types.error_ty();
 
-    const std::string mangled = mod_.types.mangle(base_name, args);
-    if (enum_name_to_type_.contains(mangled))
-        return enum_name_to_type_.at(mangled);
+    const std::string mangled = a_.mod_.types.mangle(base_name, args);
+    if (a_.enum_name_to_type_.contains(mangled))
+        return a_.enum_name_to_type_.at(mangled);
 
-    const auto eid = static_cast<std::uint32_t>(mod_.enums.size());
-    mod_.enums.push_back(HirEnum{
+    const auto eid = static_cast<std::uint32_t>(a_.mod_.enums.size());
+    a_.mod_.enums.push_back(HirEnum{
         .id = eid,
                                  .name = mangled,
                                  .is_pub = decl->is_pub,
                                  .derives_order =
                                      has_mark(decl->attrs, "derive")});
-    enum_name_to_id_[mangled] = eid;
-    const TypeId tid = mod_.types.intern_enum(eid, mangled, {base_name, args});
-    enum_name_to_type_[mangled] = tid;
-    generic_origins_[tid] = GenericOrigin{base_name, args};
-    mod_.enums[eid].type_args = args;
+    a_.enum_name_to_id_[mangled] = eid;
+    const TypeId tid = a_.mod_.types.intern_enum(eid, mangled, {base_name, args});
+    a_.enum_name_to_type_[mangled] = tid;
+    a_.generic_origins_[tid] = GenericOrigin{base_name, args};
+    a_.mod_.enums[eid].type_args = args;
 
     std::map<std::string, TypeId> sub_env;
     for (std::size_t i = 0; i < decl->generics.size(); ++i)
         sub_env[std::string(decl->generics[i].name)] = args[i];
-    populate_concrete_enum(mangled, decl, sub_env);
+    a_.populate_concrete_enum(mangled, decl, sub_env);
     return tid;
 }
 
 std::string
-ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
+Generics::instantiate_generic_fun(const std::string& base_name,
                                         const std::vector<TypeId>& gargs,
                                         source::SourceSpan span)
 {
-    if (std::ranges::contains(gargs, mod_.types.error_ty()))
+    if (std::ranges::contains(gargs, a_.mod_.types.error_ty()))
         return {};
-    const auto& tmpl = fn_sigs_.at(base_name);
+    const auto& tmpl = a_.fn_sigs_.at(base_name);
     if (tmpl.ast->generics.empty())
-        return OutsideMethods(*this).make_bounded_method(base_name, span);
+        return OutsideMethods(a_).make_bounded_method(base_name, span);
     if (gargs.size() != tmpl.ast->generics.size()) {
-        diag_.report(
+        a_.diag_.report(
             Code::S0009,
             support::format("function '{}' expects {} generic arguments, got {}",
                         base_name, tmpl.ast->generics.size(), gargs.size()),
             span);
         return base_name;
     }
-    if (!check_generic_bounds(tmpl.ast->generics, gargs,
+    if (!Bounds(a_).check_generic_bounds(tmpl.ast->generics, gargs,
                               tmpl.module_prefix, span))
         return {};
 
-    const std::string mangled = mod_.types.mangle(base_name, gargs);
-    if (fn_sigs_.contains(mangled))
+    const std::string mangled = a_.mod_.types.mangle(base_name, gargs);
+    if (a_.fn_sigs_.contains(mangled))
         return mangled;
 
     // Methods of generic structs also see the struct's own type arguments.
     std::map<std::string, TypeId> sub_env;
-    if (auto it = method_type_envs_.find(base_name);
-        it != method_type_envs_.end()) {
+    if (auto it = a_.method_type_envs_.find(base_name);
+        it != a_.method_type_envs_.end()) {
         sub_env = it->second;
     }
     for (std::size_t i = 0; i < tmpl.ast->generics.size(); ++i)
@@ -227,26 +230,26 @@ ModuleAnalyzer::instantiate_generic_fun(const std::string& base_name,
         .is_generic = false,
     };
     {
-        const ScopedModulePrefix in_module(cur_module_prefix_, tmpl.module_prefix);
-        resolve_fun_signature(spec, sub_env, tmpl.owner_struct);
+        const ScopedModulePrefix in_module(a_.cur_module_prefix_, tmpl.module_prefix);
+        a_.resolve_fun_signature(spec, sub_env, tmpl.owner_struct);
     }
-    fn_sigs_[mangled] = spec;
-    method_type_envs_[mangled] = sub_env;
-    pending_mono_funs_.push_back(
+    a_.fn_sigs_[mangled] = spec;
+    a_.method_type_envs_[mangled] = sub_env;
+    a_.pending_mono_funs_.push_back(
         PendingMonoFun{mangled, tmpl.ast, tmpl.owner_struct,
-                       std::move(sub_env), requested_at_.value_or(span)});
+                       std::move(sub_env), a_.requested_at_.value_or(span)});
     return mangled;
 }
 
 void
-ModuleAnalyzer::unify_generic(const ast::TypeNode* pat, TypeId actual,
+Generics::unify_generic(const ast::TypeNode* pat, TypeId actual,
                               const std::set<std::string_view>& names,
                               std::map<std::string_view, TypeId>& out)
 {
     if (pat == nullptr)
         return;
     // Copied, since interning a length can move the storage.
-    const auto kind = mod_.types.get(actual).kind;
+    const auto kind = a_.mod_.types.get(actual).kind;
     if (const auto* nt = std::get_if<ast::NamedType>(&pat->kind)) {
         if (nt->path.size() == 1 && names.contains(nt->path[0])) {
             out.try_emplace(nt->path[0], actual);
@@ -258,8 +261,8 @@ ModuleAnalyzer::unify_generic(const ast::TypeNode* pat, TypeId actual,
             unify_generic(nt->generic_args[0], task->result, names, out);
         } else if (const auto* chan = std::get_if<ChanType>(&kind)) {
             unify_generic(nt->generic_args[0], chan->elem, names, out);
-        } else if (auto it = generic_origins_.find(actual);
-                   it != generic_origins_.end()) {
+        } else if (auto it = a_.generic_origins_.find(actual);
+                   it != a_.generic_origins_.end()) {
             const auto& args = it->second.args;
             for (std::size_t i = 0;
                  i < args.size() && i < nt->generic_args.size(); ++i)
@@ -278,7 +281,7 @@ ModuleAnalyzer::unify_generic(const ast::TypeNode* pat, TypeId actual,
             const ArrayType array = *aa; // Interning can move the storage.
             unify_generic(at->elem, array.elem, names, out);
             if (const auto name = length_name(*at, names); !name.empty())
-                out.try_emplace(name, Lengths(*this).of(array));
+                out.try_emplace(name, Lengths(a_).of(array));
         }
     } else if (const auto* ft = std::get_if<ast::FunType>(&pat->kind)) {
         if (const auto* af = std::get_if<FunctionType>(&kind)) {
@@ -297,7 +300,7 @@ ModuleAnalyzer::unify_generic(const ast::TypeNode* pat, TypeId actual,
 }
 
 std::optional<std::vector<TypeId>>
-ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
+Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
                                    std::span<const ast::Param> params,
                                    CallSite& site, std::string_view what)
 {
@@ -331,7 +334,7 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
             // The number of its elements is known before their type.
             if (const auto name = length_name(*array, names); !name.empty())
                 found.try_emplace(name,
-                                  mod_.types.intern_length(list->elements.size()));
+                                  a_.mod_.types.intern_length(list->elements.size()));
             if (!mentions_generic(array->elem, names))
                 continue;
         }
@@ -339,16 +342,16 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
             continue;
         if (site.lowered[i] == nullptr)
             site.lowered[i] =
-                to_plain_pointer(lower_expr(site.args[i], kInvalidTypeId));
+                a_.to_plain_pointer(a_.lower_expr(site.args[i], kInvalidTypeId));
         unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
     }
     for (const std::size_t i : literals) {
         if (const auto* il =
                 std::get_if<ast::IntLitExpr>(&site.args[i]->kind)) {
             unify_generic(formals[i]->type,
-                          default_int_type_for_literal(il->value), names, found);
+                          Constants(a_).default_int_type_for_literal(il->value), names, found);
         } else {
-            unify_generic(formals[i]->type, mod_.types.f64_ty(), names, found);
+            unify_generic(formals[i]->type, a_.mod_.types.f64_ty(), names, found);
         }
     }
 
@@ -359,10 +362,10 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
         if (it == found.end()) {
             // An argument that failed to lower has been reported.
             if (std::ranges::any_of(site.lowered, [this](const auto& a) {
-                    return a != nullptr && a->type == mod_.types.error_ty();
+                    return a != nullptr && a->type == a_.mod_.types.error_ty();
                 }))
                 return std::nullopt;
-            diag_.report(
+            a_.diag_.report(
                 Code::S0022,
                 support::format("cannot infer type parameter '{}' of '{}'",
                             g.name, what),
@@ -371,7 +374,7 @@ ModuleAnalyzer::infer_generic_args(std::span<const ast::GenericParam> generics,
             return std::nullopt;
         }
         // An argument whose type is unknown has been reported.
-        if (it->second == mod_.types.error_ty())
+        if (it->second == a_.mod_.types.error_ty())
             return std::nullopt;
         out.push_back(it->second);
     }
