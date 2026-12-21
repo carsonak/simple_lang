@@ -629,7 +629,7 @@ TEST_CASE("slangc --batch and --check-deps match standalone driver output",
     }
     {
         std::ofstream out(bad_sl);
-        out << "fun main() -> i64 { return true; }\n";
+        out << "fun f() -> i64 { return true; }\n";
     }
 
     const auto make_req = [&](const std::vector<std::string>& args) {
@@ -653,6 +653,7 @@ TEST_CASE("slangc --batch and --check-deps match standalone driver output",
     std::ostringstream out;
     std::ostringstream err;
     CHECK(Driver(*parsed).run(in, out, err) == 0);
+    INFO("out: " << out.str());
     CHECK(err.str().empty());
     CHECK(out.str().contains("RES 0 0 0\n"));
     CHECK(out.str().contains("RES 1 0 "));

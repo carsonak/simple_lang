@@ -146,7 +146,7 @@ constexpr std::array kOptions{
     OptionInfo{"--clean", "", bit(Command::Cache), "Empty the cache"},
     OptionInfo{"--trim", "", bit(Command::Cache),
                "Drop what was used longest ago until the cache fits its limit"},
-    OptionInfo{"--cache-dir", "<dir>", kGenerating | bit(Command::Cache),
+    OptionInfo{"--cache-dir", "<dir>", kCompiling | bit(Command::Cache),
                "Keep compiled modules in <dir>"},
     OptionInfo{"--cache-limit", "<size>", kGenerating | bit(Command::Cache),
                "Size the cache keeps, such as 512M or 2G"},
