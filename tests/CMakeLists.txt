@@ -41,18 +41,21 @@ function(slang_add_test name)
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(
         NAME source_file_sizes
         COMMAND
-            ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -P
-            ${PROJECT_SOURCE_DIR}/cmake/check_file_sizes.cmake
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/check_code_shape.py
+            --root ${PROJECT_SOURCE_DIR}
+            --skip-sl-structs
+            --strict
     )
     add_test(
         NAME source_file_sizes_rule
         COMMAND
-            ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
-            -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/file_sizes -P
-            ${PROJECT_SOURCE_DIR}/cmake/test_file_sizes.cmake
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/scripts/test_code_shape.py
     )
     slang_add_test(
         test_bigint

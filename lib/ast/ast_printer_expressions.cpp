@@ -159,71 +159,11 @@ void AstPrinter::write_expr(const Expr* expr, int indent)
                 write_block(node.body, indent + 1);
                 out_ << ')';
             } else if constexpr (std::is_same_v<T, IfExpr>) {
-                out_ << "(if";
-                if (!node.label.empty()) out_ << " :" << node.label;
-                for (const auto& br : node.branches) {
-                    newline(indent + 1);
-                    out_ << "(branch ";
-                    if (br.is_pattern_branch) {
-                        out_ << (br.is_mut ? "var " : "const ");
-                        write_pattern(br.pattern);
-                        out_ << " = ";
-                        write_expr(br.scrutinee, indent + 2);
-                    } else {
-                        write_expr(br.condition, indent + 2);
-                    }
-                    out_ << ' ';
-                    write_block(br.body, indent + 2);
-                    out_ << ')';
-                }
-                if (node.else_block != nullptr) {
-                    newline(indent + 1);
-                    out_ << "(else ";
-                    write_block(node.else_block, indent + 2);
-                    out_ << ')';
-                }
-                out_ << ')';
+                write_if_expr(node, indent);
             } else if constexpr (std::is_same_v<T, MatchExpr>) {
-                out_ << "(match";
-                if (!node.label.empty()) out_ << " :" << node.label;
-                out_ << ' ';
-                write_expr(node.scrutinee, indent + 1);
-                for (const auto& arm : node.arms) {
-                    newline(indent + 1);
-                    out_ << "(arm ";
-                    write_pattern(arm.pattern);
-                    out_ << " => ";
-                    if (arm.block_body != nullptr)
-                        write_block(arm.block_body, indent + 2);
-                    else
-                        write_expr(arm.expr_body, indent + 2);
-                    out_ << ')';
-                }
-                out_ << ')';
+                write_match_expr(node, indent);
             } else if constexpr (std::is_same_v<T, SelectExpr>) {
-                out_ << "(select";
-                for (const auto& arm : node.arms) {
-                    newline(indent + 1);
-                    out_ << "(select-arm ";
-                    if (arm.kind == SelectArmKind::Default) {
-                        out_ << "_ ";
-                    } else if (arm.kind == SelectArmKind::Recv) {
-                        out_ << arm.recv_name;
-                        if (!arm.ok_name.empty())
-                            out_ << ", " << arm.ok_name;
-                        out_ << " <- ";
-                        write_expr(arm.chan, indent + 2);
-                        out_ << ' ';
-                    } else {
-                        write_expr(arm.chan, indent + 2);
-                        out_ << " <- ";
-                        write_expr(arm.send_val, indent + 2);
-                        out_ << ' ';
-                    }
-                    write_block(arm.body, indent + 2);
-                    out_ << ')';
-                }
-                out_ << ')';
+                write_select_expr(node, indent);
             } else if constexpr (std::is_same_v<T, BlockExpr>) {
                 out_ << "(block-expr";
                 if (!node.label.empty()) out_ << " :" << node.label;
@@ -250,6 +190,81 @@ void AstPrinter::write_expr(const Expr* expr, int indent)
             }
         },
         expr->kind);
+}
+
+void AstPrinter::write_if_expr(const IfExpr& node, int indent)
+{
+    out_ << "(if";
+    if (!node.label.empty()) out_ << " :" << node.label;
+    for (const auto& br : node.branches) {
+        newline(indent + 1);
+        out_ << "(branch ";
+        if (br.is_pattern_branch) {
+            out_ << (br.is_mut ? "var " : "const ");
+            write_pattern(br.pattern);
+            out_ << " = ";
+            write_expr(br.scrutinee, indent + 2);
+        } else {
+            write_expr(br.condition, indent + 2);
+        }
+        out_ << ' ';
+        write_block(br.body, indent + 2);
+        out_ << ')';
+    }
+    if (node.else_block != nullptr) {
+        newline(indent + 1);
+        out_ << "(else ";
+        write_block(node.else_block, indent + 2);
+        out_ << ')';
+    }
+    out_ << ')';
+}
+
+void AstPrinter::write_match_expr(const MatchExpr& node, int indent)
+{
+    out_ << "(match";
+    if (!node.label.empty()) out_ << " :" << node.label;
+    out_ << ' ';
+    write_expr(node.scrutinee, indent + 1);
+    for (const auto& arm : node.arms) {
+        newline(indent + 1);
+        out_ << "(arm ";
+        write_pattern(arm.pattern);
+        out_ << " => ";
+        if (arm.block_body != nullptr)
+            write_block(arm.block_body, indent + 2);
+        else
+            write_expr(arm.expr_body, indent + 2);
+        out_ << ')';
+    }
+    out_ << ')';
+}
+
+void AstPrinter::write_select_expr(const SelectExpr& node, int indent)
+{
+    out_ << "(select";
+    for (const auto& arm : node.arms) {
+        newline(indent + 1);
+        out_ << "(select-arm ";
+        if (arm.kind == SelectArmKind::Default) {
+            out_ << "_ ";
+        } else if (arm.kind == SelectArmKind::Recv) {
+            out_ << arm.recv_name;
+            if (!arm.ok_name.empty())
+                out_ << ", " << arm.ok_name;
+            out_ << " <- ";
+            write_expr(arm.chan, indent + 2);
+            out_ << ' ';
+        } else {
+            write_expr(arm.chan, indent + 2);
+            out_ << " <- ";
+            write_expr(arm.send_val, indent + 2);
+            out_ << ' ';
+        }
+        write_block(arm.body, indent + 2);
+        out_ << ')';
+    }
+    out_ << ')';
 }
 
 } // namespace slang::ast::detail

@@ -80,8 +80,8 @@ private:
     void inside(const HirBlock& s) { part(s); }
     void inside(const HirFor& f)
     {
-        walk(f.init, f.condition, f.post, f.iterable, f.range_end, f.body,
-             f.then_block, f.finally_block);
+        walk(f.init, f.condition, f.post, f.iterable, f.range_end, f.range_step,
+             f.body, f.then_block, f.finally_block);
     }
 
     void inside(const HirUnary& e) { walk(e.operand); }

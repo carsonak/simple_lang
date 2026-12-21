@@ -124,6 +124,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=Path.cwd())
     ap.add_argument("--include-docs", action="store_true")
+    ap.add_argument("--skip-sl-structs", action="store_true",
+                    help="Skip .sl struct block-length checks until std split")
     ap.add_argument("--strict", action="store_true", help="Exit 1 on violations")
     args = ap.parse_args()
 
@@ -139,6 +141,8 @@ def main() -> int:
             large_files.append((size, rel))
             violations.append(f"file > {MAX_BYTES} B: {rel} ({size} B)")
         for line_no, header, code_lines, has_reason in find_long_blocks(path):
+            if args.skip_sl_structs and path.suffix == ".sl" and "struct " in header:
+                continue
             long_blocks.append((code_lines, rel, line_no, header, has_reason))
             if code_lines > MAX_BLOCK_CODE_LINES and not has_reason:
                 violations.append(

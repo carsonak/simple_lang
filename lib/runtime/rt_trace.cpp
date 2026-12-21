@@ -160,162 +160,53 @@ public:
     /// @param size Their count.
     /// @param bias Added to every address of an executable that is loaded
     ///        elsewhere than where it was linked for.
-    Image(const unsigned char* data, std::size_t size, std::uintptr_t bias)
-        : data_(data), size_(size), bias_(bias)
-    {
-        if (size_ < sizeof(Elf64_Ehdr) || std::memcmp(data_, ELFMAG, SELFMAG) != 0 ||
-            data_[EI_CLASS] != ELFCLASS64)
-            return;
-        const auto eh = load<Elf64_Ehdr>(data_);
-        if (eh.e_shoff == 0 || eh.e_shentsize != sizeof(Elf64_Shdr) ||
-            eh.e_shoff + std::uint64_t{eh.e_shnum} * sizeof(Elf64_Shdr) > size_)
-            return;
-        relocatable_ = eh.e_type == ET_REL;
-        for (unsigned i = 0; i < eh.e_shnum; ++i)
-            sections_.push_back(load<Elf64_Shdr>(data_ + eh.e_shoff + i * sizeof(Elf64_Shdr)));
-        if (eh.e_shstrndx < sections_.size())
-            names_ = sections_[eh.e_shstrndx];
-    }
+    Image(const unsigned char* data, std::size_t size, std::uintptr_t bias);
 
     /// @brief Finds the function that holds @p pc.
     /// @param pc An address inside the function.
     /// @return Its symbol name, or nothing.
-    [[nodiscard]] std::optional<std::string> function_at(std::uintptr_t pc) const
-    {
-        for (std::size_t s = 0; s < sections_.size(); ++s) {
-            const Elf64_Shdr& tab = sections_[s];
-            if (tab.sh_type != SHT_SYMTAB || tab.sh_link >= sections_.size() ||
-                tab.sh_entsize != sizeof(Elf64_Sym) || !inside(tab))
-                continue;
-            const Elf64_Shdr& strtab = sections_[tab.sh_link];
-            if (!inside(strtab))
-                continue;
-            const std::size_t count = tab.sh_size / sizeof(Elf64_Sym);
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto sym = load<Elf64_Sym>(data_ + tab.sh_offset + i * sizeof(Elf64_Sym));
-                if (ELF64_ST_TYPE(sym.st_info) != STT_FUNC || sym.st_size == 0 ||
-                    sym.st_name >= strtab.sh_size)
-                    continue;
-                const std::uintptr_t start = symbol_address(sym);
-                if (pc >= start && pc - start < sym.st_size) {
-                    const auto* name = reinterpret_cast<const char*>(
-                        data_ + strtab.sh_offset + sym.st_name);
-                    return std::string(name, strnlen(name, strtab.sh_size - sym.st_name));
-                }
-            }
-        }
-        return std::nullopt;
-    }
+    [[nodiscard]] std::optional<std::string> function_at(std::uintptr_t pc) const;
 
     /// @brief Finds the source line of @p pc in the DWARF line table.
     /// @param pc An address of an instruction.
     /// @param frame Gets the file and line when found.
-    void line_at(std::uintptr_t pc, TraceFrame& frame) const
-    {
-        const auto line = section(".debug_line");
-        if (!line)
-            return;
-        relocs_ = relocations_for(*line);
-        Reader r;
-        r.begin = data_ + sections_[*line].sh_offset;
-        r.size = sections_[*line].sh_size;
-        while (r.pos < r.size && !r.failed && frame.line == 0)
-            line_unit(r, pc, frame);
-    }
+    void line_at(std::uintptr_t pc, TraceFrame& frame) const;
 
 private:
     /// @brief Tells whether a section's bytes lie inside the image.
     /// @param s The section.
     /// @return `true` when they do.
-    [[nodiscard]] bool inside(const Elf64_Shdr& s) const
-    {
-        return s.sh_type != SHT_NOBITS && s.sh_offset <= size_ && s.sh_size <= size_ - s.sh_offset;
-    }
+    [[nodiscard]] bool inside(const Elf64_Shdr& s) const;
 
     /// @brief Finds a section by name.
     /// @param name Such as `.debug_line`.
     /// @return Its index, or nothing.
-    [[nodiscard]] std::optional<std::size_t> section(std::string_view name) const
-    {
-        if (!inside(names_))
-            return std::nullopt;
-        for (std::size_t i = 0; i < sections_.size(); ++i) {
-            if (sections_[i].sh_name >= names_.sh_size || !inside(sections_[i]))
-                continue;
-            const auto* text =
-                reinterpret_cast<const char*>(data_ + names_.sh_offset + sections_[i].sh_name);
-            if (std::string_view(text, strnlen(text, names_.sh_size - sections_[i].sh_name)) == name)
-                return i;
-        }
-        return std::nullopt;
-    }
+    [[nodiscard]] std::optional<std::size_t> section(std::string_view name) const;
 
     /// @brief The address of a symbol where the program runs.
     /// @param sym The symbol.
     /// @return In an object, its section's address plus its value; in an
     ///         executable, its value moved by the bias.
-    [[nodiscard]] std::uintptr_t symbol_address(const Elf64_Sym& sym) const
-    {
-        if (!relocatable_)
-            return bias_ + sym.st_value;
-        const std::uint64_t base = sym.st_shndx < sections_.size() && sym.st_shndx != SHN_UNDEF
-                                       ? sections_[sym.st_shndx].sh_addr
-                                       : 0;
-        return static_cast<std::uintptr_t>(base + sym.st_value);
-    }
+    [[nodiscard]] std::uintptr_t symbol_address(const Elf64_Sym& sym) const;
 
     /// @brief Collects the relocations of section @p target, for an object
     ///        whose debug sections still need them.
     /// @param target Index of the section.
     /// @return Offset in the section mapped to the value that goes there.
-    [[nodiscard]] std::map<std::uint64_t, std::uint64_t> relocations_for(std::size_t target) const
-    {
-        std::map<std::uint64_t, std::uint64_t> out;
-        if (!relocatable_)
-            return out;
-        for (const Elf64_Shdr& rel : sections_) {
-            if (rel.sh_type != SHT_RELA || rel.sh_info != target || !inside(rel) ||
-                rel.sh_link >= sections_.size() || !inside(sections_[rel.sh_link]))
-                continue;
-            const Elf64_Shdr& symtab = sections_[rel.sh_link];
-            const std::size_t count = rel.sh_size / sizeof(Elf64_Rela);
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto r = load<Elf64_Rela>(data_ + rel.sh_offset + i * sizeof(Elf64_Rela));
-                const std::uint64_t index = ELF64_R_SYM(r.r_info);
-                if ((index + 1) * sizeof(Elf64_Sym) > symtab.sh_size)
-                    continue;
-                const auto sym =
-                    load<Elf64_Sym>(data_ + symtab.sh_offset + index * sizeof(Elf64_Sym));
-                out[r.r_offset] = symbol_address(sym) + static_cast<std::uint64_t>(r.r_addend);
-            }
-        }
-        return out;
-    }
+    [[nodiscard]] std::map<std::uint64_t, std::uint64_t> relocations_for(std::size_t target) const;
 
     /// @brief Reads @p n bytes at the reader's position, or the value that a
     ///        relocation puts there.
     /// @param r Reader of `.debug_line`.
     /// @param n Width of the value.
     /// @return The value.
-    std::uint64_t relocated(Reader& r, std::size_t n) const
-    {
-        const auto found = relocs_.find(r.pos);
-        const std::uint64_t raw = r.fixed(n);
-        return found != relocs_.end() ? found->second : raw;
-    }
+    std::uint64_t relocated(Reader& r, std::size_t n) const;
 
     /// @brief Reads a string of `.debug_line_str` or `.debug_str`.
     /// @param name Section name.
     /// @param offset Offset of the string.
     /// @return The string, or empty.
-    [[nodiscard]] std::string_view string_in(std::string_view name, std::uint64_t offset) const
-    {
-        const auto s = section(name);
-        if (!s || offset >= sections_[*s].sh_size)
-            return {};
-        const auto* text = reinterpret_cast<const char*>(data_ + sections_[*s].sh_offset + offset);
-        return {text, strnlen(text, sections_[*s].sh_size - offset)};
-    }
+    [[nodiscard]] std::string_view string_in(std::string_view name, std::uint64_t offset) const;
 
     /// @brief Reads one entry field of a DWARF 5 directory or file table.
     /// @param r Reader.
@@ -324,113 +215,13 @@ private:
     /// @param text Gets the string of a string form.
     /// @param number Gets the value of a number form.
     void field(Reader& r, std::uint64_t form, std::size_t offset_size, std::string_view& text,
-               std::uint64_t& number) const
-    {
-        switch (form) {
-        case 0x08: text = r.cstr(); break;                                            // string
-        case 0x1f: text = string_in(".debug_line_str", relocated(r, offset_size)); break; // line_strp
-        case 0x0e: text = string_in(".debug_str", relocated(r, offset_size)); break;      // strp
-        case 0x0b: number = r.fixed(1); break;                                        // data1
-        case 0x05: number = r.fixed(2); break;                                        // data2
-        case 0x06: number = r.fixed(4); break;                                        // data4
-        case 0x07: number = r.fixed(8); break;                                        // data8
-        case 0x0f: number = r.uleb(); break;                                          // udata
-        case 0x1e: r.has(16) ? void(r.pos += 16) : void(); break;                     // data16
-        case 0x09: {                                                                  // block
-            const std::uint64_t len = r.uleb();
-            if (r.has(len))
-                r.pos += len;
-            break;
-        }
-        default: r.failed = true; break;
-        }
-    }
+               std::uint64_t& number) const;
 
     /// @brief Runs one unit of the line table, looking for @p pc.
     /// @param r Reader at the start of the unit; left at its end.
     /// @param pc The address looked for.
     /// @param frame Gets the file and line when found.
-    void line_unit(Reader& r, std::uintptr_t pc, TraceFrame& frame) const
-    {
-        std::size_t offset_size = 4;
-        std::uint64_t length = r.fixed(4);
-        if (length == 0xFFFFFFFFU) {
-            offset_size = 8;
-            length = r.fixed(8);
-        }
-        if (r.failed || length > r.size - r.pos) {
-            r.failed = true;
-            return;
-        }
-        const std::size_t unit_end = r.pos + length;
-        const auto version = static_cast<unsigned>(r.fixed(2));
-        std::size_t address_size = 8;
-        if (version >= 5) {
-            address_size = r.fixed(1);
-            r.fixed(1); // segment selector size
-        }
-        const std::uint64_t header_length = r.fixed(offset_size);
-        const std::size_t program = r.pos + header_length;
-        const unsigned min_length = static_cast<unsigned>(r.fixed(1));
-        if (version >= 4)
-            r.fixed(1); // maximum operations per instruction
-        r.fixed(1);     // default is_stmt
-        const auto line_base = static_cast<std::int8_t>(r.fixed(1));
-        const auto line_range = static_cast<unsigned>(r.fixed(1));
-        const auto opcode_base = static_cast<unsigned>(r.fixed(1));
-        std::vector<unsigned> lengths;
-        for (unsigned i = 1; i < opcode_base; ++i)
-            lengths.push_back(static_cast<unsigned>(r.fixed(1)));
-
-        std::vector<std::string_view> files;
-        if (version >= 5) {
-            // Directories first, then files; only the files' names are kept.
-            for (int table = 0; table < 2 && !r.failed; ++table) {
-                std::vector<std::pair<std::uint64_t, std::uint64_t>> formats;
-                const auto format_count = static_cast<unsigned>(r.fixed(1));
-                for (unsigned i = 0; i < format_count; ++i) {
-                    const std::uint64_t kind = r.uleb();
-                    formats.emplace_back(kind, r.uleb());
-                }
-                const std::uint64_t count = r.uleb();
-                for (std::uint64_t i = 0; i < count && !r.failed; ++i) {
-                    std::string_view name;
-                    for (const auto& [kind, form] : formats) {
-                        std::string_view text;
-                        std::uint64_t number = 0;
-                        field(r, form, offset_size, text, number);
-                        if (kind == 1) // DW_LNCT_path
-                            name = text;
-                    }
-                    if (table == 1)
-                        files.push_back(name);
-                }
-            }
-        } else {
-            while (!r.failed && !r.cstr().empty()) {
-            }
-            files.emplace_back(); // DWARF 4 counts files from 1.
-            while (!r.failed) {
-                const std::string_view name = r.cstr();
-                if (name.empty())
-                    break;
-                r.uleb();
-                r.uleb();
-                r.uleb();
-                files.push_back(name);
-            }
-        }
-        if (r.failed || line_range == 0 || program > unit_end) {
-            r.pos = unit_end;
-            return;
-        }
-        r.pos = program;
-        Reader body = r;
-        body.size = unit_end;
-        run_program(body, pc, address_size, min_length, line_base, line_range, opcode_base,
-                    lengths, files, frame);
-        r.pos = unit_end;
-    }
+    void line_unit(Reader& r, std::uintptr_t pc, TraceFrame& frame) const;
 
     /// @brief Runs the line program of one unit.
     /// @param r Reader of the program, ending with the unit.
@@ -446,73 +237,7 @@ private:
     void run_program(Reader& r, std::uintptr_t pc, std::size_t address_size, unsigned min_length,
                      std::int8_t line_base, unsigned line_range, unsigned opcode_base,
                      const std::vector<unsigned>& lengths,
-                     const std::vector<std::string_view>& files, TraceFrame& frame) const
-    {
-        std::uint64_t address = 0;
-        std::uint64_t file = 1;
-        std::int64_t line = 1;
-        // The row before the current one: `pc` lies in it when the current
-        // one starts past `pc`.
-        bool have_prev = false;
-        std::uint64_t prev_address = 0;
-        std::uint64_t prev_file = 0;
-        std::int64_t prev_line = 0;
-        const auto row = [&](bool end) {
-            const std::uint64_t at = relocatable_ ? address : address + bias_;
-            if (have_prev && prev_address <= pc && pc < at && prev_line > 0) {
-                frame.line = static_cast<unsigned>(prev_line);
-                frame.file = prev_file < files.size() ? std::string(files[prev_file]) : "";
-                return true;
-            }
-            have_prev = !end;
-            prev_address = at;
-            prev_file = file;
-            prev_line = line;
-            return false;
-        };
-        while (r.pos < r.size && !r.failed) {
-            const auto op = static_cast<unsigned>(r.fixed(1));
-            if (op >= opcode_base) {
-                const unsigned adjusted = op - opcode_base;
-                address += (adjusted / line_range) * min_length;
-                line += line_base + static_cast<int>(adjusted % line_range);
-                if (row(false))
-                    return;
-                continue;
-            }
-            switch (op) {
-            case 0: {
-                const std::uint64_t len = r.uleb();
-                const std::size_t next = r.pos + len;
-                const auto sub = static_cast<unsigned>(r.fixed(1));
-                if (sub == 1) { // end of sequence
-                    if (row(true))
-                        return;
-                    address = 0;
-                    file = 1;
-                    line = 1;
-                } else if (sub == 2) { // set address
-                    address = relocated(r, address_size);
-                }
-                r.pos = next;
-                break;
-            }
-            case 1: // copy
-                if (row(false))
-                    return;
-                break;
-            case 2: address += r.uleb() * min_length; break;
-            case 3: line += r.sleb(); break;
-            case 4: file = r.uleb(); break;
-            case 9: address += r.fixed(2); break;
-            case 8: address += ((255 - opcode_base) / line_range) * min_length; break;
-            default:
-                for (unsigned i = 0; op - 1 < lengths.size() && i < lengths[op - 1]; ++i)
-                    r.uleb();
-                break;
-            }
-        }
-    }
+                     const std::vector<std::string_view>& files, TraceFrame& frame) const;
 
     const unsigned char* data_;
     std::size_t size_;
@@ -522,6 +247,309 @@ private:
     Elf64_Shdr names_{};
     mutable std::map<std::uint64_t, std::uint64_t> relocs_; ///< Of the table being read.
 };
+
+Image::Image(const unsigned char* data, std::size_t size, std::uintptr_t bias)
+    : data_(data), size_(size), bias_(bias)
+{
+    if (size_ < sizeof(Elf64_Ehdr) || std::memcmp(data_, ELFMAG, SELFMAG) != 0 ||
+        data_[EI_CLASS] != ELFCLASS64)
+        return;
+    const auto eh = load<Elf64_Ehdr>(data_);
+    if (eh.e_shoff == 0 || eh.e_shentsize != sizeof(Elf64_Shdr) ||
+        eh.e_shoff + std::uint64_t{eh.e_shnum} * sizeof(Elf64_Shdr) > size_)
+        return;
+    relocatable_ = eh.e_type == ET_REL;
+    for (unsigned i = 0; i < eh.e_shnum; ++i)
+        sections_.push_back(load<Elf64_Shdr>(data_ + eh.e_shoff + i * sizeof(Elf64_Shdr)));
+    if (eh.e_shstrndx < sections_.size())
+        names_ = sections_[eh.e_shstrndx];
+}
+
+std::optional<std::string> Image::function_at(std::uintptr_t pc) const
+{
+    for (std::size_t s = 0; s < sections_.size(); ++s) {
+        const Elf64_Shdr& tab = sections_[s];
+        if (tab.sh_type != SHT_SYMTAB || tab.sh_link >= sections_.size() ||
+            tab.sh_entsize != sizeof(Elf64_Sym) || !inside(tab))
+            continue;
+        const Elf64_Shdr& strtab = sections_[tab.sh_link];
+        if (!inside(strtab))
+            continue;
+        const std::size_t count = tab.sh_size / sizeof(Elf64_Sym);
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto sym = load<Elf64_Sym>(data_ + tab.sh_offset + i * sizeof(Elf64_Sym));
+            if (ELF64_ST_TYPE(sym.st_info) != STT_FUNC || sym.st_size == 0 ||
+                sym.st_name >= strtab.sh_size)
+                continue;
+            const std::uintptr_t start = symbol_address(sym);
+            if (pc >= start && pc - start < sym.st_size) {
+                const auto* name = reinterpret_cast<const char*>(
+                    data_ + strtab.sh_offset + sym.st_name);
+                return std::string(name, strnlen(name, strtab.sh_size - sym.st_name));
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void Image::line_at(std::uintptr_t pc, TraceFrame& frame) const
+{
+    const auto line = section(".debug_line");
+    if (!line)
+        return;
+    relocs_ = relocations_for(*line);
+    Reader r;
+    r.begin = data_ + sections_[*line].sh_offset;
+    r.size = sections_[*line].sh_size;
+    while (r.pos < r.size && !r.failed && frame.line == 0)
+        line_unit(r, pc, frame);
+}
+
+bool Image::inside(const Elf64_Shdr& s) const
+{
+    return s.sh_type != SHT_NOBITS && s.sh_offset <= size_ && s.sh_size <= size_ - s.sh_offset;
+}
+
+std::optional<std::size_t> Image::section(std::string_view name) const
+{
+    if (!inside(names_))
+        return std::nullopt;
+    for (std::size_t i = 0; i < sections_.size(); ++i) {
+        if (sections_[i].sh_name >= names_.sh_size || !inside(sections_[i]))
+            continue;
+        const auto* text =
+            reinterpret_cast<const char*>(data_ + names_.sh_offset + sections_[i].sh_name);
+        if (std::string_view(text, strnlen(text, names_.sh_size - sections_[i].sh_name)) == name)
+            return i;
+    }
+    return std::nullopt;
+}
+
+std::uintptr_t Image::symbol_address(const Elf64_Sym& sym) const
+{
+    if (!relocatable_)
+        return bias_ + sym.st_value;
+    const std::uint64_t base = sym.st_shndx < sections_.size() && sym.st_shndx != SHN_UNDEF
+                                   ? sections_[sym.st_shndx].sh_addr
+                                   : 0;
+    return static_cast<std::uintptr_t>(base + sym.st_value);
+}
+
+std::map<std::uint64_t, std::uint64_t> Image::relocations_for(std::size_t target) const
+{
+    std::map<std::uint64_t, std::uint64_t> out;
+    if (!relocatable_)
+        return out;
+    for (const Elf64_Shdr& rel : sections_) {
+        if (rel.sh_type != SHT_RELA || rel.sh_info != target || !inside(rel) ||
+            rel.sh_link >= sections_.size() || !inside(sections_[rel.sh_link]))
+            continue;
+        const Elf64_Shdr& symtab = sections_[rel.sh_link];
+        const std::size_t count = rel.sh_size / sizeof(Elf64_Rela);
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto r = load<Elf64_Rela>(data_ + rel.sh_offset + i * sizeof(Elf64_Rela));
+            const std::uint64_t index = ELF64_R_SYM(r.r_info);
+            if ((index + 1) * sizeof(Elf64_Sym) > symtab.sh_size)
+                continue;
+            const auto sym =
+                load<Elf64_Sym>(data_ + symtab.sh_offset + index * sizeof(Elf64_Sym));
+            out[r.r_offset] = symbol_address(sym) + static_cast<std::uint64_t>(r.r_addend);
+        }
+    }
+    return out;
+}
+
+std::uint64_t Image::relocated(Reader& r, std::size_t n) const
+{
+    const auto found = relocs_.find(r.pos);
+    const std::uint64_t raw = r.fixed(n);
+    return found != relocs_.end() ? found->second : raw;
+}
+
+std::string_view Image::string_in(std::string_view name, std::uint64_t offset) const
+{
+    const auto s = section(name);
+    if (!s || offset >= sections_[*s].sh_size)
+        return {};
+    const auto* text = reinterpret_cast<const char*>(data_ + sections_[*s].sh_offset + offset);
+    return {text, strnlen(text, sections_[*s].sh_size - offset)};
+}
+
+void Image::field(Reader& r, std::uint64_t form, std::size_t offset_size, std::string_view& text,
+           std::uint64_t& number) const
+{
+    switch (form) {
+    case 0x08: text = r.cstr(); break;                                            // string
+    case 0x1f: text = string_in(".debug_line_str", relocated(r, offset_size)); break; // line_strp
+    case 0x0e: text = string_in(".debug_str", relocated(r, offset_size)); break;      // strp
+    case 0x0b: number = r.fixed(1); break;                                        // data1
+    case 0x05: number = r.fixed(2); break;                                        // data2
+    case 0x06: number = r.fixed(4); break;                                        // data4
+    case 0x07: number = r.fixed(8); break;                                        // data8
+    case 0x0f: number = r.uleb(); break;                                          // udata
+    case 0x1e: r.has(16) ? void(r.pos += 16) : void(); break;                     // data16
+    case 0x09: {                                                                  // block
+        const std::uint64_t len = r.uleb();
+        if (r.has(len))
+            r.pos += len;
+        break;
+    }
+    default: r.failed = true; break;
+    }
+}
+
+void Image::line_unit(Reader& r, std::uintptr_t pc, TraceFrame& frame) const
+{
+    std::size_t offset_size = 4;
+    std::uint64_t length = r.fixed(4);
+    if (length == 0xFFFFFFFFU) {
+        offset_size = 8;
+        length = r.fixed(8);
+    }
+    if (r.failed || length > r.size - r.pos) {
+        r.failed = true;
+        return;
+    }
+    const std::size_t unit_end = r.pos + length;
+    const auto version = static_cast<unsigned>(r.fixed(2));
+    std::size_t address_size = 8;
+    if (version >= 5) {
+        address_size = r.fixed(1);
+        r.fixed(1); // segment selector size
+    }
+    const std::uint64_t header_length = r.fixed(offset_size);
+    const std::size_t program = r.pos + header_length;
+    const unsigned min_length = static_cast<unsigned>(r.fixed(1));
+    if (version >= 4)
+        r.fixed(1); // maximum operations per instruction
+    r.fixed(1);     // default is_stmt
+    const auto line_base = static_cast<std::int8_t>(r.fixed(1));
+    const auto line_range = static_cast<unsigned>(r.fixed(1));
+    const auto opcode_base = static_cast<unsigned>(r.fixed(1));
+    std::vector<unsigned> lengths;
+    for (unsigned i = 1; i < opcode_base; ++i)
+        lengths.push_back(static_cast<unsigned>(r.fixed(1)));
+
+    std::vector<std::string_view> files;
+    if (version >= 5) {
+        // Directories first, then files; only the files' names are kept.
+        for (int table = 0; table < 2 && !r.failed; ++table) {
+            std::vector<std::pair<std::uint64_t, std::uint64_t>> formats;
+            const auto format_count = static_cast<unsigned>(r.fixed(1));
+            for (unsigned i = 0; i < format_count; ++i) {
+                const std::uint64_t kind = r.uleb();
+                formats.emplace_back(kind, r.uleb());
+            }
+            const std::uint64_t count = r.uleb();
+            for (std::uint64_t i = 0; i < count && !r.failed; ++i) {
+                std::string_view name;
+                for (const auto& [kind, form] : formats) {
+                    std::string_view text;
+                    std::uint64_t number = 0;
+                    field(r, form, offset_size, text, number);
+                    if (kind == 1) // DW_LNCT_path
+                        name = text;
+                }
+                if (table == 1)
+                    files.push_back(name);
+            }
+        }
+    } else {
+        while (!r.failed && !r.cstr().empty()) {
+        }
+        files.emplace_back(); // DWARF 4 counts files from 1.
+        while (!r.failed) {
+            const std::string_view name = r.cstr();
+            if (name.empty())
+                break;
+            r.uleb();
+            r.uleb();
+            r.uleb();
+            files.push_back(name);
+        }
+    }
+    if (r.failed || line_range == 0 || program > unit_end) {
+        r.pos = unit_end;
+        return;
+    }
+    r.pos = program;
+    Reader body = r;
+    body.size = unit_end;
+    run_program(body, pc, address_size, min_length, line_base, line_range, opcode_base,
+                lengths, files, frame);
+    r.pos = unit_end;
+}
+
+void Image::run_program(Reader& r, std::uintptr_t pc, std::size_t address_size, unsigned min_length,
+                 std::int8_t line_base, unsigned line_range, unsigned opcode_base,
+                 const std::vector<unsigned>& lengths,
+                 const std::vector<std::string_view>& files, TraceFrame& frame) const
+{
+    std::uint64_t address = 0;
+    std::uint64_t file = 1;
+    std::int64_t line = 1;
+    // The row before the current one: `pc` lies in it when the current
+    // one starts past `pc`.
+    bool have_prev = false;
+    std::uint64_t prev_address = 0;
+    std::uint64_t prev_file = 0;
+    std::int64_t prev_line = 0;
+    const auto row = [&](bool end) {
+        const std::uint64_t at = relocatable_ ? address : address + bias_;
+        if (have_prev && prev_address <= pc && pc < at && prev_line > 0) {
+            frame.line = static_cast<unsigned>(prev_line);
+            frame.file = prev_file < files.size() ? std::string(files[prev_file]) : "";
+            return true;
+        }
+        have_prev = !end;
+        prev_address = at;
+        prev_file = file;
+        prev_line = line;
+        return false;
+    };
+    while (r.pos < r.size && !r.failed) {
+        const auto op = static_cast<unsigned>(r.fixed(1));
+        if (op >= opcode_base) {
+            const unsigned adjusted = op - opcode_base;
+            address += (adjusted / line_range) * min_length;
+            line += line_base + static_cast<int>(adjusted % line_range);
+            if (row(false))
+                return;
+            continue;
+        }
+        switch (op) {
+        case 0: {
+            const std::uint64_t len = r.uleb();
+            const std::size_t next = r.pos + len;
+            const auto sub = static_cast<unsigned>(r.fixed(1));
+            if (sub == 1) { // end of sequence
+                if (row(true))
+                    return;
+                address = 0;
+                file = 1;
+                line = 1;
+            } else if (sub == 2) { // set address
+                address = relocated(r, address_size);
+            }
+            r.pos = next;
+            break;
+        }
+        case 1: // copy
+            if (row(false))
+                return;
+            break;
+        case 2: address += r.uleb() * min_length; break;
+        case 3: line += r.sleb(); break;
+        case 4: file = r.uleb(); break;
+        case 9: address += r.fixed(2); break;
+        case 8: address += ((255 - opcode_base) / line_range) * min_length; break;
+        default:
+            for (unsigned i = 0; op - 1 < lengths.size() && i < lengths[op - 1]; ++i)
+                r.uleb();
+            break;
+        }
+    }
+}
 
 /// @brief The executable, mapped from `/proc/self/exe`, and its load bias.
 struct Executable {

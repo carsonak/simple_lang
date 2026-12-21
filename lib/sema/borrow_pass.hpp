@@ -194,18 +194,7 @@ public:
 
 private:
     template <typename T>
-    Loans eval_kind(const HirExpr&, const T&)
-    {
-        static_assert(std::is_same_v<T, HirIntLit> ||
-                      std::is_same_v<T, HirFloatLit> ||
-                      std::is_same_v<T, HirCharLit> ||
-                      std::is_same_v<T, HirStringLit> ||
-                      std::is_same_v<T, HirBoolLit> ||
-                      std::is_same_v<T, HirGlobalRef> ||
-                      // Only for a call whose result holds no references.
-                      std::is_same_v<T, HirArgumentRef>);
-        return {};
-    }
+    Loans eval_kind(const HirExpr&, const T&);
 
     // borrow_check.cpp
 
@@ -685,6 +674,20 @@ private:
     std::uint32_t next_temp_ = 0;
     std::uint32_t stamp_ = 0;
 };
+
+template <typename T>
+Loans BorrowPass::eval_kind(const HirExpr&, const T&)
+{
+    static_assert(std::is_same_v<T, HirIntLit> ||
+                  std::is_same_v<T, HirFloatLit> ||
+                  std::is_same_v<T, HirCharLit> ||
+                  std::is_same_v<T, HirStringLit> ||
+                  std::is_same_v<T, HirBoolLit> ||
+                  std::is_same_v<T, HirGlobalRef> ||
+                  // Only for a call whose result holds no references.
+                  std::is_same_v<T, HirArgumentRef>);
+    return {};
+}
 
 } // namespace slang::sema
 

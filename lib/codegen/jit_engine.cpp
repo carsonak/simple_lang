@@ -53,6 +53,7 @@ std::string consume_llvm_error(llvm::Error err)
 /// @brief Registers every `slang_rt_*` C ABI host symbol inside the ORC main JITDylib.
 /// @param jit Target LLJIT instance.
 /// @return Empty expected on success, or an LLVM error string.
+// size: table of runtime C ABI symbols registered in the JIT
 std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 {
     llvm::orc::SymbolMap syms;

@@ -369,30 +369,7 @@ public:
     {
     }
 
-    std::string run()
-    {
-        source_ = kPrelude;
-        for (std::uint32_t i = choices_.below(4); i > 0; --i)
-            function();
-        variables_.clear();
-        source_ += "fun main() {\n";
-        ends_ = {"}\n"};
-        // Most of what follows needs something to refer to.
-        for (const std::string_view kind : {"text", "str", "strs", "num"})
-            declare(kind_named(kind));
-        statements(20 + choices_.below(50));
-        // A reference that is used once more must still be valid.
-        for (const Variable& v : std::vector(variables_)) {
-            for (const std::string_view use : kUses) {
-                if (use.contains("{v:" + std::string(kKinds[v.kind].name) + "}")) {
-                    rows_ = {use};
-                    only_ = v.name;
-                    keep(fill(use, 0));
-                }
-            }
-        }
-        return source_ + closers();
-    }
+    std::string run();
 
 private:
     struct Variable {
@@ -594,42 +571,7 @@ private:
             source_.resize(size);
     }
 
-    void function()
-    {
-        Function f{.name = std::format("f{}", ++numbers_), .params = {}, .result = 0};
-        variables_.clear();
-        std::string params;
-        for (std::uint32_t i = 1 + choices_.below(3); i > 0; --i) {
-            const auto kind =
-                choices_.below(static_cast<std::uint32_t>(kKinds.size()));
-            const std::string name = std::format("p{}", ++numbers_);
-            f.params.push_back(kind);
-            variables_.push_back({name, kind});
-            params += std::format("{}{}: {}", params.empty() ? "" : ", ", name,
-                                  kKinds[kind].type);
-        }
-        f.result = choices_.below(static_cast<std::uint32_t>(kKinds.size()));
-        ends_ = {"panic(\"no result\");\n}\n"};
-        rows_.clear();
-        const std::size_t size = source_.size();
-        if (!keep(std::format("fun {}({}) -> {} {{", f.name, params,
-                              kKinds[f.result].type)))
-            return;
-        statements(choices_.below(8));
-        ends_ = {"}\n"};
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            rows_.clear();
-            const std::string result = value(f.result, 0);
-            if (!result.empty() && keep(std::format("return {};", result))) {
-                source_ += closers();
-                ends_.clear();
-                functions_.push_back(std::move(f));
-                return;
-            }
-        }
-        source_.resize(size);
-        ends_.clear();
-    }
+    void function();
 
     Choices& choices_;
     const Accepts& accepts_;
@@ -643,6 +585,68 @@ private:
     std::vector<Function> functions_;
     unsigned numbers_ = 0;
 };
+
+std::string ReferenceWriter::run()
+{
+    source_ = kPrelude;
+    for (std::uint32_t i = choices_.below(4); i > 0; --i)
+        function();
+    variables_.clear();
+    source_ += "fun main() {\n";
+    ends_ = {"}\n"};
+    // Most of what follows needs something to refer to.
+    for (const std::string_view kind : {"text", "str", "strs", "num"})
+        declare(kind_named(kind));
+    statements(20 + choices_.below(50));
+    // A reference that is used once more must still be valid.
+    for (const Variable& v : std::vector(variables_)) {
+        for (const std::string_view use : kUses) {
+            if (use.contains("{v:" + std::string(kKinds[v.kind].name) + "}")) {
+                rows_ = {use};
+                only_ = v.name;
+                keep(fill(use, 0));
+            }
+        }
+    }
+    return source_ + closers();
+}
+
+void ReferenceWriter::function()
+{
+    Function f{.name = std::format("f{}", ++numbers_), .params = {}, .result = 0};
+    variables_.clear();
+    std::string params;
+    for (std::uint32_t i = 1 + choices_.below(3); i > 0; --i) {
+        const auto kind =
+            choices_.below(static_cast<std::uint32_t>(kKinds.size()));
+        const std::string name = std::format("p{}", ++numbers_);
+        f.params.push_back(kind);
+        variables_.push_back({name, kind});
+        params += std::format("{}{}: {}", params.empty() ? "" : ", ", name,
+                              kKinds[kind].type);
+    }
+    f.result = choices_.below(static_cast<std::uint32_t>(kKinds.size()));
+    ends_ = {"panic(\"no result\");\n}\n"};
+    rows_.clear();
+    const std::size_t size = source_.size();
+    if (!keep(std::format("fun {}({}) -> {} {{", f.name, params,
+                          kKinds[f.result].type)))
+        return;
+    statements(choices_.below(8));
+    ends_ = {"}\n"};
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        rows_.clear();
+        const std::string result = value(f.result, 0);
+        if (!result.empty() && keep(std::format("return {};", result))) {
+            source_ += closers();
+            ends_.clear();
+            functions_.push_back(std::move(f));
+            return;
+        }
+    }
+    source_.resize(size);
+    ends_.clear();
+}
 
 } // namespace
 

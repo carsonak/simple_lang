@@ -260,17 +260,7 @@ public:
 
     /// @brief Runs the test.
     /// @return What went wrong.
-    std::vector<std::string> operator()()
-    {
-        switch (test_.kind) {
-        case Kind::Ok: accept(); break;
-        case Kind::Reject: reject(); break;
-        case Kind::Ir: check_ir(); break;
-        case Kind::Trap:
-        case Kind::Run: execute_both(); break;
-        }
-        return std::move(report_);
-    }
+    std::vector<std::string> operator()();
 
 private:
     /// @brief Starts a process in the temporary directory.
@@ -278,329 +268,375 @@ private:
     /// @param input Standard input.
     /// @return How it ended; `std::nullopt` when it could not run to its end.
     std::optional<ProcessResult> start(std::vector<std::string> args,
-                                       std::string input = {})
-    {
-        auto result = support::run_process(ProcessRequest{
-            .args = std::move(args),
-            .input = std::move(input),
-            .directory = dir_.path(),
-            .timeout = test_.timeout,
-        });
-        if (!result) {
-            report_.push_back(result.error());
-            return std::nullopt;
-        }
-        if (result->timed_out) {
-            report_.push_back(std::format("ran for more than {} s",
-                                          test_.timeout.count()));
-            quote("stderr", result->err, report_);
-            return std::nullopt;
-        }
-        return *std::move(result);
-    }
+                                       std::string input = {});
 
     /// @brief Starts the compiler.
     /// @param command Command, e.g. `check`, and its own options.
     /// @return As for start().
-    std::optional<ProcessResult> compile(std::vector<std::string> command)
-    {
-        // A test of another rule may declare what it does not use.
-        if (command.front() == "build" && !expects_unused())
-            command.push_back("--allow-unused");
-        command.insert(command.begin(), tools_.slangc.string());
-        command.insert(command.end(), test_.flags.begin(), test_.flags.end());
-        command.push_back("--error-format=short");
-        command.push_back(test_.entry.string());
-        return start(std::move(command));
-    }
+    std::optional<ProcessResult> compile(std::vector<std::string> command);
 
     /// @brief Tells whether a code reports a function, type, constant,
     ///        parameter or field that is never used.
     /// @param code A code, such as `W0006`.
     /// @return `true` for `W0006`, `W0007` and `W0008`.
-    static bool is_unused_item(std::string_view code)
-    {
-        return code == "W0006" || code == "W0007" || code == "W0008";
-    }
+    static bool is_unused_item(std::string_view code);
 
     /// @brief Tells whether the test is about names that are never used.
     /// @return `true` when it expects one of the codes of is_unused_item(),
     ///         or tests one of the rules about them.
-    [[nodiscard]] bool expects_unused() const
-    {
-        return std::ranges::any_of(test_.expected,
-                                   [](const Finding& f) {
-                                       return is_unused_item(f.code);
-                                   }) ||
-               std::ranges::any_of(test_.rules, [](const std::string& rule) {
-                   return rule.starts_with("warn.unused_");
-               });
-    }
+    [[nodiscard]] bool expects_unused() const;
 
     /// @brief Leaves out the warnings about unused names of a test that is
     ///        about something else.
     /// @param err What the compiler wrote, one diagnostic per line.
     /// @return The other lines.
-    [[nodiscard]] std::string other_than_unused(std::string_view err) const
-    {
-        if (expects_unused())
-            return std::string(err);
-        std::string kept;
-        for (const std::string_view line : lines(err)) {
-            if (std::ranges::any_of(std::array{"W0006", "W0007", "W0008"},
-                                    [line](std::string_view code) {
-                                        return line.contains(std::format(
-                                            "warning[{}]", code));
-                                    }))
-                continue;
-            kept += line;
-            kept += '\n';
-        }
-        return kept;
-    }
+    [[nodiscard]] std::string other_than_unused(std::string_view err) const;
 
     /// @brief Checks that the compiler gives exactly the expected codes.
     /// @param result How the compiler ended.
-    void compare_findings(const ProcessResult& result)
-    {
-        std::multiset<Finding> expected(test_.expected.begin(),
-                                        test_.expected.end());
-        const fs::path root = test_.entry.parent_path();
-        for (const std::string_view line : lines(result.err)) {
-            // A message speaks the language of the source: no token kinds and
-            // no mangled names.
-            // The lexer's messages (L codes) quote the source as it is.
-            for (const std::string_view inner : {"SYM_", "OP_", "KW_", "__"})
-                if (line.contains(inner) && !line.contains("error[L"))
-                    report_.push_back(std::format("internal name: {}", line));
-            const auto finding = read_finding(line, root);
-            if (finding && is_unused_item(finding->code) && !expects_unused())
-                continue;
-            auto it = finding ? expected.find(*finding) : expected.end();
-            if (finding && it == expected.end())
-                it = expected.find({.file = {}, .line = 0, .code = finding->code});
-            if (it != expected.end())
-                expected.erase(it);
-            else
-                report_.push_back(std::format("unexpected: {}", line));
-        }
-        for (const Finding& f : expected)
-            report_.push_back(std::format("missing: {}:{}: {}", f.file, f.line,
-                                          f.code));
-        const int status = test_.expected.empty() ? 0 : 1;
-        if (result.signal != 0 || result.status != status) {
-            report_.push_back(std::format("the compiler ended with {}, not {}",
-                                          result.describe(), status));
-        }
-    }
+    void compare_findings(const ProcessResult& result);
 
     /// @brief Compiles the test files of a project, and runs their tests.
-    void run_test_files()
-    {
-        test_.entry = test_.entry.parent_path();
-        std::vector<std::string> command{"test"};
-        if (!tools_.sanitizer.empty())
-            command.push_back(tools_.sanitizer);
-        const auto result = compile(std::move(command));
-        if (!result)
-            return;
-        test_.entry /= "main.sl";
-        compare_findings(*result);
-        if (!report_.empty())
-            quote("stdout", result->out, report_);
-    }
+    void run_test_files();
 
-    void accept()
-    {
-        if (test_.is_test_files)
-            return run_test_files();
-        // Up to the IR, which LLVM's verifier checks.
-        if (const auto result = compile({"build", "--emit=ir"}))
-            compare_findings(*result);
-    }
+    void accept();
 
-    void reject()
-    {
-        if (test_.is_test_files)
-            return run_test_files();
-        const auto result = compile({"check"});
-        if (!result)
-            return;
-        compare_findings(*result);
-        compare_messages(result->err, std::format("[{}]: ", test_.message_code));
-        if (!result->out.empty())
-            quote("stdout", result->out, report_);
-    }
+    void reject();
 
     /// @brief Checks that the message printed for the page's code is one the
     ///        page gives.
     /// @param err What the compiler or the program printed.
     /// @param mark What precedes the message, such as `[S0010]: `.
-    void compare_messages(std::string_view err, std::string_view mark)
-    {
-        if (test_.messages.empty())
-            return;
-        for (const std::string_view line : lines(err)) {
-            const std::size_t at = line.find(mark);
-            if (at == std::string_view::npos)
-                continue;
-            const std::string_view message = line.substr(at + mark.size());
-            if (std::ranges::none_of(test_.messages, [&](const std::string& p) {
-                    return message_matches(p, message);
-                }))
-                report_.push_back(std::format(
-                    "the message '{}' is not in the page's Message section", message));
-            return;
-        }
-    }
+    void compare_messages(std::string_view err, std::string_view mark);
 
-    void check_ir()
-    {
-        const auto result = compile({"build", "--emit=ir"});
-        if (!result)
-            return;
-        compare_findings(*result);
-        if (!report_.empty())
-            return;
-        const auto check = start(
-            {tools_.filecheck.string(), test_.entry.string()}, result->out);
-        if (check && !check->succeeded())
-            quote("FileCheck", check->err, report_);
-    }
+    void check_ir();
 
     /// @brief Runs the program in the compiler's own process and as an
     ///        optimised executable. Both must behave as expected.
-    void execute_both()
-    {
-        const std::string input =
-            test_.input.empty() ? std::string{} : read_file(test_.input);
-        // Few optimizations, so that the accesses to check are still there.
-        if (!tools_.sanitizer.empty())
-            return execute_built({"-O1", tools_.sanitizer}, input);
-        std::vector<std::string> run{tools_.slangc.string(), "run"};
-        run.insert(run.end(), test_.flags.begin(), test_.flags.end());
-        run.insert(run.end(),
-                   {"--error-format=short", test_.entry.string(), "--"});
-        run.insert(run.end(), test_.args.begin(), test_.args.end());
-        if (const auto result = start(run, input))
-            compare_behaviour("slangc run", *result);
-        if (report_.empty())
-            execute_built({"-O3"}, input);
-    }
+    void execute_both();
 
     /// @brief Runs the program as an executable.
     /// @param flags How to build it.
     /// @param input Standard input.
-    void execute_built(std::vector<std::string> flags, const std::string& input)
-    {
-        const std::string how = "built with " + flags.back();
-        const fs::path exe = dir_.path() / "program";
-        flags.insert(flags.begin(), {"build", "-o", exe.string()});
-        // Arithmetic that does not fit wraps in an optimised build, unless told.
-        if (test_.kind == Kind::Trap)
-            flags.push_back("--overflow-checks");
-        const auto built = compile(std::move(flags));
-        if (!built)
-            return;
-        if (!built->succeeded() || !other_than_unused(built->err).empty()) {
-            report_.push_back(
-                std::format("slangc build ended with {}", built->describe()));
-            quote("stderr", built->err, report_);
-            return;
-        }
-        std::vector<std::string> program{exe.string()};
-        program.insert(program.end(), test_.args.begin(), test_.args.end());
-        if (const auto result = start(program, input))
-            compare_behaviour(how, *result);
-    }
+    void execute_built(std::vector<std::string> flags, const std::string& input);
 
     /// @brief Compares what a program did with what it should do.
     /// @param how How it was run, for the report.
     /// @param result How it ended.
-    void compare_behaviour(std::string_view how, const ProcessResult& result)
-    {
-        std::vector<std::string> wrong;
-        if (test_.kind == Kind::Trap) {
-            const std::string panic = std::format("panic[{}]: ", test_.trap);
-            if (result.signal != SIGABRT)
-                wrong.push_back(std::format("ended with {}, not a trap",
-                                            result.describe()));
-            else if (std::ranges::none_of(lines(result.err),
-                                          [&panic](std::string_view line) {
-                                              return line.starts_with(panic);
-                                          }))
-                wrong.push_back(std::format("did not trap with {}", test_.trap));
-            else
-                compare_messages(result.err, std::format("panic[{}]: ", test_.trap));
-        } else {
-            if (result.signal != 0 || result.status != test_.exit_status)
-                wrong.push_back(std::format("ended with {}, not {}",
-                                            result.describe(),
-                                            test_.exit_status));
-            compare_output(result.out, wrong);
-        }
-        if (wrong.empty())
-            return;
-        for (const std::string& what : wrong)
-            report_.push_back(std::format("{}: {}", how, what));
-        quote("stderr", result.err, report_);
-    }
+    void compare_behaviour(std::string_view how, const ProcessResult& result);
 
     /// @brief Compares the output with `x.out`, or rewrites that file.
     /// @param out What the program printed.
     /// @param wrong Receives the differences.
-    void compare_output(const std::string& out, std::vector<std::string>& wrong)
-    {
-        if (!test_.source.empty()) {
-            if (!test_.output.empty())
-                compare_lines(out, test_.output, wrong);
-            return;
-        }
-        fs::path file = test_.path;
-        file.replace_extension(); // x.run.sl -> x.run, x.run/ -> x
-        if (test_.path == test_.entry)
-            file.replace_extension();
-        file += ".out";
-        const bool exists = fs::exists(file);
-        if (out == (exists ? read_file(file) : std::string{}))
-            return;
-        if (tools_.bless) {
-            std::ofstream(file, std::ios::binary) << out;
-            return;
-        }
-        if (!exists) {
-            wrong.push_back(std::format("printed something, but there is no {}",
-                                        file.filename().string()));
-            quote("stdout", out, wrong);
-            return;
-        }
-        compare_lines(out, read_file(file), wrong);
-    }
+    void compare_output(const std::string& out, std::vector<std::string>& wrong);
 
     /// @brief Reports the first line in which two texts differ.
     /// @param out What the program printed.
     /// @param want What it should print.
     /// @param wrong Receives the difference.
     static void compare_lines(const std::string& out, const std::string& want,
-                              std::vector<std::string>& wrong)
-    {
-        if (out == want)
-            return;
-        const auto got_lines = lines(out);
-        const auto want_lines = lines(want);
-        const auto [got, expected] = std::ranges::mismatch(got_lines, want_lines);
-        wrong.push_back(std::format(
-            "line {} of the output is\n  {}\nnot\n  {}",
-            std::distance(got_lines.begin(), got) + 1,
-            got == got_lines.end() ? "(missing)" : *got,
-            expected == want_lines.end() ? "(nothing)" : *expected));
-    }
+                              std::vector<std::string>& wrong);
 
     LangTest test_;
     const Tools& tools_;
     TempDir dir_;
     std::vector<std::string> report_;
 };
+
+std::vector<std::string> Run::operator()()
+{
+    switch (test_.kind) {
+    case Kind::Ok: accept(); break;
+    case Kind::Reject: reject(); break;
+    case Kind::Ir: check_ir(); break;
+    case Kind::Trap:
+    case Kind::Run: execute_both(); break;
+    }
+    return std::move(report_);
+}
+
+std::optional<ProcessResult> Run::start(std::vector<std::string> args,
+                                   std::string input)
+{
+    auto result = support::run_process(ProcessRequest{
+        .args = std::move(args),
+        .input = std::move(input),
+        .directory = dir_.path(),
+        .timeout = test_.timeout,
+    });
+    if (!result) {
+        report_.push_back(result.error());
+        return std::nullopt;
+    }
+    if (result->timed_out) {
+        report_.push_back(std::format("ran for more than {} s",
+                                      test_.timeout.count()));
+        quote("stderr", result->err, report_);
+        return std::nullopt;
+    }
+    return *std::move(result);
+}
+
+std::optional<ProcessResult> Run::compile(std::vector<std::string> command)
+{
+    // A test of another rule may declare what it does not use.
+    if (command.front() == "build" && !expects_unused())
+        command.push_back("--allow-unused");
+    command.insert(command.begin(), tools_.slangc.string());
+    command.insert(command.end(), test_.flags.begin(), test_.flags.end());
+    command.push_back("--error-format=short");
+    command.push_back(test_.entry.string());
+    return start(std::move(command));
+}
+
+bool Run::is_unused_item(std::string_view code)
+{
+    return code == "W0006" || code == "W0007" || code == "W0008";
+}
+
+bool Run::expects_unused() const
+{
+    return std::ranges::any_of(test_.expected,
+                               [](const Finding& f) {
+                                   return is_unused_item(f.code);
+                               }) ||
+           std::ranges::any_of(test_.rules, [](const std::string& rule) {
+               return rule.starts_with("warn.unused_");
+           });
+}
+
+std::string Run::other_than_unused(std::string_view err) const
+{
+    if (expects_unused())
+        return std::string(err);
+    std::string kept;
+    for (const std::string_view line : lines(err)) {
+        if (std::ranges::any_of(std::array{"W0006", "W0007", "W0008"},
+                                [line](std::string_view code) {
+                                    return line.contains(std::format(
+                                        "warning[{}]", code));
+                                }))
+            continue;
+        kept += line;
+        kept += '\n';
+    }
+    return kept;
+}
+
+void Run::compare_findings(const ProcessResult& result)
+{
+    std::multiset<Finding> expected(test_.expected.begin(),
+                                    test_.expected.end());
+    const fs::path root = test_.entry.parent_path();
+    for (const std::string_view line : lines(result.err)) {
+        // A message speaks the language of the source: no token kinds and
+        // no mangled names.
+        // The lexer's messages (L codes) quote the source as it is.
+        for (const std::string_view inner : {"SYM_", "OP_", "KW_", "__"})
+            if (line.contains(inner) && !line.contains("error[L"))
+                report_.push_back(std::format("internal name: {}", line));
+        const auto finding = read_finding(line, root);
+        if (finding && is_unused_item(finding->code) && !expects_unused())
+            continue;
+        auto it = finding ? expected.find(*finding) : expected.end();
+        if (finding && it == expected.end())
+            it = expected.find({.file = {}, .line = 0, .code = finding->code});
+        if (it != expected.end())
+            expected.erase(it);
+        else
+            report_.push_back(std::format("unexpected: {}", line));
+    }
+    for (const Finding& f : expected)
+        report_.push_back(std::format("missing: {}:{}: {}", f.file, f.line,
+                                      f.code));
+    const int status = test_.expected.empty() ? 0 : 1;
+    if (result.signal != 0 || result.status != status) {
+        report_.push_back(std::format("the compiler ended with {}, not {}",
+                                      result.describe(), status));
+    }
+}
+
+void Run::run_test_files()
+{
+    test_.entry = test_.entry.parent_path();
+    std::vector<std::string> command{"test"};
+    if (!tools_.sanitizer.empty())
+        command.push_back(tools_.sanitizer);
+    const auto result = compile(std::move(command));
+    if (!result)
+        return;
+    test_.entry /= "main.sl";
+    compare_findings(*result);
+    if (!report_.empty())
+        quote("stdout", result->out, report_);
+}
+
+void Run::accept()
+{
+    if (test_.is_test_files)
+        return run_test_files();
+    // Up to the IR, which LLVM's verifier checks.
+    if (const auto result = compile({"build", "--emit=ir"}))
+        compare_findings(*result);
+}
+
+void Run::reject()
+{
+    if (test_.is_test_files)
+        return run_test_files();
+    const auto result = compile({"check"});
+    if (!result)
+        return;
+    compare_findings(*result);
+    compare_messages(result->err, std::format("[{}]: ", test_.message_code));
+    if (!result->out.empty())
+        quote("stdout", result->out, report_);
+}
+
+void Run::compare_messages(std::string_view err, std::string_view mark)
+{
+    if (test_.messages.empty())
+        return;
+    for (const std::string_view line : lines(err)) {
+        const std::size_t at = line.find(mark);
+        if (at == std::string_view::npos)
+            continue;
+        const std::string_view message = line.substr(at + mark.size());
+        if (std::ranges::none_of(test_.messages, [&](const std::string& p) {
+                return message_matches(p, message);
+            }))
+            report_.push_back(std::format(
+                "the message '{}' is not in the page's Message section", message));
+        return;
+    }
+}
+
+void Run::check_ir()
+{
+    const auto result = compile({"build", "--emit=ir"});
+    if (!result)
+        return;
+    compare_findings(*result);
+    if (!report_.empty())
+        return;
+    const auto check = start(
+        {tools_.filecheck.string(), test_.entry.string()}, result->out);
+    if (check && !check->succeeded())
+        quote("FileCheck", check->err, report_);
+}
+
+void Run::execute_both()
+{
+    const std::string input =
+        test_.input.empty() ? std::string{} : read_file(test_.input);
+    // Few optimizations, so that the accesses to check are still there.
+    if (!tools_.sanitizer.empty())
+        return execute_built({"-O1", tools_.sanitizer}, input);
+    std::vector<std::string> run{tools_.slangc.string(), "run"};
+    run.insert(run.end(), test_.flags.begin(), test_.flags.end());
+    run.insert(run.end(),
+               {"--error-format=short", test_.entry.string(), "--"});
+    run.insert(run.end(), test_.args.begin(), test_.args.end());
+    if (const auto result = start(run, input))
+        compare_behaviour("slangc run", *result);
+    if (report_.empty())
+        execute_built({"-O3"}, input);
+}
+
+void Run::execute_built(std::vector<std::string> flags, const std::string& input)
+{
+    const std::string how = "built with " + flags.back();
+    const fs::path exe = dir_.path() / "program";
+    flags.insert(flags.begin(), {"build", "-o", exe.string()});
+    // Arithmetic that does not fit wraps in an optimised build, unless told.
+    if (test_.kind == Kind::Trap)
+        flags.push_back("--overflow-checks");
+    const auto built = compile(std::move(flags));
+    if (!built)
+        return;
+    if (!built->succeeded() || !other_than_unused(built->err).empty()) {
+        report_.push_back(
+            std::format("slangc build ended with {}", built->describe()));
+        quote("stderr", built->err, report_);
+        return;
+    }
+    std::vector<std::string> program{exe.string()};
+    program.insert(program.end(), test_.args.begin(), test_.args.end());
+    if (const auto result = start(program, input))
+        compare_behaviour(how, *result);
+}
+
+void Run::compare_behaviour(std::string_view how, const ProcessResult& result)
+{
+    std::vector<std::string> wrong;
+    if (test_.kind == Kind::Trap) {
+        const std::string panic = std::format("panic[{}]: ", test_.trap);
+        if (result.signal != SIGABRT)
+            wrong.push_back(std::format("ended with {}, not a trap",
+                                        result.describe()));
+        else if (std::ranges::none_of(lines(result.err),
+                                      [&panic](std::string_view line) {
+                                          return line.starts_with(panic);
+                                      }))
+            wrong.push_back(std::format("did not trap with {}", test_.trap));
+        else
+            compare_messages(result.err, std::format("panic[{}]: ", test_.trap));
+    } else {
+        if (result.signal != 0 || result.status != test_.exit_status)
+            wrong.push_back(std::format("ended with {}, not {}",
+                                        result.describe(),
+                                        test_.exit_status));
+        compare_output(result.out, wrong);
+    }
+    if (wrong.empty())
+        return;
+    for (const std::string& what : wrong)
+        report_.push_back(std::format("{}: {}", how, what));
+    quote("stderr", result.err, report_);
+}
+
+void Run::compare_output(const std::string& out, std::vector<std::string>& wrong)
+{
+    if (!test_.source.empty()) {
+        if (!test_.output.empty())
+            compare_lines(out, test_.output, wrong);
+        return;
+    }
+    fs::path file = test_.path;
+    file.replace_extension(); // x.run.sl -> x.run, x.run/ -> x
+    if (test_.path == test_.entry)
+        file.replace_extension();
+    file += ".out";
+    const bool exists = fs::exists(file);
+    if (out == (exists ? read_file(file) : std::string{}))
+        return;
+    if (tools_.bless) {
+        std::ofstream(file, std::ios::binary) << out;
+        return;
+    }
+    if (!exists) {
+        wrong.push_back(std::format("printed something, but there is no {}",
+                                    file.filename().string()));
+        quote("stdout", out, wrong);
+        return;
+    }
+    compare_lines(out, read_file(file), wrong);
+}
+
+void Run::compare_lines(const std::string& out, const std::string& want,
+                          std::vector<std::string>& wrong)
+{
+    if (out == want)
+        return;
+    const auto got_lines = lines(out);
+    const auto want_lines = lines(want);
+    const auto [got, expected] = std::ranges::mismatch(got_lines, want_lines);
+    wrong.push_back(std::format(
+        "line {} of the output is\n  {}\nnot\n  {}",
+        std::distance(got_lines.begin(), got) + 1,
+        got == got_lines.end() ? "(missing)" : *got,
+        expected == want_lines.end() ? "(nothing)" : *expected));
+}
 
 } // namespace
 

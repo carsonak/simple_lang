@@ -221,41 +221,7 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const,
                                     p.subpatterns.size()));
                                 return;
                             }
-                            ha.tag_value =
-                                static_cast<std::int64_t>(v.tag);
-                            for (std::size_t i = 0;
-                                 i < p.subpatterns.size() &&
-                                 i < v.payload.size();
-                                 ++i) {
-                                if (const auto* sub =
-                                        std::get_if<ast::PathPattern>(
-                                            &p.subpatterns[i]->kind)) {
-                                    if (sub->path.size() == 1 &&
-                                        !sub->has_parens) {
-                                        ha.bound_locals.push_back(
-                                            a_.declare_local(
-                                                sub->path[0],
-                                                v.payload[i], is_const,
-                                                false,
-                                                p.subpatterns[i]->span,
-                                                std::nullopt,
-                                                std::nullopt,
-                                                std::nullopt));
-                                        ha.bound_payload_indices.push_back(
-                                            static_cast<std::uint32_t>(i));
-                                        continue;
-                                    }
-                                }
-                                if (!std::holds_alternative<
-                                        ast::WildcardPattern>(
-                                        p.subpatterns[i]->kind)) {
-                                    a_.diag_.report(
-                                        Code::S0027,
-                                        "a variant payload pattern must be a name or '_'",
-                                        span,
-                                        "bind the payload and match on it separately");
-                                }
-                            }
+                            bind_variant_payload(p, v, is_const, ha, span);
                         }
                     }
                 } else if (p.path.size() == 1 && !p.has_parens) {
@@ -266,6 +232,35 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const,
             }
         },
         pat->kind);
+}
+
+void Patterns::bind_variant_payload(const ast::PathPattern& p,
+                                    const HirEnumVariant& v, bool is_const,
+                                    HirMatchArm& ha, source::SourceSpan span)
+{
+    ha.tag_value = static_cast<std::int64_t>(v.tag);
+    for (std::size_t i = 0; i < p.subpatterns.size() && i < v.payload.size();
+         ++i) {
+        if (const auto* sub =
+                std::get_if<ast::PathPattern>(&p.subpatterns[i]->kind)) {
+            if (sub->path.size() == 1 && !sub->has_parens) {
+                ha.bound_locals.push_back(a_.declare_local(
+                    sub->path[0], v.payload[i], is_const, false,
+                    p.subpatterns[i]->span, std::nullopt, std::nullopt,
+                    std::nullopt));
+                ha.bound_payload_indices.push_back(
+                    static_cast<std::uint32_t>(i));
+                continue;
+            }
+        }
+        if (!std::holds_alternative<ast::WildcardPattern>(
+                p.subpatterns[i]->kind)) {
+            a_.diag_.report(Code::S0027,
+                            "a variant payload pattern must be a name or '_'",
+                            span,
+                            "bind the payload and match on it separately");
+        }
+    }
 }
 
 std::unique_ptr<HirExpr>

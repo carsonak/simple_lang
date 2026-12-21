@@ -13,6 +13,10 @@
 #include <cstddef>
 #include <memory>
 
+namespace slang::ast {
+struct PathPattern;
+} // namespace slang::ast
+
 namespace slang::sema {
 
 class ModuleAnalyzer;
@@ -72,6 +76,10 @@ public:
                                                    bool discarded = false);
 
 private:
+    void bind_variant_payload(const ast::PathPattern& p,
+                              const hir::HirEnumVariant& v, bool is_const,
+                              hir::HirMatchArm& ha, source::SourceSpan span);
+
     ModuleAnalyzer& a_;
 };
 

@@ -31,6 +31,18 @@ public:
     /// @param expr The expression.
     /// @param indent Indentation depth.
     void write_expr(const Expr* expr, int indent);
+    /// @brief Formats an `if` expression.
+    /// @param node Expression node.
+    /// @param indent Current indentation level.
+    void write_if_expr(const IfExpr& node, int indent);
+    /// @brief Formats a `match` expression.
+    /// @param node Expression node.
+    /// @param indent Current indentation level.
+    void write_match_expr(const MatchExpr& node, int indent);
+    /// @brief Formats a `select` expression.
+    /// @param node Expression node.
+    /// @param indent Current indentation level.
+    void write_select_expr(const SelectExpr& node, int indent);
 
 private:
     /// @brief Starts a new line, indented by @p indent steps.
