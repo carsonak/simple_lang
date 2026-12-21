@@ -647,7 +647,7 @@ TEST_CASE("slangc --batch and --check-deps match standalone driver output",
                   ok_sl.string()}) +
         make_req({"slangc", "check", "--error-format=short", bad_sl.string()});
 
-    auto parsed = parse({"slangc", "--batch"});
+    auto parsed = parse({"--batch"});
     REQUIRE(parsed.has_value());
     std::istringstream in(batch_input);
     std::ostringstream out;
