@@ -72,11 +72,17 @@ public:
         const auto saved_ip = builder_.saveIP();
         const auto saved_loc = builder_.getCurrentDebugLocation();
         llvm::Function* const saved_fn = cur_llvm_fn_;
+        const bool saved_in_coro = in_coro_;
+        llvm::Instruction* const saved_anchor = coro_init_anchor_;
         cur_llvm_fn_ = fn;
+        in_coro_ = false;
+        coro_init_anchor_ = nullptr;
         builder_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", fn));
         builder_.SetCurrentDebugLocation(llvm::DebugLoc());
         body(fn);
         cur_llvm_fn_ = saved_fn;
+        in_coro_ = saved_in_coro;
+        coro_init_anchor_ = saved_anchor;
         builder_.restoreIP(saved_ip);
         builder_.SetCurrentDebugLocation(saved_loc);
         return fn;
@@ -138,6 +144,9 @@ public:
     /// @brief `declare_function`.
     /// @param fn Input parameter.
     void declare_function(const HirFunction& fn);
+    /// @brief Declares the `$coro` entry for a suspending HIR function.
+    /// @param fn Suspending HIR function.
+    void declare_coro_function(const HirFunction& fn);
     /// @brief `emit_function_body`.
     /// @param fn Input parameter.
     void emit_function_body(const HirFunction& fn);

@@ -2,6 +2,7 @@
 /// @brief Statements, assignment, and jumps.
 
 #include "cleanup.hpp"
+#include "coroutines.hpp"
 #include "formatting.hpp"
 #include "relocation.hpp"
 #include "packed.hpp"
@@ -195,6 +196,10 @@ void IrEmitter::emit_return(llvm::Value* val)
     CleanupEmitter(*this).emit_cleanups_for_jump(0);
     if (is_terminated())
         return;
+    if (in_coro_) {
+        Coroutines(*this).emit_coro_return(val, cur_hir_fn_->ret_type);
+        return;
+    }
     llvm::Type* ret_ty = cur_llvm_fn_->getReturnType();
     if (ret_ty->isVoidTy())
         builder_.CreateRetVoid();

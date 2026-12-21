@@ -102,16 +102,16 @@ Instead of Python/JS "function coloring" (`async fn` vs `fn`), **every function 
 
 - Calling `foo(x)` executes synchronously on the caller's stack/frame.
 - Calling `const t = cor foo(x);` launches `foo` as a concurrent coroutine task returning a first-class **`Task![T]`**:
-  - `wait t` waits until it is done and yields `T` (or `Option![T]`/`Result![T, E]`).
-  - `t.wait_timeout(dur)`, `t.is_done()`, `t.cancel()`, `t.detach()`.
+  - `wait t` consumes `t`, suspends the calling coroutine (giving its worker thread back) until `t` completes, and yields `T`.
+  - `t.is_done()`, `t.cancel()`, `t.detach()` (`cancel` and `detach` also consume `t`).
+  - `yield;` cooperatively yields the current coroutine to the scheduler.
   - Structured combinators: `Task.all(tasks)`, `Task.race(tasks)`, and `Task.opts(...)`.
-  - **Cancel-on-drop**: Dropping an un-waited, un-detached `Task![T]` cancels the child cleanly and waits for its deterministic `Drop` cleanup before returning.
+  - **Cancel-on-drop**: Dropping an un-waited, un-detached `Task![T]` cancels the child cooperatively and awaits its deterministic `Drop` cleanup before returning (without blocking a worker thread).
 
-### Dual-Entry LLVM Lowering (`llvm.coro.*`) — Planned Runtime Architecture
-> **Current status**: Today `cor` runs tasks on OS threads; the stackless `llvm.coro.*` lowering and M:N work-stealing scheduler below describe the planned runtime design that preserves the same surface syntax (`cor`, `wait`, `Task![T]`).
+### Dual-Entry LLVM Lowering (`llvm.coro.*`) & M:N Scheduler
 
 To support both zero-overhead synchronous calls and separate `.slmod` module compilation (even across function pointers and interfaces):
 
-1. Every `fun` that may suspend (directly, via `wait`, or via I/O) lowers to a **`$sync` direct entry** (stack-only, zero heap coroutine frame when called normally) and a **`$coro` stackless state-machine entry** lowered via `llvm.coro.id` / `llvm.coro.begin` / `llvm.coro.split` (typically 64–256 byte idle frames).
-2. **Lazy Region Handles**: Coroutine frames lazily null-initialize region handles only if an arena is entered, keeping idle waiting tasks tiny.
-3. **M:N Work-Stealing Scheduler & `sysmon`**: Preemptive cooperative yield checks at loop backedges pair with a `sysmon`-style monitor thread that wakes backup OS workers if a long compute coroutine stalls a shard.
+1. Every `fun` that may suspend (directly, via `wait`/`yield`, or via function value / interface calls) lowers to both a plain direct entry (stack-only, zero heap coroutine frame when called normally) and a **`$coro` stackless state-machine entry** lowered via `llvm.coro.id` / `llvm.coro.begin` / `llvm.coro.split` (96-byte embedded `SlangTask` header + frame, allocated from per-worker size-class free lists). Non-suspending functions emit only the plain entry.
+2. **M:N Work-Stealing Scheduler & Monitor**: Workers default to usable CPU cores (`SLANG_WORKERS=n` overrides) and start on demand (a program without coroutines starts zero worker threads). Preemptive cooperative yield checks at outlined/instrumented loop backedges pair with a monitor thread (`SLANG_NO_MONITOR=1` disables) that hands off a stalled worker's run queue after 20 ms and reports long-running plain helpers in checked builds.
+3. **Runtime Safety Defaults**: Spare worker threads are capped by default at `10,000` on 64-bit (`1,000` on 32-bit, with `1,024` KB default worker stacks) to avoid exhausting OS thread/virtual-address limits on runaway blocking FFI; both are configurable via `SLANG_MAX_THREADS` (`0` = unlimited) and `SLANG_WORKER_STACK_KB`. `SLANG_SCHED_SEED=n` enables deterministic single-worker interleaving.

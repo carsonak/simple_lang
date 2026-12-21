@@ -43,10 +43,12 @@ void slang_rt_chan_send(SlangChan* ch, int64_t value)
     if (ch == nullptr)
         return;
     std::unique_lock lock(ch->mu);
-    if (ch->cap > 0) {
+    if (ch->cap > 0 && !ch->closed && ch->queue.size() >= ch->cap) {
+        slang_rt_coro_enter_blocking();
         ch->not_full.wait(lock, [ch]() {
             return ch->closed || ch->queue.size() < ch->cap;
         });
+        slang_rt_coro_exit_blocking();
     }
     if (ch->closed) {
         lock.unlock();
@@ -65,9 +67,13 @@ int64_t slang_rt_chan_recv(SlangChan* ch, int32_t* ok)
         return 0;
     }
     std::unique_lock lock(ch->mu);
-    ch->not_empty.wait(lock, [ch]() {
-        return ch->closed || !ch->queue.empty();
-    });
+    if (!ch->closed && ch->queue.empty()) {
+        slang_rt_coro_enter_blocking();
+        ch->not_empty.wait(lock, [ch]() {
+            return ch->closed || !ch->queue.empty();
+        });
+        slang_rt_coro_exit_blocking();
+    }
     if (ch->queue.empty()) {
         if (ok != nullptr) *ok = 0;
         return 0;

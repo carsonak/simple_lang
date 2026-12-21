@@ -7,6 +7,7 @@
 /// method in it takes a region as its last argument, whether it needs one or not.
 
 #include "cleanup.hpp"
+#include "coroutines.hpp"
 #include "relocation.hpp"
 #include "ir_emitter_impl.hpp"
 
@@ -73,8 +74,9 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
                 "internal error: method '{}' was not lowered", callee));
             return none;
         }
+        const auto* meta = fn_meta_.at(callee);
         llvm::Function* fn = found->second;
-        if (!fn_meta_.at(callee)->allocates) {
+        if (!meta->allocates) {
             std::vector<llvm::Type*> params(fn->getFunctionType()->params());
             params.push_back(ptr_ty_);
             fn = emit_helper_fn(
@@ -92,7 +94,26 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
                         builder_.CreateRet(result);
                 });
         }
-        entries.push_back(fn);
+        llvm::Function* coro_fn = nullptr;
+        if (meta->is_suspending) {
+            llvm::Function* raw_coro = coro_fn_map_.at(callee);
+            coro_fn = raw_coro;
+            if (!meta->allocates) {
+                std::vector<llvm::Type*> params(raw_coro->getFunctionType()->params());
+                params.push_back(ptr_ty_);
+                coro_fn = emit_helper_fn(
+                    support::format("{}.{}$coro", name, method.name), ptr_ty_,
+                    params, [&](llvm::Function* with_region) {
+                        std::vector<llvm::Value*> args;
+                        for (llvm::Argument& arg : with_region->args())
+                            args.push_back(&arg);
+                        args.pop_back();
+                        builder_.CreateRet(builder_.CreateCall(raw_coro, args));
+                    });
+            }
+        }
+        entries.push_back(Coroutines(*this).fn_descriptor(
+            support::format("{}.{}", name, method.name), fn, coro_fn));
     }
     auto* layout = llvm::ArrayType::get(ptr_ty_, entries.size());
     return new llvm::GlobalVariable(mod_, layout, true,
@@ -124,17 +145,12 @@ llvm::Value* IrEmitter::emit_interface_call(const HirCall& call,
 {
     llvm::Value* object = args.front();
     args.front() = builder_.CreateExtractValue(object, 0);
-    llvm::Value* method = builder_.CreateLoad(
+    llvm::Value* desc_ptr = builder_.CreateLoad(
         ptr_ty_, builder_.CreateConstInBoundsGEP1_64(
                      ptr_ty_, builder_.CreateExtractValue(object, 1),
                      kTableHead + call.interface_method));
-    std::vector<llvm::Type*> params;
-    for (llvm::Value* arg : args)
-        params.push_back(arg->getType());
     const auto& type = std::get<FunctionType>(hir_.types.get(call.type_arg).kind);
-    return builder_.CreateCall(
-        llvm::FunctionType::get(lower_type(type.ret), params, false), method,
-        args);
+    return Coroutines(*this).emit_descriptor_call(desc_ptr, args, type.ret);
 }
 
 } // namespace slang::codegen

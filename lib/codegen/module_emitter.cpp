@@ -106,6 +106,10 @@ std::expected<void, std::string> IrEmitter::emit()
             if (const auto fn = fn_meta_.find(name); fn != fn_meta_.end())
                 declare_function(*fn->second);
         });
+        coro_fn_map_.set_declarer([this](const std::string& name) {
+            if (const auto fn = fn_meta_.find(name); fn != fn_meta_.end())
+                declare_function(*fn->second);
+        });
     } else {
         for (const auto& fn : hir_.functions)
             declare_function(fn);
@@ -195,14 +199,23 @@ void IrEmitter::emit_function_bodies(bool all)
             const bool optional =
                 opts_.unit ? on_demand(*fn)
                            : !all || is_std_declaration(fn->name);
-            if (optional && (!fn_map_.declared(fn->name) ||
-                             fn_map_.at(fn->name)->use_empty())) {
+            const bool used_plain =
+                fn_map_.declared(fn->name) && !fn_map_.at(fn->name)->use_empty();
+            const bool used_coro =
+                fn->is_suspending && coro_fn_map_.declared(fn->name) &&
+                !coro_fn_map_.at(fn->name)->use_empty();
+            if (optional && !used_plain && !used_coro) {
                 unused.push_back(fn);
                 continue;
             }
-            if (opts_.unit && on_demand(*fn))
+            if (opts_.unit && on_demand(*fn)) {
                 fn_map_.at(fn->name)->setLinkage(
                     llvm::Function::LinkOnceODRLinkage);
+                if (fn->is_suspending) {
+                    coro_fn_map_.at(fn->name)->setLinkage(
+                        llvm::Function::LinkOnceODRLinkage);
+                }
+            }
             emit_function_body(*fn);
             if (fn->is_suspending)
                 Coroutines(*this).emit_coro_dual_entry(*fn);
@@ -211,10 +224,14 @@ void IrEmitter::emit_function_bodies(bool all)
         waiting = std::move(unused);
     }
     for (const HirFunction* fn : waiting) {
-        if (!fn_map_.declared(fn->name))
-            continue;
-        fn_map_.at(fn->name)->eraseFromParent();
-        fn_map_.erase(fn->name);
+        if (fn_map_.declared(fn->name)) {
+            fn_map_.at(fn->name)->eraseFromParent();
+            fn_map_.erase(fn->name);
+        }
+        if (coro_fn_map_.declared(fn->name)) {
+            coro_fn_map_.at(fn->name)->eraseFromParent();
+            coro_fn_map_.erase(fn->name);
+        }
     }
 }
 
@@ -266,18 +283,41 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
                 llvm::ConstantPointerNull::get(ptr_ty_);
             builder_.CreateStore(no_region, active_region_slot_);
             std::vector<llvm::Value*> args;
-            if (meta.allocates && target != "main")
-                args.push_back(no_region);
-            llvm::CallInst* res = builder_.CreateCall(fn_map_.at(target), args);
-            // Inlined, its frame would be made before the stack is watched, and
-            // the lines of the program would be lost: there is no debug info here.
-            res->setIsNoInline();
+            llvm::Value* res = nullptr;
+            if (meta.is_suspending) {
+                llvm::Type* rty = lower_type(ret);
+                llvm::AllocaInst* ret_slot =
+                    !rty->isVoidTy() ? create_entry_alloca(rty, "main.ret")
+                                     : nullptr;
+                args.push_back(ret_slot != nullptr
+                                   ? static_cast<llvm::Value*>(ret_slot)
+                                   : no_region);
+                if (meta.allocates && target != "main")
+                    args.push_back(no_region);
+                llvm::CallInst* frame = builder_.CreateCall(
+                    coro_fn_map_.at(target), args);
+                frame->setIsNoInline();
+                builder_.CreateCall(
+                    rt_fn("slang_rt_coro_run_main", void_ty_, {ptr_ty_}),
+                    {frame});
+                if (ret_slot != nullptr)
+                    res = builder_.CreateLoad(rty, ret_slot);
+            } else {
+                if (meta.allocates && target != "main")
+                    args.push_back(no_region);
+                llvm::CallInst* call_res =
+                    builder_.CreateCall(fn_map_.at(target), args);
+                // Inlined, its frame would be made before the stack is watched, and
+                // the lines of the program would be lost: there is no debug info here.
+                call_res->setIsNoInline();
+                res = call_res;
+            }
 
             const auto* result =
                 std::get_if<EnumType>(&hir_.types.get(ret).kind);
             if (result == nullptr) {
                 builder_.CreateRet(
-                    res->getType()->isIntegerTy()
+                    res != nullptr && res->getType()->isIntegerTy()
                         ? builder_.CreateSExtOrTrunc(res, i64_ty_)
                         : llvm::ConstantInt::get(i64_ty_, 0));
                 return;
@@ -367,6 +407,34 @@ void IrEmitter::declare_function(const HirFunction& fn)
         lfn->addFnAttr("frame-pointer", "all");
     fn_map_[fn.name] = lfn;
     fn_meta_[fn.name] = &fn;
+    if (fn.is_suspending)
+        declare_coro_function(fn);
+}
+
+void IrEmitter::declare_coro_function(const HirFunction& fn)
+{
+    std::vector<llvm::Type*> param_tys{ptr_ty_};
+    for (LocalId pid : fn.params)
+        param_tys.push_back(storage_type(fn.locals[pid].type));
+    const bool hidden_region =
+        fn.allocates && fn.name != "main" && !fn.is_extern;
+    if (hidden_region)
+        param_tys.push_back(ptr_ty_);
+
+    auto* ft = llvm::FunctionType::get(ptr_ty_, param_tys, false);
+    const std::string cname = symbol_name(fn) + "$coro";
+    const auto linkage =
+        (fn.is_instance || fn.is_closure_lifted)
+            ? llvm::Function::LinkOnceODRLinkage
+            : ((fn.is_public || fn.name == "main")
+                   ? llvm::Function::ExternalLinkage
+                   : llvm::Function::InternalLinkage);
+    llvm::Function* lfn = mod_.getFunction(cname);
+    if (lfn == nullptr || lfn->getFunctionType() != ft || !lfn->isDeclaration())
+        lfn = llvm::Function::Create(ft, linkage, cname, mod_);
+    if (opts_.frame_pointers || opts_.emit_debug_info)
+        lfn->addFnAttr("frame-pointer", "all");
+    coro_fn_map_[fn.name] = lfn;
 }
 
 void IrEmitter::emit_function_body(const HirFunction& fn)

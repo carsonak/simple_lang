@@ -88,6 +88,10 @@ struct DeclState {
     std::unordered_map<std::string, llvm::GlobalVariable*> const_arrays_;
     /// Declared functions by name.
     FunctionTable fn_map_;
+    /// Declared `$coro` entries by name.
+    FunctionTable coro_fn_map_;
+    /// Constant `{plain, coro}` function descriptors for function values & interfaces.
+    std::unordered_map<std::string, llvm::GlobalVariable*> fn_descs_;
     /// What each was lowered from.
     std::unordered_map<std::string, const HirFunction*> fn_meta_;
     /// Functions that destroy a type.

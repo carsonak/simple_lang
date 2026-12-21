@@ -2,6 +2,7 @@
 /// @brief Closures and the environments that they capture.
 
 #include "cleanup.hpp"
+#include "coroutines.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -95,8 +96,15 @@ llvm::Value* IrEmitter::emit_closure(const HirClosure& e)
                                    env_ty, env_ptr, static_cast<unsigned>(i)));
         }
     }
+    llvm::Function* plain_fn = fn_map_.at(e.lifted_fn_name);
+    llvm::Function* coro_fn =
+        coro_fn_map_.contains(e.lifted_fn_name)
+            ? coro_fn_map_.at(e.lifted_fn_name)
+            : nullptr;
+    llvm::GlobalVariable* desc =
+        Coroutines(*this).fn_descriptor(e.lifted_fn_name, plain_fn, coro_fn);
     llvm::Value* agg = llvm::Constant::getNullValue(closure_ty_);
-    agg = builder_.CreateInsertValue(agg, fn_map_.at(e.lifted_fn_name), 0);
+    agg = builder_.CreateInsertValue(agg, desc, 0);
     return builder_.CreateInsertValue(agg, env_ptr, 1);
 }
 

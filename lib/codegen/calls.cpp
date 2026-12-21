@@ -114,6 +114,8 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
                 return e_.builder_.CreateMemCpy(args[0], byte, args[1], byte, count);
             return e_.builder_.CreateMemMove(args[0], byte, args[1], byte, count);
         }
+        if (e_.in_coro_ && meta->is_suspending)
+            return Coroutines(e_).emit_coro_call(call.callee_name, args, res_ty);
         return e_.builder_.CreateCall(callee, args);
     }
 
@@ -124,7 +126,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
 
     if (call.callee_expr != nullptr) {
         args.push_back(emit_region_argument(call));
-        return emit_indirect_call(clo, args, res_ty);
+        return Coroutines(e_).emit_indirect_dispatch(clo, args, res_ty);
     }
 
     return nullptr;
@@ -214,17 +216,18 @@ CallEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
             {e_.emit_borrow(call.args[0].get())});
         return e_.builder_.CreateICmpNE(r, llvm::ConstantInt::get(e_.i32_ty_, 0));
     }
-    if ((call.callee_name == "slang_rt_task_cancel" ||
-         call.callee_name == "slang_rt_task_detach") &&
-        !call.args.empty()) {
+    if (call.callee_name == "slang_rt_task_cancel" && !call.args.empty()) {
+        Coroutines(e_).emit_task_cancel(e_.emit_expr(call.args[0].get()));
+        return nullptr;
+    }
+    if (call.callee_name == "slang_rt_task_detach" && !call.args.empty()) {
         e_.builder_.CreateCall(
             e_.rt_fn(call.callee_name, e_.void_ty_, {e_.ptr_ty_}),
             {e_.emit_expr(call.args[0].get())});
         return nullptr;
     }
     if (call.callee_name == "slang_rt_coro_yield") {
-        e_.builder_.CreateCall(
-            e_.rt_fn("slang_rt_coro_yield", e_.void_ty_, {}), {});
+        Coroutines(e_).emit_coro_yield();
         return nullptr;
     }
     return std::nullopt;

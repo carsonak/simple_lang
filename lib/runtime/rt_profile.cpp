@@ -3,6 +3,8 @@
 
 #include "slang/runtime/rt_profile.h"
 
+#include "rt_trace.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -48,7 +50,18 @@ std::unordered_map<std::string, TraceStats>& trace_map()
     return m;
 }
 
-thread_local std::vector<TraceFrame> tl_trace_stack;
+thread_local void** tl_coro_trace_slot = nullptr;
+thread_local std::vector<TraceFrame> tl_default_trace_stack;
+
+std::vector<TraceFrame>& active_trace_stack()
+{
+    if (tl_coro_trace_slot != nullptr) {
+        if (*tl_coro_trace_slot == nullptr)
+            *tl_coro_trace_slot = new std::vector<TraceFrame>();
+        return *static_cast<std::vector<TraceFrame>*>(*tl_coro_trace_slot);
+    }
+    return tl_default_trace_stack;
+}
 
 void update_max(std::atomic<uint64_t>& target, uint64_t val) noexcept
 {
@@ -180,7 +193,7 @@ void slang_rt_profile_flush(void)
 
 void slang_rt_trace_enter(const char* fn_name)
 {
-    tl_trace_stack.push_back(TraceFrame{
+    active_trace_stack().push_back(TraceFrame{
         .fn_name = fn_name != nullptr ? fn_name : "<anon>",
         .start = std::chrono::steady_clock::now(),
     });
@@ -191,9 +204,10 @@ void slang_rt_trace_exit(const char* fn_name)
     const auto now = std::chrono::steady_clock::now();
     uint64_t elapsed_ns = 0;
     const char* key_name = fn_name != nullptr ? fn_name : "<anon>";
-    if (!tl_trace_stack.empty()) {
-        const TraceFrame top = tl_trace_stack.back();
-        tl_trace_stack.pop_back();
+    auto& stack = active_trace_stack();
+    if (!stack.empty()) {
+        const TraceFrame top = stack.back();
+        stack.pop_back();
         elapsed_ns = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(now -
                                                                  top.start)
@@ -231,3 +245,21 @@ void slang_rt_trace_flush(void)
 
 } // extern "C"
 /// @endcond
+
+namespace slang::rt {
+
+void swap_trace_stack(void*& slot) noexcept
+{
+    if (tl_coro_trace_slot == &slot) {
+        tl_coro_trace_slot = nullptr;
+    } else {
+        tl_coro_trace_slot = &slot;
+    }
+}
+
+void destroy_trace_stack(void* slot) noexcept
+{
+    delete static_cast<std::vector<TraceFrame>*>(slot);
+}
+
+} // namespace slang::rt

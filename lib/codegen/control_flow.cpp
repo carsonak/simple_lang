@@ -231,6 +231,36 @@ void IrEmitter::emit_for(const HirFor& f)
     if (builder_.GetInsertBlock()->getTerminator() == nullptr)
         builder_.CreateBr(header_bb);
 
+    if (in_coro_ && header_bb->getTerminator() != nullptr &&
+        coro_promise_ != nullptr && coro_final_bb_ != nullptr) {
+        auto* cancel_bb =
+            llvm::BasicBlock::Create(ctx_, "for.coro_cancel", cur_llvm_fn_);
+        const auto saved_ip = builder_.saveIP();
+        builder_.SetInsertPoint(cancel_bb);
+        builder_.CreateCall(
+            rt_fn("slang_rt_coro_drop_enter", void_ty_, {ptr_ty_}),
+            {coro_promise_});
+        CleanupEmitter(*this).emit_cleanups_for_jump(0);
+        if (!is_terminated()) {
+            if (opts_.instrument_functions && cur_hir_fn_ != nullptr &&
+                !cur_hir_fn_->is_no_profile && !cur_hir_fn_->is_extern) {
+                builder_.CreateCall(
+                    rt_fn("slang_rt_trace_exit", void_ty_, {ptr_ty_}),
+                    {make_global_cstr(cur_hir_fn_->name)});
+            }
+            builder_.CreateCall(
+                rt_fn("slang_rt_coro_drop_exit", void_ty_, {ptr_ty_}),
+                {coro_promise_});
+            builder_.CreateBr(coro_final_bb_);
+        }
+        builder_.restoreIP(saved_ip);
+        header_bb->getTerminator()->setMetadata(
+            "slang.coro_cancel",
+            llvm::MDNode::get(
+                ctx_, {llvm::ConstantAsMetadata::get(
+                          llvm::BlockAddress::get(cur_llvm_fn_, cancel_bb))}));
+    }
+
     builder_.SetInsertPoint(normal_exit_bb);
     if (f.then_block != nullptr)
         emit_block(*f.then_block);

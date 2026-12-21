@@ -55,6 +55,14 @@ void print_trace(std::FILE* out);
 ///        the thread leaves the coroutine.
 void set_coroutine_start(std::uintptr_t spawned_at);
 
+/// @brief Swaps the thread-local function-trace stack with @p slot on coroutine resume/suspend.
+/// @param slot Per-coroutine opaque trace-stack pointer.
+void swap_trace_stack(void*& slot) noexcept;
+
+/// @brief Frees a per-coroutine trace stack saved in @p slot when the coroutine finishes.
+/// @param slot Per-coroutine opaque trace-stack pointer (NULL-safe).
+void destroy_trace_stack(void* slot) noexcept;
+
 } // namespace slang::rt
 
 #endif // SLANG_RUNTIME_RT_TRACE_HPP

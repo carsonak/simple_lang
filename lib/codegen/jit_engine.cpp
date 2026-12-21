@@ -162,6 +162,26 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_region_reset", &slang_rt_region_reset);
     bind("slang_rt_region_defer_drop", &slang_rt_region_defer_drop);
 
+    bind("slang_rt_coro_alloc", &slang_rt_coro_alloc);
+    bind("slang_rt_coro_free", &slang_rt_coro_free);
+    bind("slang_rt_coro_init_frame", &slang_rt_coro_init_frame);
+    bind("slang_rt_coro_spawn_frame", &slang_rt_coro_spawn_frame);
+    bind("slang_rt_coro_run_main", &slang_rt_coro_run_main);
+    bind("slang_rt_coro_prep_yield", &slang_rt_coro_prep_yield);
+    bind("slang_rt_coro_prep_call", &slang_rt_coro_prep_call);
+    bind("slang_rt_coro_prep_wait", &slang_rt_coro_prep_wait);
+    bind("slang_rt_coro_prep_cancel", &slang_rt_coro_prep_cancel);
+    bind("slang_rt_coro_finish_wait", &slang_rt_coro_finish_wait);
+    bind("slang_rt_coro_finish_cancel", &slang_rt_coro_finish_cancel);
+    bind("slang_rt_coro_is_cancelled", &slang_rt_coro_is_cancelled);
+    bind("slang_rt_coro_drop_enter", &slang_rt_coro_drop_enter);
+    bind("slang_rt_coro_drop_exit", &slang_rt_coro_drop_exit);
+    bind("slang_rt_coro_mark_result", &slang_rt_coro_mark_result);
+    bind("slang_rt_coro_should_yield", &slang_rt_coro_should_yield);
+    bind("slang_rt_coro_preempt_flag", &slang_rt_coro_preempt_flag);
+    bind("slang_rt_coro_enter_blocking", &slang_rt_coro_enter_blocking);
+    bind("slang_rt_coro_exit_blocking", &slang_rt_coro_exit_blocking);
+
     bind("slang_rt_task_spawn", &slang_rt_task_spawn);
     bind("slang_rt_task_wait", &slang_rt_task_wait);
     bind("slang_rt_task_set_env_dtor", &slang_rt_task_set_env_dtor);

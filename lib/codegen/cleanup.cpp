@@ -2,6 +2,7 @@
 /// @brief Ownership of locals, destructors, and what runs when a scope ends.
 
 #include "cleanup.hpp"
+#include "coroutines.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -44,7 +45,12 @@ llvm::AllocaInst* CleanupEmitter::create_flag()
     llvm::IRBuilder<> tmp(&e_.cur_llvm_fn_->getEntryBlock(),
                           e_.cur_llvm_fn_->getEntryBlock().begin());
     auto* flag = tmp.CreateAlloca(e_.i1_ty_, nullptr, "owned");
-    tmp.CreateStore(llvm::ConstantInt::getFalse(e_.ctx_), flag);
+    if (e_.coro_init_anchor_ != nullptr) {
+        llvm::IRBuilder<> init_b(e_.coro_init_anchor_->getNextNode());
+        init_b.CreateStore(llvm::ConstantInt::getFalse(e_.ctx_), flag);
+    } else {
+        tmp.CreateStore(llvm::ConstantInt::getFalse(e_.ctx_), flag);
+    }
     return flag;
 }
 
@@ -125,6 +131,28 @@ void CleanupEmitter::emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* re
 {
     if (!type_needs_drop(e_.hir_, type))
         return;
+    if (e_.in_coro_ &&
+        std::holds_alternative<TaskType>(e_.hir_.types.get(type).kind)) {
+        e_.builder_.CreateCall(
+            e_.rt_fn("slang_rt_coro_drop_enter", e_.void_ty_, {e_.ptr_ty_}),
+            {e_.coro_promise_});
+        Coroutines(e_).emit_task_cancel(
+            e_.builder_.CreateLoad(e_.lower_type(type), ptr));
+        e_.builder_.CreateCall(
+            e_.rt_fn("slang_rt_coro_drop_exit", e_.void_ty_, {e_.ptr_ty_}),
+            {e_.coro_promise_});
+        return;
+    }
+    if (e_.in_coro_ && Coroutines(e_).type_drop_suspends(type)) {
+        e_.builder_.CreateCall(
+            e_.rt_fn("slang_rt_coro_drop_enter", e_.void_ty_, {e_.ptr_ty_}),
+            {e_.coro_promise_});
+        emit_drop_members(type, ptr, region);
+        e_.builder_.CreateCall(
+            e_.rt_fn("slang_rt_coro_drop_exit", e_.void_ty_, {e_.ptr_ty_}),
+            {e_.coro_promise_});
+        return;
+    }
     if (const auto fn = handle_drop_fn(e_.hir_.types, type); !fn.empty()) {
         emit_handle_call(fn, e_.builder_.CreateLoad(e_.lower_type(type), ptr),
                          type);
@@ -177,9 +205,15 @@ void CleanupEmitter::emit_drop_members(TypeId type, llvm::Value* ptr,
                 return;
             }
             std::vector<llvm::Value*> args{ptr};
-            if (e_.fn_meta_.at(hs.drop_fn_name)->allocates)
+            const auto* drop_meta = e_.fn_meta_.at(hs.drop_fn_name);
+            if (drop_meta->allocates)
                 args.push_back(region);
-            e_.builder_.CreateCall(it->second, args);
+            if (e_.in_coro_ && drop_meta->is_suspending) {
+                (void)Coroutines(e_).emit_coro_call(hs.drop_fn_name, args,
+                                                      drop_meta->ret_type);
+            } else {
+                e_.builder_.CreateCall(it->second, args);
+            }
         }
         for (unsigned i = 0; i < hs.fields.size(); ++i) {
             if (type_needs_drop(e_.hir_, hs.fields[i].type)) {

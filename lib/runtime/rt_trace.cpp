@@ -652,6 +652,16 @@ bool is_runtime(std::string_view name)
 
 std::string source_name(std::string_view symbol)
 {
+    // Strip LLVM coroutine split/helper suffixes (`$coro.resume`, `$coro`, `.loop_helper`).
+    for (const std::string_view suffix :
+         {".resume", ".destroy", ".cleanup", ".loop_helper"}) {
+        if (symbol.ends_with(suffix))
+            symbol.remove_suffix(suffix.size());
+    }
+    if (const std::size_t coro_pos = symbol.find("$coro");
+        coro_pos != std::string_view::npos) {
+        symbol = symbol.substr(0, coro_pos);
+    }
     if (symbol.starts_with("_."))
         symbol.remove_prefix(2);
     if (symbol == "__slang_main") // The program's `main`, beside the C entry.

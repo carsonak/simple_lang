@@ -39,6 +39,15 @@ struct FnState {
     /// Targets of `break` and the like.
     std::vector<ControlTarget> control_stack_;
     std::size_t thunk_counter_ = 0; ///< Number of the next coroutine thunk.
+
+    // Active `$coro` emission state (`in_coro_ == false` for plain functions and helpers).
+    bool in_coro_ = false;                        ///< True while emitting a `$coro` body.
+    llvm::AllocaInst* coro_promise_ = nullptr;    ///< Entry-block `SlangTask` promise alloca.
+    llvm::Value* coro_ret_slot_ = nullptr;        ///< Caller return slot (`arg 0`), or null.
+    llvm::BasicBlock* coro_final_bb_ = nullptr;   ///< Final suspend block.
+    llvm::BasicBlock* coro_free_bb_ = nullptr;    ///< `llvm.coro.free` + `slang_rt_coro_free`.
+    llvm::BasicBlock* coro_suspend_bb_ = nullptr; ///< `llvm.coro.end` + `ret ptr %promise`.
+    llvm::Instruction* coro_init_anchor_ = nullptr; ///< Insertion anchor dominated by `coro.begin`.
 };
 
 } // namespace slang::codegen

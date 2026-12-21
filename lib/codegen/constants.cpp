@@ -1,6 +1,7 @@
 /// @file
 /// @brief Literals, constants, and functions used as values.
 
+#include "coroutines.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/support/format.hpp"
@@ -70,9 +71,15 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
             const std::string tramp_name =
                 support::format("__tramp_{}", e.name);
             llvm::Function* tramp = mod_.getFunction(tramp_name);
+            const auto* meta = fn_meta_.contains(e.name)
+                                   ? fn_meta_.at(e.name)
+                                   : nullptr;
+            const bool has_region =
+                meta != nullptr && meta->allocates &&
+                meta->name != "main" && !meta->is_extern;
+            const auto& ft = std::get<FunctionType>(
+                hir_.types.get(expr->type).kind);
             if (tramp == nullptr) {
-                const auto& ft = std::get<FunctionType>(
-                    hir_.types.get(expr->type).kind);
                 std::vector<llvm::Type*> tparams{ptr_ty_};
                 for (TypeId pt : ft.params)
                     tparams.push_back(storage_type(pt));
@@ -90,13 +97,8 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
                 const unsigned region = tramp->arg_size() - 1;
                 for (unsigned i = 1; i < region; ++i)
                     fwd.push_back(tramp->getArg(i));
-                if (const auto* meta = fn_meta_.contains(e.name)
-                                           ? fn_meta_.at(e.name)
-                                           : nullptr;
-                    meta != nullptr && meta->allocates &&
-                    meta->name != "main" && !meta->is_extern) {
+                if (has_region)
                     fwd.push_back(tramp->getArg(region));
-                }
                 llvm::Value* r =
                     builder_.CreateCall(target_fn, fwd);
                 if (tft->getReturnType()->isVoidTy())
@@ -105,9 +107,38 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
                     builder_.CreateRet(r);
                 builder_.restoreIP(saved_ip);
             }
+            llvm::Function* coro_tramp = nullptr;
+            if (meta != nullptr && meta->is_suspending) {
+                const std::string coro_tramp_name = tramp_name + "$coro";
+                coro_tramp = mod_.getFunction(coro_tramp_name);
+                if (coro_tramp == nullptr) {
+                    std::vector<llvm::Type*> cparams{ptr_ty_, ptr_ty_};
+                    for (TypeId pt : ft.params)
+                        cparams.push_back(storage_type(pt));
+                    cparams.push_back(ptr_ty_); // Active region.
+                    auto* cft = llvm::FunctionType::get(ptr_ty_, cparams, false);
+                    coro_tramp = llvm::Function::Create(
+                        cft, llvm::Function::InternalLinkage,
+                        coro_tramp_name, mod_);
+                    auto saved_ip = builder_.saveIP();
+                    auto* tb = llvm::BasicBlock::Create(ctx_, "entry", coro_tramp);
+                    builder_.SetInsertPoint(tb);
+                    std::vector<llvm::Value*> fwd{coro_tramp->getArg(0)};
+                    const unsigned region = coro_tramp->arg_size() - 1;
+                    for (unsigned i = 2; i < region; ++i)
+                        fwd.push_back(coro_tramp->getArg(i));
+                    if (has_region)
+                        fwd.push_back(coro_tramp->getArg(region));
+                    builder_.CreateRet(builder_.CreateCall(
+                        coro_fn_map_.at(e.name), fwd));
+                    builder_.restoreIP(saved_ip);
+                }
+            }
+            llvm::GlobalVariable* desc = Coroutines(*this).fn_descriptor(
+                tramp_name, tramp, coro_tramp);
             llvm::Value* agg =
                 llvm::Constant::getNullValue(closure_ty_);
-            agg = builder_.CreateInsertValue(agg, tramp, 0);
+            agg = builder_.CreateInsertValue(agg, desc, 0);
             agg = builder_.CreateInsertValue(
                 agg, llvm::ConstantPointerNull::get(ptr_ty_), 1);
             return agg;
