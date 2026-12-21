@@ -19,6 +19,13 @@
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
         },
         {
+            "name": "debug-llvm-assertions",
+            "description": "Debug linked against a local LLVM 21 build with assertions enabled (mise run llvm:assertions)",
+            "inherits": ["debug"],
+            "binaryDir": "build/debug-llvm-assertions",
+            "cacheVariables": { "SIMPLE_LANG_LLVM_ASSERTIONS": true }
+        },
+        {
             "name": "debug-gcc",
             "description": "Debug with GCC, whose checks differ from Clang's. Line tables only: use the debug preset in a debugger",
             "inherits": ["debug"],
@@ -62,6 +69,11 @@
             "configuration": "Debug"
         },
         {
+            "name": "debug-llvm-assertions",
+            "configurePreset": "debug-llvm-assertions",
+            "configuration": "Debug"
+        },
+        {
             "name": "debug-gcc",
             "configurePreset": "debug-gcc",
             "configuration": "Debug"
@@ -89,6 +101,11 @@
             "name": "debug",
             "inherits": ["tests-base"],
             "configurePreset": "debug"
+        },
+        {
+            "name": "debug-llvm-assertions",
+            "inherits": ["tests-base"],
+            "configurePreset": "debug-llvm-assertions"
         },
         {
             "name": "debug-gcc",

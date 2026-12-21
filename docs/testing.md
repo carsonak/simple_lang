@@ -74,6 +74,10 @@ The page of a code has these parts, in this order:
 
 Ordinary code cannot use freed memory or race, because the compiler rejects it. Mistakes are possible in `@[unsafe]` functions, in `std`, in the runtime, and in the compiler's own checks. `slangc build` and `slangc test` therefore take `--asan` (freed memory and bounds) and `--race` (data races). `slang_lang_tests` takes the same flags, and `mise run verify` uses both on the language tests, the examples, and `std`.
 
+## LLVM with assertions enabled
+
+System packages of LLVM 21 ship with assertions disabled. To verify coroutine lowering, loop outlining, and optimization passes against LLVM's own internal assertions, run `mise run llvm:assertions` to fetch, checksum-verify, and build pinned LLVM 21.1.8 into `build/llvm-assertions` (or `$SLANG_LLVM_ASSERTIONS_DIR`), then configure and test with `cmake --preset debug-llvm-assertions`. `mise run doctor` reports whether this optional build is present.
+
 ## Generated programs and fuzzing
 
 `tests/fuzz` checks programs that nobody wrote, in four ways:
