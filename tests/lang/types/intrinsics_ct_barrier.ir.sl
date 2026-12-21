@@ -3,7 +3,8 @@
 @[intrinsic("ct_barrier")]
 fun ct_barrier_u8(x: u8) -> u8;
 
-@[noinline, unsafe]
+@[noinline]
+@[unsafe]
 fun ct_eq4(a0: u8, a1: u8, a2: u8, a3: u8,
            b0: u8, b1: u8, b2: u8, b3: u8) -> bool {
     const d0 = ct_barrier_u8(a0 ^ b0);

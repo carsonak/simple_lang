@@ -23,7 +23,8 @@ fun missing_feat(v: Simd![u64, 2]) -> Simd![u64, 2] {
     return aesenc(v, v); //~ S0013
 }
 
-@[unsafe, target_feature("pclmul")]
+@[unsafe]
+@[target_feature("pclmul")]
 fun non_const_imm(v: Simd![u64, 2], imm: u8) -> Simd![u64, 2] {
     return pclmul(v, v, imm); //~ S0003
 }

@@ -1,7 +1,8 @@
 //@ rule: target.feature
-@[noinline, target_feature("aes,pclmul")]
+@[noinline]
+@[target_feature("aes,pclmul")]
 fun aes_kernel(x: i64) -> i64 {
-    if target_has("aes") && target_has("pclmul") {
+    if target_has("aes") and target_has("pclmul") {
         return x + 1;
     }
     return 0;
@@ -25,7 +26,7 @@ fun baseline(x: i64) -> i64 {
 // CHECK: attributes #[[ATTR]] = {{.*}}"target-features"="{{.*}}+aes,+pclmul{{.*}}"
 @[unsafe]
 fun main() {
-    if cpu_has("aes") && cpu_has("pclmul") {
+    if cpu_has("aes") and cpu_has("pclmul") {
         println(f"{aes_kernel(1)}");
     }
     println(f"{baseline(10)}");
