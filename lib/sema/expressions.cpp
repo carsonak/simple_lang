@@ -2,6 +2,7 @@
 /// @brief Expressions that have no file of their own.
 
 #include "interface_values.hpp"
+#include "patterns.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
 
@@ -123,9 +124,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
             } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
                 return lower_if_expr(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
-                return lower_match_expr(e, expected, expr->span);
+                return Patterns(*this).lower_match_expr(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::SelectExpr>) {
-                return lower_select_expr(e, expected, expr->span);
+                return Patterns(*this).lower_select_expr(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                 return lower_block_expr(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::RegionExpr>) {
@@ -461,7 +462,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_if_expr(const ast::IfExpr& e,
     }
     if (has_pat_branch) {
         YieldInfo yields{.type = expected};
-        return lower_pattern_if_expr(e, 0, yields, span);
+        return Patterns(*this).lower_pattern_if_expr(e, 0, yields, span);
     }
 
     HirIf hi;

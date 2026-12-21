@@ -2,6 +2,7 @@
 /// @brief Statements and loops.
 
 #include "zero_values.hpp"
+#include "patterns.hpp"
 #include "module_analyzer.hpp"
 
 #include "loop_items.hpp"
@@ -333,7 +334,7 @@ ModuleAnalyzer::lower_expr_stmt(const ast::ExprStmt& s, source::SourceSpan span)
 {
     const auto* me = std::get_if<ast::MatchExpr>(&s.expr->kind);
     auto e = me != nullptr
-                 ? lower_match_expr(*me, kInvalidTypeId,
+                 ? Patterns(*this).lower_match_expr(*me, kInvalidTypeId,
                                     s.expr->span, true)
                  : lower_expr(s.expr, kInvalidTypeId);
     const bool is_construct = std::holds_alternative<ast::IfExpr>(s.expr->kind) ||

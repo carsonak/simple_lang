@@ -891,43 +891,6 @@ public:
     std::unique_ptr<HirExpr> lower_derive_to_json(const ast::CallExpr& call,
                                                   source::SourceSpan span);
 
-    // patterns.cpp
-
-    void bind_match_pattern(const ast::Pattern* pat, bool is_const,
-                            TypeId scrut_ty, HirMatchArm& ha,
-                            source::SourceSpan span);
-
-    /// @brief Lowers an `if` chain with at least one `if const pattern = value`.
-    /// @param ie Whole chain.
-    /// @param idx First branch to lower; the ones before it did not match.
-    /// @param yields Receives the type of the chain.
-    /// @param span Span of the chain.
-    /// @return Nested `match` and `if` expressions.
-    std::unique_ptr<HirExpr> lower_pattern_if_expr(const ast::IfExpr& ie,
-                                                   std::size_t idx,
-                                                   YieldInfo& yields,
-                                                   source::SourceSpan span);
-
-    std::unique_ptr<HirExpr> lower_select_expr(const ast::SelectExpr& se,
-                                               TypeId expected,
-                                               source::SourceSpan span);
-
-    /// @brief Reports values that no arm of @p hm handles (`S0033`).
-    /// @param hm Lowered match.
-    /// @param span Span of the match.
-    void check_match_arms(const HirMatch& hm, source::SourceSpan span);
-
-    /// @brief Lowers a `match` expression or statement.
-    /// @param me Source expression.
-    /// @param expected Type required by the context, if known.
-    /// @param span Span of the expression.
-    /// @param discarded `true` for a statement; arms written as `=> value` may
-    ///        then have unrelated types.
-    /// @return Lowered expression.
-    std::unique_ptr<HirExpr> lower_match_expr(const ast::MatchExpr& me,
-                                              TypeId expected,
-                                              source::SourceSpan span,
-                                              bool discarded = false);
 };
 
 } // namespace slang::sema
