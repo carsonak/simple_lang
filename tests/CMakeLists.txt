@@ -121,6 +121,17 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
+    # The concurrency runtime under simulated threads. Its sources are listed in
+    # runtime/simulator/CMakeLists.txt; slang_rt must not be linked here.
+    add_subdirectory(runtime/simulator)
+    slang_add_test(
+        test_concurrency
+        SOURCES
+            runtime/simulator/test_planted_bugs.cpp
+            runtime/simulator/test_replay.cpp
+            runtime/simulator/test_simulated_sync.cpp
+        LIBRARIES slang_rt_simulated
+    )
     # The benchmark programs keep compiling and give their known output on a
     # small input: a language change that breaks one fails the suite.
     add_test(
