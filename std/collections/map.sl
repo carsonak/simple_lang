@@ -463,7 +463,7 @@ pub struct HashSet![T: Eq + Hash] {
 
 fits core.Dup for HashMap![K: Eq + Hash + core.Dup, V: core.Dup] {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         self.arena.check();
         var out = HashMap![K, V](cap: self.length);
         for var i: usize = 0; i < self.slots; i += 1 {

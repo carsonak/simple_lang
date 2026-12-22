@@ -157,11 +157,11 @@ fun copy_of_strings_and_bigints() {
     check(words[0][..] == "b" and copied_words[0][..] == "a");
 
     var nums = Vec![bigint]();
-    nums.push(bigint(30));
-    nums.push(bigint(10));
+    nums.push(30 as bigint);
+    nums.push(10 as bigint);
     var copied_nums = copy_of(nums[..]);
     sort(copied_nums[..]);
-    check(nums[0] == bigint(30) and copied_nums[0] == bigint(10));
+    check(nums[0] == (30 as bigint) and copied_nums[0] == (10 as bigint));
 }
 
 @[test]

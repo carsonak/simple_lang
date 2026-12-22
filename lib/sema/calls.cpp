@@ -862,6 +862,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
     HirFunction fn;
     fn.name = name;
     fn.module = module_prefix;
+    fn.is_instance = true;
     fn.ret_type = type;
     fn.span = span;
     fn.params = {0};
@@ -881,7 +882,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
         auto self_ref = std::make_unique<HirExpr>(HirExpr{
             .type = ptr_ty,
             .span = span,
-            .kind = HirLocalRef{.local_id = 0, .is_move = false},
+            .kind = HirLocalRef{.local_id = 0, .name = "self", .is_move = false},
         });
         return std::make_unique<HirExpr>(HirExpr{
             .type = type,
@@ -932,7 +933,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
     body->span = span;
     if (const auto* st = std::get_if<StructType>(&kind)) {
         const auto& hs = a_.mod_.structs[st->struct_id];
-        HirStructLit lit{.struct_id = st->struct_id};
+        HirStructLit lit{.struct_id = st->struct_id, .fields = {}, .order = {}};
         for (std::uint32_t i = 0; i < hs.fields.size(); ++i) {
             auto fld_expr = std::make_unique<HirExpr>(HirExpr{
                 .type = hs.fields[i].type,
@@ -952,7 +953,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
         });
         body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
             .span = span,
-            .kind = HirReturnStmt{.value = std::move(val)},
+            .kind = HirReturn{.value = std::move(val)},
         }));
     } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
         HirTupleLit lit;
@@ -975,7 +976,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
         });
         body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
             .span = span,
-            .kind = HirReturnStmt{.value = std::move(val)},
+            .kind = HirReturn{.value = std::move(val)},
         }));
     } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
         HirArrayLit lit;
@@ -1000,7 +1001,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
         });
         body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
             .span = span,
-            .kind = HirReturnStmt{.value = std::move(val)},
+            .kind = HirReturn{.value = std::move(val)},
         }));
     } else if (const auto* et = std::get_if<EnumType>(&kind)) {
         const auto& he = a_.mod_.enums[et->enum_id];
@@ -1012,7 +1013,8 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
             arm.pattern_span = span;
             arm.tag_value = static_cast<std::int64_t>(var.tag);
             HirEnumLit elit{.enum_id = et->enum_id,
-                            .variant_index = static_cast<std::uint32_t>(v_idx)};
+                            .variant_index = static_cast<std::uint32_t>(v_idx),
+                            .payload = {}};
             for (std::size_t p_idx = 0; p_idx < var.payload.size(); ++p_idx) {
                 const TypeId p_ty = var.payload[p_idx];
                 const auto lid = static_cast<LocalId>(fn.locals.size());
@@ -1029,7 +1031,9 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
                 auto pref = std::make_unique<HirExpr>(HirExpr{
                     .type = p_ty,
                     .span = span,
-                    .kind = HirLocalRef{.local_id = lid, .is_move = false},
+                    .kind = HirLocalRef{.local_id = lid,
+                                        .name = support::format("$p{}", p_idx),
+                                        .is_move = false},
                 });
                 elit.payload.push_back(dup_place(std::move(pref), p_ty));
             }
@@ -1042,7 +1046,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
             arm.body->span = span;
             arm.body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
                 .span = span,
-                .kind = HirReturnStmt{.value = std::move(rval)},
+                .kind = HirReturn{.value = std::move(rval)},
             }));
             hm.arms.push_back(std::move(arm));
         }
@@ -1077,7 +1081,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
             auto mref = std::make_unique<HirExpr>(HirExpr{
                 .type = m_ty,
                 .span = span,
-                .kind = HirLocalRef{.local_id = lid, .is_move = false},
+                .kind = HirLocalRef{.local_id = lid, .name = "$u", .is_move = false},
             });
             auto dupped = dup_place(std::move(mref), m_ty);
             auto casted = a_.wrap_implicit_conversion(std::move(dupped), type);
@@ -1085,7 +1089,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
             arm.body->span = span;
             arm.body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
                 .span = span,
-                .kind = HirReturnStmt{.value = std::move(casted)},
+                .kind = HirReturn{.value = std::move(casted)},
             }));
             hm.arms.push_back(std::move(arm));
         }

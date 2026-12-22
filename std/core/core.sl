@@ -612,8 +612,8 @@ op Owned![T: Hash].hash(self: *Self, h: *mut Hasher) {
 
 fits Dup for Owned![T: Dup] {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
-        return Owned![T].new(self.*.*.dup());
+    fun dup(self: *Self) -> Self {
+        return Owned![T](self.*.*.dup());
     }
 }
 
@@ -709,7 +709,7 @@ op Rc![T: Hash].hash(self: *Self, h: *mut Hasher) {
 
 fits Dup for Rc![T] {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         const rc = ptr_read![i64](self.raw);
         ptr_write![i64](self.raw, rc + 1);
         return Rc![T].{ raw: self.raw };
@@ -764,7 +764,7 @@ op Arc![T: Hash].hash(self: *Self, h: *mut Hasher) {
 
 fits Dup for Arc![T] {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         _ = __core_atomic_add(self.raw as *mut i64, 1);
         return Arc![T].{ raw: self.raw };
     }

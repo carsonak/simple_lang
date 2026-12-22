@@ -5,6 +5,7 @@
 /// numbers. Every sort compares O(n log n) times at
 /// most; the stable ones take n/2 elements of extra memory, the unstable ones none.
 
+import std.core;
 
 extern "C" fun slang_rt_mem_move(dst: RawPtr, src: RawPtr, n: i64);
 

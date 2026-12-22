@@ -3,6 +3,7 @@
 
 #include "interface_values.hpp"
 
+#include "calls.hpp"
 #include "operator_methods.hpp"
 
 #include "slang/hir/drop_info.hpp"

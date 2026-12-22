@@ -728,8 +728,8 @@ Bounds::check_generic_methods(
         const std::string name = support::format("{}.{}", owner, m->name);
         auto env = m->owner.empty() ? outer : a_.method_type_envs_.at(name);
         a_.param_bounds_ = outer_bounds;
-        OutsideMethods(a_).add_owner_bounds(*m, env);
         const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(owner));
+        OutsideMethods(a_).add_owner_bounds(*m, env);
         declare_params(m->generics, env);
         FnSig sig = a_.fn_sigs_.at(name);
         a_.resolve_fun_signature(sig, env, owner);

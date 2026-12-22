@@ -30,7 +30,7 @@ fits core.Dup for WithDrop {
 
 struct Node {
     val: i64;
-    next: Option![Owned![Node]];
+    next: Option![core.Owned![Node]];
 }
 
 fun make_dup![T: core.Dup](x: *T) -> T {
@@ -64,18 +64,18 @@ fun main() {
 
     const n = Node.{
         val: 1,
-        next: Option![Owned![Node]].Some(Owned(Node.{ val: 2, next: Option![Owned![Node]].None })),
+        next: Option![core.Owned![Node]].Some(core.Owned(Node.{ val: 2, next: Option![core.Owned![Node]].None })),
     };
     const n2 = make_dup(n.&);
     println(f"{n2.val}");
 
-    const a = Arc(sync.Mutex(10));
+    const a = core.Arc(sync.Mutex(10));
     const a2 = a.dup();
     println(f"{a.strong_count()} {a2.strong_count()}");
 
     const ch = Chan![i64](cap: 2);
     const ch2 = ch.dup();
-    ch.send(42);
+    ch <- 42;
     println(f"{<-ch2}");
 
     const num: i64 = 99;
@@ -87,7 +87,7 @@ fun main() {
         println(f"{s2}");
     }
 
-    var words = Vec![String]();
+    var words = collections.Vec![String]();
     words.push(String("z"));
     words.push(String("a"));
     var sorted_words = collections.copy_of(words[..]);

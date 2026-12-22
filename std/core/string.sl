@@ -149,7 +149,7 @@ pub struct String {
 
 fits Dup for String {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         return String.of(self.view());
     }
 }

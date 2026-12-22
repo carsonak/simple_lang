@@ -723,7 +723,7 @@ pub struct BinaryHeap![T: Ord] {
 
 fits core.Dup for Vec![T: core.Dup] {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         self.arena.check();
         var out = Vec![T](cap: self.length);
         for var i: usize = 0; i < self.length; i += 1 {
@@ -735,7 +735,7 @@ fits core.Dup for Vec![T: core.Dup] {
 
 fits core.Dup for ByteBuf {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         var out = ByteBuf(cap: self.length);
         if self.length > 0 {
             slang_rt_mem_copy(out.data, self.data, self.length as i64);
@@ -747,7 +747,7 @@ fits core.Dup for ByteBuf {
 
 fits core.Dup for Deque![T: core.Dup] {
     @[unsafe]
-    pub fun dup(self: *Self) -> Self {
+    fun dup(self: *Self) -> Self {
         self.arena.check();
         var out = Deque![T](cap: self.length);
         for var i: usize = 0; i < self.length; i += 1 {

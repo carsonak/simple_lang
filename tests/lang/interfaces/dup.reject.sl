@@ -29,6 +29,7 @@ fun need_copy![T: Copy](x: *T) -> T {
     return x.*;
 }
 
+@[unsafe]
 fun main() {
     var raw = 0 as RawPtr;
     _ = need_dup(raw.&); //~ S0008
@@ -37,7 +38,7 @@ fun main() {
     const hr = HoldsRaw.{ p: 0 as RawPtr };
     _ = need_dup(hr.&); //~ S0008
 
-    const ha = HoldsAtomic.{ a: sync.Atomic(0) };
+    const ha = HoldsAtomic.{ a: sync.Atomic![i64]() };
     _ = need_dup(ha.&); //~ S0008
     _ = need_copy(ha.&); //~ S0008
 
