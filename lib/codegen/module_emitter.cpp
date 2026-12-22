@@ -375,14 +375,15 @@ void IrEmitter::emit_function_bodies(bool all)
             if (opts_.unit && on_demand(*fn)) {
                 fn_map_.at(fn->name)->setLinkage(
                     llvm::Function::LinkOnceODRLinkage);
-                if (fn->is_suspending && !fn->is_extern &&
+                if (program_uses_coro_ && fn->is_suspending && !fn->is_extern &&
                     fn->intrinsic_name.empty()) {
                     coro_fn_map_.at(fn->name)->setLinkage(
                         llvm::Function::LinkOnceODRLinkage);
                 }
-            } else if (!fn->is_pub && !fn->is_test && fn->name != "main" &&
-                       !on_demand(*fn) && fn->is_suspending &&
-                       !fn->is_extern && fn->intrinsic_name.empty()) {
+            } else if (program_uses_coro_ && !fn->is_pub && !fn->is_test &&
+                       fn->name != "main" && !on_demand(*fn) &&
+                       fn->is_suspending && !fn->is_extern &&
+                       fn->intrinsic_name.empty()) {
                 coro_fn_map_.at(fn->name)->setLinkage(
                     llvm::Function::InternalLinkage);
             }

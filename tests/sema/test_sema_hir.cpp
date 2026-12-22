@@ -774,12 +774,15 @@ fun indirect(f: fun(i64) -> i64) -> i64 { return f(1); }
 fun via_iface(j: *Job) -> i64 { return j.run(); }
 fun just_convert(w: *Worker) -> *Job { return w as *Job; }
 fun spawner() -> Task![i64] { return cor plain(1); }
-fun spawner_of_suspending() -> Task![void] { return cor yielder(); }
+fun spawner_of_suspending() -> Task![()] { return cor yielder(); }
 fun canceller() { const t = cor plain(1); t.cancel(); }
 fun calls_yielder() { yielder(); }
 )";
     DiagnosticEngine diag;
     const HirModule mod = analyze_src(src, diag);
+    for (const auto& d : diag.diagnostics()) {
+        UNSCOPED_INFO(d.message);
+    }
     CHECK_FALSE(diag.has_errors());
     const auto is_susp = [&](std::string_view name) {
         const auto it = std::ranges::find(mod.functions, name, &HirFunction::name);

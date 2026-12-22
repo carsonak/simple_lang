@@ -443,6 +443,12 @@ public:
 
     ~CoroScheduler()
     {
+        shutdown();
+    }
+
+    /// @brief Stops all worker and monitor threads, joins them, and resets state for re-entrant `run_main` calls.
+    void shutdown()
+    {
         {
             std::lock_guard lock(wake_mu_);
             stopping_.store(true, std::memory_order_release);
@@ -459,6 +465,35 @@ public:
         for (pthread_t tid : to_join) {
             ::pthread_join(tid, nullptr);
         }
+        {
+            std::lock_guard lock(global_mu_);
+            global_q_.clear();
+            global_count_.store(0, std::memory_order_release);
+        }
+        for (auto& p : procs_) {
+            std::lock_guard lock(p->mu);
+            p->ring.fill(nullptr);
+            p->head = 0;
+            p->tail = 0;
+            p->count = 0;
+            p->run_next = nullptr;
+            p->run_next_streak = 0;
+            p->poll_ticks = 0;
+            p->no_monitor_checks = 0;
+            p->preempt_flag.store(0, std::memory_order_relaxed);
+            p->turn_id.store(0, std::memory_order_relaxed);
+            p->turn_start_ns.store(0, std::memory_order_relaxed);
+            p->active_fn.store(nullptr, std::memory_order_relaxed);
+            p->owned.store(false, std::memory_order_relaxed);
+            p->handed_off.store(false, std::memory_order_relaxed);
+            p->warned_slow.store(false, std::memory_order_relaxed);
+        }
+        searching_.store(0, std::memory_order_release);
+        idle_workers_.store(0, std::memory_order_release);
+        total_workers_.store(0, std::memory_order_release);
+        active_detached_.store(0, std::memory_order_release);
+        monitor_started_.store(false, std::memory_order_release);
+        stopping_.store(false, std::memory_order_release);
     }
 
     bool is_seeded() const noexcept { return seeded_; }
@@ -575,6 +610,7 @@ public:
             tl_proc = nullptr;
         }
         release_task(main_frame);
+        shutdown();
     }
 
     /// @brief Hands off the current thread's Processor before a blocking syscall.

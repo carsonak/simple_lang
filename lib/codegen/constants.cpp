@@ -108,7 +108,7 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
                 builder_.restoreIP(saved_ip);
             }
             llvm::Function* coro_tramp = nullptr;
-            if (meta != nullptr && meta->is_suspending) {
+            if (program_uses_coro_ && meta != nullptr && meta->is_suspending) {
                 const std::string coro_tramp_name = tramp_name + "$coro";
                 coro_tramp = mod_.getFunction(coro_tramp_name);
                 if (coro_tramp == nullptr) {

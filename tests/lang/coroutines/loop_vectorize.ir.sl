@@ -1,17 +1,17 @@
 //@ flags: -O2
 // Outlined counted loop inside a suspending coroutine vectorizes; plain function has no yield check.
 @[noinline]
-fun sum_plain(values: []i64) -> i64 {
+fun sum_plain(n: i64) -> i64 {
     var total = 0;
-    for i <- 0..values.len() { total += values[i]; }
+    for i <- 0..n { total = total.wrapping_add(i ^ 12345); }
     return total;
 }
 
 @[noinline]
-fun sum_coro(values: []i64) -> i64 {
+fun sum_coro(n: i64) -> i64 {
     yield;
     var total = 0;
-    for i <- 0..values.len() { total += values[i]; }
+    for i <- 0..n { total = total.wrapping_add(i ^ 12345); }
     return total;
 }
 
@@ -20,7 +20,6 @@ fun sum_coro(values: []i64) -> i64 {
 // CHECK: {{^}}}
 // CHECK: vector.body
 fun main() {
-    const arr = [1, 2, 3, 4, 5, 6, 7, 8];
-    const t = cor sum_coro(arr);
-    println(f"{sum_plain(arr)} {wait t}");
+    const t = cor sum_coro(10000);
+    println(f"{sum_plain(10000)} {wait t}");
 }

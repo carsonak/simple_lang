@@ -13,7 +13,7 @@ fun quarter(n: i64) -> Result![i64, str] {
     };
     return match res {
         Result.Ok(v) => Result.Ok(v),
-        Result.Err(_) => Result.Err("err"),
+        Result.Err(_) => Result.Err("odd"),
     };
 }
 fun main() { println(f"{quarter(12)} {quarter(6)}"); }

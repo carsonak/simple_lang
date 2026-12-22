@@ -95,7 +95,7 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
                 });
         }
         llvm::Function* coro_fn = nullptr;
-        if (meta->is_suspending) {
+        if (program_uses_coro_ && meta->is_suspending) {
             llvm::Function* raw_coro = coro_fn_map_.at(callee);
             coro_fn = raw_coro;
             if (!meta->allocates) {

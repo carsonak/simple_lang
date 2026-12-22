@@ -110,6 +110,7 @@ void IrEmitter::emit_for(const HirFor& f)
     }
     const std::size_t loop_depth = cleanups_.size();
 
+    llvm::BasicBlock* pre_hdr_bb = builder_.GetInsertBlock();
     builder_.CreateBr(header_bb);
     builder_.SetInsertPoint(header_bb);
 
@@ -254,6 +255,14 @@ void IrEmitter::emit_for(const HirFor& f)
             builder_.CreateBr(coro_final_bb_);
         }
         builder_.restoreIP(saved_ip);
+        // Keep `cancel_bb` CFG-reachable during pre-coro `PromotePass()` so
+        // drop flags and locals are not promoted to `poison`.
+        if (pre_hdr_bb != nullptr && pre_hdr_bb->getTerminator() != nullptr) {
+            pre_hdr_bb->getTerminator()->eraseFromParent();
+            llvm::IRBuilder<> pb(pre_hdr_bb);
+            pb.CreateCondBr(llvm::ConstantInt::getFalse(ctx_), cancel_bb,
+                            header_bb);
+        }
         header_bb->getTerminator()->setMetadata(
             "slang.coro_cancel",
             llvm::MDNode::get(
