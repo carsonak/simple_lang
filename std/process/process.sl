@@ -66,7 +66,7 @@ pub enum ExitDetail {
 @[unsafe]
 pub fun set_exit_wait(limit: time.Duration = time.seconds(5), report_after: time.Duration = time.seconds(3), detail: ExitDetail = ExitDetail.List) {
     const number: i32 = match detail { ExitDetail.Count => 0, ExitDetail.List => 1, ExitDetail.Calls => 2, };
-    slang_rt_exit_wait_set(limit.ns, report_after.ns, number);
+    slang_rt_exit_wait_set(limit.nanos(), report_after.nanos(), number);
 }
 
 /// Who asks the program to end.

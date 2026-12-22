@@ -48,7 +48,7 @@ fun main() {
     }
     println(total);
 
-    // Only looks. The task that is left over is cancelled.
+    // Only looks. The task that is left over is cancelled at the end of the statement.
     const begun = Chan![i64]();
     const never = cor forever(begun.dup());
     _ = <-begun;

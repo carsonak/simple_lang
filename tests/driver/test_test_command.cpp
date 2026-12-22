@@ -238,7 +238,7 @@ TEST_CASE("Programs that a test leaves behind are ended",
     project.write("src/c/c_test.sl", R"(import std.process;
 @[test] @[traps("RT0015")] fun stops() {
     const child = process.start(["sh", "-c", "exec 9>lock; flock 9; echo; exec sleep 600"], stdout: process.Stream.Pipe);
-    match child {
+    match move child {
         Result.Ok(given) => {
             var program = move given;
             match program.stdout.take() {

@@ -22,10 +22,10 @@ pub fun first_of_tasks![T](tasks: Vec![Task![T]]) -> T {
     // Room for all, so that nobody who ends while the first result is read has to wait.
     const results = Chan![T](cap: tasks.len());
     var runners = Vec![Task![()]](cap: tasks.len());
-    for task <- move tasks { runners.push(cor pass_on(task, results.dup())); }
+    for task <- move tasks { runners.push(cor pass_on(move task, results.dup())); }
     const first = <-results;
     // They stop side by side; `runners` then waits for one after the other.
-    for runner <- runners { request_cancel(runner); }
+    for runner <- runners { request_cancel(runner.&); }
     return first;
 }
 

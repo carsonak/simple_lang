@@ -1,6 +1,5 @@
 //@ rule: coroutine.value
 //@ matrix: workers=1,2,4 monitor=on,off
-import std.core;
 import std.time;
 
 fun report(ch: Chan![i64], after: i64) {

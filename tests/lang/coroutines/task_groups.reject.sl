@@ -6,8 +6,8 @@ fun main() {
     const tasks = collections.Vec![Task![i64]].from([cor one()]);
     _ = Task.all(move tasks);
     println(tasks.len()); //~ S0012
-    _ = Task.all(5); //~ S0010
-    _ = Task.any(collections.Vec![Task![i64]]()); //~ S0006
+    _ = Task.all(5); //~ S0022
+    _ = Task.any(collections.Vec![Task![i64]]()); //~ S0030
     var x = 1;
     var readers = collections.Vec![Task![i64]]();
     readers.push(cor read(x.&));

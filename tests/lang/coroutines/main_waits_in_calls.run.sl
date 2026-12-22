@@ -17,7 +17,7 @@ struct Goodbye {
 fun main() {
     println(ask(1));
     const asker = Asker.{ n: 2 };
-    println(ask_any(asker.&));
+    println(ask_any(asker.& as *Asks));
     const closure = fun(n: i64) -> i64 { return wait cor answer(n); };
     println(closure(3));
     { const _goodbye = Goodbye.{}; }
