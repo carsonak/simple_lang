@@ -172,6 +172,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_coro_cleanup_leave", &slang_rt_coro_cleanup_leave);
     bind("slang_rt_coro_leave_cancelled", &slang_rt_coro_leave_cancelled);
     bind("slang_rt_coro_run_main", &slang_rt_coro_run_main);
+    bind("slang_rt_exit_wait_set", &slang_rt_exit_wait_set);
 
     bind("slang_rt_task_new", &slang_rt_task_new);
     bind("slang_rt_task_result", &slang_rt_task_result);

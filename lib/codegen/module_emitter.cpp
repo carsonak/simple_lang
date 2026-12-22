@@ -356,7 +356,7 @@ std::expected<void, std::string> IrEmitter::emit()
         }
 
         llvm::Value* status = builder_.CreateCall(run_entry, {});
-        builder_.CreateCall(
+        llvm::Value* have_ended = builder_.CreateCall(
             rt_fn("slang_rt_tasks_finish", i32_ty_, {}), {});
 
         if (pflags != 0U) {
@@ -368,7 +368,17 @@ std::expected<void, std::string> IrEmitter::emit()
                 rt_fn("slang_rt_trace_flush", void_ty_, {}), {});
         }
 
-        builder_.CreateRet(builder_.CreateTrunc(status, i32_ty_));
+        llvm::Value* exit_status = builder_.CreateTrunc(status, i32_ty_);
+        // Returning destroys what coroutines that did not stop may still use.
+        auto* leave_bb = llvm::BasicBlock::Create(ctx_, "leave", entry_fn);
+        auto* return_bb = llvm::BasicBlock::Create(ctx_, "return", entry_fn);
+        builder_.CreateCondBr(builder_.CreateIsNotNull(have_ended), return_bb, leave_bb);
+        builder_.SetInsertPoint(leave_bb);
+        builder_.CreateCall(rt_fn("slang_rt_process_exit", void_ty_, {i32_ty_}),
+                            {exit_status});
+        builder_.CreateUnreachable();
+        builder_.SetInsertPoint(return_bb);
+        builder_.CreateRet(exit_status);
     }
     if (dib_ != nullptr)
         dib_->finalize();

@@ -232,8 +232,9 @@ TEST_CASE("A test that leaves coroutines waiting is reported", "[coro][sim]")
                              Task& main_task = task_of(detach_and_end(semaphore, later));
                              scheduler.run_main(main_task);
                              main_task.drop_reference();
-                             scheduler.stop_if_tasks_are_left(1'000'000'000);
-                             (void)scheduler.end_detached_tasks(1'000'000'000);
+                             SIM_CHECK(scheduler.stop_if_tasks_are_left(sync::now_ns() +
+                                                                        1'000'000'000));
+                             SIM_CHECK(end_detached_tasks(scheduler, ExitWait{}, sync::now_ns()));
                          }
                          // One that sleeps may still wake the other.
                          SIM_CHECK(trap.count() == (later ? 0 : 1));

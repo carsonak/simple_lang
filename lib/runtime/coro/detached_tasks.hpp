@@ -29,12 +29,12 @@ public:
     /// @param task Task given to add().
     void remove(Task& task) SLANG_EXCLUDES(lock_);
 
-    /// @brief Cancels all, also those that are detached from now on, and waits for them.
-    /// @param longest_wait_ns How long to wait for tasks that do not stop.
-    /// @return Whether all have ended. Otherwise some still run, on threads that must
-    ///         not be joined.
-    [[nodiscard]] bool cancel_all_and_wait(std::int64_t longest_wait_ns)
-        SLANG_EXCLUDES(lock_);
+    /// @brief Cancels all, also those that are detached from now on.
+    void cancel_all() SLANG_EXCLUDES(lock_);
+    /// @brief Waits until there are none. For one thread at a time.
+    /// @param deadline_ns When to give up, by sync::now_ns().
+    /// @return Whether all have ended.
+    [[nodiscard]] bool wait_until_none(std::int64_t deadline_ns) SLANG_EXCLUDES(lock_);
 
     /// @brief The tasks that are in the list now.
     /// @return With a reference each, since they may end at any moment.

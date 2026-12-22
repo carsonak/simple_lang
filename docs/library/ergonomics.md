@@ -163,7 +163,7 @@ deps = []
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.time` | `Duration` and its units (`nanos` … `hours`), `Instant` for measuring, `Timestamp` in UTC, `Date`, `DateTime`, `Weekday`, `Zone` (`utc`, `fixed`, `local`, `load`, `posix`), `Local`, `Format`, `ParseError` |
 | `std.random` | `Random`: ChaCha8, from the system (`Random()`) or a seed (`Random.seeded(42)`); `u64`, `below`, `between`, `fraction`, `chance`, `fill`, `shuffle`, `pick`, `numbers` |
-| `std.process` | `run`, `start`, `Child`, `Stream`, `Status`, `Output`, `ProcessError` for other programs; `stop_requests`, `StopRequest`, `exit`, `id`, `cpu_time` for this one |
+| `std.process` | `run`, `start`, `Child`, `Stream`, `Status`, `Output`, `ProcessError` for other programs; `stop_requests`, `StopRequest`, `exit`, `set_exit_wait`, `ExitDetail`, `id`, `cpu_time` for this one |
 | `std.json` | Region-backed `JsonValue` DOM (`parse`, `parse_reader`, `encode`, `encode_pretty`, `encode_writer`) + streaming `JsonReader![R]` / `JsonWriter![W]` |
 | `std.net` (not yet available) | `SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket` (non-blocking `epoll`-integrated) |
 | `std.crypto` (not yet available) | Pure-`simple_lang` SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, X25519, Ed25519 |

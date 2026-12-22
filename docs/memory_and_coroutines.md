@@ -114,7 +114,7 @@ A coroutine that waits, for a task, a channel or a lock of `std.sync`, gives its
 
 ### How they run
 
-- **Workers**: by default one thread for each processor core that the program may use. They start when there is work for them, so a program without coroutines starts none. `main` is a coroutine too.
+- **Workers**: by default one thread for each processor core that the program may use. They start when there is work for them, so a program without coroutines starts none. When `main` waits for something, its thread is one of them.
 - **Sharing time**: a coroutine that runs for long is asked to yield after 10 to 20 ms. Code that cannot yield, such as a C function, keeps its thread, and the scheduler starts another one in its place.
 - **Blocking calls** in `std` announce themselves, so another thread takes over at once.
 - **Memory**: a waiting coroutine keeps only a frame with the variables that it needs afterwards, not a stack.
@@ -132,3 +132,9 @@ A running program reads these from its environment:
 | `SLANG_WORKER_STACK_KB` | stack of each worker thread; `0` for what the system gives | 0 (1,024 on 32 bits) |
 | `SLANG_NO_MONITOR` | `1` runs without the monitor thread; coroutines then watch the time themselves, and stuck ones are not replaced | 0 |
 | `SLANG_SCHED_SEED` | any other number than 0 makes coroutines yield at random places, to find mistakes in their order | 0 |
+| `SLANG_EXIT_TIMEOUT_MS` | how long the program waits for the destructors of detached coroutines after `main` has returned; `0` for not at all, `-1` for as long as it takes | 5,000 |
+| `SLANG_EXIT_REPORT_MS` | after how long it tells on standard error that it waits; at the end of the wait if that comes first | 3,000 |
+| `SLANG_EXIT_DETAIL` | what it tells: `count` how many coroutines there are, `list` also where each was started and what it waits for, `calls` also the calls that each is in | `list` |
+| `SLANG_RACE_RUNTIME` | `1` lets a program built with `--race` look for races in the runtime too, for work on the runtime; it then misses some of the program's own | not set |
+
+A program sets the three about its end itself with `process.set_exit_wait(...)`; the environment wins.

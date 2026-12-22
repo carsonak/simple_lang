@@ -27,7 +27,7 @@
 namespace slang::rt {
 
 /// @brief Whether locks tell program_lock_order() what happens to them.
-#ifdef SLANG_RT_LOCK_ORDER
+#ifdef SLANG_RT_RACE_DETECTOR
 inline constexpr bool kChecksLockOrder = true;
 #else
 inline constexpr bool kChecksLockOrder = false;

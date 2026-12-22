@@ -5,6 +5,7 @@
 
 #include "deadlock.hpp"
 #include "process_threads.hpp"
+#include "race_view.hpp"
 
 #include <cassert>
 #include <vector>
@@ -40,24 +41,35 @@ void submit(Task& task, Placement placement)
 
 bool remember_detached(Task& task)
 {
+    const Hidden from_race_detector;
     return Scheduler::current()->detached_tasks().add(task);
 }
 
 void forget_detached(Task& task)
 {
-    Scheduler::current()->detached_tasks().remove(task);
+    DetachedTasks& tasks = Scheduler::current()->detached_tasks();
+    comes_before(&tasks); // the end of the program waits for this
+    const Hidden from_race_detector;
+    tasks.remove(task);
 }
 
 void start_timer(WaitNode& node)
 {
+    const Hidden from_race_detector;
     const Worker* const worker = Worker::current();
     Scheduler::current()->events().add(node, worker != nullptr ? worker->number : 0);
 }
 
-void stop_timer(WaitNode& node) { Scheduler::current()->events().remove(node); }
+void stop_timer(WaitNode& node)
+{
+    const Hidden from_race_detector;
+    Scheduler::current()->events().remove(node);
+}
 
 void Scheduler::submit(Task& task, Placement placement)
 {
+    comes_before(&task); // whoever starts or wakes it
+    const Hidden from_race_detector;
     if (settings_.has_monitor)
         monitor_.start_once();
     const Worker* const worker = Worker::current();
@@ -78,11 +90,13 @@ void Scheduler::run_main(Task& main_task)
     // Straight into the lane: this thread takes it, and there is nothing to watch yet.
     lane_of(worker).add_last(main_task);
     worker.run(&main_has_ended_);
+    comes_after(&main_task);
     pool_.main_has_left();
 }
 
 void Scheduler::on_main_ended()
 {
+    const Hidden from_race_detector; // run_main() takes the order over from the task
     main_has_ended_.store(true);
     pool_.wake(*main_worker_);
 }
@@ -138,24 +152,25 @@ void Scheduler::on_all_sleep()
     stop_because_all_wait(first_tasks);
 }
 
-void Scheduler::stop_if_tasks_are_left(std::int64_t longest_wait_ns)
+bool Scheduler::stop_if_tasks_are_left(std::int64_t deadline_ns)
 {
     if (detached_tasks_.list().empty())
-        return;
+        return true;
     main_has_ended_.store(true);
     sync::Signal all_sleep;
     waits_until_all_sleep_.store(&all_sleep);
     // Announced first, looked second; whoever goes to sleep last does the reverse.
     const bool was_woken =
-        !pool_.do_all_sleep() &&
-        all_sleep.sleep_until(sync::now_ns() + longest_wait_ns);
+        !pool_.do_all_sleep() && all_sleep.sleep_until(deadline_ns);
     if (waits_until_all_sleep_.exchange(nullptr) == nullptr && !was_woken)
         all_sleep.sleep(); // somebody took it, and its wake is on the way
     // Whoever still runs, or waits for something outside, may wake the others.
-    if (!pool_.do_all_sleep() || events_.can_wake_somebody() || has_ready_tasks())
-        return;
+    const bool do_all_wait = pool_.do_all_sleep();
+    if (!do_all_wait || events_.can_wake_somebody() || has_ready_tasks())
+        return do_all_wait || detached_tasks_.list().empty();
     if (const std::vector<TaskReference> left = detached_tasks_.list(); !left.empty())
         stop_because_left_behind(left);
+    return true;
 }
 
 Task* Scheduler::steal_for(Worker& worker)

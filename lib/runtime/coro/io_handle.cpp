@@ -3,6 +3,7 @@
 
 #include "io_handle.hpp"
 
+#include "race_view.hpp"
 #include "scheduler.hpp"
 #include "system_io.hpp"
 #include "worker.hpp"
@@ -21,8 +22,10 @@ IoHandle::IoHandle(int fd) noexcept : fd_(fd)
 
 IoHandle::~IoHandle()
 {
-    if (Descriptor* const watched = watched_.load())
+    if (Descriptor* const watched = watched_.load()) {
+        const Hidden from_race_detector; // all descriptors are in one table
         Scheduler::current()->events().close(*watched);
+    }
     close_descriptor(fd_);
 }
 
@@ -34,7 +37,11 @@ Descriptor& IoHandle::watched()
     if (Descriptor* const descriptor = watched_.load())
         return *descriptor;
     int error = 0;
-    Descriptor* const descriptor = Scheduler::current()->events().open(fd_, error);
+    Descriptor* descriptor = nullptr;
+    {
+        const Hidden from_race_detector; // all descriptors are in one table
+        descriptor = Scheduler::current()->events().open(fd_, error);
+    }
     if (descriptor == nullptr) {
         const std::string reason = "the system cannot watch another descriptor: " +
                                    std::generic_category().message(error);

@@ -6,12 +6,14 @@
 
 #include <unwind.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -590,8 +592,8 @@ Executable map_executable()
 
 /// @brief Collects return addresses while the unwinder walks the stack.
 struct Walk {
-    std::uintptr_t pcs[128] = {}; ///< Addresses inside each call, most recent first.
-    std::size_t count = 0;        ///< How many were found.
+    std::span<std::uintptr_t> pcs; ///< Room for addresses inside each call, most recent first.
+    std::size_t count = 0;         ///< How many were found.
 };
 
 /// @brief Records one frame of the walk.
@@ -610,7 +612,7 @@ _Unwind_Reason_Code record_frame(_Unwind_Context* ctx, void* arg)
     if (before == 0)
         --pc;
     walk.pcs[walk.count++] = pc;
-    return walk.count < std::size(walk.pcs) ? _URC_NO_REASON : _URC_END_OF_STACK;
+    return walk.count < walk.pcs.size() ? _URC_NO_REASON : _URC_END_OF_STACK;
 }
 
 /// @brief Decodes the `_xx` escapes of a type argument.
@@ -788,20 +790,30 @@ std::string format_place(std::uintptr_t code, const char* function)
     return format_frame(frame);
 }
 
-void print_trace(std::FILE* out)
+std::size_t capture_calls(std::span<std::uintptr_t> room) noexcept
 {
 #if defined(__linux__)
-    Walk walk;
+    if (room.empty())
+        return 0;
+    Walk walk{.pcs = room};
     _Unwind_Backtrace(record_frame, &walk);
+    return walk.count;
+#else
+    (void)room;
+    return 0;
+#endif
+}
 
-    const Symbols symbols;
+std::string format_calls(std::span<const std::uintptr_t> calls)
+{
     std::string text;
+#if defined(__linux__)
+    const Symbols symbols;
     bool started = false;
-    bool named = false;
     bool after_main = false;
     std::string unnamed;
-    for (std::size_t i = 0; i < walk.count; ++i) {
-        TraceFrame frame = symbols.describe(walk.pcs[i]);
+    for (const std::uintptr_t call : calls) {
+        TraceFrame frame = symbols.describe(call);
         if (!started) {
             // The trap's own frames, in the runtime, come first.
             if (frame.name.empty() || is_runtime(frame.name))
@@ -824,21 +836,25 @@ void print_trace(std::FILE* out)
             unnamed += format_frame(frame);
             continue;
         }
-        named = true;
         text += unnamed;
         unnamed.clear();
         text += format_frame(frame);
     }
-    if (!named)
-        return;
-    if (t_coroutine_start != 0) {
-        text += "  in a coroutine started here:\n";
-        text += format_frame(symbols.describe(t_coroutine_start));
-    }
-    std::fputs(text.c_str(), out);
 #else
-    (void)out;
+    (void)calls;
 #endif
+    return text;
+}
+
+void print_trace(std::FILE* out)
+{
+    std::array<std::uintptr_t, 128> calls;
+    std::string text = format_calls(std::span(calls).first(capture_calls(calls)));
+    if (text.empty())
+        return;
+    if (t_coroutine_start != 0)
+        text += "  in a coroutine started here:\n" + format_place(t_coroutine_start, nullptr);
+    std::fputs(text.c_str(), out);
 }
 
 } // namespace slang::rt

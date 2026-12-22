@@ -4,6 +4,8 @@
 #include "worker.hpp"
 
 #include "monitor.hpp"
+#include "race_view.hpp"
+#include "running_calls.hpp"
 #include "scheduler.hpp"
 #include "turn_hooks.hpp"
 
@@ -38,15 +40,23 @@ Worker* Worker::current() noexcept { return CurrentWorker::get(); }
 
 void Worker::run_thread()
 {
+    const Hidden from_race_detector;
     on_worker_thread_began();
-    run(nullptr);
+    run_tasks(nullptr);
 }
 
 void Worker::run(const sync::Atomic<bool>* leave)
 {
+    const Hidden from_race_detector;
+    run_tasks(leave);
+}
+
+void Worker::run_tasks(const sync::Atomic<bool>* leave)
+{
     Worker* const before = CurrentWorker::get();
     CurrentWorker::set(this);
     leave_ = leave;
+    system_thread_.store(number_of_this_thread(), std::memory_order_relaxed);
     WorkerPool& pool = scheduler_.pool();
     for (std::uint64_t turn = 1; !should_leave() && !pool.is_stopping(); ++turn) {
         Task* const task =
@@ -62,12 +72,15 @@ void Worker::run(const sync::Atomic<bool>* leave)
     if (is_searching)
         pool.end_search(*this); // woken for work just when `main` ended
     leave_ = nullptr;
+    system_thread_.store(0, std::memory_order_relaxed);
     CurrentWorker::set(before);
 }
 
 void Worker::run_turn(Task& task)
 {
-    running_task_ = &task;
+    const Shown to_race_detector;
+    comes_after(&task);
+    running_task_.store(&task, std::memory_order_relaxed);
     begin_watch();
     task.begin_running();
     on_turn_begins(task);
@@ -76,6 +89,7 @@ void Worker::run_turn(Task& task)
         functions_of(frame).resume(frame.handle);
         if (task.private_.stop_reason == StopReason::SwitchFrame)
             continue;
+        comes_before(&task);
         on_turn_ends(task); // below it may be gone at any moment
         switch (task.private_.stop_reason) {
         case StopReason::Waits:
@@ -105,7 +119,7 @@ void Worker::run_turn(Task& task)
         }
     }
     end_watch();
-    running_task_ = nullptr;
+    running_task_.store(nullptr, std::memory_order_relaxed);
 }
 
 bool Worker::should_yield() noexcept
@@ -179,6 +193,7 @@ BlockingScope::BlockingScope() : worker_(Worker::current())
         worker_ = nullptr;
     if (worker_ == nullptr)
         return;
+    const Hidden from_race_detector;
     worker_->is_in_blocking_call = true;
     worker_->end_watch(); // a blocked worker is made up for here, not by the monitor
     worker_->pool().add_place();
@@ -188,6 +203,7 @@ BlockingScope::~BlockingScope()
 {
     if (worker_ == nullptr)
         return;
+    const Hidden from_race_detector;
     worker_->pool().remove_place();
     worker_->begin_watch();
     worker_->is_in_blocking_call = false;

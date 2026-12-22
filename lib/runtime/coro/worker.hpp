@@ -50,7 +50,10 @@ public:
 
     /// @name For the code of the task that it runs
     /// @{
-    [[nodiscard]] Task* running_task() const noexcept { return running_task_; }
+    [[nodiscard]] Task* running_task() const noexcept
+    {
+        return running_task_.load(std::memory_order_relaxed);
+    }
     /// @brief Whether the task should let others run now.
     /// @return True when the monitor asked, or by the clock when there is no monitor.
     [[nodiscard]] bool should_yield() noexcept;
@@ -70,6 +73,13 @@ public:
     /// @return True when it was found stuck just now, so that a place has to be added.
     [[nodiscard]] bool look_at_turn() noexcept;
     /// @}
+
+    /// @brief The system's number of its thread. Any thread.
+    /// @return As number_of_this_thread(), or 0 while it does not run.
+    [[nodiscard]] std::int64_t system_thread() const noexcept
+    {
+        return system_thread_.load(std::memory_order_relaxed);
+    }
 
     /// @brief The pool that it belongs to.
     /// @return The scheduler's pool.
@@ -96,11 +106,13 @@ private:
     static constexpr std::uint64_t kStuck = 2;
     static constexpr std::uint64_t kNextTurn = 4;
 
+    void run_tasks(const sync::Atomic<bool>* leave);
     void run_turn(Task& task);
 
     Scheduler& scheduler_;
     const sync::Atomic<bool>* leave_ = nullptr;
-    Task* running_task_ = nullptr;
+    sync::Atomic<Task*> running_task_{nullptr};      // read by others for reports only
+    sync::Atomic<std::int64_t> system_thread_{0};    // the same
     std::uint64_t random_state_;
 
     std::uint32_t checks_until_clock_ = kChecksPerClock; // only without a monitor

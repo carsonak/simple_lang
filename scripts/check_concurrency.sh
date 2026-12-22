@@ -62,7 +62,8 @@ failed=0
 
 # The short parts run side by side and share the cores. With fewer cores than parts,
 # as many parts as there are cores run at a time.
-short=(asan race)
+# The second look at races shows ThreadSanitizer what the scheduler does itself.
+short=(asan race race-runtime)
 if [ -n "$simulator" ]; then
   short=(simulator "${short[@]}")
 else
@@ -76,6 +77,9 @@ run_short() {
     simulator)
       part "simulator" simulator \
         "$(find debug/tests -name test_concurrency -type f | head -n 1)" ;;
+    race-runtime)
+      SLANG_RACE_RUNTIME=1 part "programs --race, runtime too" race-runtime \
+        "$lang_tests" -j"$share" --race "${programs[@]}" ;;
     *) part "programs --$1" "$1" "$lang_tests" -j"$share" "--$1" "${programs[@]}" ;;
   esac
 }

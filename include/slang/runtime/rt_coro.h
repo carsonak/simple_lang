@@ -66,9 +66,27 @@ void slang_rt_coro_leave_cancelled(SlangFrame* frame);
 /// @brief Runs `main` until it has ended.
 /// @param frame Its frame, not begun yet.
 void slang_rt_coro_run_main(SlangFrame* frame);
-/// @brief Ends the coroutines of a program after `main` has returned.
-/// @return 0 when some did not stop in time and still run.
+/// @brief Cancels the coroutines that still run after `main` has returned, and waits for
+///        their destructors, but not forever.
+///
+/// Whoever takes long is reported on standard error. The environment sets the times and
+/// how much is told: `SLANG_EXIT_TIMEOUT_MS`, `SLANG_EXIT_REPORT_MS`, `SLANG_EXIT_DETAIL`.
+/// @return 0 when some did not stop in time. They still run, so the process has to end
+///         with slang_rt_process_exit(), without destroying anything.
 int32_t slang_rt_tasks_finish(void);
+
+/// @name What slang_rt_tasks_finish() tells about coroutines that take long
+/// @{
+#define SLANG_EXIT_DETAIL_COUNT 0 ///< how many there are
+#define SLANG_EXIT_DETAIL_LIST 1  ///< and where each was started, and what it waits for
+#define SLANG_EXIT_DETAIL_CALLS 2 ///< and the calls that each is in
+/// @}
+
+/// @brief Sets how slang_rt_tasks_finish() waits; the environment wins over it.
+/// @param longest_ns How long, from the end of `main` on; INT64_MAX for no limit.
+/// @param report_after_ns When to report; at the end of the wait if that is earlier.
+/// @param detail SLANG_EXIT_DETAIL_*.
+void slang_rt_exit_wait_set(int64_t longest_ns, int64_t report_after_ns, int32_t detail);
 
 /// @}
 /// @name Tasks

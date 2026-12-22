@@ -3,6 +3,7 @@
 
 #include "program_settings.hpp"
 
+#include "race_view.hpp"
 #include "usable_cores.hpp"
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <string_view>
 
 namespace slang::rt {
 
@@ -40,7 +42,7 @@ SchedulerSettings read_program_settings()
     settings.limits.cores =
         workers.value_or(0) > 0
             ? static_cast<std::uint32_t>(std::min(*workers, kMostWorkers))
-            : usable_cores();
+            : std::max(usable_cores(), kHasRaceDetector ? kFewestWorkers : 1U);
     settings.limits.most_threads = static_cast<std::size_t>(std::max<std::int64_t>(
         number_from_environment("SLANG_MAX_THREADS")
             .value_or(kSmallAddressSpace ? 1'000 : 10'000),
@@ -58,6 +60,28 @@ SchedulerSettings read_program_settings()
     settings.seed = static_cast<std::uint64_t>(
         number_from_environment("SLANG_SCHED_SEED").value_or(0));
     return settings;
+}
+
+ExitWait read_exit_wait(ExitWait otherwise)
+{
+    constexpr std::int64_t kMillisecond = 1'000'000;
+    constexpr std::int64_t kMost = ExitWait::kNoLimit / kMillisecond;
+    ExitWait wait = otherwise;
+    if (const auto limit = number_from_environment("SLANG_EXIT_TIMEOUT_MS"))
+        wait.longest_ns =
+            *limit < 0 || *limit > kMost ? ExitWait::kNoLimit : *limit * kMillisecond;
+    if (const auto report = number_from_environment("SLANG_EXIT_REPORT_MS"))
+        wait.report_after_ns = std::clamp<std::int64_t>(*report, 0, kMost) * kMillisecond;
+    if (const char* const detail = std::getenv("SLANG_EXIT_DETAIL")) {
+        const std::string_view name = detail;
+        if (name == "count")
+            wait.detail = ExitDetail::Count;
+        else if (name == "list")
+            wait.detail = ExitDetail::List;
+        else if (name == "calls")
+            wait.detail = ExitDetail::Calls;
+    }
+    return wait;
 }
 
 } // namespace slang::rt

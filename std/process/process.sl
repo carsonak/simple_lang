@@ -9,6 +9,7 @@ import std.time;
 extern "C" fun slang_rt_os_cpu_time(user: *mut i64, system: *mut i64);
 extern "C" fun slang_rt_io_close(io: RawPtr);
 extern "C" fun slang_rt_io_try_read(io: RawPtr, buf: RawPtr, len: i64, seen: *mut u32) -> i64;
+extern "C" fun slang_rt_exit_wait_set(longest_ns: i64, report_after_ns: i64, detail: i32);
 extern "C" fun slang_rt_process_id() -> i64;
 extern "C" fun slang_rt_process_exit(status: i32);
 extern "C" fun slang_rt_process_watch_stops(requests: *mut RawPtr) -> i32;
@@ -45,6 +46,28 @@ pub fun id() -> i64 { return slang_rt_process_id(); }
 /// `main` is the better way out where that is possible.
 @[unsafe]
 pub fun exit(status: i32) { slang_rt_process_exit(status); }
+
+/// How much is told about the coroutines that keep the program from ending.
+pub enum ExitDetail {
+    /// How many there are.
+    Count,
+    /// Also where each was started, and what it waits for.
+    List,
+    /// Also the calls that each is in.
+    Calls,
+}
+
+/// Sets what happens when coroutines still run after `main` has returned. They are
+/// cancelled, and the program waits for their destructors, but for at most `limit`. Then it
+/// ends without them. Who takes longer than `report_after` is reported on standard error.
+///
+/// Whoever starts the program can choose differently, with `SLANG_EXIT_TIMEOUT_MS`,
+/// `SLANG_EXIT_REPORT_MS` and `SLANG_EXIT_DETAIL`. Ctrl-C ends the wait at any time.
+@[unsafe]
+pub fun set_exit_wait(limit: time.Duration = time.seconds(5), report_after: time.Duration = time.seconds(3), detail: ExitDetail = ExitDetail.List) {
+    const number: i32 = match detail { ExitDetail.Count => 0, ExitDetail.List => 1, ExitDetail.Calls => 2, };
+    slang_rt_exit_wait_set(limit.ns, report_after.ns, number);
+}
 
 /// Who asks the program to end.
 pub enum StopRequest {

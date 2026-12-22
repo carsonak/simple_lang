@@ -40,6 +40,7 @@ namespace slang::rt {
 
 class Worker;
 class Scheduler;
+class Task;
 
 /// @brief The scheduler's threads. See the head of this file.
 class WorkerPool {
@@ -123,6 +124,11 @@ public:
         for (const auto& worker : workers_)
             visit(*worker);
     }
+
+    /// @brief Finds the thread that runs a task. For reports: the task may stop meanwhile.
+    /// @param task The task.
+    /// @return As Worker::system_thread(), or 0 when no thread runs it.
+    [[nodiscard]] std::int64_t thread_that_runs(const Task& task);
 
     /// @brief Whether something outside is awaited, and no worker sleeps until it happens.
     /// @return True: look at the events, or let somebody watch.

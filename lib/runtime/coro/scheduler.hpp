@@ -78,19 +78,12 @@ public:
 
     /// @brief At the end of a test: lets its detached tasks run until all of them wait,
     ///        and stops the program when they would wait forever.
-    /// @param longest_wait_ns How long to wait for tasks that run on and on.
-    void stop_if_tasks_are_left(std::int64_t longest_wait_ns);
+    /// @param deadline_ns When to stop looking, by sync::now_ns().
+    /// @return False when some still ran then, so that nobody knows.
+    [[nodiscard]] bool stop_if_tasks_are_left(std::int64_t deadline_ns);
 
     /// @brief Lets run_main() return. Called after the task of `main` has finished.
     void on_main_ended();
-
-    /// @brief Cancels the detached tasks and waits for them, after `main` has returned.
-    /// @param longest_wait_ns How long to wait for tasks that do not stop.
-    /// @return False when some still run. Then the scheduler must not be destroyed.
-    [[nodiscard]] bool end_detached_tasks(std::int64_t longest_wait_ns)
-    {
-        return detached_tasks_.cancel_all_and_wait(longest_wait_ns);
-    }
 
     [[nodiscard]] DetachedTasks& detached_tasks() noexcept { return detached_tasks_; }
     [[nodiscard]] WorkerPool& pool() noexcept { return pool_; }

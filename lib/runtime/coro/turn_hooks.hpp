@@ -37,6 +37,10 @@ void on_task_yields() noexcept;
 /// @return A line as in the trace of a trap, with its end.
 [[nodiscard]] std::string describe_place(std::uintptr_t code, const char* function);
 
+/// @brief Writes to standard error, at once.
+/// @param text Whole lines.
+void print_message(const std::string& text);
+
 /// @brief A task is freed.
 /// @param task The task.
 void on_task_destroyed(Task& task) noexcept;

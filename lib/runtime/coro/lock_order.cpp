@@ -3,6 +3,7 @@
 
 #include "lock_order.hpp"
 
+#include "race_view.hpp"
 #include "turn_hooks.hpp"
 
 #include "slang/runtime/rt_panic.h"
@@ -12,52 +13,9 @@
 #include <iterator>
 #include <string>
 
-#ifdef SLANG_RT_LOCK_ORDER
-extern "C" { // of ThreadSanitizer
-void AnnotateIgnoreSyncBegin(const char* file, int line);
-void AnnotateIgnoreSyncEnd(const char* file, int line);
-void AnnotateIgnoreReadsBegin(const char* file, int line);
-void AnnotateIgnoreReadsEnd(const char* file, int line);
-void AnnotateIgnoreWritesBegin(const char* file, int line);
-void AnnotateIgnoreWritesEnd(const char* file, int line);
-}
-#endif
-
 namespace slang::rt {
 
 using sync::LockScope;
-
-namespace {
-
-/// @brief While it lives, ThreadSanitizer does not see what the thread does.
-///
-/// Every lock of the program passes through the one lock of the table. To
-/// ThreadSanitizer this would look as if they put everybody into an order, and it would
-/// miss races between coroutines that use different locks.
-class Unseen {
-public:
-#ifdef SLANG_RT_LOCK_ORDER
-    Unseen()
-    {
-        AnnotateIgnoreSyncBegin(__FILE__, __LINE__);
-        AnnotateIgnoreReadsBegin(__FILE__, __LINE__);
-        AnnotateIgnoreWritesBegin(__FILE__, __LINE__);
-    }
-    ~Unseen()
-    {
-        AnnotateIgnoreWritesEnd(__FILE__, __LINE__);
-        AnnotateIgnoreReadsEnd(__FILE__, __LINE__);
-        AnnotateIgnoreSyncEnd(__FILE__, __LINE__);
-    }
-#else
-    Unseen() {}
-    ~Unseen() {}
-#endif
-    Unseen(const Unseen&) = delete;
-    Unseen& operator=(const Unseen&) = delete;
-};
-
-} // namespace
 
 bool LockOrder::find_way(const void* from, const void* to, const Locks& guards,
                          Locks& visited, std::vector<Step>& way) const
@@ -88,7 +46,7 @@ bool LockOrder::find_way(const void* from, const void* to, const Locks& guards,
 std::vector<LockOrder::Step> LockOrder::took(LockOwner owner, const void* lock,
                                              std::uintptr_t place)
 {
-    const Unseen unseen;
+    const Hidden from_race_detector; // or this table would put all users of locks in order
     const LockScope scope(lock_);
     std::vector<Held>& held = held_[owner];
     std::vector<Step> wrong;
@@ -124,14 +82,14 @@ std::vector<LockOrder::Step> LockOrder::took(LockOwner owner, const void* lock,
 
 void LockOrder::took_without_waiting(LockOwner owner, const void* lock)
 {
-    const Unseen unseen;
+    const Hidden from_race_detector; // or this table would put all users of locks in order
     const LockScope scope(lock_);
     held_[owner].push_back({lock, 0});
 }
 
 void LockOrder::gave_back(LockOwner owner, const void* lock)
 {
-    const Unseen unseen;
+    const Hidden from_race_detector; // or this table would put all users of locks in order
     const LockScope scope(lock_);
     const auto found = held_.find(owner);
     if (found == held_.end())
@@ -147,7 +105,7 @@ void LockOrder::gave_back(LockOwner owner, const void* lock)
 
 void LockOrder::forget(const void* lock)
 {
-    const Unseen unseen;
+    const Hidden from_race_detector; // or this table would put all users of locks in order
     const LockScope scope(lock_);
     edges_.erase(lock);
     for (auto& [held, after] : edges_) {

@@ -122,8 +122,12 @@ void keep_ended_programs()
     }
 }
 
+constexpr std::array<int, 2> kStopSignals{SIGINT, SIGTERM};
 /// Where the signal handler writes; -1 until somebody watches.
 sync::Atomic<int> g_stop_pipe{-1};
+/// Whether the handler is there, and what was before it, in the order of kStopSignals.
+sync::Atomic<bool> g_watches_stops{false};
+std::array<struct sigaction, 2> g_before_watching;
 
 void on_stop_signal(int signal)
 {
@@ -243,11 +247,20 @@ std::int32_t watch_stop_requests(int& descriptor) noexcept
     action.sa_handler = on_stop_signal;
     action.sa_flags = SA_RESTART;
     ::sigemptyset(&action.sa_mask);
-    for (const int signal : {SIGINT, SIGTERM})
-        if (::sigaction(signal, &action, nullptr) != 0)
+    for (std::size_t i = 0; i < kStopSignals.size(); ++i)
+        if (::sigaction(kStopSignals[i], &action, &g_before_watching[i]) != 0)
             return -errno;
+    g_watches_stops.store(true);
     descriptor = ends[0];
     return 0;
+}
+
+void restore_stop_signals() noexcept
+{
+    if (!g_watches_stops.exchange(false))
+        return;
+    for (std::size_t i = 0; i < kStopSignals.size(); ++i)
+        (void)::sigaction(kStopSignals[i], &g_before_watching[i], nullptr);
 }
 
 std::int64_t this_process_id() noexcept { return ::getpid(); }

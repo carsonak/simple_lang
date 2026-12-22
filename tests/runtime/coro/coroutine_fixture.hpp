@@ -11,6 +11,7 @@
 #define SLANG_TESTS_RUNTIME_CORO_COROUTINE_FIXTURE_HPP
 
 #include "coroutine_memory.hpp"
+#include "exit_wait.hpp"
 #include "scheduler.hpp"
 #include "task.hpp"
 #include "task_join.hpp"
@@ -173,7 +174,7 @@ void run_program(const SchedulerSettings& settings, MainCall main_call)
     Task& main_task = task_of(main_call());
     scheduler.run_main(main_task);
     main_task.drop_reference();
-    (void)scheduler.end_detached_tasks(1'000'000'000);
+    (void)end_detached_tasks(scheduler, ExitWait{}, sync::now_ns());
 }
 
 } // namespace slang::rt::test

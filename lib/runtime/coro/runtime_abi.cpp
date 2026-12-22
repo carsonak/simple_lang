@@ -113,6 +113,13 @@ void slang_rt_coro_run_main(SlangFrame* frame) { run_main_task(*unwrap(frame)); 
 
 int32_t slang_rt_tasks_finish(void) { return end_program() ? 1 : 0; }
 
+void slang_rt_exit_wait_set(int64_t longest_ns, int64_t report_after_ns, int32_t detail)
+{
+    set_exit_wait(ExitWait{.longest_ns = longest_ns,
+                           .report_after_ns = report_after_ns,
+                           .detail = static_cast<ExitDetail>(detail)});
+}
+
 // ---- Tasks ----
 
 SlangTask* slang_rt_task_new(size_t result_size, SlangValueDtor dtor)

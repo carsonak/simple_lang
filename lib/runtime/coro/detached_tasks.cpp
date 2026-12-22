@@ -42,29 +42,29 @@ std::vector<TaskReference> DetachedTasks::list()
     return tasks;
 }
 
-bool DetachedTasks::cancel_all_and_wait(std::int64_t longest_wait_ns)
+void DetachedTasks::cancel_all()
 {
-    const std::int64_t deadline = sync::now_ns() + longest_wait_ns;
-    sync::Signal all_ended;
-    std::vector<Task*> to_cancel;
     {
         const LockScope scope(lock_);
         program_ends_ = true;
+    }
+    // Not under the lock: a task that ends takes it. The references keep them alive.
+    for (const TaskReference& task : list())
+        task->request_cancel();
+}
+
+bool DetachedTasks::wait_until_none(std::int64_t deadline_ns)
+{
+    sync::Signal all_ended;
+    {
+        const LockScope scope(lock_);
         if (first_ == nullptr)
             return true;
         waiting_ = &all_ended;
-        for (Task* task = first_; task != nullptr; task = task->next_detached) {
-            task->add_reference(); // it may end before we come to it
-            to_cancel.push_back(task);
-        }
-    }
-    for (Task* const task : to_cancel) {
-        task->request_cancel();
-        task->drop_reference();
     }
     // A task that ends may first detach another one, which wakes us too early.
     for (;;) {
-        const bool in_time = all_ended.sleep_until(deadline);
+        const bool in_time = all_ended.sleep_until(deadline_ns);
         const LockScope scope(lock_);
         if (first_ != nullptr && in_time)
             continue;

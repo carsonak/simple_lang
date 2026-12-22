@@ -96,6 +96,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_target_cpu.cpp
             driver/test_target.cpp
             driver/test_profiles.cpp
+            driver/test_program_end.cpp
         LIBRARIES slang_driver
     )
     # The cache's settings are internal to the driver.
@@ -135,6 +136,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             runtime/coro/scheduler_alone.cpp
             runtime/coro/simulated_poller.cpp
             runtime/coro/test_deadlock.cpp
+            runtime/coro/test_exit_wait.cpp
             runtime/coro/test_descriptors.cpp
             runtime/coro/test_lock_order.cpp
             runtime/coro/test_scheduler.cpp

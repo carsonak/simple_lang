@@ -5,10 +5,14 @@
 
 #include "coroutine_memory.hpp"
 #include "program_settings.hpp"
+#include "system_process.hpp"
+#include "turn_hooks.hpp"
 
+#include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_test.h"
 
-#include <memory>
+#include <algorithm>
+#include <cstdint>
 
 namespace slang::rt {
 
@@ -16,6 +20,10 @@ using sync::LockScope;
 
 namespace {
 sync::Lock g_making_scheduler;
+sync::Lock g_exit_wait_lock;
+ExitWait g_exit_wait SLANG_GUARDED_BY(g_exit_wait_lock);
+/// Whether the program goes on to its end although some tasks have not stopped.
+sync::Atomic<bool> g_tasks_are_left{false};
 } // namespace
 
 Scheduler& program_scheduler()
@@ -39,15 +47,38 @@ void run_main_task(FrameHeader& first_frame)
     main_task.drop_reference();
 }
 
+void set_exit_wait(const ExitWait& wait)
+{
+    const LockScope scope(g_exit_wait_lock);
+    g_exit_wait = wait;
+}
+
 bool end_program()
 {
+    if (g_tasks_are_left.load())
+        return false;
+    restore_stop_signals();
     Scheduler* const scheduler = Scheduler::current();
     if (scheduler == nullptr)
         return true;
-    if (slang_rt_test_is_running() != 0)
-        scheduler->stop_if_tasks_are_left(kLongestGoodbyeNs);
-    if (!scheduler->end_detached_tasks(kLongestGoodbyeNs))
+    ExitWait wait;
+    {
+        const LockScope scope(g_exit_wait_lock);
+        wait = g_exit_wait;
+    }
+    wait = read_exit_wait(wait);
+    const std::int64_t main_ended = sync::now_ns();
+    const bool is_test = slang_rt_test_is_running() != 0;
+    if (is_test && !scheduler->stop_if_tasks_are_left(
+                       main_ended + std::min(wait.report_after_ns, wait.longest_ns) / 2))
+        print_message("slang: some coroutines still run after the test, so it is not known "
+                      "whether others wait forever\n");
+    if (!end_detached_tasks(*scheduler, wait, main_ended)) {
+        if (is_test)
+            slang_rt_panic("RT0027", "the test has ended, but coroutines still run");
+        g_tasks_are_left.store(true);
         return false;
+    }
     delete scheduler;
     return true;
 }

@@ -142,6 +142,7 @@ fun main() {
 - A program ends with its `Child`: dropping it kills the program, unless it has ended. `(move child).detach()` lets it run on. What the program itself has started is not killed.
 - A started program gets its three standard streams and no other open file.
 - `process.stop_requests()` gives a channel that receives `StopRequest.Interrupt` for Ctrl-C and `StopRequest.Terminate` when the system asks the program to end; neither ends it any more. `process.exit(status)` ends the program at once, without destructors.
+- `process.set_exit_wait(limit: time.seconds(30))` gives detached coroutines more time for their destructors after `main` has returned, than the 5 seconds that are usual.
 - The same seed gives the same numbers on every machine and in every later version. Keys and tokens come from the system's random bytes, not from `Random`.
 
 ### 3.8 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`

@@ -168,6 +168,16 @@ std::size_t WorkerPool::count_threads()
         workers_, [](const auto& worker) { return worker->has_own_thread; }));
 }
 
+std::int64_t WorkerPool::thread_that_runs(const Task& task)
+{
+    std::int64_t thread = 0;
+    for_each_worker([&](const Worker& worker) {
+        if (worker.running_task() == &task)
+            thread = worker.system_thread();
+    });
+    return thread;
+}
+
 void WorkerPool::main_has_left()
 {
     add_place(); // first, so that all do not seem to sleep while a task of its lane is ready

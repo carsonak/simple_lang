@@ -4,6 +4,8 @@
 #include <iostream>
 
 #include "slang/driver/driver.hpp"
+#include "slang/runtime/rt_coro.h"
+#include "slang/runtime/rt_process.h"
 
 /// @brief Parses CLI arguments and delegates execution to slang::driver::Driver.
 /// @param argc Number of command-line arguments.
@@ -18,5 +20,12 @@ int main(int argc, char* argv[])
         return 1;
     }
     slang::driver::Driver driver(*opts);
-    return driver.run(std::cin, std::cout, std::cerr, &std::clog);
+    const int status = driver.run(std::cin, std::cout, std::cerr, &std::clog);
+    // `slangc run` runs the program in this process. Returning would destroy what its
+    // coroutines that did not stop may still use.
+    if (slang_rt_tasks_finish() == 0) {
+        std::cout.flush();
+        slang_rt_process_exit(status);
+    }
+    return status;
 }

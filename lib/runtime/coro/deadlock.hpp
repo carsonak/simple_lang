@@ -22,6 +22,7 @@
 #include "task.hpp"
 #include "wait_reason.hpp"
 
+#include <string>
 #include <vector>
 
 namespace slang::rt {
@@ -39,6 +40,12 @@ struct WaitLink {
 /// @return One link for each task that waits. Empty when @p first does not. The holder of
 ///         the last one runs, or is a task that is in the list already, or is unknown.
 [[nodiscard]] std::vector<WaitLink> follow_waits(Task& first);
+
+/// @brief Describes one waiting task.
+/// @param link The task, as follow_waits() has found it.
+/// @param with_callers Whether to name all its functions, not only the one that waits.
+/// @return Some lines, each with its end.
+[[nodiscard]] std::string describe(const WaitLink& link, bool with_callers);
 
 /// @brief Stops the program when a task that begins to wait waits for itself in the end.
 /// @param task The running task; its wait has begun, and it holds no lock of the runtime.

@@ -9,9 +9,11 @@
 #ifndef SLANG_RUNTIME_RT_TRACE_HPP
 #define SLANG_RUNTIME_RT_TRACE_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -45,6 +47,16 @@ struct TraceFrame {
 /// @param function Name to use when there is no symbol, or null.
 /// @return As format_frame().
 [[nodiscard]] std::string format_place(std::uintptr_t code, const char* function);
+
+/// @brief Notes the calls that the calling thread is in. Safe in a signal handler.
+/// @param room Where the addresses go, most recent call first.
+/// @return How many there are.
+[[nodiscard]] std::size_t capture_calls(std::span<std::uintptr_t> room) noexcept;
+
+/// @brief Names calls as print_trace() does, without where the coroutine was started.
+/// @param calls Addresses from capture_calls().
+/// @return A line for each call of the program; empty when none has a name.
+[[nodiscard]] std::string format_calls(std::span<const std::uintptr_t> calls);
 
 /// @brief Writes the calls that led here to @p out, most recent first.
 ///

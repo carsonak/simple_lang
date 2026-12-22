@@ -18,6 +18,7 @@ set(
     coro/descriptor.cpp
     coro/detached_tasks.cpp
     coro/epoll_poller.cpp
+    coro/exit_wait.cpp
     coro/frame_memory.cpp
     coro/io_abi.cpp
     coro/io_handle.cpp
@@ -31,8 +32,10 @@ set(
     coro/process_abi.cpp
     coro/process_threads.cpp
     coro/program_settings.cpp
+    coro/race_view.cpp
     coro/ready_queue.cpp
     coro/real_sync.cpp
+    coro/running_calls.cpp
     coro/runtime_abi.cpp
     coro/rw_lock.cpp
     coro/scheduler.cpp
@@ -100,5 +103,5 @@ if(TARGET slang_rt_asan)
 endif()
 slang_add_sanitized_runtime(slang_rt_tsan thread)
 if(TARGET slang_rt_tsan)
-    target_compile_definitions(slang_rt_tsan PRIVATE SLANG_RT_LOCK_ORDER=1)
+    target_compile_definitions(slang_rt_tsan PRIVATE SLANG_RT_RACE_DETECTOR=1)
 endif()

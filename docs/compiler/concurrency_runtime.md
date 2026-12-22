@@ -61,6 +61,23 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 - **Left behind by a test** (`RT0027`): `slangc test` looks at the detached tasks when a test returns.
 - **Locks in different orders** (`RT0028`), with `--race`: `LockOrder` remembers which lock was taken while which other was held, and reports an order that contradicts it, even when the run itself did not get stuck.
 
+## The end of a program
+
+`end_program()` runs when `main` has returned: it cancels the detached tasks, waits for them (`exit_wait.hpp`), joins the threads and destroys the scheduler.
+
+- **The wait has a limit**, since a C function cannot be interrupted and a destructor may hang. It is never passed over in silence: a report comes after 3 seconds, and another one when the program gives up. Tests stop with `RT0027` then.
+- **After giving up** the stuck threads still run, so nothing they may use is destroyed: compiled programs and `slangc run` end with `slang_rt_process_exit()`, not by returning from `main`.
+- **Signals**: `restore_stop_signals()` comes first. Nobody reads the requests of `process.stop_requests()` any more, so Ctrl-C has to end the process again.
+- **The calls of a running task** are written down by its own thread, which `running_calls.cpp` interrupts with a signal. That may end a call of the system early, so it is done only here and only for `SLANG_EXIT_DETAIL=calls`.
+
+## Finding races in programs
+
+ThreadSanitizer takes two threads that use the same lock for ordered. All tasks pass through the locks of the scheduler, so without help it would miss most races between tasks. `race_view.hpp` hides the scheduler, and says where a task really goes on after another: after whoever started or woke it, and after its own last turn. Channels, locks and tasks stay visible, because their order is real.
+
+- New code in the scheduler that a task calls gets a `Hidden`; new things to wait for need nothing.
+- Two tasks that ran on the same thread still seem ordered. `--race` uses at least four workers, but a race can still be missed. No report is no proof.
+- `SLANG_RACE_RUNTIME=1` hides nothing, to look for races in the runtime itself. The quick check runs the coroutine programs both ways.
+
 ## Compiled code
 
 A function that may wait exists twice: as a plain function that blocks its thread while waiting, and as a coroutine, `NAME$coro`. The first field in a coroutine's frame is a `FrameHeader`. `include/slang/runtime/coroutine_layout.h` names the places that compiled code reads and writes itself.

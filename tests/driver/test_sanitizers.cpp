@@ -191,6 +191,133 @@ TEST_CASE("build --race reports a data race, and no race in a program with a loc
     }
 }
 
+TEST_CASE("build --race sees a race between coroutines that only the scheduler puts in order",
+          "[driver][race]")
+{
+    // One changes the number. A tenth of a second later the other one does, after both
+    // have been through the queues of the scheduler many times. Nothing in the program
+    // says that one comes after the other, so it is a race, although it never goes wrong.
+    // The first one stays on its thread until the end, since two coroutines on one thread
+    // do seem ordered.
+    const std::string source = R"(
+import std.sync;
+struct Count {
+    at: i64;
+    @[unsafe]
+    fun add(self: *Self) {
+        const at = self.at.& as RawPtr;
+        ptr_write![i64](at, ptr_read![i64](at) + 1);
+    }
+}
+extern "C" fun usleep(microseconds: u32) -> i32;
+@[unsafe]
+fun pause() { _ = usleep(100000); }
+fun first(count: *Count, has_ended: *sync.Atomic![bool]) {
+    count.add();
+    for _ <- 0..300 { yield; }
+    for not has_ended.load() { }
+}
+fun second(count: *Count, has_ended: *sync.Atomic![bool]) {
+    pause();
+    for _ <- 0..300 { yield; }
+    count.add();
+    has_ended.store(true);
+}
+)";
+    const std::string main_function = R"(
+fun main() {
+    const count = Count.{ at: 0 };
+    const has_ended = sync.Atomic![bool]();
+    const a = cor first(count.&, has_ended.&);
+    const b = cor second(count.&, has_ended.&);
+    wait a; wait b;
+    println(count.at);
+}
+)";
+    for (const OptLevel level : {OptLevel::O0, OptLevel::O3}) {
+        const auto bad =
+            run_checked(source + main_function, Sanitizer::Thread, level);
+        INFO(bad.err);
+        CHECK_FALSE(bad.succeeded());
+        CHECK(bad.err.contains("ThreadSanitizer: data race"));
+        CHECK(bad.err.contains("main.sl:"));
+    }
+}
+
+TEST_CASE("build --race knows every way in which coroutines hand on", "[driver][race]")
+{
+    // The same number again, changed by one after the other in an order that is real.
+    const std::string source = R"(
+import std.io;
+import std.sync;
+import std.time;
+struct Count {
+    at: i64;
+    @[unsafe]
+    fun add(self: *Self) {
+        const at = self.at.& as RawPtr;
+        ptr_write![i64](at, ptr_read![i64](at) + 1);
+    }
+}
+fun add(count: *Count) { count.add(); }
+fun add_often(count: *Count) {
+    for _ <- 0..50 { count.add(); yield; time.sleep(time.micros(50)); }
+}
+fun add_and_send(count: *Count, to: Chan![i64]) { count.add(); to <- 1; }
+fun add_and_release(count: *Count, s: *sync.Semaphore) { count.add(); s.release(); }
+fun add_and_finish(count: *Count, wg: *sync.WaitGroup) { count.add(); wg.done(); }
+fun add_locked(count: *Count, m: *sync.Mutex![i64]) {
+    for _ <- 0..200 { const _guard = m.lock(); count.add(); }
+}
+struct Adder { count: *Count; fun drop(self: *mut Self) { self.count.add(); } }
+fun add_when_cancelled(count: *Count, has_begun: Chan![i64]) {
+    const _adder = Adder.{ count: count };
+    has_begun <- 1;
+    for { yield; }
+}
+fun main() {
+    const count = Count.{ at: 0 };
+    for _ <- 0..20 {
+        count.add();
+        wait cor add(count.&);
+        wait cor add_often(count.&);
+        const ch = Chan![i64]();
+        const sending = cor add_and_send(count.&, ch.dup());
+        _ = <-ch;
+        count.add();
+        wait sending;
+        const s = sync.Semaphore(0);
+        const releasing = cor add_and_release(count.&, s.&);
+        s.acquire();
+        count.add();
+        wait releasing;
+        const wg = sync.WaitGroup();
+        wg.add(1);
+        const finishing = cor add_and_finish(count.&, wg.&);
+        wg.wait();
+        count.add();
+        wait finishing;
+        const m = sync.Mutex(0);
+        const one = cor add_locked(count.&, m.&);
+        const two = cor add_locked(count.&, m.&);
+        wait one; wait two;
+        const begun = Chan![i64](cap: 1);
+        const cancelled = cor add_when_cancelled(count.&, begun.dup());
+        _ = <-begun;
+        cancelled.cancel();
+        count.add();
+    }
+    println(count.at);
+}
+)";
+    for (const OptLevel level : {OptLevel::O0, OptLevel::O3}) {
+        const auto good = run_checked(source, Sanitizer::Thread, level);
+        INFO(good.err);
+        CHECK(good.succeeded());
+        CHECK(good.out == "9200\n");
+    }
+}
+
 TEST_CASE("build --race still sees a race between users of different locks", "[driver][race]")
 {
     const std::string body = "        const own = sync.Mutex(0);\n"

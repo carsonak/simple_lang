@@ -5,6 +5,7 @@
 
 #include "mutex.hpp"
 #include "process_threads.hpp"
+#include "race_view.hpp"
 #include "rw_lock.hpp"
 #include "scheduler.hpp"
 #include "turn_hooks.hpp"
@@ -70,14 +71,25 @@ const char* name_of(WaitKind kind)
     return "something";
 }
 
-/// @brief Describes one waiting task on some lines.
-std::string describe(const WaitLink& link)
+/// @brief The same after a message that does not end its line, without the last line's end.
+std::string describe_below(const WaitLink& link)
 {
-    std::string text = std::string("\n  waiting for ") + name_of(link.reason.kind) + ":\n" +
-                       describe_place(link.reason.place, link.function_name);
-    if (const std::uintptr_t started_at = link.waiter->private_.started_at)
-        text += "  in a coroutine started here:\n" + describe_place(started_at, nullptr);
-    text.pop_back(); // the last line's end
+    std::string text = "\n" + describe(link, false);
+    text.pop_back();
+    return text;
+}
+
+/// @brief The functions that wait for the innermost one of a task to return.
+/// @param task Task that waits.
+/// @return A line for each, innermost first.
+std::string describe_callers(Task& task)
+{
+    std::string text;
+    (void)task.look_at_wait([&](const WaitReason&) { // its frames stay while it waits
+        for (const FrameHeader* frame = task.private_.frame->caller; frame != nullptr;
+             frame = frame->caller)
+            text += describe_place(0, frame->function_name);
+    });
     return text;
 }
 
@@ -96,8 +108,20 @@ bool leads_back(const std::vector<WaitLink>& links, const Task& task)
 
 } // namespace
 
+std::string describe(const WaitLink& link, bool with_callers)
+{
+    std::string text = std::string("  waiting for ") + name_of(link.reason.kind) + ":\n" +
+                       describe_place(link.reason.place, link.function_name);
+    if (with_callers)
+        text += describe_callers(*link.waiter);
+    if (const std::uintptr_t started_at = link.waiter->private_.started_at)
+        text += "  in a coroutine started here:\n" + describe_place(started_at, nullptr);
+    return text;
+}
+
 std::vector<WaitLink> follow_waits(Task& first)
 {
+    const Hidden from_race_detector; // looking at other tasks puts nobody in an order
     std::vector<WaitLink> links;
     TaskReference next(first);
     while (next) {
@@ -133,7 +157,7 @@ void stop_if_in_circle(Task& task)
             return;
     std::string text = "coroutines wait for each other";
     for (const WaitLink& link : links)
-        text += describe(link);
+        text += describe_below(link);
     slang_rt_panic("RT0026", text.c_str());
 }
 
@@ -151,7 +175,7 @@ void stop_because_all_wait(const std::vector<TaskReference>& first_tasks)
                 return;
             }
             shown.push_back(link.waiter.get());
-            text += describe(link);
+            text += describe_below(link);
         }
     }
     slang_rt_panic("RT0026", text.c_str());
@@ -171,7 +195,7 @@ void stop_because_left_behind(const std::vector<TaskReference>& tasks)
     for (const TaskReference& task : tasks) {
         const std::vector<WaitLink> links = follow_waits(*task);
         if (!links.empty())
-            text += describe(links.front());
+            text += describe_below(links.front());
     }
     slang_rt_panic("RT0027", text.c_str());
 }

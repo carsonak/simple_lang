@@ -3,6 +3,7 @@
 
 #include "monitor.hpp"
 
+#include "race_view.hpp"
 #include "scheduler.hpp"
 #include "worker.hpp"
 #include "worker_pool.hpp"
@@ -32,6 +33,7 @@ void Monitor::stop()
 
 void Monitor::run()
 {
+    const Hidden from_race_detector;
     WorkerPool& pool = scheduler_.pool();
     while (!is_stopping_.load()) {
         std::size_t newly_stuck = 0;

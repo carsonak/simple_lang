@@ -4,6 +4,7 @@
 
 #include "explore.hpp"
 #include "process_threads.hpp"
+#include "running_calls.hpp"
 #include "scheduler_alone.hpp"
 #include "turn_hooks.hpp"
 
@@ -11,6 +12,7 @@
 
 namespace slang::rt::test {
 std::function<void(std::string_view)> g_on_trap;
+std::function<void(const std::string&)> g_on_message;
 std::size_t g_process_threads = 0;
 } // namespace slang::rt::test
 
@@ -25,6 +27,17 @@ extern "C" void slang_rt_panic(const char* code, const char* message)
 /// @endcond
 
 namespace slang::rt {
+
+std::int64_t number_of_this_thread() noexcept { return 1; }
+std::string calls_of_thread(std::int64_t thread)
+{
+    return thread == 0 ? "" : "  in some calls\n";
+}
+void print_message(const std::string& text)
+{
+    if (test::g_on_message)
+        test::g_on_message(text);
+}
 
 std::size_t count_process_threads() { return test::g_process_threads; }
 

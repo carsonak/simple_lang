@@ -42,6 +42,7 @@ slang_add_simulated_runtime(
     coro/deadlock.cpp
     coro/descriptor.cpp
     coro/detached_tasks.cpp
+    coro/exit_wait.cpp
     coro/frame_memory.cpp
     coro/lock_order.cpp
     coro/monitor.cpp

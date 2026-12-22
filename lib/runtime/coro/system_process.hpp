@@ -57,6 +57,8 @@ struct StartedProgram {
 /// @return 0, or the error negated.
 [[nodiscard]] std::int32_t watch_stop_requests(int& descriptor) noexcept;
 /// @}
+/// @brief Undoes watch_stop_requests(), so that such a request ends this process again.
+void restore_stop_signals() noexcept;
 
 /// @brief The number of this process.
 /// @return As the system counts.
