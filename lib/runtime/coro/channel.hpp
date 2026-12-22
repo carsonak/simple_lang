@@ -106,6 +106,7 @@ private:
 class ReceiveOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Receive; ///< for reports
     /// @brief Starts receiving.
     /// @param channel Channel that the caller keeps alive.
     /// @param value Where the value goes.
@@ -125,6 +126,7 @@ private:
 class SendOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Send; ///< for reports
     /// @brief Starts sending.
     /// @param channel Channel that the caller keeps alive.
     /// @param value The value; the caller owns it still when this is cancelled.

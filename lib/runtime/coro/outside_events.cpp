@@ -48,6 +48,7 @@ WaitNode* OutsideEvents::sleep()
 
 WaitNode* OutsideEvents::claim(std::span<const PollEvent> events)
 {
+    claims_under_way_.fetch_add(1); // before anybody is taken out
     WaitNode* chain = nullptr;
     WaitNode** end = &chain;
     for (const PollEvent& event : events) {

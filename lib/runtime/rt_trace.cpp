@@ -720,30 +720,45 @@ void set_coroutine_start(std::uintptr_t spawned_at)
     t_coroutine_start = spawned_at;
 }
 
-void print_trace(std::FILE* out)
-{
 #if defined(__linux__)
-    Walk walk;
-    _Unwind_Backtrace(record_frame, &walk);
+namespace {
 
-    // Inside `slangc run`, the executable is the compiler, whose own frames
-    // are not the program's; the program's code is registered as for a
-    // debugger, unless `--trace=none` left it out.
-    const bool in_compiler = &__jit_debug_descriptor != nullptr;
-    const Executable exe = in_compiler ? Executable{} : map_executable();
-    std::vector<Image> images;
-    if (exe.data != nullptr)
-        images.emplace_back(exe.data, exe.size, exe.bias);
-    if (in_compiler) {
+/// @brief The symbols and lines of the program, read for one report.
+class Symbols {
+public:
+    Symbols()
+    {
+        // Inside `slangc run`, the executable is the compiler, whose own frames
+        // are not the program's; the program's code is registered as for a
+        // debugger, unless `--trace=none` left it out.
+        const bool in_compiler = &__jit_debug_descriptor != nullptr;
+        if (!in_compiler)
+            executable_ = map_executable();
+        if (executable_.data != nullptr)
+            images_.emplace_back(executable_.data, executable_.size, executable_.bias);
+        if (!in_compiler)
+            return;
         for (const jit_code_entry* e = __jit_debug_descriptor.first_entry; e != nullptr;
              e = e->next_entry)
-            images.emplace_back(reinterpret_cast<const unsigned char*>(e->symfile_addr),
-                                static_cast<std::size_t>(e->symfile_size), 0);
+            images_.emplace_back(reinterpret_cast<const unsigned char*>(e->symfile_addr),
+                                 static_cast<std::size_t>(e->symfile_size), 0);
     }
-    const auto describe = [&images](std::uintptr_t pc) {
+    ~Symbols()
+    {
+        if (executable_.data != nullptr)
+            ::munmap(const_cast<unsigned char*>(executable_.data), executable_.size);
+    }
+    Symbols(const Symbols&) = delete;
+    Symbols& operator=(const Symbols&) = delete;
+
+    /// @brief Looks up an address.
+    /// @param pc Address inside a call.
+    /// @return What is known about it.
+    [[nodiscard]] TraceFrame describe(std::uintptr_t pc) const
+    {
         TraceFrame frame;
         frame.address = pc;
-        for (const Image& image : images) {
+        for (const Image& image : images_) {
             if (auto name = image.function_at(pc)) {
                 frame.name = std::move(*name);
                 image.line_at(pc, frame);
@@ -751,15 +766,42 @@ void print_trace(std::FILE* out)
             }
         }
         return frame;
-    };
+    }
 
+private:
+    Executable executable_;
+    std::vector<Image> images_;
+};
+
+} // namespace
+#endif
+
+std::string format_place(std::uintptr_t code, const char* function)
+{
+    TraceFrame frame;
+    frame.address = code;
+#if defined(__linux__)
+    frame = Symbols().describe(code);
+#endif
+    if (frame.name.empty() && function != nullptr)
+        frame.name = function;
+    return format_frame(frame);
+}
+
+void print_trace(std::FILE* out)
+{
+#if defined(__linux__)
+    Walk walk;
+    _Unwind_Backtrace(record_frame, &walk);
+
+    const Symbols symbols;
     std::string text;
     bool started = false;
     bool named = false;
     bool after_main = false;
     std::string unnamed;
     for (std::size_t i = 0; i < walk.count; ++i) {
-        TraceFrame frame = describe(walk.pcs[i]);
+        TraceFrame frame = symbols.describe(walk.pcs[i]);
         if (!started) {
             // The trap's own frames, in the runtime, come first.
             if (frame.name.empty() || is_runtime(frame.name))
@@ -791,11 +833,9 @@ void print_trace(std::FILE* out)
         return;
     if (t_coroutine_start != 0) {
         text += "  in a coroutine started here:\n";
-        text += format_frame(describe(t_coroutine_start));
+        text += format_frame(symbols.describe(t_coroutine_start));
     }
     std::fputs(text.c_str(), out);
-    if (exe.data != nullptr)
-        ::munmap(const_cast<unsigned char*>(exe.data), exe.size);
 #else
     (void)out;
 #endif

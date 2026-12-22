@@ -3,6 +3,7 @@
 ///        blocked worker is made up for.
 
 #include "coroutine_fixture.hpp"
+#include "scheduler_alone.hpp"
 #include "explore.hpp"
 #include "wait_source_check.hpp"
 
@@ -130,6 +131,7 @@ TEST_CASE("A task that yields lets every other one run first", "[coro][sim]")
 
 TEST_CASE("Tasks woken by a plain thread run", "[coro][sim]")
 {
+    g_process_threads = 100; // so that the scheduler knows of the thread below
     sim::explore("scheduler: wake from outside", scheduler_search(), [] {
         run_program(simulated_workers(2), []() -> TestCoroutine {
             Semaphore semaphore(0);
@@ -142,6 +144,7 @@ TEST_CASE("Tasks woken by a plain thread run", "[coro][sim]")
             outside.join(); // the scheduler must outlive its call
         });
     });
+    g_process_threads = 0;
 }
 
 /// Work that spreads: each call starts two more.

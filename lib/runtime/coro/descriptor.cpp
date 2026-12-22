@@ -3,6 +3,8 @@
 
 #include "descriptor.hpp"
 
+#include <algorithm>
+
 namespace slang::rt {
 
 using sync::LockScope;
@@ -32,6 +34,21 @@ WaitNode** Descriptor::claim_waiters(Side side, WaitNode** chain)
     while (*chain != nullptr)
         chain = &(*chain)->next;
     return chain;
+}
+
+bool Descriptor::does_anybody_wait()
+{
+    const LockScope scope(lock_);
+    return !sides_[0].waiters.empty() || !sides_[1].waiters.empty();
+}
+
+bool WatchedDescriptors::does_anybody_wait()
+{
+    if (!any())
+        return false;
+    const LockScope scope(lock_);
+    return std::ranges::any_of(
+        all_, [](Descriptor& descriptor) { return descriptor.does_anybody_wait(); });
 }
 
 Descriptor* WatchedDescriptors::open(Poller& poller, int fd, int& error)

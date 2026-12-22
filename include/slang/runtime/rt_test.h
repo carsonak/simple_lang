@@ -20,6 +20,10 @@ extern "C" {
 /// @return Number in the first argument, or -1 without one.
 int64_t slang_rt_test_index(void);
 
+/// @brief Whether this program runs a test.
+/// @return 1 after slang_rt_test_index() gave a number, else 0.
+int32_t slang_rt_test_is_running(void);
+
 /// @brief Reports a `check` that does not hold. Threads may call it at once.
 /// @param text Message, without a line end; it is emptied.
 void slang_rt_test_check_failed(SlangString* text);

@@ -93,7 +93,7 @@ void Worker::run_turn(Task& task)
             // A called function is destroyed by its caller, the first one here.
             const FrameHeader& first = *task.private_.frame;
             functions_of(first).destroy(first.handle);
-            const bool is_main = scheduler_.is_main_task(task);
+            const bool is_main = task.private_.is_main;
             task.finish();
             if (is_main)
                 scheduler_.on_main_ended();

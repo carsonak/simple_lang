@@ -13,6 +13,7 @@
 #include "task.hpp"
 
 #include <cstdint>
+#include <vector>
 
 namespace slang::rt {
 
@@ -34,6 +35,10 @@ public:
     ///         not be joined.
     [[nodiscard]] bool cancel_all_and_wait(std::int64_t longest_wait_ns)
         SLANG_EXCLUDES(lock_);
+
+    /// @brief The tasks that are in the list now.
+    /// @return With a reference each, since they may end at any moment.
+    [[nodiscard]] std::vector<TaskReference> list() SLANG_EXCLUDES(lock_);
 
 private:
     sync::Lock lock_;

@@ -32,9 +32,16 @@ public:
     void unlink(WaitNode& node) SLANG_EXCLUDES(lock_);
     /// @brief Hands it to the next one, or leaves it free.
     void release() SLANG_EXCLUDES(lock_);
+    /// @brief The coroutine that has it, for reports.
+    /// @return A reference to no task when it is free, or a thread has it.
+    [[nodiscard]] TaskReference holding_task() const SLANG_EXCLUDES(lock_)
+    {
+        const sync::LockScope scope(lock_);
+        return task_of(owner_);
+    }
 
 private:
-    sync::Lock lock_;
+    mutable sync::Lock lock_;
     bool is_held_ SLANG_GUARDED_BY(lock_) = false;
     LockOwner owner_ SLANG_GUARDED_BY(lock_) = nullptr;
     WaitList waiters_ SLANG_GUARDED_BY(lock_);
@@ -44,6 +51,7 @@ private:
 class LockOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Mutex; ///< for reports
     /// @brief Starts waiting for the mutex.
     /// @param mutex Mutex that the caller keeps alive.
     /// @return Whether the caller has to stop.

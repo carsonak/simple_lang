@@ -72,6 +72,7 @@ void WorkerPool::work_was_added()
 void WorkerPool::rest(Worker& worker)
 {
     bool watches = false;
+    bool is_last = false;
     {
         const LockScope scope(lock_);
         // Free the place and stop searching first, look second.
@@ -98,7 +99,10 @@ void WorkerPool::rest(Worker& worker)
             watcher_.store(&worker);
             watcher_is_called_ = false;
         }
+        is_last = count_awake() == 0;
     }
+    if (is_last)
+        scheduler_.on_all_sleep();
     if (watches)
         watch(worker);
     else
@@ -112,8 +116,10 @@ void WorkerPool::watch(Worker& worker)
         WaitNode* const due = events.sleep();
         {
             const LockScope scope(lock_);
-            if (due == nullptr && !watcher_is_called_)
+            if (due == nullptr && !watcher_is_called_) {
+                events.wake(due);
                 continue; // called because of an earlier deadline, or it was taken back
+            }
             watcher_.store(nullptr);
             if (!watcher_is_called_) {
                 take_place();
@@ -121,7 +127,7 @@ void WorkerPool::watch(Worker& worker)
                 searching_.fetch_add(1);    // do not wake another one for nothing
             }
         }
-        wake_all(due);
+        events.wake(due);
         return;
     }
 }
@@ -154,6 +160,20 @@ void WorkerPool::add_place()
 }
 
 void WorkerPool::remove_place() { take_place(); }
+
+std::size_t WorkerPool::count_threads()
+{
+    const LockScope scope(lock_);
+    return static_cast<std::size_t>(std::ranges::count_if(
+        workers_, [](const auto& worker) { return worker->has_own_thread; }));
+}
+
+void WorkerPool::main_has_left()
+{
+    add_place(); // first, so that all do not seem to sleep while a task of its lane is ready
+    const LockScope scope(lock_);
+    main_has_left_ = true;
+}
 
 void WorkerPool::sleep_until_somebody_runs(sync::Signal& signal)
 {

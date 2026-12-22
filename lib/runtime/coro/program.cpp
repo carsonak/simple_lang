@@ -6,6 +6,8 @@
 #include "coroutine_memory.hpp"
 #include "program_settings.hpp"
 
+#include "slang/runtime/rt_test.h"
+
 #include <memory>
 
 namespace slang::rt {
@@ -42,6 +44,8 @@ bool end_program()
     Scheduler* const scheduler = Scheduler::current();
     if (scheduler == nullptr)
         return true;
+    if (slang_rt_test_is_running() != 0)
+        scheduler->stop_if_tasks_are_left(kLongestGoodbyeNs);
     if (!scheduler->end_detached_tasks(kLongestGoodbyeNs))
         return false;
     delete scheduler;

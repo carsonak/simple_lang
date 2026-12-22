@@ -35,6 +35,7 @@ private:
 /// @brief `group.wait_all()`
 class WaitGroupOperation : public WaitOperation {
 public:
+    static constexpr WaitKind kKind = WaitKind::WaitGroup; ///< for reports
     using WaitOperation::WaitOperation;
     /// @brief Starts waiting for the count to be 0.
     /// @param group Group that the caller keeps alive.

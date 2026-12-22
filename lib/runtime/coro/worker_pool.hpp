@@ -99,6 +99,21 @@ public:
     /// @param worker Worker of this pool.
     void wake(Worker& worker);
 
+    /// @brief The thread of `main` runs no more tasks: another worker may.
+    void main_has_left();
+
+    /// @brief Whether every worker sleeps, so that only something outside can go on.
+    /// @return False while a worker runs, blocks, or is on its way to sleep or to wake.
+    [[nodiscard]] bool do_all_sleep()
+    {
+        const sync::LockScope scope(lock_);
+        return count_awake() == 0;
+    }
+
+    /// @brief Threads that the pool has started.
+    /// @return Their number; the thread of `main` is not one of them.
+    [[nodiscard]] std::size_t count_threads();
+
     /// @brief Calls @p visit for every worker.
     /// @param visit Function of a Worker&, called under the pool's lock.
     template <class Visit>
@@ -129,6 +144,11 @@ private:
         return watcher_.load() != nullptr && !watcher_is_called_;
     }
     void call_watcher() SLANG_REQUIRES(lock_);
+    [[nodiscard]] std::size_t count_awake() const SLANG_REQUIRES(lock_)
+    {
+        const std::size_t asleep = sleepers_.size() + (can_call_watcher() ? 1U : 0U);
+        return workers_.size() - asleep - (main_has_left_ ? 1U : 0U);
+    }
 
     Scheduler& scheduler_;
     const Limits limits_;
@@ -139,6 +159,7 @@ private:
     // it also takes its place, as with sleepers_.
     sync::Atomic<Worker*> watcher_{nullptr}; // changed under the lock
     bool watcher_is_called_ SLANG_GUARDED_BY(lock_) = false;
+    bool main_has_left_ SLANG_GUARDED_BY(lock_) = false;
     sync::Atomic<std::int64_t> free_places_; // below 0: is_crowded()
     sync::Atomic<std::uint32_t> searching_{0};
     sync::Atomic<bool> stopping_{false};

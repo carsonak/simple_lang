@@ -21,10 +21,12 @@
 #define SLANG_RUNTIME_CORO_TASK_HPP
 
 #include "sync_layer.hpp"
+#include "wait_reason.hpp"
 #include "wait_record.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace slang::rt {
 
@@ -81,9 +83,11 @@ public:
         std::uint32_t cleanup_depth = 0;  ///< above 0 in destructors, which are not cancelled
         std::uint32_t operations_left = 0; ///< until it has to yield, see WaitOperation
         bool has_result = true;           ///< false when it was cancelled before its end
+        bool is_main = false;             ///< the one of Scheduler::run_main()
         ResultDestructor destroy_result = nullptr;
         std::size_t block_bytes = 0;      ///< the task with its result
         std::uintptr_t started_at = 0;    ///< code address of the `cor`, for reports
+        WaitReason wait_reason;           ///< of its last wait, see look_at_wait()
         void* call_trace = nullptr;       ///< of `--instrument-functions`
     };
     Private private_;
@@ -137,6 +141,23 @@ public:
     [[nodiscard]] bool begin_wait(WaitRecord& record);
     /// @brief Forgets the current wait. Afterwards nobody reaches its record from here.
     void end_wait();
+    /// @brief Shows what the task waits for. Any thread.
+    /// @param look Called with the WaitReason while the task cannot go on, so that what is
+    ///        waited for is alive. Not called when the task runs, or was woken.
+    /// @return Whether it has waited all the time, so that what `look` saw is right.
+    template <class Look>
+    bool look_at_wait(Look look)
+    {
+        // The reason was written before begin_wait() took the lock, and is not written
+        // again before end_wait() has taken it.
+        const sync::LockScope scope(lock_);
+        if (current_wait_ == nullptr || !current_wait_->is_open())
+            return false;
+        look(private_.wait_reason);
+        // Ended meanwhile, for example by handing over a lock: then the task itself is
+        // the holder that `look` has seen.
+        return current_wait_->is_open();
+    }
     /// @brief Lets it go on after its wait was claimed. For WaitRecord::wake().
     void wake_after_claim();
     /// @}
@@ -169,6 +190,42 @@ private:
     WaitRecord* current_wait_ SLANG_GUARDED_BY(lock_) = nullptr;
     WaitList joiners_ SLANG_GUARDED_BY(lock_);
     bool is_detached_ SLANG_GUARDED_BY(lock_) = false;
+};
+
+/// @brief Keeps a task from being freed.
+class TaskReference {
+public:
+    TaskReference() = default; ///< to no task
+    /// @brief Adds a reference.
+    /// @param task Task that is alive because somebody else has one.
+    explicit TaskReference(Task& task) noexcept : task_(&task) { task.add_reference(); }
+    TaskReference(const TaskReference& other) noexcept : task_(other.task_)
+    {
+        if (task_ != nullptr)
+            task_->add_reference();
+    }
+    TaskReference(TaskReference&& other) noexcept
+        : task_(std::exchange(other.task_, nullptr))
+    {
+    }
+    TaskReference& operator=(TaskReference other) noexcept
+    {
+        std::swap(task_, other.task_);
+        return *this;
+    }
+    ~TaskReference()
+    {
+        if (task_ != nullptr)
+            task_->drop_reference();
+    }
+
+    [[nodiscard]] Task* get() const noexcept { return task_; }
+    Task* operator->() const noexcept { return task_; }
+    Task& operator*() const noexcept { return *task_; }
+    explicit operator bool() const noexcept { return task_ != nullptr; }
+
+private:
+    Task* task_ = nullptr;
 };
 
 /// @brief Where a task that became ready is put.

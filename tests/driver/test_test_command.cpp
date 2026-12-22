@@ -183,6 +183,30 @@ fun one(n: i64) { check(n == 1, msg: f"n is {n}"); }
     CHECK(all.out.contains("error: bad\n"));
 }
 
+TEST_CASE("A test that leaves a coroutine waiting fails",
+          "[driver][test_command]")
+{
+    const Project project;
+    project.write("src/c/c_test.sl", R"(import std.time;
+fun receive(ch: Chan![i64]) { _ = <-ch; }
+fun nap() { time.sleep(time.millis(5)); }
+@[test] fun left_behind() { const ch = Chan![i64](); cor receive(ch.dup()); }
+@[test] fun ends_soon() { cor nap(); }
+@[test] fun is_told() {
+    const ch = Chan![i64]();
+    cor receive(ch.dup());
+    ch <- 1;
+}
+@[test] fun waits_for_it() { const ch = Chan![i64](); wait cor receive(ch.dup()); }
+)");
+    const Outcome all = run_tests({project.at("")});
+    INFO(all.out << all.err);
+    CHECK(all.status == 1);
+    CHECK(all.out.ends_with("\n2 passed, 2 failed\n"));
+    CHECK(all.out.contains("left_behind (c_test.sl:4): stopped with RT0027"));
+    CHECK(all.out.contains("waits_for_it (c_test.sl:11): stopped with RT0026"));
+}
+
 TEST_CASE("A lot of output hides neither a failed check nor the reason of a stop",
           "[driver][test_command]")
 {

@@ -45,6 +45,7 @@ private:
 class AcquireOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Semaphore; ///< for reports
     /// @brief Starts waiting for a permit.
     /// @param semaphore Semaphore that the caller keeps alive.
     /// @return Whether the caller has to stop.

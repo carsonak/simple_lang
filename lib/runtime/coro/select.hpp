@@ -28,6 +28,7 @@ struct SelectArm {
 class SelectOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Select; ///< for reports
 
     /// @brief Starts waiting for the first arm.
     /// @param arms Array that lives as long as the operation.

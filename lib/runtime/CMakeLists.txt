@@ -14,6 +14,7 @@ set(
     rt_trace.cpp
     coro/channel.cpp
     coro/coroutine_memory.cpp
+    coro/deadlock.cpp
     coro/descriptor.cpp
     coro/detached_tasks.cpp
     coro/epoll_poller.cpp
@@ -25,6 +26,7 @@ set(
     coro/outside_events.cpp
     coro/program.cpp
     coro/posix_io.cpp
+    coro/process_threads.cpp
     coro/program_settings.cpp
     coro/ready_queue.cpp
     coro/real_sync.cpp

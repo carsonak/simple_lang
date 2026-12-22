@@ -6,6 +6,7 @@
 ///
 ///     bool start(arguments...);   // true: the caller has to stop until it is woken
 ///     bool finish(Result& out);   // false: cancelled, `out` is not set
+///     static constexpr WaitKind kKind; // for reports
 ///
 /// `start` has three steps:
 ///  1. was_cancelled_before() -> return false.
@@ -25,6 +26,7 @@
 #ifndef SLANG_RUNTIME_CORO_WAIT_OPERATION_HPP
 #define SLANG_RUNTIME_CORO_WAIT_OPERATION_HPP
 
+#include "deadlock.hpp"
 #include "sync_layer.hpp"
 #include "task.hpp"
 #include "wait_record.hpp"
@@ -37,6 +39,7 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <type_traits>
 
 namespace slang::rt {
 
@@ -74,7 +77,11 @@ protected:
     /// @return Whether the caller has to stop.
     [[nodiscard]] bool stop_until_woken()
     {
-        waits_ = record_.task() == nullptr || record_.task()->begin_wait(record_);
+        Task* const task = record_.task();
+        waits_ = task == nullptr || task->begin_wait(record_);
+        // Only waits for something that a certain task holds can close a circle.
+        if (waits_ && task != nullptr && has_holder(task->private_.wait_reason.kind))
+            stop_if_in_circle(*task);
         return waits_;
     }
 
@@ -94,8 +101,25 @@ protected:
     WaitRecord record_;
 
 private:
+    static bool has_holder(WaitKind kind) noexcept
+    {
+        return kind == WaitKind::Task || kind == WaitKind::Mutex || kind == WaitKind::RwLock;
+    }
+
     bool waits_ = false;
 };
+
+/// @brief What an operation waits for, out of the arguments of its `start`.
+/// @param first The first one; the others do not matter.
+/// @return It, when it is a pointer.
+template <class First, class... Others>
+const void* waited_thing(First first, Others... /*others*/) noexcept
+{
+    if constexpr (std::is_pointer_v<First>)
+        return first;
+    else
+        return nullptr;
+}
 
 /// @brief Runs an operation on a thread that cannot stop its function, only sleep.
 /// @tparam Operation Class derived from WaitOperation.
@@ -118,7 +142,7 @@ Result run_in_thread(Arguments... arguments)
 }
 
 /// @brief First half of an operation in a coroutine.
-/// @tparam Operation Class derived from WaitOperation.
+/// @tparam Operation Class derived from WaitOperation; its `kKind` says what it waits for.
 /// @param storage SLANG_WAIT_OPERATION_BYTES in the frame, kept until the second half.
 /// @param task Task that is running.
 /// @param arguments For Operation::start().
@@ -130,6 +154,8 @@ std::int32_t start_in_coroutine(void* storage, Task& task, Arguments... argument
     static_assert(sizeof(Operation) <= SLANG_WAIT_OPERATION_BYTES);
 #endif
     static_assert(alignof(Operation) <= 16);
+    task.private_.wait_reason.kind = Operation::kKind;
+    task.private_.wait_reason.thing = waited_thing(arguments...);
     if ((new (storage) Operation(task))->start(arguments...)) {
         task.private_.stop_reason = StopReason::Waits;
         return 1;

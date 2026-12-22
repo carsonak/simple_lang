@@ -72,13 +72,15 @@ public:
     ///        watches. Any thread.
     void look_outside();
 
-    /// @brief Whether @p task is the one of run_main().
-    /// @param task Task that is running.
-    /// @return True for `main`.
-    [[nodiscard]] bool is_main_task(const Task& task) const noexcept
-    {
-        return &task == main_task_;
-    }
+    /// @brief Called when the last worker is about to sleep. Stops the program when
+    ///        nothing can go on any more, see deadlock.hpp.
+    void on_all_sleep();
+
+    /// @brief At the end of a test: lets its detached tasks run until all of them wait,
+    ///        and stops the program when they would wait forever.
+    /// @param longest_wait_ns How long to wait for tasks that run on and on.
+    void stop_if_tasks_are_left(std::int64_t longest_wait_ns);
+
     /// @brief Lets run_main() return. Called after the task of `main` has finished.
     void on_main_ended();
 
@@ -113,9 +115,11 @@ private:
     OutsideEvents events_;
     WorkerPool pool_;
     Monitor monitor_;
-    const Task* main_task_ = nullptr; // set before any other thread can see it
+    Task* main_task_ = nullptr; // set before any other thread can see it; gone after main
     Worker* main_worker_ = nullptr;
     sync::Atomic<bool> main_has_ended_{false};
+    sync::Atomic<sync::Signal*> waits_until_all_sleep_{nullptr};
+    sync::Atomic<bool> has_reported_deadlock_{false};
 };
 
 } // namespace slang::rt

@@ -19,6 +19,7 @@ namespace slang::rt {
 /// @brief `wait t`: waits until a task is done and takes its result.
 class JoinOperation : public WaitOperation {
 public:
+    static constexpr WaitKind kKind = WaitKind::Task; ///< for reports
     using WaitOperation::WaitOperation;
 
     /// @brief Starts waiting.
@@ -43,6 +44,7 @@ private:
 ///        JoinOperation, or still has the running task.
 class DoneWithinOperation : public WaitOperation {
 public:
+    static constexpr WaitKind kKind = WaitKind::TaskForAWhile; ///< for reports
     using WaitOperation::WaitOperation;
 
     /// @brief Starts waiting.
@@ -71,6 +73,7 @@ private:
 ///        handle back.
 class DropOperation : public WaitOperation {
 public:
+    static constexpr WaitKind kKind = WaitKind::Task; ///< for reports
     /// @brief A drop in a coroutine.
     /// @param task Task that is running.
     explicit DropOperation(Task& task) noexcept : WaitOperation(protect(task)) {}

@@ -155,3 +155,5 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0023](RT0023.md) | lock taken twice by one coroutine |
 | [RT0024](RT0024.md) | wait group counted below zero |
 | [RT0025](RT0025.md) | channel with a negative capacity |
+| [RT0026](RT0026.md) | coroutines that wait forever |
+| [RT0027](RT0027.md) | coroutines left waiting at the end of a test |

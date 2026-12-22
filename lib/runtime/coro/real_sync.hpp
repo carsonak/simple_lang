@@ -161,10 +161,10 @@ private:
 };
 
 /// @brief Tells running threads apart.
-/// @return An address that no other running thread gets.
+/// @return An even address that no other running thread gets.
 inline const void* this_thread() noexcept
 {
-    static thread_local const char address_of_this = 0;
+    alignas(2) static thread_local const char address_of_this = 0;
     return &address_of_this;
 }
 

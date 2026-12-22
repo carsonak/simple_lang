@@ -23,6 +23,8 @@ namespace {
 
 /// Whether a `check` of this test did not hold.
 std::atomic<bool> g_has_failed{false};
+/// Whether the program was started to run one test.
+std::atomic<bool> g_is_running{false};
 
 /// @brief Returns an argument of the program.
 /// @param index Its place.
@@ -72,9 +74,12 @@ int64_t slang_rt_test_index(void)
     int64_t index = -1;
     const auto [end, error] =
         std::from_chars(text.data(), text.data() + text.size(), index);
-    return error == std::errc{} && end == text.data() + text.size() ? index
-                                                                    : -1;
+    const bool is_number = error == std::errc{} && end == text.data() + text.size();
+    g_is_running.store(is_number);
+    return is_number ? index : -1;
 }
+
+int32_t slang_rt_test_is_running(void) { return g_is_running.load() ? 1 : 0; }
 
 void slang_rt_test_check_failed(SlangString* text)
 {

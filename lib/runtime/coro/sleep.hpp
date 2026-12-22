@@ -19,6 +19,7 @@ namespace slang::rt {
 class SleepOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Time; ///< for reports
     /// @brief Starts to sleep.
     /// @param duration_ns How long; nothing is waited for when it is not above 0.
     /// @return Whether the caller has to stop.

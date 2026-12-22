@@ -63,13 +63,30 @@ public:
     /// @param descriptor What open() gave; nobody may use it any more.
     void close(Descriptor& descriptor) { descriptors_.close(poller_, descriptor); }
 
+    /// @brief Whether an event may still wake somebody. Slower and exact, unlike
+    ///        is_anything_awaited(), for which an open descriptor is enough.
+    /// @return False when nobody waits for the time or a descriptor, and nobody who did is
+    ///         about to be woken. Look for ready tasks after this, not before.
+    [[nodiscard]] bool can_wake_somebody()
+    {
+        // Whoever claims waiters first counts, then takes them out, then wakes them.
+        return earliest() != kNever || descriptors_.does_anybody_wait() ||
+               claims_under_way_.load() > 0;
+    }
     /// @brief Ends the waits for what has happened. Does not sleep. Any thread.
-    /// @return The waiters, for wake_all(), or null.
+    /// @return The waiters, for wake(), which has to follow; or null.
     [[nodiscard]] WaitNode* claim_due();
 
     /// @brief Sleeps until something has happened or call_watcher(). For the watcher.
     /// @return As claim_due(); null when it was only called.
     [[nodiscard]] WaitNode* sleep();
+    /// @brief Wakes those whose waits were ended.
+    /// @param chain What claim_due() or sleep() gave, also if that is null.
+    void wake(WaitNode* chain)
+    {
+        wake_all(chain);
+        claims_under_way_.fetch_sub(1);
+    }
     /// @brief Ends the current or the next sleep(). Any thread.
     void call_watcher() { poller_.wake(); }
 
@@ -88,6 +105,7 @@ private:
     Poller poller_;
     WatchedDescriptors descriptors_;
     sync::Atomic<std::int64_t> watcher_sleeps_until_{kIsAwake};
+    sync::Atomic<std::uint32_t> claims_under_way_{0};
 };
 
 } // namespace slang::rt

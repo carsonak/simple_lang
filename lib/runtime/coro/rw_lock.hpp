@@ -40,6 +40,13 @@ public:
     /// @brief Gives it back.
     /// @param access What it was taken for.
     void release(Access access) SLANG_EXCLUDES(lock_);
+    /// @brief The coroutine that writes, for reports.
+    /// @return A reference to no task when nobody writes, or a thread does.
+    [[nodiscard]] TaskReference writing_task() const SLANG_EXCLUDES(lock_)
+    {
+        const sync::LockScope scope(lock_);
+        return task_of(writer_);
+    }
 
 private:
     [[nodiscard]] bool is_free_for(Access access) const SLANG_REQUIRES(lock_)
@@ -51,7 +58,7 @@ private:
     /// ends with this.
     [[nodiscard]] WaitNode* admit_waiters() SLANG_REQUIRES(lock_);
 
-    sync::Lock lock_;
+    mutable sync::Lock lock_;
     std::uint32_t readers_ SLANG_GUARDED_BY(lock_) = 0;
     bool has_writer_ SLANG_GUARDED_BY(lock_) = false;
     LockOwner writer_ SLANG_GUARDED_BY(lock_) = nullptr;
@@ -64,6 +71,7 @@ template <Access kAccess>
 class RwLockOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::RwLock; ///< for reports
     /// @brief Starts waiting for the lock.
     /// @param lock Lock that the caller keeps alive.
     /// @return Whether the caller has to stop.

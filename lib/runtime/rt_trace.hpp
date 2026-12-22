@@ -40,6 +40,12 @@ struct TraceFrame {
 /// @return The line, ending in a newline.
 [[nodiscard]] std::string format_frame(const TraceFrame& frame);
 
+/// @brief Describes one address of the program.
+/// @param code Address inside a call.
+/// @param function Name to use when there is no symbol, or null.
+/// @return As format_frame().
+[[nodiscard]] std::string format_place(std::uintptr_t code, const char* function);
+
 /// @brief Writes the calls that led here to @p out, most recent first.
 ///
 /// Frames of the runtime itself are left out, and the walk ends at the

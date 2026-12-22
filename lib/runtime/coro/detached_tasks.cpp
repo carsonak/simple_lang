@@ -33,6 +33,15 @@ void DetachedTasks::remove(Task& task)
         waiting_->wake();
 }
 
+std::vector<TaskReference> DetachedTasks::list()
+{
+    const LockScope scope(lock_);
+    std::vector<TaskReference> tasks;
+    for (Task* task = first_; task != nullptr; task = task->next_detached)
+        tasks.emplace_back(*task);
+    return tasks;
+}
+
 bool DetachedTasks::cancel_all_and_wait(std::int64_t longest_wait_ns)
 {
     const std::int64_t deadline = sync::now_ns() + longest_wait_ns;

@@ -1,0 +1,166 @@
+/// @file
+/// @brief Following waits from task to task, and the reports.
+
+#include "deadlock.hpp"
+
+#include "mutex.hpp"
+#include "rw_lock.hpp"
+#include "turn_hooks.hpp"
+
+#include "slang/runtime/rt_panic.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
+
+namespace slang::rt {
+
+namespace {
+
+/// @brief Who can end a wait. Called under the lock of the task that waits, which keeps
+///        the thing alive.
+TaskReference holder_of(const WaitReason& reason)
+{
+    switch (reason.kind) {
+    case WaitKind::Task: // the waiter has its handle
+        return TaskReference(*static_cast<Task*>(const_cast<void*>(reason.thing)));
+    case WaitKind::Mutex:
+        return static_cast<const Mutex*>(reason.thing)->holding_task();
+    case WaitKind::RwLock:
+        return static_cast<const RwLock*>(reason.thing)->writing_task();
+    default:
+        return {};
+    }
+}
+
+const char* name_of(WaitKind kind)
+{
+    switch (kind) {
+    case WaitKind::Task:
+        return "another coroutine";
+    case WaitKind::TaskForAWhile:
+        return "another coroutine, for a while";
+    case WaitKind::AnyTask:
+        return "the first of several coroutines";
+    case WaitKind::Send:
+        return "somebody who receives from a channel";
+    case WaitKind::Receive:
+        return "somebody who sends on a channel";
+    case WaitKind::Select:
+        return "one of the channels of a select";
+    case WaitKind::Mutex:
+        return "a Mutex";
+    case WaitKind::RwLock:
+        return "a RwLock";
+    case WaitKind::Semaphore:
+        return "a Semaphore";
+    case WaitKind::WaitGroup:
+        return "a WaitGroup";
+    case WaitKind::Time:
+        return "a time";
+    case WaitKind::Descriptor:
+        return "input or output";
+    }
+    return "something";
+}
+
+/// @brief Describes one waiting task on some lines.
+std::string describe(const WaitLink& link)
+{
+    std::string text = std::string("\n  waiting for ") + name_of(link.reason.kind) + ":\n" +
+                       describe_place(link.reason.place, link.function_name);
+    if (const std::uintptr_t started_at = link.waiter->private_.started_at)
+        text += "  in a coroutine started here:\n" + describe_place(started_at, nullptr);
+    text.pop_back(); // the last line's end
+    return text;
+}
+
+/// @brief Whether two looks have found the same waits.
+bool is_same(const std::vector<WaitLink>& a, const std::vector<WaitLink>& b)
+{
+    return std::ranges::equal(a, b, [](const WaitLink& x, const WaitLink& y) {
+        return x.waiter.get() == y.waiter.get() && x.reason.thing == y.reason.thing;
+    });
+}
+
+bool leads_back(const std::vector<WaitLink>& links, const Task& task)
+{
+    return !links.empty() && links.back().holder.get() == &task;
+}
+
+} // namespace
+
+std::vector<WaitLink> follow_waits(Task& first)
+{
+    std::vector<WaitLink> links;
+    TaskReference next(first);
+    while (next) {
+        WaitLink link;
+        const bool waits = next->look_at_wait([&](const WaitReason& reason) {
+            link.reason = reason;
+            link.function_name = next->private_.frame->function_name;
+            link.holder = holder_of(reason);
+        });
+        if (!waits)
+            break;
+        link.waiter = std::move(next);
+        next = link.holder;
+        links.push_back(std::move(link));
+        if (std::ranges::any_of(links, [&](const WaitLink& seen) {
+                return seen.waiter.get() == next.get();
+            }))
+            break;
+    }
+    return links;
+}
+
+void stop_if_in_circle(Task& task)
+{
+    const std::vector<WaitLink> links = follow_waits(task);
+    if (!leads_back(links, task))
+        return;
+    // The links were not seen at the same time: one may have been gone before the next
+    // one was there. But whoever waits for this task is stuck, because it does not run.
+    // So the last link stays, and seen after that the one before it stays too, and so on.
+    for (std::size_t look = 1; look < links.size(); ++look)
+        if (!is_same(links, follow_waits(task)))
+            return;
+    std::string text = "coroutines wait for each other";
+    for (const WaitLink& link : links)
+        text += describe(link);
+    slang_rt_panic("RT0026", text.c_str());
+}
+
+void stop_because_all_wait(const std::vector<TaskReference>& first_tasks)
+{
+    constexpr std::size_t kMostShown = 20;
+    std::vector<const Task*> shown;
+    std::string text = "every coroutine waits, and nothing is left that could wake one";
+    for (const TaskReference& first : first_tasks) {
+        for (const WaitLink& link : follow_waits(*first)) {
+            if (std::ranges::contains(shown, link.waiter.get()))
+                break; // and so were those after it
+            if (shown.size() == kMostShown) {
+                slang_rt_panic("RT0026", (text + "\n  and more").c_str());
+                return;
+            }
+            shown.push_back(link.waiter.get());
+            text += describe(link);
+        }
+    }
+    slang_rt_panic("RT0026", text.c_str());
+}
+
+void stop_because_left_behind(const std::vector<TaskReference>& tasks)
+{
+    std::string text = "the test has ended, but coroutines still wait";
+    for (const TaskReference& task : tasks) {
+        const std::vector<WaitLink> links = follow_waits(*task);
+        if (!links.empty())
+            text += describe(links.front());
+    }
+    slang_rt_panic("RT0027", text.c_str());
+}
+
+} // namespace slang::rt

@@ -28,6 +28,11 @@ void on_task_started() noexcept { slang_rt_profile_record_coro_spawn(); }
 
 void on_task_yields() noexcept { slang_rt_profile_record_coro_yield(); }
 
+std::string describe_place(std::uintptr_t code, const char* function)
+{
+    return format_place(code, function);
+}
+
 void on_task_destroyed(Task& task) noexcept
 {
     destroy_trace_stack(task.private_.call_trace);

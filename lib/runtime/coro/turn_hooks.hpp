@@ -9,6 +9,9 @@
 
 #include "task.hpp"
 
+#include <cstdint>
+#include <string>
+
 namespace slang::rt {
 
 /// @brief A thread of the pool has begun; called on it.
@@ -27,6 +30,12 @@ void on_task_started() noexcept;
 
 /// @brief A task goes back to its queue.
 void on_task_yields() noexcept;
+
+/// @brief Says where in the program something is, for a report.
+/// @param code Address inside a call.
+/// @param function Name of the function if known, for a program without symbols; or null.
+/// @return A line as in the trace of a trap, with its end.
+[[nodiscard]] std::string describe_place(std::uintptr_t code, const char* function);
 
 /// @brief A task is freed.
 /// @param task The task.

@@ -133,8 +133,12 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         test_concurrency
         SOURCES
             runtime/coro/scheduler_alone.cpp
+            runtime/coro/simulated_poller.cpp
+            runtime/coro/test_deadlock.cpp
+            runtime/coro/test_descriptors.cpp
             runtime/coro/test_scheduler.cpp
             runtime/coro/test_tasks.cpp
+            runtime/coro/test_time.cpp
             runtime/coro/test_wait_sources.cpp
             runtime/simulator/test_planted_bugs.cpp
             runtime/simulator/test_replay.cpp

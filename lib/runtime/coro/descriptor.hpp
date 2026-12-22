@@ -65,6 +65,9 @@ public:
     /// @param chain Where the waiters are added, for wake_all().
     /// @return Where the next one is to be added.
     WaitNode** claim_waiters(Side side, WaitNode** chain) SLANG_EXCLUDES(lock_);
+    /// @brief Whether somebody waits for a change.
+    /// @return True for either side.
+    [[nodiscard]] bool does_anybody_wait() SLANG_EXCLUDES(lock_);
 
 private:
     friend class WatchedDescriptors;
@@ -99,6 +102,9 @@ public:
     /// @brief Whether there are any.
     /// @return True while at least one is open.
     [[nodiscard]] bool any() const noexcept { return open_count_.load() > 0; }
+    /// @brief Whether somebody waits for one of them.
+    /// @return False when all are only open.
+    [[nodiscard]] bool does_anybody_wait() SLANG_EXCLUDES(lock_);
 
 private:
     sync::Lock lock_;
@@ -111,6 +117,7 @@ private:
 class ReadinessOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
+    static constexpr WaitKind kKind = WaitKind::Descriptor; ///< for reports
     /// @brief Starts to wait.
     /// @param descriptor Descriptor that stays open meanwhile.
     /// @param side Reading or writing.
