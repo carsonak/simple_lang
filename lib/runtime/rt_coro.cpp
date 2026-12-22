@@ -1303,6 +1303,12 @@ void slang_rt_coro_run_main(void* frame)
     scheduler().run_main(main_task);
 }
 
+void slang_rt_coro_shutdown(void)
+{
+    if (g_scheduler_created.load(std::memory_order_acquire))
+        scheduler().shutdown();
+}
+
 void slang_rt_coro_prep_yield(void* frame)
 {
     static_cast<SlangTask*>(frame)->suspend_op = kSuspendYield;

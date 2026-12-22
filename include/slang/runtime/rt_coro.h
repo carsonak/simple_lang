@@ -43,6 +43,9 @@ SlangTask* slang_rt_coro_spawn_frame(void* frame);
 /// @param frame Initialized `SlangCoroFrame*` for `main$coro`.
 void slang_rt_coro_run_main(void* frame);
 
+/// @brief Stops and joins all scheduler worker and monitor threads, resetting state for re-entrant JIT runs.
+void slang_rt_coro_shutdown(void);
+
 /// @brief Marks @p frame to yield cooperatively at its next `llvm.coro.suspend`.
 /// @param frame Active coroutine frame header.
 void slang_rt_coro_prep_yield(void* frame);

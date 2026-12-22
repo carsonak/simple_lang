@@ -312,8 +312,9 @@ struct JitEngine::Impl {
 JitEngine::JitEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 JitEngine::~JitEngine()
 {
-    // Detached tasks may still run the code that is about to be unmapped.
+    // Detached tasks and worker threads may still run code that is about to be unmapped.
     slang_rt_tasks_finish();
+    slang_rt_coro_shutdown();
 }
 
 std::expected<std::unique_ptr<JitEngine>, std::string>
