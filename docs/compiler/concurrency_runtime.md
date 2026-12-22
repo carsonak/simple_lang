@@ -60,6 +60,7 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 - **Nobody left** (`RT0026`): when all workers sleep, no timer runs and no descriptor is waited for, nothing can wake a waiting task any more. `Scheduler::on_all_sleep` finds this. A program without a scheduler is asked when its only thread is about to wait.
 - **Left behind by a test** (`RT0027`): `slangc test` looks at the detached tasks when a test returns.
 - **Locks in different orders** (`RT0028`), with `--race`: `LockOrder` remembers which lock was taken while which other was held, and reports an order that contradicts it, even when the run itself did not get stuck.
+- **Where**: only the innermost function of a coroutine is on a stack, and none while it waits. Each frame therefore knows its caller and, with `--trace=lines`, the line of its call. `call_places.hpp` follows them for traces and reports, which go on at least to the first function outside of `std`.
 
 ## The end of a program
 
