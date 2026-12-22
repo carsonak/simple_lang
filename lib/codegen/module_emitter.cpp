@@ -26,10 +26,13 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
 #include "slang/hir/module.hpp"
+#include "slang/hir/walk.hpp"
 
 namespace slang::codegen {
 
@@ -177,6 +180,46 @@ bool stmt_uses_coro(const HirStmt* stmt)
             }
         },
         stmt->kind);
+}
+
+/// @brief Returns true if @p root or any directly reachable function uses coroutines or blocking sync primitives.
+bool test_fn_uses_coro(const HirModule& hir, const HirFunction& root)
+{
+    std::unordered_map<std::string_view, const HirFunction*> by_name;
+    by_name.reserve(hir.functions.size());
+    for (const auto& fn : hir.functions)
+        by_name[fn.name] = &fn;
+
+    std::unordered_set<const HirFunction*> visited;
+    std::vector<const HirFunction*> queue{&root};
+    visited.insert(&root);
+    bool found = false;
+
+    for (std::size_t i = 0; i < queue.size() && !found; ++i) {
+        const HirFunction* fn = queue[i];
+        if (fn->body == nullptr)
+            continue;
+        if (block_uses_coro(fn->body.get()))
+            return true;
+        hir::for_each_expression(fn->body.get(), [&](const HirExpr& expr) {
+            if (found)
+                return;
+            if (const auto* call = std::get_if<HirCall>(&expr.kind)) {
+                if (call->callee_name == "slang_rt_mutex_lock" ||
+                    call->callee_name == "slang_rt_sem_acquire" ||
+                    call->callee_name == "slang_rt_wg_wait" ||
+                    call->callee_name == "slang_rt_poll_wait") {
+                    found = true;
+                    return;
+                }
+                if (const auto it = by_name.find(call->callee_name);
+                    it != by_name.end() && visited.insert(it->second).second) {
+                    queue.push_back(it->second);
+                }
+            }
+        });
+    }
+    return found;
 }
 
 /// @brief Returns true if any function in @p hir directly uses `cor`, `wait`, `yield;`, or `select`.
@@ -457,7 +500,10 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
             builder_.CreateStore(no_region, active_region_slot_);
             std::vector<llvm::Value*> args;
             llvm::Value* res = nullptr;
-            if (program_uses_coro_ && meta.is_suspending) {
+            const bool run_as_coro =
+                program_uses_coro_ && meta.is_suspending &&
+                (!meta.is_test || test_fn_uses_coro(hir_, meta));
+            if (run_as_coro) {
                 llvm::Type* rty = lower_type(ret);
                 llvm::AllocaInst* ret_slot =
                     !rty->isVoidTy() ? create_entry_alloca(rty, "main.ret")

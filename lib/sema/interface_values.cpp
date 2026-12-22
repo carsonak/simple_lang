@@ -195,11 +195,6 @@ InterfaceValues::convert(std::unique_ptr<HirExpr> value, TypeId to,
             const std::string derived =
                 Calls(sema_).ensure_derived_dup(source, span);
             sema_.call_edges_[sema_.cur_fn_->name].insert(derived);
-        } else {
-            for (const auto& method :
-                 sema_.mod_.interfaces[target.iface_id].methods)
-                sema_.call_edges_[sema_.cur_fn_->name].insert(
-                    support::format("{}.{}", owner, method.name));
         }
     }
     return std::make_unique<HirExpr>(

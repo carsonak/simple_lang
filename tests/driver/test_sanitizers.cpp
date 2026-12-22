@@ -113,7 +113,10 @@ struct Count {
     }
 }
 fun work(count: *Count) -> i64 {
-    for _ <- 0..1000 { count.add(); }
+    for i <- 0..1000 {
+        if i % 100 == 0 { yield; }
+        count.add();
+    }
     return 0;
 }
 fun main() {
