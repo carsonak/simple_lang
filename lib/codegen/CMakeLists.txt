@@ -6,6 +6,10 @@ add_library(
     comparison.cpp
     constants.cpp
     control_flow.cpp
+    coro_loops.cpp
+    coro_loop_budget.cpp
+    coro_loop_costs.cpp
+    coro_loop_saves.cpp
     coroutines.cpp
     dynamic_values.cpp
     expressions.cpp

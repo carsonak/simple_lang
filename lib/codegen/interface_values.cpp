@@ -97,7 +97,7 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
                 });
         }
         llvm::Function* coro_fn = nullptr;
-        if (program_uses_coro_ && meta->is_suspending) {
+        if (has_coro_copy(*meta)) {
             llvm::Function* raw_coro = coro_fn_map_.at(callee);
             coro_fn = raw_coro;
             if (!meta->allocates) {
@@ -115,7 +115,8 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
             }
         }
         entries.push_back(Coroutines(*this).fn_descriptor(
-            support::format("{}.{}", name, method.name), fn, coro_fn));
+            support::format("{}.{}", name, method.name), fn, coro_fn,
+            meta->is_suspending));
     }
     auto* layout = llvm::ArrayType::get(ptr_ty_, entries.size());
     return new llvm::GlobalVariable(mod_, layout, true,
@@ -143,7 +144,8 @@ llvm::Value* IrEmitter::emit_interface_value(const HirInterfaceValue& made,
 }
 
 llvm::Value* IrEmitter::emit_interface_call(const HirCall& call,
-                                            std::vector<llvm::Value*> args)
+                                            std::vector<llvm::Value*> args,
+                                            bool starts_task)
 {
     llvm::Value* object = args.front();
     args.front() = builder_.CreateExtractValue(object, 0);
@@ -152,7 +154,8 @@ llvm::Value* IrEmitter::emit_interface_call(const HirCall& call,
                      ptr_ty_, builder_.CreateExtractValue(object, 1),
                      kTableHead + call.interface_method));
     const auto& type = std::get<FunctionType>(hir_.types.get(call.type_arg).kind);
-    return Coroutines(*this).emit_descriptor_call(desc_ptr, args, type.ret);
+    return Coroutines(*this).emit_descriptor_call(desc_ptr, args, type.ret,
+                                                  starts_task);
 }
 
 } // namespace slang::codegen

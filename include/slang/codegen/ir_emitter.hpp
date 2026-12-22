@@ -51,6 +51,14 @@ struct EmitOptions {
     std::optional<std::string> unit = {};
 };
 
+/// @brief Tells whether a program starts, waits for or stops coroutines.
+///
+/// Only then do functions get coroutine copies, so the object of a library module
+/// depends on it.
+/// @param hir The whole program.
+/// @return `true` when a function in it uses `cor`, `wait`, `yield;` or `select`.
+[[nodiscard]] bool uses_coroutines(const hir::HirModule& hir);
+
 /// @brief Lowers a verified Typed hir::HirModule into an `llvm::Module` bound to @p backend.
 /// @param backend Owning LLVM 21 backend context.
 /// @param hir_mod Typed HIR module produced by slang::sema::SemanticAnalyzer.

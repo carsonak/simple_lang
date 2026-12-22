@@ -38,14 +38,19 @@ public:
     /// @param fn Suspending HIR function.
     void emit_coro_dual_entry(const HirFunction& fn);
 
-    /// @brief Returns a constant `{ptr plain, ptr coro}` descriptor global for @p name.
+    /// @brief Returns a constant `{ptr plain, ptr coro, ptr start}` descriptor global for @p name.
+    ///
+    /// A call through the descriptor takes `coro` inside a coroutine, or `plain` when
+    /// `coro` is null. `cor` takes `start`, which also exists for a function that
+    /// never waits but has a loop: its ordinary calls stay plain.
     /// @param name Unique symbol stem for the descriptor.
     /// @param plain Plain function pointer (or null when suspending-only).
-    /// @param coro Coroutine ramp function pointer (or null when non-suspending).
+    /// @param coro Coroutine ramp function pointer, or null when there is none.
+    /// @param may_suspend Whether ordinary calls in a coroutine need @p coro.
     /// @return Pointer to the constant descriptor global.
     llvm::GlobalVariable* fn_descriptor(const std::string& name,
                                         llvm::Constant* plain,
-                                        llvm::Constant* coro);
+                                        llvm::Constant* coro, bool may_suspend);
 
     /// @brief Emits a stackless `llvm.coro.suspend(none, false)` point inside the active `$coro`.
     /// @param check_cancel If true, checks cooperative cancellation on resume and unwinds cleanly.
@@ -67,19 +72,21 @@ public:
     /// @param fn_val Closure/function value `{ptr desc, ptr env}`.
     /// @param args Evaluated arguments (including trailing region pointer).
     /// @param ret_ty HIR return type.
+    /// @param starts_task Whether `cor` makes the call, see fn_descriptor().
     /// @return Returned value, or `nullptr` for `void`.
     llvm::Value* emit_indirect_dispatch(llvm::Value* fn_val,
                                         const std::vector<llvm::Value*>& args,
-                                        TypeId ret_ty);
+                                        TypeId ret_ty, bool starts_task = false);
 
     /// @brief Emits a suspending or direct call through an interface method descriptor slot.
-    /// @param desc_ptr Pointer to `{ptr plain, ptr coro}` loaded from the interface vtable.
+    /// @param desc_ptr Pointer to the descriptor loaded from the interface vtable.
     /// @param args Evaluated arguments (self data ptr, user args, trailing region ptr).
     /// @param ret_ty HIR return type.
+    /// @param starts_task Whether `cor` makes the call, see fn_descriptor().
     /// @return Returned value, or `nullptr` for `void`.
     llvm::Value* emit_descriptor_call(llvm::Value* desc_ptr,
                                       const std::vector<llvm::Value*>& args,
-                                      TypeId ret_ty);
+                                      TypeId ret_ty, bool starts_task = false);
 
     /// @brief Starts a call as a single-allocation stackless coroutine `Task![T]`.
     /// @param call Call of a named function, method, interface, or function value.
@@ -99,6 +106,27 @@ public:
 
     /// @brief Emits a cooperative `yield;` point (suspending if inside `$coro`).
     void emit_coro_yield();
+
+    /// @brief Blocks of the check at the head of a loop, see begin_loop_check().
+    struct LoopCheck {
+        llvm::BasicBlock* yield = nullptr; ///< Yields; empty until finish_loop_check().
+        llvm::BasicBlock* turn = nullptr;  ///< The turn of the loop itself.
+    };
+
+    /// @brief Asks at the head of a loop, before anything else of a turn, whether to yield.
+    ///
+    /// The builder has to be in the loop's empty header and moves to the block
+    /// where the turn begins. The code is right as it is, with a question on
+    /// every turn; `CoroLoopsPass` makes it cheap and relies on this shape.
+    /// @return Blocks to give to finish_loop_check() once the body is emitted.
+    LoopCheck begin_loop_check();
+
+    /// @brief Fills in the block that yields, or leaves the function when cancelled.
+    ///
+    /// Comes after the body: only then are the ownership flags known that the
+    /// cleanup of a cancelled coroutine reads. The builder stays where it is.
+    /// @param check Result of begin_loop_check(); `cleanups_` must be the same as there.
+    void finish_loop_check(const LoopCheck& check);
 
     /// @brief Emits a normal return from the active `$coro` function into `%ret_slot` or `result_word`.
     /// @param val Return value (or `nullptr` for `void`).

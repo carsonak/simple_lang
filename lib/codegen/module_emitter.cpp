@@ -222,8 +222,9 @@ bool test_fn_uses_coro(const HirModule& hir, const HirFunction& root)
     return found;
 }
 
-/// @brief Returns true if any function in @p hir directly uses `cor`, `wait`, `yield;`, or `select`.
-bool module_uses_coro(const HirModule& hir)
+} // namespace
+
+bool uses_coroutines(const HirModule& hir)
 {
     for (const auto& fn : hir.functions) {
         if (fn.body == nullptr)
@@ -235,8 +236,6 @@ bool module_uses_coro(const HirModule& hir)
     }
     return false;
 }
-
-} // namespace
 
 IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod,
                      const HirModule& hir, const EmitOptions& opts)
@@ -302,7 +301,7 @@ std::expected<void, std::string> IrEmitter::emit()
     for (const auto& c : hir_.consts)
         const_map_[c.name] = &c;
 
-    program_uses_coro_ = module_uses_coro(hir_);
+    program_uses_coro_ = uses_coroutines(hir_);
 
     // Step 2: Declare the functions. A unit declares only what its code
     // calls, when it first calls it.
@@ -400,6 +399,7 @@ void IrEmitter::emit_function_bodies(bool all)
     // Sort by canonical name so on-demand generic emission order does not
     // depend on monomorphization order across unrelated modules.
     std::ranges::sort(waiting, {}, &HirFunction::name);
+    std::vector<const HirFunction*> copies;
     // Each body can be the first to use other functions.
     for (bool found = true; found;) {
         found = false;
@@ -411,7 +411,7 @@ void IrEmitter::emit_function_bodies(bool all)
             const bool used_plain =
                 fn_map_.declared(fn->name) && !fn_map_.at(fn->name)->use_empty();
             const bool used_coro =
-                fn->is_suspending && coro_fn_map_.declared(fn->name) &&
+                coro_fn_map_.declared(fn->name) &&
                 !coro_fn_map_.at(fn->name)->use_empty();
             if (optional && !used_plain && !used_coro) {
                 unused.push_back(fn);
@@ -420,27 +420,31 @@ void IrEmitter::emit_function_bodies(bool all)
             if (opts_.unit && on_demand(*fn)) {
                 fn_map_.at(fn->name)->setLinkage(
                     llvm::Function::LinkOnceODRLinkage);
-                if (program_uses_coro_ && fn->is_suspending && !fn->is_extern &&
-                    fn->intrinsic_name.empty()) {
+                if (has_coro_copy(*fn)) {
                     coro_fn_map_.at(fn->name)->setLinkage(
                         llvm::Function::LinkOnceODRLinkage);
                 }
-            } else if (program_uses_coro_ && !fn->is_pub && !fn->is_test &&
-                       fn->name != "main" && !on_demand(*fn) &&
-                       fn->is_suspending && !fn->is_extern &&
-                       fn->intrinsic_name.empty()) {
+            } else if (has_coro_copy(*fn) && !fn->is_pub && !fn->is_test &&
+                       fn->name != "main" && !on_demand(*fn)) {
                 coro_fn_map_.at(fn->name)->setLinkage(
                     llvm::Function::InternalLinkage);
             }
             emit_function_body(*fn);
-            if (program_uses_coro_ && fn->is_suspending)
+            // Other modules may start what a library exports.
+            const bool exports_copy = opts_.unit && !opts_.unit->empty() &&
+                                      fn->is_pub && !on_demand(*fn);
+            if (has_coro_copy(*fn) && (fn->is_suspending || exports_copy))
                 Coroutines(*this).emit_coro_dual_entry(*fn);
+            else if (has_coro_copy(*fn))
+                copies.push_back(fn);
             found = true;
         }
         waiting = std::move(unused);
+        found = emit_started_copies(copies) || found;
     }
+    waiting.insert(waiting.end(), copies.begin(), copies.end());
     for (const HirFunction* fn : waiting) {
-        if (fn_map_.declared(fn->name)) {
+        if (fn_map_.declared(fn->name) && fn_map_.at(fn->name)->isDeclaration()) {
             fn_map_.at(fn->name)->eraseFromParent();
             fn_map_.erase(fn->name);
         }
@@ -449,6 +453,20 @@ void IrEmitter::emit_function_bodies(bool all)
             coro_fn_map_.erase(fn->name);
         }
     }
+}
+
+bool IrEmitter::emit_started_copies(std::vector<const HirFunction*>& waiting)
+{
+    const std::size_t before = waiting.size();
+    std::vector<const HirFunction*> unused;
+    for (const HirFunction* fn : waiting) {
+        if (coro_fn_map_.at(fn->name)->use_empty())
+            unused.push_back(fn);
+        else
+            Coroutines(*this).emit_coro_dual_entry(*fn);
+    }
+    waiting = std::move(unused);
+    return waiting.size() != before;
 }
 
 llvm::Function* IrEmitter::emit_run_entry()
@@ -626,31 +644,41 @@ void IrEmitter::declare_function(const HirFunction& fn)
     }
     if (fn.is_noinline)
         lfn->addFnAttr(llvm::Attribute::NoInline);
-    if (!fn.target_features.empty()) {
-        const TargetCpu cpu = target_cpu();
-        const support::TargetInfo info = current_target_info();
-        if (!cpu.name.empty())
-            lfn->addFnAttr("target-cpu", cpu.name);
-        std::string features = cpu.features;
-        for (const std::string& f : fn.target_features) {
-            if (const auto llvm_feat =
-                    support::llvm_feature_for(info.arch, f)) {
-                if (!features.empty())
-                    features += ',';
-                features += '+';
-                features += *llvm_feat;
-            }
-        }
-        if (!features.empty())
-            lfn->addFnAttr("target-features", features);
-    }
+    add_target_features(*lfn, fn);
     if (opts_.frame_pointers || opts_.emit_debug_info)
         lfn->addFnAttr("frame-pointer", "all");
     fn_map_[fn.name] = lfn;
     fn_meta_[fn.name] = &fn;
-    if (program_uses_coro_ && fn.is_suspending && !fn.is_extern &&
-        fn.intrinsic_name.empty())
+    if (has_coro_copy(fn))
         declare_coro_function(fn);
+}
+
+void IrEmitter::add_target_features(llvm::Function& lfn, const HirFunction& fn)
+{
+    if (fn.target_features.empty())
+        return;
+    const TargetCpu cpu = target_cpu();
+    const support::TargetInfo info = current_target_info();
+    if (!cpu.name.empty())
+        lfn.addFnAttr("target-cpu", cpu.name);
+    std::string features = cpu.features;
+    for (const std::string& f : fn.target_features) {
+        if (const auto llvm_feat =
+                support::llvm_feature_for(info.arch, f)) {
+            if (!features.empty())
+                features += ',';
+            features += '+';
+            features += *llvm_feat;
+        }
+    }
+    if (!features.empty())
+        lfn.addFnAttr("target-features", features);
+}
+
+bool IrEmitter::has_coro_copy(const HirFunction& fn) const
+{
+    return program_uses_coro_ && (fn.is_suspending || fn.has_loop) &&
+           !fn.is_extern && fn.intrinsic_name.empty();
 }
 
 void IrEmitter::declare_coro_function(const HirFunction& fn)
@@ -674,6 +702,7 @@ void IrEmitter::declare_coro_function(const HirFunction& fn)
         lfn = llvm::Function::Create(ft, linkage, cname, mod_);
     if (opts_.frame_pointers || opts_.emit_debug_info)
         lfn->addFnAttr("frame-pointer", "all");
+    add_target_features(*lfn, fn);
     coro_fn_map_[fn.name] = lfn;
 }
 

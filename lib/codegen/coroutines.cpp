@@ -4,6 +4,7 @@
 #include "coroutines.hpp"
 #include "calls.hpp"
 #include "cleanup.hpp"
+#include "coro_loops.hpp"
 #include "ir_emitter_impl.hpp"
 #include "relocation.hpp"
 
@@ -46,15 +47,17 @@ llvm::Type* Coroutines::promise_storage_ty() const
 
 llvm::GlobalVariable* Coroutines::fn_descriptor(const std::string& name,
                                                 llvm::Constant* plain,
-                                                llvm::Constant* coro)
+                                                llvm::Constant* coro,
+                                                bool may_suspend)
 {
     const std::string gname = "__slang_fndesc_" + name;
     if (auto* existing = e_.mod_.getNamedGlobal(gname))
         return existing;
-    auto* desc_ty = llvm::StructType::get(e_.ctx_, {e_.ptr_ty_, e_.ptr_ty_});
+    auto* desc_ty = llvm::StructType::get(e_.ctx_, {e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_});
     auto* null_p = llvm::ConstantPointerNull::get(e_.ptr_ty_);
     auto* init = llvm::ConstantStruct::get(
         desc_ty, {plain != nullptr ? plain : null_p,
+                  coro != nullptr && may_suspend ? coro : null_p,
                   coro != nullptr ? coro : null_p});
     return new llvm::GlobalVariable(e_.mod_, desc_ty, /*isConstant=*/true,
                                     llvm::GlobalValue::InternalLinkage, init,
@@ -401,13 +404,15 @@ llvm::Value* Coroutines::emit_coro_call(const std::string& callee_name,
 
 llvm::Value* Coroutines::emit_descriptor_call(llvm::Value* desc_ptr,
                                               const std::vector<llvm::Value*>& args,
-                                              TypeId ret_ty)
+                                              TypeId ret_ty, bool starts_task)
 {
-    auto* desc_ty = llvm::StructType::get(e_.ctx_, {e_.ptr_ty_, e_.ptr_ty_});
+    auto* desc_ty =
+        llvm::StructType::get(e_.ctx_, {e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_});
     llvm::Value* plain_fn = e_.builder_.CreateLoad(
         e_.ptr_ty_, e_.builder_.CreateStructGEP(desc_ty, desc_ptr, 0));
     llvm::Value* coro_fn = e_.builder_.CreateLoad(
-        e_.ptr_ty_, e_.builder_.CreateStructGEP(desc_ty, desc_ptr, 1));
+        e_.ptr_ty_, e_.builder_.CreateStructGEP(desc_ty, desc_ptr,
+                                                  starts_task ? 2 : 1));
 
     llvm::Type* rty = e_.lower_type(ret_ty);
     std::vector<llvm::Type*> plain_params;
@@ -466,12 +471,12 @@ llvm::Value* Coroutines::emit_descriptor_call(llvm::Value* desc_ptr,
 
 llvm::Value* Coroutines::emit_indirect_dispatch(llvm::Value* fn_val,
                                                 const std::vector<llvm::Value*>& args,
-                                                TypeId ret_ty)
+                                                TypeId ret_ty, bool starts_task)
 {
     llvm::Value* desc_ptr = e_.builder_.CreateExtractValue(fn_val, 0);
     std::vector<llvm::Value*> full_args{e_.builder_.CreateExtractValue(fn_val, 1)};
     full_args.insert(full_args.end(), args.begin(), args.end());
-    return emit_descriptor_call(desc_ptr, full_args, ret_ty);
+    return emit_descriptor_call(desc_ptr, full_args, ret_ty, starts_task);
 }
 
 llvm::Value* Coroutines::emit_coro_spawn(const HirCall& call, TypeId ret)
@@ -504,8 +509,9 @@ llvm::Value* Coroutines::emit_coro_spawn(const HirCall& call, TypeId ret)
 
     auto* null_ptr = llvm::ConstantPointerNull::get(e_.ptr_ty_);
 
-    // Fast path: direct spawn of a suspending function -> single-allocation `$coro` ramp!
-    if (meta != nullptr && meta->is_suspending) {
+    // A function that can stop, on its own account or inside a loop, starts as its
+    // coroutine copy, in a single allocation.
+    if (meta != nullptr && e_.has_coro_copy(*meta)) {
         std::vector<llvm::Value*> coro_args;
         coro_args.reserve(arg_vals.size() + 1);
         coro_args.push_back(null_ptr); // %ret_slot = null (root task writes result_word)
@@ -523,7 +529,7 @@ llvm::Value* Coroutines::emit_coro_spawn(const HirCall& call, TypeId ret)
             {frame});
     }
 
-    // General path (plain non-suspending direct call, indirect function value, or interface call):
+    // General path (direct call of a plain function without loops, indirect function value, or interface call):
     // synthesize a lightweight single-allocation `$coro` wrapper so every `Task![T]`
     // shares the exact same 96-byte `SlangTask` frame layout and work-stealing scheduler.
     std::vector<llvm::Type*> wrap_params;
@@ -676,11 +682,13 @@ llvm::Value* Coroutines::emit_coro_spawn(const HirCall& call, TypeId ret)
         if (is_indirect) {
             llvm::Value* fn_v =
                 e_.builder_.CreateLoad(e_.closure_ty_, arg_slots.back());
-            ret_v = emit_indirect_dispatch(fn_v, call_args, ret);
+            ret_v = emit_indirect_dispatch(fn_v, call_args, ret,
+                                           /*starts_task=*/true);
             CleanupEmitter(e_).emit_handle_call("slang_rt_shared_drop", fn_v,
                                                 call.callee_expr->type);
         } else if (is_interface) {
-            ret_v = e_.emit_interface_call(call, std::move(call_args));
+            ret_v = e_.emit_interface_call(call, std::move(call_args),
+                                           /*starts_task=*/true);
         } else {
             ret_v = e_.builder_.CreateCall(e_.fn_map_.at(call.callee_name), call_args);
         }
@@ -872,6 +880,30 @@ void Coroutines::emit_coro_yield()
         e_.rt_fn("slang_rt_coro_prep_yield", e_.void_ty_, {e_.ptr_ty_}),
         {e_.coro_promise_});
     emit_suspend_point(/*check_cancel=*/true);
+}
+
+Coroutines::LoopCheck Coroutines::begin_loop_check()
+{
+    const LoopCheck check{
+        .yield = llvm::BasicBlock::Create(e_.ctx_, "for.yield", e_.cur_llvm_fn_),
+        .turn = llvm::BasicBlock::Create(e_.ctx_, "for.turn", e_.cur_llvm_fn_),
+    };
+    llvm::Value* stop = e_.builder_.CreateCall(
+        e_.rt_fn(kShouldYieldFn, e_.i32_ty_, {e_.ptr_ty_}), {e_.coro_promise_});
+    e_.builder_.CreateCondBr(
+        e_.builder_.CreateICmpNE(stop, llvm::ConstantInt::get(e_.i32_ty_, 0)),
+        check.yield, check.turn);
+    e_.builder_.SetInsertPoint(check.turn);
+    return check;
+}
+
+void Coroutines::finish_loop_check(const LoopCheck& check)
+{
+    const llvm::IRBuilderBase::InsertPointGuard back(e_.builder_);
+    e_.builder_.SetInsertPoint(check.yield);
+    emit_coro_yield();
+    if (!e_.is_terminated())
+        e_.builder_.CreateBr(check.turn);
 }
 
 void Coroutines::emit_coro_return(llvm::Value* val, TypeId ret_ty)
