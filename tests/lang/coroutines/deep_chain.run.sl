@@ -1,4 +1,4 @@
-//@ rule: coroutine.deep_chain
+//@ rule: coroutine.wait
 //@ flags: -O0
 fun chain(n: i64) -> i64 {
     if n <= 0 {

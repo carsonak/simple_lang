@@ -114,7 +114,8 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
                 return e_.builder_.CreateMemCpy(args[0], byte, args[1], byte, count);
             return e_.builder_.CreateMemMove(args[0], byte, args[1], byte, count);
         }
-        if (e_.in_coro_ && meta->is_suspending)
+        if (e_.in_coro_ && meta->is_suspending && !meta->is_extern &&
+            meta->intrinsic_name.empty())
             return Coroutines(e_).emit_coro_call(call.callee_name, args, res_ty);
         return e_.builder_.CreateCall(callee, args);
     }

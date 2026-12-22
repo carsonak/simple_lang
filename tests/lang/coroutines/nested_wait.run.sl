@@ -1,4 +1,4 @@
-//@ rule: coroutine.nested_wait
+//@ rule: coroutine.wait
 fun nest(n: i64) -> i64 {
     if n <= 0 { return 0; }
     const t = cor nest(n - 1);

@@ -73,7 +73,7 @@ constexpr uint64_t kGlobalPollStride = 61;
 
 constexpr int64_t kPreemptNs = 10'000'000LL;  // 10 ms
 constexpr int64_t kHandoffNs = 20'000'000LL;  // 20 ms
-constexpr int64_t kSlowWarnNs = 1'000'000'000LL; // 1 s (checked builds)
+[[maybe_unused]] constexpr int64_t kSlowWarnNs = 1'000'000'000LL; // 1 s (checked builds)
 
 constexpr std::array<std::size_t, 7> kSizeClasses{
     64, 128, 256, 512, 1024, 2048, 4096};

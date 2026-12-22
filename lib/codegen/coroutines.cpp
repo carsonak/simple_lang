@@ -239,8 +239,7 @@ void Coroutines::emit_coro_dual_entry(const HirFunction& fn)
     llvm::Value* fin_susp = e_.builder_.CreateCall(
         coro_suspend_fn, {llvm::ConstantTokenNone::get(e_.ctx_),
                           llvm::ConstantInt::getTrue(e_.ctx_)});
-    auto* fin_sw = e_.builder_.CreateSwitch(fin_susp, e_.coro_suspend_bb_, 2);
-    fin_sw->addCase(llvm::ConstantInt::get(e_.i8_ty_, 0), e_.coro_free_bb_);
+    auto* fin_sw = e_.builder_.CreateSwitch(fin_susp, e_.coro_suspend_bb_, 1);
     fin_sw->addCase(llvm::ConstantInt::get(e_.i8_ty_, 1), e_.coro_free_bb_);
 
     // 8. Cleanup / free frame block.
@@ -672,8 +671,7 @@ llvm::Value* Coroutines::emit_coro_spawn(const HirCall& call, TypeId ret)
         llvm::Value* fin_susp = e_.builder_.CreateCall(
             coro_suspend_fn, {llvm::ConstantTokenNone::get(e_.ctx_),
                               llvm::ConstantInt::getTrue(e_.ctx_)});
-        auto* fin_sw = e_.builder_.CreateSwitch(fin_susp, e_.coro_suspend_bb_, 2);
-        fin_sw->addCase(llvm::ConstantInt::get(e_.i8_ty_, 0), e_.coro_free_bb_);
+        auto* fin_sw = e_.builder_.CreateSwitch(fin_susp, e_.coro_suspend_bb_, 1);
         fin_sw->addCase(llvm::ConstantInt::get(e_.i8_ty_, 1), e_.coro_free_bb_);
 
         e_.builder_.SetInsertPoint(e_.coro_free_bb_);

@@ -767,12 +767,12 @@ fun Worker.run(self: *Self) -> i64 {
 
 fun plain(x: i64) -> i64 { return x + 1; }
 fun yielder() { yield; }
-fun selector(ch: Chan![i64]) { select { _v <- ch {} default {} } }
+fun selector(ch: Chan![i64]) { select { v <- ch { _ = v; } _ { } } }
 fun indirect(f: fun(i64) -> i64) -> i64 { return f(1); }
 fun via_iface(j: *Job) -> i64 { return j.run(); }
 fun just_convert(w: *Worker) -> *Job { return w as *Job; }
 fun spawner() -> Task![i64] { return cor plain(1); }
-fun spawner_of_suspending() -> Task![()] { return cor yielder(); }
+fun spawner_of_suspending() -> Task![void] { return cor yielder(); }
 fun canceller() { const t = cor plain(1); t.cancel(); }
 fun calls_yielder() { yielder(); }
 )";

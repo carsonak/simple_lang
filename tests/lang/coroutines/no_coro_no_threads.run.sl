@@ -1,4 +1,4 @@
-//@ rule: coroutine.no_threads
+//@ rule: coroutine.spawn
 import std.fs;
 
 fun has_threads_one(text: str) -> bool {

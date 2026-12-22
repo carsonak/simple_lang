@@ -1,4 +1,4 @@
-//@ rule: coroutine.cancel_cases
+//@ rule: coroutine.wait
 import std.sync;
 
 struct LogDrop {

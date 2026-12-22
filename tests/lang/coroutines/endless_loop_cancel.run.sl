@@ -1,4 +1,4 @@
-//@ rule: coroutine.endless_loop_cancel
+//@ rule: coroutine.wait
 import std.sync;
 
 struct DropCount {

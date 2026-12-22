@@ -407,7 +407,7 @@ void IrEmitter::declare_function(const HirFunction& fn)
         lfn->addFnAttr("frame-pointer", "all");
     fn_map_[fn.name] = lfn;
     fn_meta_[fn.name] = &fn;
-    if (fn.is_suspending)
+    if (fn.is_suspending && !fn.is_extern && fn.intrinsic_name.empty())
         declare_coro_function(fn);
 }
 
