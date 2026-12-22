@@ -289,6 +289,13 @@ bool OperatorMethods::meets(TypeId type, Need need)
         return need == Need::Equal ||
                (need == Need::Order && !types.is_float(type));
     const auto& kind = types.get(type).kind;
+    if (const auto* sv = std::get_if<SimdType>(&kind)) {
+        if (need == Need::Equal)
+            return true;
+        if (need == Need::Hash)
+            return types.is_fixed_int(sv->elem);
+        return false;
+    }
     if (type == types.raw_ptr_ty() || std::holds_alternative<PointerType>(kind))
         return need == Need::Equal;
     if (!std::holds_alternative<StructType>(kind) &&
@@ -468,6 +475,10 @@ std::string OperatorMethods::why_not(TypeId type, Need need)
         return "a float may be NaN, which has no place in an order";
     if (types.is_float(type) && need == Need::Hash)
         return "a float may be NaN, which is not even equal to itself";
+    if (std::holds_alternative<SimdType>(kind) && need == Need::Order)
+        return "SIMD vectors have no total order";
+    if (std::holds_alternative<SimdType>(kind) && need == Need::Hash)
+        return "a float SIMD vector may hold NaN, which is not even equal to itself";
     if (std::holds_alternative<PointerType>(kind) && need == Need::Hash)
         return "a pointer is an address; use what it leads to";
     const std::string_view name = need == Need::Equal   ? "op =="

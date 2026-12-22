@@ -13,6 +13,7 @@
 #include "slang/ast/fwd.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/fwd.hpp"
+#include "slang/support/target_features.hpp"
 
 namespace slang::support {
 class Logger;
@@ -50,8 +51,11 @@ public:
     /// @brief Constructs a semantic analyzer bound to a diagnostic engine and optional logger.
     /// @param diag Diagnostic engine receiving `S0001..` semantic diagnostics.
     /// @param logger Optional logger for `Sema` and `Hir` phase timings and traces.
-    explicit SemanticAnalyzer(diag::DiagnosticEngine& diag,
-                              support::Logger* logger = nullptr) noexcept;
+    /// @param target Target architecture and compile-time enabled CPU features.
+    explicit SemanticAnalyzer(
+        diag::DiagnosticEngine& diag, support::Logger* logger = nullptr,
+        support::TargetInfo target =
+            support::default_host_target_info()) noexcept;
 
     /// @brief Analyzes a single-file Program into a Typed HirModule.
     /// @param module_name Canonical module name.
@@ -81,6 +85,7 @@ public:
 private:
     diag::DiagnosticEngine& diag_;
     support::Logger* logger_;
+    support::TargetInfo target_;
 };
 
 } // namespace sema

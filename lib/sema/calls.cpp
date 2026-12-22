@@ -2,7 +2,10 @@
 /// @brief Calls of functions and methods, with their arguments and defaults.
 
 #include "arguments.hpp"
+#include "constants.hpp"
 #include "integer_methods.hpp"
+#include "intrinsics.hpp"
+#include "simd_methods.hpp"
 #include "interface_values.hpp"
 #include "lengths.hpp"
 #include "builtins.hpp"
@@ -16,6 +19,7 @@
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <array>
@@ -301,6 +305,61 @@ Calls::build_direct_call(std::string target,
                                  : support::format("calling '{}', marked '@[unsafe(call)]',",
                                                    sig.ast->name),
                              site.span);
+    if (sig.ast != nullptr) {
+        // Enforce `@[target_feature("...")]` safety: caller must either have all
+        // required features statically or be marked `@[unsafe]`.
+        std::string missing_feats;
+        for (const ast::Attribute& attr : sig.ast->attrs) {
+            if (attr.name != "target_feature")
+                continue;
+            std::string bad;
+            if (auto feats = support::parse_target_feature_list(attr.arg, bad)) {
+                for (const std::string& f : *feats) {
+                    if (!a_.cur_target_features_.contains(f)) {
+                        if (!missing_feats.empty())
+                            missing_feats += ", ";
+                        missing_feats += f;
+                    }
+                }
+            }
+        }
+        if (!missing_feats.empty()) {
+            (void)a_.require_unsafe(
+                support::format(
+                    "calling '{}', which requires target feature(s) '{}',",
+                    sig.ast->name, missing_feats),
+                site.span);
+        }
+        // Enforce `@[intrinsic("...")]` safety and target-feature gating.
+        if (const auto mark = std::ranges::find(
+                sig.ast->attrs, "intrinsic", &ast::Attribute::name);
+            mark != sig.ast->attrs.end()) {
+            const std::string_view iname = mark->arg;
+            if (intrinsic_requires_unsafe(iname, a_.cur_module_prefix_)) {
+                (void)a_.require_unsafe(
+                    support::format("calling intrinsic '{}'", iname), site.span);
+            }
+            if (const auto req = intrinsic_target_req(iname)) {
+                const bool arch_ok = a_.target_info_.arch == req->arch;
+                const bool feat_ok =
+                    a_.cur_target_features_.contains(std::string(req->feature)) ||
+                    (!req->alt_feat.empty() &&
+                     a_.cur_target_features_.contains(std::string(req->alt_feat)));
+                if (!arch_ok || !feat_ok) {
+                    a_.report_once(
+                        Code::S0013,
+                        support::format(
+                            "intrinsic '{}' requires target '{}' with feature '{}'",
+                            iname, req->arch, req->feature),
+                        site.span,
+                        support::format(
+                            "mark the function with '@[target_feature(\"{}\")]' "
+                            "or guard with 'if target_has(\"{}\")'",
+                            req->feature, req->feature));
+                }
+            }
+        }
+    }
     HirCall hc;
     hc.callee_name = target;
     hc.is_coro_spawn = site.is_coro_spawn;
@@ -324,6 +383,16 @@ Calls::build_direct_call(std::string target,
         hc.args.push_back(pass_receiver(std::move(recv), sig));
 
     const std::size_t formal_count = sig.param_types.size();
+    std::optional<std::size_t> imm_idx;
+    std::string_view intrinsic_name;
+    if (sig.ast != nullptr) {
+        if (const auto mark = std::ranges::find(
+                sig.ast->attrs, "intrinsic", &ast::Attribute::name);
+            mark != sig.ast->attrs.end()) {
+            intrinsic_name = mark->arg;
+            imm_idx = intrinsic_imm_arg_index(intrinsic_name);
+        }
+    }
     site.lowered.resize(site.args.size());
     for (std::size_t i = 0; i < site.args.size(); ++i) {
         const std::size_t pi = i + self_count;
@@ -331,6 +400,28 @@ Calls::build_direct_call(std::string target,
             pi < formal_count ? sig.param_types[pi] : kInvalidTypeId;
         if (site.args[i] == nullptr) {
             hc.args.push_back(lower_default(sig, pi));
+            continue;
+        }
+        if (imm_idx && pi == *imm_idx) {
+            const auto cval = Constants(a_).eval_const_expr(site.args[i], pty);
+            const auto* num = cval ? std::get_if<BigInt>(&*cval) : nullptr;
+            if (num == nullptr) {
+                a_.diag_.report(
+                    Code::S0003,
+                    support::format(
+                        "immediate argument of intrinsic '{}' must be a compile-time constant integer",
+                        intrinsic_name),
+                    site.args[i]->span);
+                hc.args.push_back(a_.error_expr(site.args[i]->span));
+            } else {
+                Constants(a_).validate_int_fits_type(*num, pty,
+                                                     site.args[i]->span);
+                hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
+                    .type = pty,
+                    .span = site.args[i]->span,
+                    .kind = HirIntLit{.value = *num},
+                }));
+            }
             continue;
         }
         // Arguments lowered during inference had no expected type yet.
@@ -508,6 +599,9 @@ Calls::lower_field_call(const ast::FieldExpr& fld,
     // `T.method(...)` on a type parameter, `i64.from_str(...)`.
     if (auto e = StaticCalls(a_).lower(fld, site))
         return e;
+    // `Simd![T, N].splat(...)`, `Simd![T, N].load(...)`, etc.
+    if (auto e = SimdMethods(a_).lower_static(fld, call, span))
+        return e;
     // Static struct method `Struct.method(...)` / `mod.Struct![T].method(...)`.
     if (auto st_ref = a_.resolve_static_owner(fld.target)) {
         std::string owner = st_ref->first;
@@ -580,6 +674,8 @@ Calls::lower_field_call(const ast::FieldExpr& fld,
     if (auto e = Builtins(a_).lower_builtin_method(recv, recv_ty, fld.field, call, span))
         return e;
     if (auto e = IntegerMethods(a_).lower(recv, recv_ty, fld, call, span))
+        return e;
+    if (auto e = SimdMethods(a_).lower_method(recv, recv_ty, fld, call, span))
         return e;
 
     if (InterfaceValues values(a_);

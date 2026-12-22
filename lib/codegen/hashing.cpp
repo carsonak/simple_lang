@@ -51,6 +51,14 @@ void Hashing::emit_hash_at(TypeId type, llvm::Value* place,
             {hasher, e_.builder_.CreateAlignedLoad(lowered, place, align)});
         return;
     }
+    if (const auto* sv = std::get_if<SimdType>(&e_.hir_.types.get(type).kind)) {
+        llvm::Value* vec = e_.builder_.CreateAlignedLoad(lowered, place, align);
+        for (std::uint32_t i = 0; i < sv->lanes; ++i) {
+            llvm::Value* lane = e_.builder_.CreateExtractElement(vec, i);
+            emit_hash_word(lane, hasher);
+        }
+        return;
+    }
     if (!Comparison(e_).is_compared_by_parts(type)) {
         llvm::Value* value = e_.builder_.CreateAlignedLoad(lowered, place, align);
         const unsigned bits = lowered->getIntegerBitWidth();

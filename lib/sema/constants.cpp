@@ -7,6 +7,7 @@
 #include "module_analyzer.hpp"
 
 #include "slang/support/format.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -590,6 +591,20 @@ std::optional<ConstValue> Constants::eval_const_expr(const ast::Expr* expr,
                         if (e.op == ast::BinaryOp::Eq) return ConstValue{*l == *r};
                         if (e.op == ast::BinaryOp::Ne) return ConstValue{*l != *r};
                     }
+                }
+                return std::nullopt;
+            } else if constexpr (std::is_same_v<T, ast::CallExpr>) {
+                const auto* id = std::get_if<ast::IdentExpr>(&e.callee->kind);
+                if (id != nullptr && id->name == "target_has" &&
+                    id->generic_args.empty() && e.args.size() == 1) {
+                    const auto arg =
+                        eval_const_expr(e.args[0], a_.mod_.types.str_ty());
+                    const auto* feat =
+                        arg ? std::get_if<std::string>(&*arg) : nullptr;
+                    if (feat != nullptr &&
+                        support::is_known_target_feature(*feat))
+                        return ConstValue{
+                            a_.cur_target_features_.contains(*feat)};
                 }
                 return std::nullopt;
             } else {

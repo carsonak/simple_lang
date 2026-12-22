@@ -132,6 +132,24 @@ ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& u, TypeId expected,
         return call;
     const TypeId out_ty =
         u.op == ast::UnaryOp::Not ? mod_.types.bool_ty() : inner->type;
+    if (const auto* sv = std::get_if<SimdType>(&mod_.types.get(inner->type).kind)) {
+        const bool is_float =
+            std::holds_alternative<FloatType>(mod_.types.get(sv->elem).kind);
+        if (u.op == ast::UnaryOp::BitNot && is_float) {
+            report_once(Code::S0028,
+                        support::format("operator is not defined for '{}'",
+                                        mod_.types.to_string(inner->type)),
+                        span);
+            return error_expr(span);
+        }
+        if (u.op == ast::UnaryOp::Not) {
+            report_once(Code::S0028,
+                        support::format("operator is not defined for '{}'",
+                                        mod_.types.to_string(inner->type)),
+                        span);
+            return error_expr(span);
+        }
+    }
     if ((u.op == ast::UnaryOp::Neg || u.op == ast::UnaryOp::Pos) &&
         is_type_param(inner->type) &&
         !has_bound(inner->type, Bound::Numeric)) {
@@ -189,7 +207,17 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
     bool ok = false;
     OperatorMethods methods(*this);
     const bool is_order = op == Lt || op == Le || op == Gt || op == Ge;
-    if (op == Order)
+    if (const auto* sv = std::get_if<SimdType>(&mod_.types.get(lhs).kind)) {
+        const bool is_float =
+            std::holds_alternative<FloatType>(mod_.types.get(sv->elem).kind);
+        if (lhs == rhs) {
+            if (op == Eq || op == Ne || op == Add || op == Sub || op == Mul ||
+                op == Div)
+                ok = true;
+            else if (is_bit && !is_float)
+                ok = true;
+        }
+    } else if (op == Order)
         ok = lhs == rhs && methods.is_ordered(lhs);
     else if (op == Eq || op == Ne || is_order)
         ok = lhs != rhs ? is_pointer(lhs) && is_pointer(rhs)

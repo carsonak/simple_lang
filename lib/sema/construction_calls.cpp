@@ -120,7 +120,7 @@ bool Calls::names_type(std::string_view written,
            a_.alias_decls_.contains(qualified) ||
            (!a_.fn_sigs_.contains(qualified) && is_builtin_scalar(written)) ||
            written == "Region" || written == "String" || written == "Chan" ||
-           written == "Task" ||
+           written == "Task" || written == "Simd" ||
            a_.cur_type_env_->contains(std::string(written)) ||
            (written == "Self" && !a_.cur_owner_struct_.empty());
 }

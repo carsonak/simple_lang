@@ -11,6 +11,7 @@
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/spelling.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <array>
@@ -192,13 +193,31 @@ void ModuleAnalyzer::check_signature_names(const ast::FunDecl& decl)
 
 void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_test)
 {
-    static constexpr std::array<std::string_view, 7> kFunctionMarks{
-        "inline", "noinline", "no_profile", "intrinsic", "test", "traps", "unsafe"};
+    static constexpr std::array<std::string_view, 8> kFunctionMarks{
+        "inline", "noinline", "no_profile", "intrinsic",
+        "test",   "traps",    "unsafe",     "target_feature"};
     for (const ast::Attribute& mark : decl.attrs) {
         if (mark.name == "unsafe" && !mark.arg.empty() && mark.arg != "call") {
             diag_.report(Code::S0052,
                          support::format("'@[unsafe]' takes only 'call', not '{}'", mark.arg),
                          mark.span, "write '@[unsafe(call)]' or '@[unsafe]'");
+            continue;
+        }
+        if (mark.name == "target_feature") {
+            std::string bad;
+            if (!support::parse_target_feature_list(mark.arg, bad)) {
+                support::Closest near(bad);
+                support::offer_target_features(near);
+                diag_.report(
+                    Code::S0052,
+                    bad.empty()
+                        ? std::string("'@[target_feature]' requires a non-empty comma-separated feature list")
+                        : support::format("unknown target feature '{}'", bad),
+                    mark.span,
+                    bad.empty()
+                        ? std::string("write for example '@[target_feature(\"aes,pclmul\")]'")
+                        : near.hint());
+            }
             continue;
         }
         if (std::ranges::contains(kFunctionMarks, mark.name))

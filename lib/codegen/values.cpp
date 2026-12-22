@@ -88,7 +88,7 @@ llvm::Value* IrEmitter::encode_word(llvm::Value* val, TypeId id)
             rt_fn("slang_rt_mem_alloc", ptr_ty_, {i64_ty_}),
             {llvm::ConstantInt::get(
                 i64_ty_, mod_.getDataLayout().getTypeAllocSize(ty))});
-        builder_.CreateStore(val, box);
+        builder_.CreateAlignedStore(val, box, payload_align(ty));
         return builder_.CreatePtrToInt(box, i64_ty_);
     }
     llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "word.enc");
@@ -118,7 +118,8 @@ llvm::Value* IrEmitter::decode_word(llvm::Value* word, TypeId id)
         some_bb, end_bb);
     builder_.SetInsertPoint(some_bb);
     llvm::Value* box = builder_.CreateIntToPtr(word, ptr_ty_);
-    builder_.CreateStore(builder_.CreateLoad(ty, box), out);
+    builder_.CreateStore(
+        builder_.CreateAlignedLoad(ty, box, payload_align(ty)), out);
     builder_.CreateCall(rt_fn("free", void_ty_, {ptr_ty_}), {box});
     builder_.CreateBr(end_bb);
     builder_.SetInsertPoint(end_bb);

@@ -7,6 +7,8 @@
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
 #include "runtime_attributes.hpp"
+#include "slang/codegen/target_cpu.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <llvm/BinaryFormat/Dwarf.h>
 #include <llvm/IR/Attributes.h>
@@ -359,10 +361,32 @@ void IrEmitter::declare_function(const HirFunction& fn)
         apply_runtime_attributes(*lfn);
     else
         add_param_attributes(*lfn, fn, hir_, [this](TypeId t) { return lower_type(t); });
-    if (fn.is_inline)
-        lfn->addFnAttr(llvm::Attribute::AlwaysInline);
+    if (fn.is_inline) {
+        if (fn.target_features.empty())
+            lfn->addFnAttr(llvm::Attribute::AlwaysInline);
+        else
+            lfn->addFnAttr(llvm::Attribute::InlineHint);
+    }
     if (fn.is_noinline)
         lfn->addFnAttr(llvm::Attribute::NoInline);
+    if (!fn.target_features.empty()) {
+        const TargetCpu cpu = target_cpu();
+        const support::TargetInfo info = current_target_info();
+        if (!cpu.name.empty())
+            lfn->addFnAttr("target-cpu", cpu.name);
+        std::string features = cpu.features;
+        for (const std::string& f : fn.target_features) {
+            if (const auto llvm_feat =
+                    support::llvm_feature_for(info.arch, f)) {
+                if (!features.empty())
+                    features += ',';
+                features += '+';
+                features += *llvm_feat;
+            }
+        }
+        if (!features.empty())
+            lfn->addFnAttr("target-features", features);
+    }
     if (opts_.frame_pointers || opts_.emit_debug_info)
         lfn->addFnAttr("frame-pointer", "all");
     fn_map_[fn.name] = lfn;

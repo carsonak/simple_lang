@@ -276,6 +276,13 @@ int64_t slang_rt_args_count(void);
 /// @return UTF-8 SlangStr (empty if out of range).
 SlangStr slang_rt_arg_at(int64_t index);
 
+/// @brief Queries whether the running CPU supports a named canonical feature (cached once per process).
+/// @param name Canonical feature name bytes (e.g. `"aes"`, `"pclmul"`, `"avx2"`, `"neon"`).
+/// @param len Byte length of @p name.
+/// @return `1` if the host CPU supports the feature, `0` otherwise.
+int32_t slang_rt_cpu_has(const char* name, int64_t len)
+    SLANG_ACCESS(read_only, 1, 2);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

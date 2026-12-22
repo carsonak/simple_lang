@@ -198,6 +198,7 @@ bool Formatting::is_formatted_in_parts(TypeId ty) const
     return std::holds_alternative<StructType>(kind) ||
            std::holds_alternative<EnumType>(kind) ||
            std::holds_alternative<ArrayType>(kind) ||
+           std::holds_alternative<SimdType>(kind) ||
            std::holds_alternative<SliceType>(kind) ||
            std::holds_alternative<TupleType>(kind) ||
            std::holds_alternative<UnionType>(kind) ||
@@ -231,6 +232,10 @@ llvm::Function* Formatting::formatter(TypeId ty)
                 emit_elements_fmt(
                     buf, place, llvm::ConstantInt::get(e_.i64_ty_, at->length),
                     at->elem);
+            } else if (const auto* sv = std::get_if<SimdType>(&kind)) {
+                emit_elements_fmt(
+                    buf, place, llvm::ConstantInt::get(e_.i64_ty_, sv->lanes),
+                    sv->elem);
             } else if (const auto* sl = std::get_if<SliceType>(&kind)) {
                 llvm::Value* slice = load(e_.lower_type(ty));
                 emit_elements_fmt(buf, e_.builder_.CreateExtractValue(slice, 0),

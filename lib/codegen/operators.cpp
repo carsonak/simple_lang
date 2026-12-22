@@ -4,6 +4,7 @@
 #include "comparison.hpp"
 #include "coroutines.hpp"
 #include "packed.hpp"
+#include "simd.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/support/format.hpp"
@@ -46,6 +47,9 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty)
     if (u.op == ast::UnaryOp::Pos || u.op == ast::UnaryOp::Move)
         return emit_expr(u.operand.get());
     llvm::Value* val = emit_borrow(u.operand.get());
+    if (std::holds_alternative<SimdType>(
+            hir_.types.get(u.operand->type).kind))
+        return SimdEmitter(*this).emit_unary(u.op, u.operand->type, val);
     if (u.op == ast::UnaryOp::Neg) {
         if (is_bigint_type(u.operand->type)) {
             return builder_.CreateCall(
@@ -129,6 +133,8 @@ llvm::Value* IrEmitter::emit_ordering(ast::BinaryOp op, llvm::Value* cmp)
 llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty,
                                            llvm::Value* lhs, llvm::Value* rhs)
 {
+    if (std::holds_alternative<SimdType>(hir_.types.get(operand_ty).kind))
+        return SimdEmitter(*this).emit_binary(op, operand_ty, lhs, rhs);
     if (std::holds_alternative<PointerType>(hir_.types.get(operand_ty).kind)) {
         // Only addresses are compared, not what lies beside them.
         if (lhs->getType()->isStructTy())
@@ -476,6 +482,13 @@ std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call,
         if (id == llvm::Intrinsic::ctpop)
             return builder_.CreateUnaryIntrinsic(id, a);
         return builder_.CreateBinaryIntrinsic(id, a, builder_.getFalse());
+    }
+    if ((name == "rotl" || name == "rotr") && call.args.size() == 2) {
+        const auto ops = emit_operands(call.args);
+        const auto id =
+            name == "rotl" ? llvm::Intrinsic::fshl : llvm::Intrinsic::fshr;
+        return builder_.CreateIntrinsic(id, {ops[0]->getType()},
+                                        {ops[0], ops[0], ops[1]});
     }
     const bool wraps = name.starts_with("wrapping_");
     if (!wraps && !name.starts_with("checked_"))

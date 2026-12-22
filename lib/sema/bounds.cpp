@@ -96,6 +96,8 @@ bool Bounds::mentions_param(TypeId type) const
         return mentions_param(sl->elem);
     if (const auto* a = std::get_if<ArrayType>(&kind))
         return a->length_param != kInvalidTypeId || mentions_param(a->elem);
+    if (const auto* sv = std::get_if<SimdType>(&kind))
+        return sv->lanes_param != kInvalidTypeId || mentions_param(sv->elem);
     const auto mentions = [this](TypeId e) { return mentions_param(e); };
     if (const auto* i = std::get_if<InterfaceType>(&kind))
         return std::ranges::any_of(i->args, mentions);
@@ -148,6 +150,20 @@ TypeId Bounds::substitute(TypeId type, TypeId self, TypeId iface,
         return known != nullptr
                    ? a_.mod_.types.intern_array(elem, known->value)
                    : a_.mod_.types.intern_array(elem, a->length, length);
+    }
+    if (const auto* sv = std::get_if<SimdType>(&kind)) {
+        const TypeId elem = sub(sv->elem);
+        const TypeId lanes = sv->lanes_param == kInvalidTypeId
+                                 ? kInvalidTypeId
+                                 : sub(sv->lanes_param);
+        const auto* known = lanes == kInvalidTypeId
+                                ? nullptr
+                                : std::get_if<LengthType>(
+                                      &a_.mod_.types.get(lanes).kind);
+        return known != nullptr
+                   ? a_.mod_.types.intern_simd(
+                         elem, static_cast<std::uint32_t>(known->value))
+                   : a_.mod_.types.intern_simd(elem, sv->lanes, lanes);
     }
     if (const auto* i = std::get_if<InterfaceType>(&kind);
         i != nullptr && !i->args.empty()) {
