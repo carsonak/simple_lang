@@ -68,9 +68,12 @@ public:
     /// @param worker The calling worker.
     void rest(Worker& worker);
 
-    /// @brief Called by a worker that found a task after searching.
+    /// @brief Called by a worker that searched and has found a task, or leaves.
+    ///
+    /// While somebody searches nobody else is woken, so a worker must never leave
+    /// without this: new tasks would lie there unseen.
     /// @param worker The calling worker.
-    void found_work(Worker& worker);
+    void end_search(Worker& worker);
 
     /// @brief Whether more workers run than may, so that the caller should rest.
     /// @return True for a moment after a blocking call or a stuck turn has ended.

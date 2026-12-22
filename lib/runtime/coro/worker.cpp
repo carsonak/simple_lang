@@ -56,9 +56,11 @@ void Worker::run(const sync::Atomic<bool>* leave)
             continue;
         }
         if (is_searching)
-            pool.found_work(*this);
+            pool.end_search(*this);
         run_turn(*task);
     }
+    if (is_searching)
+        pool.end_search(*this); // woken for work just when `main` ended
     leave_ = nullptr;
     CurrentWorker::set(before);
 }

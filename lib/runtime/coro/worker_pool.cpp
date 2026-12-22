@@ -90,7 +90,7 @@ void WorkerPool::rest(Worker& worker)
     worker.signal.sleep(); // whoever takes it out of the list also takes its place
 }
 
-void WorkerPool::found_work(Worker& worker)
+void WorkerPool::end_search(Worker& worker)
 {
     assert(worker.is_searching);
     worker.is_searching = false;
