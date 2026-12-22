@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "matrix.hpp"
+
 namespace slang::lang_test {
 
 class BatchWorker;
@@ -55,6 +57,7 @@ struct LangTest {
     std::string trap = {};                   ///< `trap:` code.
     int exit_status = 0;                ///< `exit:` status.
     std::chrono::seconds timeout{30};   ///< `timeout:` of each process.
+    std::vector<Setting> matrix = {};   ///< `matrix:` settings of further runs.
     bool is_test_files = false; ///< Compiled and run with `slangc test`.
     std::vector<Finding> expected = {};      ///< Codes marked with `//~`.
     std::string source = {};                 ///< Program of an example.
@@ -75,8 +78,8 @@ struct LangTest {
 
 /// @brief Programs and settings that tests need.
 struct Tools {
-    std::filesystem::path slangc;    ///< Compiler to test.
-    std::filesystem::path filecheck; ///< LLVM's FileCheck, for `x.ir.sl`.
+    std::filesystem::path slangc = {};    ///< Compiler to test.
+    std::filesystem::path filecheck = {}; ///< LLVM's FileCheck, for `x.ir.sl`.
     std::string sanitizer = {};      ///< `--asan` or `--race`: run programs built with it.
     bool bless = false;              ///< Rewrite `x.out` files instead of comparing.
     BatchWorker* worker = nullptr;   ///< Optional persistent `slangc --batch` worker.
@@ -124,6 +127,9 @@ read_test(const std::filesystem::path& path);
 [[nodiscard]] TestList find_examples(const std::filesystem::path& root);
 
 /// @brief Runs a test.
+///
+/// A process that reaches the time limit fails the test at once: nothing is
+/// started a second time, nor are the other settings of its matrix tried.
 /// @param test Test to run.
 /// @param tools Programs it needs.
 /// @return What went wrong, one entry per line; empty when it passed.

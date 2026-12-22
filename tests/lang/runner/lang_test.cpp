@@ -10,11 +10,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <charconv>
 #include <csignal>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -31,23 +31,11 @@ using support::ProcessRequest;
 using support::ProcessResult;
 using detail::doc_comments;
 using detail::lines;
+using detail::to_number;
 using detail::trim;
 using detail::words;
 
 namespace {
-
-/// @brief Reads a whole number.
-/// @param text Digits.
-/// @return The number, or `std::nullopt` when @p text is anything else.
-std::optional<int> to_number(std::string_view text)
-{
-    int value = 0;
-    const auto [end, ec] =
-        std::from_chars(text.data(), text.data() + text.size(), value);
-    if (ec != std::errc{} || end != text.data() + text.size())
-        return std::nullopt;
-    return value;
-}
 
 /// @brief Returns what a test shows according to its name.
 /// @param name File name without `.sl`, or directory name.
@@ -110,6 +98,10 @@ std::expected<void, std::string> read_header(std::string_view text,
         return number([&test](int n) { test.exit_status = n; });
     } else if (key[0] == "timeout") {
         return number([&test](int n) { test.timeout = std::chrono::seconds(n); });
+    } else if (key[0] == "matrix") {
+        if (test.kind != Kind::Run && test.kind != Kind::Trap)
+            return std::unexpected("'matrix' is for x.run.sl and x.trap.sl");
+        return add_matrix_line(values, test.matrix);
     } else {
         return std::unexpected(std::format("unknown key '{}'", key[0]));
     }
@@ -267,9 +259,22 @@ private:
     /// @brief Starts a process in the temporary directory.
     /// @param args Program and arguments.
     /// @param input Standard input.
+    /// @param changes Changes of its environment.
+    /// @param how How a program of the test is run, for the report; empty for
+    ///            a tool.
     /// @return How it ended; `std::nullopt` when it could not run to its end.
     std::optional<ProcessResult> start(std::vector<std::string> args,
-                                       std::string input = {});
+                                       std::string input = {},
+                                       std::vector<std::string> changes = {},
+                                       std::string_view how = {});
+
+    /// @brief Reports what kept a process from running to its end.
+    /// @param result How it ended, or why it could not be started.
+    /// @param how As for start().
+    /// @return The result when it did run to its end.
+    std::optional<ProcessResult>
+    completed(std::expected<ProcessResult, std::string> result,
+              std::string_view how = {});
 
     /// @brief Starts the compiler.
     /// @param command Command, e.g. `check`, and its own options.
@@ -312,14 +317,33 @@ private:
 
     void check_ir();
 
-    /// @brief Runs the program in the compiler's own process and as an
-    ///        optimised executable. Both must behave as expected.
-    void execute_both();
+    /// @brief Runs the program in the compiler's own process, as an optimised
+    ///        executable, and with each setting of its matrix. It must always
+    ///        behave as expected.
+    void execute();
+
+    /// @brief Runs the program in the compiler's own process.
+    /// @param input Standard input.
+    void execute_in_compiler(const std::string& input);
 
     /// @brief Runs the program as an executable.
-    /// @param flags How to build it.
+    /// @param setting Level to build it with, and variables to set.
+    /// @param in_matrix Whether the setting is one of the matrix; otherwise the
+    ///                  program gets the environment of the runner.
     /// @param input Standard input.
-    void execute_built(std::vector<std::string> flags, const std::string& input);
+    void execute_built(const Setting& setting, bool in_matrix,
+                       const std::string& input);
+
+    /// @brief Builds the program, once for each level.
+    /// @param level Level to optimise with.
+    /// @return The executable; empty when it could not be built.
+    const fs::path& executable(int level);
+
+    /// @brief Returns the level that a program is really built with.
+    /// @param wanted Level that the runner or the matrix asks for.
+    /// @return That of the test's own `flags:` if it has one, a low one with a
+    ///         sanitizer, or else @p wanted.
+    [[nodiscard]] int level_for(int wanted) const;
 
     /// @brief Compares what a program did with what it should do.
     /// @param how How it was run, for the report.
@@ -342,6 +366,10 @@ private:
     const Tools& tools_;
     TempDir dir_;
     std::vector<std::string> report_;
+    std::map<int, fs::path> executables_; ///< Built so far, by level.
+    bool ran_too_long_ = false; ///< A process reached the time limit.
+    bool behaved_wrongly_ = false; ///< A run has been reported in full.
+    bool has_blessed_ = false;  ///< `x.out` has been rewritten.
 };
 
 std::vector<std::string> Run::operator()()
@@ -351,26 +379,38 @@ std::vector<std::string> Run::operator()()
     case Kind::Reject: reject(); break;
     case Kind::Ir: check_ir(); break;
     case Kind::Trap:
-    case Kind::Run: execute_both(); break;
+    case Kind::Run: execute(); break;
     }
     return std::move(report_);
 }
 
 std::optional<ProcessResult> Run::start(std::vector<std::string> args,
-                                   std::string input)
+                                        std::string input,
+                                        std::vector<std::string> changes,
+                                        std::string_view how)
 {
-    auto result = support::run_process(ProcessRequest{
-        .args = std::move(args),
-        .input = std::move(input),
-        .directory = dir_.path(),
-        .timeout = test_.timeout,
-    });
+    return completed(support::run_process(ProcessRequest{
+                         .args = std::move(args),
+                         .input = std::move(input),
+                         .directory = dir_.path(),
+                         .environment = std::move(changes),
+                         .timeout = test_.timeout,
+                     }),
+                     how);
+}
+
+std::optional<ProcessResult>
+Run::completed(std::expected<ProcessResult, std::string> result,
+               std::string_view how)
+{
     if (!result) {
         report_.push_back(result.error());
         return std::nullopt;
     }
     if (result->timed_out) {
-        report_.push_back(std::format("ran for more than {} s",
+        ran_too_long_ = true;
+        report_.push_back(std::format("{}{}ran for more than {} s", how,
+                                      how.empty() ? "" : ": ",
                                       test_.timeout.count()));
         quote("stderr", result->err, report_);
         return std::nullopt;
@@ -389,18 +429,8 @@ std::optional<ProcessResult> Run::compile(std::vector<std::string> command)
     command.push_back(test_.entry.string());
     if (tools_.worker != nullptr && command.size() > 1 &&
         (command[1] == "check" || command[1] == "build")) {
-        auto result = tools_.worker->run(command, dir_.path(), test_.timeout);
-        if (!result) {
-            report_.push_back(result.error());
-            return std::nullopt;
-        }
-        if (result->timed_out) {
-            report_.push_back(std::format("ran for more than {} s",
-                                          test_.timeout.count()));
-            quote("stderr", result->err, report_);
-            return std::nullopt;
-        }
-        return *std::move(result);
+        return completed(
+            tools_.worker->run(command, dir_.path(), test_.timeout));
     }
     return start(std::move(command));
 }
@@ -541,44 +571,92 @@ void Run::check_ir()
         quote("FileCheck", check->err, report_);
 }
 
-void Run::execute_both()
+void Run::execute()
 {
     const std::string input =
         test_.input.empty() ? std::string{} : read_file(test_.input);
-    // Few optimizations, so that the accesses to check are still there.
-    if (!tools_.sanitizer.empty())
-        return execute_built({"-O1", tools_.sanitizer}, input);
+    // With a sanitizer only programs built with it are of interest.
+    if (tools_.sanitizer.empty())
+        execute_in_compiler(input);
+    // What fails without a matrix needs no second report; with one, it helps
+    // to know which settings fail.
+    if (ran_too_long_ || (!report_.empty() && test_.matrix.empty()))
+        return;
+    execute_built({.level = level_for(3)}, false, input);
+
+    std::set<Setting> done;
+    for (Setting setting : test_.matrix) {
+        if (ran_too_long_)
+            return;
+        setting.level = level_for(setting.level);
+        if (done.insert(setting).second)
+            execute_built(setting, true, input);
+    }
+}
+
+void Run::execute_in_compiler(const std::string& input)
+{
     std::vector<std::string> run{tools_.slangc.string(), "run"};
     run.insert(run.end(), test_.flags.begin(), test_.flags.end());
     run.insert(run.end(),
                {"--error-format=short", test_.entry.string(), "--"});
     run.insert(run.end(), test_.args.begin(), test_.args.end());
-    if (const auto result = start(run, input))
+    if (const auto result = start(run, input, {}, "slangc run"))
         compare_behaviour("slangc run", *result);
-    if (report_.empty())
-        execute_built({"-O3"}, input);
 }
 
-void Run::execute_built(std::vector<std::string> flags, const std::string& input)
+int Run::level_for(int wanted) const
 {
-    const std::string how = "built with " + flags.back();
-    const fs::path exe = dir_.path() / "program";
-    flags.insert(flags.begin(), {"build", "-o", exe.string()});
+    for (const std::string& flag : test_.flags) {
+        if (flag.starts_with("-O") && flag.size() == 3)
+            return flag.back() - '0';
+    }
+    // Few optimizations, so that the accesses to check are still there.
+    return tools_.sanitizer.empty() ? wanted : 1;
+}
+
+const fs::path& Run::executable(int level)
+{
+    const auto [at, is_new] = executables_.try_emplace(level);
+    if (!is_new)
+        return at->second;
+    const fs::path exe = dir_.path() / std::format("program{}", level);
+    std::vector<std::string> command{"build", "-o", exe.string(),
+                                     std::format("-O{}", level)};
+    if (!tools_.sanitizer.empty())
+        command.push_back(tools_.sanitizer);
     // Arithmetic that does not fit wraps in an optimised build, unless told.
     if (test_.kind == Kind::Trap)
-        flags.push_back("--overflow-checks");
-    const auto built = compile(std::move(flags));
+        command.push_back("--overflow-checks");
+    const auto built = compile(std::move(command));
     if (!built)
-        return;
+        return at->second;
     if (!built->succeeded() || !other_than_unused(built->err).empty()) {
-        report_.push_back(
-            std::format("slangc build ended with {}", built->describe()));
+        report_.push_back(std::format("slangc build -O{} ended with {}", level,
+                                      built->describe()));
         quote("stderr", built->err, report_);
-        return;
+        return at->second;
     }
+    return at->second = exe;
+}
+
+void Run::execute_built(const Setting& setting, bool in_matrix,
+                        const std::string& input)
+{
+    const fs::path& exe = executable(setting.level);
+    if (exe.empty())
+        return;
+    std::string how = std::format("built with -O{}", setting.level);
+    if (!tools_.sanitizer.empty())
+        how += " " + tools_.sanitizer;
+    if (in_matrix && setting != Setting{.level = setting.level})
+        how += ", " + describe(setting);
     std::vector<std::string> program{exe.string()};
     program.insert(program.end(), test_.args.begin(), test_.args.end());
-    if (const auto result = start(program, input))
+    if (const auto result =
+            start(program, input,
+                  in_matrix ? environment(setting) : std::vector<std::string>{},
+                  how))
         compare_behaviour(how, *result);
 }
 
@@ -606,6 +684,11 @@ void Run::compare_behaviour(std::string_view how, const ProcessResult& result)
     }
     if (wrong.empty())
         return;
+    // One line is enough for each further setting of a matrix.
+    if (std::exchange(behaved_wrongly_, true)) {
+        report_.push_back(std::format("{}: {}", how, lines(wrong[0])[0]));
+        return;
+    }
     for (const std::string& what : wrong)
         report_.push_back(std::format("{}: {}", how, what));
     quote("stderr", result.err, report_);
@@ -626,7 +709,8 @@ void Run::compare_output(const std::string& out, std::vector<std::string>& wrong
     const bool exists = fs::exists(file);
     if (out == (exists ? read_file(file) : std::string{}))
         return;
-    if (tools_.bless) {
+    // The first run writes it, and all others must print the same.
+    if (tools_.bless && !std::exchange(has_blessed_, true)) {
         std::ofstream(file, std::ios::binary) << out;
         return;
     }
