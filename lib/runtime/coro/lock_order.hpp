@@ -17,6 +17,7 @@
 #ifndef SLANG_RUNTIME_CORO_LOCK_ORDER_HPP
 #define SLANG_RUNTIME_CORO_LOCK_ORDER_HPP
 
+#include "call_places.hpp"
 #include "lock_owner.hpp"
 #include "sync_layer.hpp"
 
@@ -36,22 +37,25 @@ inline constexpr bool kChecksLockOrder = false;
 /// @brief Which locks were taken while which others were held.
 class LockOrder {
 public:
+    /// @brief The calls that led to a lock, innermost first. The lock itself is taken in
+    ///        the standard library, which alone would tell nobody where.
+    using Calls = std::vector<CallPlace>;
     /// @brief One lock taken while another was held.
     struct Step {
         const void* held = nullptr;
         const void* taken = nullptr;
-        std::uintptr_t held_at = 0;  ///< code address where `held` was taken; 0: unknown
-        std::uintptr_t taken_at = 0; ///< the same for `taken`
+        Calls held_at;  ///< where `held` was taken; empty: unknown
+        Calls taken_at; ///< the same for `taken`
     };
 
     /// @brief Notes that somebody has taken a lock which he had to wait for if necessary.
     /// @param owner Who has it.
     /// @param lock The lock.
-    /// @param place Code address of the call, or 0.
+    /// @param place Where.
     /// @return Empty when the order is as before. Else the new step, and those seen
     ///         earlier that lead from `lock` back to a lock that the owner holds.
     [[nodiscard]] std::vector<Step> took(LockOwner owner, const void* lock,
-                                         std::uintptr_t place) SLANG_EXCLUDES(lock_);
+                                         const Calls& place) SLANG_EXCLUDES(lock_);
     /// @brief Notes a lock that was free and taken without waiting.
     /// @param owner Who has it.
     /// @param lock The lock.
@@ -68,12 +72,12 @@ private:
     using Locks = std::vector<const void*>;
     struct Held {
         const void* lock;
-        std::uintptr_t place;
+        Calls place;
     };
     /// What is known about taking one lock while another one was held.
     struct Edge {
-        std::uintptr_t held_at;
-        std::uintptr_t taken_at;
+        Calls held_at;
+        Calls taken_at;
         Locks guards; ///< held as well every time
     };
 

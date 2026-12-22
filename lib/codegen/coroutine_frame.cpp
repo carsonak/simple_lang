@@ -81,6 +81,7 @@ llvm::Value* CoroutineFrame::emit_ramp(std::string_view name)
     b.CreateStore(none, header_field(SLANG_FRAME_CALLER));
     b.CreateStore(e_.make_global_cstr(name), header_field(SLANG_FRAME_FUNCTION_NAME));
     b.CreateStore(b.getInt32(0), header_field(SLANG_FRAME_CALLEE_WAS_CANCELLED));
+    b.CreateStore(b.getInt32(0), header_field(SLANG_FRAME_CALL_LINE));
     return handle;
 }
 

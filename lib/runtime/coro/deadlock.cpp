@@ -3,6 +3,7 @@
 
 #include "deadlock.hpp"
 
+#include "call_places.hpp"
 #include "mutex.hpp"
 #include "process_threads.hpp"
 #include "race_view.hpp"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -79,18 +81,20 @@ std::string describe_below(const WaitLink& link)
     return text;
 }
 
-/// @brief The functions that wait for the innermost one of a task to return.
-/// @param task Task that waits.
-/// @return A line for each, innermost first.
-std::string describe_callers(Task& task)
+/// @brief The calls that a waiting task is in.
+/// @param link The task.
+/// @return Innermost first; only that one when the task goes on by now.
+std::vector<CallPlace> calls_of(const WaitLink& link)
 {
-    std::string text;
+    std::vector<CallPlace> calls(1 + kMostCalls);
+    calls.front() = {.code = link.reason.place, .function = link.function_name};
+    std::size_t callers = 0;
+    Task& task = *link.waiter;
     (void)task.look_at_wait([&](const WaitReason&) { // its frames stay while it waits
-        for (const FrameHeader* frame = task.private_.frame->caller; frame != nullptr;
-             frame = frame->caller)
-            text += describe_place(0, frame->function_name);
+        callers = callers_of(*task.private_.frame, std::span(calls).subspan(1));
     });
-    return text;
+    calls.resize(1 + callers);
+    return calls;
 }
 
 /// @brief Whether two looks have found the same waits.
@@ -110,12 +114,13 @@ bool leads_back(const std::vector<WaitLink>& links, const Task& task)
 
 std::string describe(const WaitLink& link, bool with_callers)
 {
+    std::vector<CallPlace> calls = calls_of(link);
+    if (!with_callers)
+        calls.resize(count_until_program(calls));
     std::string text = std::string("  waiting for ") + name_of(link.reason.kind) + ":\n" +
-                       describe_place(link.reason.place, link.function_name);
-    if (with_callers)
-        text += describe_callers(*link.waiter);
+                       describe_places(calls);
     if (const std::uintptr_t started_at = link.waiter->private_.started_at)
-        text += "  in a coroutine started here:\n" + describe_place(started_at, nullptr);
+        text += "  in a coroutine started here:\n" + describe_place({.code = started_at});
     return text;
 }
 

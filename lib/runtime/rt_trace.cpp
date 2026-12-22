@@ -51,8 +51,9 @@ namespace slang::rt {
 
 namespace {
 
-/// @brief Where the coroutine that this thread runs was started; 0 outside one.
-thread_local std::uintptr_t t_coroutine_start = 0;
+/// @brief What set_running_coroutine() was told last.
+thread_local const void* t_coroutine = nullptr;
+thread_local std::string (*t_describe_coroutine)(const void*) = nullptr;
 
 /// @brief Reads a value of type @p T at @p p, whatever its alignment.
 /// @tparam T Trivially copyable type.
@@ -592,8 +593,8 @@ Executable map_executable()
 
 /// @brief Collects return addresses while the unwinder walks the stack.
 struct Walk {
-    std::span<std::uintptr_t> pcs; ///< Room for addresses inside each call, most recent first.
-    std::size_t count = 0;         ///< How many were found.
+    std::span<CallPlace> calls; ///< Room for them, most recent first.
+    std::size_t count = 0;      ///< How many were found.
 };
 
 /// @brief Records one frame of the walk.
@@ -611,8 +612,8 @@ _Unwind_Reason_Code record_frame(_Unwind_Context* ctx, void* arg)
     // inside the call, in the right function and on the right line.
     if (before == 0)
         --pc;
-    walk.pcs[walk.count++] = pc;
-    return walk.count < walk.pcs.size() ? _URC_NO_REASON : _URC_END_OF_STACK;
+    walk.calls[walk.count++].code = pc;
+    return walk.count < walk.calls.size() ? _URC_NO_REASON : _URC_END_OF_STACK;
 }
 
 /// @brief Decodes the `_xx` escapes of a type argument.
@@ -717,10 +718,13 @@ std::string format_frame(const TraceFrame& frame)
     return out + "\n";
 }
 
-void set_coroutine_start(std::uintptr_t spawned_at)
+void set_running_coroutine(const void* coroutine, std::string (*describe)(const void*))
 {
-    t_coroutine_start = spawned_at;
+    t_coroutine = coroutine;
+    t_describe_coroutine = describe;
 }
+
+const void* running_coroutine() noexcept { return t_coroutine; }
 
 #if defined(__linux__)
 namespace {
@@ -754,10 +758,11 @@ public:
     Symbols& operator=(const Symbols&) = delete;
 
     /// @brief Looks up an address.
-    /// @param pc Address inside a call.
+    /// @param call The call.
     /// @return What is known about it.
-    [[nodiscard]] TraceFrame describe(std::uintptr_t pc) const
+    [[nodiscard]] TraceFrame describe(const CallPlace& call) const
     {
+        const std::uintptr_t pc = call.code;
         TraceFrame frame;
         frame.address = pc;
         for (const Image& image : images_) {
@@ -767,6 +772,10 @@ public:
                 break;
             }
         }
+        if (frame.name.empty() && call.function != nullptr)
+            frame.name = call.function;
+        if (call.line != 0 && !frame.file.empty())
+            frame.line = call.line;
         return frame;
     }
 
@@ -778,24 +787,25 @@ private:
 } // namespace
 #endif
 
-std::string format_place(std::uintptr_t code, const char* function)
+std::string format_place(const CallPlace& place)
 {
-    TraceFrame frame;
-    frame.address = code;
 #if defined(__linux__)
-    frame = Symbols().describe(code);
-#endif
-    if (frame.name.empty() && function != nullptr)
-        frame.name = function;
+    return format_frame(Symbols().describe(place));
+#else
+    TraceFrame frame;
+    frame.address = place.code;
+    if (place.function != nullptr)
+        frame.name = place.function;
     return format_frame(frame);
+#endif
 }
 
-std::size_t capture_calls(std::span<std::uintptr_t> room) noexcept
+std::size_t capture_calls(std::span<CallPlace> room) noexcept
 {
 #if defined(__linux__)
     if (room.empty())
         return 0;
-    Walk walk{.pcs = room};
+    Walk walk{.calls = room};
     _Unwind_Backtrace(record_frame, &walk);
     return walk.count;
 #else
@@ -804,7 +814,7 @@ std::size_t capture_calls(std::span<std::uintptr_t> room) noexcept
 #endif
 }
 
-std::string format_calls(std::span<const std::uintptr_t> calls)
+std::string format_calls(std::span<const CallPlace> calls)
 {
     std::string text;
 #if defined(__linux__)
@@ -812,7 +822,7 @@ std::string format_calls(std::span<const std::uintptr_t> calls)
     bool started = false;
     bool after_main = false;
     std::string unnamed;
-    for (const std::uintptr_t call : calls) {
+    for (const CallPlace& call : calls) {
         TraceFrame frame = symbols.describe(call);
         if (!started) {
             // The trap's own frames, in the runtime, come first.
@@ -848,12 +858,12 @@ std::string format_calls(std::span<const std::uintptr_t> calls)
 
 void print_trace(std::FILE* out)
 {
-    std::array<std::uintptr_t, 128> calls;
+    std::array<CallPlace, 128> calls;
     std::string text = format_calls(std::span(calls).first(capture_calls(calls)));
     if (text.empty())
         return;
-    if (t_coroutine_start != 0)
-        text += "  in a coroutine started here:\n" + format_place(t_coroutine_start, nullptr);
+    if (t_coroutine != nullptr)
+        text += t_describe_coroutine(t_coroutine);
     std::fputs(text.c_str(), out);
 }
 

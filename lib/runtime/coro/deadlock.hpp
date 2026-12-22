@@ -43,7 +43,8 @@ struct WaitLink {
 
 /// @brief Describes one waiting task.
 /// @param link The task, as follow_waits() has found it.
-/// @param with_callers Whether to name all its functions, not only the one that waits.
+/// @param with_callers Whether to name all its functions, not only those from the one
+///        that waits to the first outside of the standard library.
 /// @return Some lines, each with its end.
 [[nodiscard]] std::string describe(const WaitLink& link, bool with_callers);
 

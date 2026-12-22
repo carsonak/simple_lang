@@ -44,7 +44,7 @@ bool LockOrder::find_way(const void* from, const void* to, const Locks& guards,
 }
 
 std::vector<LockOrder::Step> LockOrder::took(LockOwner owner, const void* lock,
-                                             std::uintptr_t place)
+                                             const Calls& place)
 {
     const Hidden from_race_detector; // or this table would put all users of locks in order
     const LockScope scope(lock_);
@@ -84,7 +84,7 @@ void LockOrder::took_without_waiting(LockOwner owner, const void* lock)
 {
     const Hidden from_race_detector; // or this table would put all users of locks in order
     const LockScope scope(lock_);
-    held_[owner].push_back({lock, 0});
+    held_[owner].push_back({lock, {}});
 }
 
 void LockOrder::gave_back(LockOwner owner, const void* lock)
@@ -124,20 +124,18 @@ LockOrder& program_lock_order()
 
 void check_lock_order(const void* lock, std::uintptr_t place)
 {
-    const auto wrong = program_lock_order().took(current_lock_owner(), lock, place);
+    const LockOrder::Calls calls = calls_that_led_here(place);
+    const auto wrong = program_lock_order().took(current_lock_owner(), lock, calls);
     if (wrong.empty())
         return;
     std::string text = "locks are taken in different orders";
     for (const LockOrder::Step& step : wrong) {
-        if (step.held_at != 0)
-            text += "\n  one lock was taken here:\n" + describe_place(step.held_at, nullptr);
+        if (!step.held_at.empty())
+            text += "\n  one lock was taken here:\n" + describe_stack(step.held_at);
         else
             text += "\n  one lock was held\n";
-        text += "  and then another one";
-        if (step.taken_at != 0) {
-            text += " here:\n" + describe_place(step.taken_at, nullptr);
-            text.pop_back(); // the last line's end
-        }
+        text += "  and then another one here:\n" + describe_stack(step.taken_at);
+        text.pop_back(); // the last line's end
     }
     slang_rt_panic("RT0028", text.c_str());
 }

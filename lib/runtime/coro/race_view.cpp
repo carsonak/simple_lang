@@ -13,7 +13,12 @@ namespace {
 const bool g_is_runtime_checked = std::getenv("SLANG_RACE_RUNTIME") != nullptr;
 } // namespace
 
-bool is_runtime_checked() noexcept { return g_is_runtime_checked; }
+// Threads are started while hidden, so ThreadSanitizer does not know that this was set
+// before they began.
+[[gnu::no_sanitize("thread")]] bool is_runtime_checked() noexcept
+{
+    return g_is_runtime_checked;
+}
 
 } // namespace slang::rt
 #endif

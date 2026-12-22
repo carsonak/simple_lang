@@ -9,6 +9,8 @@
 #ifndef SLANG_RUNTIME_RT_TRACE_HPP
 #define SLANG_RUNTIME_RT_TRACE_HPP
 
+#include "call_place.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -42,36 +44,39 @@ struct TraceFrame {
 /// @return The line, ending in a newline.
 [[nodiscard]] std::string format_frame(const TraceFrame& frame);
 
-/// @brief Describes one address of the program.
-/// @param code Address inside a call.
-/// @param function Name to use when there is no symbol, or null.
+/// @brief Describes one call of the program.
+/// @param place The call.
 /// @return As format_frame().
-[[nodiscard]] std::string format_place(std::uintptr_t code, const char* function);
+[[nodiscard]] std::string format_place(const CallPlace& place);
 
 /// @brief Notes the calls that the calling thread is in. Safe in a signal handler.
-/// @param room Where the addresses go, most recent call first.
+/// @param room Where they go, most recent call first.
 /// @return How many there are.
-[[nodiscard]] std::size_t capture_calls(std::span<std::uintptr_t> room) noexcept;
+[[nodiscard]] std::size_t capture_calls(std::span<CallPlace> room) noexcept;
 
 /// @brief Names calls as print_trace() does, without where the coroutine was started.
-/// @param calls Addresses from capture_calls().
+/// @param calls As capture_calls() gives them.
 /// @return A line for each call of the program; empty when none has a name.
-[[nodiscard]] std::string format_calls(std::span<const std::uintptr_t> calls);
+[[nodiscard]] std::string format_calls(std::span<const CallPlace> calls);
 
 /// @brief Writes the calls that led here to @p out, most recent first.
 ///
 /// Frames of the runtime itself are left out, and the walk ends at the
-/// program's entry or, in a coroutine, at the start of the coroutine, followed
-/// by the place that started it. Nothing is written when no frame has a name,
+/// program's entry or, in a coroutine, at the function that runs, followed by
+/// those that called it and the place that started the coroutine. Nothing is written when no frame has a name,
 /// as in a program built with `--trace=none`.
 /// @param out Where the lines go.
 void print_trace(std::FILE* out);
 
-/// @brief Records, for the coroutine that this thread runs, where it was
-///        started.
-/// @param spawned_at Return address of the call that started it, or 0 when
-///        the thread leaves the coroutine.
-void set_coroutine_start(std::uintptr_t spawned_at);
+/// @brief Says what follows a coroutine's calls in a trace: those that are not on the
+///        thread's stack, and where it was started.
+/// @param coroutine What to give to @p describe, or null when the thread leaves it.
+/// @param describe Gives the lines.
+void set_running_coroutine(const void* coroutine, std::string (*describe)(const void*));
+
+/// @brief The coroutine that the calling thread runs. Safe in a signal handler.
+/// @return As given to set_running_coroutine().
+[[nodiscard]] const void* running_coroutine() noexcept;
 
 /// @brief Swaps the thread-local function-trace stack with @p slot on coroutine resume/suspend.
 /// @param slot Per-coroutine opaque trace-stack pointer.

@@ -51,6 +51,10 @@ void CoroutineCalls::emit_run_child(llvm::Value* child, Cancel cancel)
     store(task, child, SLANG_FRAME_TASK);
     store(child, task, SLANG_TASK_FRAME);
     store(b.getInt32(SLANG_STOP_SWITCH_FRAME), task, SLANG_TASK_STOP_REASON);
+    // This function is not on the stack while the other one runs: traces find it here.
+    if (const llvm::DebugLoc place = b.getCurrentDebugLocation())
+        b.CreateStore(b.getInt32(place.getLine()),
+                      frame.header_field(SLANG_FRAME_CALL_LINE));
     emit_stop();
 
     llvm::Value* handle = b.CreateLoad(

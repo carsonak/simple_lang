@@ -40,6 +40,7 @@ struct FrameHeader {
     Task* task = nullptr;                 ///< the same in every frame of a task
     const char* function_name = nullptr;  ///< for reports
     std::uint32_t callee_was_cancelled = 0; ///< the function called last gave no result
+    std::uint32_t call_line = 0; ///< where it was called; 0 without `--trace=lines`
 };
 
 /// @brief Why the running function gave control back; set just before that.

@@ -12,6 +12,7 @@ set(
     rt_net.cpp
     rt_test.cpp
     rt_trace.cpp
+    coro/call_places.cpp
     coro/channel.cpp
     coro/coroutine_memory.cpp
     coro/deadlock.cpp

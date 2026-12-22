@@ -7,9 +7,12 @@
 #ifndef SLANG_RUNTIME_CORO_TURN_HOOKS_HPP
 #define SLANG_RUNTIME_CORO_TURN_HOOKS_HPP
 
+#include "../call_place.hpp"
+
 #include "task.hpp"
 
-#include <cstdint>
+#include <cstddef>
+#include <span>
 #include <string>
 
 namespace slang::rt {
@@ -32,10 +35,20 @@ void on_task_started() noexcept;
 void on_task_yields() noexcept;
 
 /// @brief Says where in the program something is, for a report.
-/// @param code Address inside a call.
-/// @param function Name of the function if known, for a program without symbols; or null.
+/// @param place The call.
 /// @return A line as in the trace of a trap, with its end.
-[[nodiscard]] std::string describe_place(std::uintptr_t code, const char* function);
+[[nodiscard]] std::string describe_place(const CallPlace& place);
+
+/// @brief The calls on the stack of the calling thread, those of the runtime included.
+/// @param room Where they go, most recent call first.
+/// @return How many there are.
+[[nodiscard]] std::size_t
+capture_calls_of_this_thread(std::span<CallPlace> room) noexcept;
+
+/// @brief Describes calls of capture_calls_of_this_thread().
+/// @param calls The calls.
+/// @return A line for each that is part of the program.
+[[nodiscard]] std::string describe_stack(std::span<const CallPlace> calls);
 
 /// @brief Writes to standard error, at once.
 /// @param text Whole lines.

@@ -46,7 +46,7 @@ std::string describe_running(Scheduler& scheduler, Task& task, ExitDetail detail
         calls = calls_of_thread(scheduler.pool().thread_that_runs(task));
     text += calls.empty() ? "\n" : ":\n" + calls;
     if (const std::uintptr_t started_at = task.private_.started_at)
-        text += "  in a coroutine started here:\n" + describe_place(started_at, nullptr);
+        text += "  in a coroutine started here:\n" + describe_place({.code = started_at});
     return text;
 }
 

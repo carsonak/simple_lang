@@ -46,10 +46,9 @@ void on_turn_begins(Task& /*task*/) noexcept {}
 void on_turn_ends(Task& /*task*/) noexcept {}
 void on_task_started() noexcept {}
 void on_task_yields() noexcept {}
-std::string describe_place(std::uintptr_t /*code*/, const char* /*function*/)
-{
-    return "  somewhere\n";
-}
+std::string describe_place(const CallPlace& /*place*/) { return "  somewhere\n"; }
+std::size_t capture_calls_of_this_thread(std::span<CallPlace> /*room*/) noexcept { return 0; }
+std::string describe_stack(std::span<const CallPlace> /*calls*/) { return {}; }
 void on_task_destroyed(Task& /*task*/) noexcept {}
 
 } // namespace slang::rt
