@@ -40,6 +40,7 @@ mise run verify       # everything a change must pass before it is merged
 | `doctor` | Checks the tools that the system's package manager provides |
 | `configure`, `build`, `test` | The `debug` preset |
 | `test:lang [path]` | The programs in `tests/lang`, or those in a directory or file of it |
+| `test:concurrency [path]` | The quick check for coroutines: worker counts, `--asan`, `--race`, and the simulator of the scheduler |
 | `test:gcc`, `test:release` | The same tests with GCC, and optimised |
 | `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs` or `frontend` |
 | `bench:count` | Fails when the kernels run more instructions than the stored counts |

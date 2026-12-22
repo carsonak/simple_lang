@@ -73,6 +73,8 @@ Each line stands for every combination of its values, and lines add up. This pro
 - A coroutine that computes without ever waiting keeps its worker until the monitor steps in. A program that needs another task to run meanwhile has `workers=1` only with the monitor on, as above.
 - The output must not depend on timing. Wait until something has happened, never for a time that should be enough.
 
+`mise run test:concurrency` is the quick check while working on coroutines: `tests/lang/coroutines` with its matrix, with `--asan` and with `--race`, and the simulator of the scheduler. It takes paths as `test:lang` does.
+
 ## Codes, rules, and pages
 
 A rule in `docs/` has an id in a comment, `<!-- rule: ref.outlive -->`, which its tests name; `accept-only` follows the id when no program can break the rule. Every code has a page in `docs/errors`; `slangc explain` prints it. A test compares all of these with the sources and reports what is missing. Known gaps are listed in `tests/lang/known_gaps.txt`, and an entry that is no longer a gap also fails the test.

@@ -62,6 +62,10 @@ description = "Run the language tests, or the ones named: mise run test:lang tes
 depends = ["build"]
 run = "debug/tests/lang/slang_lang_tests"
 
+[tasks."test:concurrency"]
+description = "Check coroutines quickly, all of tests/lang/coroutines or the paths named: scheduler simulator, worker counts, --asan, and --race"
+run = "scripts/check_concurrency.sh"
+
 [tasks."test:gcc"]
 description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"
 run = """
