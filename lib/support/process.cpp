@@ -15,6 +15,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -111,6 +112,36 @@ bool open_input(std::string_view input, Fd& fd)
     return fd.get() >= 0 && ::lseek(fd.get(), 0, SEEK_SET) == 0;
 }
 
+/// @brief Makes the environment of the program.
+/// @param changes ProcessRequest::environment.
+/// @return Every variable as `NAME=value`.
+std::vector<std::string> make_environment(const std::vector<std::string>& changes)
+{
+    const auto name_of = [](std::string_view variable) {
+        return variable.substr(0, variable.find('='));
+    };
+    std::vector<std::string> variables;
+    for (char** at = environ; *at != nullptr; ++at) {
+        if (std::ranges::find(changes, name_of(*at), name_of) == changes.end())
+            variables.emplace_back(*at);
+    }
+    std::ranges::copy_if(changes, std::back_inserter(variables),
+                         [](std::string_view change) { return change.contains('='); });
+    return variables;
+}
+
+/// @brief Returns the pointers that the system's functions take.
+/// @param texts Texts, which must live as long as the result is used.
+/// @return A pointer to each, and a null pointer at the end.
+std::vector<char*> pointers_to(std::vector<std::string>& texts)
+{
+    std::vector<char*> out;
+    for (std::string& text : texts)
+        out.push_back(text.data());
+    out.push_back(nullptr);
+    return out;
+}
+
 /// @brief Starts the program with its three standard streams.
 /// @param request What to run.
 /// @param in Standard input.
@@ -121,10 +152,9 @@ std::expected<pid_t, std::string> spawn(const ProcessRequest& request, int in,
                                         int out, int err)
 {
     std::vector<std::string> args = request.args;
-    std::vector<char*> argv;
-    for (std::string& arg : args)
-        argv.push_back(arg.data());
-    argv.push_back(nullptr);
+    const std::vector<char*> argv = pointers_to(args);
+    std::vector<std::string> variables = make_environment(request.environment);
+    const std::vector<char*> envp = pointers_to(variables);
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -142,7 +172,7 @@ std::expected<pid_t, std::string> spawn(const ProcessRequest& request, int in,
 
     pid_t pid = 0;
     const int rc = ::posix_spawnp(&pid, argv[0], &actions, &attributes,
-                                  argv.data(), environ);
+                                  argv.data(), envp.data());
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     if (rc != 0) {

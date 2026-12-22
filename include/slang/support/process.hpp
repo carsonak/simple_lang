@@ -21,6 +21,9 @@ struct ProcessRequest {
     std::vector<std::string> args;
     std::string input = {};                   ///< Standard input of the program.
     std::filesystem::path directory = {};     ///< Where it runs; empty for here.
+    /// Changes of the environment that it gets from this process: `NAME=value`
+    /// sets a variable, and `NAME` alone removes it.
+    std::vector<std::string> environment = {};
     std::chrono::milliseconds timeout{0};     ///< Time before it is killed; 0 for no limit.
     std::size_t output_limit = 0; ///< Last bytes kept of each output stream; 0 for all.
     /// When this becomes `true`, the program is killed; may be null.
