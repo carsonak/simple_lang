@@ -103,7 +103,7 @@ Ordinary code cannot use freed memory or race, because the compiler rejects it. 
 
 ## LLVM with assertions enabled
 
-System packages of LLVM 21 ship with assertions disabled. To verify coroutine lowering, loop outlining, and optimization passes against LLVM's own internal assertions, run `mise run llvm:assertions` to fetch, checksum-verify, and build pinned LLVM 21.1.8 into `build/llvm-assertions` (or `$SLANG_LLVM_ASSERTIONS_DIR`), then configure and test with `cmake --preset debug-llvm-assertions`. `mise run doctor` reports whether this optional build is present.
+System packages of LLVM 21 ship with assertions disabled. To verify coroutine lowering, loop checks, and optimization passes against LLVM's own internal assertions, run `mise run llvm:assertions` to fetch, checksum-verify, and build pinned LLVM 21.1.8 into `build/llvm-assertions` (or `$SLANG_LLVM_ASSERTIONS_DIR`), then configure and test with `cmake --preset debug-llvm-assertions`. `mise run doctor` reports whether this optional build is present.
 
 ## Generated programs and fuzzing
 

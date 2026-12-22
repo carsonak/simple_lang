@@ -27,7 +27,9 @@
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
 
+#include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace slang::codegen {
 
@@ -71,6 +73,41 @@ void add_sanitizer_passes(llvm::ModulePassManager& passes, Sanitizer sanitizer)
     passes.addPass(llvm::ModuleThreadSanitizerPass());
     passes.addPass(llvm::createModuleToFunctionPassAdaptor(
         llvm::ThreadSanitizerPass()));
+}
+
+/// @brief Tells whether a module has coroutines to lower.
+/// @param module Module to look at.
+/// @return `true` when it declares an `llvm.coro.*` intrinsic.
+bool has_coroutines(const llvm::Module& module)
+{
+    return std::ranges::any_of(module, [](const llvm::Function& fn) {
+        return fn.isDeclaration() && fn.getName().starts_with("llvm.coro.");
+    });
+}
+
+/// @brief Lists the passes that turn coroutines into ordinary functions.
+///
+/// They run before the general optimizations, and at -O0 too.
+/// @return The passes.
+llvm::ModulePassManager coroutine_passes()
+{
+    llvm::ModulePassManager passes;
+    llvm::FunctionPassManager before_loops;
+    before_loops.addPass(llvm::PromotePass());
+    before_loops.addPass(llvm::LoopSimplifyPass());
+    passes.addPass(
+        llvm::createModuleToFunctionPassAdaptor(std::move(before_loops)));
+    passes.addPass(CoroLoopsPass());
+    passes.addPass(llvm::CoroEarlyPass());
+    llvm::CGSCCPassManager split;
+    split.addPass(llvm::CoroSplitPass());
+    passes.addPass(
+        llvm::createModuleToPostOrderCGSCCPassAdaptor(std::move(split)));
+    passes.addPass(CoroLoopsCleanupPass());
+    passes.addPass(
+        llvm::createModuleToFunctionPassAdaptor(llvm::CoroElidePass()));
+    passes.addPass(llvm::CoroCleanupPass());
+    return passes;
 }
 
 } // namespace
@@ -125,33 +162,8 @@ run_optimization_pipeline(llvm::Module& module, OptLevel level,
     pb.registerLoopAnalyses(lam);
     pb.crossRegisterProxies(lam, fam, cgam, mam);
 
-    // Lower any llvm.coro.* stackless coroutine entries before general optimization.
-    bool has_coro = false;
-    for (const auto& fn : module) {
-        if (fn.isDeclaration() && fn.getName().starts_with("llvm.coro.")) {
-            has_coro = true;
-            break;
-        }
-    }
-    if (has_coro) {
-        llvm::ModulePassManager coro_pm;
-        llvm::FunctionPassManager pre_coro_fpm;
-        pre_coro_fpm.addPass(llvm::PromotePass());
-        pre_coro_fpm.addPass(llvm::LoopSimplifyPass());
-        coro_pm.addPass(
-            llvm::createModuleToFunctionPassAdaptor(std::move(pre_coro_fpm)));
-        coro_pm.addPass(CoroLoopsPass());
-        coro_pm.addPass(llvm::CoroEarlyPass());
-        llvm::CGSCCPassManager cg_pm;
-        cg_pm.addPass(llvm::CoroSplitPass());
-        coro_pm.addPass(
-            llvm::createModuleToPostOrderCGSCCPassAdaptor(std::move(cg_pm)));
-        llvm::FunctionPassManager fn_pm;
-        fn_pm.addPass(llvm::CoroElidePass());
-        coro_pm.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(fn_pm)));
-        coro_pm.addPass(llvm::CoroCleanupPass());
-        coro_pm.run(module, mam);
-    }
+    if (has_coroutines(module))
+        coroutine_passes().run(module, mam);
 
     llvm::OptimizationLevel opt = llvm::OptimizationLevel::O0;
     switch (level) {

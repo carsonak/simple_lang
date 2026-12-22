@@ -1,6 +1,6 @@
 true 1 Option![i64].Some(2) Option![i64].None
 6 true
-true false Some(7) false
+true false Option![i64].Some(7) false
 false
 drop 2
 true false
