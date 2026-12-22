@@ -13,12 +13,12 @@ OutsideEvents::OutsideEvents(std::uint32_t heaps)
 {
 }
 
-void OutsideEvents::add(TimerNode& node, std::size_t heap)
+void OutsideEvents::add(WaitNode& node, std::size_t heap)
 {
     // Afterwards the wait may end at any moment, and the node with it.
     const std::int64_t deadline = node.deadline_ns;
-    node.heap = static_cast<std::uint32_t>(heap % heap_count_);
-    heaps_[node.heap].add(node);
+    node.timer_place.heap = static_cast<std::uint32_t>(heap % heap_count_);
+    heaps_[node.timer_place.heap].add(node);
     if (deadline < watcher_sleeps_until_.load())
         call_watcher();
 }

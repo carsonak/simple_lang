@@ -39,10 +39,10 @@ public:
     /// @brief Adds a deadline. Any thread.
     /// @param node Node in no heap, with record and deadline.
     /// @param heap Any number; the same one from the same thread keeps threads apart.
-    void add(TimerNode& node, std::size_t heap);
+    void add(WaitNode& node, std::size_t heap);
     /// @brief Takes a deadline out, if it is still in. Any thread.
     /// @param node Node given to add().
-    void remove(TimerNode& node) { heaps_[node.heap].remove(node); }
+    void remove(WaitNode& node) { heaps_[node.timer_place.heap].remove(node); }
 
     /// @brief Whether anything may happen that somebody waits for.
     /// @return False when a watcher would sleep forever.

@@ -17,16 +17,15 @@ bool SleepOperation::start(std::int64_t duration_ns)
 {
     if (was_cancelled_before() || duration_ns <= 0)
         return false;
-    timer_.wait.record = &record_;
+    timer_.record = &record_;
     timer_.deadline_ns = deadline_after(duration_ns);
-    has_timer_ = true;
     start_timer(timer_);
     return stop_until_woken();
 }
 
 bool SleepOperation::finish(Nothing& /*out*/)
 {
-    if (was_cancelled() && has_timer_)
+    if (was_cancelled() && timer_.record != nullptr)
         stop_timer(timer_);
     return end();
 }

@@ -97,6 +97,10 @@ void slang_rt_task_detach(SlangTask* task);
 /// Waits for @p task and moves its result to @p result. Gives 0 when the task was
 /// cancelled and has none. The handle is gone, unless the wait itself was cancelled.
 SLANG_WAIT_OPERATION(int32_t, slang_rt_task_wait, SlangTask* target, void* result);
+/// Waits until @p target is done, at most @p duration_ns nanoseconds. Gives whether it is
+/// done. The handle stays.
+SLANG_WAIT_OPERATION(int32_t, slang_rt_task_done_within, SlangTask* target,
+                     int64_t duration_ns);
 /// Cancels @p task, waits for its destructors and frees it.
 SLANG_WAIT_OPERATION(void, slang_rt_task_drop, SlangTask* target);
 

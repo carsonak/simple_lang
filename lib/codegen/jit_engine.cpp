@@ -178,6 +178,9 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_task_start", &slang_rt_task_start);
     bind("slang_rt_task_is_done", &slang_rt_task_is_done);
     bind("slang_rt_task_detach", &slang_rt_task_detach);
+    bind("slang_rt_task_done_within", &slang_rt_task_done_within);
+    bind("slang_rt_task_done_within_start", &slang_rt_task_done_within_start);
+    bind("slang_rt_task_done_within_finish", &slang_rt_task_done_within_finish);
     bind("slang_rt_task_wait", &slang_rt_task_wait);
     bind("slang_rt_task_wait_start", &slang_rt_task_wait_start);
     bind("slang_rt_task_wait_finish", &slang_rt_task_wait_finish);

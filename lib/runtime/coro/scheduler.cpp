@@ -44,13 +44,13 @@ void forget_detached(Task& task)
     Scheduler::current()->detached_tasks().remove(task);
 }
 
-void start_timer(TimerNode& node)
+void start_timer(WaitNode& node)
 {
     const Worker* const worker = Worker::current();
     Scheduler::current()->events().add(node, worker != nullptr ? worker->number : 0);
 }
 
-void stop_timer(TimerNode& node) { Scheduler::current()->events().remove(node); }
+void stop_timer(WaitNode& node) { Scheduler::current()->events().remove(node); }
 
 void Scheduler::submit(Task& task, Placement placement)
 {

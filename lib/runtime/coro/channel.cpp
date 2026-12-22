@@ -114,7 +114,8 @@ Channel::Attempt Channel::try_send(WaitNode& node)
 
 bool Channel::receive_now(void* place)
 {
-    WaitNode node{.value = place};
+    WaitNode node;
+    node.value = place;
     Attempt attempt;
     {
         const LockScope scope(lock_);

@@ -12,23 +12,23 @@ using sync::LockScope;
 
 TimerHeap::~TimerHeap() { assert(entries_.empty() && "somebody still waits for this"); }
 
-void TimerHeap::add(TimerNode& node)
+void TimerHeap::add(WaitNode& node)
 {
     const LockScope scope(lock_);
-    assert(!node.wait.is_linked);
-    node.wait.is_linked = true;
+    assert(!node.is_linked);
+    node.is_linked = true;
     const Entry entry{.deadline_ns = node.deadline_ns, .node = &node};
     entries_.push_back(entry);
     move_up(entry, entries_.size() - 1);
     publish_earliest();
 }
 
-void TimerHeap::remove(TimerNode& node)
+void TimerHeap::remove(WaitNode& node)
 {
     const LockScope scope(lock_);
-    if (!node.wait.is_linked)
+    if (!node.is_linked)
         return;
-    take_out(node.position);
+    take_out(node.timer_place.position);
     publish_earliest();
 }
 
@@ -36,13 +36,13 @@ WaitNode** TimerHeap::claim_due(std::int64_t now_ns, WaitNode** chain)
 {
     const LockScope scope(lock_);
     while (!entries_.empty() && entries_.front().deadline_ns <= now_ns) {
-        WaitNode& wait = entries_.front().node->wait;
+        WaitNode& node = *entries_.front().node;
         take_out(0);
-        if (!wait.record->try_claim(wait.index))
+        if (!node.record->try_claim(node.index))
             continue; // it ended otherwise, and finds its timer gone
-        wait.next = nullptr;
-        *chain = &wait;
-        chain = &wait.next;
+        node.next = nullptr;
+        *chain = &node;
+        chain = &node.next;
     }
     publish_earliest();
     return chain;
@@ -51,7 +51,7 @@ WaitNode** TimerHeap::claim_due(std::int64_t now_ns, WaitNode** chain)
 void TimerHeap::place(Entry entry, std::size_t position)
 {
     entries_[position] = entry;
-    entry.node->position = position;
+    entry.node->timer_place.position = static_cast<std::uint32_t>(position);
 }
 
 void TimerHeap::move_up(Entry entry, std::size_t position)
@@ -87,7 +87,7 @@ void TimerHeap::move_down(Entry entry, std::size_t position)
 
 void TimerHeap::take_out(std::size_t position)
 {
-    entries_[position].node->wait.is_linked = false;
+    entries_[position].node->is_linked = false;
     const Entry last = entries_.back();
     entries_.pop_back();
     if (position == entries_.size())

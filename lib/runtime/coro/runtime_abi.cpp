@@ -150,6 +150,14 @@ int32_t slang_rt_task_wait(SlangTask* target, void* result)
 SLANG_DEFINE_IN_COROUTINE(slang_rt_task_wait, JoinOperation, int32_t,
                           (SlangTask * target, void* result), unwrap(target), result)
 
+int32_t slang_rt_task_done_within(SlangTask* target, int64_t duration_ns)
+{
+    return done_within_in_thread(*unwrap(target), duration_ns) ? 1 : 0;
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_task_done_within, DoneWithinOperation, int32_t,
+                          (SlangTask * target, int64_t duration_ns), unwrap(target),
+                          duration_ns)
+
 void slang_rt_task_drop(SlangTask* target)
 {
     run_in_thread<DropOperation, Nothing>(unwrap(target));

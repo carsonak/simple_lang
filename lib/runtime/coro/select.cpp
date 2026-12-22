@@ -97,8 +97,11 @@ bool SelectOperation::start(SelectArm* arms, std::uint32_t count,
     arms_ = arms;
     count_ = count;
     for (std::uint32_t i = 0; i < count; ++i) {
-        void* const value = arms[i].node.value;
-        arms[i].node = WaitNode{.record = &record_, .value = value, .index = i};
+        WaitNode node;
+        node.record = &record_;
+        node.value = arms[i].node.value; // the caller has set only this
+        node.index = i;
+        arms[i].node = node;
     }
     sort_by_channel(arms, count);
     lock_all();

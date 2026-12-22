@@ -29,8 +29,7 @@ public:
     [[nodiscard]] bool finish(Nothing& out);
 
 private:
-    TimerNode timer_;
-    bool has_timer_ = false;
+    WaitNode timer_; // its record is set once it was started
 };
 
 /// @brief The same for a thread that cannot stop its function. It needs no scheduler.

@@ -32,14 +32,26 @@ enum class Cancellable : std::uint8_t {
     Yes,
 };
 
-/// @brief The place of a record in the list of one thing that is waited for.
+/// @brief The place of a record in the list of one thing that is waited for, or in a
+///        TimerHeap. Every waiting frame has at least one, so what is never needed at the
+///        same time shares its room.
 struct WaitNode {
-    WaitNode* previous = nullptr;
+    /// Where a timer is.
+    struct TimerPlace {
+        std::uint32_t heap;     ///< which one; set by OutsideEvents
+        std::uint32_t position; ///< in the heap; its lock guards it
+    };
+
+    union {
+        WaitNode* previous = nullptr; ///< in a list
+        TimerPlace timer_place;       ///< in a heap
+    };
     WaitNode* next = nullptr;
     WaitRecord* record = nullptr;
     union {
         void* value = nullptr; ///< where a value comes from or goes to, in the waiter's frame
         const void* lock_owner; ///< for locks instead: who will hold it, see lock_owner.hpp
+        std::int64_t deadline_ns; ///< for timers instead: time by sync::now_ns()
     };
     std::uint32_t index = 0;  ///< which of the record's things this is, for `select`
     bool is_linked = false;   ///< guarded by the lock of the list
@@ -123,9 +135,9 @@ private:
         return outcome_.compare_exchange_strong(expected, outcome);
     }
 
-    sync::Atomic<std::uint32_t> outcome_{kOpen};
     Task* const task_ = nullptr;           // one of these two is set
     sync::Signal* const signal_ = nullptr;
+    sync::Atomic<std::uint32_t> outcome_{kOpen};
     const Cancellable cancellable_;
 };
 

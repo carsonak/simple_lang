@@ -6,6 +6,7 @@
 
 #include "semaphore.hpp"
 #include "sleep.hpp"
+#include "task_join.hpp"
 #include "timer_heap.hpp"
 #include "wait_group.hpp"
 
@@ -205,6 +206,71 @@ TestCoroutine main_ends_beside_a_sleeper()
     SIM_CHECK(co_await join(other));
 }
 
+/// The task needs as long as the other one is ready to wait.
+TestCoroutine ends_at_the_deadline()
+{
+    sync::Atomic<int> next{0};
+    int mine = 7;
+    Task* const sleeper = spawn(sleep_and_count(kMilli, next, mine));
+    std::int32_t is_done = 0;
+    SIM_CHECK(co_await run_operation<DoneWithinOperation>(&is_done, sleeper, kMilli));
+    // It may end right after the wait has found that it has not.
+    SIM_CHECK(is_done == 0 || sleeper->is_done());
+    std::int32_t is_done_later = 0;
+    SIM_CHECK(co_await run_operation<DoneWithinOperation>(&is_done_later, sleeper, 9 * kMilli));
+    SIM_CHECK(is_done_later == 1);
+    SIM_CHECK(co_await join(sleeper));
+    SIM_CHECK(mine == 0);
+}
+
+/// Too early, and then cancelled while it waits with a time limit.
+TestCoroutine waits_with_a_limit(Task* target, bool& was_cancelled)
+{
+    std::int32_t is_done = 0;
+    was_cancelled = !co_await run_operation<DoneWithinOperation>(&is_done, target, kMilli);
+}
+TestCoroutine cancelled_timed_wait()
+{
+    sync::Atomic<int> next{0};
+    int mine = 7;
+    const std::int64_t start = sync::now_ns();
+    Task* const sleeper = spawn(sleep_and_count(3 * kMilli, next, mine));
+    std::int32_t is_done = 1;
+    SIM_CHECK(co_await run_operation<DoneWithinOperation>(&is_done, sleeper, std::int64_t{0}));
+    SIM_CHECK(is_done == 0);
+    bool was_cancelled = false;
+    Task* const waiter = spawn(waits_with_a_limit(sleeper, was_cancelled));
+    (void)co_await cancel_and_drop(waiter);
+    SIM_CHECK(was_cancelled);
+    SIM_CHECK(sync::now_ns() == start);
+    (void)co_await cancel_and_drop(sleeper);
+    SIM_CHECK(sync::now_ns() == start);
+}
+
+TEST_CASE("Waiting for a task with a time limit", "[coro][sim]")
+{
+    for (const std::uint32_t workers : {1U, 2U}) {
+        const std::string name = std::to_string(workers) + " workers";
+        sim::explore("limit: meets the end, " + name, scheduler_search(),
+                     [&] { run_program(simulated_workers(workers), ends_at_the_deadline); });
+        sim::explore("limit: cancelled, " + name, scheduler_search(),
+                     [&] { run_program(simulated_workers(workers), cancelled_timed_wait); });
+    }
+    sim::explore("limit: on a plain thread", scheduler_search(), [] {
+        run_program(simulated_workers(2), []() -> TestCoroutine {
+            return []() -> TestCoroutine {
+                sync::Atomic<int> next{0};
+                int mine = 7;
+                Task* const sleeper = spawn(sleep_and_count(kMilli, next, mine));
+                const bool is_done = done_within_in_thread(*sleeper, kMilli);
+                SIM_CHECK(!is_done || sleeper->is_done());
+                SIM_CHECK(done_within_in_thread(*sleeper, 9 * kMilli));
+                SIM_CHECK(co_await join(sleeper));
+            }();
+        });
+    });
+}
+
 TEST_CASE("Detached sleepers end with the program", "[coro][sim]")
 {
     for (const std::uint32_t workers : {1U, 2U})
@@ -220,15 +286,15 @@ TEST_CASE("A heap gives deadlines in order, whatever is taken out", "[coro]")
 {
     constexpr std::size_t kCount = 200;
     sync::Signal signal;
-    std::vector<TimerNode> nodes(kCount);
+    std::vector<WaitNode> nodes(kCount);
     std::vector<std::unique_ptr<WaitRecord>> records;
     TimerHeap heap;
     std::uint64_t random = 1;
-    for (TimerNode& node : nodes) {
+    for (WaitNode& node : nodes) {
         random = random * 6364136223846793005U + 1442695040888963407U;
         records.push_back(std::make_unique<WaitRecord>(signal));
-        node.wait.record = records.back().get();
-        node.wait.index = static_cast<std::uint32_t>(records.size() - 1);
+        node.record = records.back().get();
+        node.index = static_cast<std::uint32_t>(records.size() - 1);
         node.deadline_ns = static_cast<std::int64_t>(random >> 60U); // many are equal
         if (records.size() == 1)
             node.deadline_ns = -1; // the earliest one is taken out below
