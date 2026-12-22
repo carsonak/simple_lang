@@ -92,6 +92,11 @@ fun main() { println(f"{use_block()}"); }
 }
 
 /// @brief A program in which `main` and a task change the same number.
+///
+/// The race has to be there and be seen in every run. So the two first wait for each other
+/// without giving their threads away: work done by one thread after the other is no race.
+/// Then one pauses, with nothing that puts the two in an order: ThreadSanitizer can miss
+/// accesses at the very same moment.
 /// @param body What adds one to `self.at`, seen through a `*Count`.
 /// @return Its source.
 std::string counter_program(const std::string& body)
@@ -112,7 +117,16 @@ struct Count {
            R"(
     }
 }
-fun work(count: *Count) -> i64 {
+extern "C" fun usleep(microseconds: u32) -> i32;
+@[unsafe]
+fun meet(arrived: *sync.Atomic![i64], pause: u32) {
+    _ = arrived.fetch_add(1);
+    for arrived.load() < 2 { }
+    _ = usleep(pause);
+}
+fun work(count: *Count, arrived: *sync.Atomic![i64], pause: u32) -> i64 {
+    meet(arrived, pause);
+    count.add();
     for i <- 0..1000 {
         if i % 100 == 0 { yield; }
         count.add();
@@ -121,8 +135,9 @@ fun work(count: *Count) -> i64 {
 }
 fun main() {
     const count = Count();
-    const task = cor work(count.&);
-    _ = work(count.&);
+    const arrived = sync.Atomic![i64]();
+    const task = cor work(count.&, arrived.&, 100000);
+    _ = work(count.&, arrived.&, 0);
     _ = wait task;
     println(f"{count.at}");
 }
@@ -165,7 +180,7 @@ TEST_CASE("build --race reports a data race, and no race in a program with a loc
             Sanitizer::Thread, level);
         INFO(good.err);
         CHECK(good.succeeded());
-        CHECK(good.out == "2000\n");
+        CHECK(good.out == "2002\n");
 
         const auto bad =
             run_checked(counter_program(add), Sanitizer::Thread, level);

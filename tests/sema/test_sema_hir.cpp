@@ -769,7 +769,7 @@ struct Worker {
 
 fun plain(x: i64) -> i64 { return x + 1; }
 fun yielder() { yield; }
-fun selector(ch: Chan![i64]) { select { v <- ch { _ = v; } _ { } } }
+fun selector(ch: Chan![i64]) { select { const v <- ch { _ = v; } _ { } } }
 fun indirect(f: fun(i64) -> i64) -> i64 { return f(1); }
 fun via_iface(j: *Job) -> i64 { return j.run(); }
 fun just_convert(w: *Worker) -> *Job { return w as *Job; }

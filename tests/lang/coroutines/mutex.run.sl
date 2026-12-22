@@ -18,7 +18,7 @@ fun pay_in_and_count(account: *Account, times: i64) {
         turns.* += 1;
     }
 }
-struct Farewell { text: String; fun drop(self: *mut Self) { println(self.text.&); } }
+struct Farewell { text: str; fun drop(self: *mut Self) { println(self.text); } }
 fun wait_for_lock(lock: *sync.Mutex![i64]) {
     const _noted = Farewell.{ text: "gave up" };
     const _guard = lock.lock();

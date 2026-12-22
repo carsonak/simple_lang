@@ -257,6 +257,9 @@ std::string check_references(const std::string& source)
 
 std::string check_program(const std::string& source)
 {
+    // One question in eight whether to yield is then answered with yes, always
+    // the same ones, so that loops are left and entered again.
+    ::setenv("SLANG_SCHED_SEED", "7", 0);
     const auto plain = run({compiler_for(source), "run", "-O0", "-"}, source);
     if (!plain.failure.empty())
         return plain.failure;

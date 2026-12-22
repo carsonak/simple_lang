@@ -161,6 +161,8 @@ void Generator::jump()
 
 void Generator::loop()
 {
+    if (repeats_ == 1 && cost_ < kMostSteps / 8 && choices_.chance(20))
+        return long_loop();
     const std::uint32_t count = choices_.below(8);
     const std::string i = fresh("n");
     const std::string_view type = types_[int_type()].name;
@@ -179,6 +181,25 @@ void Generator::loop()
         break;
     }
     in_loop(head, i, count);
+}
+
+void Generator::long_loop()
+{
+    constexpr std::array<std::uint32_t, 6> kCounts{0, 1, 300, 8191, 8192, 8200};
+    const std::uint32_t count = kCounts[choices_.below(kCounts.size())];
+    const std::string i = fresh("n");
+    // Read from a variable, so that the optimizer cannot always know it.
+    const std::string end = fresh("v");
+    line(std::format("var {}: i64 = {};", end, count));
+    variables_.push_back({end, 1, true});
+    const unsigned depth = indent_;
+    // Little fits into it, which keeps the number of steps in bounds.
+    indent_ = std::max(indent_, 2U);
+    in_loop(choices_.below(2) != 0
+                ? std::format("for {} <- 0..({} & 0x3fff)", i, end)
+                : std::format("for var {0}: i64 = {1} & 0x3fff; {0} > 0; {0} -= 1", i, end),
+            i, count);
+    indent_ = depth;
 }
 
 void Generator::in_loop(const std::string& head, const std::string& counter,
@@ -317,7 +338,10 @@ void Generator::make_main()
             if (cost_ + f.cost > kMostSteps)
                 continue;
             cost_ += f.cost;
-            line(std::format("println(f\"{{{}({}){}}}\");", f.name,
+            // In a coroutine its loops ask whether to yield, and must not
+            // compute anything else for that.
+            line(std::format("println(f\"{{{}{}({}){}}}\");",
+                             choices_.below(2) != 0 ? "wait cor " : "", f.name,
                              arguments(f, kMostDepth - 1),
                              specifier(f.result)));
         }
