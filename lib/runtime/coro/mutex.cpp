@@ -17,22 +17,21 @@ bool Mutex::try_acquire()
     if (is_held_)
         return false;
     is_held_ = true;
-    owner_ = nullptr;
+    owner_ = current_lock_owner();
     return true;
 }
 
 bool Mutex::acquire_or_link(WaitNode& node)
 {
-    const Task* const task = node.record->task();
     bool waits_for_itself = false;
     {
         const LockScope scope(lock_);
         if (!is_held_) {
             is_held_ = true;
-            owner_ = task;
+            owner_ = node.lock_owner;
             return true;
         }
-        waits_for_itself = task != nullptr && owner_ == task;
+        waits_for_itself = owner_ == node.lock_owner;
         if (!waits_for_itself)
             waiters_.append(node);
     }
@@ -55,7 +54,7 @@ void Mutex::release()
         assert(is_held_);
         next = waiters_.claim_first();
         is_held_ = next != nullptr;
-        owner_ = next != nullptr ? next->record->task() : nullptr;
+        owner_ = next != nullptr ? next->lock_owner : nullptr;
     }
     if (next != nullptr)
         next->record->wake();
@@ -67,6 +66,7 @@ bool LockOperation::start(Mutex* mutex)
         return false;
     mutex_ = mutex;
     node_.record = &record_;
+    node_.lock_owner = current_lock_owner();
     return !mutex->acquire_or_link(node_) && stop_until_woken();
 }
 

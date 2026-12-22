@@ -10,6 +10,7 @@
 #ifndef SLANG_RUNTIME_CORO_RW_LOCK_HPP
 #define SLANG_RUNTIME_CORO_RW_LOCK_HPP
 
+#include "lock_owner.hpp"
 #include "sync_layer.hpp"
 #include "wait_operation.hpp"
 #include "wait_record.hpp"
@@ -25,7 +26,7 @@ enum class Access : std::uint32_t { Read, Write };
 class RwLock {
 public:
     /// @brief Takes it, or waits for it.
-    /// @param node Node in no list, with its Access in `index`.
+    /// @param node Node in no list, with its Access in `index` and its lock_owner.
     /// @return Whether the caller has it now; else @p node is linked.
     [[nodiscard]] bool acquire_or_link(WaitNode& node) SLANG_EXCLUDES(lock_);
     /// @brief Takes a waiter out whose operation was cancelled, and lets in those that
@@ -45,7 +46,7 @@ private:
     {
         return !has_writer_ && (access == Access::Read || readers_ == 0);
     }
-    void take(Access access, const Task* task) SLANG_REQUIRES(lock_);
+    void take(Access access, LockOwner owner) SLANG_REQUIRES(lock_);
     /// Lets in from the front of the list whoever fits. Every change that can make room
     /// ends with this.
     [[nodiscard]] WaitNode* admit_waiters() SLANG_REQUIRES(lock_);
@@ -53,7 +54,7 @@ private:
     sync::Lock lock_;
     std::uint32_t readers_ SLANG_GUARDED_BY(lock_) = 0;
     bool has_writer_ SLANG_GUARDED_BY(lock_) = false;
-    const Task* writer_ SLANG_GUARDED_BY(lock_) = nullptr; // null also for a plain thread
+    LockOwner writer_ SLANG_GUARDED_BY(lock_) = nullptr;
     WaitList waiters_ SLANG_GUARDED_BY(lock_);
 };
 
@@ -72,6 +73,7 @@ public:
             return false;
         rw_lock_ = lock;
         node_.record = &record_;
+        node_.lock_owner = current_lock_owner();
         node_.index = static_cast<std::uint32_t>(kAccess);
         return !lock->acquire_or_link(node_) && stop_until_woken();
     }

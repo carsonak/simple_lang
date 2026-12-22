@@ -1,4 +1,4 @@
-//@ rule: coroutine.value
+//@ rule: coroutine.lock
 //@ rule: share.cell
 import std.core;
 import std.sync;

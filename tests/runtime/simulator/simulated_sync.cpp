@@ -3,6 +3,7 @@
 
 #include "simulated_sync.hpp"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 
@@ -122,6 +123,14 @@ bool Thread::start(Entry entry, void* argument, std::size_t /*stack_bytes*/)
 }
 
 void Thread::join() { simulation_for("Thread::join").join_thread(index_); }
+
+const void* this_thread() noexcept
+{
+    static const std::array<char, 256> addresses{};
+    const Simulation* const run = Simulation::current();
+    // More threads than that are in no scenario; .at() says so if one comes.
+    return run == nullptr ? addresses.data() : &addresses.at(run->current_thread());
+}
 
 void give_way() noexcept
 {
