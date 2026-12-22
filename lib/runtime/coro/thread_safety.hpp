@@ -31,6 +31,8 @@
 #define SLANG_TRY_ACQUIRE(...) SLANG_THREAD_ATTRIBUTE(try_acquire_capability(__VA_ARGS__))
 /// A function that gives the lock back.
 #define SLANG_RELEASE(...) SLANG_THREAD_ATTRIBUTE(release_capability(__VA_ARGS__))
+/// A function that returns the lock itself, under another name.
+#define SLANG_RETURNS(...) SLANG_THREAD_ATTRIBUTE(lock_returned(__VA_ARGS__))
 /// Turns the check off for a function that it cannot follow. Say why beside it.
 #define SLANG_UNCHECKED_LOCKING SLANG_THREAD_ATTRIBUTE(no_thread_safety_analysis)
 

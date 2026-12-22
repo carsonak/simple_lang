@@ -28,13 +28,24 @@
 
 namespace slang::rt {
 
-/// @brief Head of the frame of every coroutine function. Compiled code knows this
-///        layout; frame_layout.hpp checks it.
+/// @brief Head of the frame of every coroutine function.
+///
+/// Compiled code fills in and reads these fields itself; coroutine_layout.h names their
+/// places, and task.cpp checks them.
 struct FrameHeader {
     void* handle = nullptr;               ///< what llvm.coro.begin returned
     FrameHeader* caller = nullptr;        ///< null in the first function of a task
     Task* task = nullptr;                 ///< the same in every frame of a task
     const char* function_name = nullptr;  ///< for reports
+    std::uint32_t callee_was_cancelled = 0; ///< the function called last gave no result
+};
+
+/// @brief Why the running function gave control back; set just before that.
+enum class StopReason : std::uint32_t {
+    Waits = 0,       ///< its WaitRecord is linked, or claimed already
+    SwitchFrame = 1, ///< called or returned: go on with Task::Private::frame
+    Yields = 2,      ///< wants to go on later
+    Ends = 3,        ///< the first function is at its end
 };
 
 /// @brief Where a task is in its life. The table in the design page lists who may
@@ -47,6 +58,10 @@ enum class TaskState : std::uint32_t {
     Done,               ///< destructors have run
 };
 
+/// How many operations that need not wait a task may do in one turn. Two tasks that feed
+/// each other would otherwise never let the others of their lane run.
+inline constexpr std::uint32_t kOperationsPerTurn = 128;
+
 /// @brief Destroys a result that nobody took.
 using ResultDestructor = void (*)(void* result);
 
@@ -56,6 +71,21 @@ public:
     Task() = default;
     Task(const Task&) = delete;
     Task& operator=(const Task&) = delete;
+
+    /// @brief What only the running thread touches, and others once the task is done.
+    ///
+    /// It comes first, because compiled code sets `frame` and `stop_reason`.
+    struct Private {
+        FrameHeader* frame = nullptr;     ///< innermost function, resumed next
+        StopReason stop_reason = StopReason::Ends;
+        std::uint32_t cleanup_depth = 0;  ///< above 0 in destructors, which are not cancelled
+        std::uint32_t operations_left = 0; ///< until it has to yield, see WaitOperation
+        bool has_result = true;           ///< false when it was cancelled before its end
+        ResultDestructor destroy_result = nullptr;
+        std::size_t block_bytes = 0;      ///< the task with its result
+        const void* started_at = nullptr; ///< code address of the `cor`, for reports
+    };
+    Private private_;
 
     /// @name Lifetime
     /// The task holds one reference to itself until it is done, its handle another.
@@ -99,9 +129,10 @@ public:
 
     /// @name Waits of this task
     /// @{
-    /// @brief Makes @p record the wait that request_cancel() ends.
+    /// @brief Makes @p record the wait that request_cancel() ends. Its nodes are linked.
     /// @param record Record in one of this task's frames.
-    /// @return False when the task was cancelled and may not wait any more.
+    /// @return False when the task was cancelled meanwhile and nobody else has ended the
+    ///         wait. The record is then cancelled, and the task must not stop.
     [[nodiscard]] bool begin_wait(WaitRecord& record);
     /// @brief Forgets the current wait. Afterwards nobody reaches its record from here.
     void end_wait();
@@ -124,16 +155,6 @@ public:
     /// @return Memory of the size given at the start. Read it once the task is done.
     [[nodiscard]] void* result() noexcept { return this + 1; }
 
-    /// @brief What only the running thread touches, and others once the task is done.
-    struct Private {
-        FrameHeader* frame = nullptr;    ///< innermost function, resumed next
-        std::uint32_t cleanup_depth = 0; ///< above 0 in destructors, which are not cancelled
-        bool has_result = false;         ///< false when it was cancelled before its end
-        ResultDestructor destroy_result = nullptr;
-        std::size_t block_bytes = 0;     ///< the task with its result
-        const void* started_at = nullptr; ///< code address of the `cor`, for reports
-    };
-    Private private_;
 
     Task* next_in_queue = nullptr;     ///< guarded by the lock of the queue it is in
     Task* previous_detached = nullptr; ///< guarded by the lock of DetachedTasks

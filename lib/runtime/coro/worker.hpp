@@ -23,14 +23,6 @@ namespace slang::rt {
 class Scheduler;
 class WorkerPool;
 
-/// @brief Why the running function gave control back; it says so just before.
-enum class StopReason : std::uint8_t {
-    Waits,       ///< its WaitRecord is linked everywhere, or already claimed
-    SwitchFrame, ///< called or returned: go on with Task::Private::frame
-    Yields,      ///< wants to go on later
-    Ends,        ///< the first function has returned and freed its frame
-};
-
 /// @brief One thread of the pool. See the head of this file.
 class Worker {
 public:
@@ -57,7 +49,6 @@ public:
     /// @name For the code of the task that it runs
     /// @{
     [[nodiscard]] Task* running_task() const noexcept { return running_task_; }
-    void set_stop_reason(StopReason reason) noexcept { stop_reason_ = reason; }
     /// @brief Whether the task should let others run now.
     /// @return True when the monitor asked, or by the clock when there is no monitor.
     [[nodiscard]] bool should_yield() noexcept;
@@ -108,7 +99,6 @@ private:
     Scheduler& scheduler_;
     const sync::Atomic<bool>* leave_ = nullptr;
     Task* running_task_ = nullptr;
-    StopReason stop_reason_ = StopReason::Ends;
     std::uint64_t random_state_;
 
     std::uint32_t checks_until_clock_ = kChecksPerClock; // only without a monitor

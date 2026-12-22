@@ -14,12 +14,15 @@ namespace {
 struct CurrentWorkerTag;
 using CurrentWorker = sync::ThreadSlot<Worker, CurrentWorkerTag>;
 
-/// @brief Goes on with a stopped function. Its frame starts with the address to go to.
-/// @param frame Function that has stopped, or has not begun yet.
-void resume(const FrameHeader& frame)
+/// @brief The first two words of every frame of llvm.coro.
+struct FrameFunctions {
+    void (*resume)(void* handle);  ///< goes on where the function has stopped
+    void (*destroy)(void* handle); ///< frees the frame
+};
+
+const FrameFunctions& functions_of(const FrameHeader& frame)
 {
-    using ResumeFunction = void (*)(void*);
-    (*static_cast<ResumeFunction*>(frame.handle))(frame.handle);
+    return *static_cast<const FrameFunctions*>(frame.handle);
 }
 } // namespace
 
@@ -59,8 +62,9 @@ void Worker::run_turn(Task& task)
     begin_watch();
     task.begin_running();
     for (bool goes_on = true; goes_on;) {
-        resume(*task.private_.frame);
-        switch (stop_reason_) {
+        const FrameHeader& frame = *task.private_.frame;
+        functions_of(frame).resume(frame.handle);
+        switch (task.private_.stop_reason) {
         case StopReason::SwitchFrame:
             break;
         case StopReason::Waits:
@@ -73,6 +77,9 @@ void Worker::run_turn(Task& task)
             goes_on = false;
             break;
         case StopReason::Ends: {
+            // A called function is destroyed by its caller, the first one here.
+            const FrameHeader& first = *task.private_.frame;
+            functions_of(first).destroy(first.handle);
             const bool is_main = scheduler_.is_main_task(task);
             task.finish();
             if (is_main)

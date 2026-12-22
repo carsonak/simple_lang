@@ -19,6 +19,7 @@
 
 #include <coroutine>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <tuple>
 
@@ -36,24 +37,25 @@ struct TestCoroutine {
             return {&header};
         }
         std::suspend_always initial_suspend() noexcept { return {}; }
-        // The frame frees itself, as compiled ones do.
-        std::suspend_never final_suspend() noexcept { return {}; }
+        /// Stops for good; whoever called it destroys the frame, as compiled code does.
+        struct GoBackToCaller {
+            [[nodiscard]] bool await_ready() const noexcept { return false; }
+            void await_suspend(std::coroutine_handle<promise_type> ended) const noexcept
+            {
+                const FrameHeader& ended_header = ended.promise().header;
+                Task::Private& task = ended_header.task->private_;
+                if (ended_header.caller == nullptr) {
+                    task.stop_reason = StopReason::Ends;
+                    return;
+                }
+                task.frame = ended_header.caller;
+                task.stop_reason = StopReason::SwitchFrame;
+            }
+            void await_resume() const noexcept {}
+        };
+        GoBackToCaller final_suspend() noexcept { return {}; }
         void return_void() noexcept {}
         [[noreturn]] void unhandled_exception() noexcept { std::terminate(); }
-
-        promise_type() = default;
-        promise_type(const promise_type&) = delete;
-        promise_type& operator=(const promise_type&) = delete;
-        ~promise_type()
-        {
-            Worker* const worker = Worker::current();
-            if (header.caller == nullptr) {
-                worker->set_stop_reason(StopReason::Ends);
-                return;
-            }
-            header.task->private_.frame = header.caller;
-            worker->set_stop_reason(StopReason::SwitchFrame);
-        }
     };
 
     FrameHeader* header;
@@ -66,9 +68,12 @@ struct TestCoroutine {
         header->caller = &caller.promise().header;
         header->task = header->caller->task;
         header->task->private_.frame = header;
-        Worker::current()->set_stop_reason(StopReason::SwitchFrame);
+        header->task->private_.stop_reason = StopReason::SwitchFrame;
     }
-    void await_resume() const noexcept {}
+    void await_resume() const
+    {
+        std::coroutine_handle<>::from_address(header->handle).destroy();
+    }
     /// @}
 };
 
@@ -104,7 +109,7 @@ template <class Operation, class Result, class... Arguments>
 struct Await {
     std::tuple<Arguments...> arguments;
     Result* result = nullptr;
-    alignas(16) std::byte storage[kWaitOperationBytes];
+    alignas(16) std::byte storage[sizeof(Operation)];
 
     [[nodiscard]] bool await_ready()
     {
@@ -114,45 +119,48 @@ struct Await {
             },
             arguments);
     }
-    void await_suspend(std::coroutine_handle<> /*caller*/) const noexcept
-    {
-        Worker::current()->set_stop_reason(StopReason::Waits);
-    }
+    void await_suspend(std::coroutine_handle<> /*caller*/) const noexcept {}
     [[nodiscard]] bool await_resume()
     {
-        Result ignored{};
-        return finish_in_coroutine<Operation>(storage,
-                                              result != nullptr ? *result : ignored) == 0;
+        return finish_in_coroutine<Operation>(storage, result) == 0;
     }
 };
+
+/// @brief Makes an Await.
+/// @tparam Operation Class derived from WaitOperation.
+/// @param result Where the result goes, or null.
+/// @param arguments For Operation::start().
+template <class Operation, class Result, class... Arguments>
+auto run_operation(Result* result, Arguments... arguments)
+{
+    return Await<Operation, Result, Arguments...>{
+        .arguments = {arguments...}, .result = result, .storage = {}};
+}
 
 /// @brief `co_await yield_turn()`.
 struct yield_turn {
     [[nodiscard]] bool await_ready() const noexcept { return false; }
     void await_suspend(std::coroutine_handle<> /*caller*/) const noexcept
     {
-        Worker::current()->set_stop_reason(StopReason::Yields);
+        this_task().private_.stop_reason = StopReason::Yields;
     }
     void await_resume() const noexcept {}
 };
 
-/// @brief `co_await join(t)`: waits until the task is done.
+/// @brief `co_await join(t)`: waits until the task is done, and gives its handle back.
 /// @param target Task whose handle the caller has.
-/// @return False when the waiting task was cancelled.
+/// @return False when the waiting task was cancelled. It then has the handle still.
 inline auto join(Task* target)
 {
-    return Await<JoinOperation, Nothing, Task*>{.arguments = {target}, .storage = {}};
+    return run_operation<JoinOperation>(static_cast<std::int32_t*>(nullptr), target,
+                                        static_cast<void*>(nullptr));
 }
 
-/// @brief What the destructor of a handle does: cancels, waits, gives the handle back.
+/// @brief `co_await cancel_and_drop(t)`: what the destructor of a handle does.
 /// @param target Task whose handle the caller has.
-inline TestCoroutine cancel_and_drop(Task* target)
+inline auto cancel_and_drop(Task* target)
 {
-    ++this_task().private_.cleanup_depth;
-    target->request_cancel();
-    (void)co_await join(target);
-    --this_task().private_.cleanup_depth;
-    target->drop_reference();
+    return run_operation<DropOperation>(static_cast<Nothing*>(nullptr), target);
 }
 
 /// @brief Runs a call as `main` on a scheduler of its own, and ends detached tasks.

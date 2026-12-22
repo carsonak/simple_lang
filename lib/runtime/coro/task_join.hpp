@@ -1,35 +1,70 @@
 /// @file
-/// @brief Waiting until a task is done.
+/// @brief Waiting for another task: `wait t`, and what the destructor of a handle does.
 ///
-/// Used by `wait t`, by `t.cancel()` after request_cancel(), and by the destructor of a
-/// handle. The three differ only in what they do with the result afterwards.
+/// Both end with the handle gone. `wait t` can be cancelled, and then leaves the handle
+/// to its caller, who has to drop it. Dropping cancels the other task and waits until its
+/// destructors have run, and cannot be cancelled itself, so that no task outlives the one
+/// that owns it.
 #ifndef SLANG_RUNTIME_CORO_TASK_JOIN_HPP
 #define SLANG_RUNTIME_CORO_TASK_JOIN_HPP
 
 #include "task.hpp"
 #include "wait_operation.hpp"
 
+#include <cstdint>
+
 namespace slang::rt {
 
-/// @brief Result of an operation that gives nothing.
-struct Nothing {};
-
-/// @brief Waits until a task is done. Its handle must stay with the caller meanwhile.
+/// @brief `wait t`: waits until a task is done and takes its result.
 class JoinOperation : public WaitOperation {
 public:
     using WaitOperation::WaitOperation;
 
     /// @brief Starts waiting.
-    /// @param target Task to wait for.
+    /// @param target Task to wait for; the caller gives its handle.
+    /// @param result Where the result goes; may be null when it has no size.
+    /// @return Whether the caller has to stop.
+    [[nodiscard]] bool start(Task* target, void* result);
+
+    /// @brief Moves the result and gives the handle back.
+    /// @param has_result 0 when the task was cancelled before its end.
+    /// @return False when the waiting task was cancelled. It then still has the handle.
+    [[nodiscard]] bool finish(std::int32_t& has_result);
+
+private:
+    Task* target_ = nullptr;
+    void* result_ = nullptr;
+    WaitNode node_;
+};
+
+/// @brief Destructor of a handle: cancels a task, waits until it is done, and gives the
+///        handle back.
+class DropOperation : public WaitOperation {
+public:
+    /// @brief A drop in a coroutine.
+    /// @param task Task that is running.
+    explicit DropOperation(Task& task) noexcept : WaitOperation(protect(task)) {}
+    /// @brief A drop on a plain thread.
+    /// @param signal What the thread sleeps on.
+    explicit DropOperation(sync::Signal& signal) noexcept : WaitOperation(signal) {}
+
+    /// @brief Cancels and starts waiting.
+    /// @param target Task whose handle the caller gives.
     /// @return Whether the caller has to stop.
     [[nodiscard]] bool start(Task* target);
 
-    /// @brief Ends the operation.
+    /// @brief Gives the handle back, and destroys the result if there is one.
     /// @param out Unused.
-    /// @return False when the waiting task was cancelled; @p target may still run.
+    /// @return Always true.
     [[nodiscard]] bool finish(Nothing& out);
 
 private:
+    static Task& protect(Task& task) noexcept
+    {
+        ++task.private_.cleanup_depth;
+        return task;
+    }
+
     Task* target_ = nullptr;
     WaitNode node_;
 };

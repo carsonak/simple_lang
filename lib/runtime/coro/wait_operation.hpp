@@ -4,21 +4,24 @@
 ///
 /// An operation is a class derived from WaitOperation with
 ///
-///     bool start(arguments...);  // true: the caller has to stop until it is woken
-///     bool finish(Result& out);  // false: cancelled, `out` is not set
+///     bool start(arguments...);   // true: the caller has to stop until it is woken
+///     bool finish(Result& out);   // false: cancelled, `out` is not set
 ///
-/// `start` calls begin(), looks at its thing under the thing's lock, and then either
-/// takes what is there after claim_for_itself(), or links a node. `finish` unlinks the
-/// nodes that are left and calls end().
+/// `start` has three steps:
+///  1. was_cancelled_before() -> return false.
+///  2. Under the lock of the thing: is it ready? Then take it and return false.
+///     Otherwise link a node.
+///  3. return stop_until_woken().
+///
+/// `finish` takes nodes out that may still be linked, and returns end().
 ///
 /// From one such class, run_in_thread(), start_in_coroutine() and finish_in_coroutine()
 /// make the three functions that compiled code calls. So a new kind of wait needs
 /// nothing else, neither in the compiler nor in the scheduler.
 ///
-/// What always holds: once begin() has succeeded, every path either claims the record
-/// for itself and does not stop, or stops and is woken exactly once. A cancel may claim
-/// the record at any moment in between, so a thing that is ready must not simply be
-/// taken.
+/// Why the order matters: until step 2 has linked a node nobody else knows the record,
+/// so whoever finds the thing ready can take it without having to win a claim first. A
+/// cancel that comes between 2 and 3 is seen in 3.
 #ifndef SLANG_RUNTIME_CORO_WAIT_OPERATION_HPP
 #define SLANG_RUNTIME_CORO_WAIT_OPERATION_HPP
 
@@ -26,6 +29,8 @@
 #include "task.hpp"
 #include "wait_record.hpp"
 #include "worker.hpp"
+
+#include "slang/runtime/coroutine_layout.h"
 
 #include <cassert>
 #include <cstddef>
@@ -35,8 +40,8 @@
 
 namespace slang::rt {
 
-/// Bytes that compiled code reserves in a frame for an operation with one node.
-inline constexpr std::size_t kWaitOperationBytes = 128;
+/// @brief Result of an operation that gives nothing.
+struct Nothing {};
 
 /// @brief Base of all operations that may wait. See the head of this file.
 class WaitOperation {
@@ -48,7 +53,7 @@ public:
                   task.private_.cleanup_depth > 0 ? Cancellable::No : Cancellable::Yes)
     {
     }
-    /// @brief An operation of a plain thread.
+    /// @brief An operation of a plain thread, which cannot be cancelled.
     /// @param signal What the thread sleeps on.
     explicit WaitOperation(sync::Signal& signal) noexcept : record_(signal) {}
     WaitOperation(const WaitOperation&) = delete;
@@ -57,26 +62,31 @@ public:
 protected:
     ~WaitOperation() = default;
 
-    /// @brief Makes the operation reachable for a cancel.
-    /// @return False when the task is cancelled already; then only end() is left to do.
-    [[nodiscard]] bool begin()
+    /// @brief Whether the task was cancelled before the operation, which ends it then.
+    /// @return True: `start` has to return false at once.
+    [[nodiscard]] bool was_cancelled_before() noexcept
     {
-        has_begun_ = record_.task() == nullptr || record_.task()->begin_wait(record_);
-        return has_begun_;
+        Task* const task = record_.task();
+        return task != nullptr && task->cancel_requested() && record_.try_cancel();
     }
 
-    /// @brief Ends the wait before it started, to take what is there.
-    /// @return False when a cancel was faster. Then nothing may be taken, and the caller
-    ///         has to stop, since the cancel wakes it.
-    [[nodiscard]] bool claim_for_itself() noexcept { return record_.try_claim(0); }
+    /// @brief Last step of `start`, after the nodes were linked and the locks given back.
+    /// @return Whether the caller has to stop.
+    [[nodiscard]] bool stop_until_woken()
+    {
+        waits_ = record_.task() == nullptr || record_.task()->begin_wait(record_);
+        return waits_;
+    }
 
-    /// @brief Makes the operation unreachable. Its nodes must have left all lists.
-    /// @return False when the wait was cancelled.
+    /// @brief Whether a cancel ended the operation, so that a node may still be linked.
+    /// @return False also before the operation has ended.
+    [[nodiscard]] bool was_cancelled() const noexcept { return record_.was_cancelled(); }
+
+    /// @brief Last step of `finish`: nobody reaches the record any more.
+    /// @return False when the operation was cancelled.
     [[nodiscard]] bool end()
     {
-        if (!has_begun_)
-            return false;
-        if (record_.task() != nullptr)
+        if (waits_ && record_.task() != nullptr)
             record_.task()->end_wait();
         return !record_.was_cancelled();
     }
@@ -84,7 +94,7 @@ protected:
     WaitRecord record_;
 
 private:
-    bool has_begun_ = false;
+    bool waits_ = false;
 };
 
 /// @brief Runs an operation on a thread that cannot stop its function, only sleep.
@@ -98,7 +108,7 @@ Result run_in_thread(Arguments... arguments)
     sync::Signal signal;
     Operation operation(signal);
     if (operation.start(arguments...)) {
-        const BlockingScope blocks_a_worker;
+        const BlockingScope makes_up_for_this_worker;
         signal.sleep();
     }
     Result result{};
@@ -109,29 +119,40 @@ Result run_in_thread(Arguments... arguments)
 
 /// @brief First half of an operation in a coroutine.
 /// @tparam Operation Class derived from WaitOperation.
-/// @param storage kWaitOperationBytes in the frame, which stay until the second half.
+/// @param storage SLANG_WAIT_OPERATION_BYTES in the frame, kept until the second half.
 /// @param task Task that is running.
 /// @param arguments For Operation::start().
 /// @return 1 when the coroutine has to stop, 0 when it goes on with the second half.
 template <class Operation, class... Arguments>
 std::int32_t start_in_coroutine(void* storage, Task& task, Arguments... arguments)
 {
-    static_assert(sizeof(Operation) <= kWaitOperationBytes);
+#ifndef SLANG_RT_SIMULATED // whose locks and atomics are larger
+    static_assert(sizeof(Operation) <= SLANG_WAIT_OPERATION_BYTES);
+#endif
     static_assert(alignof(Operation) <= 16);
-    return (new (storage) Operation(task))->start(arguments...) ? 1 : 0;
+    if ((new (storage) Operation(task))->start(arguments...)) {
+        task.private_.stop_reason = StopReason::Waits;
+        return 1;
+    }
+    if (--task.private_.operations_left > 0)
+        return 0;
+    task.private_.stop_reason = StopReason::Yields; // it has the result, and waits for
+    return 1;                                       // its next turn only
 }
 
 /// @brief Second half, after the coroutine was woken or did not stop.
 /// @tparam Operation Class given to start_in_coroutine().
 /// @tparam Result What it gives.
 /// @param storage The same storage.
-/// @param result Set unless cancelled.
+/// @param result Set unless cancelled; may be null.
 /// @return 1 when the operation was cancelled, else 0.
 template <class Operation, class Result>
-std::int32_t finish_in_coroutine(void* storage, Result& result)
+std::int32_t finish_in_coroutine(void* storage, Result* result)
 {
     Operation* const operation = std::launder(static_cast<Operation*>(storage));
-    const bool was_ended_normally = operation->finish(result);
+    Result ignored{};
+    const bool was_ended_normally =
+        operation->finish(result != nullptr ? *result : ignored);
     std::destroy_at(operation);
     return was_ended_normally ? 0 : 1;
 }

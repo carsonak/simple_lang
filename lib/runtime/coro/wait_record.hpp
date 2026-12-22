@@ -40,7 +40,7 @@ struct WaitNode {
     void* value = nullptr;    ///< where a value comes from or goes to, in the waiter's frame
     std::uint32_t index = 0;  ///< which of the record's things this is, for `select`
     bool is_linked = false;   ///< guarded by the lock of the list
-    bool succeeded = false;   ///< set by the claimer: a value was passed, not just an end
+    bool succeeded = false;   ///< a value was passed; false: the thing has ended
 };
 
 /// @brief One wait. See the head of this file.
@@ -175,6 +175,20 @@ public:
         return nullptr;
     }
 
+    /// @brief Ends the waits of all, for a thing that ends.
+    /// @return The first of them, taken out and linked by WaitNode::next, or null.
+    ///         Give the lock back, then hand them to wake_all().
+    [[nodiscard]] WaitNode* claim_all() noexcept
+    {
+        WaitNode* chain = nullptr;
+        WaitNode** end = &chain;
+        while (WaitNode* const node = claim_first()) {
+            *end = node;
+            end = &node->next;
+        }
+        return chain;
+    }
+
     /// @brief Whether nobody is in the list.
     /// @return True when empty; waiters that were cancelled may still be in.
     [[nodiscard]] bool empty() const noexcept { return first_ == nullptr; }
@@ -183,6 +197,17 @@ private:
     WaitNode* first_ = nullptr;
     WaitNode* last_ = nullptr;
 };
+
+/// @brief Wakes the waiters that WaitList::claim_all() gave.
+/// @param chain First of them, or null.
+inline void wake_all(WaitNode* chain)
+{
+    while (chain != nullptr) {
+        WaitNode* const next = chain->next; // the node may be gone after the wake
+        chain->record->wake();
+        chain = next;
+    }
+}
 
 } // namespace slang::rt
 

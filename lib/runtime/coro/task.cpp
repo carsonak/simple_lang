@@ -3,11 +3,28 @@
 
 #include "task.hpp"
 
+#include "slang/runtime/coroutine_layout.h"
+
 #include <cassert>
+#include <cstddef>
 
 namespace slang::rt {
 
 using sync::LockScope;
+
+// Compiled code uses these places without asking the runtime.
+static_assert(offsetof(FrameHeader, handle) == SLANG_FRAME_HANDLE);
+static_assert(offsetof(FrameHeader, caller) == SLANG_FRAME_CALLER);
+static_assert(offsetof(FrameHeader, task) == SLANG_FRAME_TASK);
+static_assert(offsetof(FrameHeader, function_name) == SLANG_FRAME_FUNCTION_NAME);
+static_assert(offsetof(FrameHeader, callee_was_cancelled) ==
+              SLANG_FRAME_CALLEE_WAS_CANCELLED);
+static_assert(sizeof(FrameHeader) == SLANG_FRAME_HEADER_BYTES);
+static_assert(offsetof(Task::Private, frame) == SLANG_TASK_FRAME);
+static_assert(offsetof(Task::Private, stop_reason) == SLANG_TASK_STOP_REASON);
+static_assert(static_cast<int>(StopReason::SwitchFrame) == SLANG_STOP_SWITCH_FRAME);
+static_assert(static_cast<int>(StopReason::Yields) == SLANG_STOP_YIELDS);
+static_assert(static_cast<int>(StopReason::Ends) == SLANG_STOP_ENDS);
 
 void Task::drop_reference() noexcept
 {
@@ -20,6 +37,7 @@ void Task::begin_running() noexcept
     [[maybe_unused]] const TaskState before =
         state_.exchange(TaskState::Running, std::memory_order_acquire);
     assert(before == TaskState::Queued);
+    private_.operations_left = kOperationsPerTurn;
 }
 
 bool Task::settle_into_wait() noexcept
@@ -95,7 +113,7 @@ bool Task::begin_wait(WaitRecord& record)
 {
     const LockScope scope(lock_);
     assert(current_wait_ == nullptr);
-    if (private_.cleanup_depth == 0 && cancel_requested())
+    if (cancel_requested() && record.try_cancel())
         return false;
     current_wait_ = &record;
     return true;
