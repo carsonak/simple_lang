@@ -111,7 +111,7 @@ bool expr_uses_coro(const HirExpr* expr)
                 });
             } else if constexpr (std::is_same_v<T, HirIf>) {
                 for (const auto& br : k.branches) {
-                    if (expr_uses_coro(br.cond.get()) ||
+                    if (expr_uses_coro(br.condition.get()) ||
                         block_uses_coro(br.body.get()))
                         return true;
                 }
