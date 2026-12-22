@@ -1,0 +1,19 @@
+pairs 0 0: 1 1
+pairs 0 1: 1 1
+pairs 0 4: 1 1
+pairs 1 0: 101 101
+pairs 1 1: 102 102
+pairs 1 4: 105 105
+pairs 3 0: 301 301
+pairs 3 1: 304 304
+pairs 3 4: 331 331
+pairs 50 0: 5001 5001
+pairs 50 1: 5051 5051
+pairs 50 4: 12551 12551
+triangle 0: 0 -1, 0 -1
+triangle 1: 0 -1, 0 -1
+triangle 2: 1 10, 1 10
+triangle 5: 10 43, 10 43
+product 0: 0 0
+product 42: 1042 1042
+product 97: -1 -1

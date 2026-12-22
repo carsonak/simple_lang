@@ -1,4 +1,6 @@
 //@ rule: coroutine.wait
+//@ matrix: workers=1,2,4,64 monitor=on,off
+//@ matrix: workers=1 seed=1,2,3
 import std.sync;
 
 struct LogDrop {
@@ -56,8 +58,9 @@ fun main() {
     }
     p.cancel();
 
-    // 2. Cancel before start / immediately.
-    const imm = cor quick_done(drops.&);
+    // 2. Cancel immediately: the task may have started, or not.
+    const early = sync.Atomic![i64]();
+    const imm = cor quick_done(early.&);
     imm.cancel();
 
     // 3. Cancel after completion.
@@ -72,5 +75,5 @@ fun main() {
     const wd = cor with_waiting_drop(wcount.&);
     wait wd;
 
-    println(f"{drops.load()} {wcount.load()}");
+    println(f"{drops.load()} {wcount.load()} {early.load() <= 1}");
 }

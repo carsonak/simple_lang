@@ -1,4 +1,6 @@
 //@ rule: coro.spawn
+//@ matrix: workers=1,2,4,64 monitor=on,off
+//@ matrix: workers=1 seed=1,2,3
 struct P { x: i64; pub fun new(x: i64) -> P { return P.{ x: x }; } pub fun get(self: *Self) -> i64 { return self.x; } }
 fun id![T](x: T) -> T { return x; }
 fun show(x: i64) { println(f"shown {x}"); }

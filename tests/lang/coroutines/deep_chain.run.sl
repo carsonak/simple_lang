@@ -1,5 +1,6 @@
 //@ rule: coroutine.wait
 //@ flags: -O0
+//@ matrix: workers=1,4 monitor=on,off
 fun chain(n: i64) -> i64 {
     if n <= 0 {
         yield;

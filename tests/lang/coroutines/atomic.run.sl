@@ -1,4 +1,5 @@
 //@ rule: share.atomic
+//@ matrix: workers=1,2,4,64 monitor=on,off
 import std.sync;
 
 struct Counters { hits: sync.Atomic![u32]; open: sync.Atomic![bool]; name: str; }

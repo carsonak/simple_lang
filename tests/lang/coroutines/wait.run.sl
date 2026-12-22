@@ -1,4 +1,6 @@
 //@ rule: coroutine.wait
+//@ matrix: workers=1,2,4,64 monitor=on,off
+//@ matrix: workers=1 seed=1,2,3
 struct Job { task: Option![Task![Result![i64, str]]]; }
 fun half(n: i64) -> Result![i64, str] {
     if n % 2 != 0 { return Result.Err("odd"); }
