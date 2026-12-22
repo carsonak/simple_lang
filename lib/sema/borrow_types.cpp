@@ -296,8 +296,11 @@ void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const
             } else if constexpr (std::is_same_v<T, TypeParamType>) {
                 out.any = true;
                 out.has_param = true;
-            } else if constexpr (std::is_same_v<T, TaskType> ||
-                                 std::is_same_v<T, AnyType> ||
+            } else if constexpr (std::is_same_v<T, TaskType>) {
+                out.any = true;
+                out.is_open = true;
+                out.has_task = true;
+            } else if constexpr (std::is_same_v<T, AnyType> ||
                                  std::is_same_v<T, InterfaceType>) {
                 out.any = true;
                 out.is_open = true;

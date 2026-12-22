@@ -177,6 +177,7 @@ struct RefTypes {
     /// Whether one of those is neither a function nor of a type parameter.
     bool is_open = false;
     bool has_param = false;      ///< One has the type of a type parameter.
+    bool has_task = false;       ///< One is a task, which uses its references all along.
     std::set<TypeId> functions;  ///< Types of the function values.
     std::set<TypeId> owners;     ///< Structs that hold memory through a `RawPtr`.
     std::set<TypeId> seen;       ///< Aggregates already visited.
@@ -656,7 +657,7 @@ private:
     std::unordered_map<std::string_view, Loans> hidden_;
     const HirFunction* fn_ = nullptr;
     std::vector<char> holds_ref_; ///< Per local: its type holds a reference.
-    std::vector<char> is_task_;   ///< Per local: it is a Task.
+    std::vector<char> has_task_;  ///< Per local: it is a Task, or owns some.
     std::vector<char> is_region_; ///< Per local: it names an active region.
     /// Per local: it names a place in the matched value or iterated array.
     /// What that place is in, `Flow::loans` has at `place_slot`.

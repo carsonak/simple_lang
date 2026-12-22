@@ -24,9 +24,12 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref)
     if (holds_ref_local(id))
         check_use(flow_.loans[id], support::format("'{}'", ref.name), expr.span);
     check_named_place(id, expr.span);
-    if (ref.is_move)
+    if (ref.is_move) {
         write_local(id, expr.span);
-    else
+        // A task goes on using its references, but from its new place.
+        if (id < has_task_.size() && has_task_[id] != 0)
+            return std::exchange(flow_.loans[id], {});
+    } else
         read_local(id, expr.span);
     return flow_.loans[id];
 }

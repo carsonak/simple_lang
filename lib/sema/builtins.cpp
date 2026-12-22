@@ -540,7 +540,11 @@ Builtins::lower_task_method(std::unique_ptr<HirExpr> task, std::string_view meth
             Generics(a_).instantiate_generic_fun(in_std, {result}, span);
         if (target.empty())
             return a_.error_expr(span);
-        // The task is an ordinary first parameter there, not a `self`.
+        // The task is an ordinary first parameter there, not a `self`, and is moved.
+        if (auto* const name = std::get_if<HirLocalRef>(&task->kind)) {
+            a_.local_states_[name->local_id].moved = true;
+            name->is_move = true;
+        }
         CallSite site{.args = call.args, .span = span};
         if (!bind_arguments(site, a_.fn_sigs_.at(target).ast->params.subspan(1), false,
                             method, a_.derived_code_, a_.diag_))

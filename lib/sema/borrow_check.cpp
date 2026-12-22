@@ -114,13 +114,12 @@ void BorrowPass::visit_function(const HirFunction& fn)
     stamp_ = 0;
     holds_ref_.assign(fn.locals.size(), 0);
     is_alias_.assign(fn.locals.size(), 0);
-    is_task_.assign(fn.locals.size(), 0);
+    has_task_.assign(fn.locals.size(), 0);
     for (std::size_t i = 0; i < fn.locals.size(); ++i) {
         holds_ref_[i] = holds_reference(fn.locals[i].type) ? 1 : 0;
-        is_task_[i] = std::holds_alternative<TaskType>(
-                          mod_.types.get(fn.locals[i].type).kind)
-                          ? 1
-                          : 0;
+        RefTypes refs;
+        collect_ref_types(fn.locals[i].type, refs);
+        has_task_[i] = refs.has_task ? 1 : 0;
     }
     open_regions_.clear();
     unnamed_regions_.clear();
@@ -279,7 +278,7 @@ void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
                 continue;
             // A running task uses its loans all along: the conflict is
             // reported here, once, rather than at `wait`.
-            if (holder < is_task_.size() && is_task_[holder] != 0 &&
+            if (holder < has_task_.size() && has_task_[holder] != 0 &&
                 why != Ended::Gone) {
                 report_task_conflict(l, holder, span);
                 continue;
@@ -300,12 +299,15 @@ void BorrowPass::end_loans(OriginKind kind, std::uint32_t id, bool write,
 void BorrowPass::report_task_conflict(const Loan& l, std::size_t task,
                                       source::SourceSpan span)
 {
+    const bool is_one = std::holds_alternative<TaskType>(
+        mod_.types.get(fn_->locals[task].type).kind);
     report(Code::S0043,
-           support::format("{} is used here while task '{}' may still be "
+           support::format("{} is used here while {} '{}' may still be "
                        "using it",
-                       target_name(l), fn_->locals[task].name),
+                       target_name(l), is_one ? "task" : "a task in",
+                       fn_->locals[task].name),
            span,
-           support::format("'wait {}' first; to share a value that changes, "
+           support::format("wait for '{}' first; to share a value that changes, "
                        "use a Mutex, atomics, or a channel",
                        fn_->locals[task].name));
 }
