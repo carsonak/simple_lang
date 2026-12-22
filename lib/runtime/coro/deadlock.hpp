@@ -6,7 +6,8 @@
 ///    that one waits for, and so on. When this leads back, nobody in the circle can go
 ///    on, however busy the rest of the program is.
 ///  - **Nobody left**: the last worker that goes to sleep asks whether anything outside is
-///    awaited. If not, and `main` has not ended, nothing can ever wake anybody.
+///    awaited. If not, and `main` has not ended, nothing can ever wake anybody. A program
+///    without coroutines has no workers; there the thread asks before it sleeps.
 ///
 /// Neither sees everything: a thread that blocks in a plain function counts as busy, and
 /// a circle through channels shows only once nobody is left. The second one stays silent
@@ -46,6 +47,11 @@ void stop_if_in_circle(Task& task);
 /// @brief Stops the program because nobody can go on.
 /// @param first_tasks Tasks from which the others are found, `main` first.
 void stop_because_all_wait(const std::vector<TaskReference>& first_tasks);
+
+/// @brief Stops a program that has started no coroutine, when its only thread begins to
+///        wait for something that another one would have to do.
+/// @param kind What it waits for; not for a time or for input.
+void stop_if_only_thread_waits(WaitKind kind);
 
 /// @brief Stops a test that has ended while tasks that it has detached wait forever.
 /// @param tasks Those tasks.

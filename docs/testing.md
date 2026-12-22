@@ -83,7 +83,7 @@ The page of a code has these parts, in this order:
 
 1. The title, as in `codes.def`, and what the code means.
 2. `## Message`: the messages that the code comes with, exactly as printed, in a block marked `text message`, one per line. A part that changes, such as a name or a type, is written as a hole with a word for it: `'{name}' is never used`. The failing examples of the page must print one of these messages.
-3. `## Cause`: what usually leads to it, with an example that fails.
+3. `## Cause`: what usually leads to it, with an example that fails. For a code that only tests can stop with, this is a test with `@[traps("RT0027")]` in a block marked `slang test`.
 4. `## Fix`: what to do, with an example that works, or several when there are several ways.
 5. `Rule:` with a link to each rule that it belongs to. The text of the link is the id of the rule. Only a page whose example is marked `ignore=`, because no program can show the code yet, may lack it.
 

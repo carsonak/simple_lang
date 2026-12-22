@@ -141,6 +141,8 @@ int32_t slang_rt_task_is_done(const SlangTask* task)
     return unwrap(task)->is_done() ? 1 : 0;
 }
 
+void slang_rt_task_request_cancel(SlangTask* task) { unwrap(task)->request_cancel(); }
+
 void slang_rt_task_detach(SlangTask* task) { unwrap(task)->detach(); }
 
 int32_t slang_rt_task_wait(SlangTask* target, void* result)
@@ -239,7 +241,12 @@ int32_t slang_rt_mutex_try_lock(SlangMutex* m)
 
 void slang_rt_mutex_unlock(SlangMutex* m) { unwrap(m)->release(); }
 
-void slang_rt_mutex_drop(SlangMutex* m) { delete unwrap(m); }
+void slang_rt_mutex_drop(SlangMutex* m)
+{
+    if constexpr (kChecksLockOrder)
+        program_lock_order().forget(unwrap(m));
+    delete unwrap(m);
+}
 
 SlangRwLock* slang_rt_rwlock_new(void)
 {
@@ -264,7 +271,12 @@ void slang_rt_rwlock_end_read(SlangRwLock* l) { unwrap(l)->release(Access::Read)
 
 void slang_rt_rwlock_end_write(SlangRwLock* l) { unwrap(l)->release(Access::Write); }
 
-void slang_rt_rwlock_drop(SlangRwLock* l) { delete unwrap(l); }
+void slang_rt_rwlock_drop(SlangRwLock* l)
+{
+    if constexpr (kChecksLockOrder)
+        program_lock_order().forget(unwrap(l));
+    delete unwrap(l);
+}
 
 SlangSemaphore* slang_rt_sem_new(int64_t permits)
 {

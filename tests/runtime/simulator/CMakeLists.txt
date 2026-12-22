@@ -43,6 +43,7 @@ slang_add_simulated_runtime(
     coro/descriptor.cpp
     coro/detached_tasks.cpp
     coro/frame_memory.cpp
+    coro/lock_order.cpp
     coro/monitor.cpp
     coro/mutex.cpp
     coro/outside_events.cpp

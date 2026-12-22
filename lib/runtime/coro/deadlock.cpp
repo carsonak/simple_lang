@@ -4,7 +4,9 @@
 #include "deadlock.hpp"
 
 #include "mutex.hpp"
+#include "process_threads.hpp"
 #include "rw_lock.hpp"
+#include "scheduler.hpp"
 #include "turn_hooks.hpp"
 
 #include "slang/runtime/rt_panic.h"
@@ -17,6 +19,9 @@
 namespace slang::rt {
 
 namespace {
+
+constexpr const char* kAllWait =
+    "every coroutine waits, and nothing is left that could wake one";
 
 /// @brief Who can end a wait. Called under the lock of the task that waits, which keeps
 ///        the thing alive.
@@ -136,7 +141,7 @@ void stop_because_all_wait(const std::vector<TaskReference>& first_tasks)
 {
     constexpr std::size_t kMostShown = 20;
     std::vector<const Task*> shown;
-    std::string text = "every coroutine waits, and nothing is left that could wake one";
+    std::string text = kAllWait;
     for (const TaskReference& first : first_tasks) {
         for (const WaitLink& link : follow_waits(*first)) {
             if (std::ranges::contains(shown, link.waiter.get()))
@@ -149,6 +154,14 @@ void stop_because_all_wait(const std::vector<TaskReference>& first_tasks)
             text += describe(link);
         }
     }
+    slang_rt_panic("RT0026", text.c_str());
+}
+
+void stop_if_only_thread_waits(WaitKind kind)
+{
+    if (Scheduler::current() != nullptr || count_process_threads() != 1)
+        return;
+    const std::string text = std::string(kAllWait) + "\n  waiting for " + name_of(kind);
     slang_rt_panic("RT0026", text.c_str());
 }
 

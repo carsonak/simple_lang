@@ -79,11 +79,15 @@ bool RwLock::try_acquire(Access access)
     if (!waiters_.empty() || !is_free_for(access))
         return false;
     take(access, current_lock_owner());
+    if constexpr (kChecksLockOrder)
+        program_lock_order().took_without_waiting(current_lock_owner(), this);
     return true;
 }
 
 void RwLock::release(Access access)
 {
+    if constexpr (kChecksLockOrder)
+        program_lock_order().gave_back(current_lock_owner(), this);
     WaitNode* admitted = nullptr;
     {
         const LockScope scope(lock_);

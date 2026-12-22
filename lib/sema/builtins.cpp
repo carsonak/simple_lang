@@ -372,6 +372,8 @@ Builtins::lower_static_builtin_call(const ast::IdentExpr& id,
                                  CallSite{.args = call.args,
                                           .options = call.options,
                                           .span = span});
+    if (ename == "Task" && (method == "all" || method == "race"))
+        return lower_task_group_call(method, call, span);
     if (ename == "bigrat" && method == "from_i64" &&
         call.args.size() == 2) {
         HirCall hc;
@@ -505,6 +507,23 @@ Builtins::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
 }
 
 std::unique_ptr<HirExpr>
+Builtins::lower_task_group_call(std::string_view method, const ast::CallExpr& call,
+                                source::SourceSpan span)
+{
+    const std::string in_std = method == "all" ? "std.collections.all_tasks"
+                                               : "std.collections.first_of_tasks";
+    if (!a_.fn_sigs_.contains(in_std)) {
+        a_.report_once(Code::S0030,
+                       support::format("'Task.{}' needs a 'Vec' of tasks", method), span,
+                       "import std.collections");
+        return a_.error_expr(span);
+    }
+    return Calls(a_).build_direct_call(
+        in_std, nullptr,
+        CallSite{.args = call.args, .options = call.options, .span = span});
+}
+
+std::unique_ptr<HirExpr>
 Builtins::lower_task_method(std::unique_ptr<HirExpr> task, std::string_view method,
                             const ast::CallExpr& call, source::SourceSpan span)
 {
@@ -521,8 +540,12 @@ Builtins::lower_task_method(std::unique_ptr<HirExpr> task, std::string_view meth
             Generics(a_).instantiate_generic_fun(in_std, {result}, span);
         if (target.empty())
             return a_.error_expr(span);
-        return Calls(a_).build_direct_call(target, std::move(task),
-                                           CallSite{.args = call.args, .span = span});
+        // The task is an ordinary first parameter there, not a `self`.
+        CallSite site{.args = call.args, .span = span};
+        if (!bind_arguments(site, a_.fn_sigs_.at(target).ast->params.subspan(1), false,
+                            method, a_.derived_code_, a_.diag_))
+            return a_.error_expr(span);
+        return Calls(a_).build_direct_call(target, std::move(task), std::move(site));
     }
     // Only for the function above, which says what a time limit is.
     const bool is_timed =

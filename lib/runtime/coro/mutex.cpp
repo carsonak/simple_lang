@@ -3,6 +3,8 @@
 
 #include "mutex.hpp"
 
+#include "lock_order.hpp"
+
 #include "slang/runtime/rt_panic.h"
 
 #include <cassert>
@@ -18,6 +20,8 @@ bool Mutex::try_acquire()
         return false;
     is_held_ = true;
     owner_ = current_lock_owner();
+    if constexpr (kChecksLockOrder)
+        program_lock_order().took_without_waiting(owner_, this);
     return true;
 }
 
@@ -52,6 +56,8 @@ void Mutex::release()
     {
         const LockScope scope(lock_);
         assert(is_held_);
+        if constexpr (kChecksLockOrder)
+            program_lock_order().gave_back(owner_, this);
         next = waiters_.claim_first();
         is_held_ = next != nullptr;
         owner_ = next != nullptr ? next->lock_owner : nullptr;
@@ -74,7 +80,11 @@ bool LockOperation::finish(Nothing& /*out*/)
 {
     if (was_cancelled() && mutex_ != nullptr)
         mutex_->unlink(node_);
-    return end();
+    const bool has_it = end();
+    if constexpr (kChecksLockOrder)
+        if (has_it)
+            check_lock_order(mutex_, place());
+    return has_it;
 }
 
 } // namespace slang::rt

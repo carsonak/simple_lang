@@ -84,6 +84,16 @@ public:
         std::string_view method, const ast::CallExpr& call,
         source::SourceSpan span);
 
+    /// @brief Lowers `Task.all(tasks)` and `Task.race(tasks)`, which are functions of
+    ///        `std.collections`.
+    /// @param method `all` or `race`.
+    /// @param call Call with the arguments.
+    /// @param span Where it is written.
+    /// @return The call; an error expression after a report.
+    std::unique_ptr<hir::HirExpr> lower_task_group_call(std::string_view method,
+                                                        const ast::CallExpr& call,
+                                                        source::SourceSpan span);
+
     /// @brief Lowers a method of a task: `is_done`, `cancel`, `detach` or `wait_timeout`.
     /// @param task Its handle.
     /// @param method Name of the method.

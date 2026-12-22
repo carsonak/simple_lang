@@ -21,6 +21,7 @@ set(
     coro/frame_memory.cpp
     coro/io_abi.cpp
     coro/io_handle.cpp
+    coro/lock_order.cpp
     coro/monitor.cpp
     coro/mutex.cpp
     coro/outside_events.cpp
@@ -96,3 +97,6 @@ if(TARGET slang_rt_asan)
     )
 endif()
 slang_add_sanitized_runtime(slang_rt_tsan thread)
+if(TARGET slang_rt_tsan)
+    target_compile_definitions(slang_rt_tsan PRIVATE SLANG_RT_LOCK_ORDER=1)
+endif()

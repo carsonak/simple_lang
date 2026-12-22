@@ -203,8 +203,8 @@ fun nap() { time.sleep(time.millis(5)); }
     INFO(all.out << all.err);
     CHECK(all.status == 1);
     CHECK(all.out.ends_with("\n2 passed, 2 failed\n"));
-    CHECK(all.out.contains("left_behind (c_test.sl:4): stopped with RT0027"));
-    CHECK(all.out.contains("waits_for_it (c_test.sl:11): stopped with RT0026"));
+    CHECK(all.out.contains("c_test.sl:4): stopped with RT0027\n"));
+    CHECK(all.out.contains("c_test.sl:11): stopped with RT0026\n"));
 }
 
 TEST_CASE("A lot of output hides neither a failed check nor the reason of a stop",

@@ -156,6 +156,7 @@
     - [RT0025: channel with a negative capacity](errors/RT0025.md)
     - [RT0026: coroutines that wait forever](errors/RT0026.md)
     - [RT0027: coroutines left waiting at the end of a test](errors/RT0027.md)
+    - [RT0028: locks taken in different orders](errors/RT0028.md)
 
 # Inside the compiler
 

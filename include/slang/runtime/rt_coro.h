@@ -91,6 +91,9 @@ void slang_rt_task_start(SlangTask* task, SlangFrame* frame);
 /// @param task The task.
 /// @return 0 or 1.
 int32_t slang_rt_task_is_done(const SlangTask* task);
+/// @brief Asks a task to stop, and does not wait until it has.
+/// @param task The task. The handle stays.
+void slang_rt_task_request_cancel(SlangTask* task);
 /// @brief Lets a task run on without its handle.
 /// @param task The handle; it is gone afterwards.
 void slang_rt_task_detach(SlangTask* task);

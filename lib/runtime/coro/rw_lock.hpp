@@ -10,6 +10,7 @@
 #ifndef SLANG_RUNTIME_CORO_RW_LOCK_HPP
 #define SLANG_RUNTIME_CORO_RW_LOCK_HPP
 
+#include "lock_order.hpp"
 #include "lock_owner.hpp"
 #include "sync_layer.hpp"
 #include "wait_operation.hpp"
@@ -91,7 +92,11 @@ public:
     {
         if (was_cancelled() && rw_lock_ != nullptr)
             rw_lock_->unlink(node_);
-        return end();
+        const bool has_it = end();
+        if constexpr (kChecksLockOrder)
+            if (has_it)
+                check_lock_order(rw_lock_, place());
+        return has_it;
     }
 
 private:

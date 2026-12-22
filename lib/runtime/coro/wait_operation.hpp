@@ -98,6 +98,14 @@ protected:
         return !record_.was_cancelled();
     }
 
+    /// @brief Where the program waits, for reports.
+    /// @return Code address, or 0 in a function that is no coroutine.
+    [[nodiscard]] std::uintptr_t place() const noexcept
+    {
+        const Task* const task = record_.task();
+        return task != nullptr ? task->private_.wait_reason.place : 0;
+    }
+
     WaitRecord record_;
 
 private:
@@ -132,6 +140,7 @@ Result run_in_thread(Arguments... arguments)
     sync::Signal signal;
     Operation operation(signal);
     if (operation.start(arguments...)) {
+        stop_if_only_thread_waits(Operation::kKind);
         const BlockingScope makes_up_for_this_worker;
         signal.sleep();
     }

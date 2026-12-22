@@ -7,9 +7,14 @@ fun add_later(total: *mut i64) { time.sleep(time.millis(20)); total.* += 1; }
 struct Loud { text: str;
     pub fun drop(self: *mut Self) { println(self.text); }
 }
-fun forever() { const _loud = Loud.{ text: "cancelled" }; time.sleep(time.hours(1)); }
-fun wait_for_forever() {
-    const t = cor forever();
+/// Says when it has begun: a task that is cancelled before never runs.
+fun forever(begun: Chan![i64]) {
+    const _loud = Loud.{ text: "cancelled" };
+    begun <- 1;
+    time.sleep(time.hours(1));
+}
+fun wait_for_forever(begun: Chan![i64]) {
+    const t = cor forever(move begun);
     _ = t.wait_timeout(time.hours(1));
     println("never");
 }
@@ -44,13 +49,14 @@ fun main() {
     println(total);
 
     // Only looks. The task that is left over is cancelled.
-    const never = cor forever();
-    yield;
+    const begun = Chan![i64]();
+    const never = cor forever(begun.dup());
+    _ = <-begun;
     println(never.wait_timeout(time.seconds(0)).is_err());
 
     // Cancelled while it waits with a limit.
-    const waiting = cor wait_for_forever();
-    yield; yield;
+    const waiting = cor wait_for_forever(begun.dup());
+    _ = <-begun;
     waiting.cancel();
 
     plain(fun[]() {

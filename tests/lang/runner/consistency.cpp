@@ -114,6 +114,7 @@ Inventory take_inventory(const fs::path& root)
         const TestList examples = doc_tests(page);
         const bool fails =
             text.contains(" ignore=") ||
+            text.contains(std::format("@[traps(\"{}\")]", code)) ||
             std::ranges::any_of(examples.tests, [&code](const LangTest& test) {
                 return test.trap == code ||
                        std::ranges::find(test.expected, code, &Finding::code) !=

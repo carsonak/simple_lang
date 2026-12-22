@@ -136,6 +136,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             runtime/coro/simulated_poller.cpp
             runtime/coro/test_deadlock.cpp
             runtime/coro/test_descriptors.cpp
+            runtime/coro/test_lock_order.cpp
             runtime/coro/test_scheduler.cpp
             runtime/coro/test_tasks.cpp
             runtime/coro/test_time.cpp
