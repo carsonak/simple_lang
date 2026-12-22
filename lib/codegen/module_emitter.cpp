@@ -154,6 +154,8 @@ std::expected<void, std::string> IrEmitter::emit()
         }
 
         llvm::Value* status = builder_.CreateCall(run_entry, {});
+        builder_.CreateCall(
+            rt_fn("slang_rt_tasks_finish", void_ty_, {}), {});
 
         if (pflags != 0U) {
             builder_.CreateCall(
@@ -211,10 +213,16 @@ void IrEmitter::emit_function_bodies(bool all)
             if (opts_.unit && on_demand(*fn)) {
                 fn_map_.at(fn->name)->setLinkage(
                     llvm::Function::LinkOnceODRLinkage);
-                if (fn->is_suspending) {
+                if (fn->is_suspending && !fn->is_extern &&
+                    fn->intrinsic_name.empty()) {
                     coro_fn_map_.at(fn->name)->setLinkage(
                         llvm::Function::LinkOnceODRLinkage);
                 }
+            } else if (!fn->is_pub && !fn->is_test && fn->name != "main" &&
+                       !on_demand(*fn) && fn->is_suspending &&
+                       !fn->is_extern && fn->intrinsic_name.empty()) {
+                coro_fn_map_.at(fn->name)->setLinkage(
+                    llvm::Function::InternalLinkage);
             }
             emit_function_body(*fn);
             if (fn->is_suspending)
@@ -426,9 +434,7 @@ void IrEmitter::declare_coro_function(const HirFunction& fn)
     const auto linkage =
         (fn.is_instance || fn.is_closure_lifted)
             ? llvm::Function::LinkOnceODRLinkage
-            : ((fn.is_pub || fn.name == "main")
-                   ? llvm::Function::ExternalLinkage
-                   : llvm::Function::InternalLinkage);
+            : llvm::Function::ExternalLinkage;
     llvm::Function* lfn = mod_.getFunction(cname);
     if (lfn == nullptr || lfn->getFunctionType() != ft || !lfn->isDeclaration())
         lfn = llvm::Function::Create(ft, linkage, cname, mod_);

@@ -930,15 +930,17 @@ private:
             waiter->action_ptr.store(nullptr, std::memory_order_release);
             schedule(waiter);
         }
-        if ((task->state.load(std::memory_order_acquire) & kStateDetached) != 0) {
+        const bool is_detached =
+            (task->state.load(std::memory_order_acquire) & kStateDetached) != 0;
+        notify_main_waiters();
+        (void)p;
+        release_task(task);
+        if (is_detached) {
             if (active_detached_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
                 std::lock_guard lock(idle_mu_);
                 idle_cv_.notify_all();
             }
         }
-        notify_main_waiters();
-        (void)p;
-        release_task(task);
     }
 
     /// @brief Executes one resume step of @p cur and dispatches its post-suspend action.

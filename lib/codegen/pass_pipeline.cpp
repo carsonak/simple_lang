@@ -420,9 +420,32 @@ void instrument_loop_backedge(llvm::Function& fn, llvm::Loop* L,
     if (latch == nullptr)
         return;
 
-    llvm::BasicBlock* edge_bb = llvm::SplitEdge(latch, header, &dt, &li);
-    if (edge_bb == nullptr)
-        return;
+    llvm::BasicBlock* check_bb = nullptr;
+    if (latch != header) {
+        check_bb = llvm::SplitEdge(latch, header, &dt, &li);
+    }
+    if (check_bb == nullptr) {
+        // Self-loop (`latch == header`) or non-critical direct branch: split before
+        // the latch terminator (or handle conditional branch on latch).
+        auto* br = llvm::dyn_cast<llvm::BranchInst>(latch->getTerminator());
+        if (br != nullptr && br->isUnconditional() &&
+            br->getSuccessor(0) == header) {
+            check_bb = latch->splitBasicBlock(br, "coro.loop.chk");
+            L->addBasicBlockToLoop(check_bb, li);
+        } else if (br != nullptr && br->isConditional()) {
+            const unsigned succ_idx = br->getSuccessor(0) == header ? 0 : 1;
+            check_bb = llvm::SplitBlockAndInsertIfThen(
+                llvm::ConstantInt::getTrue(fn.getContext()), br, false);
+            (void)succ_idx;
+            // Fallback: if SplitEdge failed on conditional self-loop, insert directly
+            // before the branch is tricky; SplitEdge only fails for self-loops with 1
+            // predecessor when latch==header, which is handled above when unconditional.
+            if (check_bb == nullptr)
+                return;
+        } else {
+            return;
+        }
+    }
 
     llvm::Module& mod = *fn.getParent();
     llvm::LLVMContext& ctx = mod.getContext();
@@ -435,8 +458,8 @@ void instrument_loop_backedge(llvm::Function& fn, llvm::Loop* L,
     llvm::BasicBlock* yield_bb =
         build_loop_yield_block(fn, cctx, header, cancel_bb, header);
 
-    edge_bb->getTerminator()->eraseFromParent();
-    llvm::IRBuilder<> eb(edge_bb);
+    check_bb->getTerminator()->eraseFromParent();
+    llvm::IRBuilder<> eb(check_bb);
     llvm::Value* y = eb.CreateCall(should_yield_fn, {cctx.promise});
     eb.CreateCondBr(eb.CreateICmpNE(y, llvm::ConstantInt::get(i32_ty, 0)),
                     yield_bb, header);
@@ -474,11 +497,23 @@ struct CoroLoopOutlinePass : llvm::PassInfoMixin<CoroLoopOutlinePass> {
                 is_simple_counted_loop(L, ind_phi, limit_val, pred) &&
                 outline_counted_loop(fn, L, *cctx, ind_phi, limit_val, pred,
                                      cancel_bb)) {
+                dt.recalculate(fn);
                 changed = true;
                 continue;
             }
             instrument_loop_backedge(fn, L, *cctx, cancel_bb, dt, li);
+            dt.recalculate(fn);
             changed = true;
+        }
+
+        // Clear any remaining `"slang.coro_cancel"` metadata (e.g. from inner loops)
+        // before removing unreachable `for.coro_cancel` blocks, so no `BlockAddress`
+        // survives into CoroSplit.
+        for (auto& bb : fn) {
+            if (auto* term = bb.getTerminator()) {
+                if (term->getMetadata("slang.coro_cancel") != nullptr)
+                    term->setMetadata("slang.coro_cancel", nullptr);
+            }
         }
 
         // Remove any unused `for.coro_cancel` blocks (e.g. small constant loops at -O0).
