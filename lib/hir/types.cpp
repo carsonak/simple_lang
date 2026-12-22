@@ -151,6 +151,34 @@ TypeId TypeTable::intern_array(TypeId elem, std::uint64_t length,
         .elem = elem, .length = length, .length_param = length_param});
 }
 
+TypeId TypeTable::intern_simd(TypeId elem, std::uint32_t lanes,
+                              TypeId lanes_param)
+{
+    for (TypeId id = 0; id < types_.size(); ++id) {
+        if (const auto* s = std::get_if<SimdType>(&types_[id].kind)) {
+            if (s->elem == elem && s->lanes == lanes &&
+                s->lanes_param == lanes_param)
+                return id;
+        }
+    }
+    return push(SimdType{
+        .elem = elem, .lanes = lanes, .lanes_param = lanes_param});
+}
+
+bool TypeTable::is_valid_simd_elem(TypeId id) const noexcept
+{
+    const auto& k = get(id).kind;
+    if (const auto* s = std::get_if<SignedIntType>(&k))
+        return !s->is_size &&
+               (s->bits == 8 || s->bits == 16 || s->bits == 32 || s->bits == 64);
+    if (const auto* u = std::get_if<UnsignedIntType>(&k))
+        return !u->is_size &&
+               (u->bits == 8 || u->bits == 16 || u->bits == 32 || u->bits == 64);
+    if (const auto* f = std::get_if<FloatType>(&k))
+        return f->bits == 32 || f->bits == 64;
+    return false;
+}
+
 TypeId TypeTable::intern_length(std::uint64_t value)
 {
     for (TypeId id = 0; id < types_.size(); ++id) {
@@ -361,6 +389,11 @@ std::string TypeTable::to_string(TypeId id) const
                                            ? to_string(t.length_param)
                                            : std::to_string(t.length),
                                        to_string(t.elem));
+            } else if constexpr (std::is_same_v<T, SimdType>) {
+                return support::format("Simd![{}, {}]", to_string(t.elem),
+                                       t.lanes_param != kInvalidTypeId
+                                           ? to_string(t.lanes_param)
+                                           : std::to_string(t.lanes));
             } else if constexpr (std::is_same_v<T, LengthType>) {
                 return std::to_string(t.value);
             } else if constexpr (std::is_same_v<T, TupleType>) {

@@ -36,8 +36,11 @@ public:
     /// @param module_name Canonical name of the module.
     /// @param diag Receives the errors.
     /// @param logger Receives trace messages; may be null.
+    /// @param target Target architecture and compile-time enabled CPU features.
     ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEngine& diag,
-                   support::Logger* logger);
+                   support::Logger* logger,
+                   support::TargetInfo target =
+                       support::default_host_target_info());
     /// @brief Analyzes the module and lowers it to HIR.
     /// @param programs Parsed files of the module.
     /// @param imports Modules it can refer to.

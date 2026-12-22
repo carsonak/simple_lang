@@ -114,6 +114,7 @@ Generics::instantiate_generic_struct(const std::string& base_name,
         .keeps_order = has_mark(decl->attrs, "layout"),
         .is_cell = has_mark(decl->attrs, "cell"),
         .derives_order = has_mark(decl->attrs, "derive"),
+        .no_dup = has_mark(decl->attrs, "no_dup"),
         .coroutines = coroutine_use(*decl),
     });
     a_.struct_name_to_id_[mangled] = sid;
@@ -170,10 +171,10 @@ TypeId Generics::instantiate_generic_enum(const std::string& base_name,
     const auto eid = static_cast<std::uint32_t>(a_.mod_.enums.size());
     a_.mod_.enums.push_back(HirEnum{
         .id = eid,
-                                 .name = mangled,
-                                 .is_pub = decl->is_pub,
-                                 .derives_order =
-                                     has_mark(decl->attrs, "derive")});
+        .name = mangled,
+        .is_pub = decl->is_pub,
+        .derives_order = has_mark(decl->attrs, "derive"),
+        .no_dup = has_mark(decl->attrs, "no_dup")});
     a_.enum_name_to_id_[mangled] = eid;
     const TypeId tid = a_.mod_.types.intern_enum(eid, mangled, {base_name, args});
     a_.enum_name_to_type_[mangled] = tid;
@@ -261,6 +262,22 @@ Generics::unify_generic(const ast::TypeNode* pat, TypeId actual,
             unify_generic(nt->generic_args[0], task->result, names, out);
         } else if (const auto* chan = std::get_if<ChanType>(&kind)) {
             unify_generic(nt->generic_args[0], chan->elem, names, out);
+        } else if (const auto* simd = std::get_if<SimdType>(&kind)) {
+            const SimdType sv = *simd;
+            if (nt->generic_args.size() >= 1)
+                unify_generic(nt->generic_args[0], sv.elem, names, out);
+            if (nt->generic_args.size() >= 2) {
+                if (const auto* lname =
+                        std::get_if<ast::NamedType>(&nt->generic_args[1]->kind);
+                    lname != nullptr && lname->path.size() == 1 &&
+                    names.contains(lname->path[0])) {
+                    const TypeId lid =
+                        sv.lanes_param != kInvalidTypeId
+                            ? sv.lanes_param
+                            : a_.mod_.types.intern_length(sv.lanes);
+                    out.try_emplace(lname->path[0], lid);
+                }
+            }
         } else if (auto it = a_.generic_origins_.find(actual);
                    it != a_.generic_origins_.end()) {
             const auto& args = it->second.args;

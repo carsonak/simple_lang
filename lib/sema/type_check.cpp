@@ -524,15 +524,22 @@ void TypeChecker::check(const HirUnary& e, const HirExpr&)
     case ast::UnaryOp::Pos:
         // Lowering checks type parameters against their bounds.
         if (!types.is_numeric(operand->type) &&
+            !std::holds_alternative<SimdType>(
+                types.get(operand->type).kind) &&
             !std::holds_alternative<TypeParamType>(
                 types.get(operand->type).kind))
             reject(operand, "negate");
         break;
-    case ast::UnaryOp::BitNot:
+    case ast::UnaryOp::BitNot: {
+        const auto* sv = std::get_if<SimdType>(&types.get(operand->type).kind);
+        const bool is_int_simd =
+            sv != nullptr &&
+            !std::holds_alternative<FloatType>(types.get(sv->elem).kind);
         if (!types.is_fixed_int(operand->type) &&
-            operand->type != types.bigint_ty())
+            operand->type != types.bigint_ty() && !is_int_simd)
             reject(operand, "invert the bits of");
         break;
+    }
     case ast::UnaryOp::Not:
         require(operand, types.bool_ty(), "the operand of 'not'");
         break;

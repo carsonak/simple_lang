@@ -89,6 +89,14 @@ struct ArrayType {
     TypeId length_param = kInvalidTypeId;
 };
 
+/// @brief Portable fixed-width SIMD vector type (`Simd![T, N]`), lowering to `<N x T>`.
+struct SimdType {
+    TypeId elem = kInvalidTypeId; ///< Lane element type (`i8..i64`, `u8..u64`, `f32`, `f64`).
+    std::uint32_t lanes = 0;      ///< Power-of-two lane count in `[2, 64]`.
+    /// Parameter standing for the lane count while checking a generic body; otherwise invalid.
+    TypeId lanes_param = kInvalidTypeId;
+};
+
 /// @brief An array length as a type argument, such as the `3` of `f![3]`. No value
 ///        has this type.
 struct LengthType {
@@ -173,7 +181,7 @@ struct Type {
         ErrorType, VoidType, NeverType, BoolType, CharType, SignedIntType,
         UnsignedIntType, FloatType, StrType, BigIntType, BigRatType,
         BigFloatType, UntypedIntType, UntypedFloatType, PointerType,
-        RawPtrType, SliceType, ArrayType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
+        RawPtrType, SliceType, ArrayType, SimdType, TupleType, FunctionType, StructType, EnumType, InterfaceType,
         TypeParamType, LengthType, RegionType,
         TaskType, ChanType, AnyType, UnionType>;
 
@@ -286,6 +294,28 @@ public:
     /// @return Interned TypeId.
     [[nodiscard]] TypeId intern_array(TypeId elem, std::uint64_t length,
                                       TypeId length_param = kInvalidTypeId);
+
+    /// @brief Interns a portable SIMD vector type `Simd![T, N]`.
+    /// @param elem Lane element TypeId.
+    /// @param lanes Power-of-two lane count in `[2, 64]` (or `0` when parameterized).
+    /// @param lanes_param Parameter standing for the lane count, if one does.
+    /// @return Interned TypeId.
+    [[nodiscard]] TypeId intern_simd(TypeId elem, std::uint32_t lanes,
+                                     TypeId lanes_param = kInvalidTypeId);
+
+    /// @brief Tests whether @p id is a valid `Simd![T, N]` lane element type
+    ///        (`i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`).
+    /// @param id TypeId to test.
+    /// @return `true` if @p id can be a SIMD vector lane type.
+    [[nodiscard]] bool is_valid_simd_elem(TypeId id) const noexcept;
+
+    /// @brief Tests whether @p n is a valid `Simd![T, N]` lane count (power of two in `2..64`).
+    /// @param n Candidate lane count.
+    /// @return `true` for `2`, `4`, `8`, `16`, `32`, and `64`.
+    [[nodiscard]] static constexpr bool is_valid_simd_lanes(std::uint64_t n) noexcept
+    {
+        return n >= 2 && n <= 64 && (n & (n - 1)) == 0;
+    }
 
     /// @brief Interns an array length that is a type argument.
     /// @param value The number.

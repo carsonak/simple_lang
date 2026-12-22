@@ -3,6 +3,7 @@
 
 #include "interface_values.hpp"
 #include "builtins.hpp"
+#include "constants.hpp"
 #include "patterns.hpp"
 #include "bounds.hpp"
 #include "calls.hpp"
@@ -13,9 +14,11 @@
 #include "place.hpp"
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -469,10 +472,62 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_if_expr(const ast::IfExpr& e,
         return Patterns(*this).lower_pattern_if_expr(e, 0, yields, span);
     }
 
+    // `if target_has("...")` dead-branch pruning, mirroring `if T fits I`.
+    std::function<std::optional<bool>(const ast::Expr*)> eval_target_cond;
+    eval_target_cond = [&](const ast::Expr* cond) -> std::optional<bool> {
+        if (cond == nullptr)
+            return std::nullopt;
+        if (const auto* call = std::get_if<ast::CallExpr>(&cond->kind)) {
+            const auto* id = std::get_if<ast::IdentExpr>(&call->callee->kind);
+            if (id != nullptr && id->name == "target_has" &&
+                lookup_local(id->name) == nullptr &&
+                id->generic_args.empty() && call->args.size() == 1) {
+                const auto val = Constants(*this).eval_const_expr(
+                    call->args[0], mod_.types.str_ty());
+                const auto* feat =
+                    val ? std::get_if<std::string>(&*val) : nullptr;
+                if (feat != nullptr && support::is_known_target_feature(*feat))
+                    return cur_target_features_.contains(*feat);
+            }
+            return std::nullopt;
+        }
+        if (const auto* un = std::get_if<ast::UnaryExpr>(&cond->kind);
+            un != nullptr && un->op == ast::UnaryOp::Not) {
+            if (auto inner = eval_target_cond(un->operand))
+                return !(*inner);
+            return std::nullopt;
+        }
+        if (const auto* bin = std::get_if<ast::BinaryExpr>(&cond->kind);
+            bin != nullptr &&
+            (bin->op == ast::BinaryOp::And || bin->op == ast::BinaryOp::Or)) {
+            const auto lhs = eval_target_cond(bin->lhs);
+            if (bin->op == ast::BinaryOp::And && lhs && !*lhs)
+                return false;
+            if (bin->op == ast::BinaryOp::Or && lhs && *lhs)
+                return true;
+            const auto rhs = eval_target_cond(bin->rhs);
+            if (lhs && rhs)
+                return bin->op == ast::BinaryOp::And ? (*lhs && *rhs)
+                                                     : (*lhs || *rhs);
+        }
+        return std::nullopt;
+    };
+
     HirIf hi;
     hi.label = std::string(e.label);
     YieldInfo yields{.type = expected};
     for (const auto& br : e.branches) {
+        if (const auto target_val = eval_target_cond(br.condition)) {
+            if (!*target_val) {
+                left_out_branch_ = true;
+                continue;
+            }
+            left_out_branch_ = left_out_branch_ || &br != &e.branches.back() ||
+                               e.else_block != nullptr;
+            hi.else_block = lower_block(br.body, e.label, false, false,
+                                        std::nullopt, &yields);
+            break;
+        }
         if (is_written_constant(br.condition))
             report_once(Code::W0004, "this condition is always the same",
                         br.condition->span,

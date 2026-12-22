@@ -11,6 +11,7 @@
 #include "syntax_queries.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/spelling.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <array>
@@ -192,13 +193,31 @@ void ModuleAnalyzer::check_signature_names(const ast::FunDecl& decl)
 
 void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_test)
 {
-    static constexpr std::array<std::string_view, 7> kFunctionMarks{
-        "inline", "noinline", "no_profile", "intrinsic", "test", "traps", "unsafe"};
+    static constexpr std::array<std::string_view, 8> kFunctionMarks{
+        "inline", "noinline", "no_profile", "intrinsic",
+        "test",   "traps",    "unsafe",     "target_feature"};
     for (const ast::Attribute& mark : decl.attrs) {
         if (mark.name == "unsafe" && !mark.arg.empty() && mark.arg != "call") {
             diag_.report(Code::S0052,
                          support::format("'@[unsafe]' takes only 'call', not '{}'", mark.arg),
                          mark.span, "write '@[unsafe(call)]' or '@[unsafe]'");
+            continue;
+        }
+        if (mark.name == "target_feature") {
+            std::string bad;
+            if (!support::parse_target_feature_list(mark.arg, bad)) {
+                support::Closest near(bad);
+                support::offer_target_features(near);
+                diag_.report(
+                    Code::S0052,
+                    bad.empty()
+                        ? std::string("'@[target_feature]' requires a non-empty comma-separated feature list")
+                        : support::format("unknown target feature '{}'", bad),
+                    mark.span,
+                    bad.empty()
+                        ? std::string("write for example '@[target_feature(\"aes,pclmul\")]'")
+                        : near.hint());
+            }
             continue;
         }
         if (std::ranges::contains(kFunctionMarks, mark.name))
@@ -272,6 +291,7 @@ void ModuleAnalyzer::register_struct_decl(const ast::StructDecl* decl,
             .keeps_order = has_mark(decl->attrs, "layout"),
             .is_cell = has_mark(decl->attrs, "cell"),
             .derives_order = has_mark(decl->attrs, "derive"),
+            .no_dup = has_mark(decl->attrs, "no_dup"),
             .coroutines = coroutine_use(*decl),
         });
         struct_name_to_id_[name] = sid;
@@ -310,10 +330,14 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl)
             if (mark.arg != "Ord")
                 why = "write '@[derive(Ord)]', for '<' and '<=>' by fields; "
                       "'==' needs no mark";
+        } else if (mark.name == "no_dup") {
+            if (!mark.arg.empty())
+                why = "write '@[no_dup]' with no arguments";
         } else if (mark.name != "coroutines") {
             why = support::format("a struct has no mark '{}'", mark.name);
             support::Closest near(mark.name);
-            for (const std::string_view known : {"cell", "layout", "derive", "coroutines"})
+            for (const std::string_view known :
+                 {"cell", "layout", "derive", "coroutines", "no_dup"})
                 near.offer(known);
             hint = near.hint();
         } else if (mark.arg != "any" && mark.arg != "one") {
@@ -342,10 +366,16 @@ void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
         check_function_marks(*m, false);
     }
     for (const ast::Attribute& mark : decl->attrs) {
-        if (mark.name != "derive" || mark.arg != "Ord")
+        if (mark.name == "no_dup") {
+            if (!mark.arg.empty())
+                diag_.report(Code::S0052,
+                             "write '@[no_dup]' with no arguments",
+                             mark.span);
+        } else if (mark.name != "derive" || mark.arg != "Ord") {
             diag_.report(Code::S0052,
                          support::format("an enum has no mark '{}'", mark.name),
-                         mark.span, "the only one is '@[derive(Ord)]'");
+                         mark.span, "write '@[derive(Ord)]' or '@[no_dup]'");
+        }
     }
     enum_decls_[name] = decl;
     if (decl->generics.empty()) {
@@ -355,6 +385,7 @@ void ModuleAnalyzer::register_enum_decl(const ast::EnumDecl* decl,
             .name = name,
             .is_pub = decl->is_pub,
             .derives_order = has_mark(decl->attrs, "derive"),
+            .no_dup = has_mark(decl->attrs, "no_dup"),
         });
         enum_name_to_id_[name] = eid;
         enum_name_to_type_[name] = mod_.types.intern_enum(eid, name);

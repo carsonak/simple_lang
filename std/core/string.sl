@@ -147,6 +147,13 @@ pub struct String {
     }
 }
 
+fits Dup for String {
+    @[unsafe]
+    fun dup(self: *Self) -> Self {
+        return String.of(self.view());
+    }
+}
+
 /// Where `fmt` and `repr` write a value.
 pub struct FmtBuf {
     // The runtime takes the buffer for this field, so it stays the only one.

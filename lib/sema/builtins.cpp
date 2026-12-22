@@ -5,12 +5,15 @@
 #include "builtins.hpp"
 #include "bounds.hpp"
 #include "calls.hpp"
+#include "constants.hpp"
 #include "module_analyzer.hpp"
 
 #include "json_derive.hpp"
 #include "place.hpp"
 #include "slang/hir/drop_info.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/spelling.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <array>
@@ -65,6 +68,66 @@ Builtins::lower_builtin_call(const ast::IdentExpr& id,
         hc.callee_name = "__slang_active_region";
         return std::make_unique<HirExpr>(HirExpr{
             .type = a_.mod_.types.raw_ptr_ty(),
+            .span = span,
+            .kind = std::move(hc),
+        });
+    }
+    if ((id.name == "target_has" || id.name == "cpu_has") &&
+        a_.lookup_local(id.name) == nullptr) {
+        if (!id.generic_args.empty()) {
+            a_.diag_.report(
+                Code::S0009,
+                support::format("'{}' expects 0 type arguments, got {}",
+                                id.name, id.generic_args.size()),
+                span);
+            return a_.error_expr(span);
+        }
+        if (call.args.size() != 1) {
+            a_.diag_.report(
+                Code::S0016,
+                support::format("'{}' expects 1 argument, got {}", id.name,
+                                call.args.size()),
+                span);
+            return a_.error_expr(span);
+        }
+        const auto val = Constants(a_).eval_const_expr(
+            call.args[0], a_.mod_.types.str_ty());
+        const auto* feat = val ? std::get_if<std::string>(&*val) : nullptr;
+        if (feat == nullptr) {
+            a_.diag_.report(
+                Code::S0003,
+                support::format("'{}' requires a compile-time feature name string",
+                                id.name),
+                call.args[0]->span,
+                support::format("write for example '{}(\"avx2\")'", id.name));
+            return a_.error_expr(span);
+        }
+        if (!support::is_known_target_feature(*feat)) {
+            support::Closest near(*feat);
+            support::offer_target_features(near);
+            a_.diag_.report(
+                Code::S0013,
+                support::format("unknown target feature '{}'", *feat),
+                call.args[0]->span, near.hint());
+            return a_.error_expr(span);
+        }
+        if (id.name == "target_has") {
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = a_.mod_.types.bool_ty(),
+                .span = span,
+                .kind = HirBoolLit{
+                    .value = a_.cur_target_features_.contains(*feat)},
+            });
+        }
+        HirCall hc;
+        hc.callee_name = "__slang_cpu_has";
+        hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
+            .type = a_.mod_.types.str_ty(),
+            .span = call.args[0]->span,
+            .kind = HirStringLit{.value = *feat},
+        }));
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = a_.mod_.types.bool_ty(),
             .span = span,
             .kind = std::move(hc),
         });

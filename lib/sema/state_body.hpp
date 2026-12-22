@@ -8,6 +8,7 @@
 #include "slang/ast/fwd.hpp"
 #include "slang/hir/fwd.hpp"
 #include "slang/hir/types.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <cstddef>
 #include <map>
@@ -47,6 +48,11 @@ struct BodyState {
     /// @brief Set while lowering a body when an `if T fits I` branch was left
     ///        out, so its parameters are not reported as unused there.
     bool left_out_branch_ = false;
+    /// @brief Target architecture and compile-time enabled CPU features.
+    support::TargetInfo target_info_ = support::default_host_target_info();
+    /// @brief Canonical CPU features active inside the current function
+    ///        (`target_info_.features` union `@[target_feature("...")]`).
+    std::set<std::string> cur_target_features_;
 };
 
 } // namespace slang::sema

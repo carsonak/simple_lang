@@ -23,6 +23,12 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <cpuid.h>
+#elif defined(__aarch64__) && defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
 
 namespace {
 
@@ -112,6 +118,124 @@ ProcessArgsStore& process_args_store()
 {
     static ProcessArgsStore store;
     return store;
+}
+
+/// @brief Bit positions for cached runtime CPU feature detection.
+enum CpuFeatureBit : uint32_t {
+    kCpuSse = 0,
+    kCpuSse2,
+    kCpuSse3,
+    kCpuSsse3,
+    kCpuSse41,
+    kCpuSse42,
+    kCpuPopcnt,
+    kCpuAes,
+    kCpuPclmul,
+    kCpuAvx,
+    kCpuAvx2,
+    kCpuFma,
+    kCpuBmi1,
+    kCpuBmi2,
+    kCpuLzcnt,
+    kCpuSha,
+    kCpuAvx512f,
+    kCpuAvx512bw,
+    kCpuAvx512vl,
+    kCpuVaes,
+    kCpuVpclmulqdq,
+    kCpuNeon,
+    kCpuPmull,
+    kCpuSha2,
+    kCpuSha3,
+    kCpuCrc,
+    kCpuDotprod,
+    kCpuSve,
+    kCpuSve2,
+};
+
+/// @brief Probes hardware CPU feature flags once and caches them as a bitmask.
+/// @return Bitmask indexed by CpuFeatureBit.
+uint64_t detect_cpu_features_once() noexcept
+{
+    uint64_t mask = 0;
+    const auto set = [&](CpuFeatureBit bit) { mask |= (uint64_t{1} << bit); };
+#if defined(__x86_64__) || defined(_M_X64)
+    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+    const unsigned int max_leaf = __get_cpuid_max(0, nullptr);
+    bool os_avx = false;
+    bool os_avx512 = false;
+    if (max_leaf >= 1 && __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0) {
+        if ((edx & (1U << 25)) != 0) set(kCpuSse);
+        if ((edx & (1U << 26)) != 0) set(kCpuSse2);
+        if ((ecx & (1U << 0)) != 0) set(kCpuSse3);
+        if ((ecx & (1U << 1)) != 0) set(kCpuPclmul);
+        if ((ecx & (1U << 9)) != 0) set(kCpuSsse3);
+        if ((ecx & (1U << 19)) != 0) set(kCpuSse41);
+        if ((ecx & (1U << 20)) != 0) set(kCpuSse42);
+        if ((ecx & (1U << 23)) != 0) set(kCpuPopcnt);
+        if ((ecx & (1U << 25)) != 0) set(kCpuAes);
+        const bool osxsave = (ecx & (1U << 27)) != 0;
+        const bool avx_hw = (ecx & (1U << 28)) != 0;
+        if (osxsave && avx_hw) {
+            uint32_t xcr0_lo = 0, xcr0_hi = 0;
+            __asm__ volatile("xgetbv" : "=a"(xcr0_lo), "=d"(xcr0_hi) : "c"(0));
+            os_avx = (xcr0_lo & 0x6U) == 0x6U;
+            os_avx512 = os_avx && ((xcr0_lo & 0xE0U) == 0xE0U);
+        }
+        if (os_avx) {
+            set(kCpuAvx);
+            if ((ecx & (1U << 12)) != 0) set(kCpuFma);
+        }
+    }
+    if (max_leaf >= 7) {
+        __cpuid_count(7, 0, eax, ebx, ecx, edx);
+        if ((ebx & (1U << 3)) != 0) set(kCpuBmi1);
+        if (os_avx && (ebx & (1U << 5)) != 0) set(kCpuAvx2);
+        if ((ebx & (1U << 8)) != 0) set(kCpuBmi2);
+        if ((ebx & (1U << 29)) != 0) set(kCpuSha);
+        if (os_avx512) {
+            if ((ebx & (1U << 16)) != 0) set(kCpuAvx512f);
+            if ((ebx & (1U << 30)) != 0) set(kCpuAvx512bw);
+            if ((ebx & (1U << 31)) != 0) set(kCpuAvx512vl);
+        }
+        if (os_avx && (ecx & (1U << 9)) != 0) set(kCpuVaes);
+        if (os_avx && (ecx & (1U << 10)) != 0) set(kCpuVpclmulqdq);
+    }
+    const unsigned int max_ext = __get_cpuid_max(0x80000000U, nullptr);
+    if (max_ext >= 0x80000001U &&
+        __get_cpuid(0x80000001U, &eax, &ebx, &ecx, &edx) != 0) {
+        if ((ecx & (1U << 5)) != 0) set(kCpuLzcnt);
+    }
+#elif defined(__aarch64__) && defined(__linux__)
+    const unsigned long hwcap = ::getauxval(AT_HWCAP);
+    set(kCpuNeon);
+#ifdef HWCAP_AES
+    if ((hwcap & HWCAP_AES) != 0) set(kCpuAes);
+#endif
+#ifdef HWCAP_PMULL
+    if ((hwcap & HWCAP_PMULL) != 0) set(kCpuPmull);
+#endif
+#ifdef HWCAP_SHA2
+    if ((hwcap & HWCAP_SHA2) != 0) set(kCpuSha2);
+#endif
+#ifdef HWCAP_SHA3
+    if ((hwcap & HWCAP_SHA3) != 0) set(kCpuSha3);
+#endif
+#ifdef HWCAP_CRC32
+    if ((hwcap & HWCAP_CRC32) != 0) set(kCpuCrc);
+#endif
+#ifdef HWCAP_ASIMDDP
+    if ((hwcap & HWCAP_ASIMDDP) != 0) set(kCpuDotprod);
+#endif
+#ifdef HWCAP_SVE
+    if ((hwcap & HWCAP_SVE) != 0) set(kCpuSve);
+#endif
+#if defined(AT_HWCAP2) && defined(HWCAP2_SVE2)
+    const unsigned long hwcap2 = ::getauxval(AT_HWCAP2);
+    if ((hwcap2 & HWCAP2_SVE2) != 0) set(kCpuSve2);
+#endif
+#endif
+    return mask;
 }
 
 } // namespace
@@ -546,6 +670,47 @@ SlangStr slang_rt_arg_at(int64_t index)
         return SlangStr{.ptr = "", .len = 0};
     const auto& s = store.args[static_cast<std::size_t>(index)];
     return SlangStr{.ptr = s.c_str(), .len = static_cast<int64_t>(s.size())};
+}
+
+int32_t slang_rt_cpu_has(const char* name, int64_t len)
+{
+    if (name == nullptr || len <= 0)
+        return 0;
+    static const uint64_t mask = detect_cpu_features_once();
+    const std::string_view feat(name, static_cast<std::size_t>(len));
+    const auto has = [&](CpuFeatureBit bit) -> int32_t {
+        return (mask & (uint64_t{1} << bit)) != 0 ? 1 : 0;
+    };
+    if (feat == "sse") return has(kCpuSse);
+    if (feat == "sse2") return has(kCpuSse2);
+    if (feat == "sse3") return has(kCpuSse3);
+    if (feat == "ssse3") return has(kCpuSsse3);
+    if (feat == "sse4.1") return has(kCpuSse41);
+    if (feat == "sse4.2") return has(kCpuSse42);
+    if (feat == "popcnt") return has(kCpuPopcnt);
+    if (feat == "aes") return has(kCpuAes);
+    if (feat == "pclmul") return has(kCpuPclmul);
+    if (feat == "avx") return has(kCpuAvx);
+    if (feat == "avx2") return has(kCpuAvx2);
+    if (feat == "fma") return has(kCpuFma);
+    if (feat == "bmi1") return has(kCpuBmi1);
+    if (feat == "bmi2") return has(kCpuBmi2);
+    if (feat == "lzcnt") return has(kCpuLzcnt);
+    if (feat == "sha") return has(kCpuSha);
+    if (feat == "avx512f") return has(kCpuAvx512f);
+    if (feat == "avx512bw") return has(kCpuAvx512bw);
+    if (feat == "avx512vl") return has(kCpuAvx512vl);
+    if (feat == "vaes") return has(kCpuVaes);
+    if (feat == "vpclmulqdq") return has(kCpuVpclmulqdq);
+    if (feat == "neon") return has(kCpuNeon);
+    if (feat == "pmull") return has(kCpuPmull);
+    if (feat == "sha2") return has(kCpuSha2);
+    if (feat == "sha3") return has(kCpuSha3);
+    if (feat == "crc") return has(kCpuCrc);
+    if (feat == "dotprod") return has(kCpuDotprod);
+    if (feat == "sve") return has(kCpuSve);
+    if (feat == "sve2") return has(kCpuSve2);
+    return 0;
 }
 
 } // extern "C"

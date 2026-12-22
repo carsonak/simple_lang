@@ -8,7 +8,7 @@ fun main() {
     const x = 4;
     const a = cor read(x.&); const b = cor read(x.&);
     const m = core.Arc(sync.Mutex(0));
-    const t = cor add(m.clone()); const u = cor add(m.clone());
+    const t = cor add(m.dup()); const u = cor add(m.dup());
     wait t; wait u;
     const c = core.Cell(1); const p = c.&; p.set(5);
     println(f"{wait a + wait b} {m.lock().*} {c.get()}");

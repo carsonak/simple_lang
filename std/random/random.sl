@@ -10,6 +10,7 @@
 extern "C" fun slang_rt_os_getrandom(buf: RawPtr, len: i64) -> i64;
 
 /// A generator of random numbers.
+@[no_dup]
 pub struct Random {
     key: [8]u32;
     counter: u64;

@@ -7,6 +7,8 @@
 #include <expected>
 #include <string>
 
+#include "slang/support/target_features.hpp"
+
 namespace slang::codegen {
 
 /// @brief The processor that machine code is made for, with its features.
@@ -43,6 +45,11 @@ struct TargetCpu {
 /// @brief The processor chosen by select_target_cpu(), or the default.
 /// @return Its name and features.
 [[nodiscard]] TargetCpu target_cpu();
+
+/// @brief Computes normalized target architecture and enabled canonical CPU features
+///        for the currently selected `--target` and `--target-cpu`.
+/// @return Populated TargetInfo for semantic analysis and codegen.
+[[nodiscard]] support::TargetInfo current_target_info();
 
 } // namespace slang::codegen
 

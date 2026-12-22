@@ -196,6 +196,22 @@ public:
                                               source::SourceSpan span,
                                               bool is_coro_spawn);
 
+    /// @brief Synthesizes a `$` `.dup()` function for an auto-`Dup` struct,
+    ///        enum, tuple, array, or union if one does not yet exist.
+    /// @param type Concrete auto-`Dup` type.
+    /// @param span Source span requesting the synthesis.
+    /// @return Canonical name of the synthesized function in `fn_sigs_`.
+    std::string ensure_derived_dup(TypeId type, source::SourceSpan span);
+
+    /// @brief Lowers a `.dup()` call on a concrete type without a hand-written
+    ///        `dup` method (`Copy`, `handle_clone_fn`, or auto-`Dup` compound).
+    /// @param recv Lowered receiver expression.
+    /// @param recv_ty Unwrapped pointee/value type of @p recv.
+    /// @param site Call site details.
+    /// @return Lowered expression, or an error expression after reporting `S0030`/`S0016`.
+    std::unique_ptr<HirExpr> lower_dup_call(std::unique_ptr<HirExpr> recv,
+                                            TypeId recv_ty, CallSite site);
+
 
 private:
     ModuleAnalyzer& a_;

@@ -421,7 +421,8 @@ hir::HirModule Compilation::analyze(const ast::Program& program)
         }
     }
 
-    sema::SemanticAnalyzer analyzer(diags_, &logger_);
+    sema::SemanticAnalyzer analyzer(diags_, &logger_,
+                                    codegen::current_target_info());
     const ast::Program* entry = &program;
     auto hir =
         modules_.imports.empty()

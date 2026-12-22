@@ -105,6 +105,57 @@ ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
                         members.push_back(part(ga));
                     return whole(mod_.types.intern_union(std::move(members)));
                 }
+                if (name == "Simd") {
+                    if (t.generic_args.size() != 2) {
+                        diag_.report(
+                            Code::S0009,
+                            support::format("'Simd' expects 2 type arguments, got {}",
+                                            t.generic_args.size()),
+                            node->span,
+                            "write 'Simd![T, N]', such as 'Simd![u32, 4]'");
+                        return mod_.types.error_ty();
+                    }
+                    const TypeId elem = part(t.generic_args[0]);
+                    const TypeId lanes_arg = Lengths(*this).argument(
+                        t.generic_args[1], type_env, self_struct);
+                    if (has_error || lanes_arg == mod_.types.error_ty())
+                        return mod_.types.error_ty();
+                    if (!is_type_param(elem) &&
+                        !mod_.types.is_valid_simd_elem(elem)) {
+                        diag_.report(
+                            Code::S0008,
+                            support::format(
+                                "type '{}' cannot be a 'Simd' lane element",
+                                mod_.types.to_string(elem)),
+                            t.generic_args[0]->span,
+                            "use i8, i16, i32, i64, u8, u16, u32, u64, f32, or f64");
+                        return mod_.types.error_ty();
+                    }
+                    if (const auto* len = std::get_if<LengthType>(
+                            &mod_.types.get(lanes_arg).kind)) {
+                        if (!TypeTable::is_valid_simd_lanes(len->value)) {
+                            diag_.report(
+                                Code::S0008,
+                                support::format(
+                                    "Simd lane count '{}' must be a power of two between 2 and 64",
+                                    len->value),
+                                t.generic_args[1]->span,
+                                "use 2, 4, 8, 16, 32, or 64");
+                            return mod_.types.error_ty();
+                        }
+                        return mod_.types.intern_simd(
+                            elem, static_cast<std::uint32_t>(len->value));
+                    }
+                    if (is_type_param(lanes_arg) &&
+                        has_bound(lanes_arg, Bound::Length))
+                        return mod_.types.intern_simd(elem, 0, lanes_arg);
+                    diag_.report(
+                        Code::S0008,
+                        "Simd lane count must be a compile-time power-of-two constant in 2..64",
+                        t.generic_args[1]->span,
+                        "write for example 'Simd![u32, 4]'");
+                    return mod_.types.error_ty();
+                }
 
                 if (auto bi = mod_.types.resolve_builtin(name))
                     return *bi;

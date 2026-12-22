@@ -18,7 +18,7 @@ namespace slang::fuzz::detail {
 using TypeId = std::size_t;
 
 /// @brief Shape of a type.
-enum class Shape : std::uint8_t { Bool, Int, Float, Array, Tuple, Struct, Enum };
+enum class Shape : std::uint8_t { Bool, Int, Float, Array, Simd, Tuple, Struct, Enum };
 
 /// @brief A type that programs can use.
 struct Type {

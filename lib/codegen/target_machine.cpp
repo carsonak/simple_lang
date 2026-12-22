@@ -16,6 +16,8 @@
 #include <llvm/TargetParser/Triple.h>
 
 #include <mutex>
+#include <set>
+#include <string_view>
 
 namespace slang::codegen {
 
@@ -153,6 +155,46 @@ std::expected<void, std::string> select_target_cpu(const std::string& name)
 TargetCpu target_cpu()
 {
     return chosen();
+}
+
+support::TargetInfo current_target_info()
+{
+    init_target_once();
+    const llvm::Triple triple(chosen_triple());
+    support::TargetInfo out;
+    if (triple.getArch() == llvm::Triple::x86_64)
+        out.arch = "x86_64";
+    else if (triple.getArch() == llvm::Triple::aarch64)
+        out.arch = "aarch64";
+    else
+        out.arch = std::string(triple.getArchName());
+
+    std::string err;
+    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
+    if (target == nullptr) {
+        init_all_targets_once();
+        target = llvm::TargetRegistry::lookupTarget(triple, err);
+    }
+    if (target == nullptr)
+        return out;
+
+    const TargetCpu cpu = target_cpu();
+    const std::unique_ptr<llvm::MCSubtargetInfo> info(
+        target->createMCSubtargetInfo(triple.str(), cpu.name, cpu.features));
+    if (info == nullptr)
+        return out;
+
+    std::set<std::string_view> enabled_llvm;
+    for (const llvm::SubtargetFeatureKV& kv :
+         info->getEnabledProcessorFeatures()) {
+        enabled_llvm.insert(kv.Key);
+    }
+    for (const support::TargetFeatureSpec& spec :
+         support::all_target_features()) {
+        if (spec.arch == out.arch && enabled_llvm.contains(spec.llvm_name))
+            out.features.emplace(spec.name);
+    }
+    return out;
 }
 
 std::expected<std::unique_ptr<llvm::TargetMachine>, std::string>

@@ -113,6 +113,15 @@ void Generator::assign()
     } else if (types_[type].shape == Shape::Float) {
         constexpr std::array kOperators{"=", "+=", "-=", "*=", "/="};
         op = kOperators[choices_.below(kOperators.size())];
+    } else if (types_[type].shape == Shape::Simd) {
+        const Type& elem = types_[types_[type].parts[0]];
+        if (elem.shape == Shape::Float) {
+            constexpr std::array kOperators{"=", "+=", "-=", "*=", "/="};
+            op = kOperators[choices_.below(kOperators.size())];
+        } else {
+            constexpr std::array kOperators{"=", "&=", "|=", "^=", "<<=", ">>="};
+            op = kOperators[choices_.below(kOperators.size())];
+        }
     }
     line(std::format("{} {} {};", to, op, value(type)));
 }

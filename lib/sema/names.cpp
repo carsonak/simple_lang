@@ -9,6 +9,7 @@
 #include "lengths.hpp"
 #include "operator_methods.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/target_features.hpp"
 #include "syntax_queries.hpp"
 
 #include <cstddef>
@@ -62,6 +63,25 @@ ModuleAnalyzer::lower_function_ref(const std::string& name,
                                  : support::format("using '{}', marked '@[unsafe(call)]',",
                                                    sig.ast->name),
                              span);
+    if (sig.ast != nullptr) {
+        for (const ast::Attribute& attr : sig.ast->attrs) {
+            if (attr.name != "target_feature")
+                continue;
+            std::string bad;
+            if (auto feats = support::parse_target_feature_list(attr.arg, bad)) {
+                for (const std::string& f : *feats) {
+                    if (!cur_target_features_.contains(f)) {
+                        (void)require_unsafe(
+                            support::format(
+                                "using '{}', which requires target feature '{}',",
+                                sig.ast->name, f),
+                            span);
+                        break;
+                    }
+                }
+            }
+        }
+    }
     const TypeId fty = mod_.types.intern_function(FunctionType{
         .params = sig.param_types,
         .ret = sig.ret_type,
