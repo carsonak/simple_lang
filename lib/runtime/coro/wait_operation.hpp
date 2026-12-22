@@ -89,7 +89,8 @@ protected:
     /// @return False also before the operation has ended.
     [[nodiscard]] bool was_cancelled() const noexcept { return record_.was_cancelled(); }
 
-    /// @brief Last step of `finish`: nobody reaches the record any more.
+    /// @brief Last step of `finish`: nobody reaches the record any more, nor through it what
+    ///        was waited for. So only after this may `finish` give up a reference to that.
     /// @return False when the operation was cancelled.
     [[nodiscard]] bool end()
     {

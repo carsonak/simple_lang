@@ -32,8 +32,10 @@ bool JoinOperation::finish(std::int32_t& has_result)
         std::memcpy(result_, target_->result(), target.block_bytes - sizeof(Task));
         target.has_result = false; // it has moved
     }
+    // First the end: whoever looks for a circle of waits follows this one to the target.
+    const bool was_not_cancelled = end();
     target_->drop_reference();
-    return end();
+    return was_not_cancelled;
 }
 
 bool DoneWithinOperation::start(Task* target, std::int64_t duration_ns)
@@ -96,10 +98,11 @@ bool DropOperation::start(Task* target)
 
 bool DropOperation::finish(Nothing& /*out*/)
 {
-    target_->drop_reference();
     if (Task* const task = record_.task())
         --task->private_.cleanup_depth;
-    return end();
+    const bool was_not_cancelled = end(); // before the target may be freed, as above
+    target_->drop_reference();
+    return was_not_cancelled;
 }
 
 } // namespace slang::rt
