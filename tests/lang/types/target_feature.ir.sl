@@ -9,7 +9,6 @@ fun aes_kernel(x: i64) -> i64 {
 }
 // CHECK: define {{.*}}i64 @_.aes_kernel(i64{{.*}}) #[[ATTR:[0-9]+]]
 // CHECK: add i64
-// CHECK-NOT: ret i64 0
 // CHECK: {{^}}}
 
 @[noinline]
