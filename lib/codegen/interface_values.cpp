@@ -67,7 +67,9 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface)
     const auto& wanted = std::get<InterfaceType>(hir_.types.get(iface).kind);
     for (const auto& method : hir_.interfaces[wanted.iface_id].methods) {
         const std::string callee = support::format("{}.{}", owner, method.name);
-        const auto found = fn_map_.find(callee);
+        auto found = fn_map_.find(callee);
+        if (found == fn_map_.end() && method.name == "dup")
+            found = fn_map_.find(callee + "$derived");
         if (found == fn_map_.end()) {
             report_internal_error(support::format(
                 "internal error: method '{}' was not lowered", callee));

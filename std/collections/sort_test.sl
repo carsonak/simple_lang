@@ -146,6 +146,25 @@ fun a_copy_is_sorted_and_the_original_stays() {
 }
 
 @[test]
+fun copy_of_strings_and_bigints() {
+    var words = Vec![String]();
+    words.push(String("b"));
+    words.push(String("a"));
+    var copied_words = copy_of(words[..]);
+    sort_by(copied_words[..], fun(a: *String, b: *String) -> Ordering {
+        return core.compare(a.*[..].&, b.*[..].&);
+    });
+    check(words[0][..] == "b" and copied_words[0][..] == "a");
+
+    var nums = Vec![bigint]();
+    nums.push(30 as bigint);
+    nums.push(10 as bigint);
+    var copied_nums = copy_of(nums[..]);
+    sort(copied_nums[..]);
+    check(nums[0] == (30 as bigint) and copied_nums[0] == (10 as bigint));
+}
+
+@[test]
 fun texts_that_own_their_memory_are_moved_not_copied() {
     var words = Vec![String]();
     var other = Vec![String]();

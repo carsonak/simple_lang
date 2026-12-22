@@ -182,6 +182,14 @@ bool InterfaceValues::close_any_fits()
                 continue;
             if (!Bounds(s).check_bound(type, bound, std::nullopt))
                 continue;
+            if (Bounds(s).is_dup_interface(bound.iface)) {
+                const std::string& owner =
+                    std::holds_alternative<StructType>(kind)
+                        ? s.mod_.structs[std::get<StructType>(kind).struct_id].name
+                        : s.mod_.enums[std::get<EnumType>(kind).enum_id].name;
+                if (!s.fn_sigs_.contains(owner + ".dup"))
+                    (void)Calls(s).ensure_derived_dup(type, {});
+            }
             s.mod_.any_fits[iface].push_back(type);
             found = true;
         }

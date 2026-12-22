@@ -720,3 +720,39 @@ pub struct BinaryHeap![T: Ord] {
         buf.write_str(f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})" as str);
     }
 }
+
+fits core.Dup for Vec![T: core.Dup] {
+    @[unsafe]
+    fun dup(self: *Self) -> Self {
+        self.arena.check();
+        var out = Vec![T](cap: self.length);
+        for var i: usize = 0; i < self.length; i += 1 {
+            out.push((self.slot(i) as *T).dup());
+        }
+        return out;
+    }
+}
+
+fits core.Dup for ByteBuf {
+    @[unsafe]
+    fun dup(self: *Self) -> Self {
+        var out = ByteBuf(cap: self.length);
+        if self.length > 0 {
+            slang_rt_mem_copy(out.data, self.data, self.length as i64);
+            out.length = self.length;
+        }
+        return out;
+    }
+}
+
+fits core.Dup for Deque![T: core.Dup] {
+    @[unsafe]
+    fun dup(self: *Self) -> Self {
+        self.arena.check();
+        var out = Deque![T](cap: self.length);
+        for var i: usize = 0; i < self.length; i += 1 {
+            out.push_back((self.slot(i) as *T).dup());
+        }
+        return out;
+    }
+}

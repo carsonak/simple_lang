@@ -4,7 +4,7 @@ fun main() {
     const inner = String("inner");
     const a = core.Rc(core.Cell("none"));
     {
-        const b = a.clone();
+        const b = a.dup();
         b.set(inner[..]);
     }
     println(a.get());

@@ -114,6 +114,7 @@ Generics::instantiate_generic_struct(const std::string& base_name,
         .keeps_order = has_mark(decl->attrs, "layout"),
         .is_cell = has_mark(decl->attrs, "cell"),
         .derives_order = has_mark(decl->attrs, "derive"),
+        .no_dup = has_mark(decl->attrs, "no_dup"),
         .coroutines = coroutine_use(*decl),
     });
     a_.struct_name_to_id_[mangled] = sid;
@@ -170,10 +171,10 @@ TypeId Generics::instantiate_generic_enum(const std::string& base_name,
     const auto eid = static_cast<std::uint32_t>(a_.mod_.enums.size());
     a_.mod_.enums.push_back(HirEnum{
         .id = eid,
-                                 .name = mangled,
-                                 .is_pub = decl->is_pub,
-                                 .derives_order =
-                                     has_mark(decl->attrs, "derive")});
+        .name = mangled,
+        .is_pub = decl->is_pub,
+        .derives_order = has_mark(decl->attrs, "derive"),
+        .no_dup = has_mark(decl->attrs, "no_dup")});
     a_.enum_name_to_id_[mangled] = eid;
     const TypeId tid = a_.mod_.types.intern_enum(eid, mangled, {base_name, args});
     a_.enum_name_to_type_[mangled] = tid;

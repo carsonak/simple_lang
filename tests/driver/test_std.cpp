@@ -166,7 +166,7 @@ fun main() -> i64 {
         _ = q.pop_front();
         if log.get() != 3 { return 14; }
         const r = core.Rc![D](mk(5, l));
-        const r2 = r.clone();
+        const r2 = r.dup();
         if r2.id != 5 { return 15; }
         var mu = sync.Mutex![D](mk(6, l));
         mu.lock().* = mk(8, l);

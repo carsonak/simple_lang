@@ -213,4 +213,12 @@ All copies of a closure share what it took, so these names cannot be changed in 
 
 Start with plain values and references, and turn to these when the compiler shows you that two parts of a program need the same value.
 
+## Explicit copies with `Dup`
+
+Values that own memory—like `String`, `Vec`, and structs holding them—are moved rather than copied by assignment. When you want an independent copy, call `.dup()` (from `core.Dup`):
+
+- Structs, enums, tuples, arrays, and unions whose parts all fit `Dup` get `.dup()` automatically unless they define `drop`, are marked `@[cell]`, or opt out with `@[no_dup]`.
+- `Rc` and `Arc` also use `.dup()` to share another handle to the same value.
+- `.dup()` allocates in the caller's active `region` when the type uses one.
+
 The exact rules are in the [specification](../reference/control_flow_and_ownership.md#references-t-mut-t-t-str).

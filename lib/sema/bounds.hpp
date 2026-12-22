@@ -83,6 +83,23 @@ public:
     std::vector<std::string> interface_problems(TypeId concrete,
                                                 const Bound& bound);
 
+    /// @brief Returns whether @p type satisfies the `Copy` bound.
+    /// @param type Concrete type to check.
+    /// @return `true` when @p type can be copied by bytes without a `RawPtr`,
+    ///         a `@[cell]`, a `*mut`, or a destructor.
+    [[nodiscard]] bool is_copy_type(TypeId type) const;
+
+    /// @brief Returns whether @p iface is `std.core.Dup`.
+    /// @param iface Interface type to check.
+    /// @return `true` for `std.core.Dup`.
+    [[nodiscard]] bool is_dup_interface(TypeId iface) const;
+
+    /// @brief Lists what @p concrete lacks to satisfy `std.core.Dup`.
+    /// @param concrete Concrete type to check.
+    /// @param bound The `std.core.Dup` bound.
+    /// @return Missing requirements, or empty when @p concrete fits `Dup`.
+    std::vector<std::string> dup_problems(TypeId concrete, const Bound& bound);
+
     /// @brief Reports that @p type does not meet @p bound, if so (`S0008`).
     /// @param span Where to report it; nothing is reported without one.
     /// @param type Input parameter.
