@@ -286,6 +286,12 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_io_wait", &slang_rt_io_wait);
     bind("slang_rt_io_wait_start", &slang_rt_io_wait_start);
     bind("slang_rt_io_wait_finish", &slang_rt_io_wait_finish);
+    bind("slang_rt_process_start", &slang_rt_process_start);
+    bind("slang_rt_process_try_wait", &slang_rt_process_try_wait);
+    bind("slang_rt_process_end", &slang_rt_process_end);
+    bind("slang_rt_process_id", &slang_rt_process_id);
+    bind("slang_rt_process_exit", &slang_rt_process_exit);
+    bind("slang_rt_process_watch_stops", &slang_rt_process_watch_stops);
 
     bind("slang_rt_mutex_new", &slang_rt_mutex_new);
     bind("slang_rt_mutex_lock", &slang_rt_mutex_lock);

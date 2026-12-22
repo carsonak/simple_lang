@@ -17,6 +17,7 @@
 
 #include "slang/driver/driver.hpp"
 #include "slang/module/module_graph.hpp"
+#include "slang/support/process.hpp"
 
 namespace {
 
@@ -205,6 +206,40 @@ fun nap() { time.sleep(time.millis(5)); }
     CHECK(all.out.ends_with("\n2 passed, 2 failed\n"));
     CHECK(all.out.contains("c_test.sl:4): stopped with RT0027\n"));
     CHECK(all.out.contains("c_test.sl:11): stopped with RT0026\n"));
+}
+
+TEST_CASE("Programs that a test leaves behind are ended",
+          "[driver][test_command]")
+{
+    const Project project;
+    // Whoever has the lock file open keeps the lock; it is free once all have ended.
+    project.write("src/c/c_test.sl", R"(import std.process;
+@[test] @[traps("RT0015")] fun stops() {
+    const child = process.start(["sh", "-c", "exec 9>lock; flock 9; echo; exec sleep 600"], stdout: process.Stream.Pipe);
+    match child {
+        Result.Ok(given) => {
+            var program = move given;
+            match program.stdout.take() {
+                Option.Some(from) => {
+                    var one: [1]u8 = [0];
+                    var pipe = move from;
+                    _ = pipe.read(one[..]);
+                },
+                Option.None => {},
+            }
+            assert(program.id() < 0);
+        },
+        Result.Err(_) => {},
+    }
+}
+)");
+    const Outcome all = run_tests({project.at("")});
+    INFO(all.out << all.err);
+    CHECK(all.status == 0);
+    const auto lock = slang::support::run_process(
+        {.args = {"flock", "-w", "20", project.at("src/c/lock"), "true"}});
+    REQUIRE(lock.has_value());
+    CHECK(lock->succeeded());
 }
 
 TEST_CASE("A lot of output hides neither a failed check nor the reason of a stop",

@@ -44,6 +44,23 @@ An operation that may wait is a class derived from `WaitOperation`. It lies in t
 
 When a value and a cancel arrive together, the value wins. The task then notices the cancel at its next wait or loop check, so no value is ever lost.
 
+## Waiting for the world outside
+
+Time, pipes and other programs do not come from a task, so somebody has to look for them. `OutsideEvents` has both sources: the `TimerHeap` and the `Poller`.
+
+- **Who looks**: a worker without work sleeps in `OutsideEvents::sleep()`, one at a time, until the next timer, a ready descriptor, or new work. A busy worker looks every 61 turns, and the monitor looks when all of them are busy. So there is no thread just for this.
+- **Try first**: an operation on a descriptor, such as `slang_rt_io_try_read`, is tried at once, and tells in `seen` how often the descriptor had become ready before the try. Only when nothing was there does `slang_rt_io_wait` wait for a change since `seen`. A change in between is therefore never missed.
+- **Descriptors** are registered once, for both sides, when first waited for. Only the owner closes one, when nobody waits for it. Its `Descriptor` is used again but never freed, because an event for it may still be on its way.
+- **Another program** is a descriptor too (a `pidfd`), which is ready when the program has ended. Waiting for one needed no change in the scheduler.
+- **Another system** needs an implementation of `poller.hpp`, `system_io.hpp` and `system_process.hpp`; `epoll_poller.cpp`, `posix_io.cpp` and `posix_process.cpp` are those for Linux. No other file of `lib/runtime/coro/` includes system headers for this, which a test checks.
+
+## Waiting forever
+
+- **A circle** (`RT0026`): a task that is about to wait for a task or a lock follows who waits for whom. The one that closes the circle reports it, also when the rest of the program goes on.
+- **Nobody left** (`RT0026`): when all workers sleep, no timer runs and no descriptor is waited for, nothing can wake a waiting task any more. `Scheduler::on_all_sleep` finds this. A program without a scheduler is asked when its only thread is about to wait.
+- **Left behind by a test** (`RT0027`): `slangc test` looks at the detached tasks when a test returns.
+- **Locks in different orders** (`RT0028`), with `--race`: `LockOrder` remembers which lock was taken while which other was held, and reports an order that contradicts it, even when the run itself did not get stuck.
+
 ## Compiled code
 
 A function that may wait exists twice: as a plain function that blocks its thread while waiting, and as a coroutine, `NAME$coro`. The first field in a coroutine's frame is a `FrameHeader`. `include/slang/runtime/coroutine_layout.h` names the places that compiled code reads and writes itself.

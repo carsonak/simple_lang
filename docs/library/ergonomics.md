@@ -156,14 +156,14 @@ deps = []
 | --- | --- |
 | `std.core` | `Option![T]`, `Result![T, E]`, `Any`, `Union![...]`, `Drop`, `ScopeGuard`, `Eq`, `Ord`, `Hash`, `Display`, `Format`, `Repr`, `FromStr` and `ParseError` (`i64.from_str("42")` and the same for every number type), `Owned`, `Cell`, `Rc`, `Arc` |
 | `std.collections` | `Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`, `ByteBuf`, `sort`, `sort_by`, `sort_by_key`, `sort_unstable`, `sort_unstable_by`, `sort_unstable_by_key`, `copy_of` |
-| `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `stdin`/`stdout`/`stderr` |
+| `std.io` | `Reader`, `Writer`, `Seeker`, `Closer`, `SeekFrom`, `IoError`, `BufReader`, `BufWriter`, `MemWriter`, `Cursor`, `write_fully`, `pipe`, `PipeReader`, `PipeWriter`, `stdin`/`stdout`/`stderr` |
 | `std.env` | `arg(i)`, `args_count()`, `get(name)`, `cwd()` |
 | `std.sync` | `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `Mapping`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.time` | `Duration` and its units (`nanos` … `hours`), `Instant` for measuring, `Timestamp` in UTC, `Date`, `DateTime`, `Weekday`, `Zone` (`utc`, `fixed`, `local`, `load`, `posix`), `Local`, `Format`, `ParseError` |
 | `std.random` | `Random`: ChaCha8, from the system (`Random()`) or a seed (`Random.seeded(42)`); `u64`, `below`, `between`, `fraction`, `chance`, `fill`, `shuffle`, `pick`, `numbers` |
-| `std.process` | `cpu_time()`: processor time of the whole process |
+| `std.process` | `run`, `start`, `Child`, `Stream`, `Status`, `Output`, `ProcessError` for other programs; `stop_requests`, `StopRequest`, `exit`, `id`, `cpu_time` for this one |
 | `std.json` | Region-backed `JsonValue` DOM (`parse`, `parse_reader`, `encode`, `encode_pretty`, `encode_writer`) + streaming `JsonReader![R]` / `JsonWriter![W]` |
 | `std.net` (not yet available) | `SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket` (non-blocking `epoll`-integrated) |
 | `std.crypto` (not yet available) | Pure-`simple_lang` SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, X25519, Ed25519 |

@@ -52,8 +52,8 @@ struct ProcessResult {
 
 /// @brief Runs a program and waits for it.
 ///
-/// The program gets a process group of its own. When the time is up, the whole
-/// group is killed, with everything that the program started.
+/// The program gets a process group of its own. When it has ended, or its time is up, the
+/// whole group is killed, so nothing that it started is left behind.
 /// @param request What to run.
 /// @return How it ended, or why it could not be started.
 [[nodiscard]] std::expected<ProcessResult, std::string>

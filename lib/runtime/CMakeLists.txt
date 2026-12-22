@@ -27,6 +27,8 @@ set(
     coro/outside_events.cpp
     coro/program.cpp
     coro/posix_io.cpp
+    coro/posix_process.cpp
+    coro/process_abi.cpp
     coro/process_threads.cpp
     coro/program_settings.cpp
     coro/ready_queue.cpp

@@ -109,10 +109,17 @@ TEST_CASE("Processes that run too long are killed with their children",
     CHECK(last->out == "00000\nend\n");
 
     // A program has ended even when a child of it still holds the output open.
-    const ProcessResult left = run_script("sleep 5 & echo done");
+    const ProcessResult left = run_script("sleep 60 & echo $!");
     CHECK(left.succeeded());
-    CHECK(left.out == "done\n");
     CHECK(std::chrono::steady_clock::now() - start < 10s);
+    // The child is killed, also after a normal end. The system may need a moment.
+    const std::string is_ended =
+        "case $(cut -d' ' -f3 /proc/" + left.out.substr(0, left.out.find('\n')) +
+        "/stat 2>/dev/null) in ''|Z|X) exit 0;; esac; exit 1";
+    bool is_gone = false;
+    while (!is_gone && std::chrono::steady_clock::now() - start < 20s)
+        is_gone = run_script(is_ended).succeeded();
+    CHECK(is_gone);
 }
 
 TEST_CASE("unique_temp_dir produces distinct paths with prefix and pid",

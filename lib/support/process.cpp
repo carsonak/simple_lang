@@ -237,10 +237,16 @@ run_process(const ProcessRequest& request)
         drain(out_read, result.out, request.output_limit);
         drain(err_read, result.err, request.output_limit);
 
-        const pid_t ended = ::waitpid(*pid, &wait_status, WNOHANG);
-        if (ended == *pid)
-            break;
-        if (ended < 0 && errno != EINTR)
+        // Its number stays taken until it is collected, so the group that is killed
+        // cannot be another one.
+        siginfo_t ended{};
+        if (::waitid(P_PID, static_cast<id_t>(*pid), &ended,
+                     WEXITED | WNOHANG | WNOWAIT) == 0) {
+            if (ended.si_pid == *pid) {
+                ::kill(-*pid, SIGKILL);
+                break;
+            }
+        } else if (errno != EINTR)
             return system_error("cannot wait for the program");
         if (request.timeout.count() > 0 && Clock::now() >= deadline &&
             !result.timed_out) {
@@ -249,6 +255,8 @@ run_process(const ProcessRequest& request)
         }
         if (request.stop != nullptr && request.stop->load())
             ::kill(-*pid, SIGKILL);
+    }
+    while (::waitpid(*pid, &wait_status, 0) < 0 && errno == EINTR) {
     }
     // What it wrote just before its end.
     drain(out_read, result.out, request.output_limit);

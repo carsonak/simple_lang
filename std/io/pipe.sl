@@ -19,6 +19,10 @@ const WRITE_SIDE: i32 = 1;
 pub struct PipeReader {
     handle: RawPtr;
 
+    /// Takes over a handle of the runtime. For `std.process`.
+    @[unsafe(call)]
+    pub fun of_handle(handle: RawPtr) -> Self { return PipeReader.{ handle: handle }; }
+
     /// Waits until there is something, and reads as much of it as fits.
     @[unsafe]
     pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError] {
@@ -44,6 +48,10 @@ pub struct PipeReader {
 @[coroutines(any)]
 pub struct PipeWriter {
     handle: RawPtr;
+
+    /// Takes over a handle of the runtime. For `std.process`.
+    @[unsafe(call)]
+    pub fun of_handle(handle: RawPtr) -> Self { return PipeWriter.{ handle: handle }; }
 
     /// Waits until there is room, and writes as much as fits. `write_fully` writes all.
     @[unsafe]

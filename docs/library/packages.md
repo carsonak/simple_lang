@@ -59,6 +59,7 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 - `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`, `fill()`, and `consume(n)` with the `@[unsafe]` `buffered()`, which shows the bytes read ahead so that a parser can take a run of them at once), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Seeker`), `write_fully(w, data)`.
 - `read` fills `buf` from its start and returns how many bytes it read; `Ok(0)` means the end of the input. `write` may write fewer bytes than it was given; `write_fully` repeats it. Reading or writing more than `buf` holds cannot be claimed: `BufReader` and `BufWriter` fail with `InvalidInput`.
 - `stdin()`, `stdout()`, `stderr()`.
+- `pipe()` gives a `PipeReader` and a `PipeWriter`: what is written to one is read from the other. A coroutine that waits at a pipe lets others run. Reading gives `Ok(0)` once every writer is dropped; writing fails with `BrokenPipe` once the reader is.
 - `std.env`: `args_count() -> usize`, `arg(i: usize) -> Option![str]`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
 
 ### 3.4 `std.sync`
@@ -124,6 +125,23 @@ fun main() {
 - A day is not always 24 hours, so there is no `days` duration: `date.add_days(1)` counts days of the calendar, `t.add(d)` lengths of time. One month after 31 January is the last day of February.
 - `zone.resolve(dt)` gives `Local.One`, `Local.Two` (the hour that happens twice when clocks go back) or `Local.Never` (the hour that is skipped), so `match` asks for all three.
 - `Timestamp` reaches from 1677 to 2262; `Date` from 9999 years before 1 AD to 9999. Leap seconds are not counted.
+- `process.run(args)` runs another program to its end and gives what it has printed. An exit status other than 0 is an error, so `?` hides no failure:
+  ```slang
+  import std.process;
+  import std.time;
+
+  fun main() -> Result![(), process.ProcessError] {
+      const out = process.run(["sort", "-r", "/etc/hostname"], timeout: time.seconds(10))?;
+      print(out.stdout_text()?);
+      return Result.Ok(());
+  }
+  ```
+  `ProcessError` tells why it did not work: `NotFound`, `Failed(Output)`, `TimedOut(Output)` or `Io(IoError)`. An `Output` has the `status`, and `stdout` and `stderr` as a `ByteBuf` each.
+- No shell reads the arguments, so spaces, quotes and `;` in them mean nothing. For a pipeline, start `["sh", "-c", script]`, and never put text from outside into the script.
+- `process.start(args)` runs a program beside this one and gives a `Child` with `wait()`, `stop()`, which asks it to end, `kill()` and `id()`. With `stdin: process.Stream.Pipe` and the like, `child.stdin`, `child.stdout` and `child.stderr` are pipes to it. Waiting for a program or a pipe lets other coroutines run.
+- A program ends with its `Child`: dropping it kills the program, unless it has ended. `(move child).detach()` lets it run on. What the program itself has started is not killed.
+- A started program gets its three standard streams and no other open file.
+- `process.stop_requests()` gives a channel that receives `StopRequest.Interrupt` for Ctrl-C and `StopRequest.Terminate` when the system asks the program to end; neither ends it any more. `process.exit(status)` ends the program at once, without destructors.
 - The same seed gives the same numbers on every machine and in every later version. Keys and tokens come from the system's random bytes, not from `Random`.
 
 ### 3.8 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
