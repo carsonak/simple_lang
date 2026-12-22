@@ -100,6 +100,8 @@ struct DeclState {
     std::unordered_map<std::string, llvm::Function*> compare_glue_;
     /// Functions that move a type out of a region.
     std::unordered_map<TypeId, llvm::Function*> relocate_glue_;
+    /// True if any function in the HIR module uses `cor`, `wait`, `yield;`, or `select`.
+    bool program_uses_coro_ = false;
 };
 
 } // namespace slang::codegen

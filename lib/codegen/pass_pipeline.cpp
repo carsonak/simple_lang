@@ -132,23 +132,27 @@ bool loop_contains_suspend(const llvm::Loop* loop)
     return false;
 }
 
-/// @brief Extracts and clears any `"slang.coro_cancel"` block attached to @p header.
-llvm::BasicBlock* take_cancel_block(llvm::BasicBlock* header)
+/// @brief Extracts and clears any `"slang.coro_cancel"` block attached to @p L.
+llvm::BasicBlock* take_cancel_block(llvm::Loop* L)
 {
-    llvm::Instruction* term = header->getTerminator();
-    if (term == nullptr)
-        return nullptr;
-    llvm::MDNode* md = term->getMetadata("slang.coro_cancel");
-    if (md == nullptr)
-        return nullptr;
-    term->setMetadata("slang.coro_cancel", nullptr);
-    if (md->getNumOperands() == 0)
-        return nullptr;
-    auto* cam = llvm::dyn_cast<llvm::ConstantAsMetadata>(md->getOperand(0));
-    if (cam == nullptr)
-        return nullptr;
-    auto* ba = llvm::dyn_cast<llvm::BlockAddress>(cam->getValue());
-    return ba != nullptr ? ba->getBasicBlock() : nullptr;
+    llvm::BasicBlock* found = nullptr;
+    for (llvm::BasicBlock* bb : L->getBlocks()) {
+        llvm::Instruction* term = bb->getTerminator();
+        if (term == nullptr)
+            continue;
+        llvm::MDNode* md = term->getMetadata("slang.coro_cancel");
+        if (md == nullptr)
+            continue;
+        term->setMetadata("slang.coro_cancel", nullptr);
+        if (found == nullptr && md->getNumOperands() > 0) {
+            if (auto* cam =
+                    llvm::dyn_cast<llvm::ConstantAsMetadata>(md->getOperand(0))) {
+                if (auto* ba = llvm::dyn_cast<llvm::BlockAddress>(cam->getValue()))
+                    found = ba->getBasicBlock();
+            }
+        }
+    }
+    return found;
 }
 
 /// @brief Builds a `coro.yield` block that suspends and checks cancellation on resume.
@@ -482,7 +486,7 @@ struct CoroLoopOutlinePass : llvm::PassInfoMixin<CoroLoopOutlinePass> {
         bool changed = false;
 
         for (llvm::Loop* L : outer_loops) {
-            llvm::BasicBlock* cancel_bb = take_cancel_block(L->getHeader());
+            llvm::BasicBlock* cancel_bb = take_cancel_block(L);
             const bool suspends = loop_contains_suspend(L);
             const unsigned trip = se.getSmallConstantTripCount(L);
             if (!suspends && trip > 0 && trip <= kCoroLoopChunkStride)

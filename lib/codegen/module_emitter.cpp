@@ -33,6 +33,162 @@ namespace slang::codegen {
 
 using namespace slang::hir;
 
+namespace {
+
+/// @brief Returns true if @p expr contains a direct coroutine operation (`cor`, `wait`, `select`).
+bool expr_uses_coro(const HirExpr* expr)
+{
+    if (expr == nullptr)
+        return false;
+    return std::visit(
+        [](const auto& k) -> bool {
+            using T = std::decay_t<decltype(k)>;
+            if constexpr (std::is_same_v<T, HirCall>) {
+                if (k.is_coro_spawn ||
+                    k.callee_name == "slang_rt_task_wait" ||
+                    k.callee_name == "slang_rt_task_take" ||
+                    k.callee_name == "slang_rt_task_cancel" ||
+                    k.callee_name == "slang_rt_coro_yield")
+                    return true;
+                if (expr_uses_coro(k.callee_expr.get()) ||
+                    expr_uses_coro(k.region_override.get()))
+                    return true;
+                return std::ranges::any_of(k.args, [](const auto& a) {
+                    return expr_uses_coro(a.get());
+                });
+            } else if constexpr (std::is_same_v<T, HirSelect>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, HirUnary>) {
+                return k.op == ast::UnaryOp::Wait ||
+                       expr_uses_coro(k.operand.get());
+            } else if constexpr (std::is_same_v<T, HirBinary>) {
+                return expr_uses_coro(k.lhs.get()) ||
+                       expr_uses_coro(k.rhs.get());
+            } else if constexpr (std::is_same_v<T, HirCast>) {
+                return expr_uses_coro(k.value.get());
+            } else if constexpr (std::is_same_v<T, HirField>) {
+                return expr_uses_coro(k.target.get());
+            } else if constexpr (std::is_same_v<T, HirIndex>) {
+                return expr_uses_coro(k.target.get()) ||
+                       expr_uses_coro(k.index.get());
+            } else if constexpr (std::is_same_v<T, HirSlice>) {
+                return expr_uses_coro(k.target.get()) ||
+                       expr_uses_coro(k.start.get()) ||
+                       expr_uses_coro(k.end.get());
+            } else if constexpr (std::is_same_v<T, HirDeref>) {
+                return expr_uses_coro(k.target.get());
+            } else if constexpr (std::is_same_v<T, HirAddrOf>) {
+                return expr_uses_coro(k.target.get());
+            } else if constexpr (std::is_same_v<T, HirTry>) {
+                return expr_uses_coro(k.value.get());
+            } else if constexpr (std::is_same_v<T, HirStructLit>) {
+                return std::ranges::any_of(k.fields, [](const auto& f) {
+                    return expr_uses_coro(f.get());
+                });
+            } else if constexpr (std::is_same_v<T, HirArrayLit>) {
+                return std::ranges::any_of(k.elements, [](const auto& el) {
+                    return expr_uses_coro(el.get());
+                });
+            } else if constexpr (std::is_same_v<T, HirTupleLit>) {
+                return std::ranges::any_of(k.elements, [](const auto& el) {
+                    return expr_uses_coro(el.get());
+                });
+            } else if constexpr (std::is_same_v<T, HirEnumLit>) {
+                return std::ranges::any_of(k.payload, [](const auto& el) {
+                    return expr_uses_coro(el.get());
+                });
+            } else if constexpr (std::is_same_v<T, HirIf>) {
+                return expr_uses_coro(k.cond.get()) ||
+                       expr_uses_coro(k.then_block.get()) ||
+                       expr_uses_coro(k.else_block.get());
+            } else if constexpr (std::is_same_v<T, HirMatch>) {
+                if (expr_uses_coro(k.scrutinee.get()))
+                    return true;
+                return std::ranges::any_of(k.arms, [](const auto& arm) {
+                    return expr_uses_coro(arm.guard.get()) ||
+                           expr_uses_coro(arm.body.get());
+                });
+            } else if constexpr (std::is_same_v<T, HirBlockExpr>) {
+                return std::ranges::any_of(k.block.stmts, [](const auto& st) {
+                    return st != nullptr; // checked via stmt visitor below
+                });
+            } else {
+                return false;
+            }
+        },
+        expr->kind);
+}
+
+/// @brief Returns true if @p stmt contains a direct coroutine operation.
+bool stmt_uses_coro(const HirStmt* stmt)
+{
+    if (stmt == nullptr)
+        return false;
+    return std::visit(
+        [](const auto& s) -> bool {
+            using T = std::decay_t<decltype(s)>;
+            if constexpr (std::is_same_v<T, HirYieldStmt>) {
+                return true;
+            } else if constexpr (std::is_same_v<T, HirLocalInit>) {
+                return expr_uses_coro(s.init.get());
+            } else if constexpr (std::is_same_v<T, HirAssign>) {
+                return expr_uses_coro(s.target.get()) ||
+                       expr_uses_coro(s.value.get());
+            } else if constexpr (std::is_same_v<T, HirExprStmt>) {
+                return expr_uses_coro(s.expr.get());
+            } else if constexpr (std::is_same_v<T, HirReturn>) {
+                return expr_uses_coro(s.value.get());
+            } else if constexpr (std::is_same_v<T, HirYield>) {
+                return expr_uses_coro(s.value.get());
+            } else if constexpr (std::is_same_v<T, HirChanSend>) {
+                return expr_uses_coro(s.channel.get()) ||
+                       expr_uses_coro(s.value.get());
+            } else if constexpr (std::is_same_v<T, HirFor>) {
+                return expr_uses_coro(s.iterable.get()) ||
+                       expr_uses_coro(s.range_end.get()) ||
+                       expr_uses_coro(s.range_step.get()) ||
+                       expr_uses_coro(s.condition.get()) ||
+                       stmt_uses_coro(s.init.get()) ||
+                       stmt_uses_coro(s.post.get()) ||
+                       (s.body != nullptr &&
+                        std::ranges::any_of(s.body->stmts, [](const auto& st) {
+                            return stmt_uses_coro(st.get());
+                        })) ||
+                       (s.then_block != nullptr &&
+                        std::ranges::any_of(s.then_block->stmts, [](const auto& st) {
+                            return stmt_uses_coro(st.get());
+                        })) ||
+                       (s.finally_block != nullptr &&
+                        std::ranges::any_of(s.finally_block->stmts, [](const auto& st) {
+                            return stmt_uses_coro(st.get());
+                        }));
+            } else if constexpr (std::is_same_v<T, HirBlock>) {
+                return std::ranges::any_of(s.stmts, [](const auto& st) {
+                    return stmt_uses_coro(st.get());
+                });
+            } else {
+                return false;
+            }
+        },
+        stmt->kind);
+}
+
+/// @brief Returns true if any function in @p hir directly uses `cor`, `wait`, `yield;`, or `select`.
+bool module_uses_coro(const HirModule& hir)
+{
+    for (const auto& fn : hir.functions) {
+        if (fn.body == nullptr)
+            continue;
+        for (const auto& st : fn.body->stmts) {
+            if (stmt_uses_coro(st.get()))
+                return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod,
                      const HirModule& hir, const EmitOptions& opts)
     : EmitterState(ctx, mod, hir, opts)
@@ -96,6 +252,8 @@ std::expected<void, std::string> IrEmitter::emit()
     // Index module-level folded constants.
     for (const auto& c : hir_.consts)
         const_map_[c.name] = &c;
+
+    program_uses_coro_ = module_uses_coro(hir_);
 
     // Step 2: Declare the functions. A unit declares only what its code
     // calls, when it first calls it.
@@ -225,7 +383,7 @@ void IrEmitter::emit_function_bodies(bool all)
                     llvm::Function::InternalLinkage);
             }
             emit_function_body(*fn);
-            if (fn->is_suspending)
+            if (program_uses_coro_ && fn->is_suspending)
                 Coroutines(*this).emit_coro_dual_entry(*fn);
             found = true;
         }
@@ -292,7 +450,7 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
             builder_.CreateStore(no_region, active_region_slot_);
             std::vector<llvm::Value*> args;
             llvm::Value* res = nullptr;
-            if (meta.is_suspending) {
+            if (program_uses_coro_ && meta.is_suspending) {
                 llvm::Type* rty = lower_type(ret);
                 llvm::AllocaInst* ret_slot =
                     !rty->isVoidTy() ? create_entry_alloca(rty, "main.ret")
@@ -415,7 +573,8 @@ void IrEmitter::declare_function(const HirFunction& fn)
         lfn->addFnAttr("frame-pointer", "all");
     fn_map_[fn.name] = lfn;
     fn_meta_[fn.name] = &fn;
-    if (fn.is_suspending && !fn.is_extern && fn.intrinsic_name.empty())
+    if (program_uses_coro_ && fn.is_suspending && !fn.is_extern &&
+        fn.intrinsic_name.empty())
         declare_coro_function(fn);
 }
 

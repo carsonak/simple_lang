@@ -169,6 +169,21 @@ void Coroutines::emit_coro_dual_entry(const HirFunction& fn)
         {e_.coro_promise_, hdl, sz32, e_.make_global_cstr(fn.name)});
     e_.coro_init_anchor_ = init_call;
 
+    // Keep all coroutine local slots alive across suspend points so borrowed
+    // pointers (`x.&`) passed to suspending callees stay in the coroutine frame.
+    auto lt_start_fn = e_.rt_fn("llvm.lifetime.start.p0", e_.void_ty_,
+                                {e_.i64_ty_, e_.ptr_ty_});
+    const auto& dl = e_.mod_.getDataLayout();
+    for (const auto& loc : fn.locals) {
+        if (e_.lower_type(loc.type)->isVoidTy())
+            continue;
+        const std::uint64_t sz =
+            dl.getTypeAllocSize(e_.local_types_[loc.id]).getFixedValue();
+        e_.builder_.CreateCall(
+            lt_start_fn,
+            {llvm::ConstantInt::get(e_.i64_ty_, sz), e_.local_slots_[loc.id]});
+    }
+
     const bool hidden_region = fn.allocates && fn.name != "main";
     if (hidden_region) {
         e_.builder_.CreateStore(
@@ -236,6 +251,17 @@ void Coroutines::emit_coro_dual_entry(const HirFunction& fn)
 
     // 7. Final suspend (`final = true` marks hdl.done() == true).
     e_.builder_.SetInsertPoint(e_.coro_final_bb_);
+    auto lt_end_fn = e_.rt_fn("llvm.lifetime.end.p0", e_.void_ty_,
+                              {e_.i64_ty_, e_.ptr_ty_});
+    for (const auto& loc : fn.locals) {
+        if (e_.lower_type(loc.type)->isVoidTy())
+            continue;
+        const std::uint64_t sz =
+            dl.getTypeAllocSize(e_.local_types_[loc.id]).getFixedValue();
+        e_.builder_.CreateCall(
+            lt_end_fn,
+            {llvm::ConstantInt::get(e_.i64_ty_, sz), e_.local_slots_[loc.id]});
+    }
     llvm::Value* fin_susp = e_.builder_.CreateCall(
         coro_suspend_fn, {llvm::ConstantTokenNone::get(e_.ctx_),
                           llvm::ConstantInt::getTrue(e_.ctx_)});
