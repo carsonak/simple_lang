@@ -198,8 +198,10 @@ void BorrowPass::visit_stmt_kind(const HirReturn& s)
                            : nullptr;
     if (s.value != nullptr &&
         (lref == nullptr || lref->local_id >= is_region_.size() ||
-         is_region_[lref->local_id] == 0))
+         is_region_[lref->local_id] == 0)) {
         check_escape(value, s.value->span, "the returned value");
+        check_returned_tasks(value, s.value->type, s.value->span);
+    }
     flow_.reachable = false;
 }
 

@@ -61,6 +61,13 @@ BorrowPass::levels_of(TypeId type, const Loans& loans) const
     return levels;
 }
 
+bool BorrowPass::hands_out_tasks(const RefTypes& returned, const RefTypes& behind)
+{
+    return !returned.tasks.empty() && returned.types.empty() &&
+           returned.functions.empty() && !returned.has_param && !returned.has_untyped &&
+           std::ranges::includes(behind.tasks, returned.tasks);
+}
+
 Loans BorrowPass::held_behind(TypeId type, const Loans& loans) const
 {
     Loans out;
@@ -299,11 +306,12 @@ void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const
             } else if constexpr (std::is_same_v<T, TaskType>) {
                 out.any = true;
                 out.is_open = true;
-                out.has_task = true;
+                out.tasks.insert(id);
             } else if constexpr (std::is_same_v<T, AnyType> ||
                                  std::is_same_v<T, InterfaceType>) {
                 out.any = true;
                 out.is_open = true;
+                out.has_untyped = true;
             } else if constexpr (std::is_same_v<T, StructType>) {
                 const auto& hs = mod_.structs[k.struct_id];
                 for (const TypeId a : hs.type_args) {

@@ -119,7 +119,7 @@ void BorrowPass::visit_function(const HirFunction& fn)
         holds_ref_[i] = holds_reference(fn.locals[i].type) ? 1 : 0;
         RefTypes refs;
         collect_ref_types(fn.locals[i].type, refs);
-        has_task_[i] = refs.has_task ? 1 : 0;
+        has_task_[i] = refs.tasks.empty() ? 0 : 1;
     }
     open_regions_.clear();
     unnamed_regions_.clear();
@@ -257,6 +257,29 @@ void BorrowPass::check_escape(const Loans& loans, source::SourceSpan span,
                span,
                "return or store an owned value instead, such as "
                "'String(s as str)', a copy, or 'Owned(value)'");
+        return;
+    }
+}
+
+void BorrowPass::check_returned_tasks(const Loans& loans, TypeId type,
+                                      source::SourceSpan span)
+{
+    RefTypes returned;
+    collect_ref_types(type, returned);
+    if (returned.tasks.empty())
+        return;
+    for (const Loan& l : loans) {
+        if (l.kind != OriginKind::Outside || l.deep || l.id >= fn_->locals.size())
+            continue;
+        const HirLocal& param = fn_->locals[l.id];
+        const auto levels = levels_of(param.type, {});
+        if (levels.size() < 2 || !hands_out_tasks(returned, levels[1].refs))
+            continue;
+        report(Code::S0041,
+               support::format("the returned task may use what '{}' points to, but it "
+                               "looks like one of the tasks that are there",
+                               param.name),
+               span, "give the task its own copy of what it needs, or an Arc");
         return;
     }
 }

@@ -177,7 +177,8 @@ struct RefTypes {
     /// Whether one of those is neither a function nor of a type parameter.
     bool is_open = false;
     bool has_param = false;      ///< One has the type of a type parameter.
-    bool has_task = false;       ///< One is a task, which uses its references all along.
+    bool has_untyped = false;    ///< One is an `any` or an interface value.
+    std::set<TypeId> tasks;      ///< Task types; a task uses its references all along.
     std::set<TypeId> functions;  ///< Types of the function values.
     std::set<TypeId> owners;     ///< Structs that hold memory through a `RawPtr`.
     std::set<TypeId> seen;       ///< Aggregates already visited.
@@ -500,6 +501,24 @@ private:
         RefTypes refs; ///< Their types.
         Loans loans;   ///< What they may point into.
     };
+
+    /// @brief Whether tasks that a function returns were behind a reference that it got.
+    ///
+    /// The type of a task does not tell what the task uses. When there are tasks of that
+    /// type behind an argument, as for `Vec.pop`, the result is taken to be one of them, and
+    /// not one that uses the argument. check_returned_tasks() keeps functions to that.
+    /// @param returned Types of the references in the result.
+    /// @param behind Those in what the argument points to.
+    /// @return False when the result has other references too.
+    [[nodiscard]] static bool hands_out_tasks(const RefTypes& returned,
+                                              const RefTypes& behind);
+
+    /// @brief Reports a returned task that uses a parameter in a way that callers do not
+    ///        expect, see hands_out_tasks().
+    /// @param loans Loans of the returned value.
+    /// @param type Type of the returned value.
+    /// @param span Where it is returned.
+    void check_returned_tasks(const Loans& loans, TypeId type, source::SourceSpan span);
 
     /// @brief Ends what a call ends by passing on something it can change
     ///        with: other references to the targets, as for `x.&mut`.

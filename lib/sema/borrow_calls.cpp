@@ -164,9 +164,12 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call)
         const auto levels = levels_of(v.type, v.loans);
         if (levels.empty())
             add_loans(out, v.loans); // An owned value that a builtin was lent.
-        for (const Level& level : levels) {
-            if (may_point_into(returned, level.refs))
-                add_loans(out, level.loans);
+        for (std::size_t i = 0; i < levels.size(); ++i) {
+            if (i + 1 < levels.size() && levels[i].refs.tasks.empty() &&
+                hands_out_tasks(returned, levels[i + 1].refs))
+                continue;
+            if (may_point_into(returned, levels[i].refs))
+                add_loans(out, levels[i].loans);
         }
         // The type of a function value does not tell what it can reach.
         RefTypes refs;
