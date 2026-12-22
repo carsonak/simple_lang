@@ -30,6 +30,11 @@ target_link_libraries(
 
 # Linked into compiled programs too, which must not depend on LTO of this build
 set_target_properties(slang_rt PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# tests/runtime/simulator/CMakeLists.txt says what this prevents
+set_target_properties(
+    slang_rt PROPERTIES INTERFACE_SLANG_SYNC_LAYER real
+                        COMPATIBLE_INTERFACE_STRING SLANG_SYNC_LAYER
+)
 
 # slang_add_sanitized_runtime(<target> <sanitizer>)
 # Builds the runtime and its big numbers once more, in one archive, for programs
