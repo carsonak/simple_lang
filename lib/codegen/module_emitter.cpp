@@ -35,6 +35,18 @@ using namespace slang::hir;
 
 namespace {
 
+bool stmt_uses_coro(const HirStmt* stmt);
+
+/// @brief Returns true if @p blk contains a direct coroutine operation.
+bool block_uses_coro(const HirBlock* blk)
+{
+    if (blk == nullptr)
+        return false;
+    return std::ranges::any_of(blk->stmts, [](const auto& st) {
+        return stmt_uses_coro(st.get());
+    });
+}
+
 /// @brief Returns true if @p expr contains a direct coroutine operation (`cor`, `wait`, `select`).
 bool expr_uses_coro(const HirExpr* expr)
 {
@@ -65,7 +77,7 @@ bool expr_uses_coro(const HirExpr* expr)
                 return expr_uses_coro(k.lhs.get()) ||
                        expr_uses_coro(k.rhs.get());
             } else if constexpr (std::is_same_v<T, HirCast>) {
-                return expr_uses_coro(k.value.get());
+                return expr_uses_coro(k.operand.get());
             } else if constexpr (std::is_same_v<T, HirField>) {
                 return expr_uses_coro(k.target.get());
             } else if constexpr (std::is_same_v<T, HirIndex>) {
@@ -80,7 +92,7 @@ bool expr_uses_coro(const HirExpr* expr)
             } else if constexpr (std::is_same_v<T, HirAddrOf>) {
                 return expr_uses_coro(k.target.get());
             } else if constexpr (std::is_same_v<T, HirTry>) {
-                return expr_uses_coro(k.value.get());
+                return expr_uses_coro(k.target.get());
             } else if constexpr (std::is_same_v<T, HirStructLit>) {
                 return std::ranges::any_of(k.fields, [](const auto& f) {
                     return expr_uses_coro(f.get());
@@ -98,20 +110,25 @@ bool expr_uses_coro(const HirExpr* expr)
                     return expr_uses_coro(el.get());
                 });
             } else if constexpr (std::is_same_v<T, HirIf>) {
-                return expr_uses_coro(k.cond.get()) ||
-                       expr_uses_coro(k.then_block.get()) ||
-                       expr_uses_coro(k.else_block.get());
+                for (const auto& br : k.branches) {
+                    if (expr_uses_coro(br.cond.get()) ||
+                        block_uses_coro(br.body.get()))
+                        return true;
+                }
+                return block_uses_coro(k.else_block.get());
             } else if constexpr (std::is_same_v<T, HirMatch>) {
                 if (expr_uses_coro(k.scrutinee.get()))
                     return true;
                 return std::ranges::any_of(k.arms, [](const auto& arm) {
-                    return expr_uses_coro(arm.guard.get()) ||
-                           expr_uses_coro(arm.body.get());
+                    return expr_uses_coro(arm.literal.get()) ||
+                           block_uses_coro(arm.body.get());
                 });
             } else if constexpr (std::is_same_v<T, HirBlockExpr>) {
-                return std::ranges::any_of(k.block.stmts, [](const auto& st) {
-                    return st != nullptr; // checked via stmt visitor below
-                });
+                return block_uses_coro(k.body.get());
+            } else if constexpr (std::is_same_v<T, HirRegionExpr>) {
+                return expr_uses_coro(k.cap.get()) ||
+                       expr_uses_coro(k.from.get()) ||
+                       block_uses_coro(k.body.get());
             } else {
                 return false;
             }
@@ -127,9 +144,7 @@ bool stmt_uses_coro(const HirStmt* stmt)
     return std::visit(
         [](const auto& s) -> bool {
             using T = std::decay_t<decltype(s)>;
-            if constexpr (std::is_same_v<T, HirYieldStmt>) {
-                return true;
-            } else if constexpr (std::is_same_v<T, HirLocalInit>) {
+            if constexpr (std::is_same_v<T, HirLocalInit>) {
                 return expr_uses_coro(s.init.get());
             } else if constexpr (std::is_same_v<T, HirAssign>) {
                 return expr_uses_coro(s.target.get()) ||
@@ -150,22 +165,11 @@ bool stmt_uses_coro(const HirStmt* stmt)
                        expr_uses_coro(s.condition.get()) ||
                        stmt_uses_coro(s.init.get()) ||
                        stmt_uses_coro(s.post.get()) ||
-                       (s.body != nullptr &&
-                        std::ranges::any_of(s.body->stmts, [](const auto& st) {
-                            return stmt_uses_coro(st.get());
-                        })) ||
-                       (s.then_block != nullptr &&
-                        std::ranges::any_of(s.then_block->stmts, [](const auto& st) {
-                            return stmt_uses_coro(st.get());
-                        })) ||
-                       (s.finally_block != nullptr &&
-                        std::ranges::any_of(s.finally_block->stmts, [](const auto& st) {
-                            return stmt_uses_coro(st.get());
-                        }));
+                       block_uses_coro(s.body.get()) ||
+                       block_uses_coro(s.then_block.get()) ||
+                       block_uses_coro(s.finally_block.get());
             } else if constexpr (std::is_same_v<T, HirBlock>) {
-                return std::ranges::any_of(s.stmts, [](const auto& st) {
-                    return stmt_uses_coro(st.get());
-                });
+                return block_uses_coro(&s);
             } else {
                 return false;
             }
