@@ -241,6 +241,9 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_os_map", &slang_rt_os_map);
     bind("slang_rt_os_unmap", &slang_rt_os_unmap);
     bind("slang_rt_os_clock_ns", &slang_rt_os_clock_ns);
+    bind("slang_rt_time_sleep", &slang_rt_time_sleep);
+    bind("slang_rt_time_sleep_start", &slang_rt_time_sleep_start);
+    bind("slang_rt_time_sleep_finish", &slang_rt_time_sleep_finish);
     bind("slang_rt_os_wall_ns", &slang_rt_os_wall_ns);
     bind("slang_rt_os_cpu_time", &slang_rt_os_cpu_time);
 

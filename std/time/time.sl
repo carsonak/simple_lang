@@ -9,6 +9,8 @@ import std.core;
 
 extern "C" fun slang_rt_os_clock_ns() -> i64;
 extern "C" fun slang_rt_os_wall_ns() -> i64;
+@[suspends]
+extern "C" fun slang_rt_time_sleep(duration_ns: i64);
 
 /// The monotonic clock, in nanoseconds since some moment.
 @[unsafe]
@@ -134,6 +136,11 @@ pub fun seconds(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_SECOND
 pub fun minutes(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_MINUTE }; }
 /// `n` hours.
 pub fun hours(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_HOUR }; }
+
+/// Lets other coroutines run for at least `duration`. Returns at once when it is not
+/// above 0. Cancelling the coroutine ends its sleep.
+@[unsafe]
+pub fun sleep(duration: Duration) { slang_rt_time_sleep(duration.ns); }
 
 /// A point on a clock that never goes backwards, for measuring. It says
 /// nothing about the time of day.

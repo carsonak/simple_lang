@@ -119,6 +119,7 @@ fun main() {
 }
 ```
 
+- `time.sleep(d)` lets other coroutines run for at least `d`. Any number of coroutines can sleep at the same time; they need no threads. Cancelling ends a sleep.
 - `Instant` and `Timestamp` cannot be mixed, so a clock that someone sets never spoils a measurement.
 - A day is not always 24 hours, so there is no `days` duration: `date.add_days(1)` counts days of the calendar, `t.add(d)` lengths of time. One month after 31 January is the last day of February.
 - `zone.resolve(dt)` gives `Local.One`, `Local.Two` (the hour that happens twice when clocks go back) or `Local.Never` (the hour that is skipped), so `match` asks for all three.

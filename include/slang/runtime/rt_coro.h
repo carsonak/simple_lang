@@ -138,6 +138,13 @@ SLANG_WAIT_OPERATION(int32_t, slang_rt_select, void* arms, uint32_t count,
                      int32_t has_default);
 
 /// @}
+/// @name Time
+/// @{
+
+/// Goes on after @p duration_ns nanoseconds, at once when that is not above 0.
+SLANG_WAIT_OPERATION(void, slang_rt_time_sleep, int64_t duration_ns);
+
+/// @}
 
 #ifdef __cplusplus
 } // extern "C"

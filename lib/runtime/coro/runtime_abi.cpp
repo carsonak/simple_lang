@@ -11,6 +11,7 @@
 #include "rw_lock.hpp"
 #include "select.hpp"
 #include "semaphore.hpp"
+#include "sleep.hpp"
 #include "sync_layer.hpp"
 #include "task.hpp"
 #include "task_join.hpp"
@@ -218,6 +219,12 @@ int32_t slang_rt_select(void* arms, uint32_t count, int32_t has_default)
 SLANG_DEFINE_IN_COROUTINE(slang_rt_select, SelectOperation, int32_t,
                           (void* arms, uint32_t count, int32_t has_default),
                           static_cast<SelectArm*>(arms), count, has_default)
+
+// ---- Time ----
+
+void slang_rt_time_sleep(int64_t duration_ns) { sleep_in_thread(duration_ns); }
+SLANG_DEFINE_IN_COROUTINE(slang_rt_time_sleep, SleepOperation, Nothing,
+                          (int64_t duration_ns), duration_ns)
 
 // ---- Locks ----
 

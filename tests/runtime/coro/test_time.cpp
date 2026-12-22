@@ -230,6 +230,8 @@ TEST_CASE("A heap gives deadlines in order, whatever is taken out", "[coro]")
         node.wait.record = records.back().get();
         node.wait.index = static_cast<std::uint32_t>(records.size() - 1);
         node.deadline_ns = static_cast<std::int64_t>(random >> 60U); // many are equal
+        if (records.size() == 1)
+            node.deadline_ns = -1; // the earliest one is taken out below
         heap.add(node);
     }
     std::int64_t earliest = kNever;
