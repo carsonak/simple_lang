@@ -9,9 +9,12 @@
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/IntrinsicInst.h>
+#include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/Module.h>
 #include <llvm/Transforms/Utils/SSAUpdater.h>
 
 #include <vector>
@@ -77,17 +80,18 @@ bool belongs_to(const llvm::Loop& nest, const llvm::Value& value,
     });
 }
 
-/// @brief Copies a value at the start of a block with one predecessor.
+/// @brief Copies a value at the start of a block.
 ///
-/// A phi with one entry is a copy that `CoroSplitPass` keeps, and that the
-/// optimizer folds afterwards. `freeze` would stay and hide sums from the
-/// vectorizer, and casts would be computed again after the yield.
-llvm::PHINode* copy_at(llvm::Value& value, llvm::BasicBlock& block)
+/// Of the ways to copy, only this one stays until LLVM has split the coroutine and
+/// can be found and removed then. LLVM folds a phi with one entry before it splits,
+/// computes casts again after the yield, and keeps `freeze`, which hides sums from
+/// the vectorizer.
+llvm::CallInst* copy_at(llvm::Value& value, llvm::BasicBlock& block)
 {
-    auto* copy = llvm::PHINode::Create(value.getType(), 1,
-                                       value.getName() + ".saved", block.begin());
-    copy->addIncoming(&value, block.getSinglePredecessor());
-    return copy;
+    llvm::IRBuilder<> at_start(&block, block.getFirstInsertionPt());
+    at_start.SetCurrentDebugLocation(block.getTerminator()->getDebugLoc());
+    return at_start.CreateIntrinsic(llvm::Intrinsic::ssa_copy, {value.getType()},
+                                    {&value}, {}, value.getName() + ".saved");
 }
 
 /// @brief Copies one value at each yield that it has to survive.
@@ -99,7 +103,7 @@ void save(llvm::Value& value, llvm::ArrayRef<YieldPoint> points,
 {
     llvm::BasicBlock* from = block_of(value);
     const BlockSet reached = blocks_reached(value, *from);
-    llvm::SmallVector<llvm::PHINode*, 4> copies;
+    llvm::SmallVector<llvm::CallInst*, 4> copies;
     llvm::SmallVector<llvm::Use*, 16> uses;
     for (llvm::Use& use : value.uses())
         uses.push_back(&use);
@@ -116,9 +120,9 @@ void save(llvm::Value& value, llvm::ArrayRef<YieldPoint> points,
     llvm::SSAUpdater updater;
     updater.Initialize(value.getType(), value.getName());
     updater.AddAvailableValue(from, &value);
-    for (llvm::PHINode* copy : copies) {
+    for (llvm::CallInst* copy : copies) {
         updater.AddAvailableValue(copy->getParent(), copy);
-        uses.push_back(&copy->getOperandUse(0));
+        uses.push_back(&copy->getArgOperandUse(0));
     }
     for (llvm::Use* use : uses) {
         const auto* user = llvm::cast<llvm::Instruction>(use->getUser());
@@ -142,6 +146,20 @@ void save_where_loops_yield(llvm::Function& fn,
     for (llvm::Value* value : values) {
         if (can_be_saved(*value))
             save(*value, points, loops);
+    }
+}
+
+void remove_saved_copies(llvm::Module& module)
+{
+    for (llvm::Function& fn : llvm::make_early_inc_range(module)) {
+        if (fn.getIntrinsicID() != llvm::Intrinsic::ssa_copy)
+            continue;
+        for (llvm::User* user : llvm::make_early_inc_range(fn.users())) {
+            auto* copy = llvm::cast<llvm::CallInst>(user);
+            copy->replaceAllUsesWith(copy->getArgOperand(0));
+            copy->eraseFromParent();
+        }
+        fn.eraseFromParent();
     }
 }
 

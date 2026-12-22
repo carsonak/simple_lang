@@ -113,9 +113,9 @@ std::vector<YieldPoint> spread_budget(llvm::Function& fn,
                                       const llvm::LoopInfo& loops)
 {
     llvm::IRBuilder<> at_start(&fn.getEntryBlock(), fn.getEntryBlock().begin());
-    llvm::Type* count_ty = at_start.getInt64Ty();
+    llvm::Type* left_ty = at_start.getInt64Ty();
     llvm::AllocaInst* budget =
-        at_start.CreateAlloca(count_ty, nullptr, "turn.budget");
+        at_start.CreateAlloca(left_ty, nullptr, "turn.budget");
     llvm::SmallPtrSet<const llvm::Loop*, 8> started;
     std::vector<YieldPoint> points;
     for (const Limit& limit : limits) {
@@ -123,7 +123,7 @@ std::vector<YieldPoint> spread_budget(llvm::Function& fn,
         llvm::Loop* nest = loop.getOutermostLoop();
         llvm::BasicBlock* before = nest->getLoopPreheader();
         if (started.insert(nest).second)
-            new llvm::StoreInst(llvm::ConstantInt::get(count_ty, 0), budget,
+            new llvm::StoreInst(llvm::ConstantInt::get(left_ty, kTurnBudget), budget,
                                 before->getTerminator()->getIterator());
         points.push_back(limit_loop(loop, limit.question, limit.units, *budget));
     }
@@ -162,6 +162,13 @@ llvm::PreservedAnalyses CoroLoopsPass::run(llvm::Module& module,
         if (fn.isPresplitCoroutine())
             place_questions(fn, counts, functions);
     }
+    return llvm::PreservedAnalyses::none();
+}
+
+llvm::PreservedAnalyses
+CoroLoopsCleanupPass::run(llvm::Module& module, llvm::ModuleAnalysisManager&)
+{
+    remove_saved_copies(module);
     return llvm::PreservedAnalyses::none();
 }
 
