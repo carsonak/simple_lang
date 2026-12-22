@@ -98,10 +98,10 @@ pub fun sort_unstable_by_key![T, K: Ord](items: []mut T, key: fun(*T) -> K) {
 
 /// A new `Vec` holding copies of the elements of `items`: to sort a copy and
 /// keep the original, `var c = copy_of(v[..]); sort(c[..]);`.
-pub fun copy_of![T: Copy](items: []T) -> Vec![T] {
+pub fun copy_of![T: core.Dup](items: []T) -> Vec![T] {
     var out = Vec![T](cap: items.len());
     for x <- items {
-        out.push(x);
+        out.push(x.dup());
     }
     return out;
 }

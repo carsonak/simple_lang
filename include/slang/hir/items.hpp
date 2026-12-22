@@ -58,6 +58,8 @@ struct HirStruct {
     bool is_cell = false;
     /// Marked `@[derive(Ord)]`: ordered by its fields.
     bool derives_order = false;
+    /// Marked `@[no_dup]`: does not automatically fit `std.core.Dup`.
+    bool no_dup = false;
     /// Which coroutines may reach one value of it.
     CoroutineUse coroutines = CoroutineUse::ByFields;
     bool implements_drop = false;             ///< `true` when `fun drop(self: *mut Self)` is defined.
@@ -82,6 +84,8 @@ struct HirEnum {
     bool is_pub = false;                       ///< Public visibility flag.
     /// Marked `@[derive(Ord)]`: ordered by variant, then by payload.
     bool derives_order = false;
+    /// Marked `@[no_dup]`: does not automatically fit `std.core.Dup`.
+    bool no_dup = false;
     std::vector<HirEnumVariant> variants = {}; ///< Ordered variants.
     std::vector<TypeId> type_args = {};        ///< Generic arguments of an instance.
 };

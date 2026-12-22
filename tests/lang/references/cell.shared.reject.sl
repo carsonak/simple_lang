@@ -3,7 +3,7 @@ import std.core;
 fun main() {
     const a = core.Rc(core.Cell("none"));
     {
-        const b = a.clone();
+        const b = a.dup();
         const inner = String("inner");
         b.set(inner[..]);
     }

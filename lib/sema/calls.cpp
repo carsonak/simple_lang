@@ -2,6 +2,7 @@
 /// @brief Calls of functions and methods, with their arguments and defaults.
 
 #include "arguments.hpp"
+#include "bounds.hpp"
 #include "constants.hpp"
 #include "integer_methods.hpp"
 #include "intrinsics.hpp"
@@ -40,6 +41,7 @@
 #include "slang/ast/statements.hpp"
 #include "slang/ast/types.hpp"
 #include "slang/hir/expressions.hpp"
+#include "slang/hir/statements.hpp"
 
 namespace slang::sema {
 
@@ -89,6 +91,25 @@ bool is_constructor(const FnSig& sig, const TypeTable& types)
         return st->name == sig.owner_struct;
     const auto* en = std::get_if<EnumType>(&made);
     return en != nullptr && en->name == sig.owner_struct;
+}
+
+/// @brief Tells whether a method is a `.dup()` call that may allocate in a region.
+/// @param sig Method signature.
+/// @param types Table with the types in it.
+/// @return `true` for `.dup()` methods taking `self: *Self` and returning `Self`.
+bool is_dup_method(const FnSig& sig, const TypeTable& types)
+{
+    if (sig.param_types.size() != 1)
+        return false;
+    const bool named_dup =
+        (sig.ast != nullptr && sig.ast->name == "dup") ||
+        sig.name.ends_with(".dup$derived") ||
+        sig.name.starts_with("__slang_dup$");
+    if (!named_dup)
+        return false;
+    const auto* ptr =
+        std::get_if<PointerType>(&types.get(sig.param_types[0]).kind);
+    return ptr != nullptr && ptr->pointee == sig.ret_type;
 }
 
 } // namespace
@@ -371,10 +392,10 @@ Calls::build_direct_call(std::string target,
             hc.region_override = a_.lower_region_option(opt.value);
         }
     }
-    // A constructor uses the region its call is written in.
-    if (hc.region_override == nullptr && recv == nullptr &&
-        !site.is_coro_spawn &&
-        is_constructor(sig, a_.mod_.types)) {
+    // A constructor or `.dup()` uses the region its call is written in.
+    if (hc.region_override == nullptr && !site.is_coro_spawn &&
+        ((recv == nullptr && is_constructor(sig, a_.mod_.types)) ||
+         (recv != nullptr && is_dup_method(sig, a_.mod_.types)))) {
         hc.region_override = region_of_construction(target, site.span);
     }
 
@@ -704,6 +725,8 @@ Calls::lower_field_call(const ast::FieldExpr& fld,
                                      std::move(site));
         }
     }
+    if (fld.field == "dup")
+        return lower_dup_call(std::move(recv), recv_ty, std::move(site));
     return nullptr;
 }
 
@@ -803,6 +826,348 @@ Calls::lower_value_call(const ast::CallExpr& call,
         .span = span,
         .kind = std::move(hc),
     });
+}
+
+std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span)
+{
+    const TypeTable& types = a_.mod_.types;
+    const auto& kind = types.get(type).kind;
+    std::string name;
+    std::string owner;
+    std::string module_prefix = a_.cur_module_prefix_;
+    if (const auto* st = std::get_if<StructType>(&kind)) {
+        owner = a_.mod_.structs[st->struct_id].name;
+        name = support::format("{}.dup$derived", owner);
+        module_prefix = module_prefix_of(owner);
+    } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+        owner = a_.mod_.enums[et->enum_id].name;
+        name = support::format("{}.dup$derived", owner);
+        module_prefix = module_prefix_of(owner);
+    } else {
+        name = support::format("__slang_dup${}", types.to_string(type));
+    }
+    if (a_.fn_sigs_.contains(name))
+        return name;
+
+    const TypeId ptr_ty = a_.mod_.types.intern_pointer(type, false);
+    FnSig sig;
+    sig.name = name;
+    sig.owner_struct = owner;
+    sig.module_prefix = module_prefix;
+    sig.param_types = {ptr_ty};
+    sig.lent_params = {false};
+    sig.ret_type = type;
+    a_.fn_sigs_[name] = sig;
+
+    HirFunction fn;
+    fn.name = name;
+    fn.module = module_prefix;
+    fn.ret_type = type;
+    fn.span = span;
+    fn.params = {0};
+    fn.locals.push_back(HirLocal{
+        .id = 0,
+        .name = "self",
+        .type = ptr_ty,
+        .is_const = true,
+        .is_param = true,
+        .span = span,
+    });
+
+    HirFunction* outer_fn = a_.cur_fn_;
+    a_.cur_fn_ = &fn;
+
+    const auto deref_self = [&]() {
+        auto self_ref = std::make_unique<HirExpr>(HirExpr{
+            .type = ptr_ty,
+            .span = span,
+            .kind = HirLocalRef{.local_id = 0, .is_move = false},
+        });
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = type,
+            .span = span,
+            .kind = HirDeref{.target = std::move(self_ref)},
+        });
+    };
+
+    const auto dup_place = [&](std::unique_ptr<HirExpr> place, TypeId part_ty)
+        -> std::unique_ptr<HirExpr> {
+        if (!handle_clone_fn(a_.mod_.types, part_ty).empty()) {
+            HirCall hc;
+            hc.callee_name = "__slang_clone";
+            hc.args.push_back(std::move(place));
+            return std::make_unique<HirExpr>(HirExpr{
+                .type = part_ty,
+                .span = span,
+                .kind = std::move(hc),
+            });
+        }
+        if (Bounds(a_).is_copy_type(part_ty))
+            return place;
+        std::string callee;
+        const auto& pk = a_.mod_.types.get(part_ty).kind;
+        if (const auto* pst = std::get_if<StructType>(&pk)) {
+            const std::string m = support::format(
+                "{}.dup", a_.mod_.structs[pst->struct_id].name);
+            if (a_.fn_sigs_.contains(m))
+                callee = m;
+        } else if (const auto* pet = std::get_if<EnumType>(&pk)) {
+            const std::string m = support::format(
+                "{}.dup", a_.mod_.enums[pet->enum_id].name);
+            if (a_.fn_sigs_.contains(m))
+                callee = m;
+        }
+        if (callee.empty())
+            callee = ensure_derived_dup(part_ty, span);
+        const TypeId part_ptr = a_.mod_.types.intern_pointer(part_ty, false);
+        auto addr = std::make_unique<HirExpr>(HirExpr{
+            .type = part_ptr,
+            .span = span,
+            .kind = HirAddrOf{.target = std::move(place), .is_mut = false},
+        });
+        return build_direct_call(callee, std::move(addr), CallSite{.span = span});
+    };
+
+    auto body = std::make_unique<HirBlock>();
+    body->span = span;
+    if (const auto* st = std::get_if<StructType>(&kind)) {
+        const auto& hs = a_.mod_.structs[st->struct_id];
+        HirStructLit lit{.struct_id = st->struct_id};
+        for (std::uint32_t i = 0; i < hs.fields.size(); ++i) {
+            auto fld_expr = std::make_unique<HirExpr>(HirExpr{
+                .type = hs.fields[i].type,
+                .span = span,
+                .kind = HirField{.target = deref_self(),
+                                 .field_name = hs.fields[i].name,
+                                 .field_index = i,
+                                 .auto_deref = false},
+            });
+            lit.fields.push_back(
+                dup_place(std::move(fld_expr), hs.fields[i].type));
+        }
+        auto val = std::make_unique<HirExpr>(HirExpr{
+            .type = type,
+            .span = span,
+            .kind = std::move(lit),
+        });
+        body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+            .span = span,
+            .kind = HirReturnStmt{.value = std::move(val)},
+        }));
+    } else if (const auto* tt = std::get_if<TupleType>(&kind)) {
+        HirTupleLit lit;
+        for (std::uint32_t i = 0; i < tt->elems.size(); ++i) {
+            auto fld_expr = std::make_unique<HirExpr>(HirExpr{
+                .type = tt->elems[i],
+                .span = span,
+                .kind = HirField{.target = deref_self(),
+                                 .field_name = std::to_string(i),
+                                 .field_index = i,
+                                 .auto_deref = false},
+            });
+            lit.elements.push_back(
+                dup_place(std::move(fld_expr), tt->elems[i]));
+        }
+        auto val = std::make_unique<HirExpr>(HirExpr{
+            .type = type,
+            .span = span,
+            .kind = std::move(lit),
+        });
+        body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+            .span = span,
+            .kind = HirReturnStmt{.value = std::move(val)},
+        }));
+    } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
+        HirArrayLit lit;
+        for (std::uint64_t i = 0; i < at->length; ++i) {
+            auto idx = std::make_unique<HirExpr>(HirExpr{
+                .type = a_.mod_.types.usize_ty(),
+                .span = span,
+                .kind = HirIntLit{.value = bigint::BigInt(i)},
+            });
+            auto elem_expr = std::make_unique<HirExpr>(HirExpr{
+                .type = at->elem,
+                .span = span,
+                .kind = HirIndex{.target = deref_self(),
+                                 .index = std::move(idx)},
+            });
+            lit.elements.push_back(dup_place(std::move(elem_expr), at->elem));
+        }
+        auto val = std::make_unique<HirExpr>(HirExpr{
+            .type = type,
+            .span = span,
+            .kind = std::move(lit),
+        });
+        body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+            .span = span,
+            .kind = HirReturnStmt{.value = std::move(val)},
+        }));
+    } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+        const auto& he = a_.mod_.enums[et->enum_id];
+        HirMatch hm;
+        hm.scrutinee = deref_self();
+        for (std::size_t v_idx = 0; v_idx < he.variants.size(); ++v_idx) {
+            const auto& var = he.variants[v_idx];
+            HirMatchArm arm;
+            arm.pattern_span = span;
+            arm.tag_value = static_cast<std::int64_t>(var.tag);
+            HirEnumLit elit{.enum_id = et->enum_id,
+                            .variant_index = static_cast<std::uint32_t>(v_idx)};
+            for (std::size_t p_idx = 0; p_idx < var.payload.size(); ++p_idx) {
+                const TypeId p_ty = var.payload[p_idx];
+                const auto lid = static_cast<LocalId>(fn.locals.size());
+                fn.locals.push_back(HirLocal{
+                    .id = lid,
+                    .name = support::format("$p{}", p_idx),
+                    .type = p_ty,
+                    .is_const = true,
+                    .span = span,
+                });
+                arm.bound_locals.push_back(lid);
+                arm.bound_payload_indices.push_back(
+                    static_cast<std::uint32_t>(p_idx));
+                auto pref = std::make_unique<HirExpr>(HirExpr{
+                    .type = p_ty,
+                    .span = span,
+                    .kind = HirLocalRef{.local_id = lid, .is_move = false},
+                });
+                elit.payload.push_back(dup_place(std::move(pref), p_ty));
+            }
+            auto rval = std::make_unique<HirExpr>(HirExpr{
+                .type = type,
+                .span = span,
+                .kind = std::move(elit),
+            });
+            arm.body = std::make_unique<HirBlock>();
+            arm.body->span = span;
+            arm.body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                .span = span,
+                .kind = HirReturnStmt{.value = std::move(rval)},
+            }));
+            hm.arms.push_back(std::move(arm));
+        }
+        auto match_expr = std::make_unique<HirExpr>(HirExpr{
+            .type = a_.mod_.types.void_ty(),
+            .span = span,
+            .kind = std::move(hm),
+        });
+        body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+            .span = span,
+            .kind = HirExprStmt{.expr = std::move(match_expr)},
+        }));
+    } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
+        HirMatch hm;
+        hm.scrutinee = deref_self();
+        for (std::size_t m_idx = 0; m_idx < ut->members.size(); ++m_idx) {
+            const TypeId m_ty = ut->members[m_idx];
+            HirMatchArm arm;
+            arm.pattern_span = span;
+            arm.is_type_match = true;
+            arm.match_type = m_ty;
+            arm.tag_value = static_cast<std::int64_t>(m_idx);
+            const auto lid = static_cast<LocalId>(fn.locals.size());
+            fn.locals.push_back(HirLocal{
+                .id = lid,
+                .name = "$u",
+                .type = m_ty,
+                .is_const = true,
+                .span = span,
+            });
+            arm.bound_locals.push_back(lid);
+            auto mref = std::make_unique<HirExpr>(HirExpr{
+                .type = m_ty,
+                .span = span,
+                .kind = HirLocalRef{.local_id = lid, .is_move = false},
+            });
+            auto dupped = dup_place(std::move(mref), m_ty);
+            auto casted = a_.wrap_implicit_conversion(std::move(dupped), type);
+            arm.body = std::make_unique<HirBlock>();
+            arm.body->span = span;
+            arm.body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+                .span = span,
+                .kind = HirReturnStmt{.value = std::move(casted)},
+            }));
+            hm.arms.push_back(std::move(arm));
+        }
+        auto match_expr = std::make_unique<HirExpr>(HirExpr{
+            .type = a_.mod_.types.void_ty(),
+            .span = span,
+            .kind = std::move(hm),
+        });
+        body->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+            .span = span,
+            .kind = HirExprStmt{.expr = std::move(match_expr)},
+        }));
+    }
+
+    fn.body = std::move(body);
+    a_.cur_fn_ = outer_fn;
+    a_.mod_.functions.push_back(std::move(fn));
+    return name;
+}
+
+std::unique_ptr<HirExpr>
+Calls::lower_dup_call(std::unique_ptr<HirExpr> recv, TypeId recv_ty,
+                      CallSite site)
+{
+    if (!site.args.empty()) {
+        a_.report_once(
+            Code::S0016,
+            support::format("'dup' expects 0 argument(s), got {}",
+                            site.args.size()),
+            site.span);
+        for (const ast::Expr* arg : site.args)
+            a_.lower_expr(arg, kInvalidTypeId);
+        return a_.error_expr(site.span);
+    }
+    if (!site.generic_args.empty()) {
+        a_.report_once(Code::S0009, "'dup' takes no generic arguments",
+                       site.span);
+        return a_.error_expr(site.span);
+    }
+
+    const TypeTable& types = a_.mod_.types;
+    if (recv_ty == types.error_ty())
+        return a_.error_expr(site.span);
+
+    if (const auto it = a_.interface_name_to_type_.find("std.core.Dup");
+        it != a_.interface_name_to_type_.end()) {
+        const Bound dup_bound{.kind = Bound::Interface, .iface = it->second};
+        const auto problems = Bounds(a_).dup_problems(recv_ty, dup_bound);
+        if (!problems.empty()) {
+            std::string detail;
+            for (const std::string& p : problems)
+                detail += (detail.empty() ? "" : "; ") + p;
+            a_.report_once(
+                Code::S0030,
+                support::format("'{}' has no method 'dup'",
+                                types.to_string(recv_ty)),
+                site.span, std::move(detail));
+            return a_.error_expr(site.span);
+        }
+    }
+
+    if (!handle_clone_fn(types, recv_ty).empty()) {
+        if (std::holds_alternative<PointerType>(types.get(recv->type).kind))
+            recv = a_.deref(std::move(recv));
+        HirCall hc;
+        hc.callee_name = "__slang_clone";
+        hc.args.push_back(std::move(recv));
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = recv_ty,
+            .span = site.span,
+            .kind = std::move(hc),
+        });
+    }
+
+    if (Bounds(a_).is_copy_type(recv_ty)) {
+        if (std::holds_alternative<PointerType>(types.get(recv->type).kind))
+            return a_.deref(std::move(recv));
+        return recv;
+    }
+
+    const std::string derived = ensure_derived_dup(recv_ty, site.span);
+    return build_direct_call(derived, std::move(recv), std::move(site));
 }
 
 } // namespace slang::sema

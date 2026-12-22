@@ -243,6 +243,11 @@ pub interface Drop {
     fun drop(self: *mut Self);
 }
 
+/// Values that can make an independent copy of themselves on request.
+pub interface Dup {
+    fun dup(self: *Self) -> Self;
+}
+
 /// Turns values into one number, for hash maps. An `op hash` gives it the parts
 /// that make two values equal: `h.add(self.name.&);`.
 ///
@@ -605,6 +610,13 @@ op Owned![T: Hash].hash(self: *Self, h: *mut Hasher) {
     h.add(self.*.*.&);
 }
 
+fits Dup for Owned![T: Dup] {
+    @[unsafe]
+    pub fun dup(self: *Self) -> Self {
+        return Owned![T].new(self.*.*.dup());
+    }
+}
+
 /// What `Owned![T]` is when `T` is an interface: the value's own type is gone, and
 /// the table says how to destroy it. The address and the table lie in memory as in
 /// a `*T`.
@@ -662,13 +674,6 @@ pub struct Rc![T] {
     }
 
     @[unsafe]
-    pub fun clone(self: *Self) -> Self {
-        const rc = ptr_read![i64](self.raw);
-        ptr_write![i64](self.raw, rc + 1);
-        return Rc![T].{ raw: self.raw };
-    }
-
-    @[unsafe]
     op deref(self: *Self) -> *T {
         return ptr_offset(self.raw, 8) as *T;
     }
@@ -702,6 +707,15 @@ op Rc![T: Hash].hash(self: *Self, h: *mut Hasher) {
     h.add(self.*.*.&);
 }
 
+fits Dup for Rc![T] {
+    @[unsafe]
+    pub fun dup(self: *Self) -> Self {
+        const rc = ptr_read![i64](self.raw);
+        ptr_write![i64](self.raw, rc + 1);
+        return Rc![T].{ raw: self.raw };
+    }
+}
+
 @[coroutines(any)]
 pub struct Arc![T] {
     raw: RawPtr;
@@ -714,12 +728,6 @@ pub struct Arc![T] {
         const val_ptr = ptr_offset(mem, 8);
         ptr_write![T](val_ptr, move val);
         return Arc![T].{ raw: mem };
-    }
-
-    @[unsafe]
-    pub fun clone(self: *Self) -> Self {
-        _ = __core_atomic_add(self.raw as *mut i64, 1);
-        return Arc![T].{ raw: self.raw };
     }
 
     @[unsafe]
@@ -752,4 +760,12 @@ op Arc![T: Ord].<=>(self: *Self, other: *Self) -> Ordering {
 
 op Arc![T: Hash].hash(self: *Self, h: *mut Hasher) {
     h.add(self.*.*.&);
+}
+
+fits Dup for Arc![T] {
+    @[unsafe]
+    pub fun dup(self: *Self) -> Self {
+        _ = __core_atomic_add(self.raw as *mut i64, 1);
+        return Arc![T].{ raw: self.raw };
+    }
 }

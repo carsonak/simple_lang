@@ -123,7 +123,7 @@ constexpr std::array<std::string_view, 4> kOption{
     "move {v:opt}", "{v:opt}.take()"};
 constexpr std::array<std::string_view, 1> kCell{"core.Cell({e:str})"};
 constexpr std::array<std::string_view, 2> kRc{"core.Rc(core.Cell({e:str}))",
-                                              "{v:rc}.clone()"};
+                                              "{v:rc}.dup()"};
 constexpr std::array<std::string_view, 1> kRefCell{"core.RefCell({e:strs})"};
 constexpr std::array<std::string_view, 1> kGuard{"{v:refcell}.borrow_mut()"};
 constexpr std::array<std::string_view, 1> kMutex{"sync.Mutex({e:str})"};

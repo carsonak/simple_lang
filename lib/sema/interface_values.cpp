@@ -189,9 +189,17 @@ InterfaceValues::convert(std::unique_ptr<HirExpr> value, TypeId to,
                                           Type{.kind = StructType{}}.kind.index()
                                       ? std::get<StructType>(kind).name
                                       : std::get<EnumType>(kind).name;
-        for (const auto& method : sema_.mod_.interfaces[target.iface_id].methods)
-            sema_.call_edges_[sema_.cur_fn_->name].insert(
-                support::format("{}.{}", owner, method.name));
+        if (Bounds(sema_).is_dup_interface(bound.iface) &&
+            !sema_.fn_sigs_.contains(owner + ".dup")) {
+            const std::string derived =
+                Calls(sema_).ensure_derived_dup(source, span);
+            sema_.call_edges_[sema_.cur_fn_->name].insert(derived);
+        } else {
+            for (const auto& method :
+                 sema_.mod_.interfaces[target.iface_id].methods)
+                sema_.call_edges_[sema_.cur_fn_->name].insert(
+                    support::format("{}.{}", owner, method.name));
+        }
     }
     return std::make_unique<HirExpr>(
         HirExpr{.type = to,
@@ -219,8 +227,27 @@ InterfaceValues::call(TypeId self, std::unique_ptr<HirExpr> recv,
         bounds = declared->second;
     }
     for (const Bound& bound : bounds) {
-        if (bound.kind != Bound::Interface)
+        if (bound.kind != Bound::Interface) {
+            if (method == "dup" && sema_.has_bound(self, Bound::Copy)) {
+                if (!site.args.empty()) {
+                    sema_.report_once(
+                        Code::S0016,
+                        support::format("'dup' expects 0 argument(s), got {}",
+                                        site.args.size()),
+                        site.span);
+                    return sema_.error_expr(site.span);
+                }
+                HirCall made;
+                made.callee_name = "__slang_bound_method";
+                made.is_coro_spawn = site.is_coro_spawn;
+                made.args.push_back(std::move(recv));
+                return std::make_unique<HirExpr>(HirExpr{
+                    .type = made.is_coro_spawn ? types.intern_task(self) : self,
+                    .span = site.span,
+                    .kind = std::move(made)});
+            }
             continue;
+        }
         const std::uint32_t iface_id =
             std::get<InterfaceType>(types.get(bound.iface).kind).iface_id;
         // Copied, since substituting can instantiate types.

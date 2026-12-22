@@ -460,3 +460,19 @@ pub struct HashSet![T: Eq + Hash] {
         buf.write_str(f"{type_name![HashSet![T]]()}(cap: {self.inner.cap()})" as str);
     }
 }
+
+fits core.Dup for HashMap![K: Eq + Hash + core.Dup, V: core.Dup] {
+    @[unsafe]
+    pub fun dup(self: *Self) -> Self {
+        self.arena.check();
+        var out = HashMap![K, V](cap: self.length);
+        for var i: usize = 0; i < self.slots; i += 1 {
+            if self.state(i) == 1 {
+                const kp = self.key_slot(i) as *K;
+                const vp = self.val_slot(i) as *V;
+                _ = out.insert(kp.dup(), vp.dup());
+            }
+        }
+        return out;
+    }
+}
