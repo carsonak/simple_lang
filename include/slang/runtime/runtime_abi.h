@@ -7,7 +7,7 @@
 #include "slang/runtime/rt_bigint.h"
 #include "slang/runtime/rt_coro.h"
 #include "slang/runtime/rt_io.h"
-#include "slang/runtime/rt_net_poll.h"
+#include "slang/runtime/rt_net.h"
 #include "slang/runtime/rt_os.h"
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_profile.h"

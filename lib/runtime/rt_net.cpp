@@ -1,7 +1,7 @@
 /// @file
-/// @brief Non-blocking POSIX socket shims and Linux `epoll` netpoller for `std.net`.
+/// @brief Non-blocking sockets. Waiting for them is in rt_io.h.
 
-#include "slang/runtime/rt_net_poll.h"
+#include "slang/runtime/rt_net.h"
 
 #include <arpa/inet.h>
 #include <cerrno>
@@ -9,7 +9,6 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -134,43 +133,6 @@ int32_t slang_rt_os_getsockname_port_v4(int32_t fd)
     if (::getsockname(fd, reinterpret_cast<struct sockaddr*>(&addr), &len) < 0)
         return -errno;
     return static_cast<int32_t>(ntohs(addr.sin_port));
-}
-
-int32_t slang_rt_poll_wait(int32_t fd, int32_t events, int32_t timeout_ms)
-{
-    const int ep = ::epoll_create1(EPOLL_CLOEXEC);
-    if (ep < 0)
-        return -errno;
-    struct epoll_event ev {};
-    if ((events & 1) != 0)
-        ev.events |= EPOLLIN;
-    if ((events & 2) != 0)
-        ev.events |= EPOLLOUT;
-    ev.data.fd = fd;
-    if (::epoll_ctl(ep, EPOLL_CTL_ADD, fd, &ev) < 0) {
-        const int err = errno;
-        ::close(ep);
-        return -err;
-    }
-    struct epoll_event out {};
-    int rc = 0;
-    do {
-        rc = ::epoll_wait(ep, &out, 1, timeout_ms);
-    } while (rc < 0 && errno == EINTR);
-    const int err = errno;
-    ::close(ep);
-    if (rc < 0)
-        return -err;
-    if (rc == 0)
-        return 0;
-    int32_t mask = 0;
-    if ((out.events & EPOLLIN) != 0)
-        mask |= 1;
-    if ((out.events & EPOLLOUT) != 0)
-        mask |= 2;
-    if ((out.events & (EPOLLERR | EPOLLHUP)) != 0)
-        mask |= 4;
-    return mask;
 }
 
 } // extern "C"

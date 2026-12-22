@@ -1,8 +1,8 @@
 /// @file
-/// @brief Sockets and the `epoll` poller.
+/// @brief Sockets that do not block. Waiting for them is in rt_io.h.
 
-#ifndef SLANG_RUNTIME_RT_NET_POLL_H
-#define SLANG_RUNTIME_RT_NET_POLL_H
+#ifndef SLANG_RUNTIME_RT_NET_H
+#define SLANG_RUNTIME_RT_NET_H
 
 #include "slang/runtime/rt_types.h"
 
@@ -79,15 +79,8 @@ int32_t slang_rt_os_setsockopt_int(int32_t fd, int32_t level, int32_t optname,
 /// @return Bound port in host byte order, or `-errno` on failure.
 int32_t slang_rt_os_getsockname_port_v4(int32_t fd);
 
-/// @brief Waits for I/O readiness on @p fd using Linux `epoll`.
-/// @param fd File or socket descriptor.
-/// @param events Requested mask (`1` = readable `EPOLLIN`, `2` = writable `EPOLLOUT`).
-/// @param timeout_ms Timeout in milliseconds (`-1` = infinite, `0` = immediate poll).
-/// @return Ready bitmask (`1` = readable, `2` = writable, `4` = err/hup), `0` on timeout, or `-errno`.
-int32_t slang_rt_poll_wait(int32_t fd, int32_t events, int32_t timeout_ms);
-
 #ifdef __cplusplus
 } // extern "C"
 #endif
 
-#endif // SLANG_RUNTIME_RT_NET_POLL_H
+#endif // SLANG_RUNTIME_RT_NET_H

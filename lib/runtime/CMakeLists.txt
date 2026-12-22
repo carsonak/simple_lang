@@ -9,7 +9,7 @@ set(
     rt_stack.cpp
     rt_profile.cpp
     rt_os.cpp
-    rt_net_poll.cpp
+    rt_net.cpp
     rt_test.cpp
     rt_trace.cpp
     coro/channel.cpp

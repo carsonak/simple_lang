@@ -273,7 +273,14 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_os_recvfrom_v4", &slang_rt_os_recvfrom_v4);
     bind("slang_rt_os_setsockopt_int", &slang_rt_os_setsockopt_int);
     bind("slang_rt_os_getsockname_port_v4", &slang_rt_os_getsockname_port_v4);
-    bind("slang_rt_poll_wait", &slang_rt_poll_wait);
+    bind("slang_rt_io_adopt", &slang_rt_io_adopt);
+    bind("slang_rt_io_pipe", &slang_rt_io_pipe);
+    bind("slang_rt_io_close", &slang_rt_io_close);
+    bind("slang_rt_io_try_read", &slang_rt_io_try_read);
+    bind("slang_rt_io_try_write", &slang_rt_io_try_write);
+    bind("slang_rt_io_wait", &slang_rt_io_wait);
+    bind("slang_rt_io_wait_start", &slang_rt_io_wait_start);
+    bind("slang_rt_io_wait_finish", &slang_rt_io_wait_finish);
 
     bind("slang_rt_mutex_new", &slang_rt_mutex_new);
     bind("slang_rt_mutex_lock", &slang_rt_mutex_lock);

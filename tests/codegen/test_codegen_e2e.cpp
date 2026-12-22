@@ -671,7 +671,7 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
     CHECK(slang_rt_os_getrandom(rnd, 16) == 16);
     CHECK(slang_rt_os_clock_ns() > 0);
 
-    // 2. rt_net_poll: loopback UDP epoll readiness
+    // 2. rt_net and rt_io: loopback UDP, tried and waited for
     const int32_t srv = slang_rt_os_socket(1, 2, 0);
     const int32_t cli = slang_rt_os_socket(1, 2, 0);
     REQUIRE(srv >= 0);
@@ -680,19 +680,21 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
     REQUIRE(slang_rt_os_bind_v4(srv, lo_be, 0) == 0);
     const int32_t port = slang_rt_os_getsockname_port_v4(srv);
     REQUIRE(port > 0);
-    CHECK(slang_rt_poll_wait(srv, 1, 0) == 0); // not readable yet
+    SlangIo* const server = slang_rt_io_adopt(srv);
+    uint8_t ubuf[16] = {};
+    uint32_t seen = 0;
+    CHECK(slang_rt_io_try_read(server, ubuf, sizeof(ubuf), &seen) == SLANG_IO_NOT_NOW);
     const char* ping = "ping";
     CHECK(slang_rt_os_sendto_v4(cli, reinterpret_cast<const uint8_t*>(ping), 4,
                                 lo_be, static_cast<uint16_t>(port)) == 4);
-    CHECK((slang_rt_poll_wait(srv, 1, 1000) & 1) != 0);
-    uint8_t ubuf[16] = {};
+    slang_rt_io_wait(server, SLANG_IO_READ, seen);
     uint32_t peer_ip = 0;
     uint16_t peer_port = 0;
     CHECK(slang_rt_os_recvfrom_v4(srv, ubuf, sizeof(ubuf), &peer_ip,
                                   &peer_port) == 4);
     CHECK(std::memcmp(ubuf, "ping", 4) == 0);
     CHECK(slang_rt_os_close(cli) == 0);
-    CHECK(slang_rt_os_close(srv) == 0);
+    slang_rt_io_close(server);
 
     // 3. rt_sync: Mutex, Semaphore, WaitGroup across threads
     SlangMutex* mu = slang_rt_mutex_new();
