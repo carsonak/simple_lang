@@ -162,6 +162,30 @@ TEST_CASE("Detached tasks end before the program does", "[coro][sim]")
         SIM_CHECK(living == 0);
         SIM_CHECK(sync::now_ns() == began);
     });
+    // `main` ends on another thread just when its own is woken to look for work. That one
+    // leaves without looking, and must not keep the others from being woken.
+    sim::explore("tasks: detach before the end", scheduler_search(), [] {
+        const std::int64_t began = sync::now_ns();
+        int living = 0;
+        bool was_cancelled = false;
+        Semaphore never(0);
+        run_program(simulated_workers(2), [&]() -> TestCoroutine {
+            return [](Semaphore& s, bool& cancelled, int& alive) -> TestCoroutine {
+                const auto release = [](Semaphore& go) -> TestCoroutine {
+                    go.release();
+                    co_return;
+                };
+                Semaphore go_on(0);
+                Task* const other = spawn(release(go_on));
+                SIM_CHECK(co_await run_operation<AcquireOperation>(
+                    static_cast<Nothing*>(nullptr), &go_on));
+                SIM_CHECK(co_await join(other));
+                spawn(wait_in_a_call(s, cancelled, alive))->detach();
+            }(never, was_cancelled, living);
+        });
+        SIM_CHECK(living == 0);
+        SIM_CHECK(sync::now_ns() == began);
+    });
 }
 
 } // namespace

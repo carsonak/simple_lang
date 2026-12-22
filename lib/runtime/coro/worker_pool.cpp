@@ -138,7 +138,7 @@ bool WorkerPool::lacks_watcher() const noexcept
     return watcher_.load() == nullptr && scheduler_.events().is_anything_awaited();
 }
 
-void WorkerPool::found_work(Worker& worker)
+void WorkerPool::end_search(Worker& worker)
 {
     assert(worker.is_searching);
     worker.is_searching = false;
