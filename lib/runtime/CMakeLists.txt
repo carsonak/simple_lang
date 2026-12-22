@@ -18,6 +18,8 @@ set(
     coro/detached_tasks.cpp
     coro/epoll_poller.cpp
     coro/frame_memory.cpp
+    coro/io_abi.cpp
+    coro/io_handle.cpp
     coro/monitor.cpp
     coro/mutex.cpp
     coro/outside_events.cpp

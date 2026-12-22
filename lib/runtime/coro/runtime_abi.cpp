@@ -5,6 +5,7 @@
 /// of the runtime. What a function does is documented in those headers.
 
 #include "channel.hpp"
+#include "coroutine_abi.hpp"
 #include "coroutine_memory.hpp"
 #include "mutex.hpp"
 #include "program.hpp"
@@ -17,7 +18,6 @@
 #include "task_join.hpp"
 #include "turn_hooks.hpp"
 #include "wait_group.hpp"
-#include "wait_operation.hpp"
 #include "worker.hpp"
 
 #include "slang/runtime/rt_coro.h"
@@ -62,19 +62,6 @@ Number unwrap(Number number)
 }
 
 } // namespace
-
-/// Defines the functions for coroutines of an operation that takes the arguments in
-/// parentheses. `Result` is what the operation gives.
-#define SLANG_DEFINE_IN_COROUTINE(name, Operation, Result, parameters, ...)            \
-    int32_t name##_start(void* storage, SlangTask* task, SLANG_EACH parameters)        \
-    {                                                                                  \
-        return start_in_coroutine<Operation>(storage, *unwrap(task), __VA_ARGS__);     \
-    }                                                                                  \
-    int32_t name##_finish(void* storage, void* out)                                    \
-    {                                                                                  \
-        return finish_in_coroutine<Operation>(storage, static_cast<Result*>(out));     \
-    }
-#define SLANG_EACH(...) __VA_ARGS__
 
 extern "C" {
 
