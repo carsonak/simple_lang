@@ -426,7 +426,7 @@ void IrEmitter::declare_coro_function(const HirFunction& fn)
     const auto linkage =
         (fn.is_instance || fn.is_closure_lifted)
             ? llvm::Function::LinkOnceODRLinkage
-            : ((fn.is_public || fn.name == "main")
+            : ((fn.is_pub || fn.name == "main")
                    ? llvm::Function::ExternalLinkage
                    : llvm::Function::InternalLinkage);
     llvm::Function* lfn = mod_.getFunction(cname);
