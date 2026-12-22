@@ -1,4 +1,6 @@
 //@ rule: coroutine.wait
+//@ matrix: workers=1
+//@ matrix: workers=2,4,64 monitor=on,off
 import std.sync;
 
 struct DropCount {

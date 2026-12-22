@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <string>
 
 #include "slang/support/process.hpp"
@@ -65,6 +66,22 @@ TEST_CASE("Processes get input and can print more than a pipe holds",
     const auto moved = run_process({.args = {"pwd"}, .directory = "/"});
     REQUIRE(moved.has_value());
     CHECK(moved->out == "/\n");
+}
+
+TEST_CASE("Processes get a changed environment", "[process]")
+{
+    const std::string print = "echo \"$SLANG_A,$SLANG_B,${SLANG_C-unset}\"";
+    ::setenv("SLANG_A", "old", 1);
+    ::setenv("SLANG_C", "kept", 1);
+    const auto changed = run_process(
+        {.args = {"sh", "-c", print},
+         .environment = {"SLANG_A=1", "SLANG_B=x=y", "SLANG_C"}});
+    REQUIRE(changed.has_value());
+    CHECK(changed->out == "1,x=y,unset\n");
+    // This process keeps its own.
+    CHECK(run_script(print).out == "old,,kept\n");
+    ::unsetenv("SLANG_A");
+    ::unsetenv("SLANG_C");
 }
 
 TEST_CASE("Processes that run too long are killed with their children",

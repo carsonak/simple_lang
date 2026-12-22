@@ -4,8 +4,20 @@
 #include "text.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <system_error>
 
 namespace slang::lang_test::detail {
+
+std::optional<int> to_number(std::string_view text)
+{
+    int value = 0;
+    const auto [end, ec] =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || end != text.data() + text.size())
+        return std::nullopt;
+    return value;
+}
 
 std::vector<std::string> words(std::string_view text)
 {

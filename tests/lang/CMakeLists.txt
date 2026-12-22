@@ -6,7 +6,8 @@ find_program(
 )
 
 add_library(slang_lang_test STATIC runner/batch_worker.cpp runner/book.cpp
-    runner/consistency.cpp runner/examples.cpp runner/lang_test.cpp runner/text.cpp)
+    runner/consistency.cpp runner/examples.cpp runner/lang_test.cpp runner/matrix.cpp
+    runner/text.cpp)
 target_include_directories(
     slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner
 )
@@ -29,8 +30,8 @@ add_dependencies(slang_lang_tests slangc)
 
 slang_add_test(
     test_lang_runner
-    SOURCES runner/test_lang_test.cpp runner/test_consistency.cpp
-            runner/test_book.cpp
+    SOURCES runner/test_lang_test.cpp runner/test_matrix.cpp
+            runner/test_consistency.cpp runner/test_book.cpp
     LIBRARIES slang_lang_test
 )
 add_dependencies(test_lang_runner slangc)

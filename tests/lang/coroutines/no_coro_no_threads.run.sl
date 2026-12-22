@@ -1,4 +1,5 @@
 //@ rule: coroutine.spawn
+//@ matrix: workers=64 monitor=on,off
 import std.fs;
 
 fun has_threads_one(text: str) -> bool {

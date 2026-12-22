@@ -1,4 +1,5 @@
 //@ rule: chan.select
+//@ matrix: workers=1,2,4
 import std.collections;
 fun main() {
     const ch = Chan![String](cap: 1);

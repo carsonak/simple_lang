@@ -4,91 +4,16 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 #include "batch_worker.hpp"
 #include "lang_test.hpp"
-#include "../../support/temp_dir.hpp"
+#include "test_dir.hpp"
 
 namespace fs = std::filesystem;
 using namespace slang::lang_test;
-
-namespace {
-
-/// @brief A directory of test files that is removed with its scope.
-class TestDir {
-public:
-    /// @brief Makes the directory.
-    /// @param name Unique name.
-    explicit TestDir(std::string_view name)
-        : path_(slang::test_support::unique_temp_dir(name))
-    {
-        std::error_code ec;
-        fs::remove_all(path_, ec);
-        fs::create_directories(path_);
-    }
-    TestDir(const TestDir&) = delete;
-    TestDir& operator=(const TestDir&) = delete;
-    ~TestDir()
-    {
-        std::error_code ec;
-        fs::remove_all(path_, ec);
-    }
-
-    /// @brief Writes a file.
-    /// @param name Name relative to the directory.
-    /// @param text Its content.
-    /// @return Its path.
-    fs::path write(std::string_view name, std::string_view text) const
-    {
-        const fs::path file = path_ / name;
-        fs::create_directories(file.parent_path());
-        std::ofstream(file, std::ios::binary) << text;
-        return file;
-    }
-
-    /// @brief Writes a test and runs it.
-    /// @param name Name that says what it must show.
-    /// @param text The program.
-    /// @param bless Rewrite the expected output.
-    /// @return The report, joined to one text; empty when the test passed.
-    std::string run(std::string_view name, std::string_view text,
-                    bool bless = false) const
-    {
-        return run_at(write(name, text), bless);
-    }
-
-    /// @brief Runs a test that has been written.
-    /// @param path The test.
-    /// @param bless Rewrite the expected output.
-    /// @return As above.
-    static std::string run_at(const fs::path& path, bool bless = false)
-    {
-        const auto test = read_test(path);
-        if (!test)
-            return "problem: " + test.error();
-        std::string joined;
-        for (const std::string& line :
-             run_test(*test, Tools{.slangc = SLANG_TEST_SLANGC,
-                                   .filecheck = SLANG_TEST_FILECHECK,
-                                   .bless = bless}))
-            joined += line + '\n';
-        return joined;
-    }
-
-    /// @brief Returns where the directory is.
-    /// @return Its path.
-    [[nodiscard]] const fs::path& path() const noexcept { return path_; }
-
-private:
-    fs::path path_;
-};
-
-} // namespace
 
 TEST_CASE("Accepted programs give no error", "[lang-runner]")
 {

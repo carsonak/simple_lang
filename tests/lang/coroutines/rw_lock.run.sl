@@ -1,4 +1,5 @@
 //@ rule: coroutine.value
+//@ matrix: workers=1,2,4
 import std.core;
 import std.sync;
 struct Shared { lock: sync.RwLock![i64]; reading: sync.Atomic![i64]; }

@@ -43,11 +43,35 @@ The name says what must happen:
 
 - `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same. The executable of a `.trap` is built with `--overflow-checks`; that of a `.run` is not, so a `.run` that relies on either way shows it.
 - Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
-- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, and `timeout` (10 seconds without it).
+- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, `timeout` (30 seconds without it), and `matrix` (below).
+- A process that reaches the time limit fails the test at once. It is never started again to see whether it passes then.
 - `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
 - One mistake should give one error. An error that is not marked fails the test.
 
 To run some of them, name a file or a directory: `mise run test:lang tests/lang/types`.
+
+### Programs with coroutines
+
+A program with coroutines must do the same whatever the scheduler does. Header lines name the settings that a `.run` or `.trap` runs with, after its two usual runs:
+
+```text
+//@ matrix: workers=1
+//@ matrix: workers=2,4,64 monitor=on,off
+```
+
+Each line stands for every combination of its values, and lines add up. This program runs with one worker, then with 2, 4 and 64 workers, with the monitor and without it.
+
+| Key | Values | Without it |
+|---|---|---|
+| `workers` | numbers of workers (`SLANG_WORKERS`) | one for each core |
+| `monitor` | `on`, `off` (`SLANG_NO_MONITOR=1`) | `on` |
+| `seed` | seeds for the order in which tasks run (`SLANG_SCHED_SEED`) | no seed |
+| `level` | levels to build with, `0` to `3`; `-O` in `flags`, `--asan` and `--race` come first | `0,3` |
+
+- The program is built once for each level, so a further setting costs one run of it.
+- The report names each setting that fails, in the words of the header: `built with -O3, workers=2 monitor=off: ended with signal 11`. After a time limit the remaining settings are not tried.
+- A coroutine that computes without ever waiting keeps its worker until the monitor steps in. A program that needs another task to run meanwhile has `workers=1` only with the monitor on, as above.
+- The output must not depend on timing. Wait until something has happened, never for a time that should be enough.
 
 ## Codes, rules, and pages
 
