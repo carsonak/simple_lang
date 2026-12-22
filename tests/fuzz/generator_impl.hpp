@@ -199,6 +199,10 @@ private:
     ///        statements in it, so the loop ends.
     void loop();
 
+    /// @brief Writes a loop with zero, one or many turns. In a coroutine, long
+    ///        loops are cut into stretches of 8,192 turns.
+    void long_loop();
+
     /// @brief Writes a block that is the body of a loop.
     void in_loop(const std::string& head, const std::string& counter,
                  std::uint64_t count);
