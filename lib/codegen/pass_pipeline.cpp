@@ -432,16 +432,6 @@ void instrument_loop_backedge(llvm::Function& fn, llvm::Loop* L,
             br->getSuccessor(0) == header) {
             check_bb = latch->splitBasicBlock(br, "coro.loop.chk");
             L->addBasicBlockToLoop(check_bb, li);
-        } else if (br != nullptr && br->isConditional()) {
-            const unsigned succ_idx = br->getSuccessor(0) == header ? 0 : 1;
-            check_bb = llvm::SplitBlockAndInsertIfThen(
-                llvm::ConstantInt::getTrue(fn.getContext()), br, false);
-            (void)succ_idx;
-            // Fallback: if SplitEdge failed on conditional self-loop, insert directly
-            // before the branch is tricky; SplitEdge only fails for self-loops with 1
-            // predecessor when latch==header, which is handled above when unconditional.
-            if (check_bb == nullptr)
-                return;
         } else {
             return;
         }
