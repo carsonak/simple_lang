@@ -10,6 +10,7 @@ Far more programs are invalid than valid. Every bug, unclear rule, or construct 
 |---|---|---|
 | A rule of the language: accepted, rejected, trapping, output | `tests/lang/**.sl` | one program in each file, readable without knowing C++ |
 | What `std` does, and your own programs | `*_test.sl` beside the code | part of the same module, so it reaches private names |
+| Threads of the runtime that wait for each other | `tests/runtime/simulator` (Catch2) | a simulator tries the orderings, and repeats the one that failed |
 | The parts of the compiler and the runtime | `tests/**.cpp` (Catch2) | a broken compiler must not be able to pass its own tests |
 | Generated code | `tests/lang/**.ir.sl` | lost speed shows nowhere else |
 | Programs nobody thought of | `tests/fuzz` | |
