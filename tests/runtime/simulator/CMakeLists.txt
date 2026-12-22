@@ -36,4 +36,20 @@ function(slang_add_simulated_runtime)
 endfunction()
 
 # The runtime's sources that the simulator runs. Add each new module here.
-slang_add_simulated_runtime()
+slang_add_simulated_runtime(
+    coro/channel.cpp
+    coro/coroutine_memory.cpp
+    coro/detached_tasks.cpp
+    coro/frame_memory.cpp
+    coro/monitor.cpp
+    coro/mutex.cpp
+    coro/ready_queue.cpp
+    coro/scheduler.cpp
+    coro/select.cpp
+    coro/semaphore.cpp
+    coro/task.cpp
+    coro/task_join.cpp
+    coro/wait_group.cpp
+    coro/worker.cpp
+    coro/worker_pool.cpp
+)

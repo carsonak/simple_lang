@@ -116,8 +116,13 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(
         test_runtime
         SOURCES runtime/test_trace.cpp runtime/test_utf8.cpp
-                runtime/test_region_descriptors.cpp
+                runtime/test_region_descriptors.cpp runtime/coro/test_layering.cpp
         LIBRARIES slang_rt
+    )
+    set_property(
+        SOURCE runtime/coro/test_layering.cpp
+        PROPERTY COMPILE_DEFINITIONS
+                 SLANG_COROUTINE_SOURCES="${PROJECT_SOURCE_DIR}/lib/runtime/coro"
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
@@ -127,11 +132,16 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(
         test_concurrency
         SOURCES
+            runtime/coro/scheduler_alone.cpp
+            runtime/coro/test_scheduler.cpp
+            runtime/coro/test_tasks.cpp
+            runtime/coro/test_wait_sources.cpp
             runtime/simulator/test_planted_bugs.cpp
             runtime/simulator/test_replay.cpp
             runtime/simulator/test_simulated_sync.cpp
         LIBRARIES slang_rt_simulated
     )
+    target_include_directories(test_concurrency PRIVATE runtime/coro)
     # The benchmark programs keep compiling and give their known output on a
     # small input: a language change that breaks one fails the suite.
     add_test(

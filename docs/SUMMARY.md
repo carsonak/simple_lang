@@ -161,4 +161,5 @@
     - [Layout & modularity](compiler/layout.md)
     - [Command-line interface](compiler/cli.md)
     - [Building, checks & separate compilation](compiler/building_and_checks.md)
+    - [The Concurrency Runtime](compiler/concurrency_runtime.md)
 - [How it is tested](testing.md)

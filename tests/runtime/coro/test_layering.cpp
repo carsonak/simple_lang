@@ -1,0 +1,47 @@
+/// @file
+/// @brief Reads the sources of the concurrency runtime and looks for threading that goes
+///        past sync_layer.hpp, which the simulator could not see.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+
+namespace {
+
+/// What only the threading layer may use. `std::memory_order` is fine.
+constexpr std::array<std::string_view, 12> kLayerOnly{
+    "std::atomic", "std::mutex",  "std::shared_mutex", "std::condition_variable",
+    "std::thread", "std::jthread", "std::this_thread",  "std::chrono",
+    "thread_local", "pthread_",    "__atomic_",         "futex"};
+
+/// @brief Removes the comment of a line, which may name anything.
+/// @param line Line of a source.
+/// @return The part before `//`.
+std::string_view code_of(std::string_view line) { return line.substr(0, line.find("//")); }
+
+} // namespace
+
+TEST_CASE("The concurrency runtime uses threads through one layer only", "[runtime][coro]")
+{
+    const std::filesystem::path folder = SLANG_COROUTINE_SOURCES;
+    int files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        const std::string name = entry.path().filename().string();
+        if (name.starts_with("real_sync."))
+            continue;
+        ++files;
+        std::ifstream source(entry.path());
+        std::string line;
+        for (int number = 1; std::getline(source, line); ++number) {
+            for (const std::string_view word : kLayerOnly) {
+                INFO(name << ':' << number << " names " << word);
+                CHECK_FALSE(code_of(line).contains(word));
+            }
+        }
+    }
+    CHECK(files > 20);
+}

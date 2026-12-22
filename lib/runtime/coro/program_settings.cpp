@@ -10,7 +10,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
-#include <thread>
+#include <unistd.h>
 
 #if defined(__linux__)
 #include <sched.h>
@@ -52,7 +52,7 @@ std::optional<std::uint32_t> cores_of_control_group()
 
 std::uint32_t usable_cores()
 {
-    std::uint32_t cores = std::thread::hardware_concurrency();
+    auto cores = static_cast<std::uint32_t>(std::max(::sysconf(_SC_NPROCESSORS_ONLN), 1L));
 #if defined(__linux__)
     cpu_set_t allowed;
     CPU_ZERO(&allowed);

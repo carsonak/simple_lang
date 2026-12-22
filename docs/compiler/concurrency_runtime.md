@@ -1,0 +1,78 @@
+# The Concurrency Runtime
+
+How coroutines, channels and locks work inside, what always holds, and how to add to them. Read it before changing anything in `lib/runtime/coro/`. What programs see is in [Memory and Coroutines](../memory_and_coroutines.md).
+
+## The idea
+
+A coroutine is a function that can stop and give its thread back. **Tasks** are started coroutines. **Workers** are threads that take ready tasks from queues and run them. Everything a task can wait for, from another task to a channel, uses the same small mechanism, the **wait record**. The scheduler does not know what tasks wait for, and channels and locks do not know the scheduler.
+
+```mermaid
+flowchart LR
+    CODE["compiled code"] --> ABI["runtime_abi"]
+    ABI --> OPS["things to wait for:<br/>task_join, channel, select,<br/>mutex, semaphore, wait_group"]
+    OPS --> WAIT["wait_operation,<br/>wait_record"]
+    WAIT --> TASK["task"]
+    TASK -- "submit()" --> SCHED["scheduler:<br/>ready_queue, worker_pool,<br/>worker, monitor"]
+    SCHED --> SYNC["sync_layer:<br/>real or simulated"]
+```
+
+## Rules that always hold
+
+| # | Rule | What it prevents | Kept by |
+|---|---|---|---|
+| R1 | Only its own thread touches a worker's private data. Nobody takes it away; another thread makes up for one that is blocked or stuck. | races after a handover | `Worker::current()` is the only way to it |
+| R2 | A ready task enters a queue through `submit()`, where every worker can take it. | tasks nobody sees | `ReadyQueue` has no other entrance |
+| R3 | A task that yields goes behind all others. | starvation | simulator |
+| R4 | Whoever adds a task adds it first and then looks for a free worker. Whoever goes to sleep announces it first and then looks at the queues again. | lost wakeups | `WorkerPool` is the only place that sleeps |
+| R5 | A wait ends once. Whoever claims its record wakes the task; everybody else goes on to the next waiter. | double wakeups, lost values | `WaitRecord` |
+| R6 | A node is linked and unlinked under the lock of what it waits for, and leaves every list before its frame goes on. | use of freed memory | thread-safety annotations, AddressSanitizer |
+| R7 | After handing on a task or a record, do not touch it again unless you hold a reference. | use of freed memory | simulator, AddressSanitizer |
+| R8 | A cancel sets a flag and claims the current wait, nothing else. The cancelled task cleans up itself, and cancels its own children by dropping their handles. | walks through foreign tasks | `Task::request_cancel` knows no other task |
+| R9 | What belongs to a task is stored in the task, not in each frame. | skipped destructors | `FrameHeader` has no such field |
+| R10 | Atomics, locks, threads and clocks are named in `sync_layer.hpp` only. | code that the simulator cannot see | a test reads the sources |
+
+## Waiting
+
+An operation that may wait is a class derived from `WaitOperation`. It lies in the frame of the function that waits, together with its record and nodes.
+
+1. `start` returns at once when the task was cancelled before.
+2. Under the lock of the thing: is it ready? Then take it, and do not stop. Otherwise link a node. Nobody else knows the record before this, so taking needs no claim.
+3. The record becomes the task's current wait. A cancel that came since step 1 is noticed here.
+4. The function stops, and the worker marks the task `Suspended`. When somebody has claimed the record by then, it goes on at once instead.
+5. Whoever makes the thing ready claims the first waiter under the lock, passes the value, gives the lock back, and wakes the task.
+6. `finish` unlinks what a cancel left behind and tells whether the wait was cancelled.
+
+When a value and a cancel arrive together, the value wins. The task then notices the cancel at its next wait or loop check, so no value is ever lost.
+
+## Compiled code
+
+A function that may wait exists twice: as a plain function that blocks its thread while waiting, and as a coroutine, `NAME$coro`. The first field in a coroutine's frame is a `FrameHeader`. `include/slang/runtime/coroutine_layout.h` names the places that compiled code reads and writes itself.
+
+- **Calls**: the caller makes the callee's frame, tells the worker to switch to it, and stops. When the callee has ended, the worker goes on with the caller, which destroys the callee's frame. No C++ stack grows with the depth of calls.
+- **Operations**: for each runtime function `NAME` that may wait, there are `NAME`, which blocks the thread, `NAME_start` and `NAME_finish`. In `std` it is declared once, marked `@[suspends]`; the compiler picks the right ones. A new one therefore needs no change in the compiler.
+- **Cancelling**: when an operation or a called function reports that it was cancelled, the function runs its destructors, reports the same to its caller, and ends. In destructors a task cannot be cancelled.
+- **Loops**: a loop in a coroutine asks now and then whether to yield or to stop.
+
+## Adding something to wait for
+
+1. A class with a `sync::Lock` and a `WaitList` in a file of its own.
+2. A class derived from `WaitOperation` with `start` and `finish`; `semaphore.cpp` is the shortest example.
+3. The three functions in `runtime_abi.cpp`, one macro line in the header, and the `@[suspends]` declaration in `std`.
+4. A source in `tests/runtime/coro/test_wait_sources.cpp`. It says how the thing gets ready; `check_wait_source()` then tries the races between waiting, waking and cancelling.
+5. A `.sl` program under `tests/lang/coroutines/`.
+
+If this takes a change in `task`, `worker` or `worker_pool`, the design is wrong somewhere: stop and find out where.
+
+## Changing the scheduler
+
+The simulator runs the real sources with simulated threads and tries the orderings, see [Testing](../testing.md). A change to `worker_pool`, `scheduler` or `task` comes with a scenario that fails without it. To see whether the scenarios notice a mistake, make one: remove the second look before sleeping, or put a yielding task at the front, and run `test_concurrency`.
+
+The simulator does not model weak memory orders, so use sequentially consistent operations unless a comment proves that less is enough. ThreadSanitizer finds races on plain variables; it does not understand fences, so there are none.
+
+## Rejected
+
+- **Taking the queue away from a thread that runs too long**, as the first version did: the thread may touch it at any moment. Another worker steals from the queue instead.
+- **A private slot for the next task**: other workers do not see it. The front of the locked queue does the same job.
+- **Lock-free queues**: many more states to get right. They need a measurement that asks for them.
+- **Following pointers from task to task when cancelling**: each of these tasks could end meanwhile.
+- **Fields in thread-local storage without the layer**: simulated threads share one OS thread.
