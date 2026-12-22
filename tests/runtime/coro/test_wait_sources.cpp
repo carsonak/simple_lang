@@ -6,6 +6,7 @@
 
 #include "channel.hpp"
 #include "mutex.hpp"
+#include "rw_lock.hpp"
 #include "select.hpp"
 #include "semaphore.hpp"
 #include "wait_group.hpp"
@@ -142,6 +143,20 @@ struct MutexSource {
     bool is_ready() { return mutex.try_acquire(); }
 };
 
+/// Waits while @p kHeld has the lock.
+template <Access kWanted, Access kHeld>
+struct RwLockSource {
+    using Operation = RwLockOperation<kWanted>;
+    using Result = Nothing;
+    static constexpr bool kTakesIt = true;
+    RwLock lock;
+
+    RwLockSource() { SIM_CHECK(lock.try_acquire(kHeld)); }
+    auto arguments() { return std::tuple(&lock); }
+    void make_ready() { lock.release(kHeld); }
+    bool is_ready() { return lock.try_acquire(Access::Write); }
+};
+
 struct SemaphoreSource {
     using Operation = AcquireOperation;
     using Result = Nothing;
@@ -188,6 +203,106 @@ TEST_CASE("Locking a mutex is a correct wait", "[coro][sim]")
 {
     check_wait_source<MutexSource>("mutex");
 }
+TEST_CASE("Taking a RwLock is a correct wait", "[coro][sim]")
+{
+    check_wait_source<RwLockSource<Access::Read, Access::Write>>("read a RwLock");
+    check_wait_source<RwLockSource<Access::Write, Access::Write>>("write after a writer");
+    check_wait_source<RwLockSource<Access::Write, Access::Read>>("write after a reader");
+}
+
+/// A writer waits behind a reader, and a second reader behind the writer. When the writer
+/// is cancelled, nothing keeps the second reader waiting any more.
+TestCoroutine cancelled_writer_between_readers()
+{
+    RwLock lock;
+    SIM_CHECK(lock.try_acquire(Access::Read));
+    const auto take = []<class Operation>(RwLock& what, Operation*) -> TestCoroutine {
+        (void)co_await run_operation<Operation>(static_cast<Nothing*>(nullptr), &what);
+    };
+    Task* const writer =
+        spawn(take(lock, static_cast<RwLockOperation<Access::Write>*>(nullptr)));
+    Task* const reader =
+        spawn(take(lock, static_cast<RwLockOperation<Access::Read>*>(nullptr)));
+    (void)co_await cancel_and_drop(writer); // it ends without the lock: we still read
+    SIM_CHECK(co_await join(reader));
+    lock.release(Access::Read);
+    lock.release(Access::Read);
+    SIM_CHECK(lock.try_acquire(Access::Write));
+}
+
+TEST_CASE("Cancelling a writer lets the readers behind it in", "[coro][sim]")
+{
+    sim::explore("RwLock: cancelled writer", scheduler_search(), [] {
+        run_program(simulated_workers(2), cancelled_writer_between_readers);
+    });
+}
+
+/// A waiting writer comes before a reader that asks later, though the lock is only read.
+TestCoroutine writer_comes_first()
+{
+    RwLock lock;
+    int turns = 0;
+    int writer_turn = 0;
+    int reader_turn = 0;
+    const auto take = []<Access kAccess>(RwLock& what, int& clock, int& turn,
+                                         RwLockOperation<kAccess>*) -> TestCoroutine {
+        (void)co_await run_operation<RwLockOperation<kAccess>>(
+            static_cast<Nothing*>(nullptr), &what);
+        turn = ++clock;
+        what.release(kAccess);
+    };
+    SIM_CHECK(lock.try_acquire(Access::Read));
+    Task* const writer = spawn(
+        take(lock, turns, writer_turn, static_cast<RwLockOperation<Access::Write>*>(nullptr)));
+    co_await yield_turn(); // with one worker, the writer waits when this goes on
+    Task* const reader = spawn(
+        take(lock, turns, reader_turn, static_cast<RwLockOperation<Access::Read>*>(nullptr)));
+    co_await yield_turn();
+    SIM_CHECK(turns == 0);
+    lock.release(Access::Read);
+    SIM_CHECK(co_await join(writer));
+    SIM_CHECK(co_await join(reader));
+    SIM_CHECK(writer_turn == 1);
+    SIM_CHECK(reader_turn == 2);
+}
+
+TEST_CASE("Later readers do not pass a waiting writer", "[coro][sim]")
+{
+    sim::explore("RwLock: writer comes first", scheduler_search(),
+                 [] { run_program(simulated_workers(1), writer_comes_first); });
+}
+
+/// Two readers wait for a writer. Each keeps the lock until the other has it too, so they
+/// end only when both were let in.
+TestCoroutine readers_enter_together()
+{
+    RwLock lock;
+    WaitGroup both;
+    both.add(2);
+    const auto meet = [](RwLock& what, WaitGroup& others) -> TestCoroutine {
+        (void)co_await run_operation<RwLockOperation<Access::Read>>(
+            static_cast<Nothing*>(nullptr), &what);
+        others.add(-1);
+        (void)co_await run_operation<WaitGroupOperation>(static_cast<Nothing*>(nullptr),
+                                                         &others);
+        what.release(Access::Read);
+    };
+    SIM_CHECK(lock.try_acquire(Access::Write));
+    Task* const first = spawn(meet(lock, both));
+    Task* const second = spawn(meet(lock, both));
+    co_await yield_turn(); // so that both wait already in some orderings
+    lock.release(Access::Write);
+    SIM_CHECK(co_await join(first));
+    SIM_CHECK(co_await join(second));
+    SIM_CHECK(lock.try_acquire(Access::Write));
+}
+
+TEST_CASE("Waiting readers are let in together", "[coro][sim]")
+{
+    sim::explore("RwLock: readers together", scheduler_search(),
+                 [] { run_program(simulated_workers(2), readers_enter_together); });
+}
+
 TEST_CASE("Taking a permit is a correct wait", "[coro][sim]")
 {
     check_wait_source<SemaphoreSource>("semaphore");

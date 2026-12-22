@@ -164,6 +164,28 @@ const ast::Expr* Parser::parse_match_expr(ast::BumpArena& arena,
     });
 }
 
+ast::SelectArm Parser::parse_receive_arm(ast::BumpArena& arena,
+                                         source::SourceLocation start)
+{
+    // `_` gives the value no name.
+    const auto name = [&](std::string_view what) -> std::string_view {
+        const std::string_view written = peek().lexeme;
+        if (!expect(lexer::TokenKind::Identifier, what) || written == "_")
+            return {};
+        return arena.intern(written);
+    };
+    ast::SelectArm arm;
+    arm.kind = ast::SelectArmKind::Recv;
+    arm.recv_name = name("a name for the received value");
+    if (match(lexer::TokenKind::Comma))
+        arm.ok_name = name("a name that tells whether there was a value");
+    expect(lexer::TokenKind::LeftArrow, "'<-' in select arm");
+    arm.chan = parse_expr(arena);
+    arm.body = parse_block(arena);
+    arm.span = merge_span(start, arm.body->span);
+    return arm;
+}
+
 const ast::Expr* Parser::parse_select_expr(ast::BumpArena& arena)
 {
     const auto start = advance().span.start; // 'select'
@@ -181,37 +203,17 @@ const ast::Expr* Parser::parse_select_expr(ast::BumpArena& arena)
                 .body = body,
                 .span = merge_span(astart, body->span),
             });
-        } else if (check(lexer::TokenKind::Identifier) &&
-                   check(lexer::TokenKind::Comma, 1) &&
-                   check(lexer::TokenKind::Identifier, 2) &&
-                   check(lexer::TokenKind::LeftArrow, 3)) {
-            const std::string_view rname = arena.intern(advance().lexeme);
-            advance(); // ','
-            const std::string_view okname = arena.intern(advance().lexeme);
-            advance(); // '<-'
-            const ast::Expr* ch = parse_expr(arena);
-            const ast::BlockStmt* body = parse_block(arena);
-            arms.push_back(ast::SelectArm{
-                .kind = ast::SelectArmKind::Recv,
-                .recv_name = rname,
-                .ok_name = okname,
-                .chan = ch,
-                .body = body,
-                .span = merge_span(astart, body->span),
-            });
+        } else if (match(lexer::TokenKind::KwConst)) {
+            arms.push_back(parse_receive_arm(arena, astart));
         } else {
-            const ast::Expr* lhs = parse_expr(arena);
+            const ast::Expr* channel = parse_expr(arena);
             expect(lexer::TokenKind::LeftArrow, "'<-' in select arm");
-            const ast::Expr* rhs = parse_expr(arena);
+            const ast::Expr* value = parse_expr(arena);
             const ast::BlockStmt* body = parse_block(arena);
-            std::string_view maybe_recv;
-            if (const auto* id = std::get_if<ast::IdentExpr>(&lhs->kind))
-                maybe_recv = id->name;
             arms.push_back(ast::SelectArm{
                 .kind = ast::SelectArmKind::Send,
-                .recv_name = maybe_recv,
-                .chan = lhs,
-                .send_val = rhs,
+                .chan = channel,
+                .send_val = value,
                 .body = body,
                 .span = merge_span(astart, body->span),
             });

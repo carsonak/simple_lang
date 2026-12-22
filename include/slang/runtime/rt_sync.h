@@ -15,6 +15,8 @@ extern "C" {
 
 /// Lock of `std.sync.Mutex`.
 typedef struct SlangMutex SlangMutex;
+/// Lock for several readers or one writer.
+typedef struct SlangRwLock SlangRwLock;
 /// Permits of `std.sync.Semaphore`.
 typedef struct SlangSemaphore SlangSemaphore;
 /// Count of `std.sync.WaitGroup`.
@@ -35,6 +37,23 @@ void slang_rt_mutex_unlock(SlangMutex* m);
 /// @brief Frees a mutex that nobody uses.
 /// @param m Mutex, or null.
 void slang_rt_mutex_drop(SlangMutex* m);
+
+/// @brief Makes a free lock for readers and writers.
+/// @return The lock.
+SlangRwLock* slang_rt_rwlock_new(void);
+/// Takes the lock together with other readers.
+SLANG_WAIT_OPERATION(void, slang_rt_rwlock_read, SlangRwLock* l);
+/// Takes the lock alone. Traps when the coroutine has it already for writing.
+SLANG_WAIT_OPERATION(void, slang_rt_rwlock_write, SlangRwLock* l);
+/// @brief Gives back what slang_rt_rwlock_read() took.
+/// @param l The lock.
+void slang_rt_rwlock_end_read(SlangRwLock* l);
+/// @brief Gives back what slang_rt_rwlock_write() took.
+/// @param l The lock.
+void slang_rt_rwlock_end_write(SlangRwLock* l);
+/// @brief Frees a lock that nobody uses.
+/// @param l The lock.
+void slang_rt_rwlock_drop(SlangRwLock* l);
 
 /// @brief Makes a semaphore.
 /// @param permits Free permits; below 0 counts as 0.

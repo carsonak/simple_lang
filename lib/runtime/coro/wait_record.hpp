@@ -166,8 +166,21 @@ public:
     ///         lock back and then calls `node->record->wake()`.
     [[nodiscard]] WaitNode* claim_first() noexcept
     {
+        return claim_first_if([](const WaitNode&) { return true; });
+    }
+
+    /// @brief The same, but leaves everybody waiting when the first one does not fit, so
+    ///        that nobody overtakes it.
+    /// @tparam Fits Asked with a `const WaitNode&`.
+    /// @param fits Whether the waiter can go on now.
+    /// @return Its node, taken out, or null.
+    template <class Fits>
+    [[nodiscard]] WaitNode* claim_first_if(const Fits& fits) noexcept
+    {
         while (first_ != nullptr) {
             WaitNode& node = *first_;
+            if (node.record->is_open() && !fits(node))
+                return nullptr;
             remove(node);
             if (node.record->try_claim(node.index))
                 return &node;

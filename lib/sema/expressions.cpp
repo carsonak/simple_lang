@@ -4,6 +4,7 @@
 #include "interface_values.hpp"
 #include "builtins.hpp"
 #include "constants.hpp"
+#include "channels.hpp"
 #include "patterns.hpp"
 #include "bounds.hpp"
 #include "calls.hpp"
@@ -133,7 +134,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
             } else if constexpr (std::is_same_v<T, ast::MatchExpr>) {
                 return Patterns(*this).lower_match_expr(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::SelectExpr>) {
-                return Patterns(*this).lower_select_expr(e, expected, expr->span);
+                return Channels(*this).lower_select(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::BlockExpr>) {
                 return lower_block_expr(e, expected, expr->span);
             } else if constexpr (std::is_same_v<T, ast::RegionExpr>) {

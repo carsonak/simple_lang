@@ -595,7 +595,7 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
             ch1 <- 100;
             var sel_val: i64 = 0;
             select {
-                v <- ch1 {
+                const v <- ch1 {
                     sel_val = v;
                 }
                 ch2 <- 9 {
@@ -607,7 +607,7 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
             }
             var def_val: i64 = 0;
             select {
-                v <- ch1 {
+                const v <- ch1 {
                     def_val = v;
                 }
                 _ {

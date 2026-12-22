@@ -249,7 +249,7 @@ void AstPrinter::write_select_expr(const SelectExpr& node, int indent)
         if (arm.kind == SelectArmKind::Default) {
             out_ << "_ ";
         } else if (arm.kind == SelectArmKind::Recv) {
-            out_ << arm.recv_name;
+            out_ << "const " << (arm.recv_name.empty() ? "_" : arm.recv_name);
             if (!arm.ok_name.empty())
                 out_ << ", " << arm.ok_name;
             out_ << " <- ";

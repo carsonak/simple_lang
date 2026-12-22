@@ -250,6 +250,22 @@ CallEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
             {e_.emit_expr(call.args[0].get())});
         return nullptr;
     }
+    if (call.callee_name == "slang_rt_chan_try_recv") {
+        const TypeId element =
+            std::get<ChanType>(e_.hir_.types.get(call.args[0]->type).kind).elem;
+        return ChannelEmitter(e_).emit_try_receive(e_.emit_borrow(call.args[0].get()),
+                                                   element, res_ty);
+    }
+    if (call.callee_name == "slang_rt_chan_close") {
+        e_.builder_.CreateCall(e_.rt_fn(call.callee_name, e_.void_ty_, {e_.ptr_ty_}),
+                               {e_.emit_borrow(call.args[0].get())});
+        return nullptr;
+    }
+    if (call.callee_name == "slang_rt_chan_is_closed") {
+        return e_.builder_.CreateIsNotNull(e_.builder_.CreateCall(
+            e_.rt_fn(call.callee_name, e_.i32_ty_, {e_.ptr_ty_}),
+            {e_.emit_borrow(call.args[0].get())}));
+    }
     if (call.callee_name == "slang_rt_coro_yield") {
         CoroutineCalls(e_).emit_yield();
         return nullptr;

@@ -13,10 +13,11 @@
 namespace {
 
 /// What only the threading layer may use. `std::memory_order` is fine.
-constexpr std::array<std::string_view, 12> kLayerOnly{
+constexpr std::array<std::string_view, 13> kLayerOnly{
     "std::atomic", "std::mutex",  "std::shared_mutex", "std::condition_variable",
     "std::thread", "std::jthread", "std::this_thread",  "std::chrono",
-    "thread_local", "pthread_",    "__atomic_",         "futex"};
+    "thread_local", "pthread_",    "__atomic_",         "futex",
+    "sched_yield"};
 
 /// @brief Removes the comment of a line, which may name anything.
 /// @param line Line of a source.

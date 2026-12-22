@@ -12,6 +12,7 @@
 
 #include "slang/ast/arena.hpp"
 #include "slang/ast/declarations.hpp"
+#include "slang/ast/expressions.hpp"
 #include "slang/ast/operators.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/lexer/token.hpp"
@@ -168,6 +169,8 @@ private:
     const ast::Expr* parse_match_expr(ast::BumpArena& arena,
                                       std::string_view label = {});
     const ast::Expr* parse_select_expr(ast::BumpArena& arena);
+    /// The rest of `const v, ok <- ch { ... }`, which begins at @p start.
+    ast::SelectArm parse_receive_arm(ast::BumpArena& arena, source::SourceLocation start);
     const ast::Pattern* parse_pattern(ast::BumpArena& arena);
 
     const ast::Expr* parse_expr(ast::BumpArena& arena, int min_bp = 1);

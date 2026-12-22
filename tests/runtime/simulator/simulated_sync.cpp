@@ -123,6 +123,12 @@ bool Thread::start(Entry entry, void* argument, std::size_t /*stack_bytes*/)
 
 void Thread::join() { simulation_for("Thread::join").join_thread(index_); }
 
+void give_way() noexcept
+{
+    if (Simulation* const run = Simulation::current())
+        run->point();
+}
+
 std::int64_t now_ns() noexcept
 {
     Simulation* const run = Simulation::current();

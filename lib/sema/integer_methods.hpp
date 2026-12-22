@@ -35,12 +35,13 @@ public:
     /// @param near Collects names near a misspelled method.
     static void offer_names(support::Closest& near);
 
-private:
     /// @brief Returns `Option![value]`.
     /// @param value Type inside.
     /// @param span Span of the call, for an error.
     /// @return The error type, after reporting, when std.core is not loaded.
     TypeId option_of(TypeId value, source::SourceSpan span);
+
+private:
 
     ModuleAnalyzer& sema_; ///< The analysis.
 };

@@ -5,6 +5,7 @@
 #include "builtins.hpp"
 #include "bounds.hpp"
 #include "calls.hpp"
+#include "channels.hpp"
 #include "constants.hpp"
 #include "module_analyzer.hpp"
 
@@ -494,6 +495,9 @@ Builtins::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
             .kind = std::move(hc),
         });
     }
+    if (std::holds_alternative<ChanType>(a_.mod_.types.get(recv_ty).kind) &&
+        method != "dup")
+        return Channels(a_).lower_method(value_of(std::move(recv)), method, call, span);
     if (std::holds_alternative<TaskType>(a_.mod_.types.get(recv_ty).kind)) {
         static constexpr std::array<std::string_view, 3> kMethods{
             "is_done", "cancel", "detach"};

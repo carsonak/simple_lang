@@ -190,6 +190,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_chan_drop", &slang_rt_chan_drop);
     bind("slang_rt_chan_close", &slang_rt_chan_close);
     bind("slang_rt_chan_is_closed", &slang_rt_chan_is_closed);
+    bind("slang_rt_chan_try_recv", &slang_rt_chan_try_recv);
     bind("slang_rt_chan_send", &slang_rt_chan_send);
     bind("slang_rt_chan_send_start", &slang_rt_chan_send_start);
     bind("slang_rt_chan_send_finish", &slang_rt_chan_send_finish);
@@ -278,6 +279,17 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_mutex_try_lock", &slang_rt_mutex_try_lock);
     bind("slang_rt_mutex_unlock", &slang_rt_mutex_unlock);
     bind("slang_rt_mutex_drop", &slang_rt_mutex_drop);
+
+    bind("slang_rt_rwlock_new", &slang_rt_rwlock_new);
+    bind("slang_rt_rwlock_read", &slang_rt_rwlock_read);
+    bind("slang_rt_rwlock_read_start", &slang_rt_rwlock_read_start);
+    bind("slang_rt_rwlock_read_finish", &slang_rt_rwlock_read_finish);
+    bind("slang_rt_rwlock_write", &slang_rt_rwlock_write);
+    bind("slang_rt_rwlock_write_start", &slang_rt_rwlock_write_start);
+    bind("slang_rt_rwlock_write_finish", &slang_rt_rwlock_write_finish);
+    bind("slang_rt_rwlock_end_read", &slang_rt_rwlock_end_read);
+    bind("slang_rt_rwlock_end_write", &slang_rt_rwlock_end_write);
+    bind("slang_rt_rwlock_drop", &slang_rt_rwlock_drop);
 
     bind("slang_rt_sem_new", &slang_rt_sem_new);
     bind("slang_rt_sem_acquire", &slang_rt_sem_acquire);

@@ -49,15 +49,6 @@ public:
                                                         YieldInfo& yields,
                                                         source::SourceSpan span);
 
-    /// @brief Lowers a `select` expression over channels.
-    /// @param se Source `select` expression.
-    /// @param expected Expected result type, if known.
-    /// @param span Source span.
-    /// @return Lowered `select` expression.
-    std::unique_ptr<hir::HirExpr> lower_select_expr(const ast::SelectExpr& se,
-                                                    hir::TypeId expected,
-                                                    source::SourceSpan span);
-
     /// @brief Reports values that no arm of @p hm handles (`S0033`).
     /// @param hm Lowered match.
     /// @param span Span of the match.

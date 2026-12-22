@@ -49,6 +49,11 @@ public:
     /// @return True even while there are values left.
     [[nodiscard]] bool is_closed() SLANG_EXCLUDES(lock_);
 
+    /// @brief Takes a value if one is there now.
+    /// @param place Where it goes.
+    /// @return False when there is none, whether the channel is closed or not.
+    [[nodiscard]] bool receive_now(void* place) SLANG_EXCLUDES(lock_);
+
     /// @brief What an attempt came to.
     struct Attempt {
         bool is_done = false;       ///< false: the thing is not ready

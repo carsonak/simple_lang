@@ -123,6 +123,11 @@ void slang_rt_chan_close(SlangChan* ch);
 /// @param ch Channel.
 /// @return 0 or 1.
 int32_t slang_rt_chan_is_closed(SlangChan* ch);
+/// @brief Moves a value out of a channel if one is there now.
+/// @param ch Channel.
+/// @param value Where it goes; unchanged when there is none.
+/// @return 1 with a value; 0 when it is empty, closed or not.
+int32_t slang_rt_chan_try_recv(SlangChan* ch, void* value);
 /// Moves the value at @p value into the channel. Traps when it is closed.
 SLANG_WAIT_OPERATION(void, slang_rt_chan_send, SlangChan* ch, void* value);
 /// Moves a value out of the channel to @p value. Gives 0 when it is closed and empty.

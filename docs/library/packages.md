@@ -62,12 +62,14 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 - `std.env`: `args_count() -> usize`, `arg(i: usize) -> Option![str]`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
 
 ### 3.4 `std.sync`
-Coroutine-aware primitives (park/wake tasks in the M:N scheduler instead of blocking OS worker threads):
+A coroutine that waits for one of these gives its thread to others. Whoever waits longest is served first.
 Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 - `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.
 - `Mutex![T]`: `lock() -> MutexGuard![T]` (`guard.*` is the value, and dropping the guard unlocks); the guard is the only way to the value while it lives.
-- `Semaphore`: `new(permits: i64)`, `acquire()`, `release()`.
-- `WaitGroup`: `add(delta: i64)`, `done()`, `wait_all()`.
+  `try_lock() -> Option![MutexGuard![T]]` does not wait. Locking a mutex twice in one coroutine stops the program (`RT0023`).
+- `RwLock![T]`: `read() -> ReadGuard![T]` for several readers at the same time, `write() -> WriteGuard![T]` for one writer alone. A coroutine that reads must not lock again before its guard is gone.
+- `Semaphore`: `new(permits: i64)`, `acquire()`, `try_acquire() -> bool`, `release()`.
+- `WaitGroup`: `add(delta: i64)`, `done()`, `wait()`, which waits until the count is 0. Below 0 the program stops (`RT0024`).
 
 ### 3.5 `std.fs`
 - `File` (implements `Reader`, `Writer`, `Seeker`, `Closer`, `Drop`):

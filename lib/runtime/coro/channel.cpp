@@ -112,6 +112,19 @@ Channel::Attempt Channel::try_send(WaitNode& node)
     return {.is_done = true};
 }
 
+bool Channel::receive_now(void* place)
+{
+    WaitNode node{.value = place};
+    Attempt attempt;
+    {
+        const LockScope scope(lock_);
+        attempt = try_receive(node);
+    }
+    if (attempt.to_wake != nullptr)
+        attempt.to_wake->record->wake();
+    return node.succeeded;
+}
+
 void Channel::close()
 {
     WaitNode* receivers = nullptr;

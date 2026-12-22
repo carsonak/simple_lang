@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <mutex>
 #include <pthread.h>
+#include <thread>
 
 namespace slang::rt::sync {
 
@@ -158,6 +159,9 @@ public:
 private:
     static inline thread_local T* pointer_ = nullptr;
 };
+
+/// @brief Lets another thread have the processor, if one wants it.
+inline void give_way() noexcept { std::this_thread::yield(); }
 
 /// @brief Time since some fixed moment.
 /// @return Nanoseconds; never less than before.

@@ -23,6 +23,7 @@ set(
     coro/ready_queue.cpp
     coro/real_sync.cpp
     coro/runtime_abi.cpp
+    coro/rw_lock.cpp
     coro/scheduler.cpp
     coro/select.cpp
     coro/semaphore.cpp

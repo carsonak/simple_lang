@@ -53,6 +53,13 @@ public:
     /// @return The value, or null for void.
     llvm::Value* emit_receive(llvm::Value* channel, TypeId element);
 
+    /// @brief Emits `ch.try_recv()`.
+    /// @param channel The channel.
+    /// @param element Type of its values.
+    /// @param option `Option![element]`.
+    /// @return The option.
+    llvm::Value* emit_try_receive(llvm::Value* channel, TypeId element, TypeId option);
+
     /// @brief Emits a `select` expression.
     /// @param select The expression.
     /// @param result Its type.

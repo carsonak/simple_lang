@@ -151,7 +151,7 @@
     - [RT0020: text cut inside a character](errors/RT0020.md)
     - [RT0021: number that is no character](errors/RT0021.md)
     - [RT0022: range with a step of zero](errors/RT0022.md)
-    - [RT0023: mutex locked twice by one coroutine](errors/RT0023.md)
+    - [RT0023: lock taken twice by one coroutine](errors/RT0023.md)
     - [RT0024: wait group counted below zero](errors/RT0024.md)
     - [RT0025: channel with a negative capacity](errors/RT0025.md)
 

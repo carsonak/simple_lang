@@ -237,7 +237,7 @@ struct MatchExpr {
 
 /// @brief Channel operation kind for a `select` arm.
 enum class SelectArmKind {
-    Recv,    ///< `v <- ch` or `v, ok <- ch`.
+    Recv,    ///< `const v <- ch` or `const v, ok <- ch`.
     Send,    ///< `ch <- val`.
     Default, ///< `_` fallback arm.
 };
@@ -245,7 +245,7 @@ enum class SelectArmKind {
 /// @brief Single arm inside a Go-style `select { ... }` expression.
 struct SelectArm {
     SelectArmKind kind = SelectArmKind::Default; ///< Arm kind.
-    std::string_view recv_name = {}; ///< Bound value identifier for `Recv`.
+    std::string_view recv_name = {}; ///< Name of the value for `Recv`; empty for `_`.
     std::string_view ok_name = {};   ///< Optional bound ok-flag identifier for `Recv`.
     const Expr* chan = nullptr;       ///< Channel expression for `Recv`/`Send`.
     const Expr* send_val = nullptr;  ///< Value expression for `Send`.

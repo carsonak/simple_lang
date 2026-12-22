@@ -11,6 +11,7 @@ add_library(
     builtins.cpp
     calls.cpp
     static_calls.cpp
+    channels.cpp
     construction_calls.cpp
     constant_types.cpp
     constants.cpp

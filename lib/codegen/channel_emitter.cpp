@@ -83,6 +83,21 @@ llvm::Value* ChannelEmitter::emit_receive(llvm::Value* channel, TypeId element)
                            : nullptr;
 }
 
+llvm::Value* ChannelEmitter::emit_try_receive(llvm::Value* channel, TypeId element,
+                                              TypeId option)
+{
+    llvm::IRBuilder<>& b = e_.builder_;
+    llvm::AllocaInst* slot = value_slot(element);
+    if (slot != nullptr)
+        b.CreateStore(llvm::Constant::getNullValue(slot->getAllocatedType()), slot);
+    llvm::Value* has_value = b.CreateCall(
+        e_.rt_fn("slang_rt_chan_try_recv", e_.i32_ty_, {e_.ptr_ty_, e_.ptr_ty_}),
+        {channel, address_of(slot, e_.ptr_ty_)});
+    llvm::Value* value =
+        slot != nullptr ? b.CreateLoad(slot->getAllocatedType(), slot) : nullptr;
+    return e_.emit_option(option, value, b.CreateIsNull(has_value));
+}
+
 std::vector<ChannelEmitter::Arm> ChannelEmitter::emit_arms(const HirSelect& select,
                                                            llvm::Value*& arms)
 {
@@ -135,7 +150,14 @@ void ChannelEmitter::bind_received(const Arm& arm)
     llvm::Value* has_value = b.CreateIsNotNull(b.CreateLoad(
         e_.i8_ty_,
         b.CreateConstInBoundsGEP1_64(e_.i8_ty_, arm.fields, SLANG_SELECT_ARM_SUCCEEDED)));
-    if (arm.hir->recv_local != kInvalidLocalId) {
+    if (arm.hir->ok_local == kInvalidLocalId)
+        e_.emit_trap_if(b.CreateNot(has_value), diag::Code::RT0009,
+                        "received from a closed channel");
+    if (arm.hir->recv_local == kInvalidLocalId) {
+        // Nobody takes the value. Without one the place is empty, which drops as nothing.
+        CleanupEmitter(e_).emit_drop_at(arm.value, arm.hir->elem_type,
+                                        llvm::ConstantPointerNull::get(e_.ptr_ty_));
+    } else {
         if (arm.value != nullptr)
             b.CreateStore(b.CreateLoad(arm.value->getAllocatedType(), arm.value),
                           e_.local_slots_[arm.hir->recv_local]);

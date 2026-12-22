@@ -44,6 +44,7 @@ slang_add_simulated_runtime(
     coro/monitor.cpp
     coro/mutex.cpp
     coro/ready_queue.cpp
+    coro/rw_lock.cpp
     coro/scheduler.cpp
     coro/select.cpp
     coro/semaphore.cpp

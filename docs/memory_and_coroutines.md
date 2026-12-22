@@ -96,22 +96,37 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 
 ---
 
-## 5. Call-Site `cor` & Dual-Entry Stackless Coroutines
+## 5. Coroutines
 
-Instead of Python/JS "function coloring" (`async fn` vs `fn`), **every function in `simple_lang` is declared with `fun`**:
+A function does not say whether it may wait. Every function is declared with `fun`, and the call decides how it runs:
 
-- Calling `foo(x)` executes synchronously on the caller's stack/frame.
-- Calling `const t = cor foo(x);` launches `foo` as a concurrent coroutine task returning a first-class **`Task![T]`**:
-  - `wait t` consumes `t`, suspends the calling coroutine (giving its worker thread back) until `t` completes, and yields `T`.
-  - `t.is_done()`, `t.cancel()`, `t.detach()` (`cancel` and `detach` also consume `t`).
-  - `yield;` cooperatively yields the current coroutine to the scheduler.
-  - Structured combinators: `Task.all(tasks)`, `Task.race(tasks)`, and `Task.opts(...)`.
-  - **Cancel-on-drop**: Dropping an un-waited, un-detached `Task![T]` cancels the child cooperatively and awaits its deterministic `Drop` cleanup before returning (without blocking a worker thread).
+- `foo(x)` runs it now, and the caller goes on when it has returned.
+- `const t = cor foo(x);` starts it as a task of its own and gives a `Task![T]`:
+  - `wait t` waits for the result and gives it.
+  - `t.cancel()` asks the task to end and waits until its destructors have run. A task handle that is destroyed does the same.
+  - `t.detach()`, or `cor foo(x);` as a statement, lets the task run without a handle.
+  - `t.is_done()` tells whether `wait t` would return at once.
+- `yield;` lets every other ready coroutine go first.
 
-### Dual-Entry LLVM Lowering (`llvm.coro.*`) & M:N Scheduler
+A coroutine that waits, for a task, a channel or a lock of `std.sync`, gives its thread to others. A cancelled task notices it at its next wait or in a loop, runs its destructors, and ends. Destructors themselves are never cut short.
 
-To support both zero-overhead synchronous calls and separate `.slmod` module compilation (even across function pointers and interfaces):
+### How they run
 
-1. Every `fun` that may suspend (directly, via `wait`/`yield`, or via function value / interface calls) lowers to both a plain direct entry (stack-only, zero heap coroutine frame when called normally) and a **`$coro` stackless state-machine entry** lowered via `llvm.coro.id` / `llvm.coro.begin` / `llvm.coro.split` (96-byte embedded `SlangTask` header + frame, allocated from per-worker size-class free lists). Non-suspending functions emit only the plain entry.
-2. **M:N Work-Stealing Scheduler & Monitor**: Workers default to usable CPU cores (`SLANG_WORKERS=n` overrides) and start on demand (a program without coroutines starts zero worker threads). Preemptive cooperative yield checks at outlined/instrumented loop backedges pair with a monitor thread (`SLANG_NO_MONITOR=1` disables) that hands off a stalled worker's run queue after 20 ms and reports long-running plain helpers in checked builds.
-3. **Runtime Safety Defaults**: Spare worker threads are capped by default at `10,000` on 64-bit (`1,000` on 32-bit, with `1,024` KB default worker stacks) to avoid exhausting OS thread/virtual-address limits on runaway blocking FFI; both are configurable via `SLANG_MAX_THREADS` (`0` = unlimited) and `SLANG_WORKER_STACK_KB`. `SLANG_SCHED_SEED=n` enables deterministic single-worker interleaving.
+- **Workers**: by default one thread for each processor core that the program may use. They start when there is work for them, so a program without coroutines starts none. `main` is a coroutine too.
+- **Sharing time**: a coroutine that runs for long is asked to yield after 10 to 20 ms. Code that cannot yield, such as a C function, keeps its thread, and the scheduler starts another one in its place.
+- **Blocking calls** in `std` announce themselves, so another thread takes over at once.
+- **Memory**: a waiting coroutine keeps only a frame with the variables that it needs afterwards, not a stack.
+
+How this works inside, and what a change must keep, is in [The Concurrency Runtime](compiler/concurrency_runtime.md).
+
+### Settings
+
+A running program reads these from its environment:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `SLANG_WORKERS` | threads that run coroutines at the same time | usable cores |
+| `SLANG_MAX_THREADS` | most threads, with those that are blocked; `0` for no limit | 10,000 (1,000 on 32 bits) |
+| `SLANG_WORKER_STACK_KB` | stack of each worker thread; `0` for what the system gives | 0 (1,024 on 32 bits) |
+| `SLANG_NO_MONITOR` | `1` runs without the monitor thread; coroutines then watch the time themselves, and stuck ones are not replaced | 0 |
+| `SLANG_SCHED_SEED` | any other number than 0 makes coroutines yield at random places, to find mistakes in their order | 0 |

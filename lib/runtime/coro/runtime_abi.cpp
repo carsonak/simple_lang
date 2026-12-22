@@ -8,8 +8,10 @@
 #include "coroutine_memory.hpp"
 #include "mutex.hpp"
 #include "program.hpp"
+#include "rw_lock.hpp"
 #include "select.hpp"
 #include "semaphore.hpp"
+#include "sync_layer.hpp"
 #include "task.hpp"
 #include "task_join.hpp"
 #include "turn_hooks.hpp"
@@ -22,7 +24,6 @@
 #include "slang/runtime/rt_sync.h"
 
 #include <cstdint>
-#include <thread>
 
 namespace {
 
@@ -38,6 +39,7 @@ template <> struct ClassOf<SlangFrame*> { using Type = FrameHeader*; };
 template <> struct ClassOf<const SlangFrame*> { using Type = const FrameHeader*; };
 template <> struct ClassOf<SlangChan*> { using Type = Channel*; };
 template <> struct ClassOf<SlangMutex*> { using Type = Mutex*; };
+template <> struct ClassOf<SlangRwLock*> { using Type = RwLock*; };
 template <> struct ClassOf<SlangSemaphore*> { using Type = Semaphore*; };
 template <> struct ClassOf<SlangWaitGroup*> { using Type = WaitGroup*; };
 /// @endcond
@@ -97,7 +99,7 @@ int32_t slang_rt_coro_should_yield(const SlangFrame* frame)
 void slang_rt_coro_yield(void)
 {
     on_task_yields();
-    std::this_thread::yield();
+    sync::give_way();
 }
 
 void slang_rt_coro_cleanup_enter(SlangFrame* frame)
@@ -189,6 +191,11 @@ void slang_rt_chan_close(SlangChan* ch) { unwrap(ch)->close(); }
 
 int32_t slang_rt_chan_is_closed(SlangChan* ch) { return unwrap(ch)->is_closed() ? 1 : 0; }
 
+int32_t slang_rt_chan_try_recv(SlangChan* ch, void* value)
+{
+    return unwrap(ch)->receive_now(value) ? 1 : 0;
+}
+
 void slang_rt_chan_send(SlangChan* ch, void* value)
 {
     run_in_thread<SendOperation, Nothing>(unwrap(ch), value);
@@ -231,6 +238,31 @@ int32_t slang_rt_mutex_try_lock(SlangMutex* m)
 void slang_rt_mutex_unlock(SlangMutex* m) { unwrap(m)->release(); }
 
 void slang_rt_mutex_drop(SlangMutex* m) { delete unwrap(m); }
+
+SlangRwLock* slang_rt_rwlock_new(void)
+{
+    return reinterpret_cast<SlangRwLock*>(new RwLock);
+}
+
+void slang_rt_rwlock_read(SlangRwLock* l)
+{
+    run_in_thread<RwLockOperation<Access::Read>, Nothing>(unwrap(l));
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_rwlock_read, RwLockOperation<Access::Read>, Nothing,
+                          (SlangRwLock * l), unwrap(l))
+
+void slang_rt_rwlock_write(SlangRwLock* l)
+{
+    run_in_thread<RwLockOperation<Access::Write>, Nothing>(unwrap(l));
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_rwlock_write, RwLockOperation<Access::Write>, Nothing,
+                          (SlangRwLock * l), unwrap(l))
+
+void slang_rt_rwlock_end_read(SlangRwLock* l) { unwrap(l)->release(Access::Read); }
+
+void slang_rt_rwlock_end_write(SlangRwLock* l) { unwrap(l)->release(Access::Write); }
+
+void slang_rt_rwlock_drop(SlangRwLock* l) { delete unwrap(l); }
 
 SlangSemaphore* slang_rt_sem_new(int64_t permits)
 {

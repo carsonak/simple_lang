@@ -416,6 +416,9 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub,
     else if (check(lexer::TokenKind::Identifier)) {
         name = arena.intern(advance().lexeme);
         name_span = previous().span;
+    } else if (place != FunPlace::TopLevel && match(lexer::TokenKind::KwWait)) {
+        name = arena.intern("wait"); // after a dot it cannot be the operator
+        name_span = previous().span;
     } else if (is_operator)
         fail(Code::P0018, "an operator belongs to a type", peek().span, kOwner);
     else

@@ -103,7 +103,7 @@ fun main() -> i64 {
     const first = <-ch;
     if first.c != 3 { return -2; }
     var got: i64 = 0;
-    select { m <- ch { got = m.b; } }
+    select { const m <- ch { got = m.b; } }
     if got != 4 { return -3; }
 
     var names: Chan![str] = Chan![str](cap: 1);

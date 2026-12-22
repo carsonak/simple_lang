@@ -17,6 +17,7 @@
 ///  - `Thread`: starts a function on a new thread. Must be joined.
 ///  - `ThreadSlot<T, Tag>`: one pointer for each thread. In the simulator several
 ///    threads share an OS thread, which `thread_local` would mix up.
+///  - `give_way()`: lets another thread go first. Not a way to wait: use a `Signal`.
 ///  - `now_ns()`: a clock that never goes back, in nanoseconds.
 ///
 /// Rejected: templates over a policy. Every module would live in headers, and one

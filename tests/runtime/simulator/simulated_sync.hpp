@@ -124,6 +124,9 @@ private:
     }
 };
 
+/// @brief A point at which another thread may go on.
+void give_way() noexcept;
+
 /// @brief The simulated time.
 /// @return Nanoseconds; never less than before. 0 outside of a scenario.
 std::int64_t now_ns() noexcept;
