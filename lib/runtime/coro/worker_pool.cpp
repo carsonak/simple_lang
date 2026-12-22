@@ -55,7 +55,12 @@ void WorkerPool::work_was_added()
     take_place();
     searching_.fetch_add(1);
     if (sleepers_.empty()) {
-        start_searching_worker();
+        if (can_call_watcher()) {
+            watcher_.load()->is_searching = true;
+            call_watcher();
+        } else {
+            start_searching_worker();
+        }
         return;
     }
     Worker& sleeper = *sleepers_.back();
@@ -66,6 +71,7 @@ void WorkerPool::work_was_added()
 
 void WorkerPool::rest(Worker& worker)
 {
+    bool watches = false;
     {
         const LockScope scope(lock_);
         // Free the place and stop searching first, look second.
@@ -85,9 +91,51 @@ void WorkerPool::rest(Worker& worker)
             searching_.fetch_add(1);
             return;
         }
-        sleepers_.push_back(&worker);
+        watches = lacks_watcher();
+        if (!watches) {
+            sleepers_.push_back(&worker);
+        } else {
+            watcher_.store(&worker);
+            watcher_is_called_ = false;
+        }
     }
-    worker.signal.sleep(); // whoever takes it out of the list also takes its place
+    if (watches)
+        watch(worker);
+    else
+        worker.signal.sleep(); // whoever takes it out of the list also takes its place
+}
+
+void WorkerPool::watch(Worker& worker)
+{
+    OutsideEvents& events = scheduler_.events();
+    for (;;) {
+        events.sleep();
+        WaitNode* const due = events.claim_due();
+        {
+            const LockScope scope(lock_);
+            if (due == nullptr && !watcher_is_called_)
+                continue; // called because of an earlier deadline, or it was taken back
+            watcher_.store(nullptr);
+            if (!watcher_is_called_) {
+                take_place();
+                worker.is_searching = true; // before the tasks are ready, so that they
+                searching_.fetch_add(1);    // do not wake another one for nothing
+            }
+        }
+        wake_all(due);
+        return;
+    }
+}
+
+void WorkerPool::call_watcher()
+{
+    watcher_is_called_ = true;
+    scheduler_.events().call_watcher();
+}
+
+bool WorkerPool::lacks_watcher() const noexcept
+{
+    return watcher_.load() == nullptr && scheduler_.events().is_anything_awaited();
 }
 
 void WorkerPool::found_work(Worker& worker)
@@ -102,7 +150,7 @@ void WorkerPool::found_work(Worker& worker)
 void WorkerPool::add_place()
 {
     free_places_.fetch_add(1);
-    if (scheduler_.has_ready_tasks())
+    if (scheduler_.has_ready_tasks() || lacks_watcher())
         work_was_added();
 }
 
@@ -122,10 +170,13 @@ void WorkerPool::sleep_until_somebody_runs(sync::Signal& signal)
 void WorkerPool::wake(Worker& worker)
 {
     const LockScope scope(lock_);
-    if (!take_out_of_sleepers(worker))
-        return; // it is awake, and looks at its reasons before it sleeps
-    take_place();
-    worker.signal.wake();
+    if (watcher_.load() == &worker && can_call_watcher()) {
+        take_place();
+        call_watcher();
+    } else if (take_out_of_sleepers(worker)) {
+        take_place();
+        worker.signal.wake();
+    } // else it is awake, and looks at its reasons before it sleeps
 }
 
 bool WorkerPool::take_out_of_sleepers(Worker& worker)
@@ -168,6 +219,8 @@ void WorkerPool::stop()
         for (Worker* const sleeper : sleepers_)
             sleeper->signal.wake();
         sleepers_.clear();
+        if (can_call_watcher())
+            call_watcher();
         for (const auto& worker : workers_)
             if (worker->has_own_thread)
                 to_join.push_back(worker.get());

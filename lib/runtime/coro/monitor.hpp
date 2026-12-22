@@ -3,7 +3,9 @@
 ///
 /// Purpose: a coroutine that computes for long is asked to yield, and a worker that does
 /// not come back (a plain function that loops or blocks) is made up for with one more
-/// place. The monitor never takes anything from a worker.
+/// place. When all of them are busy it also looks outside (see outside_events.hpp), so
+/// that no timer has to wait for the end of a long turn. The monitor never takes anything
+/// from a worker.
 ///
 /// It starts with the first task beside `main`, and sleeps without waking up while every
 /// worker rests, so that an idle program costs nothing.
@@ -19,7 +21,7 @@
 
 namespace slang::rt {
 
-class WorkerPool;
+class Scheduler;
 
 /// @brief Watches the turns of all workers. See the head of this file.
 class Monitor {
@@ -28,8 +30,8 @@ public:
     static constexpr std::int64_t kPeriodNs = 10'000'000;
 
     /// @brief A monitor that does not run yet.
-    /// @param pool Workers to watch.
-    explicit Monitor(WorkerPool& pool) noexcept : pool_(pool) {}
+    /// @param scheduler Its owner, whose workers it watches.
+    explicit Monitor(Scheduler& scheduler) noexcept : scheduler_(scheduler) {}
 
     /// @brief Starts its thread; later calls do nothing. Any thread may call it.
     void start_once()
@@ -44,7 +46,7 @@ private:
     void start_thread();
     void run();
 
-    WorkerPool& pool_;
+    Scheduler& scheduler_;
     sync::Signal signal_;
     sync::Thread thread_;
     bool has_thread_ = false; // set by the thread that starts it, read after all others ended

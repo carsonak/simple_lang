@@ -3,6 +3,7 @@
 
 #include "monitor.hpp"
 
+#include "scheduler.hpp"
 #include "worker.hpp"
 #include "worker_pool.hpp"
 
@@ -31,13 +32,15 @@ void Monitor::stop()
 
 void Monitor::run()
 {
+    WorkerPool& pool = scheduler_.pool();
     while (!is_stopping_.load()) {
         std::size_t newly_stuck = 0;
-        pool_.for_each_worker(
+        pool.for_each_worker(
             [&](Worker& worker) { newly_stuck += worker.look_at_turn() ? 1 : 0; });
         for (; newly_stuck > 0; --newly_stuck)
-            pool_.add_place();
-        pool_.sleep_until_somebody_runs(signal_);
+            pool.add_place();
+        scheduler_.look_outside();
+        pool.sleep_until_somebody_runs(signal_);
         if (!is_stopping_.load())
             signal_.sleep_until(sync::now_ns() + kPeriodNs);
     }

@@ -14,7 +14,7 @@ sync::Atomic<Scheduler*> g_current_scheduler{nullptr};
 Scheduler::Scheduler(const SchedulerSettings& settings)
     : settings_(settings),
       lanes_(std::make_unique<ReadyQueue[]>(settings.limits.cores)),
-      pool_(*this, settings.limits), monitor_(pool_)
+      events_(settings.limits.cores), pool_(*this, settings.limits), monitor_(*this)
 {
     [[maybe_unused]] Scheduler* const before = g_current_scheduler.exchange(this);
     assert(before == nullptr);
@@ -43,6 +43,14 @@ void forget_detached(Task& task)
 {
     Scheduler::current()->detached_tasks().remove(task);
 }
+
+void start_timer(TimerNode& node)
+{
+    const Worker* const worker = Worker::current();
+    Scheduler::current()->events().add(node, worker != nullptr ? worker->number : 0);
+}
+
+void stop_timer(TimerNode& node) { Scheduler::current()->events().remove(node); }
 
 void Scheduler::submit(Task& task, Placement placement)
 {
@@ -77,6 +85,7 @@ void Scheduler::on_main_ended()
 Task* Scheduler::find_task(Worker& worker, std::uint64_t turn)
 {
     if (turn % kTurnsUntilElsewhere == 0) {
+        look_outside();
         const std::uint64_t queue =
             (turn / kTurnsUntilElsewhere) % (settings_.limits.cores + 1U);
         ReadyQueue& elsewhere =
@@ -89,6 +98,12 @@ Task* Scheduler::find_task(Worker& worker, std::uint64_t turn)
     if (Task* const task = shared_queue_.take())
         return task;
     return steal_for(worker);
+}
+
+void Scheduler::look_outside()
+{
+    if (pool_.lacks_watcher())
+        wake_all(events_.claim_due());
 }
 
 Task* Scheduler::steal_for(Worker& worker)

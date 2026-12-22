@@ -14,6 +14,11 @@
 /// up. When it comes back there may be one too many for a moment; it rests at its next
 /// turn.
 ///
+/// The watcher: when something outside is awaited (see outside_events.hpp), the first
+/// worker without work sleeps there instead of on its own signal. It is woken for work
+/// only when nobody else sleeps. Whoever frees a place looks whether somebody watches,
+/// so there is always a watcher, or a running worker that will rest later.
+///
 /// To keep a burst of new tasks from waking everybody, nobody is woken while a woken
 /// worker still searches. That is safe because a searcher either finds a task, and then
 /// wakes the next one if there is more, or stops searching before its last look at the
@@ -77,6 +82,7 @@ public:
     [[nodiscard]] bool is_crowded() const noexcept { return free_places_.load() < 0; }
 
     /// @brief One more may run: the caller is about to block, or a worker is stuck.
+    ///        Sees to it that somebody watches.
     void add_place();
     /// @brief One less may run: the blocking call or the stuck turn is over. The worker
     ///        goes on at once, even if that makes one too many.
@@ -100,6 +106,10 @@ public:
             visit(*worker);
     }
 
+    /// @brief Whether something outside is awaited, and no worker sleeps until it happens.
+    /// @return True: look at the events, or let somebody watch.
+    [[nodiscard]] bool lacks_watcher() const noexcept;
+
     /// @brief Whether stop() was called.
     /// @return True once every worker should end.
     [[nodiscard]] bool is_stopping() const noexcept { return stopping_.load(); }
@@ -110,12 +120,22 @@ private:
     void take_place();
     void start_searching_worker() SLANG_REQUIRES(lock_);
     [[nodiscard]] bool take_out_of_sleepers(Worker& worker) SLANG_REQUIRES(lock_);
+    void watch(Worker& worker);
+    [[nodiscard]] bool can_call_watcher() const SLANG_REQUIRES(lock_)
+    {
+        return watcher_.load() != nullptr && !watcher_is_called_;
+    }
+    void call_watcher() SLANG_REQUIRES(lock_);
 
     Scheduler& scheduler_;
     const Limits limits_;
     sync::Lock lock_;
     std::vector<std::unique_ptr<Worker>> workers_ SLANG_GUARDED_BY(lock_);
     std::vector<Worker*> sleepers_ SLANG_GUARDED_BY(lock_); // last to sleep, first woken
+    // Set while a worker is in watch(), so that never two sleep there. The one who calls
+    // it also takes its place, as with sleepers_.
+    sync::Atomic<Worker*> watcher_{nullptr}; // changed under the lock
+    bool watcher_is_called_ SLANG_GUARDED_BY(lock_) = false;
     sync::Atomic<std::int64_t> free_places_; // below 0: is_crowded()
     sync::Atomic<std::uint32_t> searching_{0};
     sync::Atomic<bool> stopping_{false};

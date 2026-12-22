@@ -18,6 +18,7 @@ set(
     coro/frame_memory.cpp
     coro/monitor.cpp
     coro/mutex.cpp
+    coro/outside_events.cpp
     coro/program.cpp
     coro/program_settings.cpp
     coro/ready_queue.cpp
@@ -27,8 +28,10 @@ set(
     coro/scheduler.cpp
     coro/select.cpp
     coro/semaphore.cpp
+    coro/sleep.cpp
     coro/task.cpp
     coro/task_join.cpp
+    coro/timer_heap.cpp
     coro/turn_hooks.cpp
     coro/wait_group.cpp
     coro/worker.cpp

@@ -10,6 +10,7 @@
 
 #include "detached_tasks.hpp"
 #include "monitor.hpp"
+#include "outside_events.hpp"
 #include "ready_queue.hpp"
 #include "sync_layer.hpp"
 #include "task.hpp"
@@ -67,6 +68,10 @@ public:
     /// @return True when a worker would find something.
     [[nodiscard]] bool has_ready_tasks() const noexcept;
 
+    /// @brief Wakes those who wait for something outside that has happened, when no worker
+    ///        watches. Any thread.
+    void look_outside();
+
     /// @brief Whether @p task is the one of run_main().
     /// @param task Task that is running.
     /// @return True for `main`.
@@ -87,6 +92,7 @@ public:
 
     [[nodiscard]] DetachedTasks& detached_tasks() noexcept { return detached_tasks_; }
     [[nodiscard]] WorkerPool& pool() noexcept { return pool_; }
+    [[nodiscard]] OutsideEvents& events() noexcept { return events_; }
     [[nodiscard]] const SchedulerSettings& settings() const noexcept { return settings_; }
 
 private:
@@ -104,6 +110,7 @@ private:
     const std::unique_ptr<ReadyQueue[]> lanes_; // one for each core
     ReadyQueue shared_queue_;                   // from threads that are no workers
     DetachedTasks detached_tasks_;
+    OutsideEvents events_;
     WorkerPool pool_;
     Monitor monitor_;
     const Task* main_task_ = nullptr; // set before any other thread can see it

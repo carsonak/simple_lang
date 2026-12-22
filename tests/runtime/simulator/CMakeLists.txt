@@ -43,13 +43,16 @@ slang_add_simulated_runtime(
     coro/frame_memory.cpp
     coro/monitor.cpp
     coro/mutex.cpp
+    coro/outside_events.cpp
     coro/ready_queue.cpp
     coro/rw_lock.cpp
     coro/scheduler.cpp
     coro/select.cpp
     coro/semaphore.cpp
+    coro/sleep.cpp
     coro/task.cpp
     coro/task_join.cpp
+    coro/timer_heap.cpp
     coro/wait_group.cpp
     coro/worker.cpp
     coro/worker_pool.cpp
