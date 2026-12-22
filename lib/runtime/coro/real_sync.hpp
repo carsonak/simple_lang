@@ -160,6 +160,14 @@ private:
     static inline thread_local T* pointer_ = nullptr;
 };
 
+/// @brief Tells running threads apart.
+/// @return An address that no other running thread gets.
+inline const void* this_thread() noexcept
+{
+    static thread_local const char address_of_this = 0;
+    return &address_of_this;
+}
+
 /// @brief Lets another thread have the processor, if one wants it.
 inline void give_way() noexcept { std::this_thread::yield(); }
 

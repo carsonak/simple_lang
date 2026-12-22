@@ -11,7 +11,7 @@ namespace slang::rt {
 
 using sync::LockScope;
 
-void RwLock::take(Access access, const Task* task)
+void RwLock::take(Access access, LockOwner owner)
 {
     assert(is_free_for(access));
     if (access == Access::Read) {
@@ -19,7 +19,7 @@ void RwLock::take(Access access, const Task* task)
         return;
     }
     has_writer_ = true;
-    writer_ = task;
+    writer_ = owner;
 }
 
 WaitNode* RwLock::admit_waiters()
@@ -30,7 +30,7 @@ WaitNode* RwLock::admit_waiters()
         return is_free_for(static_cast<Access>(node.index));
     };
     while (WaitNode* const node = waiters_.claim_first_if(fits)) {
-        take(static_cast<Access>(node->index), node->record->task());
+        take(static_cast<Access>(node->index), node->lock_owner);
         *end = node;
         end = &node->next;
     }
@@ -40,19 +40,18 @@ WaitNode* RwLock::admit_waiters()
 bool RwLock::acquire_or_link(WaitNode& node)
 {
     const auto access = static_cast<Access>(node.index);
-    const Task* const task = node.record->task();
     WaitNode* admitted = nullptr;
     bool has_it = false;
     bool waits_for_itself = false;
     {
         const LockScope scope(lock_);
-        waits_for_itself = has_writer_ && task != nullptr && writer_ == task;
+        waits_for_itself = has_writer_ && writer_ == node.lock_owner;
         if (!waits_for_itself) {
             // Those in the list may have been cancelled, so ask them first.
             admitted = admit_waiters();
             has_it = waiters_.empty() && is_free_for(access);
             if (has_it)
-                take(access, task);
+                take(access, node.lock_owner);
             else
                 waiters_.append(node);
         }
@@ -79,7 +78,7 @@ bool RwLock::try_acquire(Access access)
     const LockScope scope(lock_);
     if (!waiters_.empty() || !is_free_for(access))
         return false;
-    take(access, nullptr);
+    take(access, current_lock_owner());
     return true;
 }
 

@@ -1,4 +1,4 @@
-true 1 Some(2) None
+true 1 Option![i64].Some(2) Option![i64].None
 6 true
 true false Some(7) false
 false

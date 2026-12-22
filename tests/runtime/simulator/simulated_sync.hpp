@@ -124,6 +124,10 @@ private:
     }
 };
 
+/// @brief Tells running threads apart.
+/// @return An address that no other running thread gets.
+const void* this_thread() noexcept;
+
 /// @brief A point at which another thread may go on.
 void give_way() noexcept;
 

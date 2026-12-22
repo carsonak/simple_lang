@@ -37,7 +37,10 @@ struct WaitNode {
     WaitNode* previous = nullptr;
     WaitNode* next = nullptr;
     WaitRecord* record = nullptr;
-    void* value = nullptr;    ///< where a value comes from or goes to, in the waiter's frame
+    union {
+        void* value = nullptr; ///< where a value comes from or goes to, in the waiter's frame
+        const void* lock_owner; ///< for locks instead: who will hold it, see lock_owner.hpp
+    };
     std::uint32_t index = 0;  ///< which of the record's things this is, for `select`
     bool is_linked = false;   ///< guarded by the lock of the list
     bool succeeded = false;   ///< a value was passed; false: the thing has ended

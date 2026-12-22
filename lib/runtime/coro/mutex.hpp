@@ -10,6 +10,7 @@
 #ifndef SLANG_RUNTIME_CORO_MUTEX_HPP
 #define SLANG_RUNTIME_CORO_MUTEX_HPP
 
+#include "lock_owner.hpp"
 #include "sync_layer.hpp"
 #include "wait_operation.hpp"
 #include "wait_record.hpp"
@@ -23,7 +24,7 @@ public:
     /// @return Whether the caller has it now.
     [[nodiscard]] bool try_acquire() SLANG_EXCLUDES(lock_);
     /// @brief Takes it, or waits for it.
-    /// @param node Node in no list; its task is remembered as the owner.
+    /// @param node Node in no list, with its lock_owner.
     /// @return Whether the caller has it now; else @p node is linked.
     [[nodiscard]] bool acquire_or_link(WaitNode& node) SLANG_EXCLUDES(lock_);
     /// @brief Takes a waiter out whose operation was cancelled.
@@ -35,7 +36,7 @@ public:
 private:
     sync::Lock lock_;
     bool is_held_ SLANG_GUARDED_BY(lock_) = false;
-    const Task* owner_ SLANG_GUARDED_BY(lock_) = nullptr; // null also for a plain thread
+    LockOwner owner_ SLANG_GUARDED_BY(lock_) = nullptr;
     WaitList waiters_ SLANG_GUARDED_BY(lock_);
 };
 

@@ -1,7 +1,6 @@
 //@ rule: chan.close
 //@ matrix: workers=1,2,4
 //@ rule: chan.try
-import std.core;
 struct Loud { n: i64; fun drop(self: *mut Self) { println(f"drop {self.n}"); } }
 fun send_three(to: Chan![i64]) { for i <- 1..4 { to <- i; } to.close(); }
 fun main() {

@@ -1,4 +1,4 @@
-//@ rule: coroutine.value
+//@ rule: coroutine.lock
 //@ trap: RT0023
 import std.sync;
 fun main() {
