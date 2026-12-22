@@ -152,11 +152,12 @@ llvm::BasicBlock* take_cancel_block(llvm::BasicBlock* header)
 }
 
 /// @brief Builds a `coro.yield` block that suspends and checks cancellation on resume.
-llvm::BasicBlock* build_loop_yield_block(llvm::Function& fn,
-                                         const CoroOutlineContext& cctx,
-                                         llvm::BasicBlock* resume_target,
-                                         llvm::BasicBlock* cancel_bb,
-                                         llvm::BasicBlock* insert_before)
+/// @return `{yield_bb, actual_resume}` where `actual_resume` branches to `resume_target`.
+std::pair<llvm::BasicBlock*, llvm::BasicBlock*>
+build_loop_yield_block(llvm::Function& fn, const CoroOutlineContext& cctx,
+                       llvm::BasicBlock* resume_target,
+                       llvm::BasicBlock* cancel_bb,
+                       llvm::BasicBlock* insert_before)
 {
     llvm::Module& mod = *fn.getParent();
     llvm::LLVMContext& ctx = mod.getContext();
@@ -177,6 +178,7 @@ llvm::BasicBlock* build_loop_yield_block(llvm::Function& fn,
     auto* yield_bb =
         llvm::BasicBlock::Create(ctx, "coro.loop.yield", &fn, insert_before);
     llvm::BasicBlock* actual_resume = resume_target;
+    llvm::BasicBlock* edge_to_resume = yield_bb;
     if (cancel_bb != nullptr) {
         auto* check_bb = llvm::BasicBlock::Create(
             ctx, "coro.loop.resume_chk", &fn, insert_before);
@@ -188,6 +190,7 @@ llvm::BasicBlock* build_loop_yield_block(llvm::Function& fn,
         cb.CreateCondBr(cb.CreateICmpNE(c, llvm::ConstantInt::get(i32_ty, 0)),
                         cancel_bb, resume_target);
         actual_resume = check_bb;
+        edge_to_resume = check_bb;
     }
 
     llvm::IRBuilder<> yb(yield_bb);
@@ -198,7 +201,7 @@ llvm::BasicBlock* build_loop_yield_block(llvm::Function& fn,
     auto* sw = yb.CreateSwitch(susp, cctx.suspend_bb, 2);
     sw->addCase(llvm::ConstantInt::get(i8_ty, 0), actual_resume);
     sw->addCase(llvm::ConstantInt::get(i8_ty, 1), cctx.free_bb);
-    return yield_bb;
+    return {yield_bb, edge_to_resume};
 }
 
 /// @brief Checks whether @p L is a simple single-exit `+1` counted loop.
@@ -309,8 +312,9 @@ bool outline_counted_loop(llvm::Function& fn, llvm::Loop* L,
         llvm::BasicBlock::Create(ctx, "spill.yield", &fn, normal_exit);
     auto* spill_done =
         llvm::BasicBlock::Create(ctx, "spill.done", &fn, normal_exit);
-    llvm::BasicBlock* yield_bb = build_loop_yield_block(
-        fn, cctx, helper_enter, cancel_bb, normal_exit);
+    llvm::BasicBlock* yield_bb =
+        build_loop_yield_block(fn, cctx, helper_enter, cancel_bb, normal_exit)
+            .first;
 
     preheader->getTerminator()->replaceSuccessorWith(header, helper_enter);
 
@@ -445,7 +449,7 @@ void instrument_loop_backedge(llvm::Function& fn, llvm::Loop* L,
         "slang_rt_coro_should_yield",
         llvm::FunctionType::get(i32_ty, {ptr_ty}, false));
 
-    llvm::BasicBlock* yield_bb =
+    auto [yield_bb, edge_to_header] =
         build_loop_yield_block(fn, cctx, header, cancel_bb, header);
 
     check_bb->getTerminator()->eraseFromParent();
@@ -453,6 +457,10 @@ void instrument_loop_backedge(llvm::Function& fn, llvm::Loop* L,
     llvm::Value* y = eb.CreateCall(should_yield_fn, {cctx.promise});
     eb.CreateCondBr(eb.CreateICmpNE(y, llvm::ConstantInt::get(i32_ty, 0)),
                     yield_bb, header);
+
+    for (llvm::PHINode& phi : header->phis()) {
+        phi.addIncoming(phi.getIncomingValueForBlock(check_bb), edge_to_header);
+    }
 }
 
 /// @brief Outlines counted non-suspending loops and instruments uncounted/suspending loops in `$coro` functions.

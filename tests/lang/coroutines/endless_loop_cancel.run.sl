@@ -10,6 +10,7 @@ struct DropCount {
 
 fun spin(started: *sync.Atomic![bool], drops: *sync.Atomic![i64]) {
     const _g = DropCount.{ n: drops };
+    yield;
     started.store(true);
     for { }
 }

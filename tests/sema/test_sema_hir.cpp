@@ -759,10 +759,12 @@ TEST_CASE("Sema marks suspending functions accurately across select, indirect, i
 {
     const std::string src = R"(
 interface Job { fun run(self: *Self) -> i64; }
-struct Worker { v: i64; }
-fun Worker.run(self: *Self) -> i64 {
-    yield;
-    return self.v;
+struct Worker {
+    v: i64;
+    fun run(self: *Self) -> i64 {
+        yield;
+        return self.v;
+    }
 }
 
 fun plain(x: i64) -> i64 { return x + 1; }
