@@ -1,0 +1,46 @@
+/// @file
+/// @brief Memory of tasks and frames.
+
+#include "coroutine_memory.hpp"
+
+#include "frame_memory.hpp"
+#include "worker.hpp"
+
+#include <new>
+
+namespace slang::rt {
+
+void* allocate_block(std::size_t bytes)
+{
+    Worker* const worker = Worker::current();
+    return worker != nullptr ? worker->frame_memory.allocate(bytes)
+                             : FrameMemory::allocate_unpooled(bytes);
+}
+
+void free_block(void* block, std::size_t bytes) noexcept
+{
+    if (Worker* const worker = Worker::current())
+        worker->frame_memory.free(block, bytes);
+    else
+        FrameMemory::free_unpooled(block);
+}
+
+Task& new_task(std::size_t result_bytes, ResultDestructor destroy_result)
+{
+    const std::size_t bytes = sizeof(Task) + result_bytes;
+    Task& task = *new (allocate_block(bytes)) Task;
+    task.private_.block_bytes = bytes;
+    task.private_.destroy_result = destroy_result;
+    return task;
+}
+
+void destroy_task(Task& task) noexcept
+{
+    if (task.private_.has_result && task.private_.destroy_result != nullptr)
+        task.private_.destroy_result(task.result());
+    const std::size_t bytes = task.private_.block_bytes;
+    task.~Task();
+    free_block(&task, bytes);
+}
+
+} // namespace slang::rt

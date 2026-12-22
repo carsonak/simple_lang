@@ -1,0 +1,179 @@
+/// @file
+/// @brief One coroutine that was started with `cor`: its state, lifetime, result and
+///        cancelling.
+///
+/// What always holds:
+///  - Only the thread that runs a task touches its frames and `private_`. Others
+///    reach it through the functions below.
+///  - A task is woken only by the winner of the claim on its current WaitRecord.
+///    Frames of `llvm.coro` cannot stand a resume too many.
+///  - Cancelling never touches another task. It marks this one and ends its wait; the
+///    task then runs its own destructors, which cancel what it owns.
+///
+/// A task is one block: the Task, then room for its result. The frames of its functions
+/// are separate, each freed as soon as its function ends, so a finished task whose handle
+/// is still kept holds only its result, and any coroutine function can be the first one
+/// without a wrapper around it.
+///
+/// Rejected: one packed word for state, flags and references. It saves a few atomic
+/// operations, but every new flag would touch every transition.
+#ifndef SLANG_RUNTIME_CORO_TASK_HPP
+#define SLANG_RUNTIME_CORO_TASK_HPP
+
+#include "sync_layer.hpp"
+#include "wait_record.hpp"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace slang::rt {
+
+/// @brief Head of the frame of every coroutine function. Compiled code knows this
+///        layout; frame_layout.hpp checks it.
+struct FrameHeader {
+    void* handle = nullptr;               ///< what llvm.coro.begin returned
+    FrameHeader* caller = nullptr;        ///< null in the first function of a task
+    Task* task = nullptr;                 ///< the same in every frame of a task
+    const char* function_name = nullptr;  ///< for reports
+};
+
+/// @brief Where a task is in its life. The table in the design page lists who may
+///        make each change.
+enum class TaskState : std::uint32_t {
+    Queued,             ///< in a ready queue, or just taken from one
+    Running,            ///< a worker is in one of its frames
+    WokenWhileRunning,  ///< its wait ended before its frame had stopped
+    Suspended,          ///< waits, and will be woken by one claim
+    Done,               ///< destructors have run
+};
+
+/// @brief Destroys a result that nobody took.
+using ResultDestructor = void (*)(void* result);
+
+/// @brief One started coroutine. See the head of this file.
+class alignas(16) Task {
+public:
+    Task() = default;
+    Task(const Task&) = delete;
+    Task& operator=(const Task&) = delete;
+
+    /// @name Lifetime
+    /// The task holds one reference to itself until it is done, its handle another.
+    /// @{
+    void add_reference() noexcept { references_.fetch_add(1, std::memory_order_relaxed); }
+    /// @brief Gives a reference back; the last one frees the frame and the result.
+    void drop_reference() noexcept;
+    /// @}
+
+    /// @name For the worker that runs it
+    /// @{
+    void begin_running() noexcept;
+    /// @brief Called after the frame has stopped in a wait.
+    /// @return False when the wait has ended already: go on running it.
+    [[nodiscard]] bool settle_into_wait() noexcept;
+    /// @brief Called when a running task goes back to a queue by its own wish.
+    void return_to_queue() noexcept;
+    /// @brief Marks it done, wakes who waits for it, drops its own reference.
+    void finish();
+    /// @}
+
+    /// @name For anybody with a reference
+    /// @{
+    /// @brief Asks the task to stop at its next wait or loop check.
+    void request_cancel();
+    /// @brief Lets it run on without a handle, and gives the handle's reference back.
+    void detach();
+    /// @brief Whether it was asked to stop.
+    /// @return True from request_cancel() on, also inside destructors.
+    [[nodiscard]] bool cancel_requested() const noexcept
+    {
+        return cancel_requested_.load(std::memory_order_relaxed);
+    }
+    /// @brief Whether its destructors have run.
+    /// @return True once the result may be read.
+    [[nodiscard]] bool is_done() const noexcept
+    {
+        return state_.load(std::memory_order_acquire) == TaskState::Done;
+    }
+    /// @}
+
+    /// @name Waits of this task
+    /// @{
+    /// @brief Makes @p record the wait that request_cancel() ends.
+    /// @param record Record in one of this task's frames.
+    /// @return False when the task was cancelled and may not wait any more.
+    [[nodiscard]] bool begin_wait(WaitRecord& record);
+    /// @brief Forgets the current wait. Afterwards nobody reaches its record from here.
+    void end_wait();
+    /// @brief Lets it go on after its wait was claimed. For WaitRecord::wake().
+    void wake_after_claim();
+    /// @}
+
+    /// @name Waiting for this task
+    /// @{
+    /// @brief Adds the one waiter, unless the task is done.
+    /// @param node Node whose record is open.
+    /// @return False when the task is done and nothing was linked.
+    [[nodiscard]] bool link_joiner(WaitNode& node);
+    /// @brief Takes the waiter out again, after which finish() cannot reach it.
+    /// @param node Node given to link_joiner().
+    void unlink_joiner(WaitNode& node);
+    /// @}
+
+    /// @brief Where the first function puts its result, right behind the task.
+    /// @return Memory of the size given at the start. Read it once the task is done.
+    [[nodiscard]] void* result() noexcept { return this + 1; }
+
+    /// @brief What only the running thread touches, and others once the task is done.
+    struct Private {
+        FrameHeader* frame = nullptr;    ///< innermost function, resumed next
+        std::uint32_t cleanup_depth = 0; ///< above 0 in destructors, which are not cancelled
+        bool has_result = false;         ///< false when it was cancelled before its end
+        ResultDestructor destroy_result = nullptr;
+        std::size_t block_bytes = 0;     ///< the task with its result
+        const void* started_at = nullptr; ///< code address of the `cor`, for reports
+    };
+    Private private_;
+
+    Task* next_in_queue = nullptr;     ///< guarded by the lock of the queue it is in
+    Task* previous_detached = nullptr; ///< guarded by the lock of DetachedTasks
+    Task* next_detached = nullptr;     ///< the same
+
+private:
+    sync::Atomic<TaskState> state_{TaskState::Queued};
+    sync::Atomic<std::uint32_t> references_{2};
+    sync::Atomic<bool> cancel_requested_{false};
+    sync::Lock lock_;
+    WaitRecord* current_wait_ SLANG_GUARDED_BY(lock_) = nullptr;
+    WaitList joiners_ SLANG_GUARDED_BY(lock_);
+    bool is_detached_ SLANG_GUARDED_BY(lock_) = false;
+};
+
+/// @brief Where a task that became ready is put.
+enum class Placement : std::uint8_t {
+    Next,  ///< runs soon on this worker: it was woken by, or started from, what runs now
+    Last,  ///< behind everybody: it gave up its turn
+};
+
+/// @brief Puts a task that is `Queued` where every worker can take it, and makes sure
+///        that one will. The scheduler implements it; tasks know no more of it.
+/// @param task Task that is in no queue.
+/// @param placement Where in the queue.
+void submit(Task& task, Placement placement);
+
+/// @brief Lists a detached task until it is done. The scheduler implements both.
+/// @param task Task that is not done; its lock is held.
+/// @return False when the program ends already, so that the task has to be cancelled.
+[[nodiscard]] bool remember_detached(Task& task);
+/// @brief Takes a task that is done out of the list again.
+/// @param task Task given to remember_detached().
+void forget_detached(Task& task);
+
+/// @brief Frees a task without references, and a result that nobody took.
+///        coroutine_memory implements it.
+/// @param task Task that is done, or never ran.
+void destroy_task(Task& task) noexcept;
+
+} // namespace slang::rt
+
+#endif // SLANG_RUNTIME_CORO_TASK_HPP
