@@ -190,3 +190,47 @@ TEST_CASE("build --race reports a data race, and no race in a program with a loc
         CHECK(bad.err.contains("main.sl:"));
     }
 }
+
+TEST_CASE("build --race still sees a race between users of different locks", "[driver][race]")
+{
+    const std::string body = "        const own = sync.Mutex(0);\n"
+                             "        const guard = own.lock();\n"
+                             "        ptr_write![i64](at, ptr_read![i64](at) + 1);\n";
+    const auto bad = run_checked(counter_program(body), Sanitizer::Thread, OptLevel::O0);
+    INFO(bad.err);
+    CHECK_FALSE(bad.succeeded());
+    CHECK(bad.err.contains("ThreadSanitizer: data race"));
+}
+
+TEST_CASE("build --race reports locks taken in different orders", "[driver][race]")
+{
+    // One after the other, so that nobody ever has to wait.
+    const auto program = [](const std::string& second) {
+        return R"(
+import std.sync;
+fun both(a: *sync.Mutex![i64], b: *sync.Mutex![i64]) {
+    const _first = a.lock();
+    const _second = b.lock();
+}
+fun main() {
+    const a = sync.Mutex(1);
+    const b = sync.Mutex(2);
+    wait cor both(a.&, b.&);
+    wait cor both()" + second + R"();
+    println("end");
+}
+)";
+    };
+    for (const OptLevel level : {OptLevel::O0, OptLevel::O3}) {
+        const auto good = run_checked(program("a.&, b.&"), Sanitizer::Thread, level);
+        INFO(good.err);
+        CHECK(good.succeeded());
+        CHECK(good.out == "end\n");
+        const auto bad = run_checked(program("b.&, a.&"), Sanitizer::Thread, level);
+        INFO(bad.err);
+        CHECK_FALSE(bad.succeeded());
+        CHECK(bad.err.contains("panic[RT0028]"));
+        CHECK(bad.err.contains("main.sl:4"));
+        CHECK(bad.err.contains("main.sl:5"));
+    }
+}
