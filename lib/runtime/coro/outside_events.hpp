@@ -1,5 +1,6 @@
 /// @file
-/// @brief What makes tasks ready without another task doing it: the time.
+/// @brief What makes tasks ready without another task doing it: the time, and
+///        descriptors on which something arrives.
 ///
 /// Purpose: a worker that finds nothing to do can sleep here until something happens
 /// outside. One at a time does; it is called the **watcher**, and WorkerPool chooses it.
@@ -15,6 +16,8 @@
 #ifndef SLANG_RUNTIME_CORO_OUTSIDE_EVENTS_HPP
 #define SLANG_RUNTIME_CORO_OUTSIDE_EVENTS_HPP
 
+#include "descriptor.hpp"
+#include "poller.hpp"
 #include "sync_layer.hpp"
 #include "timer_heap.hpp"
 #include "wait_record.hpp"
@@ -22,10 +25,11 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <span>
 
 namespace slang::rt {
 
-/// @brief Timers, and sleeping until one is due. See the head of this file.
+/// @brief Timers and descriptors, and sleeping until there is something. See the head of this file.
 class OutsideEvents {
 public:
     /// @brief Nothing to wait for yet.
@@ -42,26 +46,47 @@ public:
 
     /// @brief Whether anything may happen that somebody waits for.
     /// @return False when a watcher would sleep forever.
-    [[nodiscard]] bool is_anything_awaited() const noexcept { return earliest() != kNever; }
+    [[nodiscard]] bool is_anything_awaited() const noexcept
+    {
+        return descriptors_.any() || earliest() != kNever;
+    }
+
+    /// @brief Starts to watch a descriptor. Any thread.
+    /// @param fd Descriptor of the system, set to not block.
+    /// @param error Set to the system's error number, or to 0.
+    /// @return Null when the system cannot watch it.
+    [[nodiscard]] Descriptor* open(int fd, int& error)
+    {
+        return descriptors_.open(poller_, fd, error);
+    }
+    /// @brief Stops watching. Any thread.
+    /// @param descriptor What open() gave; nobody may use it any more.
+    void close(Descriptor& descriptor) { descriptors_.close(poller_, descriptor); }
 
     /// @brief Ends the waits for what has happened. Does not sleep. Any thread.
     /// @return The waiters, for wake_all(), or null.
     [[nodiscard]] WaitNode* claim_due();
 
     /// @brief Sleeps until something has happened or call_watcher(). For the watcher.
-    void sleep();
+    /// @return As claim_due(); null when it was only called.
+    [[nodiscard]] WaitNode* sleep();
     /// @brief Ends the current or the next sleep(). Any thread.
-    void call_watcher() { watcher_signal_.wake(); }
+    void call_watcher() { poller_.wake(); }
 
 private:
     /// Earlier than any deadline, so that nobody calls a watcher that does not sleep.
     static constexpr std::int64_t kIsAwake = std::numeric_limits<std::int64_t>::min();
 
+    /// Most events taken at once; the rest comes with the next call.
+    static constexpr std::size_t kMostEvents = 64;
+
     [[nodiscard]] std::int64_t earliest() const noexcept;
+    [[nodiscard]] WaitNode* claim(std::span<const PollEvent> events);
 
     const std::uint32_t heap_count_;
     const std::unique_ptr<TimerHeap[]> heaps_;
-    sync::Signal watcher_signal_;
+    Poller poller_;
+    WatchedDescriptors descriptors_;
     sync::Atomic<std::int64_t> watcher_sleeps_until_{kIsAwake};
 };
 

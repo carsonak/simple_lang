@@ -1,9 +1,10 @@
 /// @file
-/// @brief Sleeping until the next deadline.
+/// @brief Sleeping until the next deadline or event, and waking whom they concern.
 
 #include "outside_events.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace slang::rt {
 
@@ -24,18 +25,12 @@ void OutsideEvents::add(TimerNode& node, std::size_t heap)
 
 WaitNode* OutsideEvents::claim_due()
 {
-    WaitNode* due = nullptr;
-    if (!is_anything_awaited())
-        return due;
-    WaitNode** end = &due;
-    const std::int64_t now = sync::now_ns();
-    for (std::uint32_t i = 0; i < heap_count_; ++i)
-        if (heaps_[i].earliest() <= now)
-            end = heaps_[i].claim_due(now, end);
-    return due;
+    std::array<PollEvent, kMostEvents> events;
+    const std::size_t count = descriptors_.any() ? poller_.look(events) : 0;
+    return claim(std::span(events).first(count));
 }
 
-void OutsideEvents::sleep()
+WaitNode* OutsideEvents::sleep()
 {
     std::int64_t deadline = earliest();
     for (;;) {
@@ -45,11 +40,29 @@ void OutsideEvents::sleep()
             break;
         deadline = second_look;
     }
-    if (deadline == kNever)
-        watcher_signal_.sleep();
-    else
-        (void)watcher_signal_.sleep_until(deadline);
+    std::array<PollEvent, kMostEvents> events;
+    const std::size_t count = poller_.sleep(deadline, events);
     watcher_sleeps_until_.store(kIsAwake);
+    return claim(std::span(events).first(count));
+}
+
+WaitNode* OutsideEvents::claim(std::span<const PollEvent> events)
+{
+    WaitNode* chain = nullptr;
+    WaitNode** end = &chain;
+    for (const PollEvent& event : events) {
+        if (event.can_read)
+            end = event.descriptor->claim_waiters(Side::Read, end);
+        if (event.can_write)
+            end = event.descriptor->claim_waiters(Side::Write, end);
+    }
+    if (earliest() == kNever)
+        return chain; // spares the clock
+    const std::int64_t now = sync::now_ns();
+    for (std::uint32_t i = 0; i < heap_count_; ++i)
+        if (heaps_[i].earliest() <= now)
+            end = heaps_[i].claim_due(now, end);
+    return chain;
 }
 
 std::int64_t OutsideEvents::earliest() const noexcept

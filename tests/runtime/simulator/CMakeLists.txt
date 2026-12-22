@@ -39,6 +39,7 @@ endfunction()
 slang_add_simulated_runtime(
     coro/channel.cpp
     coro/coroutine_memory.cpp
+    coro/descriptor.cpp
     coro/detached_tasks.cpp
     coro/frame_memory.cpp
     coro/monitor.cpp

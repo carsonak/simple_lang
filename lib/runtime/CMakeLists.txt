@@ -14,7 +14,9 @@ set(
     rt_trace.cpp
     coro/channel.cpp
     coro/coroutine_memory.cpp
+    coro/descriptor.cpp
     coro/detached_tasks.cpp
+    coro/epoll_poller.cpp
     coro/frame_memory.cpp
     coro/monitor.cpp
     coro/mutex.cpp

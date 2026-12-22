@@ -109,8 +109,7 @@ void WorkerPool::watch(Worker& worker)
 {
     OutsideEvents& events = scheduler_.events();
     for (;;) {
-        events.sleep();
-        WaitNode* const due = events.claim_due();
+        WaitNode* const due = events.sleep();
         {
             const LockScope scope(lock_);
             if (due == nullptr && !watcher_is_called_)
