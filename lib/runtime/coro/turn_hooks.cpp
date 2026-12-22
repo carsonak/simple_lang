@@ -1,0 +1,36 @@
+/// @file
+/// @brief Connects turns with stack checks, traces and profiles.
+
+#include "turn_hooks.hpp"
+
+#include "../rt_trace.hpp"
+
+#include "slang/runtime/rt_profile.h"
+#include "slang/runtime/rt_stack.h"
+
+namespace slang::rt {
+
+void on_worker_thread_began() { slang_rt_stack_watch(); }
+
+void on_turn_begins(Task& task) noexcept
+{
+    set_coroutine_start(task.private_.started_at);
+    swap_trace_stack(task.private_.call_trace);
+}
+
+void on_turn_ends(Task& task) noexcept
+{
+    swap_trace_stack(task.private_.call_trace);
+    set_coroutine_start(0);
+}
+
+void on_task_started() noexcept { slang_rt_profile_record_coro_spawn(); }
+
+void on_task_yields() noexcept { slang_rt_profile_record_coro_yield(); }
+
+void on_task_destroyed(Task& task) noexcept
+{
+    destroy_trace_stack(task.private_.call_trace);
+}
+
+} // namespace slang::rt

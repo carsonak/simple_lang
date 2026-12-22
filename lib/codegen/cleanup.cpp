@@ -2,7 +2,8 @@
 /// @brief Ownership of locals, destructors, and what runs when a scope ends.
 
 #include "cleanup.hpp"
-#include "coroutines.hpp"
+#include "coroutine_calls.hpp"
+#include "task_emitter.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/drop_info.hpp"
@@ -45,12 +46,10 @@ llvm::AllocaInst* CleanupEmitter::create_flag()
     llvm::IRBuilder<> tmp(&e_.cur_llvm_fn_->getEntryBlock(),
                           e_.cur_llvm_fn_->getEntryBlock().begin());
     auto* flag = tmp.CreateAlloca(e_.i1_ty_, nullptr, "owned");
-    if (e_.coro_init_anchor_ != nullptr) {
-        llvm::IRBuilder<> init_b(e_.coro_init_anchor_->getNextNode());
-        init_b.CreateStore(llvm::ConstantInt::getFalse(e_.ctx_), flag);
-    } else {
-        tmp.CreateStore(llvm::ConstantInt::getFalse(e_.ctx_), flag);
-    }
+    // What a coroutine stores before its frame exists does not reach the frame.
+    if (e_.in_coro_ && e_.coro_handle_ != nullptr)
+        tmp.SetInsertPoint(llvm::cast<llvm::Instruction>(e_.coro_handle_)->getNextNode());
+    tmp.CreateStore(llvm::ConstantInt::getFalse(e_.ctx_), flag);
     return flag;
 }
 
@@ -133,24 +132,21 @@ void CleanupEmitter::emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* re
         return;
     if (e_.in_coro_ &&
         std::holds_alternative<TaskType>(e_.hir_.types.get(type).kind)) {
-        e_.builder_.CreateCall(
-            e_.rt_fn("slang_rt_coro_drop_enter", e_.void_ty_, {e_.ptr_ty_}),
-            {e_.coro_promise_});
-        Coroutines(e_).emit_task_cancel(
-            e_.builder_.CreateLoad(e_.lower_type(type), ptr));
-        e_.builder_.CreateCall(
-            e_.rt_fn("slang_rt_coro_drop_exit", e_.void_ty_, {e_.ptr_ty_}),
-            {e_.coro_promise_});
+        TaskEmitter(e_).emit_cancel(e_.builder_.CreateLoad(e_.lower_type(type), ptr));
         return;
     }
-    if (e_.in_coro_ && Coroutines(e_).type_drop_suspends(type)) {
-        e_.builder_.CreateCall(
-            e_.rt_fn("slang_rt_coro_drop_enter", e_.void_ty_, {e_.ptr_ty_}),
-            {e_.coro_promise_});
+    const auto may_wait = [this](const std::string& name) {
+        const auto found = e_.fn_meta_.find(name);
+        return found != e_.fn_meta_.end() && found->second->is_suspending;
+    };
+    if (e_.in_coro_ && dropping_may_wait(e_.hir_, type, may_wait)) {
+        const auto tell_runtime = [&](const char* what) {
+            e_.builder_.CreateCall(e_.rt_fn(what, e_.void_ty_, {e_.ptr_ty_}),
+                                   {e_.coro_header_});
+        };
+        tell_runtime("slang_rt_coro_cleanup_enter");
         emit_drop_members(type, ptr, region);
-        e_.builder_.CreateCall(
-            e_.rt_fn("slang_rt_coro_drop_exit", e_.void_ty_, {e_.ptr_ty_}),
-            {e_.coro_promise_});
+        tell_runtime("slang_rt_coro_cleanup_leave");
         return;
     }
     if (const auto fn = handle_drop_fn(e_.hir_.types, type); !fn.empty()) {
@@ -209,8 +205,9 @@ void CleanupEmitter::emit_drop_members(TypeId type, llvm::Value* ptr,
             if (drop_meta->allocates)
                 args.push_back(region);
             if (e_.in_coro_ && drop_meta->is_suspending) {
-                (void)Coroutines(e_).emit_coro_call(hs.drop_fn_name, args,
-                                                      drop_meta->ret_type);
+                (void)CoroutineCalls(e_).emit_call(hs.drop_fn_name, args,
+                                                   drop_meta->ret_type,
+                                                   Cancel::Impossible);
             } else {
                 e_.builder_.CreateCall(it->second, args);
             }

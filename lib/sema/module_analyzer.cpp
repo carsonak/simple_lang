@@ -10,6 +10,8 @@
 #include "operator_methods.hpp"
 #include "syntax_queries.hpp"
 
+#include "slang/hir/walk.hpp"
+#include "slang/hir/drop_info.hpp"
 #include "slang/hir/packed.hpp"
 #include "borrow_check.hpp"
 #include "ownership.hpp"
@@ -134,6 +136,7 @@ void ModuleAnalyzer::pass2_lower_bodies()
             fn.is_cached_foreign = true;
             fn.allocates = sum_it->second.allocates;
             fn.is_suspending = sum_it->second.is_suspending;
+            fn.has_loop = sum_it->second.has_loop;
             fn.hides_region = sum_it->second.hides_region;
             fn.ret_type = sig.ret_type;
             fn.span = sig.ast->span;
@@ -237,6 +240,7 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name)
         validate_intrinsic_signature(*this, sig, fn.intrinsic_name,
                                      requested_at_.value_or(sig.ast->span));
     }
+    fn.is_suspending = has_mark(sig.ast->attrs, "suspends");
     fn.ret_type = sig.ret_type;
     fn.span = sig.ast->span;
     if (sig.ast->is_extern) {
@@ -455,17 +459,6 @@ void ModuleAnalyzer::propagate_call_graph_effects()
     for (std::size_t i = 0; i < mod_.functions.size(); ++i)
         name_to_idx[mod_.functions[i].name] = i;
 
-    // Runtime functions that may suspend the running coroutine.
-    static constexpr std::array<std::string_view, 5> kSuspendingExterns{
-        "slang_rt_coro_yield", "slang_rt_mutex_lock", "slang_rt_sem_acquire",
-        "slang_rt_wg_wait", "slang_rt_poll_wait"};
-    for (const std::string_view name : kSuspendingExterns) {
-        if (const auto it = name_to_idx.find(std::string(name));
-            it != name_to_idx.end()) {
-            mod_.functions[it->second].is_suspending = true;
-        }
-    }
-
     const auto spread = [&](const auto& edges, bool HirFunction::*effect) {
         bool changed = true;
         while (changed) {
@@ -488,74 +481,35 @@ void ModuleAnalyzer::propagate_call_graph_effects()
     };
     spread(ctor_edges_, &HirFunction::allocates);
 
-    // Dropping a `Task` (cancel-on-drop) or a type with a suspending `drop`
-    // may suspend, so include those drop paths in the suspending fixpoint.
-    const auto type_drop_suspends = [&](auto& self, TypeId id,
-                                        std::set<TypeId>& seen) -> bool {
-        if (id == kInvalidTypeId || !seen.insert(id).second)
-            return false;
-        const auto& kind = mod_.types.get(id).kind;
-        if (std::holds_alternative<TaskType>(kind))
-            return true;
-        if (const auto* st = std::get_if<StructType>(&kind)) {
-            const HirStruct& hs = mod_.structs[st->struct_id];
-            if (!hs.drop_fn_name.empty()) {
-                if (const auto it = name_to_idx.find(hs.drop_fn_name);
-                    it != name_to_idx.end() &&
-                    mod_.functions[it->second].is_suspending)
-                    return true;
-            }
-            for (const auto& f : hs.fields) {
-                if (self(self, f.type, seen))
-                    return true;
-            }
-            return false;
-        }
-        if (const auto* en = std::get_if<EnumType>(&kind)) {
-            const HirEnum& he = mod_.enums[en->enum_id];
-            for (const auto& v : he.variants) {
-                for (const TypeId p : v.payload) {
-                    if (self(self, p, seen))
-                        return true;
-                }
-            }
-            return false;
-        }
-        if (const auto* ar = std::get_if<ArrayType>(&kind))
-            return self(self, ar->elem, seen);
-        if (const auto* tt = std::get_if<TupleType>(&kind)) {
-            for (const TypeId el : tt->elems) {
-                if (self(self, el, seen))
-                    return true;
-            }
-            return false;
-        }
-        if (const auto* ut = std::get_if<UnionType>(&kind)) {
-            for (const TypeId m : ut->members) {
-                if (self(self, m, seen))
-                    return true;
-            }
-            return false;
-        }
-        return false;
+    // Who destroys a value may have to wait too: at the end of a variable's scope, or
+    // where a container destroys its elements.
+    const auto may_wait = [&](const std::string& name) {
+        const auto it = name_to_idx.find(name);
+        return it != name_to_idx.end() && mod_.functions[it->second].is_suspending;
     };
-
+    const auto waits_to_drop = [&](const HirFunction& fn) {
+        bool found = std::ranges::any_of(fn.locals, [&](const HirLocal& local) {
+            return local.needs_drop && dropping_may_wait(mod_, local.type, may_wait);
+        });
+        for_each_expression(fn.body.get(), [&](const HirExpr& expr) {
+            const auto* call = std::get_if<HirCall>(&expr.kind);
+            if (found || call == nullptr || call->args.empty())
+                return;
+            if (call->callee_name == "__slang_drop_in_place")
+                found = dropping_may_wait(mod_, call->type_arg, may_wait);
+            else if (call->callee_name == "__slang_drop")
+                found = dropping_may_wait(mod_, call->args[0]->type, may_wait);
+        });
+        return found;
+    };
     for (bool more = true; more;) {
         more = false;
         spread(call_edges_, &HirFunction::is_suspending);
-        for (auto& fn : mod_.functions) {
+        for (HirFunction& fn : mod_.functions) {
             if (fn.is_suspending || fn.is_extern || fn.body == nullptr)
                 continue;
-            for (const HirLocal& loc : fn.locals) {
-                if (!loc.needs_drop)
-                    continue;
-                std::set<TypeId> seen;
-                if (type_drop_suspends(type_drop_suspends, loc.type, seen)) {
-                    fn.is_suspending = true;
-                    more = true;
-                    break;
-                }
-            }
+            fn.is_suspending = waits_to_drop(fn);
+            more = more || fn.is_suspending;
         }
     }
 

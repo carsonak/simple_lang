@@ -59,7 +59,8 @@ void ModuleAnalyzer::index_program_items(const ast::Program* prog,
                     if (prog->is_test_file)
                         test_files_.insert(decl.span.start.file);
                     check_function_marks(decl, prog->is_test_file &&
-                                               decl.owner.empty());
+                                               decl.owner.empty(),
+                                         prefix.starts_with("std."));
                     if (decl.owner.empty())
                         register_fun_decl(&decl, prefix);
                 }
@@ -191,7 +192,8 @@ void ModuleAnalyzer::check_signature_names(const ast::FunDecl& decl)
     check_unique(decl.params, "parameter");
 }
 
-void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_test)
+void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_test,
+                                          bool is_in_std)
 {
     static constexpr std::array<std::string_view, 8> kFunctionMarks{
         "inline", "noinline", "no_profile", "intrinsic",
@@ -221,6 +223,10 @@ void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_tes
             continue;
         }
         if (std::ranges::contains(kFunctionMarks, mark.name))
+            continue;
+        // Says that the runtime has the functions which stop and resume a coroutine for
+        // this one; a program cannot provide them.
+        if (mark.name == "suspends" && decl.is_extern && is_in_std)
             continue;
         support::Closest near(mark.name);
         for (const std::string_view known : kFunctionMarks)

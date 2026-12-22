@@ -15,45 +15,39 @@ namespace hir {
 
 namespace {
 
-/// @brief Recursive worker behind type_needs_drop().
+/// @brief Tells whether a type, or a part that it holds by value, fits.
 /// @param mod Module that owns the types.
 /// @param id Type to query.
 /// @param path Types being visited; stops on by-value cycles, which sema
 ///        rejects (`S0021`) but may still hand to later passes.
-/// @return `true` when @p id owns a resource.
-bool needs_drop_rec(const HirModule& mod, TypeId id, std::vector<TypeId>& path)
+/// @param fits Asked for each type before its parts.
+/// @return `true` when one fits.
+template <class Fits>
+bool any_part(const HirModule& mod, TypeId id, std::vector<TypeId>& path, const Fits& fits)
 {
-    if (id == kInvalidTypeId)
+    if (id == kInvalidTypeId || std::ranges::contains(path, id))
         return false;
-    if (!handle_drop_fn(mod.types, id).empty())
+    if (fits(id))
         return true;
-    if (std::ranges::find(path, id) != path.end())
-        return false;
-
     path.push_back(id);
-    const auto any_of = [&](const std::vector<TypeId>& ids) {
-        return std::ranges::any_of(
-            ids, [&](TypeId t) { return needs_drop_rec(mod, t, path); });
-    };
+    const auto part = [&](TypeId t) { return any_part(mod, t, path, fits); };
     const bool result = std::visit(
         [&](const auto& k) -> bool {
             using T = std::decay_t<decltype(k)>;
             if constexpr (std::is_same_v<T, StructType>) {
-                const auto& hs = mod.structs[k.struct_id];
-                return hs.implements_drop ||
-                       std::ranges::any_of(hs.fields, [&](const auto& f) {
-                           return needs_drop_rec(mod, f.type, path);
-                       });
+                return std::ranges::any_of(mod.structs[k.struct_id].fields, part,
+                                           &HirStructField::type);
             } else if constexpr (std::is_same_v<T, EnumType>) {
                 return std::ranges::any_of(
-                    mod.enums[k.enum_id].variants,
-                    [&](const auto& v) { return any_of(v.payload); });
+                    mod.enums[k.enum_id].variants, [&](const auto& v) {
+                        return std::ranges::any_of(v.payload, part);
+                    });
             } else if constexpr (std::is_same_v<T, TupleType>) {
-                return any_of(k.elems);
+                return std::ranges::any_of(k.elems, part);
             } else if constexpr (std::is_same_v<T, UnionType>) {
-                return any_of(k.members);
+                return std::ranges::any_of(k.members, part);
             } else if constexpr (std::is_same_v<T, ArrayType>) {
-                return needs_drop_rec(mod, k.elem, path);
+                return part(k.elem);
             } else {
                 return false;
             }
@@ -287,7 +281,23 @@ std::string_view handle_clone_fn(const TypeTable& types, TypeId id)
 bool type_needs_drop(const HirModule& mod, TypeId id)
 {
     std::vector<TypeId> path;
-    return needs_drop_rec(mod, id, path);
+    return any_part(mod, id, path, [&](TypeId part) {
+        const auto* st = std::get_if<StructType>(&mod.types.get(part).kind);
+        return !handle_drop_fn(mod.types, part).empty() ||
+               (st != nullptr && mod.structs[st->struct_id].implements_drop);
+    });
+}
+
+bool dropping_may_wait(const HirModule& mod, TypeId id, const FunctionMayWait& may_wait)
+{
+    std::vector<TypeId> path;
+    return any_part(mod, id, path, [&](TypeId part) {
+        const auto& kind = mod.types.get(part).kind;
+        const auto* st = std::get_if<StructType>(&kind);
+        return std::holds_alternative<TaskType>(kind) ||
+               (st != nullptr && !mod.structs[st->struct_id].drop_fn_name.empty() &&
+                may_wait(mod.structs[st->struct_id].drop_fn_name));
+    });
 }
 
 std::string drop_fn_name(const HirModule& mod, TypeId id)

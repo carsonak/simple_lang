@@ -7,14 +7,31 @@ set(
     rt_region.cpp
     rt_shared.cpp
     rt_stack.cpp
-    rt_coro.cpp
-    rt_channel.cpp
     rt_profile.cpp
     rt_os.cpp
     rt_net_poll.cpp
-    rt_sync.cpp
     rt_test.cpp
     rt_trace.cpp
+    coro/channel.cpp
+    coro/coroutine_memory.cpp
+    coro/detached_tasks.cpp
+    coro/frame_memory.cpp
+    coro/monitor.cpp
+    coro/mutex.cpp
+    coro/program.cpp
+    coro/program_settings.cpp
+    coro/ready_queue.cpp
+    coro/real_sync.cpp
+    coro/runtime_abi.cpp
+    coro/scheduler.cpp
+    coro/select.cpp
+    coro/semaphore.cpp
+    coro/task.cpp
+    coro/task_join.cpp
+    coro/turn_hooks.cpp
+    coro/wait_group.cpp
+    coro/worker.cpp
+    coro/worker_pool.cpp
 )
 add_library(slang_rt STATIC ${sources})
 

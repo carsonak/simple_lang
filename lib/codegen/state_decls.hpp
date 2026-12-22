@@ -102,6 +102,7 @@ struct DeclState {
     std::unordered_map<TypeId, llvm::Function*> relocate_glue_;
     /// True if any function in the HIR module uses `cor`, `wait`, `yield;`, or `select`.
     bool program_uses_coro_ = false;
+    std::size_t thunk_counter_ = 0; ///< Number of the next function around a started call.
 };
 
 } // namespace slang::codegen

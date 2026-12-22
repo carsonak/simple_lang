@@ -2,7 +2,7 @@
 /// @brief Thin POSIX OS syscall and raw memory shims for `std.fs`, `std.env`, and `std.collections`.
 
 #include "slang/runtime/rt_bigint.h"
-#include "slang/runtime/rt_coro.h"
+#include "coro/worker.hpp"
 #include "slang/runtime/rt_os.h"
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_profile.h"
@@ -267,11 +267,9 @@ int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags,
     if ((flags & 32) != 0)
         oflags |= O_EXCL;
 
-    slang_rt_coro_enter_blocking();
-    const int32_t res = static_cast<int32_t>(retry_eintr(
+    const slang::rt::BlockingScope makes_up_for_this_worker;
+    return static_cast<int32_t>(retry_eintr(
         [&] { return ::open(p.c_str(), oflags, static_cast<mode_t>(mode)); }));
-    slang_rt_coro_exit_blocking();
-    return res;
 }
 
 int32_t slang_rt_os_close(int32_t fd)
@@ -286,11 +284,9 @@ int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len)
     // A question is seen before the answer is awaited.
     if (fd == STDIN_FILENO)
         (void)slang_rt_stdout_flush();
-    slang_rt_coro_enter_blocking();
-    const int64_t res = retry_eintr(
+    const slang::rt::BlockingScope makes_up_for_this_worker;
+    return retry_eintr(
         [&] { return ::read(fd, buf, static_cast<size_t>(len)); });
-    slang_rt_coro_exit_blocking();
-    return res;
 }
 
 int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len)
@@ -302,24 +298,20 @@ int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len)
         if (const int32_t error = slang_rt_stdout_flush(); error != 0)
             return error;
     }
-    slang_rt_coro_enter_blocking();
-    const int64_t res = retry_eintr(
+    const slang::rt::BlockingScope makes_up_for_this_worker;
+    return retry_eintr(
         [&] { return ::write(fd, buf, static_cast<size_t>(len)); });
-    slang_rt_coro_exit_blocking();
-    return res;
 }
 
 int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len, int64_t offset)
 {
     if (len <= 0)
         return 0;
-    slang_rt_coro_enter_blocking();
-    const int64_t res = retry_eintr([&] {
+    const slang::rt::BlockingScope makes_up_for_this_worker;
+    return retry_eintr([&] {
         return ::pread(fd, buf, static_cast<size_t>(len),
                        static_cast<off_t>(offset));
     });
-    slang_rt_coro_exit_blocking();
-    return res;
 }
 
 int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
@@ -327,13 +319,11 @@ int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
 {
     if (len <= 0)
         return 0;
-    slang_rt_coro_enter_blocking();
-    const int64_t res = retry_eintr([&] {
+    const slang::rt::BlockingScope makes_up_for_this_worker;
+    return retry_eintr([&] {
         return ::pwrite(fd, buf, static_cast<size_t>(len),
                         static_cast<off_t>(offset));
     });
-    slang_rt_coro_exit_blocking();
-    return res;
 }
 
 int64_t slang_rt_os_lseek(int32_t fd, int64_t offset, int32_t whence)

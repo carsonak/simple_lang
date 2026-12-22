@@ -83,7 +83,8 @@ public:
         bool has_result = true;           ///< false when it was cancelled before its end
         ResultDestructor destroy_result = nullptr;
         std::size_t block_bytes = 0;      ///< the task with its result
-        const void* started_at = nullptr; ///< code address of the `cor`, for reports
+        std::uintptr_t started_at = 0;    ///< code address of the `cor`, for reports
+        void* call_trace = nullptr;       ///< of `--instrument-functions`
     };
     Private private_;
 

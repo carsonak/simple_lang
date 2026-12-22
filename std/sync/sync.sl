@@ -17,12 +17,14 @@ fun __sync_add![T: Word](p: *mut T, v: T) -> T;
 fun __sync_sub![T: Word](p: *mut T, v: T) -> T;
 
 extern "C" fun slang_rt_mutex_new() -> RawPtr;
+@[suspends]
 extern "C" fun slang_rt_mutex_lock(m: RawPtr);
 extern "C" fun slang_rt_mutex_try_lock(m: RawPtr) -> i32;
 extern "C" fun slang_rt_mutex_unlock(m: RawPtr);
 extern "C" fun slang_rt_mutex_drop(m: RawPtr);
 
 extern "C" fun slang_rt_sem_new(permits: i64) -> RawPtr;
+@[suspends]
 extern "C" fun slang_rt_sem_acquire(s: RawPtr);
 extern "C" fun slang_rt_sem_try_acquire(s: RawPtr) -> i32;
 extern "C" fun slang_rt_sem_release(s: RawPtr);
@@ -31,6 +33,7 @@ extern "C" fun slang_rt_sem_drop(s: RawPtr);
 extern "C" fun slang_rt_wg_new() -> RawPtr;
 extern "C" fun slang_rt_wg_add(wg: RawPtr, delta: i64);
 extern "C" fun slang_rt_wg_done(wg: RawPtr);
+@[suspends]
 extern "C" fun slang_rt_wg_wait(wg: RawPtr);
 extern "C" fun slang_rt_wg_drop(wg: RawPtr);
 

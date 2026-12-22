@@ -38,6 +38,8 @@ public:
     /// @brief Runs tasks on the calling thread until @p leave is true or the pool stops.
     /// @param leave Set by others together with WorkerPool::wake(), or null.
     void run(const sync::Atomic<bool>* leave);
+    /// @brief The whole life of a thread that the pool has started.
+    void run_thread();
 
     /// @brief Whether run() should return although there may be work.
     /// @return True once its `leave` is set.

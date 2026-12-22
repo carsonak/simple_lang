@@ -152,7 +152,7 @@ void WorkerPool::start_searching_worker()
     worker.is_searching = true;
     // Under the lock, so that stop() finds every thread started.
     const bool started = worker.thread.start(
-        [](void* self) { static_cast<Worker*>(self)->run(nullptr); }, &worker,
+        [](void* self) { static_cast<Worker*>(self)->run_thread(); }, &worker,
         limits_.stack_bytes);
     if (!started)
         stop_program("the system cannot start another thread; " +

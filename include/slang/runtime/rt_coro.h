@@ -1,6 +1,17 @@
 /// @file
-/// @brief Stackless coroutine runtime, M:N work-stealing scheduler, tasks, and channels.
-
+/// @brief What compiled code calls to run coroutines, tasks, channels and `select`.
+///
+/// **Operations that may wait** come as three functions. For an operation `NAME`:
+///
+/// - `T NAME(arguments)` blocks the calling thread. Plain functions call it.
+/// - `int32_t NAME_start(storage, task, arguments)` begins it in a coroutine. `storage` is
+///   `SLANG_WAIT_OPERATION_BYTES` of the frame. 1 means: stop, and go on with the next
+///   function when resumed. 0 means: go on with it at once.
+/// - `int32_t NAME_finish(storage, T* result)` ends it. 1 means that the coroutine was
+///   cancelled: `result` is not set, and it has to leave. `result` may be null.
+///
+/// SLANG_WAIT_OPERATION declares all three. The places that compiled code reads and writes
+/// itself are in `coroutine_layout.h`.
 #ifndef SLANG_RUNTIME_RT_CORO_H
 #define SLANG_RUNTIME_RT_CORO_H
 
@@ -10,204 +21,118 @@
 extern "C" {
 #endif
 
-/// @brief Function signature executed by a legacy spawned `Task` entry thunk.
-typedef int64_t (*SlangTaskEntry)(void* env);
+/// Head of a coroutine's frame.
+typedef struct SlangFrame SlangFrame;
 
-/// @brief Destroys one 64-bit payload word that owns memory or resources.
-typedef void (*SlangWordDtor)(int64_t word);
+/// Destroys a value in place.
+typedef void (*SlangValueDtor)(void* value);
 
-/// @brief Allocates a coroutine frame block of @p size bytes (from per-worker free list when enabled).
-/// @param size Byte size requested by `llvm.coro.size`.
-/// @return Non-null pointer to allocated frame memory.
+/// Declares the three functions of an operation, see the head of this file.
+#define SLANG_WAIT_OPERATION(result, name, ...)                                        \
+    result name(__VA_ARGS__);                                                          \
+    int32_t name##_start(void* storage, SlangTask* task, __VA_ARGS__);                 \
+    int32_t name##_finish(void* storage, void* out)
+
+/// @name Frames
+/// @{
+
+/// @brief Memory for a frame.
+/// @param size Bytes.
+/// @return Block aligned to 16 bytes, never null.
 void* slang_rt_coro_alloc(size_t size);
-
-/// @brief Frees a coroutine frame block of @p size bytes (NULL-safe).
-/// @param ptr Pointer returned by `llvm.coro.free`, or `NULL` if elided.
-/// @param size Byte size originally requested.
+/// @brief Frees a frame.
+/// @param ptr Block of slang_rt_coro_alloc().
+/// @param size The size it was asked for with.
 void slang_rt_coro_free(void* ptr, size_t size);
-
-/// @brief Initializes an embedded `SlangCoroFrame` header inside an LLVM coroutine frame.
-/// @param frame Pointer to the 88-byte promise header (`SlangCoroFrame`).
-/// @param hdl Coroutine handle returned by `llvm.coro.begin`.
-/// @param frame_size Allocated frame size in bytes.
-/// @param fn_name Optional static C-string name of the coroutine function for diagnostics.
-void slang_rt_coro_init_frame(void* frame, void* hdl, uint32_t frame_size,
-                              const char* fn_name);
-
-/// @brief Submits an initialized coroutine frame as a root `Task![T]` onto the scheduler.
-/// @param frame Initialized `SlangCoroFrame*` returned by a `$coro` ramp.
-/// @return Owning `SlangTask*` handle (aliasing @p frame).
-SlangTask* slang_rt_coro_spawn_frame(void* frame);
-
-/// @brief Runs the program's `main` coroutine on the calling thread as Worker 0 until completion.
-/// @param frame Initialized `SlangCoroFrame*` for `main$coro`.
-void slang_rt_coro_run_main(void* frame);
-
-/// @brief Stops and joins all scheduler worker and monitor threads, resetting state for re-entrant JIT runs.
-void slang_rt_coro_shutdown(void);
-
-/// @brief Marks @p frame to yield cooperatively at its next `llvm.coro.suspend`.
-/// @param frame Active coroutine frame header.
-void slang_rt_coro_prep_yield(void* frame);
-
-/// @brief Links @p child as a direct suspending callee of @p frame for trampoline dispatch.
-/// @param frame Calling coroutine frame header.
-/// @param child Newly created child coroutine frame header.
-void slang_rt_coro_prep_call(void* frame, void* child);
-
-/// @brief Checks whether @p task is done, or arms @p frame to suspend waiting on @p task.
-/// @param frame Calling coroutine frame header.
-/// @param task Task handle being awaited.
-/// @return `1` if @p task is already complete (skip suspend), `0` if caller must suspend.
-int32_t slang_rt_coro_prep_wait(void* frame, SlangTask* task);
-
-/// @brief Requests cooperative cancellation of @p task and arms @p frame to await cleanup.
-/// @param frame Calling coroutine frame header.
-/// @param task Task handle being cancelled or dropped.
-/// @return `1` if @p task is already complete (skip suspend), `0` if caller must suspend.
-int32_t slang_rt_coro_prep_cancel(void* frame, SlangTask* task);
-
-/// @brief Extracts @p task's result word after completion and releases the handle reference.
-/// @param task Completed task handle (consumed).
-/// @param take_result Non-zero if ownership of the result word is transferred to the caller.
-/// @param out_has_result Optional pointer set to `1` if a result was produced, `0` if cancelled.
-/// @return Result word (or `0` when cancelled).
-int64_t slang_rt_coro_finish_wait(SlangTask* task, int32_t take_result,
-                                  int32_t* out_has_result);
-
-/// @brief Releases @p task's handle reference after cooperative cancellation completes.
-/// @param task Cancelled and completed task handle (consumed).
-void slang_rt_coro_finish_cancel(SlangTask* task);
-
-/// @brief Checks whether @p frame should cooperatively unwind due to cancellation.
-/// @param frame Active coroutine frame header.
-/// @return `1` if cancelled and not inside a destructor, `0` otherwise.
-int32_t slang_rt_coro_is_cancelled(const void* frame);
-
-/// @brief Enters an un-cancellable destructor scope inside @p frame.
-/// @param frame Active coroutine frame header.
-void slang_rt_coro_drop_enter(void* frame);
-
-/// @brief Leaves an un-cancellable destructor scope inside @p frame.
-/// @param frame Active coroutine frame header.
-void slang_rt_coro_drop_exit(void* frame);
-
-/// @brief Stores the encoded return word on @p frame at normal completion.
-/// @param frame Active coroutine frame header.
-/// @param word Encoded 64-bit return value.
-/// @param has_result Non-zero for normal completion, `0` for cancelled unwind.
-void slang_rt_coro_mark_result(void* frame, int64_t word, int32_t has_result);
-
-/// @brief Checks whether a running loop in @p frame should yield (preempted, cancelled, seeded, or no-monitor quantum).
-/// @param frame Active coroutine frame header (may be `NULL`).
-/// @return `1` if the coroutine should suspend and yield, `0` to continue.
-int32_t slang_rt_coro_should_yield(const void* frame);
-
-/// @brief Returns a pointer to the current worker's atomic preemption flag byte (never NULL).
-/// @return Pointer to a `uint8_t` flag read relaxed in outlined loop helpers.
-const uint8_t* slang_rt_coro_preempt_flag(void);
-
-/// @brief Hands off the current worker's run queue before a potentially blocking OS call.
-void slang_rt_coro_enter_blocking(void);
-
-/// @brief Re-acquires a worker slot after a blocking OS call completes.
-void slang_rt_coro_exit_blocking(void);
-
-/// @brief Spawns a legacy thunk task onto the M:N work-stealing scheduler.
-/// @param entry Task entry thunk returning a 64-bit result payload.
-/// @param env Optional heap/arena environment passed to @p entry.
-/// @return Owning SlangTask handle (`Task![T]`).
-SlangTask* slang_rt_task_spawn(SlangTaskEntry entry, void* env);
-
-/// @brief Blocks/awaits completion of @p task, consumes the handle, and returns its 64-bit result payload.
-/// @param task Owning task handle (consumed by this call).
-/// @return Task return value.
-int64_t slang_rt_task_wait(SlangTask* task);
-
-/// @brief Registers how to destroy @p task's environment if it is cancelled before running.
-/// @param task Active task handle owned by the caller.
-/// @param dtor Destructor receiving the `env` passed to slang_rt_task_spawn().
-void slang_rt_task_set_env_dtor(SlangTask* task, void (*dtor)(void* env));
-
-/// @brief Registers how to destroy a task result that is never claimed.
-/// @param task Active task handle owned by the caller.
-/// @param dtor Destructor for the result word.
-void slang_rt_task_set_result_dtor(SlangTask* task, SlangWordDtor dtor);
-
-/// @brief Awaits @p task, consumes the handle, and transfers ownership of its result word to the caller.
-/// @param task Owning task handle (consumed by this call).
-/// @return Result word, or `0` when the task was cancelled before running.
-int64_t slang_rt_task_take(SlangTask* task);
-
-/// @brief Polls whether @p task has completed without blocking.
-/// @param task Active task handle.
-/// @return `1` if completed, `0` otherwise.
-int32_t slang_rt_task_is_done(const SlangTask* task);
-
-/// @brief Requests cooperative cancellation of @p task, awaits cleanup, and consumes the handle.
-/// @param task Owning task handle (consumed by this call).
-void slang_rt_task_cancel(SlangTask* task);
-
-/// @brief Detaches @p task and consumes the handle so it runs independently until completion.
-/// @param task Owning task handle (consumed by this call).
-void slang_rt_task_detach(SlangTask* task);
-
-/// @brief Drops a `Task![T]` handle (implements cancel-on-drop if un-waited and un-detached).
-/// @param task Task handle (`NULL`-safe).
-void slang_rt_task_drop(SlangTask* task);
-
-/// @brief Blocks until no detached task is queued or running.
-/// @note The JIT calls this before it frees the code those tasks run.
-void slang_rt_tasks_finish(void);
-
-/// @brief Creates a new bounded/unbounded typed MPMC channel carrying 64-bit words/pointers.
-/// @param cap Ring capacity (`0` = unbounded queue).
-/// @return Owning SlangChan handle.
-SlangChan* slang_rt_chan_new(size_t cap);
-
-/// @brief Registers how to destroy values still queued when @p ch is dropped.
-/// @param ch Channel handle.
-/// @param dtor Destructor for each queued word.
-void slang_rt_chan_set_elem_dtor(SlangChan* ch, SlangWordDtor dtor);
-
-/// @brief Sends @p value into @p ch, blocking if bounded and full.
-/// @param ch Active channel handle.
-/// @param value 64-bit payload or pointer.
-void slang_rt_chan_send(SlangChan* ch, int64_t value);
-
-/// @brief Receives the next value from @p ch; sets `*ok = 1` on value or `*ok = 0` when closed and empty.
-/// @param ch Active channel handle.
-/// @param ok Optional status output pointer.
-/// @return Received 64-bit payload (`0` if closed).
-int64_t slang_rt_chan_recv(SlangChan* ch, int32_t* ok);
-
-/// @brief Non-blocking receive from @p ch for `select` polling.
-/// @param ch Channel handle.
-/// @param out_val Output pointer receiving 64-bit payload (`0` if closed).
-/// @param out_ok Output status pointer (`1` = received, `0` = closed & empty).
-/// @return `1` if ready (received or closed), `0` if open and empty.
-int32_t slang_rt_chan_try_recv(SlangChan* ch, int64_t* out_val, int32_t* out_ok);
-
-/// @brief Non-blocking send into @p ch for `select` polling.
-/// @param ch Channel handle.
-/// @param value 64-bit payload or pointer.
-/// @return `1` if sent, `0` if bounded and full.
-int32_t slang_rt_chan_try_send(SlangChan* ch, int64_t value);
-
-/// @brief Yields the current worker thread during polling outside a stackless coroutine.
+/// @brief Whether the function has to leave because its task was cancelled.
+/// @param frame Frame of the running function.
+/// @return 0 or 1; always 0 in destructors.
+int32_t slang_rt_coro_is_cancelled(const SlangFrame* frame);
+/// @brief Whether a loop should yield now, or was cancelled.
+/// @param frame Frame of the running function.
+/// @return 0 or 1.
+int32_t slang_rt_coro_should_yield(const SlangFrame* frame);
+/// @brief Lets other threads run. For a plain function; coroutines stop instead.
 void slang_rt_coro_yield(void);
+/// @brief Begins destructors, which run to their end even in a cancelled task.
+/// @param frame Frame of the running function.
+void slang_rt_coro_cleanup_enter(SlangFrame* frame);
+/// @brief Ends what slang_rt_coro_cleanup_enter() began.
+/// @param frame The same frame.
+void slang_rt_coro_cleanup_leave(SlangFrame* frame);
+/// @brief Tells the caller, or whoever waits for the task, that there is no result.
+/// @param frame Frame of a function that leaves because of a cancel.
+void slang_rt_coro_leave_cancelled(SlangFrame* frame);
+/// @brief Runs `main` until it has ended.
+/// @param frame Its frame, not begun yet.
+void slang_rt_coro_run_main(SlangFrame* frame);
+/// @brief Ends the coroutines of a program after `main` has returned.
+/// @return 0 when some did not stop in time and still run.
+int32_t slang_rt_tasks_finish(void);
 
-/// @brief Closes @p ch so receivers observe end-of-stream after draining queued items.
-/// @param ch Channel handle.
-void slang_rt_chan_close(SlangChan* ch);
+/// @}
+/// @name Tasks
+/// @{
 
-/// @brief Adds an owner to a shared channel handle (`NULL`-safe).
-/// @param ch Channel handle; each retain needs a matching slang_rt_chan_drop().
+/// @brief Makes a task for a call that is about to be made.
+/// @param result_size Bytes of its result.
+/// @param dtor Destroys a result that nobody takes, or null.
+/// @return The handle.
+SlangTask* slang_rt_task_new(size_t result_size, SlangValueDtor dtor);
+/// @brief Where the first function of a task puts its result.
+/// @param task The task.
+/// @return Address, aligned to 16 bytes.
+void* slang_rt_task_result(SlangTask* task);
+/// @brief Lets a new task run.
+/// @param task Task of slang_rt_task_new().
+/// @param frame Frame of its first function, not begun yet.
+void slang_rt_task_start(SlangTask* task, SlangFrame* frame);
+/// @brief Whether a task is done.
+/// @param task The task.
+/// @return 0 or 1.
+int32_t slang_rt_task_is_done(const SlangTask* task);
+/// @brief Lets a task run on without its handle.
+/// @param task The handle; it is gone afterwards.
+void slang_rt_task_detach(SlangTask* task);
+/// Waits for @p task and moves its result to @p result. Gives 0 when the task was
+/// cancelled and has none. The handle is gone, unless the wait itself was cancelled.
+SLANG_WAIT_OPERATION(int32_t, slang_rt_task_wait, SlangTask* target, void* result);
+/// Cancels @p task, waits for its destructors and frees it.
+SLANG_WAIT_OPERATION(void, slang_rt_task_drop, SlangTask* target);
+
+/// @}
+/// @name Channels
+/// @{
+
+/// @brief Makes a channel.
+/// @param capacity Values it holds; 0 for handing over directly. Negative traps.
+/// @param value_size Bytes of a value.
+/// @param dtor Destroys a value that nobody receives, or null.
+/// @return Channel with one reference.
+SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, SlangValueDtor dtor);
+/// @brief Adds a reference.
+/// @param ch Channel.
 void slang_rt_chan_retain(SlangChan* ch);
-
-/// @brief Releases one owner of @p ch and frees it with the last one (`NULL`-safe).
-/// @param ch Channel handle (`NULL`-safe).
+/// @brief Gives a reference back.
+/// @param ch Channel, or null.
 void slang_rt_chan_drop(SlangChan* ch);
+/// @brief Ends a channel. What it holds can still be received.
+/// @param ch Channel.
+void slang_rt_chan_close(SlangChan* ch);
+/// @brief Whether a channel was closed.
+/// @param ch Channel.
+/// @return 0 or 1.
+int32_t slang_rt_chan_is_closed(SlangChan* ch);
+/// Moves the value at @p value into the channel. Traps when it is closed.
+SLANG_WAIT_OPERATION(void, slang_rt_chan_send, SlangChan* ch, void* value);
+/// Moves a value out of the channel to @p value. Gives 0 when it is closed and empty.
+SLANG_WAIT_OPERATION(int32_t, slang_rt_chan_recv, SlangChan* ch, void* value);
+/// Waits for the first of @p count arms, and gives its number, or -1 for the default.
+/// `coroutine_layout.h` describes an arm.
+SLANG_WAIT_OPERATION(int32_t, slang_rt_select, void* arms, uint32_t count,
+                     int32_t has_default);
+
+/// @}
 
 #ifdef __cplusplus
 } // extern "C"

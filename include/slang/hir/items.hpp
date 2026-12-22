@@ -138,6 +138,7 @@ struct HirFunction {
     bool is_instance = false;      ///< `true` for a generic function's instance or a method of a generic type's instance: made where a program needs it.
     bool allocates = false;        ///< `true` when function receives implicit active `Region*`.
     bool is_suspending = false;    ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
+    bool has_loop = false;         ///< `true` when the body has a `for`: `cor` then starts a coroutine copy, which can stop inside it.
     std::vector<LocalId> params;   ///< Formal parameter local IDs.
     bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
     std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.

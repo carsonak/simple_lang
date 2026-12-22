@@ -374,6 +374,7 @@ ModuleAnalyzer::lower_expr_stmt(const ast::ExprStmt& s, source::SourceSpan span)
 std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
                                                         source::SourceSpan span)
 {
+    cur_fn_->has_loop = true;
     HirFor hf;
     hf.label = std::string(fs.label);
     LoopItems items(*this);

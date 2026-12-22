@@ -1,12 +1,18 @@
 add_library(
     slang_codegen STATIC
     calls.cpp
+    channel_emitter.cpp
     cleanup.cpp
     closures.cpp
     comparison.cpp
     constants.cpp
     control_flow.cpp
-    coroutines.cpp
+    coro_loops.cpp
+    coro_loop_budget.cpp
+    coro_loop_costs.cpp
+    coro_loop_saves.cpp
+    coroutine_calls.cpp
+    coroutine_frame.cpp
     dynamic_values.cpp
     expressions.cpp
     formatting.cpp
@@ -30,6 +36,7 @@ add_library(
     statements.cpp
     param_attributes.cpp
     target_machine.cpp
+    task_emitter.cpp
     values.cpp
 )
 target_link_libraries(

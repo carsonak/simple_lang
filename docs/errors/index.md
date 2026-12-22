@@ -152,3 +152,6 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0020](RT0020.md) | text cut inside a character |
 | [RT0021](RT0021.md) | number that is no character |
 | [RT0022](RT0022.md) | range with a step of zero |
+| [RT0023](RT0023.md) | mutex locked twice by one coroutine |
+| [RT0024](RT0024.md) | wait group counted below zero |
+| [RT0025](RT0025.md) | channel with a negative capacity |

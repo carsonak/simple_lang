@@ -8,6 +8,7 @@ enum Color { Red, Mixed(i64), }
 enum Nested { First, Deep(Color), }
 type Ids = collections.Vec![i64];
 fun zero![T]() -> T { return T(); }
+fun send(to: Chan![i64], value: i64) { to <- value; }
 fun main() {
     var n: i64; var p: P; var v: collections.Vec![i64]; var c: C; var a: [3]u8;
     println(f"{n} {p.x} '{p.name}' {v.len()} {c.v} {a[2]}");
@@ -28,8 +29,9 @@ fun main() {
     println(f"{color} {Color()} {nested} {Option![i64]()}");
     var big: bigint; var ratio: bigrat; var real: bigfloat; var text: String;
     println(f"{big + 1} {ratio} {real} '{text}'");
-    var channel: Chan![i64]; channel <- 3;
-    println(f"{<-channel}");
+    // It holds nothing: whoever sends waits for whoever receives.
+    var channel: Chan![i64]; const sent = cor send(channel, 3);
+    println(f"{<-channel}"); wait sent;
     const t = (C(), 1);
     println(f"{t.0.v}");
 }

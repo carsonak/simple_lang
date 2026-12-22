@@ -1,7 +1,7 @@
 /// @file
 /// @brief Literals, constants, and functions used as values.
 
-#include "coroutines.hpp"
+#include "coroutine_calls.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/support/format.hpp"
@@ -108,7 +108,7 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
                 builder_.restoreIP(saved_ip);
             }
             llvm::Function* coro_tramp = nullptr;
-            if (program_uses_coro_ && meta != nullptr && meta->is_suspending) {
+            if (meta != nullptr && has_coro_copy(*meta)) {
                 const std::string coro_tramp_name = tramp_name + "$coro";
                 coro_tramp = mod_.getFunction(coro_tramp_name);
                 if (coro_tramp == nullptr) {
@@ -134,8 +134,9 @@ llvm::Value* IrEmitter::emit_global_ref(const HirGlobalRef& e,
                     builder_.restoreIP(saved_ip);
                 }
             }
-            llvm::GlobalVariable* desc = Coroutines(*this).fn_descriptor(
-                tramp_name, tramp, coro_tramp);
+            llvm::GlobalVariable* desc = CoroutineCalls(*this).fn_descriptor(
+                tramp_name, tramp, coro_tramp,
+                meta != nullptr && meta->is_suspending);
             llvm::Value* agg =
                 llvm::Constant::getNullValue(closure_ty_);
             agg = builder_.CreateInsertValue(agg, desc, 0);

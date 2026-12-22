@@ -2,7 +2,8 @@
 /// @brief Statements, assignment, and jumps.
 
 #include "cleanup.hpp"
-#include "coroutines.hpp"
+#include "channel_emitter.hpp"
+#include "coroutine_frame.hpp"
 #include "formatting.hpp"
 #include "relocation.hpp"
 #include "packed.hpp"
@@ -121,12 +122,10 @@ void IrEmitter::emit_stmt_kind(const HirAssign& s)
 
 void IrEmitter::emit_stmt_kind(const HirChanSend& s)
 {
-    llvm::Value* ch = emit_borrow(s.channel.get());
-    llvm::Value* word =
-        encode_word(emit_expr(s.value.get()), s.value->type);
-    builder_.CreateCall(
-        rt_fn("slang_rt_chan_send", void_ty_, {ptr_ty_, i64_ty_}),
-        {ch, word});
+    llvm::Value* channel = emit_borrow(s.channel.get());
+    llvm::Value* value = emit_expr(s.value.get());
+    if (!is_terminated())
+        ChannelEmitter(*this).emit_send(channel, value, s.value->type);
 }
 
 void IrEmitter::emit_stmt_kind(const HirFor& s)
@@ -197,7 +196,7 @@ void IrEmitter::emit_return(llvm::Value* val)
     if (is_terminated())
         return;
     if (in_coro_) {
-        Coroutines(*this).emit_coro_return(val, cur_hir_fn_->ret_type);
+        CoroutineFrame(*this).emit_return(val);
         return;
     }
     llvm::Type* ret_ty = cur_llvm_fn_->getReturnType();

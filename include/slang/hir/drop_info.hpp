@@ -4,6 +4,7 @@
 #ifndef SLANG_HIR_DROP_INFO_HPP
 #define SLANG_HIR_DROP_INFO_HPP
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -36,6 +37,18 @@ namespace hir {
 /// @return `true` for runtime handles, types with a `drop` method, and
 ///         aggregates that contain one by value.
 [[nodiscard]] bool type_needs_drop(const HirModule& mod, TypeId id);
+
+/// Tells whether the function with a name may wait.
+using FunctionMayWait = std::function<bool(const std::string& name)>;
+
+/// @brief Reports whether destroying a value of type @p id may have to wait: a task
+///        is waited for, and a `drop` method can do anything.
+/// @param mod Module that owns the type table and nominal declarations.
+/// @param id Type to query.
+/// @param may_wait Asked for `drop` methods.
+/// @return `true` when the function that destroys it may stop.
+[[nodiscard]] bool dropping_may_wait(const HirModule& mod, TypeId id,
+                                     const FunctionMayWait& may_wait);
 
 /// @brief Reports whether a value of type @p id may own memory in a region,
 ///        which has to be copied out when the value outlives that region.

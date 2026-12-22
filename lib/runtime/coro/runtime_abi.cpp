@@ -1,0 +1,274 @@
+/// @file
+/// @brief The functions of `rt_coro.h` and `rt_sync.h` that compiled code calls.
+///
+/// Only translation: from the names and plain pointers of compiled code to the classes
+/// of the runtime. What a function does is documented in those headers.
+
+#include "channel.hpp"
+#include "coroutine_memory.hpp"
+#include "mutex.hpp"
+#include "program.hpp"
+#include "select.hpp"
+#include "semaphore.hpp"
+#include "task.hpp"
+#include "task_join.hpp"
+#include "turn_hooks.hpp"
+#include "wait_group.hpp"
+#include "wait_operation.hpp"
+#include "worker.hpp"
+
+#include "slang/runtime/rt_coro.h"
+#include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_sync.h"
+
+#include <cstdint>
+#include <thread>
+
+namespace {
+
+using namespace slang::rt;
+
+/// @brief The runtime's class behind an opaque pointer of compiled code.
+template <class Pointer>
+struct ClassOf;
+/// @cond
+template <> struct ClassOf<SlangTask*> { using Type = Task*; };
+template <> struct ClassOf<const SlangTask*> { using Type = const Task*; };
+template <> struct ClassOf<SlangFrame*> { using Type = FrameHeader*; };
+template <> struct ClassOf<const SlangFrame*> { using Type = const FrameHeader*; };
+template <> struct ClassOf<SlangChan*> { using Type = Channel*; };
+template <> struct ClassOf<SlangMutex*> { using Type = Mutex*; };
+template <> struct ClassOf<SlangSemaphore*> { using Type = Semaphore*; };
+template <> struct ClassOf<SlangWaitGroup*> { using Type = WaitGroup*; };
+/// @endcond
+
+template <class Pointer>
+auto unwrap(Pointer* pointer)
+{
+    if constexpr (requires { typename ClassOf<Pointer*>::Type; })
+        return reinterpret_cast<typename ClassOf<Pointer*>::Type>(pointer);
+    else
+        return pointer;
+}
+
+template <class Number>
+    requires(!std::is_pointer_v<Number>)
+Number unwrap(Number number)
+{
+    return number;
+}
+
+} // namespace
+
+/// Defines the functions for coroutines of an operation that takes the arguments in
+/// parentheses. `Result` is what the operation gives.
+#define SLANG_DEFINE_IN_COROUTINE(name, Operation, Result, parameters, ...)            \
+    int32_t name##_start(void* storage, SlangTask* task, SLANG_EACH parameters)        \
+    {                                                                                  \
+        return start_in_coroutine<Operation>(storage, *unwrap(task), __VA_ARGS__);     \
+    }                                                                                  \
+    int32_t name##_finish(void* storage, void* out)                                    \
+    {                                                                                  \
+        return finish_in_coroutine<Operation>(storage, static_cast<Result*>(out));     \
+    }
+#define SLANG_EACH(...) __VA_ARGS__
+
+extern "C" {
+
+// ---- Frames ----
+
+void* slang_rt_coro_alloc(size_t size) { return allocate_block(size); }
+
+void slang_rt_coro_free(void* ptr, size_t size) { free_block(ptr, size); }
+
+int32_t slang_rt_coro_is_cancelled(const SlangFrame* frame)
+{
+    const Task& task = *unwrap(frame)->task;
+    return task.cancel_requested() && task.private_.cleanup_depth == 0 ? 1 : 0;
+}
+
+int32_t slang_rt_coro_should_yield(const SlangFrame* frame)
+{
+    return Worker::current()->should_yield() || slang_rt_coro_is_cancelled(frame) != 0
+               ? 1
+               : 0;
+}
+
+void slang_rt_coro_yield(void)
+{
+    on_task_yields();
+    std::this_thread::yield();
+}
+
+void slang_rt_coro_cleanup_enter(SlangFrame* frame)
+{
+    ++unwrap(frame)->task->private_.cleanup_depth;
+}
+
+void slang_rt_coro_cleanup_leave(SlangFrame* frame)
+{
+    --unwrap(frame)->task->private_.cleanup_depth;
+}
+
+void slang_rt_coro_leave_cancelled(SlangFrame* frame)
+{
+    FrameHeader& header = *unwrap(frame);
+    if (header.caller != nullptr)
+        header.caller->callee_was_cancelled = 1;
+    else
+        header.task->private_.has_result = false;
+}
+
+void slang_rt_coro_run_main(SlangFrame* frame) { run_main_task(*unwrap(frame)); }
+
+int32_t slang_rt_tasks_finish(void) { return end_program() ? 1 : 0; }
+
+// ---- Tasks ----
+
+SlangTask* slang_rt_task_new(size_t result_size, SlangValueDtor dtor)
+{
+    Task& task = new_task(result_size, dtor);
+    // One before the return address lies inside the call, so it has the line of `cor`.
+    task.private_.started_at =
+        reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
+    return reinterpret_cast<SlangTask*>(&task);
+}
+
+void* slang_rt_task_result(SlangTask* task) { return unwrap(task)->result(); }
+
+void slang_rt_task_start(SlangTask* task, SlangFrame* frame)
+{
+    on_task_started();
+    Task& started = *unwrap(task);
+    FrameHeader& first = *unwrap(frame);
+    first.task = &started;
+    started.private_.frame = &first;
+    program_scheduler().submit(started, Placement::Next);
+}
+
+int32_t slang_rt_task_is_done(const SlangTask* task)
+{
+    return unwrap(task)->is_done() ? 1 : 0;
+}
+
+void slang_rt_task_detach(SlangTask* task) { unwrap(task)->detach(); }
+
+int32_t slang_rt_task_wait(SlangTask* target, void* result)
+{
+    return run_in_thread<JoinOperation, int32_t>(unwrap(target), result);
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_task_wait, JoinOperation, int32_t,
+                          (SlangTask * target, void* result), unwrap(target), result)
+
+void slang_rt_task_drop(SlangTask* target)
+{
+    run_in_thread<DropOperation, Nothing>(unwrap(target));
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_task_drop, DropOperation, Nothing,
+                          (SlangTask * target), unwrap(target))
+
+// ---- Channels ----
+
+SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, SlangValueDtor dtor)
+{
+    if (capacity < 0)
+        slang_rt_panic("RT0025", "the capacity of a channel is below 0");
+    return reinterpret_cast<SlangChan*>(
+        &Channel::make(static_cast<std::size_t>(capacity), value_size, dtor));
+}
+
+void slang_rt_chan_retain(SlangChan* ch) { unwrap(ch)->add_reference(); }
+
+void slang_rt_chan_drop(SlangChan* ch)
+{
+    if (ch != nullptr)
+        unwrap(ch)->drop_reference();
+}
+
+void slang_rt_chan_close(SlangChan* ch) { unwrap(ch)->close(); }
+
+int32_t slang_rt_chan_is_closed(SlangChan* ch) { return unwrap(ch)->is_closed() ? 1 : 0; }
+
+void slang_rt_chan_send(SlangChan* ch, void* value)
+{
+    run_in_thread<SendOperation, Nothing>(unwrap(ch), value);
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_chan_send, SendOperation, Nothing,
+                          (SlangChan * ch, void* value), unwrap(ch), value)
+
+int32_t slang_rt_chan_recv(SlangChan* ch, void* value)
+{
+    return run_in_thread<ReceiveOperation, int32_t>(unwrap(ch), value);
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_chan_recv, ReceiveOperation, int32_t,
+                          (SlangChan * ch, void* value), unwrap(ch), value)
+
+int32_t slang_rt_select(void* arms, uint32_t count, int32_t has_default)
+{
+    return run_in_thread<SelectOperation, int32_t>(static_cast<SelectArm*>(arms), count,
+                                                   has_default);
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_select, SelectOperation, int32_t,
+                          (void* arms, uint32_t count, int32_t has_default),
+                          static_cast<SelectArm*>(arms), count, has_default)
+
+// ---- Locks ----
+
+SlangMutex* slang_rt_mutex_new(void) { return reinterpret_cast<SlangMutex*>(new Mutex); }
+
+void slang_rt_mutex_lock(SlangMutex* m)
+{
+    run_in_thread<LockOperation, Nothing>(unwrap(m));
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_mutex_lock, LockOperation, Nothing, (SlangMutex * m),
+                          unwrap(m))
+
+int32_t slang_rt_mutex_try_lock(SlangMutex* m)
+{
+    return unwrap(m)->try_acquire() ? 1 : 0;
+}
+
+void slang_rt_mutex_unlock(SlangMutex* m) { unwrap(m)->release(); }
+
+void slang_rt_mutex_drop(SlangMutex* m) { delete unwrap(m); }
+
+SlangSemaphore* slang_rt_sem_new(int64_t permits)
+{
+    return reinterpret_cast<SlangSemaphore*>(new Semaphore(permits));
+}
+
+void slang_rt_sem_acquire(SlangSemaphore* s)
+{
+    run_in_thread<AcquireOperation, Nothing>(unwrap(s));
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_sem_acquire, AcquireOperation, Nothing,
+                          (SlangSemaphore * s), unwrap(s))
+
+int32_t slang_rt_sem_try_acquire(SlangSemaphore* s)
+{
+    return unwrap(s)->try_acquire() ? 1 : 0;
+}
+
+void slang_rt_sem_release(SlangSemaphore* s) { unwrap(s)->release(); }
+
+void slang_rt_sem_drop(SlangSemaphore* s) { delete unwrap(s); }
+
+SlangWaitGroup* slang_rt_wg_new(void)
+{
+    return reinterpret_cast<SlangWaitGroup*>(new WaitGroup);
+}
+
+void slang_rt_wg_add(SlangWaitGroup* wg, int64_t delta) { unwrap(wg)->add(delta); }
+
+void slang_rt_wg_done(SlangWaitGroup* wg) { unwrap(wg)->add(-1); }
+
+void slang_rt_wg_wait(SlangWaitGroup* wg)
+{
+    run_in_thread<WaitGroupOperation, Nothing>(unwrap(wg));
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_wg_wait, WaitGroupOperation, Nothing,
+                          (SlangWaitGroup * wg), unwrap(wg))
+
+void slang_rt_wg_drop(SlangWaitGroup* wg) { delete unwrap(wg); }
+
+} // extern "C"

@@ -162,7 +162,8 @@ public:
     ///        `@[test]` and `@[traps]` must stand where they may (`S0045`).
     /// @param decl Function that may have them.
     /// @param may_test Whether a test is allowed here.
-    void check_function_marks(const ast::FunDecl& decl, bool may_test);
+    void check_function_marks(const ast::FunDecl& decl, bool may_test,
+                              bool is_in_std = false);
 
     /// @brief Checks the type and value parameter names of one function.
     /// @param decl Input parameter.

@@ -2,7 +2,8 @@
 /// @brief Operators and conversions between numbers.
 
 #include "comparison.hpp"
-#include "coroutines.hpp"
+#include "channel_emitter.hpp"
+#include "task_emitter.hpp"
 #include "packed.hpp"
 #include "simd.hpp"
 #include "ir_emitter_impl.hpp"
@@ -32,16 +33,10 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty)
 {
     if (u.op == ast::UnaryOp::Wait) {
         llvm::Value* task = emit_expr(u.operand.get());
-        return Coroutines(*this).emit_task_wait(task, res_ty);
+        return TaskEmitter(*this).emit_wait(task, res_ty);
     }
     if (u.op == ast::UnaryOp::ChanRecv) {
-        llvm::Value* ch = emit_borrow(u.operand.get());
-        auto* ok_slot = create_entry_alloca(i32_ty_, "recv.ok");
-        llvm::Value* word = builder_.CreateCall(
-            rt_fn("slang_rt_chan_recv", i64_ty_, {ptr_ty_, ptr_ty_}),
-            {ch, ok_slot});
-        emit_require_word(word, res_ty, "received from a closed channel");
-        return decode_word(word, res_ty);
+        return ChannelEmitter(*this).emit_receive(emit_borrow(u.operand.get()), res_ty);
     }
 
     if (u.op == ast::UnaryOp::Pos || u.op == ast::UnaryOp::Move)

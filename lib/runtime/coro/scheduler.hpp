@@ -35,6 +35,8 @@ public:
     /// @brief A scheduler without threads; the first task starts them.
     /// @param settings Sizes and switches.
     explicit Scheduler(const SchedulerSettings& settings);
+    /// @brief Joins the threads of the pool. A thread from elsewhere that wakes a task,
+    ///        such as one of a C library, must be done with that before.
     ~Scheduler();
     Scheduler(const Scheduler&) = delete;
     Scheduler& operator=(const Scheduler&) = delete;

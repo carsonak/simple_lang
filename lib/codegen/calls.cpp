@@ -3,7 +3,9 @@
 
 #include "calls.hpp"
 #include "cleanup.hpp"
-#include "coroutines.hpp"
+#include "channel_emitter.hpp"
+#include "coroutine_calls.hpp"
+#include "task_emitter.hpp"
 #include "formatting.hpp"
 #include "hashing.hpp"
 #include "intrinsics.hpp"
@@ -71,7 +73,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
                                call.callee_name == kInterfaceCall ||
                                e_.fn_map_.contains(call.callee_name))) {
         const auto& task = std::get<TaskType>(e_.hir_.types.get(res_ty).kind);
-        return Coroutines(e_).emit_coro_spawn(call, task.result);
+        return TaskEmitter(e_).emit_start(call, task.result);
     }
 
     const HirFunction* target = e_.fn_meta_.contains(call.callee_name)
@@ -127,9 +129,12 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
                 return e_.builder_.CreateMemCpy(args[0], byte, args[1], byte, count);
             return e_.builder_.CreateMemMove(args[0], byte, args[1], byte, count);
         }
-        if (e_.in_coro_ && meta->is_suspending && !meta->is_extern &&
-            meta->intrinsic_name.empty())
-            return Coroutines(e_).emit_coro_call(call.callee_name, args, res_ty);
+        if (e_.in_coro_ && meta->is_suspending && meta->intrinsic_name.empty()) {
+            return meta->is_extern
+                       ? CoroutineCalls(e_).emit_operation(call.callee_name, args,
+                                                           e_.lower_type(res_ty))
+                       : CoroutineCalls(e_).emit_call(call.callee_name, args, res_ty);
+        }
         llvm::CallInst* ci = e_.builder_.CreateCall(callee, args);
         if (!meta->target_features.empty()) {
             // Never inline a `@[target_feature]` callee into a caller that does
@@ -155,7 +160,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
 
     if (call.callee_expr != nullptr) {
         args.push_back(emit_region_argument(call));
-        return Coroutines(e_).emit_indirect_dispatch(clo, args, res_ty);
+        return CoroutineCalls(e_).emit_indirect_call(clo, args, res_ty);
     }
 
     return nullptr;
@@ -223,21 +228,11 @@ CallEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
                 ? llvm::ConstantInt::get(e_.i64_ty_, 0)
                 : e_.coerce_to_i64(e_.emit_borrow(call.args[0].get()),
                                 call.args[0]->type);
-        llvm::Value* ch = e_.builder_.CreateCall(
-            e_.rt_fn("slang_rt_chan_new", e_.ptr_ty_, {e_.i64_ty_}), {cap});
-        if (const auto* ct =
-                std::get_if<ChanType>(&e_.hir_.types.get(res_ty).kind)) {
-            if (llvm::Function* dtor = e_.word_dtor(ct->elem)) {
-                e_.builder_.CreateCall(
-                    e_.rt_fn("slang_rt_chan_set_elem_dtor", e_.void_ty_,
-                          {e_.ptr_ty_, e_.ptr_ty_}),
-                    {ch, dtor});
-            }
-        }
-        return ch;
+        return ChannelEmitter(e_).emit_new(
+            cap, std::get<ChanType>(e_.hir_.types.get(res_ty).kind).elem);
     }
     if (call.callee_name == "slang_rt_task_wait" && !call.args.empty()) {
-        return Coroutines(e_).emit_task_wait(e_.emit_expr(call.args[0].get()), res_ty);
+        return TaskEmitter(e_).emit_wait(e_.emit_expr(call.args[0].get()), res_ty);
     }
     if (call.callee_name == "slang_rt_task_is_done" && !call.args.empty()) {
         llvm::Value* r = e_.builder_.CreateCall(
@@ -246,7 +241,7 @@ CallEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
         return e_.builder_.CreateICmpNE(r, llvm::ConstantInt::get(e_.i32_ty_, 0));
     }
     if (call.callee_name == "slang_rt_task_cancel" && !call.args.empty()) {
-        Coroutines(e_).emit_task_cancel(e_.emit_expr(call.args[0].get()));
+        TaskEmitter(e_).emit_cancel(e_.emit_expr(call.args[0].get()));
         return nullptr;
     }
     if (call.callee_name == "slang_rt_task_detach" && !call.args.empty()) {
@@ -256,7 +251,7 @@ CallEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
         return nullptr;
     }
     if (call.callee_name == "slang_rt_coro_yield") {
-        Coroutines(e_).emit_coro_yield();
+        CoroutineCalls(e_).emit_yield();
         return nullptr;
     }
     return std::nullopt;

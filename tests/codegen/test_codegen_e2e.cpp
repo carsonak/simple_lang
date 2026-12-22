@@ -160,18 +160,17 @@ fun main() -> i64 {
         REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
     slang_rt_region_drop(region); // reclaims every slab (0 ASan leaks)
 
-    // 3. Runtime MPMC channel send/recv/close
-    SlangChan* ch = slang_rt_chan_new(4);
-    slang_rt_chan_send(ch, 10);
-    slang_rt_chan_send(ch, 20);
+    // 3. A closed channel gives what it still holds, then nothing.
+    SlangChan* ch = slang_rt_chan_new(4, sizeof(int64_t), nullptr);
+    for (int64_t value : {10, 20})
+        slang_rt_chan_send(ch, &value);
     slang_rt_chan_close(ch);
-    int32_t ok = 0;
-    CHECK(slang_rt_chan_recv(ch, &ok) == 10);
-    CHECK(ok == 1);
-    CHECK(slang_rt_chan_recv(ch, &ok) == 20);
-    CHECK(ok == 1);
-    CHECK(slang_rt_chan_recv(ch, &ok) == 0);
-    CHECK(ok == 0);
+    int64_t got = 0;
+    CHECK(slang_rt_chan_recv(ch, &got) == 1);
+    CHECK(got == 10);
+    CHECK(slang_rt_chan_recv(ch, &got) == 1);
+    CHECK(got == 20);
+    CHECK(slang_rt_chan_recv(ch, &got) == 0);
     slang_rt_chan_drop(ch);
 }
 
@@ -185,11 +184,11 @@ TEST_CASE("Traps that no program can cause yet", "[codegen][runtime]")
     CHECK(seen == "RT0000 ");
 
     seen.clear();
-    SlangChan* ch = slang_rt_chan_new(1);
+    SlangChan* ch = slang_rt_chan_new(1, sizeof(int64_t), nullptr);
     slang_rt_chan_close(ch);
-    slang_rt_chan_send(ch, 1);
-    slang_rt_chan_try_send(ch, 1);
-    CHECK(seen == "RT0007 RT0007 ");
+    int64_t value = 1;
+    slang_rt_chan_send(ch, &value);
+    CHECK(seen == "RT0007 ");
     slang_rt_chan_drop(ch);
     slang_rt_set_trap_handler(nullptr);
 }

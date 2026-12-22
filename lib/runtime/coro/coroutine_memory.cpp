@@ -4,6 +4,7 @@
 #include "coroutine_memory.hpp"
 
 #include "frame_memory.hpp"
+#include "turn_hooks.hpp"
 #include "worker.hpp"
 
 #include <new>
@@ -38,6 +39,7 @@ void destroy_task(Task& task) noexcept
 {
     if (task.private_.has_result && task.private_.destroy_result != nullptr)
         task.private_.destroy_result(task.result());
+    on_task_destroyed(task);
     const std::size_t bytes = task.private_.block_bytes;
     task.~Task();
     free_block(&task, bytes);

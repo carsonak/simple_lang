@@ -73,16 +73,13 @@ public:
         const auto saved_loc = builder_.getCurrentDebugLocation();
         llvm::Function* const saved_fn = cur_llvm_fn_;
         const bool saved_in_coro = in_coro_;
-        llvm::Instruction* const saved_anchor = coro_init_anchor_;
         cur_llvm_fn_ = fn;
         in_coro_ = false;
-        coro_init_anchor_ = nullptr;
         builder_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "entry", fn));
         builder_.SetCurrentDebugLocation(llvm::DebugLoc());
         body(fn);
         cur_llvm_fn_ = saved_fn;
         in_coro_ = saved_in_coro;
-        coro_init_anchor_ = saved_anchor;
         builder_.restoreIP(saved_ip);
         builder_.SetCurrentDebugLocation(saved_loc);
         return fn;
@@ -144,9 +141,33 @@ public:
     /// @brief `declare_function`.
     /// @param fn Input parameter.
     void declare_function(const HirFunction& fn);
-    /// @brief Declares the `$coro` entry for a suspending HIR function.
-    /// @param fn Suspending HIR function.
+    /// @brief Tells whether a function has a coroutine copy beside the plain one.
+    ///
+    /// Every suspending function has one, also for calls. A function that only has a
+    /// loop has one for `cor`, made where something starts it: only a coroutine can
+    /// yield inside the loop or be cancelled there. Ordinary calls run the plain one.
+    /// @param fn HIR function.
+    /// @return `true` when `coro_fn_map_` holds or can declare the copy.
+    [[nodiscard]] bool has_coro_copy(const HirFunction& fn) const;
+    /// @brief Declares the coroutine copy (`$coro`) of a function.
+    /// @param fn HIR function for which has_coro_copy() holds.
     void declare_coro_function(const HirFunction& fn);
+    /// @brief Emits the coroutine copies that functions have only because of a loop.
+    /// @param waiting Functions with such a copy that is not emitted; loses those that are.
+    /// @return Whether any was emitted; its body can be the first to use a function.
+    bool emit_started_copies(std::vector<const HirFunction*>& waiting);
+    /// @brief Gives an LLVM function its lines, and makes it the scope of what follows.
+    /// @param fn HIR function that it is made from.
+    /// @param lfn Plain function or coroutine copy.
+    void begin_debug_info(const HirFunction& fn, llvm::Function& lfn);
+    /// @brief Tells whether calls of a function are recorded (`--instrument-functions`).
+    /// @param fn HIR function, or null for a helper.
+    /// @return `true` when its start and end are to be reported.
+    [[nodiscard]] bool traces_function(const HirFunction* fn) const;
+    /// @brief Puts the CPU features that a function asks for on an LLVM function.
+    /// @param lfn Plain function or coroutine copy.
+    /// @param fn HIR function.
+    static void add_target_features(llvm::Function& lfn, const HirFunction& fn);
     /// @brief `emit_function_body`.
     /// @param fn Input parameter.
     void emit_function_body(const HirFunction& fn);
@@ -298,44 +319,6 @@ public:
     /// @return Emitted value or status.
     llvm::FunctionCallee rt_fn(std::string_view name, llvm::Type* ret,
                                std::vector<llvm::Type*> params);
-
-    /// @brief Returns whether @p id travels through a 64-bit word as a heap box.
-    ///
-    /// Besides large values this boxes every owning type that is not a plain
-    /// handle, so that a zero word always means "no value" for owning types.
-    /// @param id Input parameter.
-    /// @return Emitted value or status.
-    bool is_boxed_word(TypeId id);
-
-    /// @brief Packs any value into the 64-bit word used by channels and tasks.
-    ///
-    /// Values up to 8 bytes are stored inline; larger ones move to a heap box
-    /// that decode_word() frees.
-    /// @param val Input parameter.
-    /// @param id Input parameter.
-    /// @return Emitted value or status.
-    llvm::Value* encode_word(llvm::Value* val, TypeId id);
-
-    /// @brief Unpacks a word made by encode_word(), freeing its box if it has one.
-    /// @note A null box (closed channel, cancelled task) yields a zero value.
-    /// @param word Input parameter.
-    /// @param id Input parameter.
-    /// @return Emitted value or status.
-    llvm::Value* decode_word(llvm::Value* word, TypeId id);
-
-    /// @brief Returns the destructor for an unclaimed word of type @p id.
-    /// @return `void(i64)` function, or `nullptr` when the word owns nothing.
-    /// @param id Input parameter.
-    llvm::Function* word_dtor(TypeId id);
-
-    /// @brief Panics when an owning value of type @p id is missing from @p word.
-    ///
-    /// Other types read as zero then, but a zeroed owner would later run its
-    /// destructor on a resource it never had.
-    /// @param word Input parameter.
-    /// @param id Input parameter.
-    /// @param why Input parameter.
-    void emit_require_word(llvm::Value* word, TypeId id, std::string_view why);
 
     /// @brief Returns the last line of a trap's message: where the expression
     ///        being emitted is, as `file:line:column`.
@@ -835,9 +818,11 @@ public:
     /// @brief Calls through the table in the first of @p args; the last is the region.
     /// @param call Input parameter.
     /// @param args Input parameter.
+    /// @param starts_task Whether `cor` makes the call, see Coroutines::fn_descriptor().
     /// @return Emitted value or status.
     llvm::Value* emit_interface_call(const HirCall& call,
-                                     std::vector<llvm::Value*> args);
+                                     std::vector<llvm::Value*> args,
+                                     bool starts_task = false);
 
     struct Operands;
     std::vector<Operands*> operands_; ///< Those being computed, outermost first.

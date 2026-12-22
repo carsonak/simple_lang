@@ -3,7 +3,7 @@
 
 #include "calls.hpp"
 #include "cleanup.hpp"
-#include "coroutines.hpp"
+#include "channel_emitter.hpp"
 #include "formatting.hpp"
 #include "relocation.hpp"
 #include "packed.hpp"
@@ -171,7 +171,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node)
             } else if constexpr (std::is_same_v<T, HirMatch>) {
                 return emit_match(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirSelect>) {
-                return Coroutines(*this).emit_select(e, expr->type);
+                return ChannelEmitter(*this).emit_select(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirInterfaceValue>) {
                 return emit_interface_value(e, expr->type);
             } else if constexpr (std::is_same_v<T, HirBoxAny>) {

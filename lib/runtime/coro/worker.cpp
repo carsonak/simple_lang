@@ -5,6 +5,7 @@
 
 #include "monitor.hpp"
 #include "scheduler.hpp"
+#include "turn_hooks.hpp"
 
 #include <cassert>
 
@@ -35,6 +36,12 @@ Worker::Worker(Scheduler& scheduler, std::size_t worker_number) noexcept
 
 Worker* Worker::current() noexcept { return CurrentWorker::get(); }
 
+void Worker::run_thread()
+{
+    on_worker_thread_began();
+    run(nullptr);
+}
+
 void Worker::run(const sync::Atomic<bool>* leave)
 {
     Worker* const before = CurrentWorker::get();
@@ -61,17 +68,21 @@ void Worker::run_turn(Task& task)
     running_task_ = &task;
     begin_watch();
     task.begin_running();
+    on_turn_begins(task);
     for (bool goes_on = true; goes_on;) {
         const FrameHeader& frame = *task.private_.frame;
         functions_of(frame).resume(frame.handle);
+        if (task.private_.stop_reason == StopReason::SwitchFrame)
+            continue;
+        on_turn_ends(task); // below it may be gone at any moment
         switch (task.private_.stop_reason) {
-        case StopReason::SwitchFrame:
-            break;
         case StopReason::Waits:
-            // Once this returns true another worker may run or even free the task.
             goes_on = !task.settle_into_wait();
+            if (goes_on)
+                on_turn_begins(task);
             break;
         case StopReason::Yields:
+            on_task_yields();
             task.return_to_queue();
             scheduler_.submit(task, Placement::Last);
             goes_on = false;
@@ -87,6 +98,8 @@ void Worker::run_turn(Task& task)
             goes_on = false;
             break;
         }
+        case StopReason::SwitchFrame:
+            break;
         }
     }
     end_watch();

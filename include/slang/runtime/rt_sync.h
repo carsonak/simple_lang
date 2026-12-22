@@ -1,86 +1,72 @@
 /// @file
-/// @brief Locks and wait groups that know about coroutines.
-
+/// @brief Runtime side of `std.sync`: locks on which a coroutine waits without holding a
+///        thread.
+///
+/// Operations that may wait come as three functions, see `rt_coro.h`.
 #ifndef SLANG_RUNTIME_RT_SYNC_H
 #define SLANG_RUNTIME_RT_SYNC_H
 
+#include "slang/runtime/rt_coro.h"
 #include "slang/runtime/rt_types.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/// @brief Opaque runtime handle to a coroutine-aware mutex.
+/// Lock of `std.sync.Mutex`.
 typedef struct SlangMutex SlangMutex;
-
-/// @brief Opaque runtime handle to a counting semaphore.
+/// Permits of `std.sync.Semaphore`.
 typedef struct SlangSemaphore SlangSemaphore;
-
-/// @brief Opaque runtime handle to a WaitGroup barrier.
+/// Count of `std.sync.WaitGroup`.
 typedef struct SlangWaitGroup SlangWaitGroup;
 
-/// @brief Allocates a new unlocked SlangMutex.
-/// @return Owning SlangMutex handle.
+/// @brief Makes a free mutex.
+/// @return The mutex.
 SlangMutex* slang_rt_mutex_new(void);
-
-/// @brief Acquires @p m, yielding cleanly if contended.
-/// @param m Mutex handle.
-void slang_rt_mutex_lock(SlangMutex* m);
-
-/// @brief Attempts to acquire @p m without blocking.
-/// @param m Mutex handle.
-/// @return `1` if acquired, `0` if already locked.
+/// Takes the mutex. Traps when the coroutine has it already.
+SLANG_WAIT_OPERATION(void, slang_rt_mutex_lock, SlangMutex* m);
+/// @brief Takes the mutex if it is free.
+/// @param m Mutex.
+/// @return 1 when the caller has it now.
 int32_t slang_rt_mutex_try_lock(SlangMutex* m);
-
-/// @brief Releases @p m.
-/// @param m Mutex handle.
+/// @brief Gives the mutex to whoever waits longest.
+/// @param m Mutex that the caller has.
 void slang_rt_mutex_unlock(SlangMutex* m);
-
-/// @brief Destroys and frees a SlangMutex (`NULL`-safe).
-/// @param m Mutex handle.
+/// @brief Frees a mutex that nobody uses.
+/// @param m Mutex, or null.
 void slang_rt_mutex_drop(SlangMutex* m);
 
-/// @brief Allocates a counting semaphore initialized with @p permits.
-/// @param permits Initial permit count (`>= 0`).
-/// @return Owning SlangSemaphore handle.
+/// @brief Makes a semaphore.
+/// @param permits Free permits; below 0 counts as 0.
+/// @return The semaphore.
 SlangSemaphore* slang_rt_sem_new(int64_t permits);
-
-/// @brief Decrements @p s, waiting cleanly if zero permits remain.
-/// @param s Semaphore handle.
-void slang_rt_sem_acquire(SlangSemaphore* s);
-
-/// @brief Attempts to acquire one permit without blocking.
-/// @param s Semaphore handle.
-/// @return `1` if acquired, `0` otherwise.
+/// Takes a permit.
+SLANG_WAIT_OPERATION(void, slang_rt_sem_acquire, SlangSemaphore* s);
+/// @brief Takes a permit if there is one.
+/// @param s Semaphore.
+/// @return 1 when the caller has it now.
 int32_t slang_rt_sem_try_acquire(SlangSemaphore* s);
-
-/// @brief Increments @p s by one permit and wakes a waiter.
-/// @param s Semaphore handle.
+/// @brief Gives a permit back.
+/// @param s Semaphore.
 void slang_rt_sem_release(SlangSemaphore* s);
-
-/// @brief Destroys and frees a SlangSemaphore (`NULL`-safe).
-/// @param s Semaphore handle.
+/// @brief Frees a semaphore that nobody uses.
+/// @param s Semaphore, or null.
 void slang_rt_sem_drop(SlangSemaphore* s);
 
-/// @brief Allocates a new SlangWaitGroup with counter `0`.
-/// @return Owning SlangWaitGroup handle.
+/// @brief Makes a wait group with count 0.
+/// @return The group.
 SlangWaitGroup* slang_rt_wg_new(void);
-
-/// @brief Adds @p delta to the WaitGroup counter.
-/// @param wg WaitGroup handle.
-/// @param delta Signed counter adjustment.
+/// @brief Changes the count. Traps when it would fall below 0.
+/// @param wg Group.
+/// @param delta What to add.
 void slang_rt_wg_add(SlangWaitGroup* wg, int64_t delta);
-
-/// @brief Decrements the WaitGroup counter by `1` and wakes waiters when zero.
-/// @param wg WaitGroup handle.
+/// @brief Takes 1 from the count.
+/// @param wg Group.
 void slang_rt_wg_done(SlangWaitGroup* wg);
-
-/// @brief Blocks until the WaitGroup counter reaches `0`.
-/// @param wg WaitGroup handle.
-void slang_rt_wg_wait(SlangWaitGroup* wg);
-
-/// @brief Destroys and frees a SlangWaitGroup (`NULL`-safe).
-/// @param wg WaitGroup handle.
+/// Waits until the count is 0.
+SLANG_WAIT_OPERATION(void, slang_rt_wg_wait, SlangWaitGroup* wg);
+/// @brief Frees a group that nobody uses.
+/// @param wg Group, or null.
 void slang_rt_wg_drop(SlangWaitGroup* wg);
 
 #ifdef __cplusplus

@@ -38,16 +38,20 @@ struct FnState {
     llvm::AllocaInst* active_region_slot_ = nullptr;
     /// Targets of `break` and the like.
     std::vector<ControlTarget> control_stack_;
-    std::size_t thunk_counter_ = 0; ///< Number of the next coroutine thunk.
 
-    // Active `$coro` emission state (`in_coro_ == false` for plain functions and helpers).
-    bool in_coro_ = false;                        ///< True while emitting a `$coro` body.
-    llvm::AllocaInst* coro_promise_ = nullptr;    ///< Entry-block `SlangTask` promise alloca.
-    llvm::Value* coro_ret_slot_ = nullptr;        ///< Caller return slot (`arg 0`), or null.
-    llvm::BasicBlock* coro_final_bb_ = nullptr;   ///< Final suspend block.
-    llvm::BasicBlock* coro_free_bb_ = nullptr;    ///< `llvm.coro.free` + `slang_rt_coro_free`.
-    llvm::BasicBlock* coro_suspend_bb_ = nullptr; ///< `llvm.coro.end` + `ret ptr %promise`.
-    llvm::Instruction* coro_init_anchor_ = nullptr; ///< Insertion anchor dominated by `coro.begin`.
+    /// @name While a coroutine function is emitted, see coroutine_frame.hpp
+    /// @{
+    bool in_coro_ = false;                        ///< False in plain functions and helpers.
+    bool coro_has_begun_ = true;                  ///< False in the part before the body.
+    llvm::AllocaInst* coro_header_ = nullptr;     ///< FrameHeader, first in the frame.
+    llvm::AllocaInst* coro_operation_ = nullptr;  ///< Room for one operation that waits.
+    llvm::Value* coro_result_ = nullptr;          ///< Where the result goes.
+    llvm::Value* coro_id_ = nullptr;              ///< Token of `llvm.coro.id`.
+    llvm::Value* coro_handle_ = nullptr;          ///< Result of `llvm.coro.begin`.
+    llvm::BasicBlock* coro_end_bb_ = nullptr;     ///< The function has ended.
+    llvm::BasicBlock* coro_free_bb_ = nullptr;    ///< The frame is destroyed.
+    llvm::BasicBlock* coro_suspend_bb_ = nullptr; ///< The thread leaves the function.
+    /// @}
 };
 
 } // namespace slang::codegen

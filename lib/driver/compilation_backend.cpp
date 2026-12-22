@@ -155,7 +155,9 @@ Compilation::library_objects(const hir::HirModule& hir,
                              const codegen::EmitOptions& emit_opts,
                              const std::filesystem::path& directory, bool thin)
 {
-    ModuleKeys keys(modules_, hir, code_options());
+    ModuleKeys keys(modules_, hir,
+                    support::format("{} coroutines={}", code_options(),
+                                    codegen::uses_coroutines(hir)));
     std::vector<std::filesystem::path> objects;
     // What is missing is compiled on all cores, each module in its own
     // LLVM context; the HIR is only read.

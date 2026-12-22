@@ -165,44 +165,40 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 
     bind("slang_rt_coro_alloc", &slang_rt_coro_alloc);
     bind("slang_rt_coro_free", &slang_rt_coro_free);
-    bind("slang_rt_coro_init_frame", &slang_rt_coro_init_frame);
-    bind("slang_rt_coro_spawn_frame", &slang_rt_coro_spawn_frame);
-    bind("slang_rt_coro_run_main", &slang_rt_coro_run_main);
-    bind("slang_rt_coro_prep_yield", &slang_rt_coro_prep_yield);
-    bind("slang_rt_coro_prep_call", &slang_rt_coro_prep_call);
-    bind("slang_rt_coro_prep_wait", &slang_rt_coro_prep_wait);
-    bind("slang_rt_coro_prep_cancel", &slang_rt_coro_prep_cancel);
-    bind("slang_rt_coro_finish_wait", &slang_rt_coro_finish_wait);
-    bind("slang_rt_coro_finish_cancel", &slang_rt_coro_finish_cancel);
     bind("slang_rt_coro_is_cancelled", &slang_rt_coro_is_cancelled);
-    bind("slang_rt_coro_drop_enter", &slang_rt_coro_drop_enter);
-    bind("slang_rt_coro_drop_exit", &slang_rt_coro_drop_exit);
-    bind("slang_rt_coro_mark_result", &slang_rt_coro_mark_result);
     bind("slang_rt_coro_should_yield", &slang_rt_coro_should_yield);
-    bind("slang_rt_coro_preempt_flag", &slang_rt_coro_preempt_flag);
-    bind("slang_rt_coro_enter_blocking", &slang_rt_coro_enter_blocking);
-    bind("slang_rt_coro_exit_blocking", &slang_rt_coro_exit_blocking);
+    bind("slang_rt_coro_yield", &slang_rt_coro_yield);
+    bind("slang_rt_coro_cleanup_enter", &slang_rt_coro_cleanup_enter);
+    bind("slang_rt_coro_cleanup_leave", &slang_rt_coro_cleanup_leave);
+    bind("slang_rt_coro_leave_cancelled", &slang_rt_coro_leave_cancelled);
+    bind("slang_rt_coro_run_main", &slang_rt_coro_run_main);
 
-    bind("slang_rt_task_spawn", &slang_rt_task_spawn);
-    bind("slang_rt_task_wait", &slang_rt_task_wait);
-    bind("slang_rt_task_set_env_dtor", &slang_rt_task_set_env_dtor);
-    bind("slang_rt_task_set_result_dtor", &slang_rt_task_set_result_dtor);
-    bind("slang_rt_task_take", &slang_rt_task_take);
+    bind("slang_rt_task_new", &slang_rt_task_new);
+    bind("slang_rt_task_result", &slang_rt_task_result);
+    bind("slang_rt_task_start", &slang_rt_task_start);
     bind("slang_rt_task_is_done", &slang_rt_task_is_done);
-    bind("slang_rt_task_cancel", &slang_rt_task_cancel);
     bind("slang_rt_task_detach", &slang_rt_task_detach);
+    bind("slang_rt_task_wait", &slang_rt_task_wait);
+    bind("slang_rt_task_wait_start", &slang_rt_task_wait_start);
+    bind("slang_rt_task_wait_finish", &slang_rt_task_wait_finish);
     bind("slang_rt_task_drop", &slang_rt_task_drop);
+    bind("slang_rt_task_drop_start", &slang_rt_task_drop_start);
+    bind("slang_rt_task_drop_finish", &slang_rt_task_drop_finish);
 
     bind("slang_rt_chan_new", &slang_rt_chan_new);
-    bind("slang_rt_chan_set_elem_dtor", &slang_rt_chan_set_elem_dtor);
-    bind("slang_rt_chan_send", &slang_rt_chan_send);
-    bind("slang_rt_chan_recv", &slang_rt_chan_recv);
-    bind("slang_rt_chan_try_recv", &slang_rt_chan_try_recv);
-    bind("slang_rt_chan_try_send", &slang_rt_chan_try_send);
-    bind("slang_rt_chan_close", &slang_rt_chan_close);
-    bind("slang_rt_chan_drop", &slang_rt_chan_drop);
     bind("slang_rt_chan_retain", &slang_rt_chan_retain);
-    bind("slang_rt_coro_yield", &slang_rt_coro_yield);
+    bind("slang_rt_chan_drop", &slang_rt_chan_drop);
+    bind("slang_rt_chan_close", &slang_rt_chan_close);
+    bind("slang_rt_chan_is_closed", &slang_rt_chan_is_closed);
+    bind("slang_rt_chan_send", &slang_rt_chan_send);
+    bind("slang_rt_chan_send_start", &slang_rt_chan_send_start);
+    bind("slang_rt_chan_send_finish", &slang_rt_chan_send_finish);
+    bind("slang_rt_chan_recv", &slang_rt_chan_recv);
+    bind("slang_rt_chan_recv_start", &slang_rt_chan_recv_start);
+    bind("slang_rt_chan_recv_finish", &slang_rt_chan_recv_finish);
+    bind("slang_rt_select", &slang_rt_select);
+    bind("slang_rt_select_start", &slang_rt_select_start);
+    bind("slang_rt_select_finish", &slang_rt_select_finish);
 
     bind("slang_rt_profile_enable", &slang_rt_profile_enable);
     bind("slang_rt_profile_record_alloc", &slang_rt_profile_record_alloc);
@@ -277,12 +273,16 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 
     bind("slang_rt_mutex_new", &slang_rt_mutex_new);
     bind("slang_rt_mutex_lock", &slang_rt_mutex_lock);
+    bind("slang_rt_mutex_lock_start", &slang_rt_mutex_lock_start);
+    bind("slang_rt_mutex_lock_finish", &slang_rt_mutex_lock_finish);
     bind("slang_rt_mutex_try_lock", &slang_rt_mutex_try_lock);
     bind("slang_rt_mutex_unlock", &slang_rt_mutex_unlock);
     bind("slang_rt_mutex_drop", &slang_rt_mutex_drop);
 
     bind("slang_rt_sem_new", &slang_rt_sem_new);
     bind("slang_rt_sem_acquire", &slang_rt_sem_acquire);
+    bind("slang_rt_sem_acquire_start", &slang_rt_sem_acquire_start);
+    bind("slang_rt_sem_acquire_finish", &slang_rt_sem_acquire_finish);
     bind("slang_rt_sem_try_acquire", &slang_rt_sem_try_acquire);
     bind("slang_rt_sem_release", &slang_rt_sem_release);
     bind("slang_rt_sem_drop", &slang_rt_sem_drop);
@@ -291,6 +291,8 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
     bind("slang_rt_wg_add", &slang_rt_wg_add);
     bind("slang_rt_wg_done", &slang_rt_wg_done);
     bind("slang_rt_wg_wait", &slang_rt_wg_wait);
+    bind("slang_rt_wg_wait_start", &slang_rt_wg_wait_start);
+    bind("slang_rt_wg_wait_finish", &slang_rt_wg_wait_finish);
     bind("slang_rt_wg_drop", &slang_rt_wg_drop);
 
     if (auto err = jit.getMainJITDylib().define(
@@ -312,9 +314,10 @@ struct JitEngine::Impl {
 JitEngine::JitEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 JitEngine::~JitEngine()
 {
-    // Detached tasks and worker threads may still run code that is about to be unmapped.
-    slang_rt_tasks_finish();
-    slang_rt_coro_shutdown();
+    // Coroutines run code that is about to be unmapped. When some do not stop in time,
+    // it stays: the process ends soon.
+    if (slang_rt_tasks_finish() == 0)
+        (void)impl_.release();
 }
 
 std::expected<std::unique_ptr<JitEngine>, std::string>
