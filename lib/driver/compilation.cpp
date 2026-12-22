@@ -403,6 +403,7 @@ hir::HirModule Compilation::analyze(const ast::Program& program)
                         map[fn.name] = sema::ForeignFnSummary{
                             .allocates = fn.allocates,
                             .is_suspending = fn.is_suspending,
+                            .has_loop = fn.has_loop,
                             .hides_region = fn.hides_region,
                             .hides_one_coroutine = fn.hides_one_coroutine,
                         };
@@ -447,6 +448,7 @@ hir::HirModule Compilation::analyze(const ast::Program& program)
                 map[fn.name] = sema::ForeignFnSummary{
                     .allocates = fn.allocates,
                     .is_suspending = fn.is_suspending,
+                    .has_loop = fn.has_loop,
                     .hides_region = fn.hides_region,
                     .hides_one_coroutine = fn.hides_one_coroutine,
                 };

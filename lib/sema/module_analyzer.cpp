@@ -134,6 +134,7 @@ void ModuleAnalyzer::pass2_lower_bodies()
             fn.is_cached_foreign = true;
             fn.allocates = sum_it->second.allocates;
             fn.is_suspending = sum_it->second.is_suspending;
+            fn.has_loop = sum_it->second.has_loop;
             fn.hides_region = sum_it->second.hides_region;
             fn.ret_type = sig.ret_type;
             fn.span = sig.ast->span;
