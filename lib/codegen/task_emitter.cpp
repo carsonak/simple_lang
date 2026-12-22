@@ -225,6 +225,13 @@ llvm::Value* TaskEmitter::emit_wait(llvm::Value* task, TypeId result)
     return type->isVoidTy() ? nullptr : e_.builder_.CreateLoad(type, place);
 }
 
+llvm::Value* TaskEmitter::emit_done_within(llvm::Value* task, llvm::Value* nanoseconds)
+{
+    llvm::Value* is_done = CoroutineCalls(e_).emit_operation(
+        "slang_rt_task_done_within", {task, nanoseconds}, e_.i32_ty_, Cancel::Possible);
+    return e_.builder_.CreateIsNotNull(is_done);
+}
+
 void TaskEmitter::emit_cancel(llvm::Value* task)
 {
     (void)CoroutineCalls(e_).emit_operation("slang_rt_task_drop", {task}, e_.void_ty_,

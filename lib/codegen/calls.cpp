@@ -6,6 +6,8 @@
 #include "channel_emitter.hpp"
 #include "coroutine_calls.hpp"
 #include "task_emitter.hpp"
+
+#include "slang/support/format.hpp"
 #include "formatting.hpp"
 #include "hashing.hpp"
 #include "intrinsics.hpp"
@@ -163,6 +165,9 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty)
         return CoroutineCalls(e_).emit_indirect_call(clo, args, res_ty);
     }
 
+    // Leaving the call out would make a program that is silently wrong.
+    e_.report_internal_error(
+        support::format("no code for the call of '{}'", call.callee_name));
     return nullptr;
 }
 
@@ -239,6 +244,10 @@ CallEmitter::emit_ownership_builtin(const HirCall& call, TypeId res_ty)
             e_.rt_fn("slang_rt_task_is_done", e_.i32_ty_, {e_.ptr_ty_}),
             {e_.emit_borrow(call.args[0].get())});
         return e_.builder_.CreateICmpNE(r, llvm::ConstantInt::get(e_.i32_ty_, 0));
+    }
+    if (call.callee_name == "slang_rt_task_done_within") {
+        return TaskEmitter(e_).emit_done_within(e_.emit_borrow(call.args[0].get()),
+                                                e_.emit_expr(call.args[1].get()));
     }
     if (call.callee_name == "slang_rt_task_cancel" && !call.args.empty()) {
         TaskEmitter(e_).emit_cancel(e_.emit_expr(call.args[0].get()));

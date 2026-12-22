@@ -4,31 +4,26 @@
 #include "io_handle.hpp"
 
 #include "scheduler.hpp"
+#include "system_io.hpp"
 #include "worker.hpp"
 
 #include "slang/runtime/rt_panic.h"
 
-#include <cerrno>
-#include <fcntl.h>
-#include <poll.h>
 #include <string>
 #include <system_error>
-#include <unistd.h>
 
 namespace slang::rt {
 
 IoHandle::IoHandle(int fd) noexcept : fd_(fd)
 {
-    const int flags = ::fcntl(fd, F_GETFL);
-    if (flags >= 0 && (flags & O_NONBLOCK) == 0)
-        (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    make_non_blocking(fd);
 }
 
 IoHandle::~IoHandle()
 {
     if (Descriptor* const watched = watched_.load())
         Scheduler::current()->events().close(*watched);
-    (void)::close(fd_); // even when it fails the descriptor is gone
+    close_descriptor(fd_);
 }
 
 Descriptor& IoHandle::watched()
@@ -51,12 +46,8 @@ Descriptor& IoHandle::watched()
 
 void IoHandle::wait_in_thread(Side side) const
 {
-    pollfd wanted{};
-    wanted.fd = fd_;
-    wanted.events = side == Side::Read ? POLLIN : POLLOUT;
     const BlockingScope makes_up_for_this_worker;
-    while (::poll(&wanted, 1, -1) < 0 && errno == EINTR) {
-    }
+    wait_until_ready(fd_, side);
 }
 
 } // namespace slang::rt

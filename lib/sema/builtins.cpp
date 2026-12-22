@@ -7,6 +7,7 @@
 #include "calls.hpp"
 #include "channels.hpp"
 #include "constants.hpp"
+#include "generics.hpp"
 #include "module_analyzer.hpp"
 
 #include "json_derive.hpp"
@@ -498,32 +499,59 @@ Builtins::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
     if (std::holds_alternative<ChanType>(a_.mod_.types.get(recv_ty).kind) &&
         method != "dup")
         return Channels(a_).lower_method(value_of(std::move(recv)), method, call, span);
-    if (std::holds_alternative<TaskType>(a_.mod_.types.get(recv_ty).kind)) {
-        static constexpr std::array<std::string_view, 3> kMethods{
-            "is_done", "cancel", "detach"};
-        if (std::ranges::find(kMethods, method) == kMethods.end() ||
-            !call.args.empty()) {
-            a_.report_once(Code::S0030,
-                        support::format("a task has no method '{}'", method),
-                        span,
-                        method == "wait" ? "write 'wait task'"
-                                         : "it has is_done(), cancel(), and "
-                                           "detach()");
+    if (std::holds_alternative<TaskType>(a_.mod_.types.get(recv_ty).kind))
+        return lower_task_method(value_of(std::move(recv)), method, call, span);
+    return nullptr;
+}
+
+std::unique_ptr<HirExpr>
+Builtins::lower_task_method(std::unique_ptr<HirExpr> task, std::string_view method,
+                            const ast::CallExpr& call, source::SourceSpan span)
+{
+    if (method == "wait_timeout") {
+        const std::string in_std = "std.time.wait_timeout";
+        if (!a_.fn_sigs_.contains(in_std)) {
+            a_.report_once(Code::S0030, "'wait_timeout' needs a length of time", span,
+                           "import std.time, and give it for example time.seconds(1)");
             return a_.error_expr(span);
         }
-        if (method == "cancel")
-            a_.cur_fn_->is_suspending = true;
-        HirCall hc;
-        hc.callee_name = support::format("slang_rt_task_{}", method);
-        hc.args.push_back(value_of(std::move(recv)));
-        return std::make_unique<HirExpr>(HirExpr{
-            .type = method == "is_done" ? a_.mod_.types.bool_ty()
-                                        : a_.mod_.types.void_ty(),
-            .span = span,
-            .kind = std::move(hc),
-        });
+        const TypeId result =
+            std::get<TaskType>(a_.mod_.types.get(task->type).kind).result;
+        const std::string target =
+            Generics(a_).instantiate_generic_fun(in_std, {result}, span);
+        if (target.empty())
+            return a_.error_expr(span);
+        return Calls(a_).build_direct_call(target, std::move(task),
+                                           CallSite{.args = call.args, .span = span});
     }
-    return nullptr;
+    // Only for the function above, which says what a time limit is.
+    const bool is_timed =
+        method == "is_done_within" && a_.cur_module_prefix_.starts_with("std.");
+    static constexpr std::array<std::string_view, 3> kMethods{"is_done", "cancel",
+                                                              "detach"};
+    if (!is_timed && (std::ranges::find(kMethods, method) == kMethods.end() ||
+                      !call.args.empty())) {
+        a_.report_once(Code::S0030,
+                       support::format("a task has no method '{}'", method), span,
+                       method == "wait" ? "write 'wait task'"
+                                        : "it has is_done(), cancel(), detach(), and "
+                                          "wait_timeout(time)");
+        return a_.error_expr(span);
+    }
+    if (method == "cancel" || is_timed)
+        a_.cur_fn_->is_suspending = true;
+    HirCall hc;
+    hc.callee_name = is_timed ? "slang_rt_task_done_within"
+                              : support::format("slang_rt_task_{}", method);
+    hc.args.push_back(std::move(task));
+    if (is_timed)
+        hc.args.push_back(a_.lower_expr(call.args[0], a_.mod_.types.i64_ty()));
+    return std::make_unique<HirExpr>(HirExpr{
+        .type = method == "is_done" || is_timed ? a_.mod_.types.bool_ty()
+                                                : a_.mod_.types.void_ty(),
+        .span = span,
+        .kind = std::move(hc),
+    });
 }
 
 std::unique_ptr<HirExpr>

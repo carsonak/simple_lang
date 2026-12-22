@@ -65,6 +65,7 @@ bool expr_uses_coro(const HirExpr* expr)
                     k.callee_name == "slang_rt_task_wait" ||
                     k.callee_name == "slang_rt_task_take" ||
                     k.callee_name == "slang_rt_task_cancel" ||
+                    k.callee_name == "slang_rt_task_done_within" ||
                     k.callee_name == "slang_rt_coro_yield")
                     return true;
                 if (expr_uses_coro(k.callee_expr.get()) ||

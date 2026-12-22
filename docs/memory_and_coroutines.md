@@ -106,6 +106,7 @@ A function does not say whether it may wait. Every function is declared with `fu
   - `t.cancel()` asks the task to end and waits until its destructors have run. A task handle that is destroyed does the same.
   - `t.detach()`, or `cor foo(x);` as a statement, lets the task run without a handle.
   - `t.is_done()` tells whether `wait t` would return at once.
+  - `t.wait_timeout(d)` waits for at most the `time.Duration` `d`. It gives a `Result![T, Task![T]]`: `Ok` with the result, or `Err` with the task, which goes on and can be waited for again, cancelled or detached.
 - `yield;` lets every other ready coroutine go first.
 
 A coroutine that waits, for a task, a channel or a lock of `std.sync`, gives its thread to others. A cancelled task notices it at its next wait or in a loop, runs its destructors, and ends. Destructors themselves are never cut short.

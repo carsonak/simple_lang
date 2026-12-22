@@ -42,6 +42,12 @@ public:
     /// @return The result, or null for void.
     llvm::Value* emit_wait(llvm::Value* task, TypeId result);
 
+    /// @brief Emits waiting for the end of a task for a limited time.
+    /// @param task Handle, which stays with the caller.
+    /// @param nanoseconds The time.
+    /// @return Whether the task is done, as an `i1`.
+    llvm::Value* emit_done_within(llvm::Value* task, llvm::Value* nanoseconds);
+
     /// @brief Emits cancelling a task and waiting for its destructors: `t.cancel()` and the
     ///        destructor of a handle.
     /// @param task Handle, which this takes.

@@ -223,6 +223,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 
     bind("slang_rt_os_open", &slang_rt_os_open);
     bind("slang_rt_os_close", &slang_rt_os_close);
+    bind("slang_rt_os_error_kind", &slang_rt_os_error_kind);
     bind("slang_rt_os_read", &slang_rt_os_read);
     bind("slang_rt_os_write", &slang_rt_os_write);
     bind("slang_rt_os_pread", &slang_rt_os_pread);

@@ -142,6 +142,13 @@ pub fun hours(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_HOUR }; 
 @[unsafe]
 pub fun sleep(duration: Duration) { slang_rt_time_sleep(duration.ns); }
 
+/// `task.wait_timeout(limit)`: what the task returns if it ends in time, or else the
+/// task itself, which goes on. The limit starts now; one that is not above 0 only looks.
+pub fun wait_timeout![T](task: Task![T], limit: Duration) -> Result![T, Task![T]] {
+    if task.is_done_within(limit.ns) { return Result![T, Task![T]].Ok(wait task); }
+    return Result![T, Task![T]].Err(move task);
+}
+
 /// A point on a clock that never goes backwards, for measuring. It says
 /// nothing about the time of day.
 @[derive(Ord)]

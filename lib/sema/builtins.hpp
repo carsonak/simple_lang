@@ -84,6 +84,17 @@ public:
         std::string_view method, const ast::CallExpr& call,
         source::SourceSpan span);
 
+    /// @brief Lowers a method of a task: `is_done`, `cancel`, `detach` or `wait_timeout`.
+    /// @param task Its handle.
+    /// @param method Name of the method.
+    /// @param call Call with the arguments.
+    /// @param span Where it is written.
+    /// @return The call; an error expression after a report.
+    std::unique_ptr<hir::HirExpr> lower_task_method(std::unique_ptr<hir::HirExpr> task,
+                                                    std::string_view method,
+                                                    const ast::CallExpr& call,
+                                                    source::SourceSpan span);
+
     /// @brief Lends a `String` as a `str`, or as its bytes.
     /// @param target The `String`, or a pointer to it.
     /// @param as_bytes Whether the bytes are wanted.

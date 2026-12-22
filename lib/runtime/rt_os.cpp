@@ -277,6 +277,30 @@ int32_t slang_rt_os_close(int32_t fd)
     return ::close(fd) < 0 ? -errno : 0;
 }
 
+int32_t slang_rt_os_error_kind(int32_t error)
+{
+    switch (error) {
+    case ENOENT:
+        return 1;
+    case EACCES:
+    case EPERM:
+        return 2;
+    case EEXIST:
+        return 3;
+    case EAGAIN:
+#if EWOULDBLOCK != EAGAIN
+    case EWOULDBLOCK:
+#endif
+        return 4;
+    case EPIPE:
+        return 5;
+    case EINVAL:
+        return 6;
+    default:
+        return 0;
+    }
+}
+
 int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len)
 {
     if (len <= 0)

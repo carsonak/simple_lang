@@ -24,6 +24,7 @@ set(
     coro/mutex.cpp
     coro/outside_events.cpp
     coro/program.cpp
+    coro/posix_io.cpp
     coro/program_settings.cpp
     coro/ready_queue.cpp
     coro/real_sync.cpp
@@ -37,6 +38,7 @@ set(
     coro/task_join.cpp
     coro/timer_heap.cpp
     coro/turn_hooks.cpp
+    coro/usable_cores.cpp
     coro/wait_group.cpp
     coro/worker.cpp
     coro/worker_pool.cpp

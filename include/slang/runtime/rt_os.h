@@ -24,6 +24,12 @@ int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags,
 /// @return `0` on success, or `-errno` on failure.
 int32_t slang_rt_os_close(int32_t fd);
 
+/// @brief What an error of the system means, numbered the same on every system.
+/// @param error The system's number, not negated.
+/// @return 1 not found, 2 not permitted, 3 exists already, 4 would block, 5 broken pipe,
+///         6 invalid argument, or 0 for all others.
+int32_t slang_rt_os_error_kind(int32_t error);
+
 /// @brief Reads up to @p len bytes from @p fd into @p buf.
 /// @param fd File descriptor.
 /// @param buf Destination buffer.
