@@ -1,5 +1,7 @@
 /// Text that grows (`String`) and the buffer that formatting writes to (`FmtBuf`).
 
+extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
+
 /// Text that owns its bytes and can grow. They are always valid UTF-8.
 ///
 /// `String(text)` copies `text`, `f"..."` makes one, and `s as str` or `s[..]`
@@ -16,7 +18,7 @@ pub struct String {
     pub fun new(cap: usize = 0) -> Self {
         const arena = Arena.current@(region: active_region())();
         return String.{
-            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(cap, 1); },
             length: 0,
             cap: cap,
             arena: arena,
@@ -37,7 +39,7 @@ pub struct String {
         if self.arena.uses(from) {
             const dest = Arena.of(to);
             if self.cap > 0 {
-                self.data = dest.copy_in(self.data, self.cap);
+                self.data = dest.copy_in(self.data, self.cap, 1);
             }
             self.arena = dest;
         }

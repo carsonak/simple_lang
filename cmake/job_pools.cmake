@@ -1,19 +1,19 @@
 include_guard(GLOBAL)
 
-# Limits Ninja's parallel jobs to what fits in memory. Ninja's own -j can lower
-# these limits but not raise them.
+# Limits Ninja's parallel jobs to what fits in memory. Ninja's own -j can lower these limits but not
+# raise them.
 
-# Highest memory of one job, measured in Debug builds. Compiling takes up to
-# 440 MiB with Clang. GCC takes about 630 MiB, and 960 MiB for two files, partly
-# the precompiled header that all jobs share.
+# Highest memory of one job, measured in Debug builds. Compiling takes up to 440 MiB with Clang. GCC
+# takes about 630 MiB, and 960 MiB for two files, partly the precompiled header that all jobs share.
 set(_slang_compile_mb 768)
 set(_slang_link_mb 1024)
 # Left for the system and everything else that runs
 set(_slang_reserve_mb 1024)
 
 # slang_memory_limit(<out-var>)
-# Memory that this process may use, in MiB: all of the machine's, or the limit
-# of its control group (containers, systemd) when that is lower.
+#
+# Memory that this process may use, in MiB: all of the machine's, or the limit of its control group
+# (containers, systemd) when that is lower.
 function(slang_memory_limit out_var)
     cmake_host_system_information(RESULT limit QUERY TOTAL_PHYSICAL_MEMORY)
     if(EXISTS /proc/self/cgroup)

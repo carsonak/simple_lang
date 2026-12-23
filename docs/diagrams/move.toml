@@ -1,0 +1,46 @@
+title = "Before the call, book owns the text. After wrap(move book), gift owns the same text and book is empty."
+
+[[groups]]
+label = "before the call"
+accent = "slate"
+rows = [
+  [
+    { id = "book", title = "`book`", badge = "OWNER", accent = "emerald", lines = [
+      "in `main`",
+    ] },
+  ],
+  [
+    { id = "text", title = "`\"Atlas\"`", accent = "blue", lines = [
+      "the text, in memory",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "after `wrap(move book)`"
+accent = "slate"
+rows = [
+  [
+    { id = "empty", title = "`book`", badge = "EMPTY", faded = true, lines = [
+      "using it: `S0012`",
+    ] },
+    { id = "gift", title = "`gift`", badge = "OWNER", accent = "emerald", lines = [
+      "in `wrap`",
+    ] },
+  ],
+  [
+    { id = "same", title = "`\"Atlas\"`", accent = "blue", lines = [
+      "the same text, not a copy",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "book.bottom"
+to = "text.top"
+accent = "emerald"
+
+[[edges]]
+from = "gift.bottom"
+to = "same.top"
+accent = "emerald"

@@ -4,9 +4,9 @@ fun f(n: i64, c: Chan![i64]) {
     _ = <-n;    //~ S0013
     n <- 1;     //~ S0013
     select {
-        x <- n { }          //~ S0013
-        y, ok <- "text" { } //~ S0013
-        n <- 1 { }          //~ S0013
-        z <- c { }
+        const x <- n { }          //~ S0013
+        const y, ok <- "text" { } //~ S0013
+        n <- 1 { }                //~ S0013
+        const z <- c { }
     }
 }

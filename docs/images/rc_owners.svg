@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 265" width="880" height="265" role="img">
+<title>Two readers own one book, and the count is 2. When Bob ends, the count is 1. When Ann ends, the count is 0 and drop runs.</title>
+<style>text{font-family:Helvetica, Arial, 'Liberation Sans', sans-serif}.mono{font-family:Menlo, Consolas, 'DejaVu Sans Mono', monospace}rect{stroke-width:2}.arrow{fill:none!important;stroke-width:2.5}.canvas{fill:#ffffff}.group{fill:#f1f5f9}.card{fill:#ffffff}.rule{fill:#cbd5e1}.strong{fill:#0f172a}.text{fill:#334155}.fill-blue{fill:#1d4ed8}.line-blue{stroke:#1d4ed8}.fill-cyan{fill:#0e7490}.line-cyan{stroke:#0e7490}.fill-emerald{fill:#047857}.line-emerald{stroke:#047857}.fill-amber{fill:#b45309}.line-amber{stroke:#b45309}.fill-violet{fill:#6d28d9}.line-violet{stroke:#6d28d9}.fill-rose{fill:#be123c}.line-rose{stroke:#be123c}.fill-slate{fill:#475569}.line-slate{stroke:#475569}.rule{stroke:#cbd5e1}@media(prefers-color-scheme:dark){.canvas{fill:#0b1120}.group{fill:#0f172a}.card{fill:#172236}.rule{fill:#334155}.strong{fill:#ffffff}.text{fill:#e2e8f0}.fill-blue{fill:#60a5fa}.line-blue{stroke:#60a5fa}.fill-cyan{fill:#22d3ee}.line-cyan{stroke:#22d3ee}.fill-emerald{fill:#34d399}.line-emerald{stroke:#34d399}.fill-amber{fill:#fbbf24}.line-amber{stroke:#fbbf24}.fill-violet{fill:#c084fc}.line-violet{stroke:#c084fc}.fill-rose{fill:#fb7185}.line-rose{stroke:#fb7185}.fill-slate{fill:#94a3b8}.line-slate{stroke:#94a3b8}.rule{stroke:#334155}}</style>
+<defs><marker id="head-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-cyan"/></marker><marker id="head-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-emerald"/></marker></defs>
+<rect width="880" height="265" rx="12" class="canvas"/>
+<rect x="20" y="20" width="310.703" height="225" rx="8" class="group"/>
+<text x="36.0" y="47" font-size="14" font-weight="700" textLength="108.1" lengthAdjust="spacingAndGlyphs" class="fill-slate">both are reading</text>
+<rect x="354.703" y="20" width="236.76" height="225" rx="8" class="group"/>
+<text x="370.7" y="47" font-size="14" font-weight="700" textLength="111.7" lengthAdjust="spacingAndGlyphs" class="fill-slate">Bob's block ends</text>
+<rect x="615.463" y="20" width="244.537" height="225" rx="8" class="group"/>
+<text x="631.5" y="47" font-size="14" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="mono fill-slate">main</text>
+<text x="669.3" y="47" font-size="14" font-weight="700" textLength="32.2" lengthAdjust="spacingAndGlyphs" class="fill-slate">ends</text>
+<rect x="36" y="64" width="131.351" height="40" rx="8" class="card line-emerald"/>
+<text x="52.0" y="90" font-size="15" font-weight="700" textLength="72.2" lengthAdjust="spacingAndGlyphs" class="mono strong">ann.book</text>
+<rect x="183.351" y="64" width="131.351" height="40" rx="8" class="card line-cyan"/>
+<text x="199.4" y="90" font-size="15" font-weight="700" textLength="72.2" lengthAdjust="spacingAndGlyphs" class="mono strong">bob.book</text>
+<rect x="36" y="156" width="278.703" height="73" rx="8" class="card line-blue"/>
+<text x="52.0" y="182" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">Book</text>
+<text x="236.5" y="181" font-size="11" font-weight="700" textLength="62.2" lengthAdjust="spacingAndGlyphs" class="fill-blue">2 OWNERS</text>
+<path d="M36 196l278.703 0" class="rule"/>
+<text x="52.0" y="218" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">"Atlas"</text>
+<rect x="370.703" y="64" width="204.76" height="40" rx="8" class="card line-emerald"/>
+<text x="386.7" y="90" font-size="15" font-weight="700" textLength="72.2" lengthAdjust="spacingAndGlyphs" class="mono strong">ann.book</text>
+<rect x="370.703" y="156" width="204.76" height="73" rx="8" class="card line-blue"/>
+<text x="386.7" y="182" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">Book</text>
+<text x="505.0" y="181" font-size="11" font-weight="700" textLength="54.4" lengthAdjust="spacingAndGlyphs" class="fill-blue">1 OWNER</text>
+<path d="M370.703 196l204.76 0" class="rule"/>
+<text x="386.7" y="218" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">"Atlas"</text>
+<rect x="631.463" y="64" width="212.537" height="40" rx="8" class="card line-slate" stroke-dasharray="6 4"/>
+<text x="647.5" y="90" font-size="15" font-weight="700" textLength="52.2" lengthAdjust="spacingAndGlyphs" class="strong">nobody</text>
+<rect x="631.463" y="156" width="212.537" height="73" rx="8" class="card line-rose" stroke-dasharray="6 4"/>
+<text x="647.5" y="182" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">Book</text>
+<text x="765.8" y="181" font-size="11" font-weight="700" textLength="62.2" lengthAdjust="spacingAndGlyphs" class="fill-rose">0 OWNERS</text>
+<path d="M631.463 196l212.537 0" class="rule"/>
+<text x="647.5" y="218" font-size="14" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="mono text">drop</text>
+<text x="685.1" y="218" font-size="14" textLength="27.2" lengthAdjust="spacingAndGlyphs" class="text">runs</text>
+<path d="M101.676 104L101.676 156" class="arrow line-emerald" marker-end="url(#head-emerald)"/>
+<path d="M249.027 104L249.027 156" class="arrow line-cyan" marker-end="url(#head-cyan)"/>
+<path d="M473.083 104L473.083 156" class="arrow line-emerald" marker-end="url(#head-emerald)"/>
+</svg>

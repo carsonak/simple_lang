@@ -1,0 +1,112 @@
+/// @file
+/// @brief Implementation of the check of `extern` signatures.
+
+#include "extern_signatures.hpp"
+
+#include "slang/ast/declarations.hpp"
+#include "slang/diag/codes.hpp"
+#include "slang/hir/module.hpp"
+#include "slang/hir/packed.hpp"
+#include "slang/support/format.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <variant>
+
+namespace slang::sema {
+namespace {
+
+using namespace slang::hir;
+using diag::Code;
+
+/// @brief Finds a struct whose fields may be stored in another order than declared, in a type that
+///        crosses to another language: the other language reads the fields where it declared them.
+/// @param mod The module, for its types and structs.
+/// @param type A parameter or result type of an `extern` function.
+/// @return The struct, through pointers and arrays, or kInvalidTypeId.
+TypeId reorderable_struct(const HirModule& mod, TypeId type) {
+  const auto& kind = mod.types.get(type).kind;
+  if (const auto* p = std::get_if<PointerType>(&kind))
+    return reorderable_struct(mod, p->pointee);
+  if (const auto* a = std::get_if<ArrayType>(&kind))
+    return reorderable_struct(mod, a->elem);
+  const auto* st = std::get_if<StructType>(&kind);
+  if (st == nullptr)
+    return kInvalidTypeId;
+  const HirStruct& hs = mod.structs[st->struct_id];
+  return hs.keeps_order || hs.is_packed ? kInvalidTypeId : type;
+}
+
+/// @brief The widest vectors that every processor has registers for, and the widest numbers of C.
+constexpr std::uint32_t kMostBitsInC = 128;
+
+/// @brief Tells whether a value means the same to a C function as to the program.
+/// @param mod The module, for its types and structs.
+/// @param type The value's type. What a pointer leads to does not count.
+/// @param is_part Whether the value is a part of a struct or an array.
+/// @return `true` for what C has too: numbers, pointers, and structs and arrays of those.
+bool is_known_to_c(const HirModule& mod, TypeId type, bool is_part = false) {
+  const auto part_is_known = [&mod](TypeId part) {
+    return is_known_to_c(mod, part, true);
+  };
+  const auto& kind = mod.types.get(type).kind;
+  if (const auto* array = std::get_if<ArrayType>(&kind))
+    return part_is_known(array->elem);
+  if (const auto* vector = std::get_if<SimdType>(&kind)) {
+    // For other vectors, and for structs that hold one, C compilers go by their own options
+    return !is_part && plain_bits(mod, vector->elem).value_or(0) * vector->lanes == kMostBitsInC;
+  }
+  if (const auto* structure = std::get_if<StructType>(&kind)) {
+    const HirStruct& hs = mod.structs[structure->struct_id];
+    if (!hs.is_packed)
+      return std::ranges::all_of(hs.fields, part_is_known, &HirStructField::type);
+  }
+  if (const auto bits = plain_bits(mod, type))
+    return *bits <= kMostBitsInC;
+  return std::holds_alternative<PointerType>(kind) || std::holds_alternative<RawPtrType>(kind) ||
+         std::holds_alternative<CharType>(kind) || std::holds_alternative<VoidType>(kind) ||
+         std::holds_alternative<NeverType>(kind) || std::holds_alternative<ErrorType>(kind);
+}
+
+/// @brief Suggests what to pass instead of a value that C does not know.
+/// @param mod The module, for its types.
+/// @param type The value's type.
+/// @return Text for a hint.
+std::string replacement_for(const HirModule& mod, TypeId type) {
+  const auto& kind = mod.types.get(type).kind;
+  if (std::holds_alternative<FunctionType>(kind))
+    return "C cannot call a function of the program";
+  if (std::holds_alternative<StrType>(kind) || std::holds_alternative<SliceType>(kind))
+    return "pass the address of the first element as 'RawPtr', and the length";
+  return support::format("pass a pointer, '*{}'", mod.types.to_string(type));
+}
+
+} // namespace
+
+void check_extern_signature(ModuleAnalyzer& sema, const FnSig& sig) {
+  const HirModule& mod = sema.mod_;
+  // The runtime is made for the language: it knows a `str` and a `bigint`.
+  const bool is_for_the_runtime = sig.ast->name.starts_with("slang_rt_");
+  const auto check = [&](TypeId type, source::SourceSpan span) {
+    if (const TypeId reordered = reorderable_struct(mod, type); reordered != kInvalidTypeId) {
+      const std::string name = mod.types.to_string(reordered);
+      sema.report_once(Code::S0065,
+                       support::format("'{}' is passed to another language, but "
+                                       "its fields may be stored in any order",
+                                       name),
+                       span, support::format("mark '{}' with '@[layout(c)]'", name));
+    } else if (!is_for_the_runtime && !is_known_to_c(mod, type)) {
+      sema.report_once(Code::S0067,
+                       support::format("'{}' cannot be passed to another language by value",
+                                       mod.types.to_string(type)),
+                       span, replacement_for(mod, type));
+    }
+  };
+  check(sig.ret_type, sig.ast->span);
+  for (std::size_t i = 0; i < sig.ast->params.size(); ++i)
+    check(sig.param_types[i], sig.ast->params[i].span);
+}
+
+} // namespace slang::sema

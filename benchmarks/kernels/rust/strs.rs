@@ -1,7 +1,9 @@
 //! Makes short texts with two numbers in them.
 
 fn size(usual: i64) -> i64 {
-    std::env::args().nth(1).map_or(usual, |text| text.parse().unwrap())
+    std::env::args()
+        .nth(1)
+        .map_or(usual, |text| text.parse().unwrap())
 }
 
 fn main() {

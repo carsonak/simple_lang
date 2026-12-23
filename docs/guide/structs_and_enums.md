@@ -1,115 +1,187 @@
 # Structs, enums, and interfaces
 
-## Structs
+Every animal in the zoo has a card at its fence, with a name, an age and a weight. The keeper has a list of meals, where each one is hay, or fish, or nothing today. And there is a rule for the show at noon: whoever can do a trick may take part, seal or parrot.
+
+The first is a thing with several parts, the second is one of several things, and the third asks only what somebody can do. simple_lang has a kind of type for each: **structs**, **enums** and **interfaces**. With them, a program speaks of animals and meals and not only of numbers and texts.
+
+## At a glance
+
+- A `struct` has several values at once, each with a name.
+- An `enum` is one of several cases, and a case can carry values. `match` takes it apart.
+- Functions inside of a type are its **methods**. `self` is the value that they are called on.
+- An `interface` lists methods. A type that has them fits, whether it says so or not.
+- There is no inheritance. Types are put together from others, and interfaces say what they have in common.
+
+## Several values with names: `struct`
 
 ```slang run
-struct Point {
-    x: f64;
-    y: f64;
-
-    fun length(self: *Self) -> f64 {
-        return (self.x * self.x + self.y * self.y) ** 0.5;
-    }
-
-    fun scale(self: *mut Self, factor: f64) {
-        self.x *= factor;
-        self.y *= factor;
-    }
+struct Animal {
+    name: str;
+    age: i64;
+    weight: f64; // in kilograms
 }
 
 fun main() {
-    var p = Point.{ x: 3.0, y: 4.0 };
-    p.scale(2.0);
-    println(f"{p.length()} {p.x}");
-    println(f"{p}");
+    var rosie = Animal.{ name: "Rosie", age: 9, weight: 3200.0 };
+    rosie.age += 1; // a birthday
+    println(f"{rosie.name} is {rosie.age} years old");
+    println(f"{rosie}"); // a whole struct can be shown too
 }
 ```
 
 ```text output
-10 6
-Point.{ x: 6, y: 8 }
+Rosie is 10 years old
+Animal.{ name: "Rosie", age: 10, weight: 3200 }
 ```
 
-A struct groups values under names. `Point.{ ... }` makes one, and names every field. Functions inside of it are methods: `self` is the value before the dot. `*Self` can only look at it, and `*mut Self` can change it.
+`Animal` is a type of your own, and `name`, `age` and `weight` are its **fields**. `Animal.{ ... }` makes a value. It names every field, so nobody can mix up the age and the weight, and a forgotten one is an error ([`S0017`](../errors/S0017.md)).
 
-## Constructors
+Where the type is clear from what is around it, you can leave its name out: `const rosie: Animal = .{ name: "Rosie", age: 9, weight: 3200.0 };`.
 
-When making a value takes more than filling in fields, write `new`. `Type(...)` calls it:
+## Methods: `self`
+
+What belongs to an animal can stand inside of its type. Such functions are **methods**, and they are called with a dot:
 
 ```slang run
-struct Counter {
-    count: i64;
-    step: i64;
+struct Animal {
+    name: str;
+    weight: f64;
 
-    fun new(step: i64) -> Self {
-        return Counter.{ count: 0, step: step };
+    /// Kilograms of food for one day.
+    fun food(self: *Self) -> f64 {
+        return self.weight / 20.0;
     }
 
-    fun next(self: *mut Self) -> i64 {
-        self.count += self.step;
-        return self.count;
+    fun feed(self: *mut Self) {
+        self.weight += self.food() / 10.0;
     }
 }
 
 fun main() {
-    var counter = Counter(5);
-    _ = counter.next();
-    println(f"{counter.next()}");
+    var rosie = Animal.{ name: "Rosie", weight: 3200.0 };
+    println(f"{rosie.name} gets {rosie.food()} kg");
+    rosie.feed();
+    println(f"and now has {rosie.weight} kg");
 }
 ```
 
 ```text output
-10
+Rosie gets 160 kg
+and now has 3216 kg
 ```
 
-`_ =` says that the result is not needed. Without a `new`, `Point()` is the zero value: every field is zero.
+`self` is the value before the dot, and `Self` is short for the type that the method belongs to. As with [pointers](functions.md#changing-something-of-the-caller-mut-t) in other functions, `self: *Self` only looks at the value, while `self: *mut Self` can change it. In the call you write neither `.&` nor `.&mut`, since the dot does that.
 
-## Enums
+A `const` cannot be fed, because `feed` would change it:
 
-A value of an enum is one of several variants, and a variant can carry values:
+```slang reject=S0005
+struct Animal {
+    weight: f64;
+    fun feed(self: *mut Self) { self.weight += 1.0; }
+}
+
+fun main() {
+    const rosie = Animal.{ weight: 3200.0 };
+    rosie.feed(); // S0005: `feed` changes `rosie`, which is a `const`
+    println(rosie.weight);
+}
+```
+
+## Making a value: `new`
+
+Sometimes making a value takes more than filling in fields, or some fields always start the same. Then write a function `new` in the type. `Type(...)` calls it:
 
 ```slang run
-enum Shape {
-    Dot,
-    Circle(f64),
-    Box(f64, f64),
+struct Animal {
+    name: str;
+    age: i64;
+    visits: i64;
 
-    fun area(self: *Self) -> f64 {
+    fun new(name: str, age: i64 = 0) -> Self {
+        return Animal.{ name: name, age: age, visits: 0 }; // `visits` always starts at 0
+    }
+
+    fun visit(self: *mut Self) -> i64 {
+        self.visits += 1;
+        return self.visits;
+    }
+}
+
+fun main() {
+    var baby = Animal("Momo"); // calls `new`
+    _ = baby.visit();          // `_ =`: the result is not needed here
+    println(f"{baby.name}, {baby.age} years, {baby.visit()} visits");
+}
+```
+
+```text output
+Momo, 0 years, 2 visits
+```
+
+A type without a `new` can be called too, without arguments: `Animal()` is then the zero value, with `0` or empty text in every field.
+
+> [!NOTE]
+> `_ = baby.visit();` throws a result away on purpose. A result that is ignored without a word is an error ([`S0037`](../errors/S0037.md)), because it usually means that somebody forgot something.
+
+## One of several: `enum`
+
+A meal is hay, or a number of fish, or a mix of two things. It is never two of these at once, and a struct with fields for all of them would leave open which ones count. An **enum** lists the cases, its **variants**, and each one carries just what it needs:
+
+```slang run
+enum Meal {
+    Nothing,
+    Hay(f64),       // kilograms
+    Fish(i64),      // how many
+    Mix(str, str),
+
+    fun show(self: *Self) -> String {
         return match self.* {
-            Shape.Dot => 0.0,
-            Shape.Circle(radius) => 3.14159 * radius * radius,
-            Shape.Box(width, height) => width * height,
+            Meal.Nothing => String("a rest day"),
+            Meal.Hay(kilos) => f"{kilos} kg of hay",
+            Meal.Fish(count) => f"{count} fish",
+            Meal.Mix(first, second) => f"{first} with {second}",
         };
     }
 }
 
 fun main() {
-    for shape <- [Shape.Dot, Shape.Circle(1.0), Shape.Box(2.0, 3.5)] {
-        println(f"{shape.area():.2f}");
+    for meal <- [Meal.Hay(160.0), Meal.Fish(12), Meal.Mix("fruit", "nuts"), Meal.Nothing] {
+        println(meal.show());
     }
 }
 ```
 
 ```text output
-0.00
-3.14
-7.00
+160 kg of hay
+12 fish
+fruit with nuts
+a rest day
 ```
 
-`match` takes a value apart and gives its parts names. It has to handle every variant. When a variant is added later, the compiler shows each `match` that does not know it yet:
+`match` finds out which variant it is, and gives names to the values that it carries. `kilos` exists only in the arm of `Hay`, so the program cannot ask a rest day for its kilograms.
+
+The compiler knows all variants, and a `match` has to handle each of them. No `_` is needed, and it is better without one. When somebody adds a variant later, the compiler shows every place that does not know it yet:
 
 ```slang reject=S0033
-enum Light { Red, Yellow, Green }
+enum Meal { Nothing, Hay(f64), Fish(i64), Insects(i64) } // `Insects` is new
 
-fun may_go(light: Light) -> bool {
-    return match light {
-        Light.Red => false,
-        Light.Green => true,
-    };
+fun has_to_thaw(meal: Meal) -> bool {
+    return match meal {
+        Meal.Nothing => false,
+        Meal.Hay(_) => false,
+        Meal.Fish(_) => true,
+    }; // S0033: `Insects` is missing
 }
 ```
 
-## Types for any type
+You already know one enum. `Option`, the type of a value that may be missing, has the variants `Some` and `None`, and the [next chapter](errors.md) is about it.
+
+> [!TIP]
+> In a pattern, the name of the enum may be left out: `Fish(count) => ...`. Mind the spelling then. An unknown name without parentheses is not a variant but a new variable, which fits everything. The compiler warns about it with [`W0001`](../errors/W0001.md) and [`W0005`](../errors/W0005.md).
+
+## Structs and enums for any type: `![A, B]`
+
+As a [function](functions.md#one-function-for-many-types-t), a type can leave types open:
 
 ```slang run
 struct Pair![A, B] {
@@ -118,218 +190,212 @@ struct Pair![A, B] {
 }
 
 fun main() {
-    const p: Pair![str, i64] = .{ first: "age", second: 36 };
-    println(f"{p.first}: {p.second}");
+    const house: Pair![str, i64] = .{ first: "elephants", second: 3 };
+    println(f"{house.second} {house.first}");
 }
 ```
 
 ```text output
-age: 36
+3 elephants
 ```
 
-Where the type is known from what is around it, as here, its name can be left out: `.{ ... }`.
+`Pair![str, i64]` and `Pair![bool, f64]` are two types that have nothing to do with each other, except that you wrote them only once. `Option![T]` and `Vec![T]` are made in the same way.
 
 ## Interfaces
 
-An interface lists methods. Every type that has them fits; a type does not have to say so:
+A seal and a parrot are different types with different fields. For the show, only one thing matters: can it do a trick? An **interface** lists the methods that somebody needs:
 
 ```slang run
-interface Named {
-    fun name(self: *Self) -> str;
+interface Performer {
+    fun trick(self: *Self) -> str;
 }
 
-struct Dog { title: str; fun name(self: *Self) -> str { return self.title; } }
-struct Robot { fun name(self: *Self) -> str { return "robot"; } }
+struct Seal { name: str; fun trick(self: *Self) -> str { return "balances a ball"; } }
+struct Parrot { word: str; fun trick(self: *Self) -> str { return self.word; } }
 
-fun greet![T: Named](who: T) {
-    println(f"Hello, {who.name()}!");
+fun announce![T: Performer](who: *T) {
+    println(f"And now: {who.trick()}");
 }
 
 fun main() {
-    greet(Dog.{ title: "Rex" });
-    greet(Robot());
+    const sam = Seal.{ name: "Sam" };
+    println(f"Here is {sam.name}!");
+    announce(sam.&);
+    announce(Parrot.{ word: "Hello, hello!" }.&);
 }
 ```
 
 ```text output
-Hello, Rex!
-Hello, robot!
+Here is Sam!
+And now: balances a ball
+And now: Hello, hello!
 ```
 
-A type without the method is rejected where it is used:
+`T: Performer` is a bound, like `Ord`, and `announce` works for every type that fits. Neither `Seal` nor `Parrot` had to say that it is a performer. A type with the right methods **fits**, even if it was written before the interface.
+
+A type that does not fit is refused where it is used, and the message says which method is missing:
 
 ```slang reject=S0008
-interface Named {
-    fun name(self: *Self) -> str;
-}
+interface Performer { fun trick(self: *Self) -> str; }
 
-fun greet![T: Named](who: T) { println(who.name()); }
+fun announce![T: Performer](who: *T) { println(who.trick()); }
 
-fun main() { greet(3); }
+fun main() { announce(3.&); } // S0008: an `i64` has no method `trick`
 ```
 
-### Saying that a type fits
+### Saying that a type fits: `fits`
 
-A `fits` block says it on purpose, and gathers the methods of the interface:
+You can also say it on purpose. A `fits` block holds the methods that belong to an interface:
 
 ```slang run
-interface Named {
-    fun name(self: *Self) -> str;
+interface Performer { fun trick(self: *Self) -> str; }
+
+struct Seal { name: str; }
+
+fits Performer for Seal {
+    fun trick(self: *Self) -> str { return "balances a ball"; }
 }
 
-struct Ship { title: str; }
-
-fits Named for Ship {
-    fun name(self: *Self) -> str { return self.title; }
+fun main() {
+    const sam = Seal.{ name: "Sam" };
+    println(f"{sam.name} {sam.trick()}");
 }
-
-fun main() { println(Ship.{ title: "Ada" }.name()); }
 ```
 
 ```text output
-Ada
+Sam balances a ball
 ```
 
-The block must hold every method of the interface and nothing else, so a missing or misspelled method is reported at the block, not where the type is used later. Bounds on the type's parameters make the fit hold only for some of its instances: `fits core.Display for Pair![A: core.Display, B: core.Display] { ... }` lets a `Pair` be printed when both of its parts can be.
+This has two advantages. A reader sees what the methods are for, and a forgotten or misspelled one is reported right here, not where a `Seal` is used one day. The block has every method of the interface and no others.
 
-### Asking whether a type fits
+The type parameters of a type can have bounds in such a block: `fits core.Display for Pair![A: core.Display, B: core.Display] { ... }` says how to show a `Pair` whose parts can both be shown.
 
-`T fits Named` is `true` or `false`, known while compiling. Inside `if T fits Named { ... }`, a value of type `T` has the methods of `Named`, and each instance of the function keeps only the branch that applies to it:
+### Asking whether a type fits: `T fits I`
+
+A function for every type can treat some of them in a special way. `T fits Performer` is `true` or `false`, and the compiler knows which while it compiles:
 
 ```slang run
-interface Named {
-    fun name(self: *Self) -> str;
-}
+interface Performer { fun trick(self: *Self) -> str; }
 
-struct Ship { title: str; fun name(self: *Self) -> str { return self.title; } }
+struct Seal { fun trick(self: *Self) -> str { return "balances a ball"; } }
+struct Sloth { hours: i64; }
 
-fun label![T](x: *T) -> str {
-    if T fits Named {
-        return x.name();
+fun describe![T](who: *T) -> str {
+    if T fits Performer {
+        return who.trick(); // allowed only in this branch
     } else {
-        return "(no name)";
+        return "looks at you";
     }
 }
 
 fun main() {
-    const ship = Ship.{ title: "Ada" };
-    println(label(ship.&));
-    println(label(42.&));
-    assert(Ship fits Named);
+    println(describe(Seal().&));
+    println(describe(Sloth.{ hours: 20 }.&));
 }
 ```
 
 ```text output
-Ada
-(no name)
+balances a ball
+looks at you
 ```
 
-`else if T fits Other` tries a second interface, and so on; the first test that holds wins.
-
-The same arms work on a parameter whose type is a type parameter, `x: T` or `x: *T`. There the type is known in each instance, so the instance keeps only the first arm that applies, and `x fits Named` is a constant in it. Such a `match` always needs `_`:
+`else if T fits Other` asks about a second interface. A `match` does the same with one arm for each type or interface. The pattern `s: *Performer` fits a value whose type fits, and gives it a name. As not every type can have an arm, `_` comes last:
 
 ```slang run
-interface Named {
-    fun name(self: *Self) -> str;
-}
+interface Performer { fun trick(self: *Self) -> str; }
 
-struct Ship { title: str; fun name(self: *Self) -> str { return self.title; } }
+struct Seal { fun trick(self: *Self) -> str { return "balances a ball"; } }
 
-fun show![T](x: *T) -> str {
-    return match x {
-        s: *Named => s.name(),
-        _ => "(no name)",
+fun describe![T](who: *T) -> str {
+    return match who {
+        s: *Performer => s.trick(),
+        _ => "looks at you",
     };
 }
 
 fun main() {
-    const ship = Ship.{ title: "Ada" };
-    println(show(ship.&));
-    println(show(42.&));
+    println(describe(Seal().&));
+    println(describe(42.&));
 }
 ```
 
 ```text output
-Ada
-(no name)
+balances a ball
+looks at you
 ```
 
-A value whose type is known only while the program runs, in an `Any` or a `Union![...]`, is taken as an interface by a `match` arm: `s: *Named => s.name()` matches when the value's type fits, and `x fits Named` asks the same question without taking it.
+### Values of different types in one list: `*I` and `Owned![I]`
 
-```slang run
-interface Named {
-    fun name(self: *Self) -> str;
-}
-
-struct Ship { title: str; fun name(self: *Self) -> str { return self.title; } }
-
-fun describe(a: Any) -> str {
-    return match a {
-        s: *Named => s.name(),
-        _: i64 => "a number",
-        _ => "something else",
-    };
-}
-
-fun main() {
-    const ship = Ship.{ title: "Ada" } as Any;
-    println(describe(ship));
-    println(describe(7 as Any));
-    println(ship fits Named);
-}
-```
-
-```text output
-Ada
-a number
-true
-```
-
-### Values of different types
-
-`greet` is made once for each type that it is called with. A list where each element has another type needs something else: an `Owned![Named]` owns a value of any type that fits, and a `*Named` lends one. Both are made with `as`:
+`announce` is made once for each type that it is called with. That does not help with a list of performers, in which each one has another type. For this, an interface can stand behind a pointer. A `*Performer` lends a value of any type that fits, and an `Owned![Performer]` owns one. Both are made with `as`:
 
 ```slang run
 import std.collections;
 import std.core;
 
-interface Shape {
-    fun area(self: *Self) -> f64;
-}
+interface Performer { fun trick(self: *Self) -> str; }
 
-struct Square { side: f64; fun area(self: *Self) -> f64 { return self.side * self.side; } }
-struct Circle { r: f64; fun area(self: *Self) -> f64 { return 3.14 * self.r * self.r; } }
+struct Seal { fun trick(self: *Self) -> str { return "balances a ball"; } }
+struct Parrot { word: String; fun trick(self: *Self) -> str { return self.word[..]; } }
 
-fun show(s: *Shape) {
-    println(f"area {s.area()}");
-}
+fun announce(who: *Performer) { println(f"And now: {who.trick()}"); }
 
 fun main() {
-    const square = Square.{ side: 1.5 };
-    show(square.& as *Shape);
+    const polly = Parrot.{ word: String("Hello, hello!") };
+    announce(polly.& as *Performer); // lends `polly`, as something that can do a trick
 
-    var all = collections.Vec![core.Owned![Shape]]();
-    all.push(core.Owned(Circle.{ r: 1.0 }) as core.Owned![Shape]);
-    all.push(core.Owned(Square.{ side: 3.0 }) as core.Owned![Shape]);
-    for s <- all {
-        println(s.area());
-    }
+    var show = collections.Vec![core.Owned![Performer]](); // a list that can grow
+    show.push(core.Owned(Seal()) as core.Owned![Performer]);
+    show.push(core.Owned(Parrot.{ word: String("Bye!") }) as core.Owned![Performer]);
+    for who <- show { println(who.trick()); }
 }
 ```
 
 ```text output
-area 2.25
-3.14
-9
+And now: Hello, hello!
+balances a ball
+Bye!
 ```
 
-`Shape` alone is not a type that a variable can have, since values of different types have different sizes. From a `*Shape` there is no way back to the `Square`.
+Two types in this example come from later chapters. [`Vec`](collections.md) is a list that grows, and [`Owned`](memory.md#recursive-types-owned) keeps a value somewhere else in memory. That is needed because a seal and a parrot have different sizes, while the elements of a list all have the same. For this reason, `Performer` alone is not the type of a variable ([`S0062`](../errors/S0062.md)). The parrot has a `String` now, because an `Owned![Performer]` only takes values that own all they have ([`S0041`](../errors/S0041.md)).
 
-Prefer a type parameter where every call has one type: the call is direct, and the compiler can look inside the method. Take an interface as a value to mix types, or where a large function would otherwise be made many times.
+> [!TIP]
+> Prefer a type parameter, `![T: Performer]`, when every call has one type. The compiler then knows which method is called, and can make it faster. Take `*Performer` when types are mixed.
+
+### Values whose type is known only while running: `Any` and `Union`
+
+An `Any` holds a value of any type, and a `Union![i64, str]` one of the types that it lists. A `match` finds out what is inside, by type or by interface:
+
+```slang run
+interface Performer { fun trick(self: *Self) -> str; }
+
+struct Seal { fun trick(self: *Self) -> str { return "balances a ball"; } }
+
+fun describe(thing: Any) -> str {
+    return match thing {
+        s: *Performer => s.trick(),
+        _: i64 => "is a number",
+        _ => "is something else",
+    };
+}
+
+fun main() {
+    println(describe(Seal() as Any));
+    println(describe(7 as Any));
+    println(describe("hay" as Any));
+}
+```
+
+```text output
+balances a ball
+is a number
+is something else
+```
+
+You will rarely need them. An enum is clearer whenever you know the cases, and the compiler can then check that you handled each one.
 
 ## Methods outside of the body
 
-A method can also stand outside of the braces, in any file of the same module. It may ask more of a type parameter than the type itself does:
+A method can also stand outside of the braces, in any file of the same [module](modules.md). There it may ask more of a type parameter than the type itself does. A `Span` can be made of anything, but only one with an order can say what lies inside:
 
 ```slang run
 struct Span![T] { low: T; high: T; }
@@ -339,8 +405,8 @@ fun Span![T: Ord].contains(self: *Self, x: T) -> bool {
 }
 
 fun main() {
-    const teens = Span![i64].{ low: 13, high: 19 };
-    println(f"{teens.contains(15)} {teens.contains(20)}");
+    const feeding = Span![i64].{ low: 11, high: 13 };
+    println(f"{feeding.contains(12)} {feeding.contains(15)}");
 }
 ```
 
@@ -350,7 +416,9 @@ true false
 
 ## How much memory a struct takes
 
-`size_of![T]()` gives the bytes of a `T`, and `align_of![T]()` the number that its address is a multiple of. A field starts at a multiple of its own alignment, so a small field before a large one would leave unused bytes. The compiler therefore stores the fields with the largest alignment first, whatever order they are written in:
+You can skip this section and the next until you care about memory or talk to other programs.
+
+`size_of![T]()` gives the bytes of a `T`, and `align_of![T]()` the number that its address is a multiple of. An `i64` stands at a multiple of 8, for example, because processors read it fastest there. A small field in front of a large one would therefore leave bytes unused. The compiler avoids that by storing the fields with the largest alignment first, whatever order you write them in:
 
 ```slang run
 struct Mixed { flag: bool; count: i64; small: u8; }
@@ -367,7 +435,7 @@ fun main() {
 16 24 8
 ```
 
-The program still sees the fields as written: they are printed, compared and destroyed in that order. `@[layout(c)]` keeps the written order, as C does; a struct that is passed to a C function needs it.
+The program does not notice: fields are still printed, compared and destroyed as they are written. `@[layout(c)]` keeps the written order in memory too, as the language C does. A struct that is passed to a C function needs it.
 
 `slangc build --emit=layout` prints where each field is stored, for every struct and enum of a program, and how many bytes each function needs on the stack:
 
@@ -380,17 +448,17 @@ struct AsWritten: size 24, align 8, 14 unused
     17  7 unused
 ```
 
-To see how much memory a running program asks for, build it with `--count`, or `--count=alloc,region,coro` for some of the numbers. When it ends, it prints the number of allocations and their bytes, regions made and their largest size, and coroutines started, to standard error, or to the file that the variable `SLANG_PROFILE_OUT` names.
+To see how much memory a running program asks for, build it with `--count`, or with `--count=alloc,region,coro` for some of the numbers. When it ends, it prints how often it asked for memory and for how many bytes, how many regions it made and how large the largest was, and how many coroutines it started. This goes to standard error, or to the file that the variable `SLANG_PROFILE_OUT` names.
 
-## Packed structs
+## Fields of a few bits: `packed struct`
 
-File formats, network protocols and hardware often put several small numbers into one byte. In a `packed struct` each field takes exactly the bits of its type, the first field the lowest ones:
+File formats, network protocols and hardware often put several small numbers into one byte. In a `packed struct`, each field takes exactly the bits of its type, and the first field takes the lowest ones:
 
 ```slang run
 packed struct Color { blue: u5; green: u6; red: u5; }
 
 fun main() {
-    var c = 0xF81F as u16 as Color;
+    var c = 0xF81F as u16 as Color; // 16 bits, read as a color
     c.green = 63;
     println(f"{c.red} {c.green} {c.blue} in {size_of![Color]()} bytes");
     println(f"{c as u16}");
@@ -402,4 +470,21 @@ fun main() {
 65535
 ```
 
-Its fields can be integers, `bool`, floats and other packed structs. Such a field has no address, so `c.green.&` is an error (`S0054`): copy it to a variable first.
+The fields can be integers, `bool`, floats and other packed structs. A field that begins in the middle of a byte has no address, so `c.green.&` is an error ([`S0054`](../errors/S0054.md)). Copy it to a variable first.
+
+## What to use
+
+| You have | Use |
+| --- | --- |
+| several values that belong together | a `struct` |
+| one of several cases | an `enum`, and `match` |
+| work that belongs to a type | a method |
+| a value that takes some care to make | `new` |
+| a function for every type that can do something | an `interface` as a bound, `![T: I]` |
+| values of different types in one list | `Owned![I]`, or an enum if you know all cases |
+
+## Going on
+
+- Two enums that every program uses: [Missing values and errors](errors.md).
+- `==`, `<` and `+` for your own types: [Operators](operators.md).
+- The exact rules: [Structs and interfaces](../reference/types_and_structs.md#structs--interfaces-no-class-hierarchy).

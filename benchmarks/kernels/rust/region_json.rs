@@ -11,9 +11,13 @@ struct Summary {
 }
 
 fn main() {
-    let n: i64 = std::env::args().nth(1).map_or(200000, |t| t.parse().unwrap());
+    let n: i64 = std::env::args()
+        .nth(1)
+        .map_or(200000, |t| t.parse().unwrap());
     let dir = std::env::var("TMPDIR").unwrap_or("/tmp".to_string());
-    let path = std::env::args().nth(2).unwrap_or(format!("{dir}/region_json_bench.json"));
+    let path = std::env::args()
+        .nth(2)
+        .unwrap_or(format!("{dir}/region_json_bench.json"));
 
     {
         let file = std::fs::File::create(&path).unwrap();
@@ -42,7 +46,11 @@ fn main() {
         let score = item.get("score").and_then(Value::as_i64).unwrap_or(0);
         let tag = item.get("tag").and_then(Value::as_str).unwrap_or("none");
         *counts.entry(tag.to_string()).or_insert(0) += 1;
-        summaries.push(Summary { id, score, tag: tag.to_string() });
+        summaries.push(Summary {
+            id,
+            score,
+            tag: tag.to_string(),
+        });
     }
     summaries.sort_by(|a, b| b.score.cmp(&a.score));
 
@@ -50,13 +58,24 @@ fn main() {
     {
         let mut out = std::fs::File::create(&tmp).unwrap();
         if let Some(top) = summaries.first() {
-            writeln!(out, "top=#{}({}:{}) tags={}", top.id, top.tag, top.score, counts.len())
-                .unwrap();
+            writeln!(
+                out,
+                "top=#{}({}:{}) tags={}",
+                top.id,
+                top.tag,
+                top.score,
+                counts.len()
+            )
+            .unwrap();
         }
     }
     std::fs::rename(&tmp, &last).unwrap();
-    std::fs::OpenOptions::new().append(true).open(&last).unwrap()
-        .write_all(b"verified\n").unwrap();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&last)
+        .unwrap()
+        .write_all(b"verified\n")
+        .unwrap();
     std::fs::remove_file(&last).unwrap();
     std::fs::remove_file(&path).unwrap();
 

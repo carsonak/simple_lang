@@ -4,10 +4,10 @@
 #ifndef SLANG_AST_AST_PRINTER_HPP
 #define SLANG_AST_AST_PRINTER_HPP
 
+#include "slang/ast/fwd.hpp"
+
 #include <ostream>
 #include <string>
-
-#include "slang/ast/fwd.hpp"
 
 namespace slang::ast {
 

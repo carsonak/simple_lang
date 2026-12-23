@@ -20,7 +20,7 @@
   8. Bitwise `&`, then `^`, then `|`
   9. Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`, `<=>`, and `fits`
   10. Logical `and`, then `or`
-- **Conversions (`as`)**: Between fixed-width integers, `f32`, and `f64`, and between integers, `bool`, and `char`; narrowing drops the high bits, and a float out of range becomes the closest integer (NaN becomes `0`). Any fixed-width integer or float converts to `bigint` or `bigfloat`, integers and `bigint` also to `bigrat`, `bigint` to every integer and to `bigfloat`, and all three to `f32`/`f64`. Pointers convert to other pointers and integers. Anything else is an error (`S0034`). <!-- rule: expr.convert -->
+- **Conversions (`as`)**: Between fixed-width integers, `f32`, and `f64`, and between integers, `bool`, and `char`; narrowing drops the high bits, and a float out of range becomes the closest integer (NaN becomes `0`). Any fixed-width integer or float converts to `bigint` or `bigfloat`, integers and `bigint` also to `bigrat`, `bigint` to every integer and to `bigfloat`, and all three to `f32`/`f64`. A number that a float cannot hold becomes the nearest one, or the even one of two equally near ones, or an infinity when it is too large; it is rounded once, also in constants, literals, and `from_str`. Pointers convert to other pointers and integers. Anything else is an error (`S0034`). <!-- rule: expr.convert -->
 - **Operand types**: Both sides of an operator have the same type; convert one with `as` (`a as i64 + b`). Arithmetic takes numbers; comparisons also take `str` (ordered byte by byte), `bool` (`false` is less), and pointers, whose addresses are compared. What a struct or an enum can do, its type says. Functions, unions, and `Any` have no operators. Anything else is an error (`S0028`). `bigint` also has `&`, `|`, `^`, `~`, `<<`, and `>>`. <!-- rule: expr.operands -->
 - **Comparing values with parts**:
   - `a == b` compares two structs field by field, enums by variant and then by payload, and tuples, arrays, and slices element by element. `!=` is the opposite.
@@ -46,7 +46,6 @@
   - Converting NaN or infinity to `bigint`, and the square root of a negative `bigfloat` (`RT0006`). <!-- rule: trap.number -->
   - No memory left, or a size that no memory can have, such as `Vec![i64](cap: 1 << 61)` (`RT0003`). <!-- rule: trap.memory -->
   - Calls that are nested too deeply, or local arrays that are too large, for the stack (`RT0017`). <!-- rule: trap.stack -->
-  - Taking the result of a task a second time when it can only be moved (`RT0008`). <!-- rule: trap.task -->
   - Using a container whose region has ended (`RT0002`). <!-- rule: trap.region -->
   - Text from bytes that are not UTF-8, where a function does not return a `Result` (`RT0012`). <!-- rule: trap.utf8 -->
   - `text[from..to]` that cuts a character of several bytes (`RT0020`). The message says where it starts and ends. <!-- rule: trap.text --> `text.get(from, to)` gives an `Option![str]` instead, `None` where `[from..to]` would stop the program; `text.is_char_boundary(i)` tells whether `i` is the start of a character or the end, and `text.char_start(i)` gives the start of the character that holds byte `i` (the end, past it). <!-- rule: type.text_cut -->

@@ -18,36 +18,34 @@ class ModuleAnalyzer;
 /// @brief Checks whether a type has a zero value and builds its HIR expression.
 class ZeroValues {
 public:
-    /// @brief Constructs the zero-value helper.
-    /// @param analyzer Owning module analyzer.
-    explicit ZeroValues(ModuleAnalyzer& analyzer) : a_(analyzer) {}
+  /// @brief Constructs the zero-value helper.
+  /// @param analyzer Owning module analyzer.
+  explicit ZeroValues(ModuleAnalyzer& analyzer) : a_(analyzer) {}
 
-    /// @brief Returns why @p ty has no zero value, or empty if it has one.
-    /// @param ty Resolved type to inspect.
-    /// @return Human-readable reason, or empty string when a zero value exists.
-    [[nodiscard]] std::string missing_zero(hir::TypeId ty) const;
+  /// @brief Returns why @p ty has no zero value, or empty if it has one.
+  /// @param ty Resolved type to inspect.
+  /// @return Human-readable reason, or empty string when a zero value exists.
+  [[nodiscard]] std::string missing_zero(hir::TypeId ty) const;
 
-    /// @brief Returns whether @p ty's zero value needs runtime construction code.
-    /// @param ty Resolved type to inspect.
-    /// @return `true` if zeroing requires code beyond zero-filled bytes.
-    [[nodiscard]] bool zero_takes_code(hir::TypeId ty) const;
+  /// @brief Returns whether @p ty's zero value needs runtime construction code.
+  /// @param ty Resolved type to inspect.
+  /// @return `true` if zeroing requires code beyond zero-filled bytes.
+  [[nodiscard]] bool zero_takes_code(hir::TypeId ty) const;
 
-    /// @brief Builds the zero value of @p ty, assuming `missing_zero(ty)` is empty.
-    /// @param ty Resolved type to construct.
-    /// @param span Source span for generated HIR nodes.
-    /// @return Lowered zero-value expression.
-    std::unique_ptr<hir::HirExpr> build_zero(hir::TypeId ty,
-                                             source::SourceSpan span);
+  /// @brief Builds the zero value of @p ty, assuming `missing_zero(ty)` is empty.
+  /// @param ty Resolved type to construct.
+  /// @param span Source span for generated HIR nodes.
+  /// @return Lowered zero-value expression.
+  std::unique_ptr<hir::HirExpr> build_zero(hir::TypeId ty, source::SourceSpan span);
 
-    /// @brief Checks and builds the zero value of @p ty, reporting `S0020` if none exists.
-    /// @param ty Resolved type to construct.
-    /// @param span Source span for diagnostics and generated HIR nodes.
-    /// @return Lowered zero-value expression, or an error expression.
-    std::unique_ptr<hir::HirExpr> zero_value(hir::TypeId ty,
-                                             source::SourceSpan span);
+  /// @brief Checks and builds the zero value of @p ty, reporting `S0020` if none exists.
+  /// @param ty Resolved type to construct.
+  /// @param span Source span for diagnostics and generated HIR nodes.
+  /// @return Lowered zero-value expression, or an error expression.
+  std::unique_ptr<hir::HirExpr> zero_value(hir::TypeId ty, source::SourceSpan span);
 
 private:
-    ModuleAnalyzer& a_;
+  ModuleAnalyzer& a_;
 };
 
 } // namespace slang::sema

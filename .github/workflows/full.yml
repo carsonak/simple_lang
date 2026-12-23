@@ -1,0 +1,92 @@
+# Every check of `mise run verify`, side by side, when somebody starts it: on the page of the
+# workflow, or with `gh workflow run full.yml --ref <branch>`.
+#
+# Left out: the instruction counts, which depend on the processor and so cannot be compared
+# between runners.
+name: Full checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    strategy:
+      # One failure should not hide the others
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format, scripts and documentation
+            parts: style files docs
+            packages: doxygen golang-go rustfmt
+          - name: clang-tidy, every source
+            parts: lint
+            packages: &compilers >-
+              clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
+              zlib1g-dev libxml2-dev
+          - name: Clang, with sanitizers
+            parts: debug programs
+            packages: *compilers
+          - name: GCC
+            parts: gcc
+            packages: *compilers
+          - name: GCC, with sanitizers
+            parts: gcc-sanitizers
+            packages: *compilers
+          - name: Release
+            parts: release
+            packages: *compilers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install system packages
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+
+      - name: Install the tools of mise.toml
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # Answers of clang-tidy about sources that have not changed since
+      - name: Get what clang-tidy said before
+        if: contains(matrix.parts, 'lint')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/simple_lang/lint
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-
+
+      - name: Check
+        env:
+          PARTS: ${{ matrix.parts }}
+          STRICT: "1"
+          CHANGED_SINCE: "" # every source
+        run: mise run verify
+
+      - name: Keep what clang-tidy said
+        # Also when it found something
+        if: always() && contains(matrix.parts, 'lint')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/simple_lang/lint
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: |
+            build/verify/
+            build/lint-logs/
+          retention-days: 14

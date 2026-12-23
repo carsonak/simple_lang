@@ -1,0 +1,6 @@
+# Also the checks that shellcheck leaves to choice, except:
+enable=all
+# braces around each variable, which only add noise
+disable=SC2250
+# commands inside $(...) whose status nobody looks at
+disable=SC2312

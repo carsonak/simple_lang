@@ -4,10 +4,10 @@
 #ifndef SLANG_TESTS_DRIVER_STD_PROGRAM_HPP
 #define SLANG_TESTS_DRIVER_STD_PROGRAM_HPP
 
+#include "slang/driver/driver.hpp"
+
 #include <functional>
 #include <string>
-
-#include "slang/driver/driver.hpp"
 
 /// @brief Compiles a program against the in-tree std, runs it, and returns its exit code.
 /// @param name Unique name of the temporary build directory.

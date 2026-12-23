@@ -1,7 +1,7 @@
 /// @file
 /// @brief Headers of the standard library that are precompiled for every target.
-/// @note Only headers that never change belong here, so none of this project's.
-///       Each source still includes what it uses: builds may turn this off.
+/// @note Only headers that never change belong here, so none of this project's. Each source still
+///       includes what it uses: builds may turn this off.
 
 #ifndef SLANG_PCH_STD_HPP
 #define SLANG_PCH_STD_HPP

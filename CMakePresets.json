@@ -19,6 +19,13 @@
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
         },
         {
+            "name": "debug-llvm-assertions",
+            "description": "Debug linked against a local LLVM 21 build with assertions enabled (mise run llvm:assertions)",
+            "inherits": ["debug"],
+            "binaryDir": "build/debug-llvm-assertions",
+            "cacheVariables": { "SIMPLE_LANG_LLVM_ASSERTIONS": true }
+        },
+        {
             "name": "debug-gcc",
             "description": "Debug with GCC, whose checks differ from Clang's. Line tables only: use the debug preset in a debugger",
             "inherits": ["debug"],
@@ -26,6 +33,25 @@
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "g++-15",
                 "CMAKE_CXX_FLAGS_DEBUG": "-g1"
+            }
+        },
+        {
+            "name": "short",
+            "description": "For the short checks: only AddressSanitizer, since the others make up a third of the time to build",
+            "inherits": ["debug"],
+            "binaryDir": "build/short",
+            "cacheVariables": {
+                "CMAKE_CXX_FLAGS_DEBUG": "-g1",
+                "SIMPLE_LANG_SANITIZERS": "address"
+            }
+        },
+        {
+            "name": "short-gcc",
+            "inherits": ["short"],
+            "binaryDir": "build/short-gcc",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "g++-15",
+                "SIMPLE_LANG_SANITIZERS": "none"
             }
         },
         {
@@ -40,6 +66,13 @@
             "inherits": ["configure-base"],
             "binaryDir": "release-debug",
             "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+        },
+        {
+            "name": "lint",
+            "description": "Not built, only read by clang-tidy, which cannot use another compiler's precompiled headers",
+            "inherits": ["debug"],
+            "binaryDir": "build/lint",
+            "cacheVariables": { "CMAKE_DISABLE_PRECOMPILE_HEADERS": true }
         },
         {
             "name": "fuzz",
@@ -62,8 +95,23 @@
             "configuration": "Debug"
         },
         {
+            "name": "debug-llvm-assertions",
+            "configurePreset": "debug-llvm-assertions",
+            "configuration": "Debug"
+        },
+        {
             "name": "debug-gcc",
             "configurePreset": "debug-gcc",
+            "configuration": "Debug"
+        },
+        {
+            "name": "short",
+            "configurePreset": "short",
+            "configuration": "Debug"
+        },
+        {
+            "name": "short-gcc",
+            "configurePreset": "short-gcc",
             "configuration": "Debug"
         },
         {
@@ -91,9 +139,25 @@
             "configurePreset": "debug"
         },
         {
+            "name": "debug-llvm-assertions",
+            "inherits": ["tests-base"],
+            "configurePreset": "debug-llvm-assertions"
+        },
+        {
             "name": "debug-gcc",
             "inherits": ["tests-base"],
             "configurePreset": "debug-gcc"
+        },
+        {
+            "name": "short",
+            "inherits": ["tests-base"],
+            "configurePreset": "short",
+            "filter": { "exclude": { "name": "^fuzz\\." } }
+        },
+        {
+            "name": "short-gcc",
+            "inherits": ["short"],
+            "configurePreset": "short-gcc"
         },
         {
             "name": "release",

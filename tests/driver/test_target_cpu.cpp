@@ -1,14 +1,15 @@
 /// @file
 /// @brief `--target-cpu`: which processor compiled code is made for.
 
+#include "std_program.hpp"
+
+#include "slang/codegen/target_cpu.hpp"
+#include "slang/driver/driver.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <sstream>
 #include <string>
-
-#include "slang/codegen/target_cpu.hpp"
-#include "slang/driver/driver.hpp"
-#include "std_program.hpp"
 
 using slang::driver::Command;
 using slang::driver::DriverOptions;
@@ -16,8 +17,8 @@ using slang::driver::Emit;
 
 namespace {
 
-/// @brief A loop over data only known when the program runs, which LLVM
-///        vectorizes with the widest registers it may use.
+/// @brief A loop over data only known when the program runs, which LLVM vectorizes with the widest
+///        registers it may use.
 constexpr const char* kSum = R"SL(import std.env;
 import std.collections;
 
@@ -37,20 +38,19 @@ fun main() {
 /// @param cpu `--target-cpu`.
 /// @param[out] err Standard error.
 /// @return Exit status.
-int check_cpu(const std::string& cpu, std::string& err)
-{
-    DriverOptions opts;
-    opts.command = Command::Build;
-    opts.emit = Emit::Ir;
-    opts.target_cpu = cpu;
-    opts.input_files = {"-"};
-    slang::driver::Driver driver(opts);
-    std::istringstream in(kSum);
-    std::ostringstream out;
-    std::ostringstream e;
-    const int status = driver.run(in, out, e);
-    err = e.str();
-    return status;
+int check_cpu(const std::string& cpu, std::string& err) {
+  DriverOptions opts;
+  opts.command = Command::Build;
+  opts.emit = Emit::Ir;
+  opts.target_cpu = cpu;
+  opts.input_files = {"-"};
+  slang::driver::Driver driver(opts);
+  std::istringstream in(kSum);
+  std::ostringstream out;
+  std::ostringstream e;
+  const int status = driver.run(in, out, e);
+  err = e.str();
+  return status;
 }
 
 /// @brief Builds the program for @p cpu at -O2 and runs a shell test on it.
@@ -58,39 +58,35 @@ int check_cpu(const std::string& cpu, std::string& err)
 /// @param cpu `--target-cpu`, or empty for the default.
 /// @param check Shell condition on `program`.
 /// @return 0 when the condition holds.
-int built_for(const std::string& name, const std::string& cpu, const std::string& check)
-{
-    const int status = run_std_program_with(
-        name, kSum,
-        [cpu](DriverOptions& o) {
-            o.target_cpu = cpu;
-            o.opt_level = slang::codegen::OptLevel::O2;
-        },
-        check);
-    (void)slang::codegen::select_target_cpu("");
-    return status;
+int built_for(const std::string& name, const std::string& cpu, const std::string& check) {
+  const int status = run_std_program_with(
+      name, kSum,
+      [cpu](DriverOptions& o) {
+        o.target_cpu = cpu;
+        o.opt_level = slang::codegen::OptLevel::O2;
+      },
+      check);
+  (void)slang::codegen::select_target_cpu("");
+  return status;
 }
 
 } // namespace
 
-TEST_CASE("The target CPU chooses the registers code may use", "[driver][target]")
-{
-    // x86-64 without extensions has 16-byte vectors only; x86-64-v3 has AVX2.
-    const std::string ymm = "objdump -d --no-show-raw-insn program | grep -q 'vpaddq.*%ymm'";
-    CHECK(built_for("slang_target_base", "", "! " + ymm) == 0);
-    CHECK(built_for("slang_target_v3", "x86-64-v3", ymm) == 0);
+TEST_CASE("The target CPU chooses the registers code may use", "[driver][target]") {
+  // x86-64 without extensions has 16-byte vectors only; x86-64-v3 has AVX2.
+  const std::string ymm = "objdump -d --no-show-raw-insn program | grep -q 'vpaddq.*%ymm'";
+  CHECK(built_for("slang_target_base", "", "! " + ymm) == 0);
+  CHECK(built_for("slang_target_v3", "x86-64-v3", ymm) == 0);
 }
 
-TEST_CASE("A target CPU that LLVM does not know is rejected", "[driver][target]")
-{
-    std::string err;
-    CHECK(check_cpu("x86-64-v9", err) != 0);
-    CHECK(err.find("unknown CPU 'x86-64-v9'") != std::string::npos);
-    CHECK(err.find("did you mean") != std::string::npos);
-    REQUIRE(slang::codegen::select_target_cpu("").has_value());
+TEST_CASE("A target CPU that LLVM does not know is rejected", "[driver][target]") {
+  std::string err;
+  CHECK(check_cpu("x86-64-v9", err) != 0);
+  CHECK(err.contains("unknown CPU 'x86-64-v9'"));
+  CHECK(err.contains("did you mean"));
+  REQUIRE(slang::codegen::select_target_cpu("").has_value());
 }
 
-TEST_CASE("A program built for the native processor runs", "[driver][target]")
-{
-    CHECK(built_for("slang_target_native", "native", "test \"$(./program)\" = 45") == 0);
+TEST_CASE("A program built for the native processor runs", "[driver][target]") {
+  CHECK(built_for("slang_target_native", "native", "test \"$(./program)\" = 45") == 0);
 }

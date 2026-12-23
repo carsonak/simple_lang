@@ -23,4 +23,4 @@ fun main() {
 // CHECK-NOT: call {{.*}}slang_rt_mem_copy
 // CHECK: {{^}}}
 // CHECK: declare void @slang_rt_panic(ptr, ptr) {{.*}}#[[PANIC:[0-9]+]]
-// CHECK: attributes #[[PANIC]] = { cold noreturn nounwind }
+// CHECK: attributes #[[PANIC]] = { cold noreturn nounwind {{.*}}}

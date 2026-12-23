@@ -8,7 +8,22 @@
 [tools]
 cmake = "4.2"
 ninja = "1.12"
+ruff = "0.17.8" # formats Python; above python, whose own programs would hide it
 python = "3"
+
+# Format the code and look for mistakes; pinned because another version decides differently
+uv = "0.14"                        # installs those named pipx:, which are programs from PyPI
+"pipx:clang-format" = "21.1.8"
+"pipx:clang-tidy" = "23.1.8"
+"pipx:gersemi" = "0.30.0"          # CMake
+actionlint = "1.7.12"              # GitHub workflows
+shellcheck = "0.12.0"
+shfmt = "3.15.0"
+taplo = "0.10.0"                   # TOML
+node = "26"                        # runs the next one
+"npm:markdownlint-cli2" = "0.25.0"
+# Remembers what clang-tidy said. No release has CTCACHE_HASH_INCLUDED_FILES yet, so a commit
+"pipx:matus-chochlik/ctcache" = "311a479de1ef92d7f5547181c31fd856f8c6e7cd"
 
 # Tasks use clang++-21 unless CXX names another compiler.
 
@@ -34,6 +49,12 @@ want go "the Go side of the benchmarks"
 want rustc "the Rust side of the benchmarks"
 want cargo "the Rust kernels that need crates"
 want /usr/bin/time "peak memory in the benchmarks"
+llvm_assert_dir="${SLANG_LLVM_ASSERTIONS_DIR:-build/llvm-assertions}"
+if [ -x "$llvm_assert_dir/bin/llvm-config" ] && [ "$("$llvm_assert_dir/bin/llvm-config" --assertion-mode 2>/dev/null)" = "ON" ]; then
+  printf 'ok        llvm-assertions (%s)\\n' "$llvm_assert_dir"
+else
+  printf 'optional  llvm-assertions: run `mise run llvm:assertions` to build LLVM with assertions\\n'
+fi
 exit $missing
 """
 
@@ -56,6 +77,14 @@ description = "Run the language tests, or the ones named: mise run test:lang tes
 depends = ["build"]
 run = "debug/tests/lang/slang_lang_tests"
 
+[tasks."test:concurrency"]
+description = "Check coroutines quickly, all of tests/lang/coroutines or the paths named: scheduler simulator, worker counts, --asan, and --race"
+run = "scripts/check_concurrency.sh"
+
+[tasks."test:changed"]
+description = "Build and run the tests of everything that is compiled again for what differs from main, or from CHANGED_SINCE"
+run = "SHORT=1 PARTS='short short-language' scripts/verify.sh"
+
 [tasks."test:gcc"]
 description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"
 run = """
@@ -74,8 +103,35 @@ cmake --build --preset release
 ctest --preset release
 """
 
+[tasks.format]
+description = "Format all code, scripts and settings, or the files named"
+run = "scripts/format.sh"
+
+[tasks."format:check"]
+description = "Tell which files are not formatted"
+run = "scripts/format.sh --check"
+
+[tasks."lint:files"]
+description = "Look for mistakes in everything but C++: scripts, the workflow, data, Markdown"
+run = "scripts/lint_files.sh"
+
+[tasks."docs:diagrams"]
+description = "Draw the pictures of the documentation again from docs/diagrams"
+run = "python3 scripts/diagrams"
+
+[tasks.lint]
+description = "Look for mistakes with clang-tidy in the sources that differ from main, in the files named, or with --all in every one"
+run = "scripts/lint.sh"
+
+# What GitHub runs for each pull request and each push to main, with one job for each group
+# of parts. A missing program is a failure.
+[tasks.ci]
+description = "Run the short checks that GitHub runs: format, mistakes in changed files, documentation, and the tests that the changes concern; PARTS=\"style files docs\" for some"
+raw = true
+run = "SHORT=1 STRICT=1 scripts/verify.sh"
+
 [tasks.verify]
-description = "Run every check a change must pass before it is merged (QUICK=1 while working)"
+description = "Run every check, for about an hour, before a change is merged (QUICK=1 repeats no tests)"
 raw = true
 run = "scripts/verify.sh"
 
@@ -108,3 +164,7 @@ run = "benchmarks/kernels/count.py"
 [tasks.docs]
 description = "Generate API documentation with Doxygen (fails on warnings)"
 run = "doxygen Doxyfile"
+
+[tasks."llvm:assertions"]
+description = "Fetch, verify, and build pinned LLVM 21.1.8 with assertions into build/llvm-assertions (or $SLANG_LLVM_ASSERTIONS_DIR)"
+run = "bash scripts/build_llvm_assertions.sh"

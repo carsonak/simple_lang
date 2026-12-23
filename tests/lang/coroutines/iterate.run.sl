@@ -1,4 +1,6 @@
 //@ rule: op.iter
+//@ matrix: workers=1,2,4,64 monitor=on,off
+//@ matrix: workers=1 seed=1,2,3
 /// A `next` may wait.
 struct Received {
     from: Chan![i64];

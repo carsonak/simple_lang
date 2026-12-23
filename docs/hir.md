@@ -3,7 +3,7 @@
 The compiler checks a program in stages. Each stage may rely on what the one before it has checked, and stops what it cannot pass on:
 
 | Stage | Stops | Whose mistake |
-|---|---|---|
+| --- | --- | --- |
 | Lexer | characters that form no token | the program's, `L` codes |
 | Parser | tokens in the wrong shape | the program's, `P` codes |
 | Semantic analysis | wrong names and types, moves, references, regions | the program's, `S` codes |

@@ -4,9 +4,10 @@
 import std.collections;
 
 extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
+extern "C" fun slang_rt_os_error_kind(error: i32) -> i32;
 extern "C" fun slang_rt_stdout_flush() -> i32;
 extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
-extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_move(dst: RawPtr, src: RawPtr, n: i64);
@@ -28,15 +29,21 @@ pub enum IoError {
     OsError(i32),
 }
 
-pub fun io_error_from_errno(neg_err: i32) -> IoError {
-    const e = if neg_err < 0 { yield -neg_err; } else { yield neg_err; };
-    if e == 2 { return IoError.NotFound; }
-    if e == 13 or e == 1 { return IoError.PermissionDenied; }
-    if e == 17 { return IoError.AlreadyExists; }
-    if e == 11 { return IoError.WouldBlock; }
-    if e == 32 { return IoError.BrokenPipe; }
-    if e == 22 { return IoError.InvalidInput; }
-    return IoError.OsError(e);
+/// Gives an error of the system its meaning. `code` is the system's number, negated or
+/// not, as the functions of the runtime return it.
+@[unsafe]
+pub fun io_error_from_errno(code: i32) -> IoError {
+    const error = if code < 0 { yield -code; } else { yield code; };
+    // Numbered as in rt_os.h, since each system has numbers of its own.
+    return match slang_rt_os_error_kind(error) {
+        1 => IoError.NotFound,
+        2 => IoError.PermissionDenied,
+        3 => IoError.AlreadyExists,
+        4 => IoError.WouldBlock,
+        5 => IoError.BrokenPipe,
+        6 => IoError.InvalidInput,
+        _ => IoError.OsError(error),
+    };
 }
 
 pub interface Reader {
@@ -215,7 +222,7 @@ pub struct BufReader![R: Reader] {
         const c: usize = if cap == 0 { yield 4096; } else { yield cap; };
         return BufReader![R].{
             inner: move inner,
-            buf: slang_rt_mem_alloc(c as i64),
+            buf: slang_rt_mem_alloc(c as i64, 1),
             cap: c,
             pos: 0,
             filled: 0,
@@ -350,7 +357,7 @@ pub struct BufWriter![W: Writer] {
         const c: usize = if cap == 0 { yield 4096; } else { yield cap; };
         return BufWriter![W].{
             inner: move inner,
-            buf: slang_rt_mem_alloc(c as i64),
+            buf: slang_rt_mem_alloc(c as i64, 1),
             cap: c,
             used: 0,
         };

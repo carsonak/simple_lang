@@ -1,10 +1,10 @@
 # simple_lang
 
-`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i65535`, `u1..u65535`) with GC-free region memory management and dual-entry stackless coroutines.
+`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i512`, `u1..u512`) with GC-free region memory management and dual-entry stackless coroutines.
 
 ## Prerequisites
 
-- CMake 3.27+ (or `mise install` via [mise.toml](mise.toml) for portable CLI tools `cmake`, `ninja`, and `python`)
+- CMake 3.27+ (or `mise install` via [mise.toml](mise.toml) for portable CLI tools `cmake`, `ninja`, `python`, `clang-format`, and `clang-tidy`)
 - C++23 compiler (Clang 21+ or GCC 15+) and LLVM 21 (`llvm-config-21` / `LLVMConfig.cmake` with `libLLVM`) via your OS package manager
 - Doxygen (`doxygen Doxyfile`) for generating API documentation
 - Network access on first configure if Catch2 v3.8.0 is fetched via CMake `FetchContent`
@@ -28,11 +28,12 @@
 ## Building, Testing & Benchmarking
 
 ```bash
-mise install          # cmake, ninja, python
+mise install          # cmake, ninja, python, and the programs that check the code
 mise run doctor       # names the system packages that are missing
 mise run build        # debug build with ASan + UBSan
 mise run test
-mise run verify       # everything a change must pass before it is merged
+mise run ci           # the short checks, which GitHub runs too
+mise run verify       # everything a change must pass before it is merged, about an hour
 ```
 
 | Task | Does |
@@ -40,11 +41,16 @@ mise run verify       # everything a change must pass before it is merged
 | `doctor` | Checks the tools that the system's package manager provides |
 | `configure`, `build`, `test` | The `debug` preset |
 | `test:lang [path]` | The programs in `tests/lang`, or those in a directory or file of it |
+| `test:concurrency [path]` | The quick check for coroutines: worker counts, `--asan`, `--race`, and the simulator of the scheduler |
 | `test:gcc`, `test:release` | The same tests with GCC, and optimised |
 | `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs` or `frontend` |
 | `bench:count` | Fails when the kernels run more instructions than the stored counts |
 | `bench:compare [kernels]` | Time and memory of the kernels beside Go and Rust |
-| `verify` | Debug tests three times, sanitizers, GCC, release, instruction counts, and the documentation. `QUICK=1` runs the debug tests once |
+| `format`, `format:check` | Formats code, scripts and settings, or tells what is not formatted |
+| `lint [files]` | Looks for mistakes with clang-tidy: in what differs from `main`, in the files named, or with `--all` everywhere |
+| `lint:files` | Looks for mistakes in everything but C++: scripts, the workflow, data, Markdown |
+| `ci` | The short checks, which GitHub runs for each push: format, mistakes in changed files, documentation, and the tests that the changes concern, with Clang and AddressSanitizer and with GCC. A missing program is a failure |
+| `verify` | Everything: also the tests with sanitizers, those that depend on timing three times, the fuzzers, the optimised build, clang-tidy for every source that a change concerns, and the instruction counts. `QUICK=1` repeats no tests, and `SLANG_TEST_KEY=<n>` brings back the random programs of an earlier run. `PARTS="style debug"` runs only some parts, of `ci` too |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 

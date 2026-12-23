@@ -10,6 +10,7 @@ SCRIPT = Path(__file__).resolve().parent / "check_code_shape.py"
 
 
 def run_check(root: Path) -> subprocess.CompletedProcess[str]:
+    """Runs the script strictly on a folder."""
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--root", str(root), "--strict"],
         capture_output=True,
@@ -19,6 +20,7 @@ def run_check(root: Path) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> int:
+    """Runs every case."""
     with tempfile.TemporaryDirectory(prefix="slang-shape-test-") as td:
         base = Path(td)
 
@@ -55,9 +57,44 @@ def main() -> int:
         fn_reason.parent.mkdir(parents=True)
         fn_reason.write_text(f"// size: test table\nvoid f(int x)\n{{\n{body}\n}}\n")
         res = run_check(base / "case_fn_ok")
-        assert res.returncode == 0, f"202-line function with '// size:' should pass:\n{res.stdout}\n{res.stderr}"
+        assert res.returncode == 0, (
+            f"202-line function with '// size:' should pass:\n{res.stdout}\n{res.stderr}"
+        )
 
-    print("test_code_shape.py: all 5 cases passed")
+        # 5. The same for a brace at the end of a header, however many lines that has.
+        for number, header in enumerate(
+            (
+                "void f(int x) {",
+                "std::vector<int>\n"
+                "Thing::f(const std::string& first, // the first\n"
+                "         int x) {",
+                "Thing::Thing(int x)\n    : x_(x) {",
+                "template <typename T>\nstruct Thing {",
+            )
+        ):
+            root = base / f"case_attached_{number}"
+            (root / "lib").mkdir(parents=True)
+            (root / "lib" / "long.cpp").write_text(
+                f"namespace slang {{\n\n{header}\n{body}\n}}\n\n}} // namespace slang\n"
+            )
+            res = run_check(root)
+            assert res.returncode != 0, f"should fail: {header}"
+
+        # 6. A long table is not a function.
+        table = base / "case_table" / "lib" / "table.cpp"
+        table.parent.mkdir(parents=True)
+        table.write_text(f"const Row kTable[] = {{\n{{f(1), {{\n{body}\n}}}},\n}};\n")
+        res = run_check(base / "case_table")
+        assert res.returncode == 0, f"A table should pass:\n{res.stdout}\n{res.stderr}"
+
+        # 7. A brace in a raw string does not end the function around it.
+        raw = base / "case_raw" / "lib" / "raw.cpp"
+        raw.parent.mkdir(parents=True)
+        raw.write_text(f'void f(int x) {{\n  run(R"(\nfun main() {{\n}}\n)");\n{body}\n}}\n')
+        res = run_check(base / "case_raw")
+        assert res.returncode != 0, "The function goes on after the raw string"
+
+    print("test_code_shape.py: all cases passed")
     return 0
 
 

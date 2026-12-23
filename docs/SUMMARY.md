@@ -9,11 +9,13 @@
 - [Functions](guide/functions.md)
 - [Control flow](guide/control_flow.md)
 - [Structs, enums, and interfaces](guide/structs_and_enums.md)
+- [Missing values and errors](guide/errors.md)
+- [Collections](guide/collections.md)
+- [Modules and tests](guide/modules.md)
 - [Operators](guide/operators.md)
 - [Ownership and references](guide/ownership.md)
-- [Collections](guide/collections.md)
-- [Missing values and errors](guide/errors.md)
-- [Modules and tests](guide/modules.md)
+- [Sharing and memory](guide/memory.md)
+- [Doing several things at once](guide/coroutines.md)
 
 # Reference
 
@@ -121,6 +123,7 @@
     - [S0064: range with a step of zero](errors/S0064.md)
     - [S0065: struct in an extern signature without '@[layout(c)]'](errors/S0065.md)
     - [S0066: pointer that only reads made into one that writes](errors/S0066.md)
+    - [S0067: value that cannot be passed to another language](errors/S0067.md)
     - [W0001: variable that is never used](errors/W0001.md)
     - [W0002: import that is never used](errors/W0002.md)
     - [W0003: code that never runs](errors/W0003.md)
@@ -137,7 +140,6 @@
     - [RT0005: shift amount or exponent out of range](errors/RT0005.md)
     - [RT0006: number without a result in its type](errors/RT0006.md)
     - [RT0007: send on a closed channel](errors/RT0007.md)
-    - [RT0008: result of a task taken twice](errors/RT0008.md)
     - [RT0009: missing value](errors/RT0009.md)
     - [RT0010: index out of range](errors/RT0010.md)
     - [RT0011: slice bounds out of range](errors/RT0011.md)
@@ -152,11 +154,19 @@
     - [RT0020: text cut inside a character](errors/RT0020.md)
     - [RT0021: number that is no character](errors/RT0021.md)
     - [RT0022: range with a step of zero](errors/RT0022.md)
+    - [RT0023: lock taken twice by one coroutine](errors/RT0023.md)
+    - [RT0024: wait group counted below zero](errors/RT0024.md)
+    - [RT0025: channel with a negative capacity](errors/RT0025.md)
+    - [RT0026: coroutines that wait forever](errors/RT0026.md)
+    - [RT0027: coroutines left waiting at the end of a test](errors/RT0027.md)
+    - [RT0028: locks taken in different orders](errors/RT0028.md)
 
 # Inside the compiler
 
 - [Architecture](architecture_and_bootstrap.md)
     - [Layout & modularity](compiler/layout.md)
     - [Command-line interface](compiler/cli.md)
+    - [C++ coding style](compiler/coding_style.md)
     - [Building, checks & separate compilation](compiler/building_and_checks.md)
+    - [The Concurrency Runtime](compiler/concurrency_runtime.md)
 - [How it is tested](testing.md)

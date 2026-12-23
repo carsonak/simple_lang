@@ -3,6 +3,7 @@
 ## 5. Unified Control Flow, Labels, `yield` & `with`-Style `Drop`
 
 ### Conditionals & `match`
+
 - Headers require **no parentheses**: `if cond { ... } else if other { ... } else { ... }`. <!-- rule: flow.if accept-only --> Each further branch is `else if`, and `else` alone ends the chain. <!-- rule: flow.else_if -->
 - `match` arms are exhaustive: `bool` and enums need an arm for every value or variant, a `Union![...]` an arm for every member type (an interface arm covers the members that fit), and other types, `Any` among them, a `_` arm. A missing value and an arm that can never be reached are errors (`S0033`). <!-- rule: match.exhaustive -->
 - Patterns may be integers (also negative, of any width, and `bigint`), `char`, `str`, and `bool` literals. A pattern must fit the type of the matched value (`S0027`). <!-- rule: match.pattern -->
@@ -17,7 +18,9 @@ fun name_sign(x: i64) -> str {
 ```
 
 ### Every Exit Has a Value
+
 The language has no exceptions, so a declared type is a promise that every way out keeps:
+
 - A function with a return type ends every path in a `return` of a value of that type. Reaching the closing `}` is an error (`S0032`), as is `return;` or a value of another type (`S0010`). A path that never ends (`for { ... }` without `break`) needs no `return`. <!-- rule: flow.return -->
 - A block, `if`, or `match` used as a value yields on every path (`S0032`), always the same type (`S0010`). An `if` used as a value therefore needs an `else`. <!-- rule: flow.yield -->
 - `yield` ends the innermost block, `if`, `match`, or `region`. One that stands as a statement has nowhere to put a value, so yielding one there is an error (`S0048`); label the construct that takes it. <!-- rule: flow.yield_unused -->
@@ -40,24 +43,30 @@ The language has no exceptions, so a declared type is a promise that every way o
 - Every value is used. A statement that only computes one, such as a call of a function with a result, is an error (`S0037`); `_ = f();` discards it on purpose. This also holds for the value behind a `?` and the result of a `wait`. The exceptions are `cor f();`, which starts a task that nobody waits for, and `dbg(x);`. <!-- rule: result.unused -->
 
 ### Unified `for` Loops (`then` / `finally`)
+
 All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):
+
 1. Infinite: `for { ... }`
 2. Condition: `for cond { ... }`
 3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`), where `items` is an array, a slice, a channel, or a value of a type with `op [..]`, `op iter` or `next`. `for i <- a..b` counts from `a` up to, but not including, `b`, both of the same fixed-width integer type; when `a` is at or past `b` it does not run. `for _ <- 0..n` repeats `n` times. <!-- rule: flow.for_range --> `for i <- (a..b).by(s)` counts in steps of `s`, down when `s` is negative: `(10..0).by(-1)` gives 10 to 1. A step that points away from the end runs nothing, and a step of 0 is an error (`S0064`) or, when only known while running, stops the program (`RT0022`). <!-- rule: flow.range_step -->
 4. C-style 3-clause: `for var i = 0; i < n; i += 1 { ... }` <!-- rule: flow.for_clauses accept-only -->
 
 Optional post-loop clauses execute cleanly in deterministic order:
+
 - `then { ... }`: runs **only** if the loop terminated normally without `break` or `return` (with access to loop-header state when exited cleanly). <!-- rule: flow.then accept-only -->
 - `finally { ... }`: **always** runs when control leaves the loop (normal completion, `break`, `return`, or coroutine unwind), **before** loop-scoped values drop and before enclosing function cleanup. <!-- rule: flow.finally accept-only -->
 
 ### Uniform `:label` Prefixes
+
 Any control construct can be labeled via a leading `:label`:
+
 - `:outer for row <- grid { ... break :outer; }`
 - `:pick if a { ... yield :pick 1; } else { yield :pick 2; }`
 - `:io { const f = File.open(path)?; ... yield :io f.read_all()?; }`
 - `:m match tag { ... }` and `:arena region r { ... }`
 
 ### `Drop`-Driven `{}` Scopes (No `defer` Keyword)
+
 There is **no `defer` keyword**. Any type implementing the compiler-recognized `Drop` interface (`fun drop(self: *mut Self)`) runs deterministically in reverse declaration order on **every exit** from its enclosing `{ ... }` block (fallthrough, `yield`, `break`, `continue`, `return`, `?`, or coroutine cancellation):
 
 - **Python `with`-style scoping**: Freestanding `{ ... }` or `:lbl { ... }` blocks isolate resources tightly so file handles, locks, and `Region` arenas drop cleanly before continuing. <!-- rule: drop.scope accept-only -->
@@ -67,10 +76,11 @@ There is **no `defer` keyword**. Any type implementing the compiler-recognized `
 - **Temporaries**: a value that nothing takes over is destroyed when its statement ends (a condition's temporaries: once the condition is evaluated). `var p = make().&;` keeps the pointee alive until `p`'s block ends. <!-- rule: drop.temporary accept-only -->
 
 ### Ownership & `move`
+
 A value whose type needs destruction has exactly one owner. Ownership moves as follows:
 
 | Use of an owning local `x` | Effect |
-|---|---|
+| --- | --- |
 | `return x;`, `yield x;`, or `x` inside a variant, struct, tuple, or array literal that is returned or yielded | Moves `x` implicitly. |
 | Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. <!-- rule: move.needed --> |
 | `x.&`, field access, operators, formatting, `match x` | Borrows; `x` keeps ownership. |
@@ -97,9 +107,18 @@ A reference does not own what it points to. The compiler checks each function on
 - **Closures** hold the references that they capture. Calling one that captured `x.&mut` changes `x`, like any other use of a `*mut`; what an earlier call returned can then no longer be used. A closure cannot store a reference that it gets as an argument in something it captured (`S0041`), because its caller does not see what that is. <!-- rule: ref.closure -->
 - **Cells**: what is stored in a `Cell`, `RefCell` or `Mutex` through a `*T`, or through a guard, must live as long as the cell is used (`S0041`). <!-- rule: ref.cell -->
 - **Regions in closures**: a closure that took along a container made in a `region` block ends with that block, since the memory of the container does. <!-- rule: ref.region_closure -->
-- **Coroutines** (`S0043`): a task keeps its arguments' references until it is waited for. Changing what one of them points to before that, or lending it `*mut` to a second task, is an error. Several tasks may share a `*T`. A detached coroutine and a value sent on a channel hold no references other than to constants; share through `Arc![Mutex![T]]` or send owned values. <!-- rule: ref.coroutine -->
-- `wait t` is the only way to wait for a task (`t.wait()` is `S0030`). `wait t?` means `(wait t)?`, and `wait s.task` waits for the field. <!-- rule: coroutine.wait -->
+- **Coroutines** (`S0043`): a task keeps its arguments' references until it is waited for or cancelled. Changing what one of them points to before that, or lending it `*mut` to a second task, is an error. Several tasks may share a `*T`. A detached coroutine (`cor f();` or `t.detach()`) and a value sent on a channel hold no references other than to constants; share through `Arc![Mutex![T]]` or send owned values. The references go where the task goes: they end with a call that takes the task and gives back no task, and a collection that a task is put into holds them until it is moved away or destroyed. A function that is given a place with tasks and returns a task of the same type, as `Vec.pop` does, returns one of those: a new task that uses the place itself is an error there (`S0041`). <!-- rule: ref.coroutine -->
+- `cor f(args)` starts a coroutine running `f` and returns a `Task![T]` handle; `cor f(args);` as a statement detaches it immediately. <!-- rule: coroutine.spawn -->
+- `wait t` is the only way to wait for a task (`t.wait()` is `S0030`). `wait t`, `t.wait_timeout(d)`, `t.cancel()`, and `t.detach()` consume `t` (`S0012` if used again; use `Option.take()` for a task held in a struct field). `wait t?` means `(wait t)?`. `t.wait_timeout(d)` waits for at most the `time.Duration` `d` and gives `Result![T, Task![T]]`, with the running task in `Err`; it needs `import std.time`. Bare `yield;` suspends the current coroutine so other ready coroutines can run. <!-- rule: coroutine.wait -->
+- **Groups**: `Task.all(tasks)` waits for every task of a `Vec![Task![T]]` and gives their results as a `Vec![T]`, in the order of the tasks. `Task.race(tasks)` gives the result of the task that ends first; the others are cancelled and have ended when it returns. Racing no task at all stops the program (`RT0015`). Both take the tasks over, so when the coroutine that waits is cancelled, its group is too. They need `import std.collections`. <!-- rule: coroutine.group -->
 - `wait` takes a task, and `<-` a channel (`S0013`). <!-- rule: coroutine.value -->
+- The locks of `std.sync` serve coroutines in the order in which they ask. A coroutine that takes a `Mutex` twice, or a `RwLock` again while it writes, would wait for itself: the program stops (`RT0023`). So it does when a `WaitGroup` counts below 0 (`RT0024`). <!-- rule: coroutine.lock -->
+- **Waiting forever**: coroutines that wait for each other's locks or results in a circle stop the program (`RT0026`), and so does a program in which every coroutine waits and nothing outside, such as the time or a pipe, can wake one. The report lists who waits for what, and where. In a test, detached coroutines that would wait forever after its end are a failure (`RT0027`). A program built with `--race` also stops when it takes locks in different orders (`RT0028`), whether or not they met. <!-- rule: coroutine.deadlock -->
+- **Cancelling**: `t.cancel()`, and dropping a task that nobody waited for, ask the task to stop and return when it has ended. The wait that it is in ends at once, also one inside a function that it called, and the tasks that it holds are cancelled in turn. Loops notice it in every round, nested ones too, in functions that can wait and in the function that `cor` starts. All destructors run to their end, and those that wait themselves do so as usual. <!-- rule: coroutine.cancel accept-only -->
+- **Taking turns**: every coroutine that is ready gets its turn, with any number of workers. One that yields goes behind the others that are ready, and one that computes for long, or blocks its thread, does not keep them from running. <!-- rule: coroutine.fair accept-only -->
+- **`main`** is an ordinary function that may wait for anything that a coroutine may wait for, and its thread runs others meanwhile. The compiler makes it a coroutine when it needs to be one; a program that starts no coroutine has no scheduler and no further threads. <!-- rule: coroutine.main accept-only -->
+- **The end of `main`**: when `main` returns, detached tasks that still run are cancelled, and the program waits for their destructors. It does so for at most 5 seconds, so it is not certain that every destructor runs to its end: hold on to the task of anything that must be finished, and wait for it in `main`. When some take over 3 seconds, or the time is over, standard error says how many and which. The exit status stays that of `main`. Ctrl-C and requests to end the program end the wait at once. `process.set_exit_wait` and the environment change the times and how much is told, see [Settings](../memory_and_coroutines.md#settings). It makes no difference whether `main` has waited for anything. <!-- rule: coroutine.main_ends accept-only -->
+- A function gives the same result whether it is called or started with `cor`, at every optimisation level. <!-- rule: coroutine.same_result accept-only -->
 - **Graphs**: inside a `region r` block, `r.alloc(value)` moves a value into the region and returns a `*T` valid until the region ends, so nodes may point at each other, cycles included. The values are destroyed when the region ends or is reset, newest first. A value whose `drop` could see references (a struct with its own `drop` and reference fields) cannot be given to a region (`S0044`). Links that change after creation go in a `Cell`; lists of neighbours in a `RefCell`, whose `borrow()`/`borrow_mut()` guards stop the program when they conflict (`RT0013`). <!-- rule: region.graph -->
 - Values that several owners change belong in a `core.Cell![T]`, which is changed through a `*Cell`. `get` is there for values that can be copied; `replace` takes any value out. Cells and `Rc` belong to one coroutine: passing one, a pointer to one, or a closure or `Any` that holds one, to `cor` or a channel is an error (`S0043`). So is passing on a function value that came as a parameter, since nothing tells what it holds. <!-- rule: share.coroutines --> `Mutex.lock` takes `*Self`, so tasks share a mutex as a `*T`. The same holds for `sync.Atomic![T: Word]`, whose operations each happen as a whole, in one order that all tasks see; `fetch_add` and `fetch_sub` exist for integers and always wrap. <!-- rule: share.atomic --> Containers keep their memory in `RawPtr` fields, which are not references: `Vec![i64]` holds none, `Vec![str]` does. <!-- rule: share.cell -->
 

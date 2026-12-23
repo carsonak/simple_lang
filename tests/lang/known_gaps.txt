@@ -1,5 +1,3 @@
 # What the check of codes, rules, pages, and tests still misses, one gap on each
 # line as the check words it. An entry that is no longer true fails the check,
 # so this list only shrinks.
-
-RT0009: no test  # a program cannot close a channel yet

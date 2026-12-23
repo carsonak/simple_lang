@@ -13,6 +13,7 @@ Destructors run through per-scope cleanups: every exit from a block (fallthrough
 For cyclic structures, variable-length ASTs/graphs, and batch temporary allocations with strong L1/L2 spatial locality, `simple_lang` provides **`Region` arenas**:
 
 ### Block Arenas & Reusable Pools
+
 ```slang run
 import std.collections;
 import std.json;
@@ -87,7 +88,7 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 ## 4. Nested & Overlapping Lifetimes (Without Heap Tracing or Cycle Leaks)
 
 | Lifetime Pattern | Construct | Mechanism & Complexity |
-|---|---|---|
+| --- | --- | --- |
 | **Scoped / Nested** | `{ ... }`, `region { ... }`, `for ... finally { ... }` | Deterministic reverse-lexical `Drop` hook (`fun drop(self: *mut Self)`) on every block exit (acts like Python `with`; no `defer` keyword). Zero heap tracking. |
 | **Ad-hoc Cleanup / FFI** | `ScopeGuard` (`guard(...)`) | Stdlib RAII handle running an explicit rollback closure on scope exit. |
 | **Trees** | owned fields, `Vec![T]`, `Option![Owned![T]]` | One owner per value, so no cycles and nothing to count or trace. |
@@ -96,22 +97,45 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 
 ---
 
-## 5. Call-Site `cor` & Dual-Entry Stackless Coroutines
+## 5. Coroutines
 
-Instead of Python/JS "function coloring" (`async fn` vs `fn`), **every function in `simple_lang` is declared with `fun`**:
+A function does not say whether it may wait. Every function is declared with `fun`, and the call decides how it runs:
 
-- Calling `foo(x)` executes synchronously on the caller's stack/frame.
-- Calling `const t = cor foo(x);` launches `foo` as a concurrent coroutine task returning a first-class **`Task![T]`**:
-  - `wait t` waits until it is done and yields `T` (or `Option![T]`/`Result![T, E]`).
-  - `t.wait_timeout(dur)`, `t.is_done()`, `t.cancel()`, `t.detach()`.
-  - Structured combinators: `Task.all(tasks)`, `Task.race(tasks)`, and `Task.opts(...)`.
-  - **Cancel-on-drop**: Dropping an un-waited, un-detached `Task![T]` cancels the child cleanly and waits for its deterministic `Drop` cleanup before returning.
+- `foo(x)` runs it now, and the caller goes on when it has returned.
+- `const t = cor foo(x);` starts it as a task of its own and gives a `Task![T]`:
+  - `wait t` waits for the result and gives it.
+  - `t.cancel()` asks the task to end and waits until its destructors have run. A task handle that is destroyed does the same.
+  - `t.detach()`, or `cor foo(x);` as a statement, lets the task run without a handle.
+  - `t.is_done()` tells whether `wait t` would return at once.
+  - `t.wait_timeout(d)` waits for at most the `time.Duration` `d`. It gives a `Result![T, Task![T]]`: `Ok` with the result, or `Err` with the task, which goes on and can be waited for again, cancelled or detached.
+- `Task.all(tasks)` and `Task.race(tasks)` wait for a `Vec` of tasks: `all` gives every result, in the order of the tasks, and `race` the one that comes first, after cancelling the others.
+- `yield;` lets every other ready coroutine go first.
 
-### Dual-Entry LLVM Lowering (`llvm.coro.*`) — Planned Runtime Architecture
-> **Current status**: Today `cor` runs tasks on OS threads; the stackless `llvm.coro.*` lowering and M:N work-stealing scheduler below describe the planned runtime design that preserves the same surface syntax (`cor`, `wait`, `Task![T]`).
+A coroutine that waits, for a task, a channel or a lock of `std.sync`, gives its thread to others. A cancelled task notices it at its next wait or in a loop, runs its destructors, and ends. Destructors themselves are never cut short.
 
-To support both zero-overhead synchronous calls and separate `.slmod` module compilation (even across function pointers and interfaces):
+### How they run
 
-1. Every `fun` that may suspend (directly, via `wait`, or via I/O) lowers to a **`$sync` direct entry** (stack-only, zero heap coroutine frame when called normally) and a **`$coro` stackless state-machine entry** lowered via `llvm.coro.id` / `llvm.coro.begin` / `llvm.coro.split` (typically 64–256 byte idle frames).
-2. **Lazy Region Handles**: Coroutine frames lazily null-initialize region handles only if an arena is entered, keeping idle waiting tasks tiny.
-3. **M:N Work-Stealing Scheduler & `sysmon`**: Preemptive cooperative yield checks at loop backedges pair with a `sysmon`-style monitor thread that wakes backup OS workers if a long compute coroutine stalls a shard.
+- **Workers**: by default one thread for each processor core that the program may use. They start when there is work for them, so a program without coroutines starts none. When `main` waits for something, its thread is one of them.
+- **Sharing time**: a coroutine that runs for long is asked to yield after 10 to 20 ms. Code that cannot yield, such as a C function, keeps its thread, and the scheduler starts another one in its place.
+- **Blocking calls** in `std` announce themselves, so another thread takes over at once.
+- **Memory**: a waiting coroutine keeps only a frame with the variables that it needs afterwards, not a stack.
+
+How this works inside, and what a change must keep, is in [The Concurrency Runtime](compiler/concurrency_runtime.md).
+
+### Settings
+
+A running program reads these from its environment:
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `SLANG_WORKERS` | threads that run coroutines at the same time | usable cores |
+| `SLANG_MAX_THREADS` | most threads, with those that are blocked; `0` for no limit | 10,000 (1,000 on 32 bits) |
+| `SLANG_WORKER_STACK_KB` | stack of each worker thread; `0` for what the system gives | 0 (1,024 on 32 bits) |
+| `SLANG_NO_MONITOR` | `1` runs without the monitor thread; coroutines then watch the time themselves, and stuck ones are not replaced | 0 |
+| `SLANG_SCHED_SEED` | any other number than 0 makes coroutines yield at random places, to find mistakes in their order | 0 |
+| `SLANG_EXIT_TIMEOUT_MS` | how long the program waits for the destructors of detached coroutines after `main` has returned; `0` for not at all, `-1` for as long as it takes | 5,000 |
+| `SLANG_EXIT_REPORT_MS` | after how long it tells on standard error that it waits; at the end of the wait if that comes first | 3,000 |
+| `SLANG_EXIT_DETAIL` | what it tells: `count` how many coroutines there are, `list` also where each was started and what it waits for, `calls` also the calls that each is in | `list` |
+| `SLANG_RACE_RUNTIME` | `1` lets a program built with `--race` look for races in the runtime too, for work on the runtime; it then misses some of the program's own | not set |
+
+A program sets the three about its end itself with `process.set_exit_wait(...)`; the environment wins.

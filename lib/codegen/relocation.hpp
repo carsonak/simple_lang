@@ -5,6 +5,7 @@
 #define SLANG_LIB_CODEGEN_RELOCATION_HPP
 
 #include "emitter_state.hpp"
+
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/module.hpp"
 
@@ -27,103 +28,94 @@ class IrEmitter;
 /// @brief Region-escape relocation glue emission.
 class Relocation {
 public:
-    /// @brief Constructs the emitter part.
-    /// @param emitter Owning IR emitter.
-    explicit Relocation(IrEmitter& emitter) : e_(emitter) {}
+  /// @brief Constructs the emitter part.
+  /// @param emitter Owning IR emitter.
+  explicit Relocation(IrEmitter& emitter) : e_(emitter) {}
 
-    /// @brief Returns how many region blocks of this function are open.
-    /// @return Emitted value or status.
-    [[nodiscard]] std::size_t open_region_count() const;
+  /// @brief Returns how many region blocks of this function are open.
+  /// @return Emitted value or status.
+  [[nodiscard]] std::size_t open_region_count() const;
 
-    /// @brief Copies what @p val owns out of the given regions into @p to.
-    /// @param val Value being moved.
-    /// @param type Its type.
-    /// @param leaving Slots holding the regions it is moving out of.
-    /// @param to Region that receives it, or null for the heap.
-    /// @return The value, with its region memory replaced.
-    llvm::Value* relocate_value(llvm::Value* val, TypeId type,
-                                const std::vector<llvm::Value*>& leaving,
-                                llvm::Value* to);
+  /// @brief Copies what @p val owns out of the given regions into @p to.
+  /// @param val Value being moved.
+  /// @param type Its type.
+  /// @param leaving Slots holding the regions it is moving out of.
+  /// @param to Region that receives it, or null for the heap.
+  /// @return The value, with its region memory replaced.
+  llvm::Value* relocate_value(llvm::Value* val, TypeId type,
+                              const std::vector<llvm::Value*>& leaving, llvm::Value* to);
 
-    /// @brief Prepares a value carried by a jump out of region blocks.
-    /// @param val Value being carried.
-    /// @param type Its type.
-    /// @param depth Cleanup depth of the jump's target.
-    /// @return The value, safe to use after the regions have ended.
-    llvm::Value* relocate_for_exit(llvm::Value* val, TypeId type,
-                                   std::size_t depth);
+  /// @brief Prepares a value carried by a jump out of region blocks.
+  /// @param val Value being carried.
+  /// @param type Its type.
+  /// @param depth Cleanup depth of the jump's target.
+  /// @return The value, safe to use after the regions have ended.
+  llvm::Value* relocate_for_exit(llvm::Value* val, TypeId type, std::size_t depth);
 
-    /// @brief Prepares a value assigned to a place that may outlive the region
-    ///        it was built in.
-    ///
-    /// A variable declared outside some region blocks gets the value in its own
-    /// region. A place reached through a pointer or slice has an unknown
-    /// lifetime, so the value goes to the heap, which outlives everything.
-    /// @param val Value being stored.
-    /// @param type Its type.
-    /// @param target Place it is stored in.
-    /// @return The value, safe to keep in @p target.
-    llvm::Value* relocate_for_store(llvm::Value* val, TypeId type,
-                                    const HirExpr& target);
+  /// @brief Prepares a value assigned to a place that may outlive the region it was built in.
+  ///
+  /// A variable declared outside some region blocks gets the value in its own region. A place
+  /// reached through a pointer or slice has an unknown lifetime, so the value goes to the heap,
+  /// which outlives everything.
+  /// @param val Value being stored.
+  /// @param type Its type.
+  /// @param target Place it is stored in.
+  /// @return The value, safe to keep in @p target.
+  llvm::Value* relocate_for_store(llvm::Value* val, TypeId type, const HirExpr& target);
 
-    /// @brief Copies owned arguments out of this function's region blocks when
-    ///        the callee may store them through a `*mut` argument.
-    ///
-    /// The callee's body is not looked at (rule 9): any value it takes may end
-    /// up in any place it can change. A place lent with `x.&mut` keeps the
-    /// region of `x`; one behind another pointer gets the heap.
-    /// @param exprs Argument expressions.
-    /// @param vals Their values, replaced where memory moves.
-    void relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
-                            std::vector<llvm::Value*>& vals);
+  /// @brief Copies owned arguments out of this function's region blocks when the callee may store
+  ///        them through a `*mut` argument.
+  ///
+  /// The callee's body is not looked at (rule 9): any value it takes may end up in any place it can
+  /// change. A place lent with `x.&mut` keeps the region of `x`; one behind another pointer gets
+  /// the heap.
+  /// @param exprs Argument expressions.
+  /// @param vals Their values, replaced where memory moves.
+  void relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
+                          std::vector<llvm::Value*>& vals);
 
-    /// @brief Returns the number of region blocks open where the place's
-    ///        storage was declared, or nothing when it is behind a pointer.
-    /// @param target Input parameter.
-    /// @return Emitted value or status.
-    [[nodiscard]] std::optional<std::size_t>
-    place_region_depth(const HirExpr& target) const;
+  /// @brief Returns the number of region blocks open where the place's storage was declared, or
+  ///        nothing when it is behind a pointer.
+  /// @param target Input parameter.
+  /// @return Emitted value or status.
+  [[nodiscard]] std::optional<std::size_t> place_region_depth(const HirExpr& target) const;
 
-    /// @brief Moves a value out of the region blocks opened after @p depth.
-    /// @param val Value being moved.
-    /// @param type Its type.
-    /// @param depth Open blocks that outlive the destination; nothing means
-    ///        the destination may outlive all of them, so it gets the heap.
-    /// @return The value, with its memory in the destination's region.
-    llvm::Value* relocate_out_of_open(llvm::Value* val, TypeId type,
-                                      std::optional<std::size_t> depth);
+  /// @brief Moves a value out of the region blocks opened after @p depth.
+  /// @param val Value being moved.
+  /// @param type Its type.
+  /// @param depth Open blocks that outlive the destination; nothing means the destination may
+  ///        outlive all of them, so it gets the heap.
+  /// @return The value, with its memory in the destination's region.
+  llvm::Value* relocate_out_of_open(llvm::Value* val, TypeId type,
+                                    std::optional<std::size_t> depth);
 
-    /// @brief Moves what the value at @p ptr owns out of the region @p from.
-    /// @param ptr Input parameter.
-    /// @param type Input parameter.
-    /// @param from Input parameter.
-    /// @param to Input parameter.
-    void emit_relocate_at(llvm::Value* ptr, TypeId type, llvm::Value* from,
-                          llvm::Value* to);
+  /// @brief Moves what the value at @p ptr owns out of the region @p from.
+  /// @param ptr Input parameter.
+  /// @param type Input parameter.
+  /// @param from Input parameter.
+  /// @param to Input parameter.
+  void emit_relocate_at(llvm::Value* ptr, TypeId type, llvm::Value* from, llvm::Value* to);
 
-    /// @brief Returns `void(ptr value, ptr from, ptr to)` relocating an
-    ///        aggregate or container.
-    /// @param type Input parameter.
-    /// @return Emitted value or status.
-    llvm::Function* relocate_glue(TypeId type);
+  /// @brief Returns `void(ptr value, ptr from, ptr to)` relocating an aggregate or container.
+  /// @param type Input parameter.
+  /// @return Emitted value or status.
+  llvm::Function* relocate_glue(TypeId type);
 
-    /// @brief Emits the body of relocate_glue() for @p type at @p ptr.
-    /// @param type Input parameter.
-    /// @param ptr Input parameter.
-    /// @param from Input parameter.
-    /// @param to Input parameter.
-    void emit_relocate_members(TypeId type, llvm::Value* ptr,
-                               llvm::Value* from, llvm::Value* to);
+  /// @brief Emits the body of relocate_glue() for @p type at @p ptr.
+  /// @param type Input parameter.
+  /// @param ptr Input parameter.
+  /// @param from Input parameter.
+  /// @param to Input parameter.
+  void emit_relocate_members(TypeId type, llvm::Value* ptr, llvm::Value* from, llvm::Value* to);
 
-    /// @brief Emits `r.alloc(value)`: moves the value into the active region
-    ///        and has the region destroy it when it ends.
-    /// @param call Call of `__slang_region_alloc` with `r` and the value.
-    /// @return Pointer to the value in the region.
-    llvm::Value* emit_region_alloc(const HirCall& call);
-
+  /// @brief Emits `r.alloc(value)`: moves the value into the active region and has the region
+  ///        destroy it when it ends.
+  /// @param call Call of `__slang_region_alloc` with `r` and the value.
+  /// @return Pointer to the value in the region.
+  llvm::Value* emit_region_alloc(const HirCall& call);
 
 private:
-    IrEmitter& e_;
+  IrEmitter& e_;
 };
 
 } // namespace slang::codegen

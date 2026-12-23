@@ -1,7 +1,9 @@
 //! Adds up a million integers, again and again, after changing one.
 
 fn size(usual: i64) -> i64 {
-    std::env::args().nth(1).map_or(usual, |text| text.parse().unwrap())
+    std::env::args()
+        .nth(1)
+        .map_or(usual, |text| text.parse().unwrap())
 }
 
 #[inline(never)]

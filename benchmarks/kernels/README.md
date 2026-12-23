@@ -34,7 +34,7 @@ Both scripts need a release build (`cmake --preset release`, then
 
 ## Is a change slower?
 
-```
+```sh
 mise run bench:count
 ```
 
@@ -52,7 +52,7 @@ waits changes from run to run.
 
 ## How does it compare?
 
-```
+```sh
 mise run bench:compare map sort
 ```
 

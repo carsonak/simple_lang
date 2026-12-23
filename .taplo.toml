@@ -1,0 +1,4 @@
+# Rules for TOML files
+[formatting]
+column_width = 100
+indent_string = "  "

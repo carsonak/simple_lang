@@ -4,8 +4,6 @@
 #ifndef SLANG_AST_FWD_HPP
 #define SLANG_AST_FWD_HPP
 
-
-
 namespace slang::ast {
 
 struct TypeNode;
@@ -27,7 +25,7 @@ struct ExprStmt;
 struct Pattern;
 struct Param;
 struct GenericParam;
-struct Attribute;
+struct Attribute; // NOLINT(bugprone-forward-declaration-namespace): LLVM has one too
 struct FunDecl;
 struct StructDecl;
 struct EnumDecl;

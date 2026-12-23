@@ -5,16 +5,17 @@ include(CheckCXXSourceCompiles)
 include(CheckIPOSupported)
 include(CheckLinkerFlag)
 
-# Options are chosen by asking the compiler what it accepts, not by its name or
-# version: GCC and Clang each find bugs the other misses, and both gain flags
-# with every release. Code does the same with slang/support/compiler.h.
+# Options are chosen by asking the compiler what it accepts, not by its name or version: GCC and
+# Clang each find bugs the other misses, and both gain flags with every release. Code does the same
+# with slang/support/compiler.h.
 
-option(
-    SIMPLE_LANG_USE_FAST_LINKER
-    "Prefer mold or lld over the default linker when available"
-    ON
-)
+option(SIMPLE_LANG_USE_FAST_LINKER "Prefer mold or lld over the default linker when available" ON)
 option(SIMPLE_LANG_ENABLE_LTO "Link-time optimization in Release builds" ON)
+set(SIMPLE_LANG_SANITIZERS
+    "all"
+    CACHE STRING
+    "Sanitizers of Debug builds: all, address (much faster to build), or none"
+)
 
 if(SIMPLE_LANG_ENABLE_LTO)
     check_ipo_supported(RESULT _slang_lto_supported OUTPUT _slang_lto_msg)
@@ -46,6 +47,7 @@ if(SIMPLE_LANG_USE_FAST_LINKER)
 endif()
 
 # slang_supported_flags(<out-var> <flag>...)
+#
 # Keeps the flags that the C++ compiler accepts.
 function(slang_supported_flags out_var)
     set(supported "")
@@ -60,9 +62,10 @@ function(slang_supported_flags out_var)
 endfunction()
 
 # slang_supported_sanitizers(<out-var> <name>...)
-# Keeps the sanitizers that compile and link together with the ones before
-# them, as a comma-separated list. Linking matters: the compiler may know a
-# sanitizer whose library is not installed.
+#
+# Keeps the sanitizers that compile and link together with the ones before them, as a
+# comma-separated list. Linking matters: the compiler may know a sanitizer whose library is not
+# installed.
 function(slang_supported_sanitizers out_var)
     set(supported "")
     foreach(name IN LISTS ARGN)
@@ -107,19 +110,24 @@ slang_supported_flags(
     -Wthread-safety
 )
 
-# For configurations that look for bugs (Debug, RelWithDebInfo).
-# Not pointer-compare and pointer-subtract: Clang reports correct code inside
-# libstdc++, such as std::vector::back().
-slang_supported_sanitizers(
-    SLANG_SANITIZERS
-    address
-    undefined
-    float-divide-by-zero
-    # Clang only
-    implicit-integer-conversion
-    local-bounds
-    nullability
-)
+# For configurations that look for bugs (Debug, RelWithDebInfo). Not pointer-compare and
+# pointer-subtract: Clang reports correct code inside libstdc++, such as std::vector::back().
+if(SIMPLE_LANG_SANITIZERS STREQUAL "all")
+    slang_supported_sanitizers(
+        SLANG_SANITIZERS
+        address
+        undefined
+        float-divide-by-zero
+        # Clang only
+        implicit-integer-conversion
+        local-bounds
+        nullability
+    )
+elseif(SIMPLE_LANG_SANITIZERS STREQUAL "address")
+    slang_supported_sanitizers(SLANG_SANITIZERS address)
+elseif(NOT SIMPLE_LANG_SANITIZERS STREQUAL "none")
+    message(FATAL_ERROR "SIMPLE_LANG_SANITIZERS is all, address or none")
+endif()
 slang_supported_flags(
     _slang_checked_flags
     # UBSan otherwise prints a message and continues, and the test passes
@@ -131,8 +139,8 @@ slang_supported_flags(
     "-fsanitize-ignorelist=${CMAKE_CURRENT_LIST_DIR}/sanitizer_ignorelist.txt"
 )
 
-# Release: fails at run time on overflows whose bounds the compiler knows.
-# ASan does this better, so the configurations above don't use it.
+# Release: fails at run time on overflows whose bounds the compiler knows. ASan does this better, so
+# the configurations above don't use it.
 slang_supported_flags(_slang_release_flags -fstack-protector-strong)
 
 set(_slang_is_checked "$<CONFIG:Debug,RelWithDebInfo>")
@@ -140,16 +148,14 @@ set(SLANG_SANITIZE_FLAG "")
 if(SLANG_SANITIZERS)
     set(SLANG_SANITIZE_FLAG "-fsanitize=${SLANG_SANITIZERS}")
     message(STATUS "Sanitizers in checked builds: ${SLANG_SANITIZERS}")
-else()
+elseif(NOT SIMPLE_LANG_SANITIZERS STREQUAL "none")
     message(WARNING "No sanitizer works with this compiler; Debug finds fewer bugs")
 endif()
 
 # What all code is compiled with, also where the sanitizers are chosen apart
 add_library(slang_base_options INTERFACE)
 target_compile_features(slang_base_options INTERFACE cxx_std_23)
-target_compile_options(
-    slang_base_options INTERFACE -fno-exceptions -Werror ${_slang_warnings}
-)
+target_compile_options(slang_base_options INTERFACE -fno-exceptions -Werror ${_slang_warnings})
 
 add_library(slang_compiler_options INTERFACE)
 target_link_libraries(slang_compiler_options INTERFACE slang_base_options)
@@ -175,30 +181,22 @@ if(SIMPLE_LANG_ENABLE_FUZZING)
     if(NOT SLANG_HAS_FUZZER)
         message(FATAL_ERROR "SIMPLE_LANG_ENABLE_FUZZING needs Clang's libFuzzer")
     endif()
-    target_compile_options(
-        slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link
-    )
-    target_link_options(
-        slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link
-    )
+    target_compile_options(slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link)
+    target_link_options(slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link)
 endif()
 
-# _GLIBCXX_ASSERTIONS checks indexes and empty containers in libstdc++. Unlike
-# _GLIBCXX_DEBUG it keeps the layout of types, so prebuilt LLVM and Catch2 fit.
+# _GLIBCXX_ASSERTIONS checks indexes and empty containers in libstdc++. Unlike _GLIBCXX_DEBUG it
+# keeps the layout of types, so prebuilt LLVM and Catch2 fit.
 target_compile_definitions(
     slang_compiler_options
-    INTERFACE
-        "$<${_slang_is_checked}:_GLIBCXX_ASSERTIONS>"
+    INTERFACE "$<${_slang_is_checked}:_GLIBCXX_ASSERTIONS>"
 )
 target_compile_options(
     slang_compiler_options
-    INTERFACE
-        "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>"
+    INTERFACE "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>"
 )
 
 target_link_options(
     slang_compiler_options
-    INTERFACE
-        "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG}>"
-        ${_slang_fast_linker_flag}
+    INTERFACE "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG}>" ${_slang_fast_linker_flag}
 )

@@ -116,7 +116,7 @@ pub struct HashMap![K: Eq + Hash, V] {
         if self.arena.uses(from) {
             const dest = core.Arena.of(to);
             const (keys_at, vals_at, total) = HashMap![K, V].block_layout(self.slots);
-            self.states = dest.copy_in(self.states, total);
+            self.states = dest.copy_in(self.states, total, HashMap![K, V].block_align());
             self.keys = ptr_offset(self.states, keys_at);
             self.vals = ptr_offset(self.states, vals_at);
             self.arena = dest;
@@ -150,16 +150,22 @@ fun HashMap![K, V].from_items(entries: core.Items![(K, V)]) -> Self {
 /// Where the keys and the values start in one block of `slots` slots, and the
 /// size of the block: control bytes, then keys, then values.
 fun HashMap![K, V].block_layout(slots: usize) -> (usize, usize, usize) {
-    const keys_at = align_up(slots, align_of![K]() as usize);
-    const vals_at = align_up(keys_at + core.bytes_of![K](slots), align_of![V]() as usize);
+    const keys_at = align_up(slots, align_of![K]());
+    const vals_at = align_up(keys_at + core.bytes_of![K](slots), align_of![V]());
     return (keys_at, vals_at, vals_at + core.bytes_of![V](slots));
+}
+
+/// The alignment of that block. The control bytes are read as numbers, eight at
+/// a time.
+fun HashMap![K, V].block_align() -> usize {
+    return core.larger(align_of![u64](), core.larger(align_of![K](), align_of![V]()));
 }
 
 /// Gives an empty map new memory, in one block.
 @[unsafe]
 fun HashMap![K, V].take_slots(self: *mut Self, slots: usize) {
     const (keys_at, vals_at, total) = HashMap![K, V].block_layout(slots);
-    self.states = self.arena.alloc(total);
+    self.states = self.arena.alloc(total, HashMap![K, V].block_align());
     slang_rt_mem_set(self.states, EMPTY as i32, slots as i64);
     self.keys = ptr_offset(self.states, keys_at);
     self.vals = ptr_offset(self.states, vals_at);

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# What programs print, byte for byte: blanks at the end of a line belong to it
+*.out -whitespace

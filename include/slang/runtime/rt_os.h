@@ -13,24 +13,29 @@ extern "C" {
 /// @brief Opens or creates a file descriptor with POSIX flags and mode.
 /// @param path UTF-8 path bytes (need not be NUL-terminated).
 /// @param path_len Byte length of @p path.
-/// @param flags Bitflags (`1` = Read, `2` = Write, `4` = Create, `8` = Truncate, `16` = Append, `32` = Exclusive).
+/// @param flags Bitflags (`1` = Read, `2` = Write, `4` = Create, `8` = Truncate, `16` = Append,
+/// `32` = Exclusive).
 /// @param mode POSIX permission bits used when creating.
 /// @return Non-negative file descriptor on success, or `-errno` on failure.
-int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags,
-                         uint32_t mode);
+int32_t slang_rt_os_open(const char* path, int64_t path_len, int32_t flags, uint32_t mode);
 
 /// @brief Closes an open file descriptor.
 /// @param fd File descriptor.
 /// @return `0` on success, or `-errno` on failure.
 int32_t slang_rt_os_close(int32_t fd);
 
+/// @brief What an error of the system means, numbered the same on every system.
+/// @param error The system's number, not negated.
+/// @return 1 not found, 2 not permitted, 3 exists already, 4 would block, 5 broken pipe, 6 invalid
+///         argument, or 0 for all others.
+int32_t slang_rt_os_error_kind(int32_t error);
+
 /// @brief Reads up to @p len bytes from @p fd into @p buf.
 /// @param fd File descriptor.
 /// @param buf Destination buffer.
 /// @param len Maximum bytes to read.
 /// @return Non-negative byte count on success (`0` = EOF), or `-errno` on failure.
-int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len)
-    SLANG_ACCESS(write_only, 2, 3);
+int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len) SLANG_ACCESS(write_only, 2, 3);
 
 /// @brief Writes up to @p len bytes from @p buf to @p fd.
 /// @param fd File descriptor.
@@ -46,8 +51,7 @@ int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len)
 /// @param len Maximum bytes to read.
 /// @param offset Byte offset in file.
 /// @return Non-negative byte count on success, or `-errno` on failure.
-int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len,
-                          int64_t offset)
+int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len, int64_t offset)
     SLANG_ACCESS(write_only, 2, 3);
 
 /// @brief Positional write at @p offset without changing the file offset.
@@ -56,8 +60,7 @@ int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len,
 /// @param len Byte count to write.
 /// @param offset Byte offset in file.
 /// @return Non-negative byte count written on success, or `-errno` on failure.
-int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len,
-                           int64_t offset)
+int64_t slang_rt_os_pwrite(int32_t fd, const uint8_t* buf, int64_t len, int64_t offset)
     SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Repositions the file offset of @p fd.
@@ -84,8 +87,7 @@ int32_t slang_rt_os_fsync(int32_t fd);
 /// @param new_p Destination path bytes.
 /// @param new_len Byte length of @p new_p.
 /// @return `0` on success, or `-errno` on failure.
-int32_t slang_rt_os_rename(const char* old_p, int64_t old_len,
-                           const char* new_p, int64_t new_len);
+int32_t slang_rt_os_rename(const char* old_p, int64_t old_len, const char* new_p, int64_t new_len);
 
 /// @brief Unlinks (deletes) a file at @p path.
 /// @param path Path bytes.
@@ -125,23 +127,22 @@ int32_t slang_rt_os_fchmod(int32_t fd, uint32_t mode);
 /// @param out_size Optional output for file size in bytes.
 /// @param out_mode Optional output for POSIX mode bits.
 /// @param out_kind Optional output (`1` directory, `2` regular file, `0` other).
-/// @param out_mtime_ns Optional output for the modification time in nanoseconds
-///        since the Unix epoch.
+/// @param out_mtime_ns Optional output for the modification time in nanoseconds since the Unix
+///        epoch.
 /// @return `0` on success, or `-errno` on failure.
-int32_t slang_rt_os_stat(const char* path, int64_t path_len, int64_t* out_size,
-                         uint32_t* out_mode, int32_t* out_kind,
-                         int64_t* out_mtime_ns);
+int32_t slang_rt_os_stat(const char* path, int64_t path_len, int64_t* out_size, uint32_t* out_mode,
+                         int32_t* out_kind, int64_t* out_mtime_ns);
 
 /// @brief Queries file metadata for open file descriptor @p fd.
 /// @param fd File descriptor.
 /// @param out_size Optional output for file size in bytes.
 /// @param out_mode Optional output for POSIX mode bits.
 /// @param out_kind Optional output (`1` directory, `2` regular file, `0` other).
-/// @param out_mtime_ns Optional output for the modification time in nanoseconds
-///        since the Unix epoch.
+/// @param out_mtime_ns Optional output for the modification time in nanoseconds since the Unix
+///        epoch.
 /// @return `0` on success, or `-errno` on failure.
-int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode,
-                          int32_t* out_kind, int64_t* out_mtime_ns);
+int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode, int32_t* out_kind,
+                          int64_t* out_mtime_ns);
 
 /// @brief Copies an environment variable value into caller-provided @p buf.
 /// @param name Environment variable name bytes.
@@ -149,22 +150,19 @@ int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode,
 /// @param buf Destination buffer.
 /// @param cap Capacity of @p buf in bytes.
 /// @return Value byte length on success, or `-1` if unset.
-int64_t slang_rt_os_getenv_buf(const char* name, int64_t name_len, uint8_t* buf,
-                               int64_t cap);
+int64_t slang_rt_os_getenv_buf(const char* name, int64_t name_len, uint8_t* buf, int64_t cap);
 
 /// @brief Copies the current working directory into caller-provided @p buf.
 /// @param buf Destination buffer.
 /// @param cap Capacity of @p buf in bytes.
 /// @return Byte length of path on success, or `-errno` on failure.
-int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap)
-    SLANG_ACCESS(write_only, 1, 2);
+int64_t slang_rt_os_getcwd(uint8_t* buf, int64_t cap) SLANG_ACCESS(write_only, 1, 2);
 
 /// @brief Fills @p buf with @p len cryptographically secure random bytes.
 /// @param buf Destination buffer.
 /// @param len Byte count.
 /// @return Bytes written on success, or `-errno` on failure.
-int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len)
-    SLANG_ACCESS(write_only, 1, 2);
+int64_t slang_rt_os_getrandom(uint8_t* buf, int64_t len) SLANG_ACCESS(write_only, 1, 2);
 
 /// @brief Maps the first @p len bytes of the open file @p fd, read only and private.
 /// @param fd An open file descriptor; it may be closed afterwards.
@@ -194,16 +192,19 @@ void slang_rt_os_cpu_time(int64_t* out_user, int64_t* out_system);
 
 /// @brief Allocates @p size bytes on the C heap (profile-tracked when `--profile=alloc`).
 /// @param size Byte count (`>= 1`).
+/// @param align Power of two that the address has to be a multiple of: `align_of` of what goes in.
 /// @return Newly allocated, zeroed memory. Without any left the program stops (`RT0003`).
-void* slang_rt_mem_alloc(int64_t size)
-    SLANG_ALLOC_SIZE(1);
+void* slang_rt_mem_alloc(int64_t size, size_t align) SLANG_ALLOC_SIZE(1);
 
 /// @brief Reallocates @p ptr to @p new_size bytes.
 /// @param ptr Existing heap pointer (or `NULL`).
+/// @param old_size Size it was allocated with.
 /// @param new_size Target byte size.
-/// @return Reallocated pointer. Without memory left the program stops (`RT0003`).
-void* slang_rt_mem_realloc(void* ptr, int64_t new_size)
-    SLANG_ALLOC_SIZE(2);
+/// @param align The alignment it was allocated with.
+/// @return Reallocated pointer; bytes after @p old_size hold anything. Without memory left the
+///         program stops (`RT0003`).
+void* slang_rt_mem_realloc(void* ptr, size_t old_size, int64_t new_size, size_t align)
+    SLANG_ALLOC_SIZE(3);
 
 /// @brief Frees a pointer previously returned by slang_rt_mem_alloc() / slang_rt_mem_realloc().
 /// @param ptr Heap pointer (`NULL`-safe).
@@ -213,30 +214,29 @@ void slang_rt_mem_free(void* ptr);
 /// @param dst Destination pointer.
 /// @param src Source pointer.
 /// @param n Byte count.
-void slang_rt_mem_copy(void* dst, const void* src, int64_t n)
-    SLANG_ACCESS(write_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
+void slang_rt_mem_copy(void* dst, const void* src, int64_t n) SLANG_ACCESS(write_only, 1, 3)
+SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Copies @p n potentially overlapping bytes from @p src to @p dst.
 /// @param dst Destination pointer.
 /// @param src Source pointer.
 /// @param n Byte count.
-void slang_rt_mem_move(void* dst, const void* src, int64_t n)
-    SLANG_ACCESS(write_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
+void slang_rt_mem_move(void* dst, const void* src, int64_t n) SLANG_ACCESS(write_only, 1, 3)
+SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Fills @p n bytes at @p dst with byte value @p val.
 /// @param dst Destination pointer.
 /// @param val Fill byte value.
 /// @param n Byte count.
-void slang_rt_mem_set(void* dst, int32_t val, int64_t n)
-    SLANG_ACCESS(write_only, 1, 3);
+void slang_rt_mem_set(void* dst, int32_t val, int64_t n) SLANG_ACCESS(write_only, 1, 3);
 
 /// @brief Compares @p n bytes at @p a and @p b lexicographically.
 /// @param a First buffer.
 /// @param b Second buffer.
 /// @param n Byte count.
 /// @return `< 0`, `0`, or `> 0`.
-int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n)
-    SLANG_ACCESS(read_only, 1, 3) SLANG_ACCESS(read_only, 2, 3);
+int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n) SLANG_ACCESS(read_only, 1, 3)
+SLANG_ACCESS(read_only, 2, 3);
 
 /// @brief Returns the number that the hashes of this process start from.
 ///
@@ -257,10 +257,8 @@ uint64_t slang_rt_hash_bytes(uint64_t start, const char* ptr, int64_t len)
 /// @param a_len Byte length of @p a.
 /// @param b Bytes of the second string.
 /// @param b_len Byte length of @p b.
-/// @return Negative, zero, or positive as @p a is less than, equal to, or
-///         greater than @p b.
-int32_t slang_rt_str_cmp(const char* a, int64_t a_len, const char* b,
-                         int64_t b_len);
+/// @return Negative, zero, or positive as @p a is less than, equal to, or greater than @p b.
+int32_t slang_rt_str_cmp(const char* a, int64_t a_len, const char* b, int64_t b_len);
 
 /// @brief Records process CLI arguments for `std.env.args()`.
 /// @param argc Argument count.
@@ -276,12 +274,12 @@ int64_t slang_rt_args_count(void);
 /// @return UTF-8 SlangStr (empty if out of range).
 SlangStr slang_rt_arg_at(int64_t index);
 
-/// @brief Queries whether the running CPU supports a named canonical feature (cached once per process).
+/// @brief Queries whether the running CPU supports a named canonical feature (cached once per
+/// process).
 /// @param name Canonical feature name bytes (e.g. `"aes"`, `"pclmul"`, `"avx2"`, `"neon"`).
 /// @param len Byte length of @p name.
 /// @return `1` if the host CPU supports the feature, `0` otherwise.
-int32_t slang_rt_cpu_has(const char* name, int64_t len)
-    SLANG_ACCESS(read_only, 1, 2);
+int32_t slang_rt_cpu_has(const char* name, int64_t len) SLANG_ACCESS(read_only, 1, 2);
 
 #ifdef __cplusplus
 } // extern "C"

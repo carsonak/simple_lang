@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Operate on numbers from json document."""
 
-from argparse import ArgumentParser
 import json
 import sys
-from typing import Callable, NamedTuple
+from argparse import ArgumentParser
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
 
 if hasattr(sys, "set_int_max_str_digits"):
     sys.set_int_max_str_digits(200_000)
@@ -12,6 +14,7 @@ if hasattr(sys, "set_int_max_str_digits"):
 
 class AccessKeys(NamedTuple):
     """Keys to extract numbers from a dict of dicts of str."""
+
     category: str
     key: str
 
@@ -26,27 +29,30 @@ def get_accesskeys(token: str, delimeter: str = ".") -> AccessKeys:
     return AccessKeys(*token.split(delimeter))
 
 
-def parse_argv(argv: list[str]
-               ) -> tuple[str, AccessKeys, str | None, AccessKeys | None]:
+def parse_argv(argv: list[str]) -> tuple[str, AccessKeys, str | None, AccessKeys | None]:
     """Process argv into operation to be executed."""
     parser = ArgumentParser(
-        description="Perform some simple math operations on "
-        "numbers from json file."
+        description="Perform some simple math operations on numbers from json file."
     )
     parser.add_argument(
-        "-f", "--json-file", default="random_nums.json",
-        help="the json file to read from"
-    )
-    parser.add_argument("num1_token", metavar="category_name.number_key",
-                        help="a string identifying a number in the json file")
-    parser.add_argument(
-        "operator", choices=["+", "-", "*", "/", "%", "**"], nargs="?",
-        help=("optional symbol representing a mathematical operation "
-              "to carry out")
+        "-f", "--json-file", default="random_nums.json", help="the json file to read from"
     )
     parser.add_argument(
-        "num2_token", metavar="category_name.number_key", nargs="?",
-        help="an optional string identifying a number in the json file"
+        "num1_token",
+        metavar="category_name.number_key",
+        help="a string identifying a number in the json file",
+    )
+    parser.add_argument(
+        "operator",
+        choices=["+", "-", "*", "/", "%", "**"],
+        nargs="?",
+        help=("optional symbol representing a mathematical operation to carry out"),
+    )
+    parser.add_argument(
+        "num2_token",
+        metavar="category_name.number_key",
+        nargs="?",
+        help="an optional string identifying a number in the json file",
     )
 
     tokens = parser.parse_args(argv)
@@ -58,14 +64,8 @@ def parse_argv(argv: list[str]
     if tokens.num2_token is not None:
         num2_keys = get_accesskeys(tokens.num2_token)
 
-    if (
-        operator is None and num2_keys is not None or
-        operator is not None and num2_keys is None
-    ):
-        parser.error(
-            "invalid syntax: the operator and "
-            "second number key are mutually inclusive"
-        )
+    if (operator is None and num2_keys is not None) or (operator is not None and num2_keys is None):
+        parser.error("invalid syntax: the operator and second number key are mutually inclusive")
 
     return tokens.json_file, num1_keys, operator, num2_keys
 
@@ -82,7 +82,7 @@ def main(argv: list[str]) -> None:
     }
 
     json_file, num1_keys, operator, num2_keys = parse_argv(argv)
-    with open(json_file, encoding="utf-8") as f:
+    with Path(json_file).open(encoding="utf-8") as f:
         numstr_dict: dict[str, dict[str, str]] = json.load(f)
 
     n1 = get_value(numstr_dict, num1_keys)
@@ -91,7 +91,7 @@ def main(argv: list[str]) -> None:
         n2 = get_value(numstr_dict, num2_keys)
 
     if operator is not None:
-        print(f"{n1} '{operator}' {n2} =", ops[operator](n1, n2))  # noqa: B907
+        print(f"{n1} '{operator}' {n2} =", ops[operator](n1, n2))
     else:
         print(n1)
 

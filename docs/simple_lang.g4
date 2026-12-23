@@ -374,7 +374,7 @@ selectExpr
     ;
 
 selectArm
-    : IDENT (',' IDENT)? '<-' expr block
+    : 'const' IDENT (',' IDENT)? '<-' expr block
     | expr '<-' expr block
     | '_' block
     ;

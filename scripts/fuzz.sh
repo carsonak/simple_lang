@@ -19,6 +19,7 @@ case "$target" in
     cmake --build --preset release --target slangc
     export SLANG_FUZZ_FAST_SLANGC="$PWD/release/tools/slangc/slangc"
     ;;
+  *) ;; # these start none
 esac
 
 found="build/fuzz/found/$target"
@@ -38,7 +39,9 @@ case "$target" in
     done < <(find tests/lang tests/fuzz/corpus/frontend std -name '*.sl' | sort)
     options=(-max_len=6000 "$found" "$seeds")
     ;;
-  *) echo "usage: scripts/fuzz.sh programs|references|rejected|frontend [seconds]" >&2; exit 2 ;;
+  *)
+    echo "usage: scripts/fuzz.sh programs|references|rejected|frontend [seconds]" >&2; exit 2
+    ;;
 esac
 # The limits make an input that takes memory or time without end a failure
 exec "build/fuzz/tests/fuzz/fuzz_$target" -max_total_time="$seconds" \

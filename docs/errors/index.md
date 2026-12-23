@@ -112,6 +112,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0064](S0064.md) | range with a step of zero |
 | [S0065](S0065.md) | struct in an extern signature without '@[layout(c)]' |
 | [S0066](S0066.md) | pointer that only reads made into one that writes |
+| [S0067](S0067.md) | value that cannot be passed to another language |
 
 ## Warnings
 
@@ -138,7 +139,6 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0005](RT0005.md) | shift amount or exponent out of range |
 | [RT0006](RT0006.md) | number without a result in its type |
 | [RT0007](RT0007.md) | send on a closed channel |
-| [RT0008](RT0008.md) | result of a task taken twice |
 | [RT0009](RT0009.md) | missing value |
 | [RT0010](RT0010.md) | index out of range |
 | [RT0011](RT0011.md) | slice bounds out of range |
@@ -153,3 +153,9 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [RT0020](RT0020.md) | text cut inside a character |
 | [RT0021](RT0021.md) | number that is no character |
 | [RT0022](RT0022.md) | range with a step of zero |
+| [RT0023](RT0023.md) | lock taken twice by one coroutine |
+| [RT0024](RT0024.md) | wait group counted below zero |
+| [RT0025](RT0025.md) | channel with a negative capacity |
+| [RT0026](RT0026.md) | coroutines that wait forever |
+| [RT0027](RT0027.md) | coroutines left waiting at the end of a test |
+| [RT0028](RT0028.md) | locks taken in different orders |

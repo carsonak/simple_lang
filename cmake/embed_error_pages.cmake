@@ -1,6 +1,5 @@
-# Writes the pages of docs/errors as the entries of a C++ array, so `slangc explain`
-# can print them without the repository.
-# cmake -DPAGES_DIR=<docs/errors> -DOUTPUT=<file> -P embed_error_pages.cmake
+# Writes the pages of docs/errors as the entries of a C++ array, so `slangc explain` can print them
+# without the repository. cmake -DPAGES_DIR=<docs/errors> -DOUTPUT=<file> -P embed_error_pages.cmake
 
 # The names of codes start with a capital; index.md lists them.
 file(GLOB pages "${PAGES_DIR}/[A-Z]*.md")

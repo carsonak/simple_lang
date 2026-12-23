@@ -1,5 +1,6 @@
 /// @file std/sync/sync.sl
-/// @brief Atomic primitives and coroutine-aware Mutex, Semaphore, and WaitGroup.
+/// @brief Atomic primitives, and Mutex, RwLock, Semaphore, and WaitGroup, which let other
+///        coroutines run while one waits.
 
 import std.core;
 
@@ -17,12 +18,23 @@ fun __sync_add![T: Word](p: *mut T, v: T) -> T;
 fun __sync_sub![T: Word](p: *mut T, v: T) -> T;
 
 extern "C" fun slang_rt_mutex_new() -> RawPtr;
+@[suspends]
 extern "C" fun slang_rt_mutex_lock(m: RawPtr);
 extern "C" fun slang_rt_mutex_try_lock(m: RawPtr) -> i32;
 extern "C" fun slang_rt_mutex_unlock(m: RawPtr);
 extern "C" fun slang_rt_mutex_drop(m: RawPtr);
 
+extern "C" fun slang_rt_rwlock_new() -> RawPtr;
+@[suspends]
+extern "C" fun slang_rt_rwlock_read(l: RawPtr);
+@[suspends]
+extern "C" fun slang_rt_rwlock_write(l: RawPtr);
+extern "C" fun slang_rt_rwlock_end_read(l: RawPtr);
+extern "C" fun slang_rt_rwlock_end_write(l: RawPtr);
+extern "C" fun slang_rt_rwlock_drop(l: RawPtr);
+
 extern "C" fun slang_rt_sem_new(permits: i64) -> RawPtr;
+@[suspends]
 extern "C" fun slang_rt_sem_acquire(s: RawPtr);
 extern "C" fun slang_rt_sem_try_acquire(s: RawPtr) -> i32;
 extern "C" fun slang_rt_sem_release(s: RawPtr);
@@ -31,6 +43,7 @@ extern "C" fun slang_rt_sem_drop(s: RawPtr);
 extern "C" fun slang_rt_wg_new() -> RawPtr;
 extern "C" fun slang_rt_wg_add(wg: RawPtr, delta: i64);
 extern "C" fun slang_rt_wg_done(wg: RawPtr);
+@[suspends]
 extern "C" fun slang_rt_wg_wait(wg: RawPtr);
 extern "C" fun slang_rt_wg_drop(wg: RawPtr);
 
@@ -155,10 +168,98 @@ pub struct Mutex![T] {
         return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T };
     }
 
+    /// Takes the lock if nobody has it.
+    @[unsafe]
+    pub fun try_lock(self: *Self) -> Option![MutexGuard![T]] {
+        if slang_rt_mutex_try_lock(self.handle) == 0 {
+            return Option![MutexGuard![T]].None;
+        }
+        return Option![MutexGuard![T]].Some(MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T });
+    }
+
     @[unsafe]
     pub fun drop(self: *mut Self) {
         if (self.handle as usize) != 0 {
             slang_rt_mutex_drop(self.handle);
+            self.handle = 0 as RawPtr;
+        }
+    }
+}
+
+/// Lends the value of a `RwLock` for reading until it is destroyed.
+pub struct ReadGuard![T] {
+    handle: RawPtr;
+    data_ptr: *T;
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_rwlock_end_read(self.handle);
+            self.handle = 0 as RawPtr;
+        }
+    }
+
+    op deref(self: *Self) -> *T {
+        return self.data_ptr;
+    }
+}
+
+/// Lends the value of a `RwLock` for reading and writing until it is destroyed.
+pub struct WriteGuard![T] {
+    handle: RawPtr;
+    data_ptr: *mut T;
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_rwlock_end_write(self.handle);
+            self.handle = 0 as RawPtr;
+        }
+    }
+
+    op deref(self: *Self) -> *T {
+        return self.data_ptr as *T;
+    }
+
+    op deref_mut(self: *mut Self) -> *mut T {
+        return self.data_ptr;
+    }
+}
+
+/// A value that several coroutines may read at the same time, or one may change. Whoever
+/// comes first gets it first, so readers cannot keep a writer out.
+///
+/// A coroutine that has a `ReadGuard` must not lock again before the guard is gone: with
+/// a writer waiting in between it would wait for itself.
+@[cell]
+@[coroutines(any)]
+pub struct RwLock![T] {
+    handle: RawPtr;
+    value: T;
+
+    @[unsafe]
+    pub fun new(val: T) -> Self {
+        return RwLock![T].{ handle: slang_rt_rwlock_new(), value: move val };
+    }
+
+    /// Waits until nobody writes.
+    @[unsafe]
+    pub fun read(self: *Self) -> ReadGuard![T] {
+        slang_rt_rwlock_read(self.handle);
+        return ReadGuard![T].{ handle: self.handle, data_ptr: self.value.& };
+    }
+
+    /// Waits until nobody else reads or writes.
+    @[unsafe]
+    pub fun write(self: *Self) -> WriteGuard![T] {
+        slang_rt_rwlock_write(self.handle);
+        return WriteGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T };
+    }
+
+    @[unsafe]
+    pub fun drop(self: *mut Self) {
+        if (self.handle as usize) != 0 {
+            slang_rt_rwlock_drop(self.handle);
             self.handle = 0 as RawPtr;
         }
     }
@@ -216,8 +317,9 @@ pub struct WaitGroup {
         slang_rt_wg_done(self.handle);
     }
 
+    /// Waits until as much was done as was added.
     @[unsafe]
-    pub fun wait_all(self: *Self) {
+    pub fun wait(self: *Self) {
         slang_rt_wg_wait(self.handle);
     }
 

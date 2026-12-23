@@ -1,0 +1,6 @@
+# Rules for CMake files
+line_length: 100
+indent: 4
+list_expansion: favour-inlining
+# Where the project's own functions are, whose arguments it then knows
+definitions: [cmake, lib, tests]

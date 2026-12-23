@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Convert a number in a string to a reversed list of integers."""
 
-from collections.abc import Iterable
 import sys
-
+from collections.abc import Iterable
 
 if hasattr(sys, "set_int_max_str_digits"):
     sys.set_int_max_str_digits(200_000)

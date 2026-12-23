@@ -19,7 +19,10 @@ pub fun shared(n: i64, factor: i64) -> i64 { return n; }
 fun _lonely() {}
 // A default may read an earlier parameter.
 fun first(a: i64, b: i64 = a) -> i64 { return b; }
+// `wait` is a keyword, and a name after a dot.
+struct Job { n: i64; fun wait(self: *Self) -> i64 { return self.n; } }
 fun main() {
+    println(Job.{ n: 1 }.wait());
     const p = Point.{ x: 1, y: 2, z: 0 };
     println(p.sum() + scaled(2, 3));
     println(f"{p} {first(1)}");

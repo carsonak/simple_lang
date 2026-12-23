@@ -24,8 +24,7 @@ SlangRegion* slang_rt_region_with_cap(size_t cap);
 /// @param size Byte count.
 /// @param align Power-of-two alignment.
 /// @return Zeroed payload pointer inside @p region's slabs.
-void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
-    SLANG_ALLOC_SIZE(2);
+void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align) SLANG_ALLOC_SIZE(2);
 
 /// @brief Extracts the current 56-bit generation tag from @p region.
 /// @param region Active arena handle.
@@ -37,30 +36,32 @@ uint64_t slang_rt_region_gen(const SlangRegion* region);
 /// @param expected_gen Expected 56-bit generation stored in a fat pointer.
 void slang_rt_check_gen(const SlangRegion* region, uint64_t expected_gen);
 
-/// @brief Drops an exclusive Region: bumps generation (invalidating stale fat pointers) and returns slabs to thread-local LIFO pool.
+/// @brief Drops an exclusive Region: bumps generation (invalidating stale fat pointers) and returns
+/// slabs to thread-local LIFO pool.
 /// @param region Arena handle to drop (`NULL`-safe).
 void slang_rt_region_drop(SlangRegion* region);
 
-/// @brief Returns a block to @p region for reuse by the next allocation of its
-///        size class. Blocks over 2048 bytes are kept until the region ends.
+/// @brief Returns a block to @p region for reuse by the next allocation of its size class. Blocks
+///        over 2048 bytes are kept until the region ends.
 /// @param region Region the block came from.
 /// @param ptr Block from slang_rt_region_alloc(), or null.
 /// @param size Size it was allocated with.
 void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
 
-/// @brief Gives a block of @p region a new size, keeping its first bytes. The
-///        newest large block grows in place while its slab has room; any other
-///        is copied to a new block and the old one given back.
+/// @brief Gives a block of @p region a new size, keeping its first bytes. The newest large block
+///        grows in place while its slab has room; any other is copied to a new block and the old
+///        one given back.
 /// @param region Region the block came from.
 /// @param ptr Block from slang_rt_region_alloc(), or null.
 /// @param old_size Size it was allocated with.
 /// @param new_size Size wanted.
-/// @return The block, aligned to 16; bytes after @p old_size are zero.
-void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size,
-                              size_t new_size);
+/// @param align The alignment it was allocated with.
+/// @return The block; bytes after @p old_size are zero.
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size,
+                              size_t align);
 
-/// @brief Empties @p region for reuse: its memory stays with it, and the
-///        generation changes so that anything left from before traps.
+/// @brief Empties @p region for reuse: its memory stays with it, and the generation changes so that
+///        anything left from before traps.
 /// @param region Region to empty.
 void slang_rt_region_reset(SlangRegion* region);
 
@@ -73,8 +74,7 @@ typedef void (*SlangRegionDtor)(void* value);
 /// @param region Region holding the value.
 /// @param value Value in that region.
 /// @param dtor Its destructor.
-void slang_rt_region_defer_drop(SlangRegion* region, void* value,
-                                SlangRegionDtor dtor);
+void slang_rt_region_defer_drop(SlangRegion* region, void* value, SlangRegionDtor dtor);
 
 #ifdef __cplusplus
 } // extern "C"

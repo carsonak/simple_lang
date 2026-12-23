@@ -30,7 +30,9 @@ fn gcd(mut a: BigUint, mut b: BigUint) -> BigUint {
 }
 
 fn main() {
-    let terms: i64 = std::env::args().nth(1).map_or(20000, |t| t.parse().unwrap());
+    let terms: i64 = std::env::args()
+        .nth(1)
+        .map_or(20000, |t| t.parse().unwrap());
     let digits = (terms * 14) as u32;
 
     let (_, q, t) = split(0, terms);
@@ -55,6 +57,9 @@ fn main() {
     let e = (BigUint::from(1u32) << 256) + 17u32;
     let mp = BigUint::from(65537u32).modpow(&e, &p);
 
-    println!("bignum terms={terms} pi_head={pi_head} harmonic_num_bits={} mp_mod={}",
-             num.bits(), mp % 1_000_000_007u32);
+    println!(
+        "bignum terms={terms} pi_head={pi_head} harmonic_num_bits={} mp_mod={}",
+        num.bits(),
+        mp % 1_000_000_007u32
+    );
 }

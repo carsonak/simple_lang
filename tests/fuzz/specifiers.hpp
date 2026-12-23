@@ -12,7 +12,11 @@
 namespace slang::fuzz {
 
 /// @brief What decides which specifiers a value takes.
-enum class Formatted : std::uint8_t { Integer, Fraction, Other };
+enum class Formatted : std::uint8_t {
+  Integer,
+  Fraction,
+  Other
+};
 
 /// @brief Makes a specifier that fits a value.
 /// @param choices Decides what is in it.

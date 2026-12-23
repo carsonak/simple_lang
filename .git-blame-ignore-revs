@@ -1,0 +1,14 @@
+# Commits that only change the layout of the code, for `git blame`:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format all C++ code
+2669608ef03ac837f09a6cea38031496d221c5c1
+
+# Blank lines between definitions and between the steps of long functions
+80d55016af533399dbae5c10c173ef88fb2e012b
+
+# style: format scripts, CMake files and benchmarks
+fecda25eb279fc26eecc9f1176cbd484fd5f4095
+
+# style: format the CMake files with cmake-format
+f2953594d5c7b16f40aeb2f9c1ebd189c2264756

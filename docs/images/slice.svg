@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 298" width="880" height="298" role="img">
+<title>The array week holds five numbers side by side. The slice week[1..4] leads to the second of them and has the length 3.</title>
+<style>text{font-family:Helvetica, Arial, 'Liberation Sans', sans-serif}.mono{font-family:Menlo, Consolas, 'DejaVu Sans Mono', monospace}rect{stroke-width:2}.arrow{fill:none!important;stroke-width:2.5}.canvas{fill:#ffffff}.group{fill:#f1f5f9}.card{fill:#ffffff}.rule{fill:#cbd5e1}.strong{fill:#0f172a}.text{fill:#334155}.fill-blue{fill:#1d4ed8}.line-blue{stroke:#1d4ed8}.fill-cyan{fill:#0e7490}.line-cyan{stroke:#0e7490}.fill-emerald{fill:#047857}.line-emerald{stroke:#047857}.fill-amber{fill:#b45309}.line-amber{stroke:#b45309}.fill-violet{fill:#6d28d9}.line-violet{stroke:#6d28d9}.fill-rose{fill:#be123c}.line-rose{stroke:#be123c}.fill-slate{fill:#475569}.line-slate{stroke:#475569}.rule{stroke:#cbd5e1}@media(prefers-color-scheme:dark){.canvas{fill:#0b1120}.group{fill:#0f172a}.card{fill:#172236}.rule{fill:#334155}.strong{fill:#ffffff}.text{fill:#e2e8f0}.fill-blue{fill:#60a5fa}.line-blue{stroke:#60a5fa}.fill-cyan{fill:#22d3ee}.line-cyan{stroke:#22d3ee}.fill-emerald{fill:#34d399}.line-emerald{stroke:#34d399}.fill-amber{fill:#fbbf24}.line-amber{stroke:#fbbf24}.fill-violet{fill:#c084fc}.line-violet{stroke:#c084fc}.fill-rose{fill:#fb7185}.line-rose{stroke:#fb7185}.fill-slate{fill:#94a3b8}.line-slate{stroke:#94a3b8}.rule{stroke:#334155}}</style>
+<defs><marker id="head-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-cyan"/></marker></defs>
+<rect width="880" height="298" rx="12" class="canvas"/>
+<rect x="20" y="20" width="840" height="258" rx="8" class="group"/>
+<text x="36.0" y="47" font-size="14" font-weight="700" textLength="161.7" lengthAdjust="spacingAndGlyphs" class="fill-slate">an array, and a slice of it</text>
+<rect x="36" y="64" width="808" height="73" rx="8" class="card line-cyan"/>
+<text x="52.0" y="90" font-size="15" font-weight="700" textLength="90.3" lengthAdjust="spacingAndGlyphs" class="mono strong">week[1..4]</text>
+<text x="794.3" y="89" font-size="11" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="fill-cyan">SLICE</text>
+<path d="M36 104l808 0" class="rule"/>
+<text x="52.0" y="126" font-size="14" textLength="49.0" lengthAdjust="spacingAndGlyphs" class="text">leads to</text>
+<text x="104.9" y="126" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">week[1]</text>
+<text x="163.9" y="126" font-size="14" textLength="57.6" lengthAdjust="spacingAndGlyphs" class="text">, length 3</text>
+<rect x="36" y="189" width="148.8" height="73" rx="8" class="card line-slate"/>
+<text x="52.0" y="215" font-size="15" font-weight="700" textLength="18.1" lengthAdjust="spacingAndGlyphs" class="mono strong">17</text>
+<path d="M36 229l148.8 0" class="rule"/>
+<text x="52.0" y="251" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">week[0]</text>
+<rect x="200.8" y="189" width="148.8" height="73" rx="8" class="card line-cyan"/>
+<text x="216.8" y="215" font-size="15" font-weight="700" textLength="18.1" lengthAdjust="spacingAndGlyphs" class="mono strong">21</text>
+<path d="M200.8 229l148.8 0" class="rule"/>
+<text x="216.8" y="251" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">week[1]</text>
+<rect x="365.6" y="189" width="148.8" height="73" rx="8" class="card line-cyan"/>
+<text x="381.6" y="215" font-size="15" font-weight="700" textLength="18.1" lengthAdjust="spacingAndGlyphs" class="mono strong">24</text>
+<path d="M365.6 229l148.8 0" class="rule"/>
+<text x="381.6" y="251" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">week[2]</text>
+<rect x="530.4" y="189" width="148.8" height="73" rx="8" class="card line-cyan"/>
+<text x="546.4" y="215" font-size="15" font-weight="700" textLength="18.1" lengthAdjust="spacingAndGlyphs" class="mono strong">23</text>
+<path d="M530.4 229l148.8 0" class="rule"/>
+<text x="546.4" y="251" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">week[3]</text>
+<rect x="695.2" y="189" width="148.8" height="73" rx="8" class="card line-slate"/>
+<text x="711.2" y="215" font-size="15" font-weight="700" textLength="18.1" lengthAdjust="spacingAndGlyphs" class="mono strong">19</text>
+<path d="M695.2 229l148.8 0" class="rule"/>
+<text x="711.2" y="251" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">week[4]</text>
+<path d="M276 137L276 189" class="arrow line-cyan" marker-end="url(#head-cyan)"/>
+</svg>
