@@ -14,6 +14,7 @@
 - [Collections](guide/collections.md)
 - [Missing values and errors](guide/errors.md)
 - [Modules and tests](guide/modules.md)
+- [Doing several things at once](guide/coroutines.md)
 
 # Reference
 
