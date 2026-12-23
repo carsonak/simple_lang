@@ -147,7 +147,7 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
            is_interface ? "the interface says nothing about coroutines; mark it "
                           "'@[coroutines(any)]' if every type that becomes one may "
                           "go to another"
-                        : "share a Mutex or atomics through Arc instead");
+                        : "share a Mutex or atomics through a sync.Arc instead");
   }
 }
 

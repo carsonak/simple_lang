@@ -30,7 +30,7 @@ pub struct RefCell![T] { ... } // new(val), borrow() -> Ref![T], borrow_mut() ->
 - Fields of type `RawPtr` hold memory the struct manages itself, in `@[unsafe]` methods. They are not references; what the struct holds is described by its type arguments.
 - `Owned(value)` moves a value behind a pointer that owns it: one owner, moved in O(1), destroyed with its owner. Recursive types hold their children this way (`left: Option![Owned![Node]]`). Made directly in a region block it lives in that region, and it is copied out when it leaves the block; elsewhere it uses the heap.
 - `Owned(value) as Owned![Shape]`, for an interface `Shape`, owns a value of any type that fits, so a `Vec![Owned![Shape]]` can mix types. Only the methods of `Shape` can be called, and the value holds no references. A type parameter with the bound `Shape` costs nothing at run time; prefer it unless types are mixed.
-- `Owned`, `Ref`, `RefMut`, `Rc`, `Arc` and `MutexGuard` lead to their value with `x.*`, `x.field`, `x.method()` and `x[i]`. `Owned`, `Rc` and `Arc` compare and hash like the value. Through `Ref`, `Rc` and `Arc` it can only be read.
+- `Owned`, `Ref`, `RefMut`, `Rc`, and `Arc` and `MutexGuard` of `std.sync`, lead to their value with `x.*`, `x.field`, `x.method()` and `x[i]`. `Owned`, `Rc` and `Arc` compare and hash like the value. Through `Ref`, `Rc` and `Arc` it can only be read.
 - `Any` carries a compiler-generated `*TypeDesc` tag + payload pointer/inline word, unpacked via `match val { x: i64 => ..., s: str => ..., _ => ... }`.
 - `Union![A, B, ...]` is a zero-boxing closed tagged union also unpacked via typed `match`.
 
@@ -74,6 +74,7 @@ A coroutine that waits for one of these gives its thread to others. Whoever wait
 Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 
 - `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.
+- `Arc![T]`: a value with several owners in any coroutines. `dup()` makes another owner, and the last one destroys the value; `strong_count() -> i64`. Like `Rc` in `std.core`, it only lends its value for reading, so what several coroutines change goes into an `Arc![Mutex![T]]`.
 - `Mutex![T]`: `lock() -> MutexGuard![T]` (`guard.*` is the value, and dropping the guard unlocks); the guard is the only way to the value while it lives.
   `try_lock() -> Option![MutexGuard![T]]` does not wait. Locking a mutex twice in one coroutine stops the program (`RT0023`).
 - `RwLock![T]`: `read() -> ReadGuard![T]` for several readers at the same time, `write() -> WriteGuard![T]` for one writer alone. A coroutine that reads must not lock again before its guard is gone.
