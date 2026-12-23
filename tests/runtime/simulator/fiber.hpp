@@ -10,16 +10,13 @@
 ///
 /// Rejected: `swapcontext` where it can be avoided. It enters the kernel each time to set the
 /// signal mask, and under AddressSanitizer it prints a warning and forgets what is known about the
-/// whole stack. It remains for processors without a switch in fiber.cpp.
+/// whole stack. It remains for processors without a switch in stack_switch.cpp.
 #ifndef SLANG_TESTS_SIMULATOR_FIBER_HPP
 #define SLANG_TESTS_SIMULATOR_FIBER_HPP
 
-#include <cstddef>
+#include "stack_switch.hpp"
 
-#if !defined(__x86_64__) && !defined(SLANG_SIM_USE_UCONTEXT)
-/// Defined where fiber.cpp has no switch of its own. Define it to compare the two.
-#define SLANG_SIM_USE_UCONTEXT
-#endif
+#include <cstddef>
 
 #if defined(SLANG_SIM_USE_UCONTEXT)
 #include <ucontext.h>

@@ -135,6 +135,7 @@ private:
 
   Task* const task_ = nullptr; // one of these two is set
   sync::Signal* const signal_ = nullptr;
+  /// The claim is sequentially consistent, and what the winner passes on besides comes with wake().
   sync::Atomic<std::uint32_t> outcome_{kOpen};
   const Cancellable cancellable_;
 };

@@ -21,7 +21,9 @@ namespace {
 /// A payload with a large alignment starts further behind the start of the block than the header is
 /// long. Who drops the box may not know its type, so the header tells how far.
 struct alignas(slang::rt::kMallocAlign) SharedHeader {
-  /// `[log2 of the payload's offset:8 | owners:56]`
+  /// `[log2 of the payload's offset:8 | owners:56]`. A new owner needs no order, since there is one
+  /// already. Giving up releases, and the last one acquires: all others are done with the payload
+  /// before it is destroyed.
   std::atomic<std::uint64_t> state;
   void (*destroy)(void*); ///< Destructor of the payload, or null.
 };

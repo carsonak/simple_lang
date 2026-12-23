@@ -73,7 +73,10 @@ public:
   static void prepare(SlangRegionHeader* hdr) noexcept {
     const uint64_t next_gen = ((hdr->gen_flags >> kGenShift) + 1ULL);
     const uint64_t safe_gen = next_gen == 0 ? 1ULL : next_gen;
-    hdr->gen_flags = (safe_gen << kGenShift);
+    // Whoever still has a stale pointer may read this at the same time. It hands nothing over: any
+    // generation but its own tells the reader enough.
+    std::atomic_ref<uint64_t>(hdr->gen_flags)
+        .store(safe_gen << kGenShift, std::memory_order_relaxed);
     hdr->spare_slabs = nullptr;
     hdr->dtors = nullptr;
     std::ranges::fill(hdr->free_lists, nullptr);

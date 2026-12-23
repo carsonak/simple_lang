@@ -50,6 +50,8 @@ public:
 
   /// @brief Gives the lock back.
   void release() noexcept SLANG_RELEASE() {
+    // A sleeper reads the word again after it has announced itself, and `notify_one` looks for
+    // sleepers after the change, so no order stronger than for the data is needed here.
     if (word_.exchange(kFree, std::memory_order_release) == kHeldWithSleepers)
       word_.notify_one();
   }

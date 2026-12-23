@@ -29,8 +29,21 @@ extern "C" [[gnu::weak]] void __tsan_func_entry(void* caller);
 
 namespace {
 
-/// Room for the handler: what the system saves, and that of a sanitizer.
-constexpr std::size_t kHandlerStackBytes = std::size_t{64} * 1024;
+/// @brief Size of the stack for the handler: what the system saves, and room for a sanitizer.
+///
+/// The system saves every register. With the widest vectors and matrices of ARM and x86 that takes
+/// tens of kilobytes, so only the system knows how much.
+/// @return Size in bytes.
+std::size_t handler_stack_bytes() noexcept {
+  constexpr std::size_t kForTheHandler = std::size_t{64} * 1024;
+#if defined(_SC_MINSIGSTKSZ)
+  const long saved = ::sysconf(_SC_MINSIGSTKSZ);
+  return kForTheHandler + (saved > 0 ? static_cast<std::size_t>(saved) : 0);
+#else
+  return kForTheHandler;
+#endif
+}
+
 /// How far from the stack pointer an access still counts as one of the stack.
 constexpr std::uintptr_t kNearBytes = std::uintptr_t{64} * 1024;
 
@@ -110,12 +123,13 @@ public:
     // A sanitizer may have made one already.
     if (::sigaltstack(nullptr, &current) != 0 || (current.ss_flags & SS_DISABLE) == 0)
       return;
-    memory_.reset(static_cast<unsigned char*>(std::malloc(kHandlerStackBytes)));
+    const std::size_t bytes = handler_stack_bytes();
+    memory_.reset(static_cast<unsigned char*>(std::malloc(bytes)));
     if (memory_ == nullptr)
       return;
     stack_t own{};
     own.ss_sp = memory_.get();
-    own.ss_size = kHandlerStackBytes;
+    own.ss_size = bytes;
     ::sigaltstack(&own, nullptr);
   }
 
