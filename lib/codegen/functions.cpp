@@ -3,6 +3,7 @@
 
 #include "c_signatures.hpp"
 #include "cleanup.hpp"
+#include "coro_loop_costs.hpp"
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
 #include "param_attributes.hpp"
@@ -85,6 +86,8 @@ void IrEmitter::declare_function(const HirFunction& fn) {
   if (fn.is_noinline)
     lfn->addFnAttr(llvm::Attribute::NoInline);
   add_target_features(*lfn, fn);
+  if (!fn.is_extern)
+    set_work_bound(*lfn, fn.work_bound);
   if (opts_.frame_pointers || opts_.emit_debug_info)
     lfn->addFnAttr("frame-pointer", "all");
   fn_map_[fn.name] = lfn;

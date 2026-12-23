@@ -90,6 +90,7 @@ A function that may wait exists twice: as a plain function that blocks its threa
 - **Temporaries**: a value without a name, such as the array in `first(["one", "two"])`, has to be in the caller's frame when the called function may read it after a stop. LLVM does not see such a use, so `lib/codegen/coroutine_temporaries.hpp` finds these values and marks them. Named variables are always marked.
 - **Cancelling**: when an operation or a called function reports that it was cancelled, the function runs its destructors, reports the same to its caller, and ends. In destructors a task cannot be cancelled.
 - **Loops**: every loop in a coroutine asks now and then whether to yield or to stop. The loops of a nest share one budget of work, so they run in long stretches without asking, and LLVM still vectorizes them. `lib/codegen/coro_loops.hpp` tells how, and the longest time between two questions.
+- **Calls in a loop**: how much a called function does at most is worked out before code is made (`lib/hir/work_bounds.cpp`) and noted on its declaration, so a loop knows it for functions of other modules too. A loop that calls a function with loops, recursion or an unknown body asks at every turn. The bound is part of a module's interface: when it changes, the modules that import it are compiled again.
 - **Functions that only have loops** get the coroutine form too, for when something starts them with `cor`. Ordinary calls run their plain form.
 
 ## Adding something to wait for

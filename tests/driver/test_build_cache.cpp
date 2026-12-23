@@ -285,6 +285,16 @@ TEST_CASE("A changed body leaves the modules that import it alone", "[driver][bu
   CHECK(build(dir).compiled == std::set<std::string>{"shapes", "report"});
   CHECK(run(dir) == 5); // "3".len() * 4 * 1, and 1
 
+  // A loop makes it slow, which loops that call it have to know. Its text does not matter.
+  shapes("(w: i64, h: i64, depth: i64 = 1) -> i64", "    return w * h * depth;\n");
+  REQUIRE(build(dir).status == 0);
+  shapes("(w: i64, h: i64, depth: i64 = 1) -> i64", "    return w * depth * h;\n");
+  CHECK(build(dir).compiled == std::set<std::string>{"shapes"});
+  shapes("(w: i64, h: i64, depth: i64 = 1) -> i64",
+         "    var a = 0; for i <- 0..h { a += w; } return a * depth;\n");
+  CHECK(build(dir).compiled == std::set<std::string>{"shapes", "report"});
+  CHECK(run(dir) == 13);
+
   ::unsetenv("SLANG_CACHE_DIR");
   fs::remove_all(dir, ec);
 }

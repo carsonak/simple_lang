@@ -145,6 +145,8 @@ struct HirFunction {
   bool is_suspending = false; ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
   bool has_loop = false; ///< `true` when the body has a `for`: `cor` then starts a coroutine copy,
                          ///< which can stop inside it.
+  std::uint32_t work_bound = 0;   ///< Instructions that a call takes at most, or 0 when nothing
+                                  ///< bounds them; see bound_work().
   std::vector<LocalId> params;    ///< Formal parameter local IDs.
   bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
   std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.

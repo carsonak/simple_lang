@@ -24,6 +24,11 @@ class ScalarEvolution;
 
 namespace slang::codegen {
 
+/// @brief Notes on a function how much a call of it takes at most, for units that only declare it.
+/// @param function The function.
+/// @param instructions The bound, or 0 when there is none.
+void set_work_bound(llvm::Function& function, std::uint32_t instructions);
+
 /// @brief Bounds the instructions of calls and blocks; remembers each function.
 class InstructionCounts {
 public:

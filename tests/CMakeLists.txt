@@ -61,6 +61,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             sema/test_hir_verifier.cpp
             sema/test_names.cpp
             sema/test_sema_hir.cpp
+            sema/test_work_bounds.cpp
         LIBRARIES slang_test_core
     )
     slang_add_test(
@@ -113,6 +114,13 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         LIBRARIES slang_codegen
     )
     target_include_directories(test_wide_vectors PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
+    slang_add_test(
+        test_loop_costs
+        USES_LLVM
+        SOURCES codegen/test_loop_costs.cpp
+        LIBRARIES slang_codegen
+    )
+    target_include_directories(test_loop_costs PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
     slang_add_test(
         test_c_signatures
         USES_LLVM

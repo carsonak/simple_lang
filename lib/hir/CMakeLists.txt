@@ -9,6 +9,7 @@ add_library(
     verifier.cpp
     verifier_expressions.cpp
     walk.cpp
+    work_bounds.cpp
 )
 
 target_include_directories(slang_hir PUBLIC "${PROJECT_SOURCE_DIR}/include")
