@@ -196,7 +196,9 @@ void IrEmitter::emit_return(llvm::Value* val)
     if (is_terminated())
         return;
     if (in_coro_) {
-        CoroutineFrame(*this).emit_return(val);
+        // The value of a `()` takes a byte here, but the caller gives no place for it.
+        const bool has_result = !lower_type(cur_hir_fn_->ret_type)->isVoidTy();
+        CoroutineFrame(*this).emit_return(has_result ? val : nullptr);
         return;
     }
     llvm::Type* ret_ty = cur_llvm_fn_->getReturnType();
