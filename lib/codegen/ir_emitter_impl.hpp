@@ -105,6 +105,40 @@ public:
 
   // module_emitter.cpp
 
+  /// @brief Emits the coroutine copies that functions have only because of a loop.
+  /// @param waiting Functions with such a copy that is not emitted; loses those that are.
+  /// @return Whether any was emitted; its body can be the first to use a function.
+  bool emit_started_copies(std::vector<const HirFunction*>& waiting);
+
+  /// @brief Gives an LLVM function its lines, and makes it the scope of what follows.
+  /// @param fn HIR function that it is made from.
+  /// @param lfn Plain function or coroutine copy.
+  void begin_debug_info(const HirFunction& fn, llvm::Function& lfn);
+
+  /// @brief Tells whether calls of a function are recorded (`--instrument-functions`).
+  /// @param fn HIR function, or null for a helper.
+  /// @return `true` when its start and end are to be reported.
+  [[nodiscard]] bool traces_function(const HirFunction* fn) const;
+
+  /// @brief Emits the bodies of functions, and removes the ones left out.
+  /// @param all Every function; otherwise only those that the code emitted so far leads to.
+  void emit_function_bodies(bool all);
+
+  /// @brief Describes a source file for DWARF.
+  /// @param path Path as given to the compiler.
+  /// @return Debug metadata node.
+  llvm::DIFile* create_di_file(const std::filesystem::path& path);
+
+  /// @brief Records the first internal lowering failure; emit() returns it.
+  /// @param msg Input parameter.
+  void report_internal_error(std::string msg);
+
+  /// @brief Returns whether the current block already ends in a jump or return.
+  /// @return Emitted value or status.
+  bool is_terminated() const;
+
+  // entry_point.cpp
+
   /// @brief Emits an `i64()` function that calls a function of the program and turns its result
   ///        into an exit status.
   /// @param symbol Name of the new function.
@@ -129,6 +163,8 @@ public:
   /// @param enum_id Enum of @p res.
   void emit_error_status(llvm::Value* res, TypeId type, std::uint32_t enum_id);
 
+  // functions.cpp
+
   /// @brief Names the symbol of a function in object files.
   ///
   /// C names have no dot, so a function of the program called `pow` or `malloc` never replaces the
@@ -140,6 +176,7 @@ public:
   /// @brief `declare_function`.
   /// @param fn Input parameter.
   void declare_function(const HirFunction& fn);
+
   /// @brief Tells whether a function has a coroutine copy beside the plain one.
   ///
   /// Every suspending function has one, also for calls. A function that only has a loop has one for
@@ -148,45 +185,19 @@ public:
   /// @param fn HIR function.
   /// @return `true` when `coro_fn_map_` holds or can declare the copy.
   [[nodiscard]] bool has_coro_copy(const HirFunction& fn) const;
+
   /// @brief Declares the coroutine copy (`$coro`) of a function.
   /// @param fn HIR function for which has_coro_copy() holds.
   void declare_coro_function(const HirFunction& fn);
-  /// @brief Emits the coroutine copies that functions have only because of a loop.
-  /// @param waiting Functions with such a copy that is not emitted; loses those that are.
-  /// @return Whether any was emitted; its body can be the first to use a function.
-  bool emit_started_copies(std::vector<const HirFunction*>& waiting);
-  /// @brief Gives an LLVM function its lines, and makes it the scope of what follows.
-  /// @param fn HIR function that it is made from.
-  /// @param lfn Plain function or coroutine copy.
-  void begin_debug_info(const HirFunction& fn, llvm::Function& lfn);
-  /// @brief Tells whether calls of a function are recorded (`--instrument-functions`).
-  /// @param fn HIR function, or null for a helper.
-  /// @return `true` when its start and end are to be reported.
-  [[nodiscard]] bool traces_function(const HirFunction* fn) const;
+
   /// @brief Puts the CPU features that a function asks for on an LLVM function.
   /// @param lfn Plain function or coroutine copy.
   /// @param fn HIR function.
   static void add_target_features(llvm::Function& lfn, const HirFunction& fn);
+
   /// @brief `emit_function_body`.
   /// @param fn Input parameter.
   void emit_function_body(const HirFunction& fn);
-
-  /// @brief Emits the bodies of functions, and removes the ones left out.
-  /// @param all Every function; otherwise only those that the code emitted so far leads to.
-  void emit_function_bodies(bool all);
-
-  /// @brief Describes a source file for DWARF.
-  /// @param path Path as given to the compiler.
-  /// @return Debug metadata node.
-  llvm::DIFile* create_di_file(const std::filesystem::path& path);
-
-  /// @brief Records the first internal lowering failure; emit() returns it.
-  /// @param msg Input parameter.
-  void report_internal_error(std::string msg);
-
-  /// @brief Returns whether the current block already ends in a jump or return.
-  /// @return Emitted value or status.
-  bool is_terminated() const;
 
   // layout.cpp
 
@@ -604,6 +615,7 @@ public:
   /// @param res_ty Input parameter.
   /// @return Emitted value or status.
   llvm::Value* emit_unary(const HirUnary& u, TypeId res_ty);
+
   /// @brief `emit_binary`.
   /// @param b Input parameter.
   /// @param res_ty Input parameter.
@@ -680,6 +692,17 @@ public:
   /// @return Emitted value or status.
   llvm::Value* emit_int_power(llvm::Value* base, llvm::Value* exp, TypeId operand_ty);
 
+  /// @brief Shift by any amount. Amounts of the width or more (negative ones count as huge) shift
+  ///        everything out, leaving 0 or the sign.
+  /// @param lhs Input parameter.
+  /// @param rhs Input parameter.
+  /// @param right Input parameter.
+  /// @param is_unsigned Input parameter.
+  /// @return Emitted value or status.
+  llvm::Value* emit_shift(llvm::Value* lhs, llvm::Value* rhs, bool right, bool is_unsigned);
+
+  // integer_builtins.cpp
+
   /// @brief Makes an `Option`.
   /// @param option Type `Option![T]`.
   /// @param value The `T`; not read when @p is_none.
@@ -693,14 +716,7 @@ public:
   /// @param res_ty Input parameter.
   std::optional<llvm::Value*> emit_integer_builtin(const HirCall& call, TypeId res_ty);
 
-  /// @brief Shift by any amount. Amounts of the width or more (negative ones count as huge) shift
-  ///        everything out, leaving 0 or the sign.
-  /// @param lhs Input parameter.
-  /// @param rhs Input parameter.
-  /// @param right Input parameter.
-  /// @param is_unsigned Input parameter.
-  /// @return Emitted value or status.
-  llvm::Value* emit_shift(llvm::Value* lhs, llvm::Value* rhs, bool right, bool is_unsigned);
+  // conversions.cpp
 
   /// @brief Creates a `bigfloat` of default precision from an `f64`.
   /// @param value Input parameter.

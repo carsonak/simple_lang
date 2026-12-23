@@ -3,6 +3,7 @@ add_library(
     STATIC
     build_cache.cpp
     build_profile.cpp
+    command_help.cpp
     command_line.cpp
     compilation.cpp
     compilation_backend.cpp
@@ -11,6 +12,7 @@ add_library(
     module_search.cpp
     parsed_files.cpp
     repl.cpp
+    repl_input.cpp
     test_command.cpp
     unit_compiler.cpp
 )

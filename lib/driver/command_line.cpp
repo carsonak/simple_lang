@@ -1,9 +1,10 @@
 /// @file
-/// @brief Parsing of the `slangc` command line and its help.
+/// @brief Reads the command line of `slangc`.
 ///
-/// Commands and options are described once, in the tables below. Parsing, the help of each command,
-/// the errors for an option given to the wrong command, and the suggestions for a misspelt one all
-/// come from them.
+/// The commands and options that it knows are in command_table.hpp. An option given to the wrong
+/// command, and the suggestion for a misspelt one, come from there too.
+
+#include "command_table.hpp"
 
 #include "slang/driver/driver.hpp"
 #include "slang/support/format.hpp"
@@ -19,134 +20,6 @@
 namespace slang::driver {
 
 namespace {
-
-/// @brief A set of commands, one bit per `Command`.
-using Commands = unsigned;
-
-/// @brief The bit of one command.
-/// @param c The command.
-/// @return Its bit.
-constexpr Commands bit(Command c) {
-  return 1U << static_cast<unsigned>(c);
-}
-
-/// Commands that compile a program, and take the options that shape it.
-constexpr Commands kCompiling =
-    bit(Command::Run) | bit(Command::Build) | bit(Command::Check) | bit(Command::Test);
-/// Commands that make code, and take the options of code generation.
-constexpr Commands kGenerating = bit(Command::Run) | bit(Command::Build) | bit(Command::Test);
-/// Every command.
-constexpr Commands kAll = ~0U;
-
-/// @brief A command: its word, what it takes, and what it does.
-struct CommandInfo {
-  std::string_view name;    ///< Word after `slangc`.
-  Command command;          ///< What it selects.
-  std::string_view args;    ///< What follows, for the usage line.
-  std::string_view summary; ///< One line, for the list of commands.
-  std::string_view details; ///< More, for its own help; may be empty.
-};
-
-/// @brief The commands, in the order of the help.
-constexpr std::array kCommands{
-    CommandInfo{"run", Command::Run, "<file> [-- <args>]",
-                "Run a program; exits with the status of its main()",
-                "Compiles the program in memory and runs it. Arguments after '--' "
-                "go to the program."},
-    CommandInfo{"build", Command::Build, "[<file>]", "Make an executable, or what --emit names",
-                "Without a file, builds main.sl in the entry directory that "
-                "slang.toml names. Text that --emit names goes to standard output "
-                "unless -o names a file (-o - is standard output)."},
-    CommandInfo{"check", Command::Check, "<files>",
-                "Report errors and warnings without making anything", ""},
-    CommandInfo{"test", Command::Test, "[<paths>]", "Run the functions marked @[test]",
-                "Runs the tests in the files *_test.sl of these directories, or of "
-                "the whole project, each in a process of its own."},
-    CommandInfo{"explain", Command::Explain, "<codes>", "Show what a code such as S0041 means",
-                "Prints the page of each code, with a wrong and a right example."},
-    CommandInfo{"repl", Command::Repl, "", "Read, evaluate, and print, one line at a time", ""},
-    CommandInfo{"cache", Command::Cache, "", "Show, empty, or trim the cache of compiled modules",
-                "Builds, runs and tests keep each compiled module in a cache and "
-                "use it again while its sources and options stay the same. The "
-                "cache is --cache-dir, else $SLANG_CACHE_DIR, else 'dir' in the "
-                "[cache] table of slang.toml, else $XDG_CACHE_HOME/slang, else "
-                "~/.cache/slang. It keeps at most --cache-limit, "
-                "$SLANG_CACHE_LIMIT, or 'limit' in slang.toml, by default 1G, and "
-                "drops what was used longest ago. Without an option, shows where "
-                "the cache is and how full."},
-    CommandInfo{"help", Command::Help, "[<command>]", "Show this text, or the options of a command",
-                ""},
-};
-
-/// @brief What an option means and which commands take it.
-struct OptionInfo {
-  std::string_view name;  ///< As written, such as `--emit`.
-  std::string_view value; ///< Its value for the help, or empty for none.
-  Commands commands;      ///< Commands that take it.
-  std::string_view help;  ///< What it does.
-};
-
-/// @brief The options, in the order of the help.
-constexpr std::array kOptions{
-    OptionInfo{"-o", "<path>", bit(Command::Build),
-               "Where to write (default a.out, module.o, or standard output)"},
-    OptionInfo{"--emit", "exe|obj|ir|hir|ast|tokens|layout", bit(Command::Build),
-               "What to make (default exe); obj adds a .slmod with the exported "
-               "signatures, layout gives the size of each type and stack frame"},
-    OptionInfo{"--filter", "<text>", bit(Command::Test),
-               "Only tests with <text> in their full name"},
-    OptionInfo{"--fail-fast", "", bit(Command::Test), "Stop at the first failure"},
-    OptionInfo{"--timeout", "<seconds>", bit(Command::Test),
-               "Time for each test (default 10, 0 for no limit)"},
-    OptionInfo{"--jobs", "<n>", bit(Command::Test),
-               "Tests to run at once (default: number of cores)"},
-    OptionInfo{"--asan", "", bit(Command::Build) | bit(Command::Test),
-               "Check every access for freed memory and bounds, to find mistakes "
-               "in @[unsafe] functions (slower)"},
-    OptionInfo{"--race", "", bit(Command::Build) | bit(Command::Test),
-               "Report data races (much slower)"},
-    OptionInfo{"-O", "0|1|2|3", kGenerating, "How much to optimise (default -O0)"},
-    OptionInfo{"-g", "", kGenerating, "Add debug information"},
-    OptionInfo{"--target", "triple", kGenerating,
-               "System to make code for, such as aarch64-linux-gnu (default: this "
-               "one); only build --emit=obj and text links nothing"},
-    OptionInfo{"--target-cpu", "name|native", kGenerating,
-               "Processor to make code for (default x86-64 on x86-64; native "
-               "for this machine's, which may not run elsewhere)"},
-    OptionInfo{"--trace", "none|names|lines", kGenerating,
-               "What a trap prints of the calls that led to it (default lines "
-               "for run, test, and -O0, names otherwise)"},
-    OptionInfo{"--overflow-checks", "", kGenerating,
-               "Stop when a result does not fit its integer type; run, test, and "
-               "-O0 always do"},
-    OptionInfo{"--frame-pointers", "", kGenerating, "Keep frame pointers in all functions"},
-    OptionInfo{"--profile", "name", kGenerating,
-               "Options from a profile: dev (the default), release, or one in "
-               "slang.toml"},
-    OptionInfo{"--count", "[alloc,region,coro]", kGenerating,
-               "Count allocations, regions, and coroutines"},
-    OptionInfo{"--instrument-functions", "", kGenerating, "Trace every call"},
-    OptionInfo{"--error-format", "full|short", kCompiling,
-               "'short' prints each error on one line, for tools"},
-    OptionInfo{"--deny-warnings", "", kCompiling, "Fail when there is a warning, as for an error"},
-    OptionInfo{"--allow-unused", "", bit(Command::Build), "Build although a name is never used"},
-    OptionInfo{"--check-deps", "", kCompiling,
-               "Also type- and borrow-check imported std/package bodies"},
-    OptionInfo{"--std-path", "<dir>", kCompiling | bit(Command::Repl),
-               "Use the standard library in <dir>"},
-    OptionInfo{"--clean", "", bit(Command::Cache), "Empty the cache"},
-    OptionInfo{"--trim", "", bit(Command::Cache),
-               "Drop what was used longest ago until the cache fits its limit"},
-    OptionInfo{"--cache-dir", "<dir>", kCompiling | bit(Command::Cache),
-               "Keep compiled modules in <dir>"},
-    OptionInfo{"--cache-limit", "<size>", kGenerating | bit(Command::Cache),
-               "Size the cache keeps, such as 512M or 2G"},
-    OptionInfo{"--log-level", "<level>", kAll, "trace, debug, info, warn, error, or off"},
-    OptionInfo{"--log-filter", "<parts>", kAll,
-               "Comma-separated: driver, source, lexer, parser, sema, hir, module, "
-               "bigint, codegen, runtime, all"},
-    OptionInfo{"--help", "", kAll, "Show the help of the command (also -h)"},
-};
 
 /// @brief What `--emit` can name.
 constexpr std::array kEmits{
@@ -171,13 +44,6 @@ constexpr std::array kReplaced{
     std::pair<std::string_view, std::string_view>{"--emit-obj", "--emit=obj"},
     std::pair<std::string_view, std::string_view>{"-v", "--version"},
 };
-
-/// @brief Finds the description of a command.
-/// @param c The command.
-/// @return Its entry in `kCommands`.
-const CommandInfo& info(Command c) {
-  return *std::ranges::find(kCommands, c, &CommandInfo::command);
-}
 
 /// @brief Names the commands of a set, for a message.
 /// @param commands The set.
@@ -510,70 +376,6 @@ std::expected<void, std::string> parse_command(std::string_view word, std::strin
   return std::unexpected(message);
 }
 
-/// @brief Writes one entry of a list: a head, and its text in a column that is wrapped at 80
-///        characters.
-/// @param out Destination.
-/// @param head What is described.
-/// @param text Its description.
-void print_entry(std::ostream& out, std::string_view head, std::string_view text) {
-  constexpr std::size_t kColumn = 28;
-  constexpr std::size_t kWidth = 80;
-  out << "  " << head;
-  std::size_t at = 2 + head.size();
-  if (at >= kColumn - 1) {
-    out << '\n';
-    at = 0;
-  }
-  bool first = true;
-  while (!text.empty()) {
-    const std::size_t room = kWidth - kColumn;
-    std::size_t cut = text.size();
-    if (cut > room) {
-      cut = text.rfind(' ', room);
-      if (cut == std::string_view::npos)
-        cut = room;
-    }
-    out << std::string(first ? kColumn - at : kColumn, ' ') << text.substr(0, cut) << '\n';
-    text.remove_prefix(std::min(text.size(), cut + 1));
-    first = false;
-  }
-}
-
-/// @brief Writes a paragraph wrapped at 80 characters.
-/// @param out Destination.
-/// @param text The paragraph.
-void print_paragraph(std::ostream& out, std::string_view text) {
-  constexpr std::size_t kWidth = 80;
-  while (!text.empty()) {
-    std::size_t cut = text.size();
-    if (cut > kWidth) {
-      cut = text.rfind(' ', kWidth);
-      if (cut == std::string_view::npos)
-        cut = kWidth;
-    }
-    out << text.substr(0, cut) << '\n';
-    text.remove_prefix(std::min(text.size(), cut + 1));
-  }
-}
-
-/// @brief Writes the options that a command takes.
-/// @param out Destination.
-/// @param commands The command, or `kAll` for those that every command takes.
-void print_options(std::ostream& out, Commands commands) {
-  for (const OptionInfo& o : kOptions) {
-    if (commands == kAll ? o.commands != kAll : (o.commands & commands) == 0)
-      continue;
-    std::string head(o.name);
-    if (o.name == "-O")
-      head = "-O0 | -O1 | -O2 | -O3";
-    else if (o.name == "--count")
-      head += "[=alloc,region,coro]";
-    else if (!o.value.empty())
-      head += (o.name == "-o" ? " " : "=") + std::string(o.value);
-    print_entry(out, head, o.help);
-  }
-}
-
 } // namespace
 
 std::expected<DriverOptions, std::string> parse_cli_args(int argc, const char* const* argv) {
@@ -619,31 +421,6 @@ std::expected<DriverOptions, std::string> parse_cli_args(int argc, const char* c
   if (auto res = check_files(opts); !res)
     return std::unexpected(res.error());
   return opts;
-}
-
-void print_usage(std::ostream& out, std::optional<Command> topic) {
-  if (topic && *topic != Command::Version) {
-    const CommandInfo& c = info(*topic);
-    out << "Usage: slangc " << c.name << " [options] " << c.args << "\n\n" << c.summary << ".\n";
-    if (!c.details.empty())
-      print_paragraph(out, c.details);
-    out << "\nOptions:\n";
-    print_options(out, bit(*topic));
-    if (topic == Command::Run || topic == Command::Check || topic == Command::Build)
-      out << "\nA file named '-' is read from standard input.\n";
-    return;
-  }
-  out << "Usage: slangc <command> [options] [files]\n\nCommands:\n";
-  for (const CommandInfo& c : kCommands)
-    print_entry(out, support::format("{} {}", c.name, c.args), c.summary);
-  out << "\nOptions of every command:\n";
-  print_options(out, kAll);
-  print_entry(out, "--version", "Show the version of slangc");
-  out << "\n'slangc help <command>' shows the options of a command.\n";
-}
-
-std::string version_text() {
-  return support::format("slangc {}", SLANG_VERSION);
 }
 
 } // namespace slang::driver

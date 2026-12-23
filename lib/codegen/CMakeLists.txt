@@ -8,6 +8,7 @@ add_library(
     comparison.cpp
     constants.cpp
     control_flow.cpp
+    conversions.cpp
     coro_loop_budget.cpp
     coro_loop_costs.cpp
     coro_loop_saves.cpp
@@ -15,10 +16,14 @@ add_library(
     coroutine_calls.cpp
     coroutine_frame.cpp
     coroutine_temporaries.cpp
+    coroutine_use.cpp
     dynamic_values.cpp
+    entry_point.cpp
     expressions.cpp
     formatting.cpp
+    functions.cpp
     hashing.cpp
+    integer_builtins.cpp
     interface_values.cpp
     intrinsics.cpp
     ir_emitter.cpp
@@ -32,6 +37,7 @@ add_library(
     packed.cpp
     param_attributes.cpp
     pass_pipeline.cpp
+    printing.cpp
     relocation.cpp
     runtime_attributes.cpp
     simd.cpp

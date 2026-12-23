@@ -23,6 +23,9 @@ using namespace slang::hir;
 
 class ModuleAnalyzer;
 
+/// @brief Tag in `ModuleAnalyzer::deciding_` for recursive `Dup` checks.
+inline constexpr int kDupDecidingTag = 100;
+
 /// @brief Resolves generic bounds, checks interface conformance, and checks generic bodies.
 class Bounds {
 public:

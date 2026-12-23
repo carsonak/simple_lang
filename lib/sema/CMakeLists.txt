@@ -2,28 +2,41 @@ add_library(
     slang_sema
     STATIC
     arguments.cpp
+    block_expressions.cpp
     borrow_calls.cpp
     borrow_check.cpp
+    borrow_escapes.cpp
     borrow_expressions.cpp
     borrow_places.cpp
     borrow_statements.cpp
     borrow_types.cpp
     bounds.cpp
+    builtin_methods.cpp
     builtins.cpp
+    call_defaults.cpp
     calls.cpp
     channels.cpp
+    closures.cpp
+    constant_folding.cpp
     constant_types.cpp
     constants.cpp
     construction_calls.cpp
     conversions.cpp
+    copy_bounds.cpp
     decided_match.cpp
+    declaration_checks.cpp
+    declaration_contents.cpp
     declarations.cpp
+    direct_calls.cpp
     dup_calls.cpp
     expressions.cpp
     fits_blocks.cpp
     format_specs.cpp
+    generic_checks.cpp
     generics.cpp
     integer_methods.cpp
+    integer_ranges.cpp
+    interface_bounds.cpp
     interface_values.cpp
     intrinsics.cpp
     json_derive.cpp
@@ -40,6 +53,8 @@ add_library(
     outside_methods.cpp
     ownership.cpp
     patterns.cpp
+    place_expressions.cpp
+    raw_memory_calls.cpp
     scopes.cpp
     sema.cpp
     simd_methods.cpp

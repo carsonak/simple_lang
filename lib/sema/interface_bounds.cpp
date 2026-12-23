@@ -1,0 +1,166 @@
+/// @file
+/// @brief Whether a type has the methods that an interface asks for.
+
+#include "bounds.hpp"
+#include "calls.hpp"
+#include "generics.hpp"
+#include "module_analyzer.hpp"
+#include "outside_methods.hpp"
+#include "static_calls.hpp"
+#include "syntax_queries.hpp"
+
+#include "slang/ast/declarations.hpp"
+#include "slang/hir/drop_info.hpp"
+#include "slang/hir/items.hpp"
+#include "slang/support/format.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace slang::sema {
+
+using namespace slang::hir;
+
+std::map<TypeId, TypeId> Bounds::interface_env(const Bound& bound) {
+  std::map<TypeId, TypeId> env;
+  const auto& name = std::get<InterfaceType>(a_.mod_.types.get(bound.iface).kind).name;
+  const auto decl = a_.interface_decls_.find(name);
+  if (decl == a_.interface_decls_.end())
+    return env;
+  for (std::size_t i = 0; i < decl->second->generics.size() && i < bound.args.size(); ++i) {
+    env[a_.mod_.types.intern_type_param(std::string(decl->second->generics[i].name))] =
+        bound.args[i];
+  }
+  return env;
+}
+
+std::string Bounds::signature_text(std::span<const TypeId> params, TypeId ret) const {
+  std::string out = "fun(";
+  for (std::size_t i = 0; i < params.size(); ++i)
+    out += (i == 0 ? "" : ", ") + a_.mod_.types.to_string(params[i]);
+  out += ")";
+  if (ret != a_.mod_.types.void_ty())
+    out += " -> " + a_.mod_.types.to_string(ret);
+  return out;
+}
+
+FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std::string& method,
+                                    std::string& problem) {
+  const std::string& iface = a_.mod_.interfaces[iface_id].name;
+  const auto& declared = a_.interface_decls_.at(iface)->methods;
+  const auto generics = (*std::ranges::find(declared, method, &ast::FunDecl::name))->generics;
+  if (generics.size() != sig.ast->generics.size()) {
+    problem = support::format("'{}' has {} type Generics(a_).parameter(s), not {}", method,
+                              sig.ast->generics.size(), generics.size());
+    return sig;
+  }
+  if (generics.empty())
+    return sig;
+  std::map<std::string, TypeId> names;
+  std::vector<TypeId> params;
+  {
+    const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(iface));
+    params = declare_params(generics, names);
+  }
+  if (!check_generic_bounds(sig.ast->generics, params, sig.module_prefix, std::nullopt)) {
+    problem = support::format("'{}' asks more of its type parameters than "
+                              "the interface promises",
+                              method);
+    return sig;
+  }
+  auto env = a_.method_type_envs_.at(sig.name);
+  for (std::size_t i = 0; i < params.size(); ++i)
+    env[std::string(sig.ast->generics[i].name)] = params[i];
+  const ScopedModulePrefix in_module(a_.cur_module_prefix_, sig.module_prefix);
+  a_.resolve_fun_signature(sig, env, sig.owner_struct);
+  return sig;
+}
+
+std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound& bound) {
+  const std::uint32_t iface_id =
+      std::get<InterfaceType>(a_.mod_.types.get(bound.iface).kind).iface_id;
+  // Method calls go through pointers, so `*mut T` can stand in for `T`.
+  if (const auto* ptr = std::get_if<PointerType>(&a_.mod_.types.get(concrete).kind);
+      ptr != nullptr && ptr->is_mut)
+    concrete = ptr->pointee;
+  const std::string iface_name = a_.mod_.interfaces[iface_id].name;
+  if (iface_name == "Drop" && type_needs_drop(a_.mod_, concrete))
+    return {};
+  if (iface_name == "std.core.FromStr" && StaticCalls(a_).is_parsed_number(concrete))
+    return {};
+  std::string owner;
+  const auto& kind = a_.mod_.types.get(concrete).kind;
+  if (const auto* st = std::get_if<StructType>(&kind))
+    owner = a_.mod_.structs[st->struct_id].name;
+  else if (const auto* et = std::get_if<EnumType>(&kind))
+    owner = a_.mod_.enums[et->enum_id].name;
+
+  if (iface_name == "std.core.Dup") {
+    if (const auto* st = std::get_if<StructType>(&kind);
+        st != nullptr && a_.mod_.structs[st->struct_id].no_dup)
+      return {"marked '@[no_dup]'"};
+    if (const auto* et = std::get_if<EnumType>(&kind);
+        et != nullptr && a_.mod_.enums[et->enum_id].no_dup)
+      return {"marked '@[no_dup]'"};
+    const bool has_own_dup = !owner.empty() && a_.fn_sigs_.contains(owner + ".dup");
+    if (!has_own_dup)
+      return dup_problems(concrete, bound);
+    const auto entry = a_.deciding_.emplace(concrete, kDupDecidingTag);
+    if (!entry.second)
+      return {};
+  }
+
+  const auto env = interface_env(bound);
+  std::vector<std::string> problems;
+  // Copied, since substituting can instantiate types.
+  const auto methods = a_.mod_.interfaces[iface_id].methods;
+  for (const auto& req : methods) {
+    std::vector<TypeId> want;
+    want.reserve(req.params.size());
+    for (const TypeId p : req.params)
+      want.push_back(substitute(p, concrete, bound.iface, env));
+    const TypeId ret = substitute(req.ret, concrete, bound.iface, env);
+    const std::string name = support::format("{}.{}", owner, req.name);
+    const auto found = a_.fn_sigs_.find(name);
+    const bool exists = !owner.empty() && found != a_.fn_sigs_.end() &&
+                        (!OutsideMethods::has_owner_bounds(*found->second.ast) ||
+                         OutsideMethods(a_).meets_owner_bounds(name, std::nullopt));
+    if (exists && found->second.is_generic && found->second.ast->generics.empty())
+      OutsideMethods(a_).make_bounded_method(name, found->second.ast->span);
+    if (!exists) {
+      problems.push_back(
+          support::format("missing method '{}': {}", req.name, signature_text(want, ret)));
+      continue;
+    }
+    const auto outer_bounds = a_.param_bounds_;
+    std::string problem;
+    const FnSig sig = as_interface_declares(found->second, iface_id, req.name, problem);
+    a_.param_bounds_ = outer_bounds;
+    if (!problem.empty()) {
+      problems.push_back(std::move(problem));
+      continue;
+    }
+    const std::size_t self_count = !sig.ast->params.empty() && sig.ast->params[0].is_self ? 1 : 0;
+    const std::vector<TypeId> have(
+        sig.param_types.begin() + static_cast<std::ptrdiff_t>(self_count), sig.param_types.end());
+    if (have != want || sig.ret_type != ret) {
+      problems.push_back(support::format("'{}' is {}, not {}", req.name,
+                                         signature_text(have, sig.ret_type),
+                                         signature_text(want, ret)));
+    }
+  }
+  if (iface_name == "std.core.Dup")
+    a_.deciding_.erase(std::pair{concrete, kDupDecidingTag});
+  return problems;
+}
+
+} // namespace slang::sema

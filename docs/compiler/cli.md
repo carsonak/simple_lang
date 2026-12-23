@@ -8,4 +8,4 @@
 - **Mistakes** suggest the nearest command or option (`did you mean 'build'?`). A retired spelling (`dump ir`, `--emit-obj`) fails loudly and names its replacement.
 - **Streams and status**: generated output goes to standard output, diagnostics to standard error; a file named `-` reads standard input. Exit status is `0` on success and `1` on error, or the program's exit status for `run`.
 
-All commands and options are described once in `lib/driver/command_line.cpp`; the parser, help text, and suggestions are derived from those tables.
+All commands and options are described once in `lib/driver/command_table.hpp`; the parser, help text, and suggestions are derived from those tables.

@@ -138,15 +138,54 @@ public:
   /// @param prog Input parameter.
   /// @param prefix Input parameter.
   void index_program_items(const ast::Program* prog, std::string_view prefix);
+
   /// @brief `pass1_index_symbols`.
   /// @param programs Input parameter.
   /// @param imports Input parameter.
   void pass1_index_symbols(std::span<const ast::Program* const> programs,
                            std::span<const ImportedModule> imports);
+
   /// @brief `check_duplicate`.
   /// @param name Input parameter.
   /// @param span Input parameter.
   void check_duplicate(std::string_view name, source::SourceSpan span);
+
+  /// @brief `register_struct_decl`.
+  /// @param decl Input parameter.
+  /// @param prefix Input parameter.
+  void register_struct_decl(const ast::StructDecl* decl, std::string_view prefix = {});
+
+  /// @brief `register_enum_decl`.
+  /// @param decl Input parameter.
+  /// @param prefix Input parameter.
+  void register_enum_decl(const ast::EnumDecl* decl, std::string_view prefix = {});
+
+  /// @brief `register_interface_decl`.
+  /// @param decl Input parameter.
+  /// @param prefix Input parameter.
+  void register_interface_decl(const ast::InterfaceDecl* decl, std::string_view prefix = {});
+
+  /// @brief `register_alias_decl`.
+  /// @param decl Input parameter.
+  /// @param prefix Input parameter.
+  void register_alias_decl(const ast::TypeAliasDecl* decl, std::string_view prefix = {});
+
+  /// @brief `register_const_decl`.
+  /// @param decl Input parameter.
+  /// @param prefix Input parameter.
+  void register_const_decl(const ast::ConstDecl* decl, std::string_view prefix = {});
+
+  /// @brief `register_fun_decl`.
+  /// @param decl Input parameter.
+  /// @param prefix Input parameter.
+  void register_fun_decl(const ast::FunDecl* decl, std::string_view prefix = {});
+
+  /// @brief Finds the declaration span of a struct/enum by canonical name.
+  /// @param name Canonical or monomorphized type name.
+  /// @return Declaration span, or an empty span for synthesized types.
+  source::SourceSpan type_decl_span(const std::string& name) const;
+
+  // declaration_checks.cpp
 
   /// @brief Checks the marks of a function: each must exist (`S0052`), and `@[test]` and `@[traps]`
   ///        must stand where they may (`S0045`).
@@ -159,40 +198,18 @@ public:
   /// @param decl Input parameter.
   void check_signature_names(const ast::FunDecl& decl);
 
-  /// @brief `register_struct_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
-  void register_struct_decl(const ast::StructDecl* decl, std::string_view prefix = {});
-  /// @brief `register_enum_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
-  void register_enum_decl(const ast::EnumDecl* decl, std::string_view prefix = {});
-  /// @brief `register_interface_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
-  void register_interface_decl(const ast::InterfaceDecl* decl, std::string_view prefix = {});
-  /// @brief `register_alias_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
-  void register_alias_decl(const ast::TypeAliasDecl* decl, std::string_view prefix = {});
-  /// @brief `register_const_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
-  void register_const_decl(const ast::ConstDecl* decl, std::string_view prefix = {});
-  /// @brief `register_fun_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
-  void register_fun_decl(const ast::FunDecl* decl, std::string_view prefix = {});
+  /// @brief Reports a `drop`, `fmt` or `repr` that cannot be called the way the language calls it.
+  /// @param sig Method with its types.
+  void check_called_by_language(const FnSig& sig);
+
+  // declaration_contents.cpp
+
   /// @brief `populate_concrete_struct`.
   /// @param canonical_name Input parameter.
   /// @param decl Input parameter.
   /// @param type_env Input parameter.
   void populate_concrete_struct(const std::string& canonical_name, const ast::StructDecl* decl,
                                 const std::map<std::string, TypeId>& type_env);
-
-  /// @brief Reports a `drop`, `fmt` or `repr` that cannot be called the way the language calls it.
-  /// @param sig Method with its types.
-  void check_called_by_language(const FnSig& sig);
 
   /// @brief Registers the methods of a concrete struct or enum.
   /// @param owner Canonical name of the type.
@@ -212,21 +229,18 @@ public:
   /// @param methods Canonical method names.
   void queue_method_bodies(const std::string& owner, const std::vector<std::string>& methods);
 
-  /// @brief Finds the declaration span of a struct/enum by canonical name.
-  /// @param name Canonical or monomorphized type name.
-  /// @return Declaration span, or an empty span for synthesized types.
-  source::SourceSpan type_decl_span(const std::string& name) const;
-
   /// @brief `populate_concrete_enum`.
   /// @param canonical_name Input parameter.
   /// @param decl Input parameter.
   /// @param type_env Input parameter.
   void populate_concrete_enum(const std::string& canonical_name, const ast::EnumDecl* decl,
                               const std::map<std::string, TypeId>& type_env);
+
   /// @brief `populate_interface`.
   /// @param name Input parameter.
   /// @param decl Input parameter.
   void populate_interface(const std::string& name, const ast::InterfaceDecl* decl);
+
   /// @brief `resolve_fun_signature`.
   /// @param sig Input parameter.
   /// @param type_env Input parameter.
@@ -443,6 +457,7 @@ public:
   /// @param expected Input parameter.
   /// @return Computed result.
   std::unique_ptr<HirExpr> lower_expr(const ast::Expr* expr, TypeId expected);
+
   /// @brief `lower_expr_inner`.
   /// @param expr Input parameter.
   /// @param expected Input parameter.
@@ -459,6 +474,19 @@ public:
   /// @param span Input parameter.
   /// @return Computed result.
   std::unique_ptr<HirExpr> lower_cast_expr(const ast::CastExpr& e, source::SourceSpan span);
+
+  /// @brief Lowers `value?`.
+  /// @param e Input parameter.
+  /// @param span Input parameter.
+  /// @return Computed result.
+  std::unique_ptr<HirExpr> lower_try_expr(const ast::TryExpr& e, source::SourceSpan span);
+
+  /// @brief Builds a placeholder for an expression that failed to lower.
+  /// @param span Input parameter.
+  /// @return Computed result.
+  std::unique_ptr<HirExpr> error_expr(source::SourceSpan span);
+
+  // place_expressions.cpp
 
   /// @brief Returns the place that a pointer leads to.
   /// @param tgt A pointer; other values give a place of the error type.
@@ -489,11 +517,7 @@ public:
   /// @return Computed result.
   std::unique_ptr<HirExpr> lower_addr_of_expr(const ast::AddrOfExpr& e, source::SourceSpan span);
 
-  /// @brief Lowers `value?`.
-  /// @param e Input parameter.
-  /// @param span Input parameter.
-  /// @return Computed result.
-  std::unique_ptr<HirExpr> lower_try_expr(const ast::TryExpr& e, source::SourceSpan span);
+  // block_expressions.cpp
 
   /// @brief Lowers an `if` expression.
   /// @param e Input parameter.
@@ -519,16 +543,13 @@ public:
   std::unique_ptr<HirExpr> lower_region_expr(const ast::RegionExpr& e, TypeId expected,
                                              source::SourceSpan span);
 
+  // closures.cpp
+
   /// @brief `lower_closure`.
   /// @param cl Input parameter.
   /// @param span Input parameter.
   /// @return Computed result.
   std::unique_ptr<HirExpr> lower_closure(const ast::ClosureExpr& cl, source::SourceSpan span);
-
-  /// @brief Builds a placeholder for an expression that failed to lower.
-  /// @param span Input parameter.
-  /// @return Computed result.
-  std::unique_ptr<HirExpr> error_expr(source::SourceSpan span);
 
   // names.cpp
 
