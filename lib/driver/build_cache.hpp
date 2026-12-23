@@ -66,6 +66,12 @@ struct CacheContents {
 int cache_command(const CacheSettings& cache, bool clean, bool trim, std::ostream& out,
                   std::ostream& err);
 
+/// @brief Names the running compiler, so that nothing in the cache outlives a change of it.
+/// @return Version, and path, size and time of the running executable; its contents would take
+/// longer
+///         to read than most builds.
+[[nodiscard]] std::string compiler_identity();
+
 /// @brief Gives each module a key that changes whenever its object would.
 ///
 /// The key covers the module's files (names and contents), the keys of the modules it imports, the

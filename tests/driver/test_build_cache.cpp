@@ -241,6 +241,36 @@ TEST_CASE("Programs that use different instances share the cache", "[driver][bui
   fs::remove_all(dir, ec);
 }
 
+TEST_CASE("check finds the same with and without what it kept of a package", "[driver][check]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_check_cache");
+  const fs::path package = dir / ".slang/vendor/extpkg/src";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  fs::create_directories(package, ec);
+  ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+  write(dir / "slang.toml", "[package]\nname = \"demo\"\n\n[dependencies]\nextpkg = \"0.1.0\"\n");
+  write(dir / "slang.lock", "version = 1\n\n[[package]]\nname = \"extpkg\"\nversion = \"0.1.0\"\n"
+                            "root = \".slang/vendor/extpkg/src\"\ndeps = []\n");
+  write(package / "ext.sl", "import std.core;\n"
+                            "pub fun counter() -> fun() -> i64 {\n"
+                            "    const n = core.Rc(1);\n"
+                            "    return fun[move n]() -> i64 { return n.*; };\n"
+                            "}\n");
+  const auto check = [&](const std::string& body) {
+    write(dir / "main.sl", "import extpkg;\nfun main() { " + body + " }\n");
+    return build(dir, false, Command::Check).status;
+  };
+  // The type of the closure does not tell that it holds an `Rc`
+  const std::string to_another_coroutine = "println(wait cor extpkg.counter()());";
+  CHECK(check(to_another_coroutine) == 1);
+  // Only a program without errors leaves something in the cache
+  CHECK(check("println(extpkg.counter()());") == 0);
+  CHECK(check(to_another_coroutine) == 1);
+
+  ::unsetenv("SLANG_CACHE_DIR");
+  fs::remove_all(dir, ec);
+}
+
 TEST_CASE("A changed body leaves the modules that import it alone", "[driver][build]") {
   const fs::path dir = slang::test_support::unique_temp_dir("slang_build_cache_iface");
   std::error_code ec;

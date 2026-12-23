@@ -26,9 +26,16 @@ namespace slang::driver {
 
 namespace {
 
-/// @brief Describes this compiler, so that a new one never uses old objects.
-/// @return Version, and path, size and time of the running executable; its contents would take
-///         longer to read than most builds.
+/// @brief Feeds a text and its length, so that two texts never run together.
+/// @param hash Receives the bytes.
+/// @param text What to feed.
+void feed(llvm::SHA256& hash, std::string_view text) {
+  hash.update(support::format("{}:", text.size()));
+  hash.update(llvm::StringRef(text.data(), text.size()));
+}
+
+} // namespace
+
 std::string compiler_identity() {
   std::string id = SLANG_VERSION;
   struct stat info{};
@@ -40,16 +47,6 @@ std::string compiler_identity() {
   }
   return id;
 }
-
-/// @brief Feeds a text and its length, so that two texts never run together.
-/// @param hash Receives the bytes.
-/// @param text What to feed.
-void feed(llvm::SHA256& hash, std::string_view text) {
-  hash.update(support::format("{}:", text.size()));
-  hash.update(llvm::StringRef(text.data(), text.size()));
-}
-
-} // namespace
 
 std::optional<std::uintmax_t> parse_size(std::string_view text) {
   if (text.empty())

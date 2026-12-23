@@ -110,7 +110,7 @@ compute_foreign_module_hash(const LoadedModules& modules, const std::string& mod
     h ^= module::compute_source_hash(sv);
     h *= 1099511628211ULL;
   };
-  mix("slmod_v2");
+  mix(compiler_identity());
   mix(mod_name);
   if (const auto fit = modules.module_files.find(mod_name); fit != modules.module_files.end()) {
     for (std::uint32_t fid : fit->second) {
