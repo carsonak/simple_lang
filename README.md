@@ -50,7 +50,7 @@ mise run verify       # everything a change must pass before it is merged, about
 | `lint [files]` | Looks for mistakes with clang-tidy: in what differs from `main`, in the files named, or with `--all` everywhere |
 | `lint:files` | Looks for mistakes in everything but C++: scripts, the workflow, data, Markdown |
 | `ci` | The short checks, which GitHub runs for each push: format, mistakes in changed files, documentation, and the tests that the changes concern, with Clang and AddressSanitizer and with GCC. A missing program is a failure |
-| `verify` | Everything: also the tests with sanitizers, those that depend on timing or random programs three times, the fuzzers, the optimised build, clang-tidy for every source that a change concerns, and the instruction counts. `QUICK=1` repeats no tests. `PARTS="style debug"` runs only some parts, of `ci` too |
+| `verify` | Everything: also the tests with sanitizers, those that depend on timing three times, the fuzzers, the optimised build, clang-tidy for every source that a change concerns, and the instruction counts. `QUICK=1` repeats no tests, and `SLANG_TEST_KEY=<n>` brings back the random programs of an earlier run. `PARTS="style debug"` runs only some parts, of `ci` too |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 

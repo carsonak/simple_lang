@@ -1,6 +1,7 @@
 /// @file
 /// @brief Runs one language test and compares what happens with what it asks for.
 
+#include "../../support/test_key.hpp"
 #include "batch_worker.hpp"
 #include "lang_test.hpp"
 #include "text.hpp"
@@ -439,6 +440,10 @@ void Run::execute() {
     if (ran_too_long_)
       return;
     setting.level = level_for(setting.level);
+    // Each run of the checks tries other orders. A report names the sum, which gives the same order
+    // when it stands in the header line.
+    if (setting.seed)
+      *setting.seed += static_cast<int>(test_support::test_key());
     if (done.insert(setting).second)
       execute_built(setting, true, input);
   }

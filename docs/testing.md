@@ -97,16 +97,21 @@ The page of a code has these parts, in this order:
 
 [SUMMARY.md](SUMMARY.md) is the table of contents, in the form that mdBook reads. The test also fails when a page is missing in it, when a link leads to no file or heading, and when the [list of errors](errors/index.md) is out of date. `SLANG_BLESS=1 ctest --preset debug -R "book is whole"` writes that list and its part of the table of contents from `codes.def`.
 
-## What is worth repeating
+## What changes from run to run
 
-A test that always does the same finds nothing the second time. Only two kinds can end in another way, and `mise run verify` runs only those again. CTest knows them by their labels:
+A test that always does the same finds nothing the second time, and one that fails without a way to repeat it is of little help. So each run of `mise run verify` and `mise run ci` tries something new, and says how to get it back:
 
-- `timing`: programs with coroutines on real threads, where the system decides who runs first. The second and third run have twice as many tests at once as there are cores, since some mistakes only show on a busy machine. Give a Catch2 test of this kind the tag `[timing]`; `lang.coroutines`, `std.tests` and the tests of `--race` have the label in CMake.
-- `random`: the fuzzers. Each run gets other seeds.
+- **The key.** Each run takes a new number, prints it first, and keeps it in `build/verify/key.log`. Everything random starts from it: the programs of the fuzzers, the random orderings of the simulator, the `seed=` settings of `tests/lang`, the numbers of `test_rounding`, and the order in which CTest starts the tests. `SLANG_TEST_KEY=<n> mise run verify` repeats a run, and after a failure the script prints the command for one test. The builds with GCC and with optimisation add a fixed number to it, so they try other programs. Without a key, as in `ctest --preset debug`, it is 0, and tests do the same each time.
+- **Repeats.** The key does not decide in which order the system runs threads. Tests that depend on this are the only ones that may end in another way with the same key, so only they run three times, all with the same key. The second and third time there are twice as many tests at once as cores, since some mistakes only show on a busy machine. `QUICK=1` leaves the repeats out.
 
-`ctest --preset debug -L '^timing$' --repeat until-fail:20` looks for a mistake that shows only sometimes.
+A key that has failed becomes a test of its own: the reduced program goes to `tests/lang`, the ordering that the simulator prints into a scenario. The next run has another key and would not find it again.
 
-The scenarios of the simulator are neither: they try the same orderings each time, so that a failure comes back. Repeating them is of no use, so the builds with GCC and with optimisation set `SLANG_SIM_SEED_OFFSET=<n>`, which leaves out the search through all orderings and tries other random ones.
+What to keep in mind for a new test:
+
+- Take random numbers from `slang::test_support::test_key()` (`tests/support/test_key.hpp`), not from the clock or `std::random_device`.
+- Give a Catch2 test with real threads the tag `[timing]`. `lang.coroutines`, `std.tests` and the tests of `--race` have this label in CMake, and the fuzzers have `random`. `ctest --preset debug -L '^timing$' --repeat until-fail:20` looks for a mistake that shows only sometimes.
+- Time limits, addresses of objects, and files or variables that two tests share also differ between runs, and no key brings them back. A test should wait for an event instead of a time, never depend on the order of addresses, and use a directory of its own.
+- The simulator also goes through the orderings one after the other, which finds the same each time. One build in a run is enough for that; the others set `SLANG_SIM_RANDOM_ONLY=1`.
 
 ## Examples in documents
 
@@ -133,7 +138,7 @@ System packages of LLVM 21 ship with assertions disabled. To verify coroutine lo
 - `rejected`: one known mistake, such as a use after `move`, is put into a program of the first generator, at any statement and inside up to four constructs (a closure in a loop of a generic function). The compiler must report the right code on the right line and nothing else, and accept the program without the mistake. A change that adds a rule adds a way to break it to `mistakes.cpp`.
 - `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR. An error that comes first after sema is a failure. The replay also counts which stage rejected how many.
 
-The ordinary suite checks the stored inputs and a few random ones in parallel shards with `slang_fuzz_replay` (`--seed`, `--random`, `--shard=K/N`), which needs no fuzzer and names the `--seed` that fails. `SLANG_FUZZ_SEED_OFFSET` shifts the seeds, and `scripts/verify.sh` gives each of its runs another one, so that all of them check new programs, which can be repeated. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
+The ordinary suite checks the stored inputs and a few random ones in parallel shards with `slang_fuzz_replay` (`--seed`, `--random`, `--shard=K/N`), which needs no fuzzer and names the `--seed` that fails. The key of a run (see "What changes from run to run" above) is added to the seeds, so that each run checks new programs, which can be repeated. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
 
 Functions with few possible inputs are tested with all of them, such as arithmetic on every pair of `i8` values and decoding of short UTF-8 sequences.
 

@@ -4,6 +4,8 @@
 /// The property is checked with exact fractions, not by computing the result a second time: no
 /// neighbour of the result is nearer, and of two equally near ones the even one was taken.
 
+#include "../support/test_key.hpp"
+
 #include "slang/bigint/bigfloat.hpp"
 #include "slang/bigint/bigint.hpp"
 #include "slang/bigint/bigrat.hpp"
@@ -21,6 +23,7 @@
 using slang::BigInt;
 using slang::BigRat;
 using slang::bigint::BigFloat;
+namespace test_support = slang::test_support;
 
 namespace {
 
@@ -97,7 +100,8 @@ template <class Float, class Number> Float convert(const Number& number) {
 
 TEMPLATE_TEST_CASE("Whole numbers and fractions become the nearest float", "[bigint][rounding]",
                    float, double) {
-  std::mt19937_64 random(20261223);
+  std::mt19937_64 random(20261223U + test_support::test_key());
+  INFO("SLANG_TEST_KEY=" << test_support::test_key());
   for (std::size_t bits = 1; bits < 220; ++bits) {
     const BigInt whole = random_bits(random, bits);
     check_nearest(BigRat(whole), convert<TestType>(whole));
@@ -113,7 +117,8 @@ TEMPLATE_TEST_CASE("Whole numbers and fractions become the nearest float", "[big
 
 TEMPLATE_TEST_CASE("Numbers halfway between two floats become the even one", "[bigint][rounding]",
                    float, double) {
-  std::mt19937_64 random(7);
+  std::mt19937_64 random(7U + test_support::test_key());
+  INFO("SLANG_TEST_KEY=" << test_support::test_key());
   constexpr std::size_t kDigits = std::numeric_limits<TestType>::digits;
   for (std::size_t shift = 1; shift < 140; ++shift) {
     const BigInt halfway = (random_bits(random, kDigits) << shift) + (BigInt(1) << (shift - 1));
@@ -131,7 +136,8 @@ TEMPLATE_TEST_CASE("Numbers halfway between two floats become the even one", "[b
 TEMPLATE_TEST_CASE("Both ends of the range are exact as well", "[bigint][rounding]", float,
                    double) {
   using Limits = std::numeric_limits<TestType>;
-  std::mt19937_64 random(11);
+  std::mt19937_64 random(11U + test_support::test_key());
+  INFO("SLANG_TEST_KEY=" << test_support::test_key());
   constexpr int kSmallest = Limits::min_exponent - Limits::digits;
   for (int exponent = kSmallest - 6; exponent < kSmallest + Limits::digits + 4; ++exponent) {
     const BigInt digits = random_bits(random, 70);
