@@ -3,6 +3,8 @@
 
 #include "detached_tasks.hpp"
 
+#include "race_view.hpp"
+
 #include <cassert>
 #include <vector>
 
@@ -32,6 +34,8 @@ void DetachedTasks::remove(Task& task) {
 }
 
 std::vector<TaskReference> DetachedTasks::list() {
+  // Those who end take themselves out of the list hidden, so a look at it seems to be raced for.
+  const Hidden from_race_detector;
   const LockScope scope(lock_);
   std::vector<TaskReference> tasks;
   for (Task* task = first_; task != nullptr; task = task->next_detached)
@@ -45,8 +49,13 @@ void DetachedTasks::cancel_all() {
     program_ends_ = true;
   }
   // Not under the lock: a task that ends takes it. The references keep them alive.
-  for (const TaskReference& task : list())
+  for (const TaskReference& task : list()) {
+    // Unlike a look, a cancel comes before the end of the task, and this makes it visible to
+    // ThreadSanitizer: who frees the task comes after whoever has given a reference back.
+    task->add_reference();
     task->request_cancel();
+    task->drop_reference();
+  }
 }
 
 bool DetachedTasks::wait_until_none(std::int64_t deadline_ns) {

@@ -191,6 +191,34 @@ TEST_CASE("Whoever ends the program may read what main has written, on any threa
   CHECK(g_reports.load() == before);
 }
 
+TEST_CASE("The end of a program looks at detached tasks and cancels them without a report",
+          "[race]") {
+  const int before = g_reports.load();
+  for (int run = 0; run < 300; ++run) {
+    std::vector<int> numbers(8);
+    const auto main_call = [&]() -> TestCoroutine {
+      for (Task* const task : spawn_adding(numbers, 3))
+        task->detach();
+      co_return;
+    };
+    Scheduler scheduler(workers(4));
+    Task& main_task = task_of(main_call());
+    scheduler.run_main(main_task, [](bool /*is_first_thread*/) {});
+    main_task.drop_reference();
+
+    // Some end during a look, some while they are cancelled, and some later.
+    DetachedTasks& tasks = scheduler.detached_tasks();
+    for (int looks = run % 30; looks > 0 && !tasks.list().empty(); --looks)
+      sync::give_way();
+    tasks.cancel_all();
+    REQUIRE(tasks.wait_until_none(sync::now_ns() + 10'000'000'000));
+    comes_after(&tasks);
+    for (const int number : numbers)
+      REQUIRE(number == 3); // cancelling ends waits, and these only yield
+  }
+  CHECK(g_reports.load() == before);
+}
+
 TEST_CASE("More tasks than there can be fibers run and are not reported", "[race]") {
   std::vector<int> numbers(3 * kMostFibers);
   const int reports = reports_of(2, [&]() -> TestCoroutine {
