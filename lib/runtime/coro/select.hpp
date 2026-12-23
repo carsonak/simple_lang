@@ -11,13 +11,15 @@
 #include "wait_operation.hpp"
 #include "wait_record.hpp"
 
+#include "slang/runtime/coroutine_layout.h"
+
 #include <cstdint>
 
 namespace slang::rt {
 
 /// @brief One arm. Compiled code keeps an array of them in its frame and sets `node.value`,
 ///        `channel` and `is_send`; coroutine_layout.h names their places.
-struct SelectArm {
+struct alignas(SLANG_SELECT_ARM_ALIGN) SelectArm {
   WaitNode node;                ///< in a list of the channel while the `select` waits
   Channel* channel = nullptr;   ///< where it sends to or receives from
   std::uint32_t is_send = 0;    ///< 0: receives

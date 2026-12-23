@@ -20,7 +20,6 @@ static_assert(offsetof(SelectArm, node) + offsetof(WaitNode, succeeded) ==
 static_assert(offsetof(SelectArm, channel) == SLANG_SELECT_ARM_CHANNEL);
 static_assert(offsetof(SelectArm, is_send) == SLANG_SELECT_ARM_IS_SEND);
 static_assert(sizeof(SelectArm) == SLANG_SELECT_ARM_BYTES);
-static_assert(alignof(SelectArm) == SLANG_SELECT_ARM_ALIGN);
 
 namespace {
 

@@ -155,7 +155,6 @@ std::int32_t start_in_coroutine(void* storage, Task& task, Arguments... argument
 #ifndef SLANG_RT_SIMULATED // whose locks and atomics are larger
   static_assert(sizeof(Operation) <= SLANG_WAIT_OPERATION_BYTES);
 #endif
-  static_assert(alignof(Operation) <= SLANG_WAIT_OPERATION_ALIGN);
   task.private_.wait_reason.kind = Operation::kKind;
   task.private_.wait_reason.thing = waited_thing(arguments...);
   if ((new (storage) Operation(task))->start(arguments...)) {

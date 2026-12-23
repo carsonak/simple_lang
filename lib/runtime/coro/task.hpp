@@ -24,6 +24,8 @@
 #include "wait_reason.hpp"
 #include "wait_record.hpp"
 
+#include "slang/runtime/coroutine_layout.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -34,7 +36,7 @@ namespace slang::rt {
 ///
 /// Compiled code fills in and reads these fields itself; coroutine_layout.h names their places, and
 /// task.cpp checks them.
-struct FrameHeader {
+struct alignas(SLANG_FRAME_HEADER_ALIGN) FrameHeader {
   void* handle = nullptr;                 ///< what llvm.coro.begin returned
   FrameHeader* caller = nullptr;          ///< null in the first function of a task
   Task* task = nullptr;                   ///< the same in every frame of a task
