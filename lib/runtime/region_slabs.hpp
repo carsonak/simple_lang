@@ -31,8 +31,8 @@ inline constexpr size_t kMaxBytes = PTRDIFF_MAX;
 /// No constant: the same program for 64-bit ARM may meet pages of 4, 16 or 64 KB.
 /// @return What the system says, asked once.
 inline size_t page_bytes() noexcept {
-  static const auto bytes = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
-  return bytes;
+  static const auto kPageBytes = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+  return kPageBytes;
 }
 
 /// @brief A block of memory that regions cut their allocations from.
