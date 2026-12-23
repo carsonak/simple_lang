@@ -122,7 +122,7 @@ fun main() {
 42
 ```
 
-`p.*` is what `p` points to. A `*T`, made with `.&`, can only be read through. A reader of `double(n.&mut)` sees that `n` may change, without looking up `double`.
+`p.*` is what `p` points to. A `*T`, made with `.&`, can only be read through. Pointers are also called references, and the chapter on [ownership](ownership.md#lending-a-value-t-t-and-str) says how long one may be used. A reader of `double(n.&mut)` sees that `n` may change, without looking up `double`.
 
 ## For every type
 

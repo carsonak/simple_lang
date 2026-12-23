@@ -113,6 +113,10 @@ run = "scripts/format.sh --check"
 description = "Look for mistakes in everything but C++: scripts, the workflow, data, Markdown"
 run = "scripts/lint_files.sh"
 
+[tasks."docs:diagrams"]
+description = "Draw the pictures of the documentation again from docs/diagrams"
+run = "python3 scripts/diagrams"
+
 [tasks.lint]
 description = "Look for mistakes with clang-tidy in the sources that differ from main, in the files named, or with --all in every one"
 run = "scripts/lint.sh"

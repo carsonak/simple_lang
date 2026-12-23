@@ -30,6 +30,19 @@ Every library component is free of mutable globals and takes explicit `Logger*` 
 
 - The C functions that compiled programs call are documented in `include/slang/runtime/*.h`. `/// @cond` hides their definitions from Doxygen, and a comment in front of each `@cond` says why the section is hidden.
 
+## Pictures in the Documentation
+
+`mise run docs:diagrams` draws `docs/images/<name>.svg` from `docs/diagrams/<name>.toml` (`scripts/diagrams`, which needs only Python). Change the description, never the picture: `mise run lint:files` fails when the two do not fit, and when texts in a picture would cover each other. A page shows a picture with `![what it shows](../images/name.svg)`, and the words in the brackets have to do for a reader who cannot see it.
+
+Every description has a `title` that says in words what the picture shows. Text between backticks is set as code. `accent` is `blue`, `cyan`, `emerald`, `amber`, `violet`, `rose` or `slate`, each with a colour for light and for dark pages.
+
+| Picture | Tables | Keys |
+| --- | --- | --- |
+| Things that lead to each other | `[[groups]]`, side by side | `label`, `accent`, and `rows` of cards with `id`, `title`, `lines`, `badge`, `accent`, `faded` |
+| | `[[edges]]`, the arrows | `from` and `to` as `id.side` or `id.side+20`, `label`, `accent`, `dashed` |
+| What happens when, with `kind = "timeline"` | the top of the file | `unit`, `ticks` |
+| | `[[panels]]`, one above the other | `label`, `accent`, and `lanes` with a `label` and `bars` with `from`, `to`, `label`, `accent`, `waits` |
+
 ## Compilers and Checks
 
 The compiler is built and tested with both Clang and GCC because their warnings, sanitizers, and optimizers catch different bugs. Run the Debug suite with both before merging.

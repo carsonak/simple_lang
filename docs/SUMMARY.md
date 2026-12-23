@@ -9,12 +9,12 @@
 - [Functions](guide/functions.md)
 - [Control flow](guide/control_flow.md)
 - [Structs, enums, and interfaces](guide/structs_and_enums.md)
+- [Missing values and errors](guide/errors.md)
+- [Collections](guide/collections.md)
+- [Modules and tests](guide/modules.md)
 - [Operators](guide/operators.md)
 - [Ownership and references](guide/ownership.md)
 - [Sharing and memory](guide/memory.md)
-- [Collections](guide/collections.md)
-- [Missing values and errors](guide/errors.md)
-- [Modules and tests](guide/modules.md)
 - [Doing several things at once](guide/coroutines.md)
 
 # Reference
