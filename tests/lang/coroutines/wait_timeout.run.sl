@@ -3,6 +3,7 @@
 import std.time;
 
 fun after(delay: time.Duration, value: i64) -> i64 { time.sleep(delay); return value; }
+fun when_told(go: Chan![i64], value: i64) -> i64 { _ = <-go; return value; }
 fun add_later(total: *mut i64) { time.sleep(time.millis(20)); total.* += 1; }
 struct Loud { text: str;
     pub fun drop(self: *mut Self) { println(self.text); }
@@ -28,14 +29,19 @@ fun main() {
         Result.Err(_) => println("too late"),
     };
 
-    // The task goes on after the limit and can be waited for again.
+    // The task goes on after the limit and can be waited for again. It waits for a message
+    // and not for the time, since a machine may stop for longer than any short limit.
     const start = time.Instant.now();
-    const slow = cor after(time.millis(200), 6);
+    const go = Chan![i64](cap: 1);
+    const slow = cor when_told(go.dup(), 6);
     match slow.wait_timeout(time.millis(5)) {
         Result.Ok(_) => println("too early"),
-        Result.Err(t) => println(f"goes on: {wait t}"),
+        Result.Err(t) => {
+            assert(start.elapsed() >= time.millis(5));
+            go <- 1;
+            println(f"goes on: {wait t}");
+        },
     };
-    assert(start.elapsed() >= time.millis(200));
 
     // Without a result, and with a reference, which ends with the task.
     var total = 0;

@@ -21,12 +21,18 @@ fun plain(f: fun()) { f(); }
 fun main() {
     const start = time.Instant.now();
     const ch = Chan![i64]();
-    // Far enough apart for a busy machine
     cor report(ch.dup(), 300);
     cor report(ch.dup(), 150);
     cor report(ch.dup(), 1);
-    println(f"{<-ch} {<-ch} {<-ch}");
-    assert(start.elapsed() >= time.millis(300));
+    // A sleep never ends too early. It may end late, so the order is not certain: a machine
+    // may stop for longer than what lies between them. The simulator checks the order.
+    var sum = 0;
+    for _ <- 0..3 {
+        const after = <-ch;
+        assert(start.elapsed() >= time.millis(after));
+        sum += after;
+    }
+    println(sum);
 
     // A task that is cancelled before it begins never runs, so wait until it has.
     const begun = Chan![i64]();
