@@ -2,10 +2,8 @@ include_guard(GLOBAL)
 
 include(FetchContent)
 
-option(
-    SIMPLE_LANG_LLVM_ASSERTIONS
-    "Use the local LLVM build with assertions enabled (mise run llvm:assertions)"
-    OFF
+option(SIMPLE_LANG_LLVM_ASSERTIONS
+       "Use the local LLVM build with assertions enabled (mise run llvm:assertions)" OFF
 )
 
 # Locate LLVM 21 portably via CMake config or llvm-config
@@ -17,10 +15,8 @@ if(SIMPLE_LANG_LLVM_ASSERTIONS AND NOT DEFINED LLVM_DIR)
     endif()
     set(_slang_llvm_assert_cmake "${_slang_llvm_assert_root}/lib/cmake/llvm")
     if(NOT EXISTS "${_slang_llvm_assert_cmake}/LLVMConfig.cmake")
-        message(
-            FATAL_ERROR
-            "LLVM with assertions not found at '${_slang_llvm_assert_root}'. "
-            "Run 'mise run llvm:assertions' or set SLANG_LLVM_ASSERTIONS_DIR."
+        message(FATAL_ERROR "LLVM with assertions not found at '${_slang_llvm_assert_root}'. "
+                            "Run 'mise run llvm:assertions' or set SLANG_LLVM_ASSERTIONS_DIR."
         )
     endif()
     set(LLVM_DIR "${_slang_llvm_assert_cmake}" CACHE PATH "LLVM CMake dir" FORCE)
@@ -30,10 +26,8 @@ if(NOT DEFINED LLVM_DIR)
     find_program(_slang_llvm_config NAMES llvm-config-21 llvm-config)
     if(_slang_llvm_config)
         execute_process(
-            COMMAND "${_slang_llvm_config}" --cmakedir
-            OUTPUT_VARIABLE _slang_llvm_cmakedir
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-            ERROR_QUIET
+            COMMAND "${_slang_llvm_config}" --cmakedir OUTPUT_VARIABLE _slang_llvm_cmakedir
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
         )
         if(_slang_llvm_cmakedir)
             list(APPEND CMAKE_PREFIX_PATH "${_slang_llvm_cmakedir}")
@@ -58,7 +52,15 @@ if(TARGET LLVM)
     target_link_libraries(slang_llvm INTERFACE LLVM)
 else()
     llvm_map_components_to_libnames(
-        _slang_llvm_libs core support native passes orcjit coroutines target mc
+        _slang_llvm_libs
+        core
+        support
+        native
+        passes
+        orcjit
+        coroutines
+        target
+        mc
     )
     target_link_libraries(slang_llvm INTERFACE ${_slang_llvm_libs})
 endif()

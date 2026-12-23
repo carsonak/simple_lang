@@ -7,8 +7,7 @@ target_link_libraries(slang_sanitizer_options PRIVATE slang_compiler_options)
 add_library(slang_test_core STATIC EXCLUDE_FROM_ALL support/core_module.cpp)
 target_include_directories(slang_test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(
-    slang_test_core
-    PUBLIC slang_parser slang_sema slang_hir slang_diag slang_source
+    slang_test_core PUBLIC slang_parser slang_sema slang_hir slang_diag slang_source
     PRIVATE slang_compiler_options
 )
 target_compile_definitions(slang_test_core PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std")
@@ -21,109 +20,86 @@ function(slang_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "USES_LLVM" "" "SOURCES;LIBRARIES")
     add_executable(${name} ${arg_SOURCES})
     target_link_libraries(
-        ${name}
-        PRIVATE
-            Catch2::Catch2WithMain
-            slang_compiler_options
-            slang_sanitizer_options
-            ${arg_LIBRARIES}
+        ${name} PRIVATE Catch2::Catch2WithMain slang_compiler_options slang_sanitizer_options
+                        ${arg_LIBRARIES}
     )
     if(arg_USES_LLVM)
         slang_use_pch(slang_pch_tests_llvm ${name})
     else()
         slang_use_pch(slang_pch_tests ${name})
     endif()
-    catch_discover_tests(
-        ${name} PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
-    )
+    catch_discover_tests(${name} PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}")
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(
         test_bigint
-        SOURCES
-            bigint/test_bigint_parse.cpp
-            bigint/test_bigint_compare_shift.cpp
-            bigint/test_bigint_add_sub.cpp
-            bigint/test_bigint_mul.cpp
-            bigint/test_bigint_div_pow.cpp
-            bigint/test_bigint_bitwise_nt.cpp
-            bigint/test_bigrat.cpp
-            bigint/test_bigfloat.cpp
-            bigint/test_rounding.cpp
+        SOURCES bigint/test_bigint_parse.cpp
+                bigint/test_bigint_compare_shift.cpp
+                bigint/test_bigint_add_sub.cpp
+                bigint/test_bigint_mul.cpp
+                bigint/test_bigint_div_pow.cpp
+                bigint/test_bigint_bitwise_nt.cpp
+                bigint/test_bigrat.cpp
+                bigint/test_bigfloat.cpp
+                bigint/test_rounding.cpp
         LIBRARIES slang_bigint
     )
+    slang_add_test(test_source_reader SOURCES source/test_source_reader.cpp LIBRARIES slang_source)
+    slang_add_test(test_lexer SOURCES lexer/test_lexer.cpp LIBRARIES slang_lexer)
+    slang_add_test(test_parser SOURCES parser/test_parser.cpp LIBRARIES slang_parser slang_module)
     slang_add_test(
-        test_source_reader
-        SOURCES source/test_source_reader.cpp
-        LIBRARIES slang_source
-    )
-    slang_add_test(
-        test_lexer
-        SOURCES lexer/test_lexer.cpp
-        LIBRARIES slang_lexer
-    )
-    slang_add_test(
-        test_parser
-        SOURCES parser/test_parser.cpp
-        LIBRARIES slang_parser slang_module
-    )
-    slang_add_test(
-        test_sema_hir
-        SOURCES sema/test_sema_hir.cpp sema/test_hir_verifier.cpp
+        test_sema_hir SOURCES sema/test_sema_hir.cpp sema/test_hir_verifier.cpp
         LIBRARIES slang_test_core
     )
     slang_add_test(
-        test_logger_and_diag
-        SOURCES support/test_logger_and_diag.cpp
+        test_logger_and_diag SOURCES support/test_logger_and_diag.cpp
         LIBRARIES slang_support slang_diag slang_source
     )
     slang_add_test(
-        test_driver USES_LLVM
-        SOURCES
-            driver/std_program.cpp
-            driver/test_build_cache.cpp
-            driver/test_driver.cpp
-            driver/test_driver_build.cpp
-            driver/test_json.cpp
-            driver/test_language.cpp
-            driver/test_output.cpp
-            driver/test_sanitizers.cpp
-            driver/test_std.cpp
-            driver/test_test_command.cpp
-            driver/test_trace.cpp
-            driver/test_target_cpu.cpp
-            driver/test_target.cpp
-            driver/test_profiles.cpp
-            driver/test_program_end.cpp
+        test_driver
+        USES_LLVM
+        SOURCES driver/std_program.cpp
+                driver/test_build_cache.cpp
+                driver/test_driver.cpp
+                driver/test_driver_build.cpp
+                driver/test_json.cpp
+                driver/test_language.cpp
+                driver/test_output.cpp
+                driver/test_sanitizers.cpp
+                driver/test_std.cpp
+                driver/test_test_command.cpp
+                driver/test_trace.cpp
+                driver/test_target_cpu.cpp
+                driver/test_target.cpp
+                driver/test_profiles.cpp
+                driver/test_program_end.cpp
         LIBRARIES slang_driver
     )
     # The cache's settings are internal to the driver.
     target_include_directories(test_driver PRIVATE ${PROJECT_SOURCE_DIR}/lib/driver)
     slang_add_test(
-        test_llvm_smoke USES_LLVM
+        test_llvm_smoke
+        USES_LLVM
         SOURCES codegen/test_llvm_smoke.cpp
         LIBRARIES slang_codegen
     )
     slang_add_test(
-        test_codegen_e2e USES_LLVM
-        SOURCES
-            codegen/jit_support.cpp
-            codegen/test_codegen_e2e.cpp
-            codegen/test_codegen_values.cpp
-            codegen/test_cpu_features.cpp
+        test_codegen_e2e
+        USES_LLVM
+        SOURCES codegen/jit_support.cpp codegen/test_codegen_e2e.cpp codegen/test_codegen_values.cpp
+                codegen/test_cpu_features.cpp
         LIBRARIES slang_test_core slang_codegen slang_module slang_rt
     )
     slang_add_test(
-        test_runtime
-        SOURCES runtime/test_trace.cpp runtime/test_utf8.cpp
-                runtime/test_region_descriptors.cpp runtime/coro/test_layering.cpp
+        test_runtime SOURCES runtime/test_trace.cpp runtime/test_utf8.cpp
+                             runtime/test_region_descriptors.cpp runtime/coro/test_layering.cpp
         LIBRARIES slang_rt
     )
     set_property(
         SOURCE runtime/coro/test_layering.cpp
-        PROPERTY
-            COMPILE_DEFINITIONS SLANG_COROUTINE_SOURCES="${PROJECT_SOURCE_DIR}/lib/runtime/coro"
+        PROPERTY COMPILE_DEFINITIONS
+                 SLANG_COROUTINE_SOURCES="${PROJECT_SOURCE_DIR}/lib/runtime/coro"
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
@@ -132,36 +108,33 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     add_subdirectory(runtime/simulator)
     slang_add_test(
         test_concurrency
-        SOURCES
-            runtime/coro/scheduler_alone.cpp
-            runtime/coro/simulated_poller.cpp
-            runtime/coro/test_deadlock.cpp
-            runtime/coro/test_exit_wait.cpp
-            runtime/coro/test_descriptors.cpp
-            runtime/coro/test_lock_order.cpp
-            runtime/coro/test_scheduler.cpp
-            runtime/coro/test_tasks.cpp
-            runtime/coro/test_time.cpp
-            runtime/coro/test_wait_sources.cpp
-            runtime/simulator/test_planted_bugs.cpp
-            runtime/simulator/test_replay.cpp
-            runtime/simulator/test_simulated_sync.cpp
+        SOURCES runtime/coro/scheduler_alone.cpp
+                runtime/coro/simulated_poller.cpp
+                runtime/coro/test_deadlock.cpp
+                runtime/coro/test_exit_wait.cpp
+                runtime/coro/test_descriptors.cpp
+                runtime/coro/test_lock_order.cpp
+                runtime/coro/test_scheduler.cpp
+                runtime/coro/test_tasks.cpp
+                runtime/coro/test_time.cpp
+                runtime/coro/test_wait_sources.cpp
+                runtime/simulator/test_planted_bugs.cpp
+                runtime/simulator/test_replay.cpp
+                runtime/simulator/test_simulated_sync.cpp
         LIBRARIES slang_rt_simulated
     )
     target_include_directories(test_concurrency PRIVATE runtime/coro)
-    # The benchmark programs keep compiling and give their known output on a
-    # small input: a language change that breaks one fails the suite.
-    add_test(
-        NAME bench_bignum_runs
-        COMMAND
-            $<TARGET_FILE:slangc> run ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/bignum.sl -- 20
+    # The benchmark programs keep compiling and give their known output on a small input: a language
+    # change that breaks one fails the suite.
+    add_test(NAME bench_bignum_runs
+             COMMAND $<TARGET_FILE:slangc> run
+                     ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/bignum.sl -- 20
     )
     set_tests_properties(
         bench_bignum_runs
         PROPERTIES
-            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
-            PASS_REGULAR_EXPRESSION
-                "bignum terms=20 pi_head=3\\.141592653589793238 harmonic_num_bits=13 mp_mod=383848568"
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}" PASS_REGULAR_EXPRESSION
+            "bignum terms=20 pi_head=3\\.141592653589793238 harmonic_num_bits=13 mp_mod=383848568"
     )
     add_test(
         NAME bench_region_json_runs
@@ -171,20 +144,11 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     set_tests_properties(
         bench_region_json_runs
-        PROPERTIES
-            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
-            PASS_REGULAR_EXPRESSION "region_json count=300 acc=[0-9a-f]+"
+        PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}" PASS_REGULAR_EXPRESSION
+                   "region_json count=300 acc=[0-9a-f]+"
     )
-    slang_add_test(
-        test_process
-        SOURCES support/test_process.cpp
-        LIBRARIES slang_support
-    )
-    slang_add_test(
-        test_spelling
-        SOURCES support/test_spelling.cpp
-        LIBRARIES slang_support
-    )
+    slang_add_test(test_process SOURCES support/test_process.cpp LIBRARIES slang_support)
+    slang_add_test(test_spelling SOURCES support/test_spelling.cpp LIBRARIES slang_support)
     add_subdirectory(lang)
     target_compile_definitions(test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std")
 endif()
@@ -198,9 +162,7 @@ function(slang_set_test_environment directory)
     get_property(tests DIRECTORY ${directory} PROPERTY TESTS)
     if(tests)
         set_tests_properties(
-            ${tests}
-            DIRECTORY ${directory}
-            PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            ${tests} DIRECTORY ${directory} PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
         )
     endif()
     get_property(children DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
@@ -213,7 +175,7 @@ slang_set_test_environment(${CMAKE_CURRENT_SOURCE_DIR})
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)
     add_executable(slang_benchmarks benchmarks/bench_compiler.cpp)
     target_link_libraries(
-        slang_benchmarks
-        PRIVATE Catch2::Catch2WithMain slang_compiler_options slang_bigint slang_lexer slang_parser
+        slang_benchmarks PRIVATE Catch2::Catch2WithMain slang_compiler_options slang_bigint
+                                 slang_lexer slang_parser
     )
 endif()

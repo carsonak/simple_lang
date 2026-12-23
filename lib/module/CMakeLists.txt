@@ -1,4 +1,4 @@
-add_library(slang_module STATIC manifest.cpp lockfile.cpp module_graph.cpp slmod_io.cpp)
+add_library(slang_module STATIC lockfile.cpp manifest.cpp module_graph.cpp slmod_io.cpp)
 
 target_include_directories(slang_module PUBLIC "${PROJECT_SOURCE_DIR}/include")
 

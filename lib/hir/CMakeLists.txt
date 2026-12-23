@@ -1,11 +1,10 @@
 add_library(
-    slang_hir
-    STATIC
-    types.cpp
-    hir_nodes.cpp
+    slang_hir STATIC
     drop_info.cpp
+    hir_nodes.cpp
     hir_printer.cpp
     packed.cpp
+    types.cpp
     verifier.cpp
     verifier_expressions.cpp
     walk.cpp
@@ -14,7 +13,6 @@ add_library(
 target_include_directories(slang_hir PUBLIC "${PROJECT_SOURCE_DIR}/include")
 
 target_link_libraries(
-    slang_hir
-    PUBLIC slang_ast slang_bigint slang_source slang_support
+    slang_hir PUBLIC slang_ast slang_bigint slang_source slang_support
     PRIVATE slang_compiler_options
 )
