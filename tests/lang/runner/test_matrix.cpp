@@ -152,9 +152,10 @@ TEST_CASE("A matrix names each setting that fails, and only the first in full", 
 }
 
 TEST_CASE("A setting that hangs is run once and ends the test", "[lang-runner]") {
-  CHECK(run_script("//@ timeout: 2\n//@ matrix: workers=1,2,3\n"
+  // On a busy machine, merely starting the others has taken 2 s
+  CHECK(run_script("//@ timeout: 10\n//@ matrix: workers=1,2,3\n"
                    "if [ \"$SLANG_WORKERS\" = 2 ]; then sleep 60; fi\n",
-                   "") == "built with -O0, workers=2: ran for more than 2 s\n");
+                   "") == "built with -O0, workers=2: ran for more than 10 s\n");
 }
 
 TEST_CASE("A matrix also applies to programs built with a sanitizer", "[lang-runner]") {
