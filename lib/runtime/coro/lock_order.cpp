@@ -110,7 +110,7 @@ void LockOrder::forget(const void* lock) {
 
 LockOrder& program_lock_order() {
   // Never destroyed: threads may still use locks while the process ends.
-  static LockOrder* const all = new LockOrder;
+  static auto* const all = new LockOrder;
   return *all;
 }
 

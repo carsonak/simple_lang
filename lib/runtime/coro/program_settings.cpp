@@ -36,9 +36,9 @@ SchedulerSettings read_program_settings() {
   constexpr std::int64_t kMostWorkers = 1024;
 
   SchedulerSettings settings;
-  const auto workers = number_from_environment("SLANG_WORKERS");
-  settings.limits.cores = workers.value_or(0) > 0
-                              ? static_cast<std::uint32_t>(std::min(*workers, kMostWorkers))
+  const std::int64_t workers = number_from_environment("SLANG_WORKERS").value_or(0);
+  settings.limits.cores = workers > 0
+                              ? static_cast<std::uint32_t>(std::min(workers, kMostWorkers))
                               : std::max(usable_cores(), kHasRaceDetector ? kFewestWorkers : 1U);
   settings.limits.most_threads = static_cast<std::size_t>(std::max<std::int64_t>(
       number_from_environment("SLANG_MAX_THREADS").value_or(kSmallAddressSpace ? 1'000 : 10'000),

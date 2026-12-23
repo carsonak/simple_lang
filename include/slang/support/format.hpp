@@ -24,7 +24,7 @@ namespace slang::support {
 /// @param args Values for its placeholders.
 /// @return The formatted text.
 template <typename... Args>
-[[nodiscard]] std::string format(std::format_string<Args...> text, Args&&... args) {
+[[nodiscard]] std::string format(std::format_string<const Args&...> text, const Args&... args) {
   // Qualified, or a std::string argument would find std::vformat as well.
   return support::vformat(text.get(), std::make_format_args(args...));
 }

@@ -111,6 +111,13 @@ void Lexer::skip_whitespace() {
   }
 }
 
+void Lexer::take(std::string& text, std::size_t count) {
+  for (; count > 0; --count) {
+    if (const auto next = reader_.advance())
+      text.push_back(*next);
+  }
+}
+
 Token Lexer::make_token(TokenKind kind, source::SourceLocation start, std::string lexeme) {
   const std::size_t end_off = reader_.location().offset;
   const std::size_t len = end_off > start.offset ? (end_off - start.offset) : 1;
@@ -140,7 +147,7 @@ Token Lexer::lex_comment_line(source::SourceLocation start) {
       break;
     if (*ch == '\r' && reader_.peek(1) == '\n')
       break;
-    body.push_back(*reader_.advance());
+    take(body);
   }
   return make_token(is_doc ? TokenKind::DocCommentLine : TokenKind::CommentLine, start,
                     std::move(body));
@@ -169,7 +176,7 @@ Token Lexer::lex_comment_block(source::SourceLocation start) {
 
     if (*ch == '/' && reader_.peek() == '*') {
       body.push_back(*ch);
-      body.push_back(*reader_.advance());
+      take(body);
       ++depth;
     } else if (*ch == '*' && reader_.peek() == '/') {
       reader_.advance();
@@ -221,14 +228,13 @@ Token Lexer::lex_identifier_or_keyword(source::SourceLocation start, char first)
   if (static_cast<unsigned char>(first) >= 0x80U) {
     // The dispatch has checked that the whole character may start a name.
     beyond_ascii = true;
-    const auto size = decode_after(first, reader_, 0).size;
-    for (std::size_t k = 1; k < size; ++k)
-      ident.push_back(*reader_.advance());
+    if (const auto size = decode_after(first, reader_, 0).size; size > 1)
+      take(ident, size - 1);
   }
 
   while (auto ch = reader_.peek()) {
     if (is_id_continue(*ch)) {
-      ident.push_back(*reader_.advance());
+      take(ident);
       continue;
     }
     if (static_cast<unsigned char>(*ch) < 0x80U)
@@ -237,8 +243,7 @@ Token Lexer::lex_identifier_or_keyword(source::SourceLocation start, char first)
     if (c.size == 0 || !is_xid_continue(c.value))
       break;
     beyond_ascii = true;
-    for (std::size_t k = 0; k < c.size; ++k)
-      ident.push_back(*reader_.advance());
+    take(ident, c.size);
   }
   if (beyond_ascii)
     check_unicode_name(ident, start);
@@ -356,9 +361,8 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first) {
   default: {
     // A character beyond ASCII is shown whole, and all its bytes go.
     std::string text(1, first);
-    const auto size = decode_after(first, reader_, 0).size;
-    for (std::size_t k = 1; k < size; ++k)
-      text.push_back(*reader_.advance());
+    if (const auto size = decode_after(first, reader_, 0).size; size > 1)
+      take(text, size - 1);
     diag_.report(Code::L0006, support::format("unexpected character '{}'", text),
                  source::SourceSpan{start, text.size()});
     return make_token(TokenKind::Invalid, start, std::move(text));

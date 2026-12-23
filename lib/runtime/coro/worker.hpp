@@ -113,6 +113,7 @@ private:
   const sync::Atomic<bool>* leave_ = nullptr;
   sync::Atomic<Task*> running_task_{nullptr};   // read by others for reports only
   sync::Atomic<std::int64_t> system_thread_{0}; // the same
+  // NOLINTNEXTLINE(modernize-use-default-member-init): depends on what the constructor gets
   std::uint64_t random_state_;
   bool has_ended_main_ = false; // in the turn that is just over
 

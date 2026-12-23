@@ -72,6 +72,7 @@ public:
   Task() = default;
   Task(const Task&) = delete;
   Task& operator=(const Task&) = delete;
+  ~Task() = default;
 
   /// @brief What only the running thread touches, and others once the task is done.
   ///
@@ -205,6 +206,7 @@ private:
 };
 
 /// @brief Keeps a task from being freed while somebody looks at it who has no part in it.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): one assignment copies and moves
 class TaskReference {
 public:
   TaskReference() = default; ///< to no task

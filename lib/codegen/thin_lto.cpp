@@ -135,7 +135,7 @@ thin_link(std::span<const std::filesystem::path> bitcode, const std::filesystem:
     auto out = std::make_unique<llvm::raw_fd_ostream>(path.string(), ec, llvm::sys::fs::OF_None);
     if (ec)
       return llvm::createStringError(ec, "cannot write " + path.string());
-    const std::lock_guard lock(made);
+    const std::scoped_lock lock(made);
     objects[task] = path;
     return std::make_unique<llvm::CachedFileStream>(std::move(out), path.string());
   };
@@ -150,7 +150,7 @@ thin_link(std::span<const std::filesystem::path> bitcode, const std::filesystem:
           llvm::raw_fd_ostream out(path.string(), ec, llvm::sys::fs::OF_None);
           if (!ec)
             out << buffer->getBuffer();
-          const std::lock_guard lock(made);
+          const std::scoped_lock lock(made);
           objects[task] = path;
         });
     if (!local)

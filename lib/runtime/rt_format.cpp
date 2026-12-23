@@ -213,6 +213,7 @@ void slang_rt_string_grow(SlangString* out, size_t min_cap) {
     slang_rt_panic("RT0003", "out of memory: the text is too long");
   if (out->region == nullptr) {
     slang_rt_profile_record_alloc(cap);
+    // NOLINTNEXTLINE(bugprone-suspicious-realloc-usage): without memory the program ends
     out->data = static_cast<char*>(std::realloc(out->data, cap));
     if (out->data == nullptr)
       slang_rt_panic("RT0003", "out of memory growing a String");
@@ -249,7 +250,7 @@ void slang_rt_fmt_f64(SlangString* out, double value, const SlangFmtSpec* spec) 
   // The sign of a NaN depends on how the program was optimized.
   const bool is_negative = !std::isnan(value) && std::signbit(value);
   // The largest number has 309 digits before the point.
-  std::array<char, 512> small;
+  std::array<char, 512> small; // NOLINT(cppcoreguidelines-pro-type-member-init): written below
   SlangString large{};
   char* first = small.data();
   std::size_t size = small.size();
@@ -305,7 +306,7 @@ void slang_rt_fmt_any(SlangString* out, const SlangTypeDesc* desc, void* data, i
 }
 
 void slang_rt_fmt_panic(SlangString* text, const char* code) {
-  append(*text, {"", 1}); // The message ends with a zero byte.
+  append_char(*text, '\0'); // The message ends with a zero byte.
   slang_rt_panic(code, text->data);
   // Only a handler of a test lets the program go on.
   std::free(text->data);

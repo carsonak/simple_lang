@@ -70,7 +70,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal) {
   if (!next.has_value() || *next == '\n')
     return false;
 
-  const char e = *reader_.advance();
+  const char e = *next;
+  reader_.advance();
   switch (e) {
   case '"':
     out.push_back('"');
@@ -106,7 +107,7 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal) {
     }
     reader_.advance();
     reader_.advance();
-    const std::uint32_t byte_val = static_cast<std::uint32_t>((v1 << 4) | v2);
+    const auto byte_val = static_cast<std::uint32_t>((v1 << 4) | v2);
     if (is_char_literal)
       append_utf8(out, byte_val);
     else
@@ -140,7 +141,8 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal) {
       }
       if (*ch == '\n' || *ch == '"' || *ch == '\'')
         break;
-      const int v = hex_digit_value(*reader_.advance());
+      const int v = hex_digit_value(*ch);
+      reader_.advance();
       if (v < 0) {
         bad_digit = true;
       } else {
@@ -160,7 +162,7 @@ bool Lexer::decode_escape_sequence(std::string& out, bool is_char_literal) {
 
   diag_.report(Code::L0003, support::format("unknown escape sequence '\\{}'", e),
                source::SourceSpan{esc_start, 2},
-               "supported escapes: \\\", \\', \\\\, \\n, \\t, \\r, \\0, \\xNN, \\u{...}");
+               R"(supported escapes: \", \', \\, \n, \t, \r, \0, \xNN, \u{...})");
   return false;
 }
 
@@ -178,7 +180,8 @@ Token Lexer::lex_string(source::SourceLocation start) {
     if (*ch == '\n')
       break;
 
-    const char c = *reader_.advance();
+    const char c = *ch;
+    reader_.advance();
     if (c == '\\') {
       auto next = reader_.peek();
       if (!next.has_value() || *next == '\n')
@@ -239,7 +242,8 @@ Token Lexer::lex_char(source::SourceLocation start) {
 
   std::string scalar;
   bool valid = true;
-  const char c = *reader_.advance();
+  const char c = *first;
+  reader_.advance();
   if (c == '\\') {
     if (!decode_escape_sequence(scalar, true))
       valid = false;
@@ -256,7 +260,7 @@ Token Lexer::lex_char(source::SourceLocation start) {
           valid = false;
           break;
         }
-        scalar.push_back(*reader_.advance());
+        take(scalar);
       }
     }
   }
@@ -347,7 +351,8 @@ Token Lexer::lex_fstring_text() {
       break;
     }
 
-    const char c = *reader_.advance();
+    const char c = *cur;
+    reader_.advance();
     if (c == '\\') {
       auto next = reader_.peek();
       if (!next.has_value() || *next == '\n') {
@@ -376,7 +381,7 @@ Token Lexer::lex_fstring_format_spec(source::SourceLocation start) {
       return make_token(TokenKind::FStringFormatSpec, start, std::move(spec));
     if (*ch == '\n' || *ch == '"')
       break;
-    spec.push_back(*reader_.advance());
+    take(spec);
   }
 
   // The quote ends the string; it does not start another.

@@ -61,6 +61,10 @@ private:
   };
 
   void skip_whitespace();
+  /// @brief Appends the next characters of the source to a text, and goes past them.
+  /// @param text Receives them.
+  /// @param count How many bytes; fewer at the end of the source.
+  void take(std::string& text, std::size_t count = 1);
   Token make_token(TokenKind kind, source::SourceLocation start, std::string lexeme = {});
 
   bool decode_escape_sequence(std::string& out, bool is_char_literal);

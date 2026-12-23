@@ -29,6 +29,7 @@ public:
   Lock() = default;
   Lock(const Lock&) = delete;
   Lock& operator=(const Lock&) = delete;
+  ~Lock() = default;
 
   /// @brief Takes the lock, waiting for whoever holds it.
   void acquire() noexcept SLANG_ACQUIRE() {

@@ -19,7 +19,7 @@
 #include <utility>
 
 /// @brief The environment, which POSIX does not declare anywhere.
-extern char** environ;
+extern char** environ; // NOLINT(readability-redundant-declaration): glibc declares it
 
 namespace slang::rt {
 

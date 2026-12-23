@@ -61,7 +61,7 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
       has_prefix = true;
     }
     if (has_prefix)
-      lexeme.push_back(*reader_.advance());
+      take(lexeme);
   }
 
   std::size_t digit_count = has_prefix ? 0 : 1;
@@ -74,13 +74,13 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
       if (digit_count == 0 || prev_underscore)
         invalid = true;
       prev_underscore = true;
-      lexeme.push_back(*reader_.advance());
+      take(lexeme);
       continue;
     }
     if (is_valid_digit_for_base(*ch, radix)) {
       prev_underscore = false;
       ++digit_count;
-      lexeme.push_back(*reader_.advance());
+      take(lexeme);
       continue;
     }
     // Decimal exponent `e`/`E` breaks out of the integer loop for float parsing.
@@ -89,7 +89,7 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
     if (is_id_continue(*ch)) {
       invalid = true;
       prev_underscore = false;
-      lexeme.push_back(*reader_.advance());
+      take(lexeme);
       continue;
     }
     break;
@@ -103,7 +103,7 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
     if (prev_underscore)
       invalid = true;
     prev_underscore = false;
-    lexeme.push_back(*reader_.advance()); // '.'
+    take(lexeme); // '.'
 
     std::size_t frac_digits = 0;
     while (auto ch = reader_.peek()) {
@@ -111,13 +111,13 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
         if (frac_digits == 0 || prev_underscore)
           invalid = true;
         prev_underscore = true;
-        lexeme.push_back(*reader_.advance());
+        take(lexeme);
         continue;
       }
       if (is_ascii_digit(*ch)) {
         prev_underscore = false;
         ++frac_digits;
-        lexeme.push_back(*reader_.advance());
+        take(lexeme);
         continue;
       }
       break;
@@ -132,10 +132,10 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
     if (prev_underscore)
       invalid = true;
     prev_underscore = false;
-    lexeme.push_back(*reader_.advance()); // 'e' or 'E'
+    take(lexeme); // 'e' or 'E'
 
     if (reader_.peek() == '+' || reader_.peek() == '-')
-      lexeme.push_back(*reader_.advance());
+      take(lexeme);
 
     std::size_t exp_digits = 0;
     while (auto ch = reader_.peek()) {
@@ -143,19 +143,19 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
         if (exp_digits == 0 || prev_underscore)
           invalid = true;
         prev_underscore = true;
-        lexeme.push_back(*reader_.advance());
+        take(lexeme);
         continue;
       }
       if (is_ascii_digit(*ch)) {
         prev_underscore = false;
         ++exp_digits;
-        lexeme.push_back(*reader_.advance());
+        take(lexeme);
         continue;
       }
       if (is_id_continue(*ch)) {
         invalid = true;
         prev_underscore = false;
-        lexeme.push_back(*reader_.advance());
+        take(lexeme);
         continue;
       }
       break;
@@ -170,7 +170,7 @@ Token Lexer::lex_number(source::SourceLocation start, char first) {
       break;
     invalid = true;
     prev_underscore = false;
-    lexeme.push_back(*reader_.advance());
+    take(lexeme);
   }
 
   if (digit_count == 0 || prev_underscore || invalid) {

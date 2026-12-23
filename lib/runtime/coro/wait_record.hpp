@@ -73,6 +73,7 @@ public:
       : signal_(&signal), cancellable_(Cancellable::No) {}
   WaitRecord(const WaitRecord&) = delete;
   WaitRecord& operator=(const WaitRecord&) = delete;
+  ~WaitRecord() = default;
 
   /// @brief Ends the wait on behalf of the thing with number @p index.
   /// @param index WaitNode::index of the claimer.

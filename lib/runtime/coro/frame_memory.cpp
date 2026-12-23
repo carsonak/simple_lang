@@ -63,15 +63,17 @@ void* FrameMemory::allocate(std::size_t bytes) {
   return allocate_unpooled(bytes);
 }
 
-void FrameMemory::free(void* block, std::size_t bytes) noexcept {
+void FrameMemory::free(void* block, [[maybe_unused]] std::size_t bytes) noexcept {
+#if SLANG_KEEP_FRAMES
   const std::size_t index = class_of(bytes);
-  if (SLANG_KEEP_FRAMES == 0 || index >= kClasses || classes_[index].count >= kMostKept) {
-    std::free(block);
+  if (index < kClasses && classes_[index].count < kMostKept) {
+    SizeClass& size_class = classes_[index];
+    size_class.first = new (block) FreeBlock{.next = size_class.first};
+    ++size_class.count;
     return;
   }
-  SizeClass& size_class = classes_[index];
-  size_class.first = new (block) FreeBlock{.next = size_class.first};
-  ++size_class.count;
+#endif
+  std::free(block);
 }
 
 } // namespace slang::rt

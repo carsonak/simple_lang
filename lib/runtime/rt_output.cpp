@@ -57,7 +57,7 @@ public:
   /// @param bytes Text of one call.
   /// @return 0, or the `errno` of a failure.
   int print(std::string_view bytes) {
-    const std::lock_guard lock(mutex_);
+    const std::scoped_lock lock(mutex_);
     int error = 0;
     if (bytes.size() > kBufferBytes - used_)
       error = write_out();
@@ -73,7 +73,7 @@ public:
   /// @brief Writes what has been collected.
   /// @return 0, or the `errno` of the failure.
   int flush() {
-    const std::lock_guard lock(mutex_);
+    const std::scoped_lock lock(mutex_);
     return write_out();
   }
 

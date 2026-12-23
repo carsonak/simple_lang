@@ -117,44 +117,51 @@ ProcessArgsStore& process_args_store() {
 }
 
 /// @brief Bit positions for cached runtime CPU feature detection.
-enum CpuFeatureBit : uint32_t {
-  kCpuSse = 0,
-  kCpuSse2,
-  kCpuSse3,
-  kCpuSsse3,
-  kCpuSse41,
-  kCpuSse42,
-  kCpuPopcnt,
-  kCpuAes,
-  kCpuPclmul,
-  kCpuAvx,
-  kCpuAvx2,
-  kCpuFma,
-  kCpuBmi1,
-  kCpuBmi2,
-  kCpuLzcnt,
-  kCpuSha,
-  kCpuAvx512f,
-  kCpuAvx512bw,
-  kCpuAvx512vl,
-  kCpuVaes,
-  kCpuVpclmulqdq,
-  kCpuNeon,
-  kCpuPmull,
-  kCpuSha2,
-  kCpuSha3,
-  kCpuCrc,
-  kCpuDotprod,
-  kCpuSve,
-  kCpuSve2,
+enum class CpuFeature : uint32_t {
+  Sse = 0,
+  Sse2,
+  Sse3,
+  Ssse3,
+  Sse41,
+  Sse42,
+  Popcnt,
+  Aes,
+  Pclmul,
+  Avx,
+  Avx2,
+  Fma,
+  Bmi1,
+  Bmi2,
+  Lzcnt,
+  Sha,
+  Avx512f,
+  Avx512bw,
+  Avx512vl,
+  Vaes,
+  Vpclmulqdq,
+  Neon,
+  Pmull,
+  Sha2,
+  Sha3,
+  Crc,
+  Dotprod,
+  Sve,
+  Sve2,
 };
 
+/// @brief The bit of a feature in detect_cpu_features_once().
+/// @param feature The feature.
+/// @return A mask with this bit.
+constexpr uint64_t bit_of(CpuFeature feature) noexcept {
+  return uint64_t{1} << std::to_underlying(feature);
+}
+
 /// @brief Probes hardware CPU feature flags once and caches them as a bitmask.
-/// @return Bitmask indexed by CpuFeatureBit.
+/// @return Bitmask indexed by CpuFeature.
 uint64_t detect_cpu_features_once() noexcept {
   uint64_t mask = 0;
-  const auto set = [&](CpuFeatureBit bit) {
-    mask |= (uint64_t{1} << bit);
+  const auto set = [&](CpuFeature feature) {
+    mask |= bit_of(feature);
   };
 #if defined(__x86_64__) || defined(_M_X64)
   unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
@@ -163,23 +170,23 @@ uint64_t detect_cpu_features_once() noexcept {
   bool os_avx512 = false;
   if (max_leaf >= 1 && __get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0) {
     if ((edx & (1U << 25)) != 0)
-      set(kCpuSse);
+      set(CpuFeature::Sse);
     if ((edx & (1U << 26)) != 0)
-      set(kCpuSse2);
+      set(CpuFeature::Sse2);
     if ((ecx & (1U << 0)) != 0)
-      set(kCpuSse3);
+      set(CpuFeature::Sse3);
     if ((ecx & (1U << 1)) != 0)
-      set(kCpuPclmul);
+      set(CpuFeature::Pclmul);
     if ((ecx & (1U << 9)) != 0)
-      set(kCpuSsse3);
+      set(CpuFeature::Ssse3);
     if ((ecx & (1U << 19)) != 0)
-      set(kCpuSse41);
+      set(CpuFeature::Sse41);
     if ((ecx & (1U << 20)) != 0)
-      set(kCpuSse42);
+      set(CpuFeature::Sse42);
     if ((ecx & (1U << 23)) != 0)
-      set(kCpuPopcnt);
+      set(CpuFeature::Popcnt);
     if ((ecx & (1U << 25)) != 0)
-      set(kCpuAes);
+      set(CpuFeature::Aes);
     const bool osxsave = (ecx & (1U << 27)) != 0;
     const bool avx_hw = (ecx & (1U << 28)) != 0;
     if (osxsave && avx_hw) {
@@ -189,74 +196,74 @@ uint64_t detect_cpu_features_once() noexcept {
       os_avx512 = os_avx && ((xcr0_lo & 0xE0U) == 0xE0U);
     }
     if (os_avx) {
-      set(kCpuAvx);
+      set(CpuFeature::Avx);
       if ((ecx & (1U << 12)) != 0)
-        set(kCpuFma);
+        set(CpuFeature::Fma);
     }
   }
   if (max_leaf >= 7) {
     __cpuid_count(7, 0, eax, ebx, ecx, edx);
     if ((ebx & (1U << 3)) != 0)
-      set(kCpuBmi1);
+      set(CpuFeature::Bmi1);
     if (os_avx && (ebx & (1U << 5)) != 0)
-      set(kCpuAvx2);
+      set(CpuFeature::Avx2);
     if ((ebx & (1U << 8)) != 0)
-      set(kCpuBmi2);
+      set(CpuFeature::Bmi2);
     if ((ebx & (1U << 29)) != 0)
-      set(kCpuSha);
+      set(CpuFeature::Sha);
     if (os_avx512) {
       if ((ebx & (1U << 16)) != 0)
-        set(kCpuAvx512f);
+        set(CpuFeature::Avx512f);
       if ((ebx & (1U << 30)) != 0)
-        set(kCpuAvx512bw);
+        set(CpuFeature::Avx512bw);
       if ((ebx & (1U << 31)) != 0)
-        set(kCpuAvx512vl);
+        set(CpuFeature::Avx512vl);
     }
     if (os_avx && (ecx & (1U << 9)) != 0)
-      set(kCpuVaes);
+      set(CpuFeature::Vaes);
     if (os_avx && (ecx & (1U << 10)) != 0)
-      set(kCpuVpclmulqdq);
+      set(CpuFeature::Vpclmulqdq);
   }
   const unsigned int max_ext = __get_cpuid_max(0x80000000U, nullptr);
   if (max_ext >= 0x80000001U && __get_cpuid(0x80000001U, &eax, &ebx, &ecx, &edx) != 0) {
     if ((ecx & (1U << 5)) != 0)
-      set(kCpuLzcnt);
+      set(CpuFeature::Lzcnt);
   }
 #elif defined(__aarch64__) && defined(__linux__)
   const unsigned long hwcap = ::getauxval(AT_HWCAP);
-  set(kCpuNeon);
+  set(CpuFeature::Neon);
 #ifdef HWCAP_AES
   if ((hwcap & HWCAP_AES) != 0)
-    set(kCpuAes);
+    set(CpuFeature::Aes);
 #endif
 #ifdef HWCAP_PMULL
   if ((hwcap & HWCAP_PMULL) != 0)
-    set(kCpuPmull);
+    set(CpuFeature::Pmull);
 #endif
 #ifdef HWCAP_SHA2
   if ((hwcap & HWCAP_SHA2) != 0)
-    set(kCpuSha2);
+    set(CpuFeature::Sha2);
 #endif
 #ifdef HWCAP_SHA3
   if ((hwcap & HWCAP_SHA3) != 0)
-    set(kCpuSha3);
+    set(CpuFeature::Sha3);
 #endif
 #ifdef HWCAP_CRC32
   if ((hwcap & HWCAP_CRC32) != 0)
-    set(kCpuCrc);
+    set(CpuFeature::Crc);
 #endif
 #ifdef HWCAP_ASIMDDP
   if ((hwcap & HWCAP_ASIMDDP) != 0)
-    set(kCpuDotprod);
+    set(CpuFeature::Dotprod);
 #endif
 #ifdef HWCAP_SVE
   if ((hwcap & HWCAP_SVE) != 0)
-    set(kCpuSve);
+    set(CpuFeature::Sve);
 #endif
 #if defined(AT_HWCAP2) && defined(HWCAP2_SVE2)
   const unsigned long hwcap2 = ::getauxval(AT_HWCAP2);
   if ((hwcap2 & HWCAP2_SVE2) != 0)
-    set(kCpuSve2);
+    set(CpuFeature::Sve2);
 #endif
 #endif
   return mask;
@@ -445,7 +452,7 @@ int64_t slang_rt_os_getenv_buf(const char* name, int64_t name_len, uint8_t* buf,
     return -1;
   const size_t vlen = std::strlen(val);
   if (buf != nullptr && cap > 0) {
-    const size_t n = vlen < static_cast<size_t>(cap) ? vlen : static_cast<size_t>(cap);
+    const size_t n = std::min(vlen, static_cast<size_t>(cap));
     std::memcpy(buf, val, n);
   }
   return static_cast<int64_t>(vlen);
@@ -628,7 +635,7 @@ int32_t slang_rt_mem_cmp(const void* a, const void* b, int64_t n) {
 
 void slang_rt_set_args(int32_t argc, const char* const* argv) {
   auto& store = process_args_store();
-  std::lock_guard lock(store.mu);
+  std::scoped_lock lock(store.mu);
   store.args.clear();
   if (argv == nullptr || argc <= 0)
     return;
@@ -639,13 +646,13 @@ void slang_rt_set_args(int32_t argc, const char* const* argv) {
 
 int64_t slang_rt_args_count(void) {
   auto& store = process_args_store();
-  std::lock_guard lock(store.mu);
+  std::scoped_lock lock(store.mu);
   return static_cast<int64_t>(store.args.size());
 }
 
 SlangStr slang_rt_arg_at(int64_t index) {
   auto& store = process_args_store();
-  std::lock_guard lock(store.mu);
+  std::scoped_lock lock(store.mu);
   if (index < 0 || static_cast<std::size_t>(index) >= store.args.size())
     return SlangStr{.ptr = "", .len = 0};
   const auto& s = store.args[static_cast<std::size_t>(index)];
@@ -657,67 +664,67 @@ int32_t slang_rt_cpu_has(const char* name, int64_t len) {
     return 0;
   static const uint64_t mask = detect_cpu_features_once();
   const std::string_view feat(name, static_cast<std::size_t>(len));
-  const auto has = [&](CpuFeatureBit bit) -> int32_t {
-    return (mask & (uint64_t{1} << bit)) != 0 ? 1 : 0;
+  const auto has = [&](CpuFeature feature) -> int32_t {
+    return (mask & bit_of(feature)) != 0 ? 1 : 0;
   };
   if (feat == "sse")
-    return has(kCpuSse);
+    return has(CpuFeature::Sse);
   if (feat == "sse2")
-    return has(kCpuSse2);
+    return has(CpuFeature::Sse2);
   if (feat == "sse3")
-    return has(kCpuSse3);
+    return has(CpuFeature::Sse3);
   if (feat == "ssse3")
-    return has(kCpuSsse3);
+    return has(CpuFeature::Ssse3);
   if (feat == "sse4.1")
-    return has(kCpuSse41);
+    return has(CpuFeature::Sse41);
   if (feat == "sse4.2")
-    return has(kCpuSse42);
+    return has(CpuFeature::Sse42);
   if (feat == "popcnt")
-    return has(kCpuPopcnt);
+    return has(CpuFeature::Popcnt);
   if (feat == "aes")
-    return has(kCpuAes);
+    return has(CpuFeature::Aes);
   if (feat == "pclmul")
-    return has(kCpuPclmul);
+    return has(CpuFeature::Pclmul);
   if (feat == "avx")
-    return has(kCpuAvx);
+    return has(CpuFeature::Avx);
   if (feat == "avx2")
-    return has(kCpuAvx2);
+    return has(CpuFeature::Avx2);
   if (feat == "fma")
-    return has(kCpuFma);
+    return has(CpuFeature::Fma);
   if (feat == "bmi1")
-    return has(kCpuBmi1);
+    return has(CpuFeature::Bmi1);
   if (feat == "bmi2")
-    return has(kCpuBmi2);
+    return has(CpuFeature::Bmi2);
   if (feat == "lzcnt")
-    return has(kCpuLzcnt);
+    return has(CpuFeature::Lzcnt);
   if (feat == "sha")
-    return has(kCpuSha);
+    return has(CpuFeature::Sha);
   if (feat == "avx512f")
-    return has(kCpuAvx512f);
+    return has(CpuFeature::Avx512f);
   if (feat == "avx512bw")
-    return has(kCpuAvx512bw);
+    return has(CpuFeature::Avx512bw);
   if (feat == "avx512vl")
-    return has(kCpuAvx512vl);
+    return has(CpuFeature::Avx512vl);
   if (feat == "vaes")
-    return has(kCpuVaes);
+    return has(CpuFeature::Vaes);
   if (feat == "vpclmulqdq")
-    return has(kCpuVpclmulqdq);
+    return has(CpuFeature::Vpclmulqdq);
   if (feat == "neon")
-    return has(kCpuNeon);
+    return has(CpuFeature::Neon);
   if (feat == "pmull")
-    return has(kCpuPmull);
+    return has(CpuFeature::Pmull);
   if (feat == "sha2")
-    return has(kCpuSha2);
+    return has(CpuFeature::Sha2);
   if (feat == "sha3")
-    return has(kCpuSha3);
+    return has(CpuFeature::Sha3);
   if (feat == "crc")
-    return has(kCpuCrc);
+    return has(CpuFeature::Crc);
   if (feat == "dotprod")
-    return has(kCpuDotprod);
+    return has(CpuFeature::Dotprod);
   if (feat == "sve")
-    return has(kCpuSve);
+    return has(CpuFeature::Sve);
   if (feat == "sve2")
-    return has(kCpuSve2);
+    return has(CpuFeature::Sve2);
   return 0;
 }
 

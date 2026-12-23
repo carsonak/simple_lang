@@ -31,8 +31,8 @@ constexpr uint64_t kFlagTombstone = 1ULL << 0;
 constexpr uint64_t kGenShift = 8U;
 
 constexpr size_t kMinSlabBytes = 256;
-constexpr size_t kMaxPooledSlabBytes = 256 * 1024;
-constexpr size_t kMadviseThreshold = 64 * 1024;
+constexpr size_t kMaxPooledSlabBytes = size_t{256} * 1024;
+constexpr size_t kMadviseThreshold = size_t{64} * 1024;
 constexpr size_t kNumSizeClasses = 11; // 256, 512, 1K, 2K, 4K, 8K, 16K, 32K, 64K, 128K, 256K
 constexpr size_t kPageBytes = 4096;
 /// Largest size that a program can ask for; a pointer difference holds it.
@@ -128,6 +128,9 @@ struct ThreadSlabPool {
   size_t counts[kNumSizeClasses]{};
   static constexpr size_t kMaxCachedPerClass = 16;
 
+  ThreadSlabPool() = default;
+  ThreadSlabPool(const ThreadSlabPool&) = delete;
+  ThreadSlabPool& operator=(const ThreadSlabPool&) = delete;
   ~ThreadSlabPool() {
     for (size_t cls = 0; cls < kNumSizeClasses; ++cls) {
       Slab* cur = heads[cls];
@@ -182,8 +185,11 @@ thread_local ThreadSlabPool tl_slab_pool;
 ///        so stale fat pointers always read a valid, incremented generation.
 class DescriptorRegistry {
 public:
+  DescriptorRegistry() = default;
+  DescriptorRegistry(const DescriptorRegistry&) = delete;
+  DescriptorRegistry& operator=(const DescriptorRegistry&) = delete;
   ~DescriptorRegistry() {
-    std::lock_guard lock(mu_);
+    std::scoped_lock lock(mu_);
     for (SlangRegionHeader* page : pages_)
       std::free(page);
   }
@@ -192,7 +198,7 @@ public:
   /// @param out Receives them.
   /// @param n How many are wanted.
   void take(std::vector<SlangRegionHeader*>& out, size_t n) {
-    std::lock_guard lock(mu_);
+    std::scoped_lock lock(mu_);
     if (free_list_.empty()) {
       constexpr size_t kSlotsPerPage = 64;
       auto* page =
@@ -215,7 +221,7 @@ public:
   /// @brief Takes back descriptors that a thread kept for reuse.
   /// @param hdrs Retired descriptors; emptied.
   void give(std::vector<SlangRegionHeader*>& hdrs) {
-    std::lock_guard lock(mu_);
+    std::scoped_lock lock(mu_);
     free_list_.insert(free_list_.end(), hdrs.begin(), hdrs.end());
     hdrs.clear();
   }
@@ -269,6 +275,9 @@ public:
   /// How many descriptors move to or from the registry at once.
   static constexpr size_t kDescriptorBatch = 32;
 
+  ThreadDescriptors() = default;
+  ThreadDescriptors(const ThreadDescriptors&) = delete;
+  ThreadDescriptors& operator=(const ThreadDescriptors&) = delete;
   ~ThreadDescriptors() {
     if (!free_.empty())
       descriptor_registry().give(free_);

@@ -181,7 +181,7 @@ void slang_rt_trace_exit(const char* fn_name) {
     if (top.fn_name != nullptr)
       key_name = top.fn_name;
   }
-  std::lock_guard lock(trace_mutex());
+  std::scoped_lock lock(trace_mutex());
   auto& st = trace_map()[key_name];
   st.calls += 1;
   st.total_ns += elapsed_ns;
@@ -194,15 +194,15 @@ void slang_rt_trace_flush(void) {
   std::ofstream f(out_path);
   if (!f)
     return;
-  std::lock_guard lock(trace_mutex());
+  std::scoped_lock lock(trace_mutex());
   f << "{\n  \"functions\": [\n";
   bool first = true;
   for (const auto& [name, st] : trace_map()) {
     if (!first)
       f << ",\n";
     first = false;
-    f << "    {\"name\": \"" << json_escape(name) << "\", \"calls\": " << st.calls
-      << ", \"total_ns\": " << st.total_ns << "}";
+    f << R"(    {"name": ")" << json_escape(name) << R"(", "calls": )" << st.calls
+      << R"(, "total_ns": )" << st.total_ns << "}";
   }
   f << "\n  ]\n}\n";
 }

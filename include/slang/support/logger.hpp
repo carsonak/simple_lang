@@ -12,7 +12,9 @@
 #include <string>
 #include <string_view>
 
+/// @namespace slang
 /// @brief Root namespace for the `simple_lang` compiler and runtime libraries.
+
 /// @brief Low-level support utilities shared across compiler subsystems.
 namespace slang::support {
 
@@ -125,7 +127,7 @@ public:
   template <typename MessageFn>
   void log_lazy(LogLevel level, LogCategory category, MessageFn&& fn) {
     if (is_enabled(level, category))
-      log(level, category, fn());
+      log(level, category, std::forward<MessageFn>(fn)());
   }
 
   /// @brief Logs a message at LogLevel::Trace.

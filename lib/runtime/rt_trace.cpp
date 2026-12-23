@@ -29,6 +29,7 @@
 /// @cond
 // What a debugger reads to find code made while a program runs. `slangc run` registers its code
 // there; in an executable nothing defines it.
+// NOLINTBEGIN(readability-identifier-naming, bugprone-reserved-identifier): the debugger's names
 extern "C" {
 struct jit_code_entry {
   jit_code_entry* next_entry;
@@ -44,6 +45,7 @@ struct jit_descriptor {
 };
 extern jit_descriptor __jit_debug_descriptor __attribute__((weak));
 }
+// NOLINTEND(readability-identifier-naming, bugprone-reserved-identifier)
 /// @endcond
 
 namespace slang::rt {
@@ -59,7 +61,7 @@ thread_local std::string (*t_describe_coroutine)(const void*) = nullptr;
 /// @param p Start of the bytes.
 /// @return The value.
 template <typename T> T load(const unsigned char* p) {
-  T value;
+  T value{};
   std::memcpy(&value, p, sizeof(T));
   return value;
 }
@@ -139,7 +141,7 @@ struct Reader {
       failed = true;
       return {};
     }
-    const std::size_t len = static_cast<std::size_t>(static_cast<const char*>(end) - start);
+    const auto len = static_cast<std::size_t>(static_cast<const char*>(end) - start);
     pos += len + 1;
     return {start, len};
   }
@@ -420,7 +422,7 @@ void Image::line_unit(Reader& r, std::uintptr_t pc, TraceFrame& frame) const {
   }
   const std::uint64_t header_length = r.fixed(offset_size);
   const std::size_t program = r.pos + header_length;
-  const unsigned min_length = static_cast<unsigned>(r.fixed(1));
+  const auto min_length = static_cast<unsigned>(r.fixed(1));
   if (version >= 4)
     r.fixed(1); // maximum operations per instruction
   r.fixed(1);   // default is_stmt
@@ -509,7 +511,7 @@ void Image::run_program(Reader& r, std::uintptr_t pc, std::size_t address_size, 
     const auto op = static_cast<unsigned>(r.fixed(1));
     if (op >= opcode_base) {
       const unsigned adjusted = op - opcode_base;
-      address += (adjusted / line_range) * min_length;
+      address += std::uint64_t{adjusted / line_range} * min_length;
       line += line_base + static_cast<int>(adjusted % line_range);
       if (row(false))
         return;
@@ -549,7 +551,7 @@ void Image::run_program(Reader& r, std::uintptr_t pc, std::size_t address_size, 
       address += r.fixed(2);
       break;
     case 8:
-      address += ((255 - opcode_base) / line_range) * min_length;
+      address += std::uint64_t{(255 - opcode_base) / line_range} * min_length;
       break;
     default:
       for (unsigned i = 0; op - 1 < lengths.size() && i < lengths[op - 1]; ++i)

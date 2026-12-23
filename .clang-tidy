@@ -4,7 +4,9 @@
 # Whole groups are on where most of their checks find mistakes. The ones that are off
 # below contradict the coding style, or found nothing but noise here. Of modernize:
 # avoid-c-arrays also means `std::unique_ptr<T[]>`, macro-to-enum the C headers of the
-# runtime, and use-designated-initializers every row of a table such as the keywords.
+# runtime, use-designated-initializers every row of a table such as the keywords, and
+# use-std-print the last words of a program that has failed, which must not allocate.
+# concurrency-mt-unsafe is about getenv(), and nothing here changes the environment.
 Checks: >-
   -*,
   bugprone-*,
@@ -15,6 +17,7 @@ Checks: >-
   clang-analyzer-*,
   -clang-analyzer-optin.performance.Padding,
   concurrency-*,
+  -concurrency-mt-unsafe,
   performance-*,
   -performance-enum-size,
   portability-*,
@@ -53,6 +56,7 @@ Checks: >-
   -modernize-return-braced-init-list,
   -modernize-use-designated-initializers,
   -modernize-use-nodiscard,
+  -modernize-use-std-print,
   -modernize-use-trailing-return-type,
   readability-const-return-type,
   readability-container-contains,
@@ -90,9 +94,21 @@ CheckOptions:
   readability-identifier-naming.ParameterCase: lower_case
   readability-identifier-naming.PrivateMemberCase: lower_case
   readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.ClassMemberCase: lower_case
+  readability-identifier-naming.ClassMemberSuffix: _
+  readability-identifier-naming.ConstexprVariableCase: CamelCase
+  readability-identifier-naming.ConstexprVariablePrefix: k
   readability-identifier-naming.GlobalConstantCase: CamelCase
   readability-identifier-naming.GlobalConstantPrefix: k
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  # Enumerators in the C headers of the runtime
+  readability-identifier-naming.EnumConstantIgnoredRegexp: 'SLANG_.*'
+  # Given by the sanitizers
+  readability-identifier-naming.FunctionIgnoredRegexp: '__(asan|lsan|tsan|sanitizer)_.*'
+  bugprone-reserved-identifier.AllowedIdentifiers: '__(asan|lsan|tsan|sanitizer)_.*'
+  # `(void)` says that a result is left out on purpose
+  bugprone-unused-return-value.AllowCastToVoid: true
+  cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
   # The headers of the runtime are C
   modernize-use-using.IgnoreExternC: true
   # A class that says it cannot be copied cannot be moved either

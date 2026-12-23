@@ -12,6 +12,7 @@
 #include "slang/parser/parser.hpp"
 #include "slang/support/format.hpp"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -469,7 +470,7 @@ const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena, const ast::Expr* l
         }
       }
       if (ok && !path.empty()) {
-        std::reverse(path.begin(), path.end());
+        std::ranges::reverse(path);
         const auto* ty = arena.make<ast::TypeNode>(ast::TypeNode{
             .span = lhs->span,
             .kind = ast::NamedType{.path = arena.alloc_span(path), .generic_args = gargs},
