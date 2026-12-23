@@ -172,7 +172,7 @@ x .
 
 `op [..]` and `op [..]mut` do the same for `x[from..to]`, and return a slice.
 
-Some types are only a way to another value: `Owned`, `Rc`, `Arc`, and the guards of `Mutex` and `RefCell`. `guard.*` is that value, and its fields, methods and elements can be used directly. `op deref` and `op deref_mut` give this to a type of your own.
+Some types are only a way to another value: `Owned`, `Rc`, `Arc`, and the guards of `Mutex` and `RefCell`, which the chapters on [memory](memory.md) and [coroutines](coroutines.md) introduce. `guard.*` is that value, and its fields, methods and elements can be used directly. `op deref` and `op deref_mut` give this to a type of your own.
 
 ```slang run
 import std.collections;

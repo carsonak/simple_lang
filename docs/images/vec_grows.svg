@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 893 298" width="893" height="298" role="img">
+<title>Before the push, titles and first lead to the same memory. The push moves the titles to larger memory, and first would lead to memory that was given back.</title>
+<style>text{font-family:Helvetica, Arial, 'Liberation Sans', sans-serif}.mono{font-family:Menlo, Consolas, 'DejaVu Sans Mono', monospace}rect{stroke-width:2}.arrow{fill:none!important;stroke-width:2.5}.canvas{fill:#ffffff}.group{fill:#f1f5f9}.card{fill:#ffffff}.rule{fill:#cbd5e1}.strong{fill:#0f172a}.text{fill:#334155}.fill-blue{fill:#1d4ed8}.line-blue{stroke:#1d4ed8}.fill-cyan{fill:#0e7490}.line-cyan{stroke:#0e7490}.fill-emerald{fill:#047857}.line-emerald{stroke:#047857}.fill-amber{fill:#b45309}.line-amber{stroke:#b45309}.fill-violet{fill:#6d28d9}.line-violet{stroke:#6d28d9}.fill-rose{fill:#be123c}.line-rose{stroke:#be123c}.fill-slate{fill:#475569}.line-slate{stroke:#475569}.rule{stroke:#cbd5e1}@media(prefers-color-scheme:dark){.canvas{fill:#0b1120}.group{fill:#0f172a}.card{fill:#172236}.rule{fill:#334155}.strong{fill:#ffffff}.text{fill:#e2e8f0}.fill-blue{fill:#60a5fa}.line-blue{stroke:#60a5fa}.fill-cyan{fill:#22d3ee}.line-cyan{stroke:#22d3ee}.fill-emerald{fill:#34d399}.line-emerald{stroke:#34d399}.fill-amber{fill:#fbbf24}.line-amber{stroke:#fbbf24}.fill-violet{fill:#c084fc}.line-violet{stroke:#c084fc}.fill-rose{fill:#fb7185}.line-rose{stroke:#fb7185}.fill-slate{fill:#94a3b8}.line-slate{stroke:#94a3b8}.rule{stroke:#334155}}</style>
+<defs><marker id="head-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-emerald"/></marker><marker id="head-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-amber"/></marker><marker id="head-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-rose"/></marker></defs>
+<rect width="893" height="298" rx="12" class="canvas"/>
+<rect x="20" y="20" width="365.86" height="258" rx="8" class="group"/>
+<text x="36.0" y="47" font-size="14" font-weight="700" textLength="118.8" lengthAdjust="spacingAndGlyphs" class="fill-slate">before the second</text>
+<text x="158.9" y="47" font-size="14" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="mono fill-slate">push</text>
+<rect x="409.86" y="20" width="463.14" height="258" rx="8" class="group"/>
+<text x="425.9" y="47" font-size="14" font-weight="700" textLength="207.8" lengthAdjust="spacingAndGlyphs" class="fill-slate">after it, if the compiler allowed it</text>
+<rect x="36" y="64" width="158.93" height="73" rx="8" class="card line-emerald"/>
+<text x="52.0" y="90" font-size="15" font-weight="700" textLength="54.2" lengthAdjust="spacingAndGlyphs" class="mono strong">titles</text>
+<text x="134.2" y="89" font-size="11" font-weight="700" textLength="44.7" lengthAdjust="spacingAndGlyphs" class="fill-emerald">OWNER</text>
+<path d="M36 104l158.93 0" class="rule"/>
+<text x="52.0" y="126" font-size="14" textLength="33.5" lengthAdjust="spacingAndGlyphs" class="text">1 title</text>
+<rect x="210.93" y="64" width="158.93" height="73" rx="8" class="card line-amber"/>
+<text x="226.9" y="90" font-size="15" font-weight="700" textLength="45.1" lengthAdjust="spacingAndGlyphs" class="mono strong">first</text>
+<text x="324.1" y="89" font-size="11" font-weight="700" textLength="29.8" lengthAdjust="spacingAndGlyphs" class="fill-amber">LENT</text>
+<path d="M210.93 104l158.93 0" class="rule"/>
+<text x="226.9" y="126" font-size="14" textLength="7.8" lengthAdjust="spacingAndGlyphs" class="text">a</text>
+<text x="238.6" y="126" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">*String</text>
+<rect x="36" y="189" width="333.86" height="73" rx="8" class="card line-blue"/>
+<text x="52.0" y="215" font-size="15" font-weight="700" textLength="122.8" lengthAdjust="spacingAndGlyphs" class="strong">memory for 1 title</text>
+<path d="M36 229l333.86 0" class="rule"/>
+<text x="52.0" y="251" font-size="14" textLength="75.9" lengthAdjust="spacingAndGlyphs" class="mono text">titles[0]</text>
+<rect x="425.86" y="64" width="207.57" height="73" rx="8" class="card line-emerald"/>
+<text x="441.9" y="90" font-size="15" font-weight="700" textLength="54.2" lengthAdjust="spacingAndGlyphs" class="mono strong">titles</text>
+<text x="572.7" y="89" font-size="11" font-weight="700" textLength="44.7" lengthAdjust="spacingAndGlyphs" class="fill-emerald">OWNER</text>
+<path d="M425.86 104l207.57 0" class="rule"/>
+<text x="441.9" y="126" font-size="14" textLength="40.5" lengthAdjust="spacingAndGlyphs" class="text">2 titles</text>
+<rect x="649.43" y="64" width="207.57" height="73" rx="8" class="card line-rose"/>
+<text x="665.4" y="90" font-size="15" font-weight="700" textLength="45.1" lengthAdjust="spacingAndGlyphs" class="mono strong">first</text>
+<text x="738.6" y="89" font-size="11" font-weight="700" textLength="102.4" lengthAdjust="spacingAndGlyphs" class="fill-rose">LEADS NOWHERE</text>
+<path d="M649.43 104l207.57 0" class="rule"/>
+<text x="665.4" y="126" font-size="14" textLength="7.8" lengthAdjust="spacingAndGlyphs" class="text">a</text>
+<text x="677.1" y="126" font-size="14" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono text">*String</text>
+<rect x="425.86" y="189" width="207.57" height="73" rx="8" class="card line-blue"/>
+<text x="441.9" y="215" font-size="15" font-weight="700" textLength="102.5" lengthAdjust="spacingAndGlyphs" class="strong">larger memory</text>
+<path d="M425.86 229l207.57 0" class="rule"/>
+<text x="441.9" y="251" font-size="14" textLength="75.9" lengthAdjust="spacingAndGlyphs" class="mono text">titles[0]</text>
+<text x="517.7" y="251" font-size="14" textLength="3.9" lengthAdjust="spacingAndGlyphs" class="text">,</text>
+<text x="525.5" y="251" font-size="14" textLength="75.9" lengthAdjust="spacingAndGlyphs" class="mono text">titles[1]</text>
+<rect x="649.43" y="189" width="207.57" height="73" rx="8" class="card line-rose" stroke-dasharray="6 4"/>
+<text x="665.4" y="215" font-size="15" font-weight="700" textLength="109.6" lengthAdjust="spacingAndGlyphs" class="strong">the old memory</text>
+<path d="M649.43 229l207.57 0" class="rule"/>
+<text x="665.4" y="251" font-size="14" textLength="66.9" lengthAdjust="spacingAndGlyphs" class="text">given back</text>
+<path d="M115.465 137L115.465 189" class="arrow line-emerald" marker-end="url(#head-emerald)"/>
+<path d="M290.395 137L290.395 189" class="arrow line-amber" marker-end="url(#head-amber)"/>
+<path d="M529.645 137L529.645 189" class="arrow line-emerald" marker-end="url(#head-emerald)"/>
+<path d="M753.215 137L753.215 189" class="arrow line-rose" stroke-dasharray="6 4" marker-end="url(#head-rose)"/>
+</svg>

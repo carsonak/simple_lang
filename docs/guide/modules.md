@@ -151,7 +151,7 @@ All tests run, also after a failure. `slangc test --fail-fast` stops at the firs
 
 ### Preparing and cleaning up
 
-What a test needs is made by a function that it calls, and cleaned up by a destructor:
+What a test needs is made by a function that it calls, and cleaned up by a [destructor](ownership.md#owned-values-and-destructors-drop), the method `drop`, which runs when a value ends:
 
 ```slang test
 import std.fs;

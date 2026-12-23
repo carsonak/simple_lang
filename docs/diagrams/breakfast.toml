@@ -1,0 +1,27 @@
+kind = "timeline"
+title = "One after the other, breakfast takes 400 milliseconds. With a task for the eggs and one for the toast it takes 300, because both cook at the same time while main waits."
+unit = "ms"
+ticks = [0, 100, 200, 300, 400]
+
+[[panels]]
+label = "one after the other"
+lanes = [
+  { label = "`main`", bars = [
+    { from = 0, to = 300, label = "`cook(\"eggs\", ...)`", accent = "amber" },
+    { from = 300, to = 400, label = "`cook(\"toast\", ...)`", accent = "cyan" },
+  ] },
+]
+
+[[panels]]
+label = "at the same time, with `cor`"
+lanes = [
+  { label = "`main`", bars = [
+    { from = 0, to = 300, label = "`wait eggs`, then `wait toast`", waits = true },
+  ] },
+  { label = "`eggs`", bars = [
+    { from = 0, to = 300, label = "`cook(\"eggs\", ...)`", accent = "amber" },
+  ] },
+  { label = "`toast`", bars = [
+    { from = 0, to = 100, label = "`cook(\"toast\", ...)`", accent = "cyan" },
+  ] },
+]

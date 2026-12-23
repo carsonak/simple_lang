@@ -36,11 +36,11 @@ Nairobi
 
 The element types come from the list. All elements of a list have one type; write it out if it should be another one, as in `Vec![u8].from([1, 2])`. An empty list says nothing about its elements, so `Vec.from([])` is an error, and `Vec![u8]()` is the way to begin with none. When a key occurs twice, the last entry stays.
 
-Collections made in a [region](../memory_and_coroutines.md) block take their memory from that region, whether with `Type()` or `Type.from`.
+Collections made in a [`region`](memory.md#many-values-that-end-together-region) block take their memory from that region, whether with `Type()` or `Type.from`.
 
 ## Who owns the elements
 
-A collection owns what is in it. `push` and `insert` take a value over, so a `String` is given with `move`; `pop` and `remove` give one back; `get` and `[]` only lend it.
+A collection owns what is in it. `push` and `insert` take a value over, so a `String` in a variable is given with `move`, and the variable is empty afterwards. `pop` and `remove` give a value back, and `get` and `[]` only lend it. The chapter on [ownership](ownership.md) explains these words from the beginning.
 
 A loop lends the elements as well. With `move`, it takes the collection, and each round owns its element:
 

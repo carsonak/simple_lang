@@ -11,9 +11,12 @@ wrong=0
 # fresh: goes to a new repository with the scripts, their rules, and one good file of each kind
 fresh() {
   rm -rf "$work/repo"
-  mkdir -p "$work"/repo/{scripts,cmake,lib,tests,.github/workflows}
+  mkdir -p "$work"/repo/{scripts,cmake,lib,tests,docs/diagrams,docs/images,.github/workflows}
   cd "$work/repo" || exit 2
   cp "$root"/scripts/{format.sh,lint_files.sh,verify.sh,tools.sh,blank_lines.py} scripts/
+  cp -R "$root/scripts/diagrams" scripts/
+  cp "$root/docs/diagrams/move.toml" docs/diagrams/
+  cp "$root/docs/images/move.svg" docs/images/
   cp "$root"/{.clang-format,.editorconfig,.gersemirc,.gitattributes} .
   cp "$root"/{.markdownlint-cli2.yaml,.shellcheckrc,.taplo.toml,ruff.toml} .
   cp "$root/.github/actionlint.yaml" .github/
@@ -64,7 +67,7 @@ fresh
 expect 0 "good files, format" scripts/format.sh --check
 # Not `scripts`, which would run this test again
 expect 0 "good files" scripts/lint_files.sh shell python workflow data go whitespace modes \
-  paths markdown
+  paths markdown diagrams
 
 finds format clang-format "unformatted C++" a.cpp 'int  one( ){return 1;}\n'
 finds format shfmt "an unformatted shell script" a.sh 'if true\nthen echo a\nfi\n'
@@ -89,6 +92,15 @@ finds modes - "a script that cannot be run" b.py '#!/usr/bin/env python3\n'
 finds paths - "a folder of one computer" a.md "See /ho""me/somebody/file.\n"
 finds markdown markdownlint-cli2 "a list without a blank line" a.md '# Title\n\nText:\n- one\n'
 finds workflow actionlint "a wrong key in the workflow" .github/workflows/b.yml 'nam: B\n'
+
+finds diagrams - "a picture without a description" docs/images/b.svg '<svg/>\n'
+finds diagrams - "a description of an unknown kind" docs/diagrams/b.toml 'kind = "b"\n'
+
+fresh
+sed -i 's/EMPTY/GONE/' docs/diagrams/move.toml
+expect 1 "a picture that does not fit its description" scripts/lint_files.sh diagrams
+expect 0 "drawing it again" python3 scripts/diagrams
+expect 0 "the picture once drawn again" scripts/lint_files.sh diagrams
 
 fresh
 sed -i 's/style files docs/style files/' .github/workflows/checks.yml

@@ -2,16 +2,23 @@
 
 A book belongs to somebody. You can give it away, and then you no longer have it. You can lend it, and get it back. You cannot throw it away while a friend is reading it.
 
-simple_lang treats values like such books. Once you have these three ideas, *owning*, *giving* and *lending*, most of the messages about ownership explain themselves. In this chapter we go through them one at a time.
+simple_lang treats values like such books. Once you have these three ideas, *owning*, *giving* and *lending*, most of the messages about ownership explain themselves. This chapter goes through them one at a time, and names the words that the compiler uses for them.
 
-## Values that are copied
+## At a glance
+
+- Every value has one **owner**: the variable, field or element that it is in. When the owner's block ends, the value is destroyed, and its **destructor** `drop` runs.
+- `move` **gives** a value to a new owner. The old name is empty afterwards.
+- A **reference**, such as `*T`, `[]T` or `str`, **lends** a value. The owner keeps it.
+- While a value is lent, it can neither end nor change. The compiler checks this before the program runs.
+
+## Values that are copied: `Copy`
 
 With small values there is nothing to think about. Using a number copies it:
 
 ```slang run
 fun main() {
     const pages = 120;
-    var left = pages;
+    var left = pages; // a second number, with the same value
     left -= 20;
     println(f"{left} of {pages} pages left");
 }
@@ -21,13 +28,13 @@ fun main() {
 100 of 120 pages left
 ```
 
-`left` and `pages` are two numbers, and changing one does not touch the other. The same goes for `bool`, `char`, and structs that are made of such values.
+`left` and `pages` are two numbers, and changing one does not touch the other. The same goes for `bool` and `char`, for references such as `str`, and for arrays, structs, tuples and enums that are made only of such values. In a generic function, the bound `T: Copy` asks for a type of this kind.
 
-## Values that belong to somebody
+There is one exception. A struct with a destructor of its own is never copied, even if its only field is a number. The next section shows why.
 
-Some values hold something that has to be given back when it is no longer needed. A `String` and a `Vec` hold memory, a `File` holds an open file. Such a value has exactly one **owner**: the variable, field or element that it is in.
+## Owned values and destructors: `drop`
 
-When the block of the owner ends, so does the value. We can watch that happen with a type that says something at its end:
+Some values hold something that has to be given back when it is no longer needed. A `String` and a `Vec` hold memory, a `File` holds an open file. Such a value has exactly one owner, and when the block of the owner ends, so does the value. We can watch that happen with a type that says something at its end:
 
 ```slang run
 struct Book {
@@ -40,9 +47,9 @@ fun main() {
     {
         const _novel = Book.{ title: "Novel" };
         println("reading");
-    }
+    } // `_novel` ends here, and its `drop` runs
     println("done");
-}
+} // `_atlas` ends here
 ```
 
 ```text output
@@ -52,20 +59,26 @@ done
 goodbye, Atlas
 ```
 
-`drop` is a **destructor**. You never call it. It runs when the block of the owner ends, whether the block is left at its end, by a `return`, or because of an error. (The names start with `_` because nothing reads them, and the compiler would ask about that.)
+> [!NOTE]
+> The names `_atlas` and `_novel` start with `_` because nothing reads them. Without it, the compiler would point out an unused variable ([`W0001`](../errors/W0001.md)).
 
-Your own types seldom need a `drop`. `String`, `Vec` and `File` have one, and a struct with such fields ends them by itself. That is why nothing in simple_lang has to be freed by hand, and why there is no garbage collector: the end of a value is a place that you can point at.
+`drop` is a **destructor**. It runs when the block of the owner ends, whether that happens at the closing brace, by a `return`, or because `?` passes an error on. Values of the same block end in reverse order, the newest first, so a value can rely on the older ones until its own end. If there were two copies of one `Book`, its `drop` would run twice, for a single book: that is why such a type is not copied.
 
-## Giving a value away
+Your own types seldom need a `drop`. `String`, `Vec` and `File` have one, and a struct with such fields ends them by itself. That is why nothing in simple_lang has to be freed by hand, and why there is no garbage collector: the end of a value is a place in the program that you can point at.
+
+> [!TIP]
+> You never call the method yourself: `atlas.drop()` is an error ([`S0026`](../errors/S0026.md)), because the value would then end a second time with its block. To end a value early, write `drop(move atlas);`.
+
+## Giving a value away: `move`
 
 `move` gives a value to a new owner:
 
 ```slang run
-fun wrap(gift: String) -> String { return f"[{gift}]"; }
+fun wrap(gift: String) -> String { return f"[{gift}]"; } // `gift` ends here
 
 fun main() {
     const book = String("Atlas");
-    const parcel = wrap(move book);
+    const parcel = wrap(move book); // from here on, `book` is empty
     println(parcel);
 }
 ```
@@ -74,7 +87,11 @@ fun main() {
 [Atlas]
 ```
 
-The function `wrap` now owns the text, and the name `book` is empty. Using it again is a mistake that the compiler finds:
+The text itself stays where it is in memory. Only who is responsible for it changes, so giving away a long text is as quick as giving away a short one:
+
+![Before the call, book owns the text. After wrap(move book), gift owns the same text and book is empty.](../images/move.svg)
+
+Using the empty name again is a mistake that the compiler finds:
 
 ```slang reject=S0012
 fun wrap(gift: String) -> String { return f"[{gift}]"; }
@@ -83,15 +100,41 @@ fun main() {
     const book = String("Atlas");
     const parcel = wrap(move book);
     println(parcel);
-    println(book);
+    println(book); // S0012: `book` was given away two lines above
 }
 ```
 
-**Try it:** write `wrap(book)` without `move`. The compiler refuses that as well ([`S0023`](../errors/S0023.md)), so that a value never disappears without a word in the program that says so.
+Whoever owns a value last also ends it. Here that is the function `read`, not `main`:
 
-`return` is the exception. It gives the value to the caller without a `move`, since the function ends there anyway.
+```slang run
+struct Book {
+    title: str;
+    fun drop(self: *mut Self) { println(f"goodbye, {self.title}"); }
+}
 
-## Lending a value
+fun read(book: Book) {
+    println(f"reading {book.title}");
+} // the new owner ends here, and the book with it
+
+fun main() {
+    const atlas = Book.{ title: "Atlas" };
+    read(move atlas);
+    println("back in main");
+}
+```
+
+```text output
+reading Atlas
+goodbye, Atlas
+back in main
+```
+
+`return` needs no `move`. It gives the value to the caller by itself, since the function ends there anyway.
+
+> [!TIP]
+> **Try it:** write `wrap(book)` without `move`. The compiler refuses that as well ([`S0023`](../errors/S0023.md)), so that a value never disappears without a word in the program that says so.
+
+## Lending a value: `*T`, `[]T` and `str`
 
 Giving a book away just so that somebody can count its pages would be silly. Most functions only want to look at a value, so we lend it to them:
 
@@ -110,7 +153,8 @@ fun main() {
     var titles = collections.Vec![String]();
     titles.push(String("Atlas"));
     titles.push(String("Cooking"));
-    println(f"the longest of {titles.len()} titles has {longest(titles[..])} letters");
+    const most = longest(titles[..]); // lent for the time of the call
+    println(f"the longest of {titles.len()} titles has {most} letters");
 }
 ```
 
@@ -118,9 +162,7 @@ fun main() {
 the longest of 2 titles has 7 letters
 ```
 
-`titles[..]` makes a **reference**: it says where the titles are, without owning them. After the call, `titles` is as usable as before.
-
-There are references for one value, for several in a row, and for text:
+`titles[..]` makes a **reference**: it says where the titles are, without owning them. After the call, `titles` is as usable as before. There are references for one value, for several in a row, and for text:
 
 | Type | Lends | Made with |
 | --- | --- | --- |
@@ -128,6 +170,8 @@ There are references for one value, for several in a row, and for text:
 | `*mut T` | one value, to change | `x.&mut` |
 | `[]T`, `[]mut T` | values in a row, to read or to change | `x[..]` |
 | `str` | text, to read | `"..."`, or `s[..]` of a `String` |
+
+You have seen `*T` and `*mut T` before: the chapter on [functions](functions.md#changing-something-of-the-caller) calls them *pointers*. They are the same types. "Pointer" says what they hold, an address, and "reference" says what they mean for ownership: whoever has one borrows.
 
 A reference with `mut` may change what it leads to:
 
@@ -141,7 +185,7 @@ fun add_twice(titles: *mut collections.Vec![String], title: str) {
 
 fun main() {
     var titles = collections.Vec![String]();
-    add_twice(titles.&mut, "Atlas");
+    add_twice(titles.&mut, "Atlas"); // `.&mut` says: `titles` may be different afterwards
     println(titles.len());
 }
 ```
@@ -150,38 +194,44 @@ fun main() {
 2
 ```
 
-The `.&mut` is written at the call, so a reader sees there that `titles` may be different afterwards.
-
 ### Which one should a function take?
 
 - It only **looks** at the value: take a reference, `str` for text and `[]T` for a list. They fit the most callers.
 - It **changes** the value: take `*mut T`.
 - It **keeps** the value, for example in a field: take the value itself, `T`. The caller gives it with `move`.
 
-## Two rules for what is lent
+## Two rules for references
 
 In many languages a reference can lead to something that is no longer there. The program then reads whatever has taken its place, and nobody can say what happens next. simple_lang prevents this with two rules, which are checked before the program runs.
 
-### A reference ends before what it leads to
+### A reference ends before its target: `S0041`
 
 You cannot keep reading a book whose owner has thrown it away:
 
 ```slang reject=S0041
 fun label(title: str) -> str {
     const text = f"Book: {title}";
-    return text[..];
+    return text[..]; // S0041: `text` ends with this function
 }
 ```
 
-`text` belongs to `label` and ends with it, so the reference would lead nowhere ([`S0041`](../errors/S0041.md)). Give the caller the text itself instead:
+`text` belongs to `label` and ends with it, so the reference would lead nowhere ([`S0041`](../errors/S0041.md)). Give the caller the text itself instead of a reference to it:
 
-```slang
-fun label(title: str) -> String { return f"Book: {title}"; }
+```slang run
+fun label(title: str) -> String {
+    return f"Book: {title}"; // the caller is the new owner
+}
+
+fun main() { println(label("Atlas")); }
 ```
 
-### What is lent does not change
+```text output
+Book: Atlas
+```
 
-Nobody may swap the pages while you read. Here `first` leads to a title in the list, and the list changes before `first` was used for the last time:
+### What is lent does not change: `S0042`
+
+Nobody may swap the pages while you read. Here `first` leads to a title in the list, and the list changes before `first` is last used:
 
 ```slang reject=S0042
 import std.collections;
@@ -189,18 +239,39 @@ import std.collections;
 fun main() {
     var titles = collections.Vec![String]();
     titles.push(String("Atlas"));
-    const first = titles[0][..];
-    titles.push(String("Cooking"));
-    println(first);
+    const first = titles[0].&;      // lends the first title
+    titles.push(String("Cooking")); // S0042: this may move the titles
+    println(first.*);
 }
 ```
 
-Why should adding a title harm the first one? A `Vec` keeps its elements in one piece of memory. When that is full, `push` moves them all to a larger one, and `first` would still lead to the old place ([`S0042`](../errors/S0042.md)).
+Why should adding a title harm the first one? A `Vec` keeps its elements side by side in one piece of memory. When that is full, `push` takes a larger piece, moves all elements there, and gives the old one back. `first` would still lead to the old place ([`S0042`](../errors/S0042.md)):
 
-There are two ways out:
+![Before the push, titles and first lead to the same memory. The push moves the titles to larger memory, and first would lead to memory that was given back.](../images/vec_grows.svg)
 
-- Use the reference earlier. With `println(first)` in front of the second `push`, the program is fine: what counts is where a reference is used last, not where its block ends.
-- Keep a copy: `const first = String(titles[0][..]);`.
+There are two ways out. Use the reference earlier, since what counts is where a reference is last used, not where its block ends. Or keep a copy, which does not depend on the list at all:
+
+```slang run
+import std.collections;
+
+fun main() {
+    var titles = collections.Vec![String]();
+    titles.push(String("Atlas"));
+
+    const first = titles[0].&;
+    println(first.*);               // last use of `first`
+    titles.push(String("Cooking")); // so this is fine
+
+    const kept = titles[0].dup();   // a `String` of its own
+    titles.clear();
+    println(f"{kept}, from a list with {titles.len()} titles");
+}
+```
+
+```text output
+Atlas
+Atlas, from a list with 0 titles
+```
 
 The rule also protects a loop from changes to what it goes through:
 
@@ -208,17 +279,37 @@ The rule also protects a loop from changes to what it goes through:
 import std.collections;
 
 fun main() {
-    var numbers = collections.Vec![i64]();
-    numbers.push(3);
-    for n <- numbers[..] {
-        if n > 0 { numbers.push(n - 1); }
+    var numbers = collections.Vec.from([3, 0, 5]);
+    for n <- numbers {                       // the loop has borrowed `numbers`
+        if n > 0 { numbers.push(n - 1); }    // S0042
     }
 }
 ```
 
-Collect the new numbers in a second `Vec`, and add them after the loop.
+Collect the new numbers in a second `Vec`, and add them after the loop:
 
-## Making a copy
+```slang run
+import std.collections;
+
+fun main() {
+    var numbers = collections.Vec.from([3, 0, 5]);
+    var smaller = collections.Vec![i64]();
+    for n <- numbers {
+        if n > 0 { smaller.push(n - 1); }
+    } // the loop gives `numbers` back
+    for n <- smaller { numbers.push(n); }
+    println(f"{numbers.len()} numbers");
+}
+```
+
+```text output
+5 numbers
+```
+
+> [!NOTE]
+> At any time, a value has either any number of readers, `*T`, or a single writer, `*mut T`. A call such as `f(x.&mut, x.&)` is therefore refused with `S0042` too: `f` could change `x` through one while it reads through the other.
+
+## Making a copy: `dup` and `Dup`
 
 A copy of a large list takes time and memory, so simple_lang never makes one behind your back. You ask for it with `dup`:
 
@@ -226,9 +317,8 @@ A copy of a large list takes time and memory, so simple_lang never makes one beh
 import std.collections;
 
 fun main() {
-    var mine = collections.Vec![i64]();
-    mine.push(1);
-    var yours = mine.dup();
+    var mine = collections.Vec.from([1]);
+    var yours = mine.dup(); // new memory, with the same numbers
     yours.push(2);
     println(f"{mine.len()} and {yours.len()}");
 }
@@ -238,7 +328,26 @@ fun main() {
 1 and 2
 ```
 
-Your own structs, enums and tuples have `dup` too, as long as all their parts do. A type with a `drop` of its own has none, because only its author knows what a copy of it would mean.
+`dup` is the one method of the [interface](structs_and_enums.md#interfaces) `core.Dup`. Your own structs, enums and tuples fit it without a word, as long as all their parts do:
+
+```slang run
+struct Book { title: String; pages: i64; }
+
+fun main() {
+    const atlas = Book.{ title: String("Atlas"), pages: 120 };
+    var second = atlas.dup(); // copies the title and the number
+    second.title.push_str(", second copy");
+    println(f"{atlas.title} / {second.title}");
+}
+```
+
+```text output
+Atlas / Atlas, second copy
+```
+
+A type with a `drop` of its own has no `dup`, because only its author knows what a copy of it would mean. The author can say so with a `fits core.Dup for Book { ... }` block.
+
+So there are two kinds of copies. A type that fits `Copy` is copied by every use, because that only takes a few bytes. A type that fits `Dup` is copied where you write `dup()`, because that may take memory. Every `Copy` type has a `dup` as well, which generic code relies on.
 
 ## Functions that return a reference
 
@@ -252,24 +361,24 @@ fun longer(a: str, b: str) -> str {
 fun main() {
     var atlas = String("The large atlas");
     const novel = String("A novel");
-    const title = longer(atlas[..], novel[..]);
-    atlas.clear();
+    const title = longer(atlas[..], novel[..]); // may lead into either of them
+    atlas.clear();                              // S0042: `title` is still needed below
     println(title);
 }
 ```
 
-`title` may lead into `atlas` or into `novel`. The first line of `longer` does not say which, so both count as lent until `title` was used for the last time. There is nothing to write for this. If it gets in your way, return a `String`, or an index.
+The first line of `longer` does not say which of the two texts the result comes from, so both count as lent until `title` is last used. There is nothing to write for this. If it gets in your way, let the function return a `String`, or an index, which borrows nothing.
 
-## Functions that take something along
+## Closures: capturing variables
 
-A function written inside of another one can use the variables around it. The brackets after `fun` say which, and how:
+A function that is written inside of another one can use the variables around it. Such a function is a **closure**, and what it takes along are its **captures**. The brackets after `fun` list them, and say how each one is taken:
 
 ```slang run
 fun main() {
     var total = 0;
     const add = fun[total.&mut](pages: i64) { total.* += pages; };
     add(120);
-    add(80);
+    add(80); // last use of `add`, which had borrowed `total`
     println(f"{total} pages");
 }
 ```
@@ -280,11 +389,23 @@ fun main() {
 
 The words are the ones you know by now:
 
-- `[x]` takes a copy of the value as it is now.
-- `[move x]` takes the value itself. It ends together with the function value.
-- `[x.&]` and `[x.&mut]` borrow it. Inside, `x` is the reference, so its value is `x.*`. Such a function cannot outlive `x`.
+- `[x]` takes a copy of the value as it is now. For a value that has an owner, such as a `String`, it is an error.
+- `[move x]` takes the value itself. It ends together with the closure.
+- `[x.&]` and `[x.&mut]` borrow it. Inside, `x` is the reference, so its value is `x.*`. Such a closure cannot outlive `x`.
 
-What a function value has copied or taken cannot be changed inside of it ([`S0005`](../errors/S0005.md)). One that remembers something from call to call keeps it in a [`Cell`](memory.md#changing-something-that-is-shared).
+Variables that a closure copied or moved cannot be modified inside it. If they could, it would be easy to believe that this changes the variable outside:
+
+```slang reject=S0005
+fun main() {
+    var total = 0;
+    const add = fun[total](pages: i64) {
+        total += pages; // S0005: this `total` is a copy
+    };
+    add(120);
+}
+```
+
+A closure that remembers something from one call to the next keeps it in a [`Cell`](memory.md#changing-what-is-shared-cell-and-refcell).
 
 ## What to use
 
@@ -294,11 +415,12 @@ What a function value has copied or taken cannot be changed inside of it ([`S000
 | let a function change a value | `f(x.&mut)` |
 | give a value to somebody | `f(move x)` |
 | have a second one | `x.dup()` |
+| end a value before its block does | `drop(move x)` |
 
 When the compiler complains, ask who should own the value. Often the answer is that the function wanted to look, and took the value instead.
 
 ## Going on
 
 - Several owners, types that contain themselves, and memory for many small values: [Sharing and memory](memory.md).
-- Two coroutines and one value: [Doing several things at once](coroutines.md#two-tasks-one-variable).
-- The exact rules: [Ownership](../reference/control_flow_and_ownership.md#references-t-mut-t-t-str).
+- Two coroutines and one value: [Doing several things at once](coroutines.md#two-tasks-one-variable-s0043).
+- The exact rules: [Ownership](../reference/control_flow_and_ownership.md#ownership--move) and [references](../reference/control_flow_and_ownership.md#references-t-mut-t-t-str).

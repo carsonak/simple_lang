@@ -287,7 +287,7 @@ true
 
 ### Values of different types
 
-`greet` is made once for each type that it is called with. A list where each element has another type needs something else: an `Owned![Named]` owns a value of any type that fits, and a `*Named` lends one. Both are made with `as`:
+`greet` is made once for each type that it is called with. A list where each element has another type needs something else: an `Owned![Named]` owns a value of any type that fits, and a `*Named` lends one. Both are made with `as`. (`Vec` is a list that can grow, see [Collections](collections.md), and [`Owned`](memory.md#recursive-types-owned) keeps a value elsewhere in memory.)
 
 ```slang run
 import std.collections;
