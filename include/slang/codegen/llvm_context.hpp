@@ -20,9 +20,8 @@ class Module;
 } // namespace llvm
 /// @endcond
 
-namespace slang {
 /// @brief LLVM 21 IR generation and verification backend utilities.
-namespace codegen {
+namespace slang::codegen {
 
 /// @brief Owns an `llvm::LLVMContext` and performs thread-safe native target initialization.
 class LlvmBackendContext {
@@ -66,7 +65,6 @@ private:
   std::unique_ptr<llvm::LLVMContext> context_;
 };
 
-} // namespace codegen
-} // namespace slang
+} // namespace slang::codegen
 
 #endif // SLANG_CODEGEN_LLVM_CONTEXT_HPP

@@ -14,9 +14,8 @@
 #include <variant>
 #include <vector>
 
-namespace slang {
 /// @brief Typed High-level Intermediate Representation (HIR) and type table.
-namespace hir {
+namespace slang::hir {
 
 /// @brief Compact index identifying an interned type inside a TypeTable.
 using TypeId = std::uint32_t;
@@ -490,7 +489,6 @@ private:
   TypeId raw_ptr_id_ = 0;
 };
 
-} // namespace hir
-} // namespace slang
+} // namespace slang::hir
 
 #endif // SLANG_HIR_TYPES_HPP

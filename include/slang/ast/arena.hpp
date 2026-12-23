@@ -15,9 +15,8 @@
 #include <utility>
 #include <vector>
 
-namespace slang {
 /// @brief Span-preserving Abstract Syntax Tree types and formatting utilities.
-namespace ast {
+namespace slang::ast {
 
 /// @brief Contiguous bump-pointer arena owning AST nodes and interned slices.
 /// @note Non-trivially-destructible objects (such as AST nodes carrying `BigInt`) are automatically
@@ -183,7 +182,6 @@ private:
   DestructorNode* dtor_head_ = nullptr;
 };
 
-} // namespace ast
-} // namespace slang
+} // namespace slang::ast
 
 #endif // SLANG_AST_ARENA_HPP

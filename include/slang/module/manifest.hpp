@@ -12,9 +12,8 @@
 #include <string_view>
 #include <vector>
 
-namespace slang {
 /// @brief Project manifests, directory-as-module discovery, and `.slmod` caches.
-namespace module {
+namespace slang::module {
 
 /// @brief Options that change the code, as `[build]` or a `[profile.<name>]` sets them.
 struct BuildSettings {
@@ -50,7 +49,6 @@ struct Manifest {
 [[nodiscard]] std::expected<Manifest, std::string>
 load_manifest_file(const std::filesystem::path& path);
 
-} // namespace module
-} // namespace slang
+} // namespace slang::module
 
 #endif // SLANG_MODULE_MANIFEST_HPP

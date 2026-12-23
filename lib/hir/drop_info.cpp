@@ -11,8 +11,7 @@
 #include <variant>
 #include <vector>
 
-namespace slang {
-namespace hir {
+namespace slang::hir {
 
 namespace {
 
@@ -289,5 +288,4 @@ bool is_borrowed_value(const HirExpr& expr) {
          std::holds_alternative<HirIndex>(expr.kind) || std::holds_alternative<HirDeref>(expr.kind);
 }
 
-} // namespace hir
-} // namespace slang
+} // namespace slang::hir

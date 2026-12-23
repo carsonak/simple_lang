@@ -11,8 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace slang {
-namespace hir {
+namespace slang::hir {
 
 /// @brief Returns the runtime destructor of a managed handle type.
 /// @param types Type table that interned @p id.
@@ -91,7 +90,6 @@ using FunctionMayWait = std::function<bool(const std::string& name)>;
 /// @return `true` for unmoved locals, fields, elements, and dereferences.
 [[nodiscard]] bool is_borrowed_value(const HirExpr& expr);
 
-} // namespace hir
-} // namespace slang
+} // namespace slang::hir
 
 #endif // SLANG_HIR_DROP_INFO_HPP

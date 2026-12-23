@@ -19,9 +19,8 @@ namespace slang::support {
 class Logger;
 } // namespace slang::support
 
-namespace slang {
 /// @brief Name resolution, type checking, monomorphization, ownership, region, and HIR lowering.
-namespace sema {
+namespace slang::sema {
 
 /// @brief Cached body-derived semantic effects for one non-generic foreign function.
 struct ForeignFnSummary {
@@ -87,7 +86,6 @@ private:
   support::TargetInfo target_;
 };
 
-} // namespace sema
-} // namespace slang
+} // namespace slang::sema
 
 #endif // SLANG_SEMA_SEMA_HPP

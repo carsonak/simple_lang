@@ -13,9 +13,8 @@
 #include <string_view>
 #include <vector>
 
-namespace slang {
 /// @brief Diagnostic collection and human-readable source-snippet rendering.
-namespace diag {
+namespace slang::diag {
 
 enum class Code : std::uint8_t;
 
@@ -112,7 +111,6 @@ enum class ErrorFormat : std::uint8_t {
   Short, ///< One line each, for other programs.
 };
 
-} // namespace diag
-} // namespace slang
+} // namespace slang::diag
 
 #endif // SLANG_DIAG_DIAGNOSTIC_HPP

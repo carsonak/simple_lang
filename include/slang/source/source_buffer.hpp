@@ -12,9 +12,8 @@
 #include <string_view>
 #include <vector>
 
-namespace slang {
 /// @brief Source file storage, line indexing, and character streaming utilities.
-namespace source {
+namespace slang::source {
 
 /// @brief 1-based line and column paired with a 0-based byte offset.
 struct SourceLocation {
@@ -102,7 +101,6 @@ private:
   std::uint32_t file_id_ = 0;
 };
 
-} // namespace source
-} // namespace slang
+} // namespace slang::source
 
 #endif // SLANG_SOURCE_SOURCE_BUFFER_HPP

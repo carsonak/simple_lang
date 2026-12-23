@@ -19,9 +19,8 @@
 #include <string_view>
 #include <vector>
 
-namespace slang {
 /// @brief Command-line interface parsing and compiler session driver.
-namespace driver {
+namespace slang::driver {
 
 /// @brief What one run of `slangc` does.
 enum class Command : std::uint8_t {
@@ -180,7 +179,6 @@ private:
   DriverOptions options_;
 };
 
-} // namespace driver
-} // namespace slang
+} // namespace slang::driver
 
 #endif // SLANG_DRIVER_DRIVER_HPP

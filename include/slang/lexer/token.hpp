@@ -11,9 +11,8 @@
 #include <string>
 #include <string_view>
 
-namespace slang {
 /// @brief Lexical analysis types and tokenizer implementation.
-namespace lexer {
+namespace slang::lexer {
 
 /// @brief Lexical token kinds covering the full `simple_lang` grammar.
 enum class TokenKind : std::uint8_t {
@@ -175,7 +174,6 @@ struct Token {
 /// @return Formatted single-line token description.
 [[nodiscard]] std::string format_token(const Token& token);
 
-} // namespace lexer
-} // namespace slang
+} // namespace slang::lexer
 
 #endif // SLANG_LEXER_TOKEN_HPP

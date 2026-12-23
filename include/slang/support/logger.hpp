@@ -13,9 +13,8 @@
 #include <string_view>
 
 /// @brief Root namespace for the `simple_lang` compiler and runtime libraries.
-namespace slang {
 /// @brief Low-level support utilities shared across compiler subsystems.
-namespace support {
+namespace slang::support {
 
 /// @brief Verbosity thresholds for compiler event and phase logging.
 enum class LogLevel : std::uint8_t {
@@ -206,7 +205,6 @@ private:
 /// @return Combined LogCategory bitmask on success, or an error description.
 [[nodiscard]] std::expected<LogCategory, std::string> parse_log_filter(std::string_view text);
 
-} // namespace support
-} // namespace slang
+} // namespace slang::support
 
 #endif // SLANG_SUPPORT_LOGGER_HPP
