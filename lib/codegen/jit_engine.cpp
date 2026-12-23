@@ -120,9 +120,12 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
   bind("slang_rt_bigint_to_words", &slang_rt_bigint_to_words);
   bind("slang_rt_bigint_from_f64", &slang_rt_bigint_from_f64);
   bind("slang_rt_bigint_to_f64", &slang_rt_bigint_to_f64);
+  bind("slang_rt_bigint_to_f32", &slang_rt_bigint_to_f32);
   bind("slang_rt_bigrat_from_bigint", &slang_rt_bigrat_from_bigint);
   bind("slang_rt_bigrat_to_f64", &slang_rt_bigrat_to_f64);
+  bind("slang_rt_bigrat_to_f32", &slang_rt_bigrat_to_f32);
   bind("slang_rt_bigfloat_to_f64", &slang_rt_bigfloat_to_f64);
+  bind("slang_rt_bigfloat_to_f32", &slang_rt_bigfloat_to_f32);
 
   bind("slang_rt_bigrat_from_i64", &slang_rt_bigrat_from_i64);
   bind("slang_rt_bigrat_drop", &slang_rt_bigrat_drop);
@@ -254,6 +257,7 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
   bind("slang_rt_bigint_from_decimal", &slang_rt_bigint_from_decimal);
   bind("slang_rt_bigint_to_decimal", &slang_rt_bigint_to_decimal);
   bind("slang_rt_parse_f64", &slang_rt_parse_f64);
+  bind("slang_rt_parse_f32", &slang_rt_parse_f32);
   bind("slang_rt_format_f64", &slang_rt_format_f64);
   bind("slang_rt_utf8_prefix", &slang_rt_utf8_prefix);
   bind("slang_rt_text_cut", &slang_rt_text_cut);

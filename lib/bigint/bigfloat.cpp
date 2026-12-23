@@ -197,12 +197,6 @@ std::expected<BigFloat, BigIntError> BigFloat::parse(std::string_view text,
   return res.with_precision(p);
 }
 
-double BigFloat::to_double() const noexcept {
-  if (is_zero())
-    return 0.0;
-  return std::ldexp(mantissa_.to_double(), static_cast<int>(exp_));
-}
-
 std::string BigFloat::to_fixed(std::size_t decimals) const {
   BigInt num =
       mantissa_.abs() * BigInt(10).checked_pow(static_cast<std::int64_t>(decimals)).value();

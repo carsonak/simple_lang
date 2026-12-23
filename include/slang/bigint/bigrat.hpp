@@ -69,9 +69,12 @@ public:
   /// @return Exact rational string.
   [[nodiscard]] std::string to_string() const;
 
-  /// @brief Converts to IEEE-754 double approximation.
-  /// @return Approximate `double` value.
+  /// @brief Converts to `double`.
+  /// @return The one nearest to the exact value; of two equally near ones the even one.
   [[nodiscard]] double to_double() const noexcept;
+  /// @brief Converts to `float`, which is not the same as rounding to_double() once more.
+  /// @return The nearest one, as for to_double().
+  [[nodiscard]] float to_float() const noexcept;
 
   /// @brief Returns the exact absolute value `|this|`.
   /// @return Non-negative BigRat.

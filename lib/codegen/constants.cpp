@@ -25,13 +25,26 @@ namespace slang::codegen {
 
 using namespace slang::hir;
 
+namespace {
+
+/// @brief Makes a float constant of a whole number.
+/// @param type `float` or `double`.
+/// @param value The number.
+/// @return The nearest value of @p type.
+llvm::Constant* float_constant(llvm::Type* type, const BigInt& value) {
+  return llvm::ConstantFP::get(type, type->isFloatTy() ? static_cast<double>(value.to_float())
+                                                       : value.to_double());
+}
+
+} // namespace
+
 llvm::Value* IrEmitter::emit_int_lit(const HirIntLit& e, TypeId type) {
   if (is_bigint_type(type)) {
     return builder_.CreateCall(rt_fn("slang_rt_bigint_from_str", ptr_ty_, {ptr_ty_}),
                                {make_global_cstr(e.value.to_string())});
   }
   if (is_float_type(type)) {
-    return llvm::ConstantFP::get(lower_type(type), e.value.to_double());
+    return float_constant(lower_type(type), e.value);
   }
   if (is_bigrat_type(type) || is_bigfloat_type(type)) {
     return emit_from_bigint_temp(
@@ -169,7 +182,7 @@ llvm::Value* IrEmitter::emit_const_value(const HirConst& c) {
                                        {make_global_cstr(v.to_string())});
           }
           if (is_float_type(c.type)) {
-            return llvm::ConstantFP::get(lower_type(c.type), v.to_double());
+            return float_constant(lower_type(c.type), v);
           }
           if (is_bigrat_type(c.type) || is_bigfloat_type(c.type)) {
             return emit_from_bigint_temp(

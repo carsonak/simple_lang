@@ -7,6 +7,7 @@
 #include "slang/support/compiler.h"
 
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -90,9 +91,22 @@ public:
   /// @return `std::uint64_t` value, or BigIntError::Overflow if negative or `>= 2^64`.
   [[nodiscard]] std::expected<std::uint64_t, BigIntError> to_u64() const noexcept;
 
-  /// @brief Converts to IEEE-754 double-precision floating-point approximation.
-  /// @return Closest `double` (or `+/-inf` if magnitude exceeds `DBL_MAX`).
+  /// @brief Converts to `double`.
+  /// @return The nearest one; of two equally near ones the even one. Infinite when out of range.
   [[nodiscard]] double to_double() const noexcept;
+  /// @brief Converts to `float`, which is not the same as rounding to_double() once more.
+  /// @return The nearest one, as for to_double().
+  [[nodiscard]] float to_float() const noexcept;
+
+  /// @brief Rounds a number that this one is the beginning of: its size is
+  ///        `(|this| + rest) * 2^exponent`, and it has the same sign.
+  /// @tparam Float `float` or `double`.
+  /// @param exponent Power of two.
+  /// @param has_rest Whether there is a rest between 0 and 1. This number then needs two bits more
+  ///        than @p Float has digits, or the rest would decide where it cannot.
+  /// @return The nearest @p Float, as for to_double().
+  template <std::floating_point Float>
+  [[nodiscard]] Float nearest(std::int64_t exponent = 0, bool has_rest = false) const noexcept;
 
   /// @brief Exports the value as little-endian 64-bit two's-complement words for LLVM `APInt`.
   /// @param bit_width Target bit width (`>= 1`).

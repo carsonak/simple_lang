@@ -58,7 +58,9 @@ std::unique_ptr<HirExpr> Literals::lower_float_lit(const ast::FloatLitExpr& e, T
   return std::make_unique<HirExpr>(HirExpr{
       .type = resolved,
       .span = span,
-      .kind = HirFloatLit{.value = e.value},
+      .kind =
+          HirFloatLit{.value = resolved == a_.mod_.types.f32_ty() ? static_cast<double>(e.value_f32)
+                                                                  : e.value},
   });
 }
 

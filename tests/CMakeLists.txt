@@ -52,6 +52,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             bigint/test_bigint_bitwise_nt.cpp
             bigint/test_bigrat.cpp
             bigint/test_bigfloat.cpp
+            bigint/test_rounding.cpp
         LIBRARIES slang_bigint
     )
     slang_add_test(

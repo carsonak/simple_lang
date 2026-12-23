@@ -89,8 +89,9 @@ struct IntLitExpr {
 
 /// @brief Floating-point literal expression.
 struct FloatLitExpr {
-  std::string_view raw; ///< Raw source lexeme.
-  double value = 0.0;   ///< Parsed IEEE-754 double approximation.
+  std::string_view raw;   ///< Raw source lexeme.
+  double value = 0.0;     ///< The nearest `f64`.
+  float value_f32 = 0.0F; ///< The nearest `f32`, which rounding `value` again could miss by a step.
 };
 
 /// @brief Character literal expression (`'a'`, `'\u{1F600}'`).

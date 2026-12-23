@@ -92,9 +92,9 @@ bool fits_type(const TypeTable& types, const ConstValue& value, TypeId type) {
 /// @return The value; nothing for operators that floats do not have here.
 std::optional<ConstValue> fold_floats(ast::BinaryOp op, const ConstValue& lhs,
                                       const ConstValue& rhs, bool is_f32) {
-  const auto real = [](const ConstValue& value) -> std::optional<double> {
+  const auto real = [is_f32](const ConstValue& value) -> std::optional<double> {
     if (const auto* number = std::get_if<BigInt>(&value))
-      return number->to_double();
+      return is_f32 ? static_cast<double>(number->to_float()) : number->to_double();
     const auto* given = std::get_if<double>(&value);
     return given == nullptr ? std::nullopt : std::optional(*given);
   };
@@ -418,9 +418,8 @@ std::optional<ConstValue> Constants::eval_const_expr(const ast::Expr* expr, Type
         if constexpr (std::is_same_v<T, ast::IntLitExpr>) {
           return ConstValue{e.value};
         } else if constexpr (std::is_same_v<T, ast::FloatLitExpr>) {
-          return ConstValue{expected == a_.mod_.types.f32_ty()
-                                ? static_cast<double>(static_cast<float>(e.value))
-                                : e.value};
+          return ConstValue{expected == a_.mod_.types.f32_ty() ? static_cast<double>(e.value_f32)
+                                                               : e.value};
         } else if constexpr (std::is_same_v<T, ast::BoolLitExpr>) {
           return ConstValue{e.value};
         } else if constexpr (std::is_same_v<T, ast::CharLitExpr>) {

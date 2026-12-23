@@ -41,8 +41,8 @@ public:
   /// @param value Integer value.
   /// @param precision_bits Target precision in bits.
   /// @param mode Rounding mode applied if `value.bit_length() > precision_bits`.
-  BigFloat(const BigInt& value, std::size_t precision_bits = kDefaultPrecision,
-           RoundingMode mode = RoundingMode::NearestEven);
+  explicit BigFloat(const BigInt& value, std::size_t precision_bits = kDefaultPrecision,
+                    RoundingMode mode = RoundingMode::NearestEven);
 
   /// @brief Constructs a BigFloat from a signed 64-bit integer.
   /// @param value Integer value.
@@ -103,9 +103,12 @@ public:
     return mantissa_.is_negative();
   }
 
-  /// @brief Converts to an IEEE-754 double approximation.
-  /// @return Approximate `double`.
+  /// @brief Converts to `double`.
+  /// @return The one nearest to the exact value; of two equally near ones the even one.
   [[nodiscard]] double to_double() const noexcept;
+  /// @brief Converts to `float`, which is not the same as rounding to_double() once more.
+  /// @return The nearest one, as for to_double().
+  [[nodiscard]] float to_float() const noexcept;
 
   /// @brief Formats as a decimal string with @p decimal_digits significant digits.
   /// @param decimal_digits Requested significant decimal digits (`0` derives from `precision()`).

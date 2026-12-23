@@ -49,6 +49,13 @@ int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf, int64
 int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
     SLANG_ACCESS(read_only, 1, 2);
 
+/// @brief Like slang_rt_parse_f64(), for `f32.from_str`. Rounds once, from the text.
+/// @param text The number, with an optional sign; `inf` and `nan` too.
+/// @param len Byte length of @p text.
+/// @param out Receives the result; values too small to represent become zero or a subnormal number.
+/// @return As slang_rt_parse_f64().
+int32_t slang_rt_parse_f32(const char* text, int64_t len, float* out) SLANG_ACCESS(read_only, 1, 2);
+
 /// @brief Writes the shortest decimal form that reads back as @p value, always with a fraction or
 ///        an exponent.
 /// @param value Finite number.
@@ -191,6 +198,11 @@ SlangBigInt* slang_rt_bigint_from_f64(double value);
 /// @return Converted value, infinite when out of range.
 double slang_rt_bigint_to_f64(const SlangBigInt* a);
 
+/// @brief Converts a SlangBigInt to the closest `f32`, rounding once.
+/// @param a Operand.
+/// @return Converted value, infinite when out of range.
+float slang_rt_bigint_to_f32(const SlangBigInt* a);
+
 // ============================================================================
 // Runtime Arbitrary-Precision `bigrat` & `bigfloat` Hooks
 // ============================================================================
@@ -226,10 +238,20 @@ uint64_t slang_rt_bigint_bit_len(const SlangBigInt* a);
 /// @return Converted value.
 double slang_rt_bigrat_to_f64(const SlangBigRat* a);
 
+/// @brief Converts a SlangBigRat to the closest `f32`, rounding once.
+/// @param a Operand.
+/// @return Converted value, infinite when out of range.
+float slang_rt_bigrat_to_f32(const SlangBigRat* a);
+
 /// @brief Converts a SlangBigFloat to the closest `f64`.
 /// @param a Operand.
 /// @return Converted value.
 double slang_rt_bigfloat_to_f64(const SlangBigFloat* a);
+
+/// @brief Converts a SlangBigFloat to the closest `f32`, rounding once.
+/// @param a Operand.
+/// @return Converted value, infinite when out of range.
+float slang_rt_bigfloat_to_f32(const SlangBigFloat* a);
 
 /// @brief Clones an existing SlangBigRat handle.
 /// @param src Source handle (`NULL` clones as zero).

@@ -9,6 +9,7 @@ set(
     bigint_nt.cpp
     bigrat.cpp
     bigfloat.cpp
+    rounding.cpp
 )
 add_library(slang_bigint STATIC ${sources})
 target_link_libraries(slang_bigint PRIVATE slang_compiler_options)

@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -32,21 +33,20 @@ using diag::Code;
 
 namespace {
 
-/// @brief Parses a floating-point lexeme (stripping `_` separators) into IEEE-754 double.
-/// @param raw Float literal spelling.
-/// @return Parsed double value (or `0.0` on fallback).
-double parse_float_lexeme(std::string_view raw) {
-  std::string clean;
-  clean.reserve(raw.size());
-  for (char c : raw) {
-    if (c != '_')
-      clean.push_back(c);
-  }
-  double val = 0.0;
-  const auto [ptr, ec] = std::from_chars(clean.data(), clean.data() + clean.size(), val);
-  if (ec == std::errc{} && ptr == clean.data() + clean.size())
-    return val;
-  return std::strtod(clean.c_str(), nullptr);
+/// @brief Reads a number with a fraction or an exponent.
+/// @tparam Float `float` or `double`; the text is rounded to it once.
+/// @param digits Spelling without `_`.
+/// @return The nearest number, 0 or infinity when it is out of range.
+template <class Float> Float parse_float(const std::string& digits) {
+  Float value{};
+  const char* const end = digits.data() + digits.size();
+  if (const auto [ptr, ec] = std::from_chars(digits.data(), end, value);
+      ec == std::errc{} && ptr == end)
+    return value;
+  if constexpr (std::is_same_v<Float, float>)
+    return std::strtof(digits.c_str(), nullptr);
+  else
+    return std::strtod(digits.c_str(), nullptr);
 }
 
 } // namespace
@@ -63,9 +63,13 @@ const ast::Expr* Parser::parse_literal(ast::BumpArena& arena) {
     return make(ast::IntLitExpr{.raw = arena.intern(tok.lexeme),
                                 .value = parsed ? std::move(*parsed) : bigint::BigInt{}});
   }
-  case lexer::TokenKind::Float:
+  case lexer::TokenKind::Float: {
+    std::string digits = tok.lexeme;
+    std::erase(digits, '_');
     return make(ast::FloatLitExpr{.raw = arena.intern(tok.lexeme),
-                                  .value = parse_float_lexeme(tok.lexeme)});
+                                  .value = parse_float<double>(digits),
+                                  .value_f32 = parse_float<float>(digits)});
+  }
   case lexer::TokenKind::Char:
     return make(ast::CharLitExpr{.codepoint = decode_utf8_scalar(tok.lexeme),
                                  .utf8 = arena.intern(tok.lexeme)});

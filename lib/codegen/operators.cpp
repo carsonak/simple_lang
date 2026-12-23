@@ -558,10 +558,12 @@ llvm::Value* IrEmitter::emit_big_cast(llvm::Value* src, TypeId src_ty, TypeId ds
     if (is_big_type(dst_ty))
       return emit_from_bigint(src, dst_ty);
     if (dst->isFloatingPointTy()) {
-      const std::string_view fn = is_bigint_type(src_ty)   ? "slang_rt_bigint_to_f64"
-                                  : is_bigrat_type(src_ty) ? "slang_rt_bigrat_to_f64"
-                                                           : "slang_rt_bigfloat_to_f64";
-      return builder_.CreateFPCast(builder_.CreateCall(rt_fn(fn, f64_ty_, {ptr_ty_}), {src}), dst);
+      const std::string_view from = is_bigint_type(src_ty)   ? "bigint"
+                                    : is_bigrat_type(src_ty) ? "bigrat"
+                                                             : "bigfloat";
+      const std::string_view to = dst->isFloatTy() ? "f32" : "f64";
+      return builder_.CreateCall(
+          rt_fn(support::format("slang_rt_{}_to_{}", from, to), dst, {ptr_ty_}), {src});
     }
     const unsigned words = (dst->getIntegerBitWidth() + 63) / 64;
     llvm::Type* wide = builder_.getIntNTy(words * 64);

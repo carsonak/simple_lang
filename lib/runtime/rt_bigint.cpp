@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 
 /// @cond
 struct SlangBigInt {
@@ -45,6 +46,33 @@ void append_decimal(SlangString& out, std::string_view text, const SlangFmtSpec*
   if (is_negative)
     text.remove_prefix(1);
   slang::runtime::append_number(out, is_negative, text, 10, spec);
+}
+
+/// @brief Reads a floating-point number, rounding once.
+/// @tparam Float `float` or `double`.
+/// @param text All of the number, with an optional sign.
+/// @param out Receives it.
+/// @return 1, or 0 when it is too large, or -1 when @p text is something else.
+template <class Float> int32_t parse_float(std::string_view text, Float& out) {
+  // from_chars takes no '+', which a number may have in front.
+  if (text.size() > 1 && text[0] == '+' && text[1] != '-')
+    text.remove_prefix(1);
+  const char* const end = text.data() + text.size();
+  Float value{};
+  const auto res = std::from_chars(text.data(), end, value);
+  if (res.ptr != end || (res.ec != std::errc{} && res.ec != std::errc::result_out_of_range))
+    return -1;
+  if (res.ec == std::errc::result_out_of_range) {
+    // from_chars does not tell overflow from underflow; strtod does.
+    if constexpr (std::is_same_v<Float, float>)
+      value = std::strtof(std::string(text).c_str(), nullptr);
+    else
+      value = std::strtod(std::string(text).c_str(), nullptr);
+    if (std::abs(value) > Float{1})
+      return 0;
+  }
+  out = value;
+  return 1;
 }
 
 } // namespace
@@ -75,27 +103,16 @@ int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf, int64
   const std::string text = value != nullptr ? value->value.to_string() : std::string("0");
   const auto len = static_cast<int64_t>(text.size());
   if (len <= cap)
-    std::memcpy(buf, text.data(), text.size());
+    std::ranges::copy(text, buf);
   return len;
 }
 
 int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out) {
-  const char* end = text + len;
-  // from_chars takes no '+', which a number may have in front.
-  if (len > 1 && text[0] == '+' && text[1] != '-')
-    ++text;
-  double value = 0.0;
-  const auto res = std::from_chars(text, end, value);
-  if (res.ptr != end || (res.ec != std::errc{} && res.ec != std::errc::result_out_of_range))
-    return -1;
-  if (res.ec == std::errc::result_out_of_range) {
-    // from_chars does not tell overflow from underflow; strtod does.
-    value = std::strtod(std::string(text, static_cast<std::size_t>(len)).c_str(), nullptr);
-    if (std::abs(value) > 1.0)
-      return 0;
-  }
-  *out = value;
-  return 1;
+  return parse_float({text, static_cast<std::size_t>(len)}, *out);
+}
+
+int32_t slang_rt_parse_f32(const char* text, int64_t len, float* out) {
+  return parse_float({text, static_cast<std::size_t>(len)}, *out);
 }
 
 int64_t slang_rt_format_f64(double value, uint8_t* buf) {
@@ -223,8 +240,9 @@ SlangBigInt* slang_rt_bigint_from_words(const uint64_t* words, int64_t count, in
 }
 
 void slang_rt_bigint_to_words(const SlangBigInt* a, uint64_t* words, int64_t count) {
-  const auto limbs = a->value.to_twos_complement_words(static_cast<std::size_t>(count) * 64);
-  for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i)
+  const auto size = static_cast<std::size_t>(count);
+  const auto limbs = a->value.to_twos_complement_words(size * 64);
+  for (std::size_t i = 0; i < size; ++i)
     words[i] = i < limbs.size() ? limbs[i] : 0;
 }
 
@@ -248,6 +266,10 @@ SlangBigInt* slang_rt_bigint_from_f64(double value) {
 
 double slang_rt_bigint_to_f64(const SlangBigInt* a) {
   return a->value.to_double();
+}
+
+float slang_rt_bigint_to_f32(const SlangBigInt* a) {
+  return a->value.to_float();
 }
 
 SlangBigRat* slang_rt_bigrat_from_i64(int64_t num, int64_t den) {
@@ -279,8 +301,16 @@ double slang_rt_bigrat_to_f64(const SlangBigRat* a) {
   return a->value.to_double();
 }
 
+float slang_rt_bigrat_to_f32(const SlangBigRat* a) {
+  return a->value.to_float();
+}
+
 double slang_rt_bigfloat_to_f64(const SlangBigFloat* a) {
   return a->value.to_double();
+}
+
+float slang_rt_bigfloat_to_f32(const SlangBigFloat* a) {
+  return a->value.to_float();
 }
 
 SlangBigRat* slang_rt_bigrat_clone(const SlangBigRat* src) {

@@ -101,8 +101,10 @@ std::optional<ConstValue> ConstantTypes::cast(const ConstValue& value, TypeId to
   } else
     return std::nullopt;
 
-  if (to == types.f64_ty() || to == types.f32_ty())
-    return cast(ConstValue{number.to_double()}, to);
+  if (to == types.f64_ty())
+    return ConstValue{number.to_double()};
+  if (to == types.f32_ty())
+    return ConstValue{static_cast<double>(number.to_float())};
   if (to == types.bigint_ty())
     return ConstValue{std::move(number)};
   if (to == types.bool_ty())

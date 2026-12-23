@@ -91,12 +91,6 @@ std::string BigRat::to_string() const {
   return num_.to_string() + "/" + den_.to_string();
 }
 
-double BigRat::to_double() const noexcept {
-  if (num_.is_zero())
-    return 0.0;
-  return num_.to_double() / den_.to_double();
-}
-
 BigRat BigRat::abs() const {
   BigRat copy = *this;
   copy.num_ = copy.num_.abs();

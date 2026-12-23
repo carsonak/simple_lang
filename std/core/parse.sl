@@ -2,6 +2,7 @@
 /// type, through the functions of this file.
 
 extern "C" fun slang_rt_parse_f64(text: RawPtr, len: i64, out: *mut f64) -> i32;
+extern "C" fun slang_rt_parse_f32(text: RawPtr, len: i64, out: *mut f32) -> i32;
 extern "C" fun slang_rt_bigint_from_decimal(text: RawPtr, len: i64) -> bigint;
 
 /// Reads a floating-point number that fills `b`: 1, or 0 when it is too large
@@ -9,6 +10,12 @@ extern "C" fun slang_rt_bigint_from_decimal(text: RawPtr, len: i64) -> bigint;
 @[unsafe]
 fun parse_f64(b: []u8, out: *mut f64) -> i32 {
     return slang_rt_parse_f64(slice_ptr(b), b.len() as i64, out);
+}
+
+/// Like `parse_f64`. An `f64` that is rounded again would sometimes be off.
+@[unsafe]
+fun parse_f32(b: []u8, out: *mut f32) -> i32 {
+    return slang_rt_parse_f32(slice_ptr(b), b.len() as i64, out);
 }
 
 /// The whole number that the digits in `b`, after an optional sign, write.
@@ -115,33 +122,32 @@ fun int_from_str![T: Numeric + Ord](text: str) -> Result![T, ParseError] {
 /// What `f64.from_str` calls: a decimal number such as `"-1.5e3"`, or `inf`
 /// or `nan`.
 fun f64_from_str(text: str) -> Result![f64, ParseError] {
-    const b = text as []u8;
-    if b.len() == 0 {
+    var value: f64 = 0.0;
+    const read = parse_f64(text as []u8, value.&mut);
+    check_read(text, read)?;
+    return Result.Ok(value);
+}
+
+/// What `f32.from_str` calls; a number too large for `f32` is out of range.
+fun f32_from_str(text: str) -> Result![f32, ParseError] {
+    var value: f32 = 0.0;
+    const read = parse_f32(text as []u8, value.&mut);
+    check_read(text, read)?;
+    return Result.Ok(value);
+}
+
+/// Says what is wrong with `text` after `parse_f64` or `parse_f32` gave `read`.
+fun check_read(text: str, read: i32) -> Result![(), ParseError] {
+    if text.len() == 0 {
         return Result.Err(ParseError.Empty);
     }
-    var value: f64 = 0.0;
-    const read = parse_f64(b, value.&mut);
     if read < 0 {
         return Result.Err(ParseError.InvalidDigit);
     }
     if read == 0 {
         return Result.Err(ParseError.OutOfRange);
     }
-    return Result.Ok(value);
-}
-
-/// What `f32.from_str` calls; a number too large for `f32` is out of range.
-fun f32_from_str(text: str) -> Result![f32, ParseError] {
-    const wide = f64_from_str(text)?;
-    const narrow = wide as f32;
-    // Only infinity lies beyond the largest f32 and the largest f64.
-    const most_f32: f64 = 3.4028234663852886e38;
-    const most_f64: f64 = 1.7976931348623157e308;
-    const back = narrow as f64;
-    if (back > most_f32 or back < -most_f32) and wide <= most_f64 and wide >= -most_f64 {
-        return Result.Err(ParseError.OutOfRange);
-    }
-    return Result.Ok(narrow);
+    return Result.Ok(());
 }
 
 /// What `bigint.from_str` calls: a decimal number of any size.

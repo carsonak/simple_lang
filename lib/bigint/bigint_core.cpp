@@ -117,21 +117,6 @@ std::expected<std::uint64_t, BigIntError> BigInt::to_u64() const noexcept {
   return inline_limb_;
 }
 
-double BigInt::to_double() const noexcept {
-  if (is_zero())
-    return 0.0;
-  const auto sp = limbs_span();
-  double acc = 0.0;
-  // Start from the most-significant limb; only top 2 limbs affect 53-bit IEEE-754 mantissa.
-  const std::size_t top = sp.size();
-  const std::size_t start = top > 3 ? (top - 3) : 0;
-  for (std::size_t i = top; i > start; --i)
-    acc = std::ldexp(acc, 64) + static_cast<double>(sp[i - 1]);
-  if (start > 0)
-    acc = std::ldexp(acc, static_cast<int>(start * 64));
-  return is_negative_ ? -acc : acc;
-}
-
 bool BigInt::is_zero() const noexcept {
   return is_inline_ && inline_limb_ == 0U;
 }
