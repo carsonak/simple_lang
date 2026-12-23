@@ -48,7 +48,8 @@ std::string& chosen_triple() {
 /// @brief The default processor: a baseline every machine of the target's kind runs.
 /// @return Its name and no extra features.
 TargetCpu default_cpu() {
-  const Architecture& known = architecture_of(llvm::Triple(chosen_triple()));
+  const llvm::Triple triple(chosen_triple());
+  const Architecture& known = architecture_of(triple);
   return {known.baseline_cpu, known.baseline_features};
 }
 
