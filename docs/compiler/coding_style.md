@@ -8,7 +8,7 @@ The C++ code follows a mix of the [LLVM Coding Standards](https://llvm.org/docs/
 
 Both agree on 2 spaces and no tabs, namespaces that do not indent, sorted includes, include guards, no exceptions, no `dynamic_cast` or `typeid`, one-argument constructors that are `explicit`, early exits, and no `else` after `return`.
 
-The code is C++23 and uses it. Nothing is written in an older way for the sake of older compilers or standards.
+The code is C++23 and uses it: `std::expected`, ranges, concepts, designated initializers, `namespace slang::ast`. Nothing is written in an older way for the sake of older compilers or standards, and clang-tidy points out what has a newer form. Only the headers in `include/slang/runtime/` are C, because they describe the C ABI that compiled programs use.
 
 ## What Holds Here
 

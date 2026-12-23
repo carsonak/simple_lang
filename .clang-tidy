@@ -2,7 +2,9 @@
 # docs/compiler/coding_style.md that a tool can check.
 #
 # Whole groups are on where most of their checks find mistakes. The ones that are off
-# below contradict the coding style, or found nothing but noise here.
+# below contradict the coding style, or found nothing but noise here. Of modernize:
+# avoid-c-arrays also means `std::unique_ptr<T[]>`, macro-to-enum the C headers of the
+# runtime, and use-designated-initializers every row of a table such as the keywords.
 Checks: >-
   -*,
   bugprone-*,
@@ -45,9 +47,13 @@ Checks: >-
   misc-unused-alias-decls,
   misc-unused-parameters,
   misc-unused-using-decls,
-  modernize-use-nullptr,
-  modernize-use-override,
-  modernize-use-using,
+  modernize-*,
+  -modernize-avoid-c-arrays,
+  -modernize-macro-to-enum,
+  -modernize-return-braced-init-list,
+  -modernize-use-designated-initializers,
+  -modernize-use-nodiscard,
+  -modernize-use-trailing-return-type,
   readability-const-return-type,
   readability-container-contains,
   readability-container-size-empty,
@@ -87,6 +93,8 @@ CheckOptions:
   readability-identifier-naming.GlobalConstantCase: CamelCase
   readability-identifier-naming.GlobalConstantPrefix: k
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  # The headers of the runtime are C
+  modernize-use-using.IgnoreExternC: true
   # A class that says it cannot be copied cannot be moved either
   cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
