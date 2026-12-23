@@ -1,13 +1,12 @@
 /// @file
 /// @brief The calls that a coroutine is in, out of its frames.
 ///
-/// Only the innermost function of a coroutine is on a thread's stack, and none while it
-/// waits. Each frame knows which one called it, and from which line.
+/// Only the innermost function of a coroutine is on a thread's stack, and none while it waits. Each
+/// frame knows which one called it, and from which line.
 #ifndef SLANG_RUNTIME_CORO_CALL_PLACES_HPP
 #define SLANG_RUNTIME_CORO_CALL_PLACES_HPP
 
 #include "../call_place.hpp"
-
 #include "task.hpp"
 
 #include <cstddef>
@@ -23,8 +22,8 @@ inline constexpr std::size_t kMostCalls = 64;
 
 /// @brief The functions that wait for @p innermost to return. Safe in a signal handler.
 ///
-/// The frames have to stay meanwhile: call it on the thread that runs the task, or while
-/// the task is kept from going on.
+/// The frames have to stay meanwhile: call it on the thread that runs the task, or while the task
+/// is kept from going on.
 /// @param innermost Frame of the function that runs or waits.
 /// @param room Where they go, innermost first.
 /// @return How many there are.
@@ -41,8 +40,8 @@ inline constexpr std::size_t kMostCalls = 64;
 /// @return A line for each.
 [[nodiscard]] std::string describe_places(std::span<const CallPlace> calls);
 
-/// @brief How many calls tell a reader where he is: up to the first one that is not
-///        inside the standard library.
+/// @brief How many calls tell a reader where he is: up to the first one that is not inside the
+///        standard library.
 /// @param calls Innermost first.
 /// @return Their number.
 [[nodiscard]] std::size_t count_until_program(std::span<const CallPlace> calls) noexcept;

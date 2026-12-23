@@ -23,60 +23,55 @@
 
 namespace slang::rt {
 
-std::size_t FrameMemory::class_of(std::size_t bytes) noexcept
-{
-    const std::size_t rounded = std::bit_ceil(bytes < kSmallest ? kSmallest : bytes);
-    return static_cast<std::size_t>(std::countr_zero(rounded) -
-                                    std::countr_zero(kSmallest));
+std::size_t FrameMemory::class_of(std::size_t bytes) noexcept {
+  const std::size_t rounded = std::bit_ceil(bytes < kSmallest ? kSmallest : bytes);
+  return static_cast<std::size_t>(std::countr_zero(rounded) - std::countr_zero(kSmallest));
 }
 
-FrameMemory::~FrameMemory()
-{
-    for (SizeClass& size_class : classes_) {
-        while (size_class.first != nullptr) {
-            FreeBlock* const block = size_class.first;
-            size_class.first = block->next;
-            std::free(block);
-        }
+FrameMemory::~FrameMemory() {
+  for (SizeClass& size_class : classes_) {
+    while (size_class.first != nullptr) {
+      FreeBlock* const block = size_class.first;
+      size_class.first = block->next;
+      std::free(block);
     }
+  }
 }
 
-void* FrameMemory::allocate_unpooled(std::size_t bytes)
-{
-    // Rounded up like the pooled ones, so that any FrameMemory can keep it later.
-    const std::size_t index = class_of(bytes);
-    void* const block = std::malloc(index < kClasses ? kSmallest << index : bytes);
-    if (block == nullptr)
-        slang_rt_panic("RT0003", "out of memory for a coroutine");
-    return block;
+void* FrameMemory::allocate_unpooled(std::size_t bytes) {
+  // Rounded up like the pooled ones, so that any FrameMemory can keep it later.
+  const std::size_t index = class_of(bytes);
+  void* const block = std::malloc(index < kClasses ? kSmallest << index : bytes);
+  if (block == nullptr)
+    slang_rt_panic("RT0003", "out of memory for a coroutine");
+  return block;
 }
 
-void FrameMemory::free_unpooled(void* block) noexcept { std::free(block); }
-
-void* FrameMemory::allocate(std::size_t bytes)
-{
-    const std::size_t index = class_of(bytes);
-    if (index < kClasses && classes_[index].first != nullptr) {
-        SizeClass& size_class = classes_[index];
-        FreeBlock* const block = size_class.first;
-        size_class.first = block->next;
-        --size_class.count;
-        return block;
-    }
-    return allocate_unpooled(bytes);
+void FrameMemory::free_unpooled(void* block) noexcept {
+  std::free(block);
 }
 
-void FrameMemory::free(void* block, std::size_t bytes) noexcept
-{
-    const std::size_t index = class_of(bytes);
-    if (SLANG_KEEP_FRAMES == 0 || index >= kClasses ||
-        classes_[index].count >= kMostKept) {
-        std::free(block);
-        return;
-    }
+void* FrameMemory::allocate(std::size_t bytes) {
+  const std::size_t index = class_of(bytes);
+  if (index < kClasses && classes_[index].first != nullptr) {
     SizeClass& size_class = classes_[index];
-    size_class.first = new (block) FreeBlock{.next = size_class.first};
-    ++size_class.count;
+    FreeBlock* const block = size_class.first;
+    size_class.first = block->next;
+    --size_class.count;
+    return block;
+  }
+  return allocate_unpooled(bytes);
+}
+
+void FrameMemory::free(void* block, std::size_t bytes) noexcept {
+  const std::size_t index = class_of(bytes);
+  if (SLANG_KEEP_FRAMES == 0 || index >= kClasses || classes_[index].count >= kMostKept) {
+    std::free(block);
+    return;
+  }
+  SizeClass& size_class = classes_[index];
+  size_class.first = new (block) FreeBlock{.next = size_class.first};
+  ++size_class.count;
 }
 
 } // namespace slang::rt

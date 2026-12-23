@@ -18,19 +18,19 @@ namespace slang::rt {
 /// @brief `time.sleep(d)`
 class SleepOperation : public WaitOperation {
 public:
-    using WaitOperation::WaitOperation;
-    static constexpr WaitKind kKind = WaitKind::Time; ///< for reports
-    /// @brief Starts to sleep.
-    /// @param duration_ns How long; nothing is waited for when it is not above 0.
-    /// @return Whether the caller has to stop.
-    [[nodiscard]] bool start(std::int64_t duration_ns);
-    /// @brief Ends sleeping.
-    /// @param out Unused.
-    /// @return False when cancelled.
-    [[nodiscard]] bool finish(Nothing& out);
+  using WaitOperation::WaitOperation;
+  static constexpr WaitKind kKind = WaitKind::Time; ///< for reports
+  /// @brief Starts to sleep.
+  /// @param duration_ns How long; nothing is waited for when it is not above 0.
+  /// @return Whether the caller has to stop.
+  [[nodiscard]] bool start(std::int64_t duration_ns);
+  /// @brief Ends sleeping.
+  /// @param out Unused.
+  /// @return False when cancelled.
+  [[nodiscard]] bool finish(Nothing& out);
 
 private:
-    WaitNode timer_; // its record is set once it was started
+  WaitNode timer_; // its record is set once it was started
 };
 
 /// @brief The same for a thread that cannot stop its function. It needs no scheduler.

@@ -1,6 +1,5 @@
 /// @file
-/// @brief Runtime side of `std.sync`: locks on which a coroutine waits without holding a
-///        thread.
+/// @brief Runtime side of `std.sync`: locks on which a coroutine waits without holding a thread.
 ///
 /// Operations that may wait come as three functions, see `rt_coro.h`.
 #ifndef SLANG_RUNTIME_RT_SYNC_H

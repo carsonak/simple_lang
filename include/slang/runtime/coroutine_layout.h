@@ -1,11 +1,10 @@
 /// @file
 /// @brief Places and numbers that compiled coroutines and the runtime agree on.
 ///
-/// Compiled code sets a few fields of frames and tasks itself, because a call into the
-/// runtime at every call of a coroutine function would cost more than the call. Everything
-/// else goes through the functions of `rt_coro.h`. The runtime checks each number here
-/// against its own structures when it is compiled, so a change on one side only does not
-/// build.
+/// Compiled code sets a few fields of frames and tasks itself, because a call into the runtime at
+/// every call of a coroutine function would cost more than the call. Everything else goes through
+/// the functions of `rt_coro.h`. The runtime checks each number here against its own structures
+/// when it is compiled, so a change on one side only does not build.
 #ifndef SLANG_RUNTIME_COROUTINE_LAYOUT_H
 #define SLANG_RUNTIME_COROUTINE_LAYOUT_H
 

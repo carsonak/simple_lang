@@ -1,14 +1,13 @@
 /// @file
 /// @brief What the rest of the runtime wants to know about threads and turns.
 ///
-/// Purpose: stack checks, call traces and profiles follow a coroutine from thread to
-/// thread. The scheduler says here when that happens and knows nothing about them, so it
-/// can be tested without them.
+/// Purpose: stack checks, call traces and profiles follow a coroutine from thread to thread. The
+/// scheduler says here when that happens and knows nothing about them, so it can be tested without
+/// them.
 #ifndef SLANG_RUNTIME_CORO_TURN_HOOKS_HPP
 #define SLANG_RUNTIME_CORO_TURN_HOOKS_HPP
 
 #include "../call_place.hpp"
-
 #include "task.hpp"
 
 #include <cstddef>
@@ -42,8 +41,7 @@ void on_task_yields() noexcept;
 /// @brief The calls on the stack of the calling thread, those of the runtime included.
 /// @param room Where they go, most recent call first.
 /// @return How many there are.
-[[nodiscard]] std::size_t
-capture_calls_of_this_thread(std::span<CallPlace> room) noexcept;
+[[nodiscard]] std::size_t capture_calls_of_this_thread(std::span<CallPlace> room) noexcept;
 
 /// @brief Describes calls of capture_calls_of_this_thread().
 /// @param calls The calls.

@@ -32,12 +32,12 @@ std::int64_t run_main_task(FrameHeader& first_frame, std::int64_t (*status_of)(v
 /// @param wait How long, and what to report.
 void set_exit_wait(const ExitWait& wait);
 
-/// @brief Called when `main` has returned: cancels detached tasks, waits for them as
-///        exit_wait.hpp says, and ends the threads. A later task starts anew.
+/// @brief Called when `main` has returned: cancels detached tasks, waits for them as exit_wait.hpp
+///        says, and ends the threads. A later task starts anew.
 ///
 /// A test stops with RT0027 when it leaves tasks behind that wait forever or do not end.
-/// @return False when some tasks did not stop in time, also when called again. Their
-///         threads still run, so the process has to end with end_this_process().
+/// @return False when some tasks did not stop in time, also when called again. Their threads still
+///         run, so the process has to end with end_this_process().
 [[nodiscard]] bool end_program();
 
 } // namespace slang::rt

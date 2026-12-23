@@ -5,13 +5,13 @@
 ///
 /// - `T NAME(arguments)` blocks the calling thread. Plain functions call it.
 /// - `int32_t NAME_start(storage, task, arguments)` begins it in a coroutine. `storage` is
-///   `SLANG_WAIT_OPERATION_BYTES` of the frame. 1 means: stop, and go on with the next
-///   function when resumed. 0 means: go on with it at once.
-/// - `int32_t NAME_finish(storage, T* result)` ends it. 1 means that the coroutine was
-///   cancelled: `result` is not set, and it has to leave. `result` may be null.
+///   `SLANG_WAIT_OPERATION_BYTES` of the frame. 1 means: stop, and go on with the next function
+///   when resumed. 0 means: go on with it at once.
+/// - `int32_t NAME_finish(storage, T* result)` ends it. 1 means that the coroutine was cancelled:
+///   `result` is not set, and it has to leave. `result` may be null.
 ///
-/// SLANG_WAIT_OPERATION declares all three. The places that compiled code reads and writes
-/// itself are in `coroutine_layout.h`.
+/// SLANG_WAIT_OPERATION declares all three. The places that compiled code reads and writes itself
+/// are in `coroutine_layout.h`.
 #ifndef SLANG_RUNTIME_RT_CORO_H
 #define SLANG_RUNTIME_RT_CORO_H
 
@@ -28,10 +28,10 @@ typedef struct SlangFrame SlangFrame;
 typedef void (*SlangValueDtor)(void* value);
 
 /// Declares the three functions of an operation, see the head of this file.
-#define SLANG_WAIT_OPERATION(result, name, ...)                                        \
-    result name(__VA_ARGS__);                                                          \
-    int32_t name##_start(void* storage, SlangTask* task, __VA_ARGS__);                 \
-    int32_t name##_finish(void* storage, void* out)
+#define SLANG_WAIT_OPERATION(result, name, ...)                                                    \
+  result name(__VA_ARGS__);                                                                        \
+  int32_t name##_start(void* storage, SlangTask* task, __VA_ARGS__);                               \
+  int32_t name##_finish(void* storage, void* out)
 
 /// @name Frames
 /// @{
@@ -65,22 +65,21 @@ void slang_rt_coro_cleanup_leave(SlangFrame* frame);
 void slang_rt_coro_leave_cancelled(SlangFrame* frame);
 /// @brief Runs `main` until it has ended.
 ///
-/// Does not return when `main` has ended on another thread and the calling one is stuck in
-/// a coroutine that does not stop: the process then ends as after slang_rt_tasks_finish().
+/// Does not return when `main` has ended on another thread and the calling one is stuck in a
+/// coroutine that does not stop: the process then ends as after slang_rt_tasks_finish().
 /// @param frame Its frame, not begun yet.
-/// @param status_of Makes the exit status out of the result and destroys the result. Called
-///        once, on any thread.
+/// @param status_of Makes the exit status out of the result and destroys the result. Called once,
+///        on any thread.
 /// @param result Where the frame puts the result; may be null.
 /// @return The status.
-int64_t slang_rt_coro_run_main(SlangFrame* frame, int64_t (*status_of)(void* result),
-                               void* result);
-/// @brief Cancels the coroutines that still run after `main` has returned, and waits for
-///        their destructors, but not forever.
+int64_t slang_rt_coro_run_main(SlangFrame* frame, int64_t (*status_of)(void* result), void* result);
+/// @brief Cancels the coroutines that still run after `main` has returned, and waits for their
+///        destructors, but not forever.
 ///
-/// Whoever takes long is reported on standard error. The environment sets the times and
-/// how much is told: `SLANG_EXIT_TIMEOUT_MS`, `SLANG_EXIT_REPORT_MS`, `SLANG_EXIT_DETAIL`.
-/// @return 0 when some did not stop in time. They still run, so the process has to end
-///         with slang_rt_process_exit(), without destroying anything.
+/// Whoever takes long is reported on standard error. The environment sets the times and how much is
+/// told: `SLANG_EXIT_TIMEOUT_MS`, `SLANG_EXIT_REPORT_MS`, `SLANG_EXIT_DETAIL`.
+/// @return 0 when some did not stop in time. They still run, so the process has to end with
+///         slang_rt_process_exit(), without destroying anything.
 int32_t slang_rt_tasks_finish(void);
 
 /// @name What slang_rt_tasks_finish() tells about coroutines that take long
@@ -123,13 +122,12 @@ void slang_rt_task_request_cancel(SlangTask* task);
 /// @brief Lets a task run on without its handle.
 /// @param task The handle; it is gone afterwards.
 void slang_rt_task_detach(SlangTask* task);
-/// Waits for @p task and moves its result to @p result. Gives 0 when the task was
-/// cancelled and has none. The handle is gone, unless the wait itself was cancelled.
+/// Waits for @p task and moves its result to @p result. Gives 0 when the task was cancelled and has
+/// none. The handle is gone, unless the wait itself was cancelled.
 SLANG_WAIT_OPERATION(int32_t, slang_rt_task_wait, SlangTask* target, void* result);
-/// Waits until @p target is done, at most @p duration_ns nanoseconds. Gives whether it is
-/// done. The handle stays.
-SLANG_WAIT_OPERATION(int32_t, slang_rt_task_done_within, SlangTask* target,
-                     int64_t duration_ns);
+/// Waits until @p target is done, at most @p duration_ns nanoseconds. Gives whether it is done. The
+/// handle stays.
+SLANG_WAIT_OPERATION(int32_t, slang_rt_task_done_within, SlangTask* target, int64_t duration_ns);
 /// Cancels @p task, waits for its destructors and frees it.
 SLANG_WAIT_OPERATION(void, slang_rt_task_drop, SlangTask* target);
 
@@ -167,8 +165,7 @@ SLANG_WAIT_OPERATION(void, slang_rt_chan_send, SlangChan* ch, void* value);
 SLANG_WAIT_OPERATION(int32_t, slang_rt_chan_recv, SlangChan* ch, void* value);
 /// Waits for the first of @p count arms, and gives its number, or -1 for the default.
 /// `coroutine_layout.h` describes an arm.
-SLANG_WAIT_OPERATION(int32_t, slang_rt_select, void* arms, uint32_t count,
-                     int32_t has_default);
+SLANG_WAIT_OPERATION(int32_t, slang_rt_select, void* arms, uint32_t count, int32_t has_default);
 
 /// @}
 /// @name Time

@@ -23,8 +23,8 @@ void init_target_once();
 /// @param level Optimisation level, which sets how hard code generation tries.
 /// @param options Options such as where stack sizes are written.
 /// @return The machine, or why LLVM could not make one.
-/// @note The optimiser needs it too: without it LLVM knows no vector
-///       registers and no costs of the target, and vectorizes nothing.
+/// @note The optimiser needs it too: without it LLVM knows no vector registers and no costs of the
+///       target, and vectorizes nothing.
 [[nodiscard]] std::expected<std::unique_ptr<llvm::TargetMachine>, std::string>
 make_target_machine(OptLevel level, const llvm::TargetOptions& options = {});
 

@@ -8,8 +8,8 @@
 ///     while ((n = slang_rt_io_try_read(io, buf, len, &seen)) == SLANG_IO_NOT_NOW)
 ///         slang_rt_io_wait(io, SLANG_IO_READ, seen);
 ///
-/// `seen` makes sure that a change between the two calls is not missed. After a cancelled
-/// wait nothing has been read, and the buffer is not touched any more.
+/// `seen` makes sure that a change between the two calls is not missed. After a cancelled wait
+/// nothing has been read, and the buffer is not touched any more.
 #ifndef SLANG_RUNTIME_RT_IO_H
 #define SLANG_RUNTIME_RT_IO_H
 

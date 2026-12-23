@@ -1,9 +1,9 @@
 /// @file
 /// @brief Names for Clang's thread safety annotations, empty for other compilers.
 ///
-/// They make "this member is only touched under that lock" a compile error instead
-/// of a comment. `-Wthread-safety` checks them; it sees one function at a time and
-/// knows nothing about the order of locks, so the simulator still has to.
+/// They make "this member is only touched under that lock" a compile error instead of a comment.
+/// `-Wthread-safety` checks them; it sees one function at a time and knows nothing about the order
+/// of locks, so the simulator still has to.
 #ifndef SLANG_RUNTIME_CORO_THREAD_SAFETY_HPP
 #define SLANG_RUNTIME_CORO_THREAD_SAFETY_HPP
 

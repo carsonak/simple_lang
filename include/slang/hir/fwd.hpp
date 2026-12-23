@@ -4,12 +4,12 @@
 #ifndef SLANG_HIR_FWD_HPP
 #define SLANG_HIR_FWD_HPP
 
+#include "slang/bigint/bigint.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <variant>
-
-#include "slang/bigint/bigint.hpp"
 
 namespace slang::hir {
 
@@ -34,25 +34,21 @@ using LocalId = std::uint32_t;
 inline constexpr LocalId kInvalidLocalId = UINT32_MAX;
 
 /// @brief Compile-time evaluated constant value stored on `const` declarations and folded literals.
-using ConstValue =
-    std::variant<std::monostate, BigInt, double, bool, std::uint32_t, std::string>;
+using ConstValue = std::variant<std::monostate, BigInt, double, bool, std::uint32_t, std::string>;
 
 } // namespace slang::hir
 
 /// @cond
-template <>
-struct std::default_delete<slang::hir::HirExpr> {
-    void operator()(const slang::hir::HirExpr* p) const noexcept;
+template <> struct std::default_delete<slang::hir::HirExpr> {
+  void operator()(const slang::hir::HirExpr* p) const noexcept;
 };
 
-template <>
-struct std::default_delete<slang::hir::HirStmt> {
-    void operator()(const slang::hir::HirStmt* p) const noexcept;
+template <> struct std::default_delete<slang::hir::HirStmt> {
+  void operator()(const slang::hir::HirStmt* p) const noexcept;
 };
 
-template <>
-struct std::default_delete<slang::hir::HirBlock> {
-    void operator()(const slang::hir::HirBlock* p) const noexcept;
+template <> struct std::default_delete<slang::hir::HirBlock> {
+  void operator()(const slang::hir::HirBlock* p) const noexcept;
 };
 /// @endcond
 

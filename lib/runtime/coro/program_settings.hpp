@@ -8,10 +8,10 @@
 
 namespace slang::rt {
 
-/// @brief Reads `SLANG_WORKERS`, `SLANG_MAX_THREADS`, `SLANG_WORKER_STACK_KB`,
-///        `SLANG_NO_MONITOR` and `SLANG_SCHED_SEED`.
-/// @return Settings; by default a worker for each processor core that the system lets
-///         this process use.
+/// @brief Reads `SLANG_WORKERS`, `SLANG_MAX_THREADS`, `SLANG_WORKER_STACK_KB`, `SLANG_NO_MONITOR`
+///        and `SLANG_SCHED_SEED`.
+/// @return Settings; by default a worker for each processor core that the system lets this process
+///         use.
 [[nodiscard]] SchedulerSettings read_program_settings();
 
 /// @brief Reads `SLANG_EXIT_TIMEOUT_MS`, `SLANG_EXIT_REPORT_MS` and `SLANG_EXIT_DETAIL`.

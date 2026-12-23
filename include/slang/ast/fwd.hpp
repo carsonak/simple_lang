@@ -4,8 +4,6 @@
 #ifndef SLANG_AST_FWD_HPP
 #define SLANG_AST_FWD_HPP
 
-
-
 namespace slang::ast {
 
 struct TypeNode;

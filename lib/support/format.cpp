@@ -5,9 +5,8 @@
 
 namespace slang::support {
 
-std::string vformat(std::string_view text, std::format_args args)
-{
-    return std::vformat(text, args);
+std::string vformat(std::string_view text, std::format_args args) {
+  return std::vformat(text, args);
 }
 
 } // namespace slang::support

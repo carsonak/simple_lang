@@ -36,23 +36,21 @@ SlangBigInt* slang_rt_bigint_from_decimal(const char* text, int64_t len)
 /// @param buf Output buffer, filled only when it is large enough.
 /// @param cap Capacity of @p buf in bytes.
 /// @return Length of the decimal form in bytes.
-int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf,
-                                   int64_t cap)
+int64_t slang_rt_bigint_to_decimal(const SlangBigInt* value, uint8_t* buf, int64_t cap)
     SLANG_ACCESS(write_only, 2, 3);
 
-/// @brief Parses a decimal floating-point number that fills @p text, with
-///        correct rounding: JSON numbers and `f64.from_str`.
+/// @brief Parses a decimal floating-point number that fills @p text, with correct rounding: JSON
+///        numbers and `f64.from_str`.
 /// @param text The number, with an optional sign; `inf` and `nan` too.
 /// @param len Byte length of @p text.
-/// @param out Receives the result; values too small to represent become zero
-///        or a subnormal number.
-/// @return `1` on success, `0` when the magnitude is too large, `-1` when
-///         @p text is no number or has more after it.
+/// @param out Receives the result; values too small to represent become zero or a subnormal number.
+/// @return `1` on success, `0` when the magnitude is too large, `-1` when @p text is no number or
+///         has more after it.
 int32_t slang_rt_parse_f64(const char* text, int64_t len, double* out)
     SLANG_ACCESS(read_only, 1, 2);
 
-/// @brief Writes the shortest decimal form that reads back as @p value, always
-///        with a fraction or an exponent.
+/// @brief Writes the shortest decimal form that reads back as @p value, always with a fraction or
+///        an exponent.
 /// @param value Finite number.
 /// @param buf Output buffer of at least 32 bytes.
 /// @return Number of bytes written.
@@ -61,18 +59,16 @@ int64_t slang_rt_format_f64(double value, uint8_t* buf);
 /// @brief Finds how much of @p len bytes at @p ptr is well-formed UTF-8.
 /// @param ptr Bytes to check.
 /// @param len Byte count.
-/// @return Number of bytes before the first that does not belong to a
-///         character; @p len when all do.
-int64_t slang_rt_utf8_prefix(const uint8_t* ptr, int64_t len)
-    SLANG_ACCESS(read_only, 1, 2);
+/// @return Number of bytes before the first that does not belong to a character; @p len when all
+///         do.
+int64_t slang_rt_utf8_prefix(const uint8_t* ptr, int64_t len) SLANG_ACCESS(read_only, 1, 2);
 
 /// @brief Stops the program because a text is cut inside a character (`RT0020`).
 /// @param ptr The whole text.
 /// @param len Its byte count.
 /// @param at Where it is cut; not at the start or end of a character.
 /// @param place Where in the source, or an empty string.
-void slang_rt_text_cut(const uint8_t* ptr, int64_t len, int64_t at,
-                       const char* place);
+void slang_rt_text_cut(const uint8_t* ptr, int64_t len, int64_t at, const char* place);
 
 /// @brief Clones an existing SlangBigInt handle.
 /// @param src Source handle.
@@ -118,8 +114,7 @@ SlangBigInt* slang_rt_bigint_mod(const SlangBigInt* a, const SlangBigInt* b);
 /// @param exp Exponent. A negative one, or one that gives more than 2^30 bits,
 ///            stops the program (`RT0005`).
 /// @return New value.
-SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base,
-                                 const SlangBigInt* exp);
+SlangBigInt* slang_rt_bigint_pow(const SlangBigInt* base, const SlangBigInt* exp);
 
 /// @brief Computes `a & b` on the two's-complement values.
 /// @param a Left operand.
@@ -139,21 +134,18 @@ SlangBigInt* slang_rt_bigint_or(const SlangBigInt* a, const SlangBigInt* b);
 /// @return Result handle.
 SlangBigInt* slang_rt_bigint_xor(const SlangBigInt* a, const SlangBigInt* b);
 
-/// @brief Computes `a << amount`; panics with `RT0005` when @p amount is
-///        negative or too large to hold.
+/// @brief Computes `a << amount`; panics with `RT0005` when @p amount is negative or too large to
+///        hold.
 /// @param a Operand.
 /// @param amount Number of bits.
 /// @return Result handle.
-SlangBigInt* slang_rt_bigint_shl(const SlangBigInt* a,
-                                 const SlangBigInt* amount);
+SlangBigInt* slang_rt_bigint_shl(const SlangBigInt* a, const SlangBigInt* amount);
 
-/// @brief Computes `a >> amount`, rounding down; panics with `RT0005` when
-///        @p amount is negative.
+/// @brief Computes `a >> amount`, rounding down; panics with `RT0005` when @p amount is negative.
 /// @param a Operand.
 /// @param amount Number of bits.
 /// @return Result handle.
-SlangBigInt* slang_rt_bigint_shr(const SlangBigInt* a,
-                                 const SlangBigInt* amount);
+SlangBigInt* slang_rt_bigint_shr(const SlangBigInt* a, const SlangBigInt* amount);
 
 /// @brief Computes `~a`.
 /// @param a Operand.
@@ -177,20 +169,17 @@ int32_t slang_rt_bigint_cmp(const SlangBigInt* a, const SlangBigInt* b);
 int64_t slang_rt_bigint_to_i64(const SlangBigInt* a);
 
 /// @brief Creates a SlangBigInt from a fixed-width integer of any size.
-/// @param words Two's complement value, lowest word first, sign- or
-///        zero-extended to whole words.
+/// @param words Two's complement value, lowest word first, sign- or zero-extended to whole words.
 /// @param count Number of words.
 /// @param is_signed `1` when the highest bit is a sign.
 /// @return Newly allocated SlangBigInt handle.
-SlangBigInt* slang_rt_bigint_from_words(const uint64_t* words, int64_t count,
-                                        int32_t is_signed);
+SlangBigInt* slang_rt_bigint_from_words(const uint64_t* words, int64_t count, int32_t is_signed);
 
 /// @brief Writes @p a as a fixed-width integer, dropping bits that do not fit.
 /// @param a Operand.
 /// @param words Receives the two's complement value, lowest word first.
 /// @param count Number of words.
-void slang_rt_bigint_to_words(const SlangBigInt* a, uint64_t* words,
-                              int64_t count);
+void slang_rt_bigint_to_words(const SlangBigInt* a, uint64_t* words, int64_t count);
 
 /// @brief Creates a SlangBigInt from a float, dropping the fraction.
 /// @param value Number (panics with `RT0006` on NaN and infinity).
@@ -302,8 +291,7 @@ SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits);
 /// @param value Non-null SlangBigInt handle.
 /// @param prec_bits Significand precision in bits (`<= 0` uses default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value,
-                                             int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t prec_bits);
 
 /// @brief Clones an existing SlangBigFloat handle.
 /// @param src Source handle (`NULL` clones as zero).
@@ -318,29 +306,25 @@ void slang_rt_bigfloat_drop(SlangBigFloat* val);
 /// @param a Left operand.
 /// @param b Right operand.
 /// @return Sum handle.
-SlangBigFloat* slang_rt_bigfloat_add(const SlangBigFloat* a,
-                                     const SlangBigFloat* b);
+SlangBigFloat* slang_rt_bigfloat_add(const SlangBigFloat* a, const SlangBigFloat* b);
 
 /// @brief Computes `a - b` returning a new SlangBigFloat handle.
 /// @param a Left operand.
 /// @param b Right operand.
 /// @return Difference handle.
-SlangBigFloat* slang_rt_bigfloat_sub(const SlangBigFloat* a,
-                                     const SlangBigFloat* b);
+SlangBigFloat* slang_rt_bigfloat_sub(const SlangBigFloat* a, const SlangBigFloat* b);
 
 /// @brief Computes `a * b` returning a new SlangBigFloat handle.
 /// @param a Left operand.
 /// @param b Right operand.
 /// @return Product handle.
-SlangBigFloat* slang_rt_bigfloat_mul(const SlangBigFloat* a,
-                                     const SlangBigFloat* b);
+SlangBigFloat* slang_rt_bigfloat_mul(const SlangBigFloat* a, const SlangBigFloat* b);
 
 /// @brief Computes `a / b` returning a new SlangBigFloat handle.
 /// @param a Dividend.
 /// @param b Non-zero divisor.
 /// @return Quotient handle.
-SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a,
-                                     const SlangBigFloat* b);
+SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a, const SlangBigFloat* b);
 
 /// @brief Computes unary `-a` for SlangBigFloat.
 /// @param a Operand.

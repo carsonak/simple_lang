@@ -35,8 +35,7 @@ int32_t slang_rt_os_listen(int32_t fd, int32_t backlog);
 /// @param out_ip_be Optional output for peer IPv4 address in network byte order.
 /// @param out_port Optional output for peer port in host byte order.
 /// @return Accepted client fd on success, or `-errno` (e.g. `-EAGAIN`) on failure.
-int32_t slang_rt_os_accept(int32_t fd, uint32_t* out_ip_be,
-                           uint16_t* out_port);
+int32_t slang_rt_os_accept(int32_t fd, uint32_t* out_ip_be, uint16_t* out_port);
 
 /// @brief Initiates a non-blocking IPv4 connection on @p fd.
 /// @param fd Socket file descriptor.
@@ -52,8 +51,8 @@ int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint16_t port);
 /// @param ip_be Target IPv4 address in network byte order.
 /// @param port Target port in host byte order.
 /// @return Bytes sent on success, or `-errno` on failure.
-int64_t slang_rt_os_sendto_v4(int32_t fd, const uint8_t* buf, int64_t len,
-                              uint32_t ip_be, uint16_t port);
+int64_t slang_rt_os_sendto_v4(int32_t fd, const uint8_t* buf, int64_t len, uint32_t ip_be,
+                              uint16_t port);
 
 /// @brief Receives a UDP datagram and records the peer IPv4 endpoint.
 /// @param fd Socket file descriptor.
@@ -62,8 +61,8 @@ int64_t slang_rt_os_sendto_v4(int32_t fd, const uint8_t* buf, int64_t len,
 /// @param out_ip_be Optional output for peer IPv4 address in network byte order.
 /// @param out_port Optional output for peer port in host byte order.
 /// @return Bytes received on success, or `-errno` on failure.
-int64_t slang_rt_os_recvfrom_v4(int32_t fd, uint8_t* buf, int64_t len,
-                                uint32_t* out_ip_be, uint16_t* out_port);
+int64_t slang_rt_os_recvfrom_v4(int32_t fd, uint8_t* buf, int64_t len, uint32_t* out_ip_be,
+                                uint16_t* out_port);
 
 /// @brief Sets an integer socket option (`SO_REUSEADDR`, `TCP_NODELAY`, etc.).
 /// @param fd Socket file descriptor.
@@ -71,8 +70,7 @@ int64_t slang_rt_os_recvfrom_v4(int32_t fd, uint8_t* buf, int64_t len,
 /// @param optname Option constant (`1` = `SO_REUSEADDR`, `2` = `TCP_NODELAY`).
 /// @param val Integer option value.
 /// @return `0` on success, or `-errno` on failure.
-int32_t slang_rt_os_setsockopt_int(int32_t fd, int32_t level, int32_t optname,
-                                   int32_t val);
+int32_t slang_rt_os_setsockopt_int(int32_t fd, int32_t level, int32_t optname, int32_t val);
 
 /// @brief Queries the bound local IPv4 port (useful after binding port `0`).
 /// @param fd Socket file descriptor.

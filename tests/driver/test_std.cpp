@@ -1,8 +1,15 @@
 /// @file
 /// @brief The standard library, run through the driver.
 
-#include <catch2/catch_test_macros.hpp>
 #include "../support/temp_dir.hpp"
+#include "std_program.hpp"
+
+#include "slang/diag/diagnostic.hpp"
+#include "slang/driver/driver.hpp"
+#include "slang/lexer/lexer.hpp"
+#include "slang/source/source_buffer.hpp"
+
+#include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -11,112 +18,104 @@
 #include <sstream>
 #include <string>
 
-#include "slang/diag/diagnostic.hpp"
-#include "slang/driver/driver.hpp"
-#include "slang/lexer/lexer.hpp"
-#include "slang/source/source_buffer.hpp"
-#include "std_program.hpp"
-
 using namespace slang::driver;
 using namespace slang::support;
 
-TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
-          "[driver][std][e2e]")
-{
-    namespace fs = std::filesystem;
-    const fs::path std_dir = SLANG_SOURCE_STD_DIR;
+TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E", "[driver][std][e2e]") {
+  namespace fs = std::filesystem;
+  const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
-    const fs::path tmp = slang::test_support::unique_temp_dir("slang_std_phase3_test");
-    std::error_code ec;
-    fs::remove_all(tmp, ec);
-    fs::create_directories(tmp, ec);
+  const fs::path tmp = slang::test_support::unique_temp_dir("slang_std_phase3_test");
+  std::error_code ec;
+  fs::remove_all(tmp, ec);
+  fs::create_directories(tmp, ec);
 
-    const fs::path main_sl = tmp / "main.sl";
-    {
-        std::ofstream f(main_sl);
-        f << "import std.core;\n"
-          << "import std.collections;\n"
-          << "import std.io;\n"
-          << "import std.env;\n"
-          << "import std.sync;\n\n"
-          << "fun main() -> i64 {\n"
-          << "    var v = collections.Vec![i64](cap: 4);\n"
-          << "    v.push(30);\n"
-          << "    v.push(10);\n"
-          << "    v.push(20);\n"
-          << "    collections.sort_by(v[..], core.compare![i64]);\n"
-          << "    const v0 = match v.get(0) {\n"
-          << "        core.Option.Some(x) => x.*,\n"
-          << "        core.Option.None => 0,\n"
-          << "    };\n\n"
-          << "    var hm = collections.HashMap![str, i64](cap: 8);\n"
-          << "    _ = hm.insert(\"alpha\", 7);\n"
-          << "    _ = hm.insert(\"beta\", 13);\n"
-          << "    const hv = match hm.get(\"alpha\") {\n"
-          << "        core.Option.Some(x) => x.*,\n"
-          << "        core.Option.None => 0,\n"
-          << "    };\n\n"
-          << "    var dq = collections.Deque![i64](cap: 4);\n"
-          << "    dq.push_back(5);\n"
-          << "    dq.push_front(2);\n"
-          << "    const dq_f = match dq.pop_front() {\n"
-          << "        core.Option.Some(x) => x,\n"
-          << "        core.Option.None => 0,\n"
-          << "    };\n\n"
-          << "    var hp = collections.BinaryHeap![i64](cap: 4);\n"
-          << "    hp.push(3);\n"
-          << "    hp.push(9);\n"
-          << "    hp.push(1);\n"
-          << "    const hp_top = match hp.pop() {\n"
-          << "        core.Option.Some(x) => x,\n"
-          << "        core.Option.None => 0,\n"
-          << "    };\n\n"
-          << "    var sb = String();\n"
-          << "    sb.push_str(\"ok\");\n\n"
-          << "    var cur = io.Cursor(sb as []u8);\n"
-          << "    const has_cwd = env.cwd().is_ok();\n\n"
-          << "    var mu = sync.Mutex![i64](40);\n"
-          << "    {\n"
-          << "        var g = mu.lock();\n"
-          << "        g.* = g.* + 2;\n"
-          << "    }\n"
-          << "    const mu_v = mu.lock().*;\n\n"
-          << "    var at = sync.Atomic(initial: 5);\n"
-          << "    _ = at.fetch_add(3);\n\n"
-          << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
-          << "    return v0 + hv + dq_f + hp_top + (cur.position() as i64) + (sb.len() as i64) + mu_v + at.load() + cwd_bonus;\n"
-          << "}\n";
-    }
+  const fs::path main_sl = tmp / "main.sl";
+  {
+    std::ofstream f(main_sl);
+    f << "import std.core;\n"
+      << "import std.collections;\n"
+      << "import std.io;\n"
+      << "import std.env;\n"
+      << "import std.sync;\n\n"
+      << "fun main() -> i64 {\n"
+      << "    var v = collections.Vec![i64](cap: 4);\n"
+      << "    v.push(30);\n"
+      << "    v.push(10);\n"
+      << "    v.push(20);\n"
+      << "    collections.sort_by(v[..], core.compare![i64]);\n"
+      << "    const v0 = match v.get(0) {\n"
+      << "        core.Option.Some(x) => x.*,\n"
+      << "        core.Option.None => 0,\n"
+      << "    };\n\n"
+      << "    var hm = collections.HashMap![str, i64](cap: 8);\n"
+      << "    _ = hm.insert(\"alpha\", 7);\n"
+      << "    _ = hm.insert(\"beta\", 13);\n"
+      << "    const hv = match hm.get(\"alpha\") {\n"
+      << "        core.Option.Some(x) => x.*,\n"
+      << "        core.Option.None => 0,\n"
+      << "    };\n\n"
+      << "    var dq = collections.Deque![i64](cap: 4);\n"
+      << "    dq.push_back(5);\n"
+      << "    dq.push_front(2);\n"
+      << "    const dq_f = match dq.pop_front() {\n"
+      << "        core.Option.Some(x) => x,\n"
+      << "        core.Option.None => 0,\n"
+      << "    };\n\n"
+      << "    var hp = collections.BinaryHeap![i64](cap: 4);\n"
+      << "    hp.push(3);\n"
+      << "    hp.push(9);\n"
+      << "    hp.push(1);\n"
+      << "    const hp_top = match hp.pop() {\n"
+      << "        core.Option.Some(x) => x,\n"
+      << "        core.Option.None => 0,\n"
+      << "    };\n\n"
+      << "    var sb = String();\n"
+      << "    sb.push_str(\"ok\");\n\n"
+      << "    var cur = io.Cursor(sb as []u8);\n"
+      << "    const has_cwd = env.cwd().is_ok();\n\n"
+      << "    var mu = sync.Mutex![i64](40);\n"
+      << "    {\n"
+      << "        var g = mu.lock();\n"
+      << "        g.* = g.* + 2;\n"
+      << "    }\n"
+      << "    const mu_v = mu.lock().*;\n\n"
+      << "    var at = sync.Atomic(initial: 5);\n"
+      << "    _ = at.fetch_add(3);\n\n"
+      << "    const cwd_bonus: i64 = if has_cwd { yield 1; } else { yield 0; };\n"
+      << "    return v0 + hv + dq_f + hp_top + (cur.position() as i64) + (sb.len() as i64) + mu_v "
+         "+ at.load() + cwd_bonus;\n"
+      << "}\n";
+  }
 
-    const fs::path exe_out = tmp / "std_test_bin";
-    DriverOptions opts;
-    opts.command = slang::driver::Command::Build;
-    opts.allow_unused = true; // Not what this test is about.
-    opts.std_path = std_dir.string();
-    opts.output_path = exe_out.string();
-    opts.input_files = {main_sl.string()};
-    Driver driver(opts);
-    std::istringstream in;
-    std::ostringstream out;
-    std::ostringstream err;
-    CHECK(driver.run(in, out, err) == 0);
-    CHECK(err.str() == "");
-    REQUIRE(fs::exists(exe_out));
+  const fs::path exe_out = tmp / "std_test_bin";
+  DriverOptions opts;
+  opts.command = slang::driver::Command::Build;
+  opts.allow_unused = true; // Not what this test is about.
+  opts.std_path = std_dir.string();
+  opts.output_path = exe_out.string();
+  opts.input_files = {main_sl.string()};
+  Driver driver(opts);
+  std::istringstream in;
+  std::ostringstream out;
+  std::ostringstream err;
+  CHECK(driver.run(in, out, err) == 0);
+  CHECK(err.str() == "");
+  REQUIRE(fs::exists(exe_out));
 
-    const int rc = std::system(exe_out.string().c_str());
-    CHECK(WIFEXITED(rc));
-    // v0(10) + hv(7) + dq_f(2) + hp_top(9) + cur_pos(0) + sb_len(2) + mu_v(42) + at(8) + cwd(1) = 81
-    CHECK(WEXITSTATUS(rc) == 81);
+  const int rc = std::system(exe_out.string().c_str());
+  CHECK(WIFEXITED(rc));
+  // v0(10) + hv(7) + dq_f(2) + hp_top(9) + cur_pos(0) + sb_len(2) + mu_v(42) + at(8) + cwd(1) = 81
+  CHECK(WEXITSTATUS(rc) == 81);
 
-    fs::remove_all(tmp, ec);
+  fs::remove_all(tmp, ec);
 }
 
 TEST_CASE("std containers, Rc, and Mutex own and destroy their elements",
-          "[driver][std][e2e][ownership]")
-{
-    // Destructors append their id as a digit to `log`; a non-zero result names
-    // the first failed check. Every D shares `log`, so it is a Cell.
-    CHECK(run_std_program("slang_std_ownership_test", R"SL(import std.core;
+          "[driver][std][e2e][ownership]") {
+  // Destructors append their id as a digit to `log`; a non-zero result names the first failed
+  // check. Every D shares `log`, so it is a Cell.
+  CHECK(run_std_program("slang_std_ownership_test", R"SL(import std.core;
 import std.collections;
 import std.sync;
 
@@ -189,10 +188,9 @@ fun main() -> i64 {
 }
 
 TEST_CASE("std.fs reads, writes, and replaces files without leaving debris",
-          "[driver][std][e2e][fs]")
-{
-    // A non-zero result names the first failed check; 99 is an I/O error.
-    CHECK(run_std_program("slang_std_fs_test", R"SL(import std.core;
+          "[driver][std][e2e][fs]") {
+  // A non-zero result names the first failed check; 99 is an I/O error.
+  CHECK(run_std_program("slang_std_fs_test", R"SL(import std.core;
 import std.collections;
 import std.io;
 import std.fs;
@@ -278,10 +276,8 @@ fun main() -> i64 {
 )SL") == 0);
 }
 
-TEST_CASE("Buffered readers and writers wrap any reader or writer",
-          "[driver][std][e2e][io]")
-{
-    CHECK(run_std_program("slang_std_buffered_io_test", R"SL(import std.core;
+TEST_CASE("Buffered readers and writers wrap any reader or writer", "[driver][std][e2e][io]") {
+  CHECK(run_std_program("slang_std_buffered_io_test", R"SL(import std.core;
 import std.collections;
 import std.fs;
 import std.io;
@@ -355,9 +351,8 @@ fun main() -> i64 { return match run() { core.Result.Ok(n) => n, core.Result.Err
 }
 
 TEST_CASE("Enum methods and the Option and Result helpers move their payloads",
-          "[driver][std][e2e][enum]")
-{
-    CHECK(run_std_program("slang_std_enum_methods_test", R"SL(import std.core;
+          "[driver][std][e2e][enum]") {
+  CHECK(run_std_program("slang_std_enum_methods_test", R"SL(import std.core;
 import std.collections;
 
 struct D { id: i64; log: *core.Cell![i64]; fun drop(self: *mut Self) { self.log.set(self.log.get() * 10 + self.id); } }
@@ -401,10 +396,8 @@ fun main() -> i64 {
 )SL") == 0);
 }
 
-TEST_CASE("std hands out owned Strings and keys maps by them",
-          "[driver][std][e2e][string]")
-{
-    CHECK(run_std_program("slang_std_string_test", R"SL(import std.core;
+TEST_CASE("std hands out owned Strings and keys maps by them", "[driver][std][e2e][string]") {
+  CHECK(run_std_program("slang_std_string_test", R"SL(import std.core;
 import std.collections;
 import std.env;
 import std.fs;
@@ -452,10 +445,9 @@ fun main() -> i32 {
 }
 
 TEST_CASE("Coroutines share values that change through Mutex and atomics",
-          "[driver][std][e2e][borrow]")
-{
-    // Both share the counter as a *T; lock() and fetch_add take *Self.
-    CHECK(run_std_program("slang_share_test", R"SL(import std.sync;
+          "[driver][std][e2e][borrow]") {
+  // Both share the counter as a *T; lock() and fetch_add take *Self.
+  CHECK(run_std_program("slang_share_test", R"SL(import std.sync;
 
 fun add_locked(m: *sync.Mutex![i64], n: i64) {
     for _ <- 0..n {
@@ -486,23 +478,21 @@ fun main() -> i32 {
 }
 )SL") == 0);
 
-    // A cell or Rc belongs to the coroutine that made it.
-    const std::string bump = "import std.core;\n"
-                             "fun bump(c: *core.Cell![i64]) { c.set(c.get() + 1); }\n";
-    CHECK(std_errors("slang_cell_cor_test",
-                     bump + "fun main() { const c = core.Cell(0); "
-                            "const t = cor bump(c.&); wait t; }")
-              .find("S0043") != std::string::npos);
-    CHECK(std_errors("slang_rc_chan_test",
-                     "import std.core;\nfun main() { const ch = Chan![core.Rc![i64]](cap: 1); "
-                     "ch <- core.Rc![i64](1); }")
-              .find("S0043") != std::string::npos);
+  // A cell or Rc belongs to the coroutine that made it.
+  const std::string bump = "import std.core;\n"
+                           "fun bump(c: *core.Cell![i64]) { c.set(c.get() + 1); }\n";
+  CHECK(std_errors("slang_cell_cor_test", bump + "fun main() { const c = core.Cell(0); "
+                                                 "const t = cor bump(c.&); wait t; }")
+            .find("S0043") != std::string::npos);
+  CHECK(std_errors("slang_rc_chan_test",
+                   "import std.core;\nfun main() { const ch = Chan![core.Rc![i64]](cap: 1); "
+                   "ch <- core.Rc![i64](1); }")
+            .find("S0043") != std::string::npos);
 }
 
 TEST_CASE("A RefCell lends its value and checks the lending while running",
-          "[driver][std][e2e][borrow]")
-{
-    CHECK(run_std_program("slang_refcell_test", R"SL(import std.core;
+          "[driver][std][e2e][borrow]") {
+  CHECK(run_std_program("slang_refcell_test", R"SL(import std.core;
 import std.collections;
 
 struct Node {
@@ -525,9 +515,9 @@ fun main() -> i32 {
     return 0;
 }
 )SL") == 0);
-    // Writing while a reader still holds its guard stops the program
-    // (RT0013); the shell reports SIGABRT as 134.
-    CHECK(run_std_program("slang_refcell_conflict_test", R"SL(import std.core;
+  // Writing while a reader still holds its guard stops the program (RT0013); the shell reports
+  // SIGABRT as 134.
+  CHECK(run_std_program("slang_refcell_conflict_test", R"SL(import std.core;
 fun main() -> i32 {
     const c = core.RefCell(1);
     const r = c.borrow();
@@ -538,47 +528,42 @@ fun main() -> i32 {
 )SL") == 134);
 }
 
-TEST_CASE("A container cannot change while a pointer into it is used",
-          "[driver][std][borrow]")
-{
-    const std::string head = "import std.core;\nimport std.collections;\n"
-                             "fun main() -> i64 { var v = collections.Vec![i64](); "
-                             "v.push(1); ";
-    const auto first = [](const std::string& use) {
-        return "match v.get(0) { core.Option.Some(p) => { " + use +
-               " } core.Option.None => {} } return 0; }";
-    };
-    // push may move the elements, so p would point at freed memory.
-    CHECK(std_errors("slang_vec_get_push_test",
-                     head + "const g = v.get(0); v.push(2); " +
-                         "match g { core.Option.Some(p) => { return p.*; } "
-                         "core.Option.None => {} } return 0; }")
-              .find("S0042") != std::string::npos);
-    CHECK(run_std_program("slang_vec_get_ok_test",
-                          head + first("return p.* - 1;")) == 0);
+TEST_CASE("A container cannot change while a pointer into it is used", "[driver][std][borrow]") {
+  const std::string head = "import std.core;\nimport std.collections;\n"
+                           "fun main() -> i64 { var v = collections.Vec![i64](); "
+                           "v.push(1); ";
+  const auto first = [](const std::string& use) {
+    return "match v.get(0) { core.Option.Some(p) => { " + use +
+           " } core.Option.None => {} } return 0; }";
+  };
+  // push may move the elements, so p would point at freed memory.
+  CHECK(
+      std_errors("slang_vec_get_push_test", head + "const g = v.get(0); v.push(2); " +
+                                                "match g { core.Option.Some(p) => { return p.*; } "
+                                                "core.Option.None => {} } return 0; }")
+          .find("S0042") != std::string::npos);
+  CHECK(run_std_program("slang_vec_get_ok_test", head + first("return p.* - 1;")) == 0);
 }
 
-TEST_CASE("Every name in std is written in ASCII", "[driver][std][unicode]")
-{
-    // Programs may name things in any script; std stays readable and
-    // typeable everywhere, as the compiler's own sources do.
-    namespace fs = std::filesystem;
-    for (const auto& entry : fs::recursive_directory_iterator(SLANG_SOURCE_STD_DIR)) {
-        if (entry.path().extension() != ".sl")
-            continue;
-        std::ifstream in(entry.path(), std::ios::binary);
-        std::stringstream text;
-        text << in.rdbuf();
-        slang::source::SourceBuffer buffer(entry.path().string(), text.str());
-        slang::diag::DiagnosticEngine diag;
-        slang::lexer::Lexer lexer(buffer, diag);
-        for (const auto& token : lexer.tokenize_all()) {
-            if (token.kind != slang::lexer::TokenKind::Identifier)
-                continue;
-            INFO(entry.path().string() << ": " << token.lexeme);
-            CHECK(std::ranges::all_of(token.lexeme, [](char c) {
-                return static_cast<unsigned char>(c) < 0x80U;
-            }));
-        }
+TEST_CASE("Every name in std is written in ASCII", "[driver][std][unicode]") {
+  // Programs may name things in any script; std stays readable and typeable everywhere, as the
+  // compiler's own sources do.
+  namespace fs = std::filesystem;
+  for (const auto& entry : fs::recursive_directory_iterator(SLANG_SOURCE_STD_DIR)) {
+    if (entry.path().extension() != ".sl")
+      continue;
+    std::ifstream in(entry.path(), std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    slang::source::SourceBuffer buffer(entry.path().string(), text.str());
+    slang::diag::DiagnosticEngine diag;
+    slang::lexer::Lexer lexer(buffer, diag);
+    for (const auto& token : lexer.tokenize_all()) {
+      if (token.kind != slang::lexer::TokenKind::Identifier)
+        continue;
+      INFO(entry.path().string() << ": " << token.lexeme);
+      CHECK(std::ranges::all_of(token.lexeme,
+                                [](char c) { return static_cast<unsigned char>(c) < 0x80U; }));
     }
+  }
 }

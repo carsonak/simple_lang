@@ -4,9 +4,9 @@
 #ifndef SLANG_LIB_RUNTIME_RT_FORMAT_HPP
 #define SLANG_LIB_RUNTIME_RT_FORMAT_HPP
 
-#include <string_view>
-
 #include "slang/runtime/rt_types.h"
+
+#include <string_view>
 
 namespace slang::runtime {
 
@@ -22,8 +22,8 @@ void append(SlangString& out, std::string_view text);
 /// @param radix Base of @p digits, which decides about the prefix.
 /// @param spec How to show it, or null.
 /// @param has_digits `false` for `inf` and `nan`, which zeros cannot fill.
-void append_number(SlangString& out, bool is_negative, std::string_view digits,
-                   int radix, const SlangFmtSpec* spec, bool has_digits = true);
+void append_number(SlangString& out, bool is_negative, std::string_view digits, int radix,
+                   const SlangFmtSpec* spec, bool has_digits = true);
 
 /// @brief Returns the base that an integer is shown in.
 /// @param spec How to show it, or null.

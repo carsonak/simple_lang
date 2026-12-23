@@ -10,8 +10,8 @@
 
 namespace slang::rt::test {
 
-/// Called with the code of a trap, instead of failing the scenario. The program goes on
-/// after it, so it has to end what the trap was about.
+/// Called with the code of a trap, instead of failing the scenario. The program goes on after it,
+/// so it has to end what the trap was about.
 extern std::function<void(std::string_view code)> g_on_trap;
 
 /// Gets what print_message() is given; null for nobody.

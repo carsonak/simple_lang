@@ -20,23 +20,22 @@
 
 namespace slang::rt {
 
-std::size_t count_process_threads()
-{
+std::size_t count_process_threads() {
 #if defined(__linux__)
-    std::error_code error;
-    const std::filesystem::directory_iterator threads("/proc/self/task", error);
-    if (error)
-        return 0;
-    const auto count = static_cast<std::size_t>(
-        std::distance(begin(threads), std::filesystem::directory_iterator()));
+  std::error_code error;
+  const std::filesystem::directory_iterator threads("/proc/self/task", error);
+  if (error)
+    return 0;
+  const auto count = static_cast<std::size_t>(
+      std::distance(begin(threads), std::filesystem::directory_iterator()));
 #if SLANG_HAS_THREAD_SANITIZER
-    // It has a thread of its own, but only once the program has started one.
-    return count > 1 ? count - 1 : count;
+  // It has a thread of its own, but only once the program has started one.
+  return count > 1 ? count - 1 : count;
 #else
-    return count;
+  return count;
 #endif
 #else
-    return 0;
+  return 0;
 #endif
 }
 

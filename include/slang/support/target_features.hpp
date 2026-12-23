@@ -17,26 +17,31 @@ namespace slang::support {
 
 /// @brief Mapping from a canonical `simple_lang` target feature name to LLVM's subtarget feature.
 struct TargetFeatureSpec {
-    std::string_view name;      ///< Canonical feature name (e.g. `"aes"`, `"pclmul"`, `"bmi1"`, `"neon"`).
-    std::string_view arch;      ///< Normalized architecture (`"x86_64"` or `"aarch64"`).
-    std::string_view llvm_name; ///< Corresponding LLVM subtarget feature name (e.g. `"bmi"`, `"aes"`).
+  std::string_view name; ///< Canonical feature name (e.g. `"aes"`, `"pclmul"`, `"bmi1"`, `"neon"`).
+  std::string_view arch; ///< Normalized architecture (`"x86_64"` or `"aarch64"`).
+  std::string_view
+      llvm_name; ///< Corresponding LLVM subtarget feature name (e.g. `"bmi"`, `"aes"`).
 };
 
-/// @brief Target architecture and compile-time enabled CPU features passed from driver/codegen to sema.
+/// @brief Target architecture and compile-time enabled CPU features passed from driver/codegen to
+/// sema.
 struct TargetInfo {
-    std::string arch;               ///< Normalized architecture (`"x86_64"`, `"aarch64"`, etc.).
-    std::set<std::string> features; ///< Canonical feature names enabled by `--target` / `--target-cpu`.
+  std::string arch; ///< Normalized architecture (`"x86_64"`, `"aarch64"`, etc.).
+  std::set<std::string>
+      features; ///< Canonical feature names enabled by `--target` / `--target-cpu`.
 };
 
 /// @brief Returns the full catalog of supported canonical target feature mappings.
 /// @return Span of TargetFeatureSpec entries.
 [[nodiscard]] std::span<const TargetFeatureSpec> all_target_features() noexcept;
 
-/// @brief Returns baseline TargetInfo for the host architecture (used when no explicit target is given).
+/// @brief Returns baseline TargetInfo for the host architecture (used when no explicit target is
+/// given).
 /// @return Host architecture with its mandatory baseline features.
 [[nodiscard]] TargetInfo default_host_target_info();
 
-/// @brief Tests whether @p name is a recognized canonical target feature name on any supported architecture.
+/// @brief Tests whether @p name is a recognized canonical target feature name on any supported
+/// architecture.
 /// @param name Feature name to query.
 /// @return `true` if known.
 [[nodiscard]] bool is_known_target_feature(std::string_view name) noexcept;

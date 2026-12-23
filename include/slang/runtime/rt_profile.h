@@ -12,9 +12,9 @@ extern "C" {
 
 /// @brief Bitflags for runtime telemetry categories.
 enum SlangProfileFlags {
-    SLANG_PROFILE_ALLOC = 1U << 0,  ///< Record allocation counts and bytes.
-    SLANG_PROFILE_REGION = 1U << 1, ///< Record region create/drop/peak bytes.
-    SLANG_PROFILE_CORO = 1U << 2,   ///< Record coroutine spawns and yields.
+  SLANG_PROFILE_ALLOC = 1U << 0,  ///< Record allocation counts and bytes.
+  SLANG_PROFILE_REGION = 1U << 1, ///< Record region create/drop/peak bytes.
+  SLANG_PROFILE_CORO = 1U << 2,   ///< Record coroutine spawns and yields.
 };
 
 /// @brief Enables runtime telemetry counters matching @p flags.
@@ -28,8 +28,8 @@ void slang_rt_profile_record_alloc(uint64_t bytes);
 /// @brief Records creation of a Region arena when region profiling is active.
 void slang_rt_profile_record_region_create(void);
 
-/// @brief Records a slab that a Region takes from the thread pool or the
-///        system, as opposed to one it kept from an earlier use.
+/// @brief Records a slab that a Region takes from the thread pool or the system, as opposed to one
+///        it kept from an earlier use.
 void slang_rt_profile_record_region_slab(void);
 
 /// @brief Records destruction or reset of a Region arena with @p peak_bytes used.
@@ -53,7 +53,8 @@ void slang_rt_trace_enter(const char* fn_name);
 /// @param fn_name NUL-terminated canonical function name.
 void slang_rt_trace_exit(const char* fn_name);
 
-/// @brief Flushes per-function trace call counts and durations as JSON to `SLANG_TRACE_OUT` (if set).
+/// @brief Flushes per-function trace call counts and durations as JSON to `SLANG_TRACE_OUT` (if
+/// set).
 void slang_rt_trace_flush(void);
 
 #ifdef __cplusplus

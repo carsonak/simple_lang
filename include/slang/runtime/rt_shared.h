@@ -1,6 +1,6 @@
 /// @file
-/// @brief Values whose type is only known by a table: closure environments, `Any`
-///        payloads, and what an `Owned` of an interface holds.
+/// @brief Values whose type is only known by a table: closure environments, `Any` payloads, and
+///        what an `Owned` of an interface holds.
 
 #ifndef SLANG_RUNTIME_RT_SHARED_H
 #define SLANG_RUNTIME_RT_SHARED_H
@@ -15,8 +15,7 @@ extern "C" {
 /// @param size Payload size in bytes.
 /// @param destroy Destructor of the payload, or `NULL`.
 /// @return Payload address, aligned for every type.
-void* slang_rt_shared_new(int64_t size, void (*destroy)(void*))
-    SLANG_ALLOC_SIZE(1);
+void* slang_rt_shared_new(int64_t size, void (*destroy)(void*)) SLANG_ALLOC_SIZE(1);
 
 /// @brief Adds an owner to a box.
 /// @param payload Address from slang_rt_shared_new() (`NULL`-safe).
@@ -38,10 +37,10 @@ void slang_rt_any_drop(const SlangTypeDesc* desc, void* data);
 
 /// @brief Start of the table behind a pointer to an interface. The methods follow.
 typedef struct SlangObjectTable {
-    void (*drop)(void* value);  ///< Destructor, or `NULL`.
-    int64_t size;               ///< Size of a value in bytes.
-    /// Moves what a value owns from one region into another, or `NULL`.
-    void (*relocate)(void* value, void* from, void* to);
+  void (*drop)(void* value); ///< Destructor, or `NULL`.
+  int64_t size;              ///< Size of a value in bytes.
+  /// Moves what a value owns from one region into another, or `NULL`.
+  void (*relocate)(void* value, void* from, void* to);
 } SlangObjectTable;
 
 /// @brief Returns the size of a value.
@@ -59,8 +58,7 @@ void slang_rt_object_drop(const SlangObjectTable* table, void* value);
 /// @param value The value.
 /// @param from Region that is about to end.
 /// @param to Region to move to, or `NULL` for the heap.
-void slang_rt_object_relocate(const SlangObjectTable* table, void* value,
-                              void* from, void* to);
+void slang_rt_object_relocate(const SlangObjectTable* table, void* value, void* from, void* to);
 
 #ifdef __cplusplus
 } // extern "C"

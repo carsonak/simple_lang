@@ -5,6 +5,7 @@
 #define SLANG_LIB_SEMA_SYNTAX_QUERIES_HPP
 
 #include "analyzer_types.hpp"
+
 #include "slang/ast/fwd.hpp"
 
 #include <cstddef>
@@ -26,8 +27,7 @@ namespace slang::sema {
 /// @param marks Marks of the declaration.
 /// @param name Name of the mark.
 /// @return `true` when it is there.
-[[nodiscard]] bool has_mark(std::span<const ast::Attribute> marks,
-                            std::string_view name);
+[[nodiscard]] bool has_mark(std::span<const ast::Attribute> marks, std::string_view name);
 
 /// @brief Reads `@[coroutines(any)]` or `@[coroutines(one)]`.
 /// @param decl The struct.
@@ -49,8 +49,8 @@ namespace slang::sema {
 /// @return `true` for an integer or float literal, or the negation of one.
 [[nodiscard]] bool is_number_literal(const ast::Expr* e);
 
-/// @brief Tells whether an expression is written only of literals and
-///        operators, such as `true` or `1 > 2`; a named constant is not.
+/// @brief Tells whether an expression is written only of literals and operators, such as `true` or
+///        `1 > 2`; a named constant is not.
 /// @param e Expression to look at; may be null.
 /// @return `true` when its value cannot depend on anything.
 [[nodiscard]] bool is_written_constant(const ast::Expr* e);
@@ -59,24 +59,22 @@ namespace slang::sema {
 /// @param decl The function.
 /// @param index The parameter with the default, or without one.
 /// @return `true` also when something inside the default hides the parameter.
-[[nodiscard]] bool default_reads_params(const ast::FunDecl& decl,
-                                        std::size_t index);
+[[nodiscard]] bool default_reads_params(const ast::FunDecl& decl, std::size_t index);
 
 /// @brief Explains why a default cannot use a parameter.
 /// @param later The parameter with the default, and those after it.
 /// @param used One of them.
 /// @return A sentence for a message.
-[[nodiscard]] std::string why_unusable(std::span<const ast::Param> later,
-                                       const ast::Param& used);
+[[nodiscard]] std::string why_unusable(std::span<const ast::Param> later, const ast::Param& used);
 
 /// @brief Tells whether all references in a type come from type parameters.
 ///
-/// A generic body cannot make a `T` out of an address. So what it returns as such
-/// a type was a `T` before, in one of its arguments.
+/// A generic body cannot make a `T` out of an address. So what it returns as such a type was a `T`
+/// before, in one of its arguments.
 /// @param node Type as written; null for none.
 /// @param params Type parameters by name.
-/// @return `true` for `T`, `Option![T]`, and `(T, i64)`; `false` for `*T` and for
-///         types that could hide a reference.
+/// @return `true` for `T`, `Option![T]`, and `(T, i64)`; `false` for `*T` and for types that could
+///         hide a reference.
 [[nodiscard]] bool is_made_of_params(const ast::TypeNode* node,
                                      const std::map<std::string, hir::TypeId>& params);
 

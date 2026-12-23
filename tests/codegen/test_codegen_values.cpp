@@ -1,22 +1,9 @@
 /// @file
 /// @brief Values in compiled programs: enums, generics, ownership, closures, and tasks.
 
-#include <cerrno>
-#include <catch2/catch_test_macros.hpp>
-
-#include <llvm/IR/LLVMContext.h>
-#include <llvm/IR/Module.h>
-
-#include <atomic>
-#include <cstdint>
-#include <cstring>
-#include <filesystem>
-#include <string>
-#include <thread>
-#include <vector>
-
-#include "jit_support.hpp"
 #include "core_module.hpp"
+#include "jit_support.hpp"
+
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/llvm_context.hpp"
@@ -29,6 +16,19 @@
 #include "slang/runtime/runtime_abi.h"
 #include "slang/source/source_buffer.hpp"
 
+#include <catch2/catch_test_macros.hpp>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <thread>
+#include <vector>
+
 using namespace slang::codegen;
 using namespace slang::diag;
 using namespace slang::module;
@@ -36,9 +36,8 @@ using namespace slang::parser;
 using namespace slang::source;
 
 TEST_CASE("Enum payloads of any size round-trip through construction, match, ?, and repr",
-          "[codegen][jit][e2e][enum]")
-{
-    const std::string src = R"(
+          "[codegen][jit][e2e][enum]") {
+  const std::string src = R"(
 struct Pt { a: i64; b: i64; c: i64; }
 enum Res { Ok(Pt), Err(i32) }
 enum Small { Ok(i64), Err(i32) }
@@ -76,17 +75,16 @@ fun main() -> i64 {
     return 0;
 }
 )";
-    for (const OptLevel opt : {OptLevel::O0, OptLevel::O2}) {
-        auto res = jit_run_i64(src, opt);
-        REQUIRE(res.has_value());
-        CHECK(*res == 0);
-    }
+  for (const OptLevel opt : {OptLevel::O0, OptLevel::O2}) {
+    auto res = jit_run_i64(src, opt);
+    REQUIRE(res.has_value());
+    CHECK(*res == 0);
+  }
 }
 
 TEST_CASE("Aggregate values cross channels, select, and Task results intact",
-          "[codegen][jit][e2e][coro]")
-{
-    const std::string src = R"(
+          "[codegen][jit][e2e][coro]") {
+  const std::string src = R"(
 struct Pt { a: i64; b: i64; c: i64; }
 fun work(n: i64) -> Pt { return Pt.{ a: n, b: n * 2, c: n * 3 }; }
 fun main() -> i64 {
@@ -112,15 +110,14 @@ fun main() -> i64 {
     return nm.len() as i64;
 }
 )";
-    auto res = jit_run_i64(src);
-    REQUIRE(res.has_value());
-    CHECK(*res == 6);
+  auto res = jit_run_i64(src);
+  REQUIRE(res.has_value());
+  CHECK(*res == 6);
 }
 
 TEST_CASE("Generic arguments are inferred for functions, methods, and constructors",
-          "[codegen][jit][e2e][generics]")
-{
-    auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e][generics]") {
+  auto res = jit_run_i64(R"(
 interface Sink { fun put(self: *mut Self, n: i64) -> i64; }
 struct Acc { t: i64; fun put(self: *mut Self, n: i64) -> i64 { self.t += n; return self.t; } }
 struct Wrap![T: Sink] {
@@ -141,38 +138,36 @@ fun main() -> i64 {
     return a.t + (x as i64);        // 14
 }
 )");
-    REQUIRE(res.has_value());
-    CHECK(*res == 14);
+  REQUIRE(res.has_value());
+  CHECK(*res == 14);
 }
 
 TEST_CASE("Calls with wrong arity or uninferable type arguments are rejected",
-          "[codegen][e2e][diag]")
-{
-    const auto rejects = [](const std::string& body) {
-        auto res = jit_run_i64(
-            "struct S { x: i64; fun of(x: i64) -> Self { return S.{ x: x }; }\n"
-            "  fun add(self: *Self, y: i64) -> i64 { return self.x + y; } }\n"
-            "enum E { V(i64), N }\n"
-            "fun f(a: i64, b: i64 = 2) -> i64 { return a + b; }\n"
-            "fun none![T]() -> i64 { return 0; }\n"
-            "fun main() -> i64 { const s = S.of(1); " + body + " return 0; }");
-        return !res.has_value() && res.error() == "sema error";
-    };
-    CHECK_FALSE(rejects("_ = f(1); _ = s.add(2); const e = E.V(1);"));
-    CHECK(rejects("_ = f();"));
-    CHECK(rejects("_ = f(1, 2, 3);"));
-    CHECK(rejects("_ = s.add();"));
-    CHECK(rejects("_ = S.of();"));
-    CHECK(rejects("const e = E.V();"));
-    CHECK(rejects("const e = E.V(1, 2);"));
-    CHECK(rejects("_ = none();"));
+          "[codegen][e2e][diag]") {
+  const auto rejects = [](const std::string& body) {
+    auto res = jit_run_i64("struct S { x: i64; fun of(x: i64) -> Self { return S.{ x: x }; }\n"
+                           "  fun add(self: *Self, y: i64) -> i64 { return self.x + y; } }\n"
+                           "enum E { V(i64), N }\n"
+                           "fun f(a: i64, b: i64 = 2) -> i64 { return a + b; }\n"
+                           "fun none![T]() -> i64 { return 0; }\n"
+                           "fun main() -> i64 { const s = S.of(1); " +
+                           body + " return 0; }");
+    return !res.has_value() && res.error() == "sema error";
+  };
+  CHECK_FALSE(rejects("_ = f(1); _ = s.add(2); const e = E.V(1);"));
+  CHECK(rejects("_ = f();"));
+  CHECK(rejects("_ = f(1, 2, 3);"));
+  CHECK(rejects("_ = s.add();"));
+  CHECK(rejects("_ = S.of();"));
+  CHECK(rejects("const e = E.V();"));
+  CHECK(rejects("const e = E.V(1, 2);"));
+  CHECK(rejects("_ = none();"));
 }
 
 TEST_CASE("Owned values are destroyed exactly once on every exit path",
-          "[codegen][jit][e2e][ownership]")
-{
-    // Each destructor appends its id as a decimal digit to `log`.
-    const std::string src = R"(
+          "[codegen][jit][e2e][ownership]") {
+  // Each destructor appends its id as a decimal digit to `log`.
+  const std::string src = R"(
 // Destructors note their id in a Log shared by every D. They hold its address
 // as a number: a `*Log` would promise that nothing changes it meanwhile.
 struct Log { v: i64; }
@@ -265,18 +260,17 @@ fun main() -> i64 {
     return 0;
 }
 )";
-    for (const OptLevel opt : {OptLevel::O0, OptLevel::O2}) {
-        auto res = jit_run_i64(src, opt);
-        if (!res)
-            FAIL(res.error());
-        CHECK(*res == 0);
-    }
+  for (const OptLevel opt : {OptLevel::O0, OptLevel::O2}) {
+    auto res = jit_run_i64(src, opt);
+    if (!res)
+      FAIL(res.error());
+    CHECK(*res == 0);
+  }
 }
 
 TEST_CASE("Numbers and channels copy implicitly; spawned calls run detached",
-          "[codegen][jit][e2e][ownership]")
-{
-    auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e][ownership]") {
+  auto res = jit_run_i64(R"(
 fun bump(n: bigint) -> bigint { return n + 1; }
 fun feed(ch: Chan![bigint], n: bigint) { ch <- n; }
 fun main() -> i64 {
@@ -296,16 +290,15 @@ fun main() -> i64 {
     return (acc as i64) + (a as i64);
 }
 )");
-    if (!res)
-        FAIL(res.error());
-    CHECK(*res == 31);
+  if (!res)
+    FAIL(res.error());
+  CHECK(*res == 31);
 }
 
 TEST_CASE("Detached tasks finish before their compiled code is freed",
-          "[codegen][jit][e2e][coro]")
-{
-    for (int i = 0; i < 5; ++i) {
-        const auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e][coro]") {
+  for (int i = 0; i < 5; ++i) {
+    const auto res = jit_run_i64(R"(
 fun spin(n: i64) -> i64 {
     var acc = 0;
     for var i = 0; i < n; i += 1 { acc = (acc + i) % 1000; }
@@ -317,60 +310,52 @@ fun main() -> i64 {
     return 1;
 }
 )");
-        REQUIRE(res.has_value());
-        CHECK(*res == 1);
-    }
+    REQUIRE(res.has_value());
+    CHECK(*res == 1);
+  }
 }
 
-TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]")
-{
-    const auto codes = [](const std::string& body) {
-        const std::string src =
-            "struct D { id: i64; fun drop(self: *mut Self) {} }\n"
-            "struct H { d: D; }\n"
-            "enum O { Some(D), None }\n"
-            "fun take(d: D) {}\n"
-            "fun main() -> i64 { " + body + " return 0; }";
-        SourceBuffer buf("own.sl", src);
-        DiagnosticEngine diag;
-        Parser p(buf, diag);
-        auto parsed = p.parse_program();
-        (void)analyze_with_core("own", parsed.program, diag);
-        std::vector<std::string> out;
-        for (const auto& d : diag.diagnostics())
-            if (d.severity == slang::diag::DiagnosticSeverity::Error)
-                out.emplace_back(to_string(d.code));
-        return out;
-    };
-    using V = std::vector<std::string>;
-    CHECK(codes("const a = D.{ id: 1 }; take(move a);") == V{});
-    CHECK(codes("const a = D.{ id: 1 }; take(a);") == V{"S0023"});
-    CHECK(codes("const a = D.{ id: 1 }; take(move a); take(move a);") ==
-          V{"S0012"});
-    CHECK(codes("const a = D.{ id: 1 }; if true { take(move a); } take(move a);") ==
-          V{"S0012"});
-    CHECK(codes("const a = D.{ id: 1 }; for { take(move a); }") == V{"S0012"});
-    CHECK(codes("var a = D.{ id: 1 }; for { take(move a); a = D.{ id: 2 }; }") ==
-          V{});
-    CHECK(codes("const h = H.{ d: D.{ id: 1 } }; take(h.d);") == V{"S0024"});
-    CHECK(codes("const o = O.Some(D.{ id: 1 }); "
-                "match o { O.Some(x) => { take(move x); }, O.None => {}, }") ==
-          V{"S0024"});
-    CHECK(codes("const o = O.Some(D.{ id: 1 }); "
-                "match move o { O.Some(x) => { take(move x); }, O.None => {}, }") ==
-          V{});
-    CHECK(codes("const a: Any = D.{ id: 1 };") == V{"S0025"});
-    CHECK(codes("var a = D.{ id: 1 }; a.drop();") == V{"S0026"});
-    CHECK(codes("const o = O.None; match o { O.Some(3) => {}, _ => {}, }") ==
-          V{"S0027"});
+TEST_CASE("Moves of owned values are checked", "[codegen][e2e][ownership][diag]") {
+  const auto codes = [](const std::string& body) {
+    const std::string src = "struct D { id: i64; fun drop(self: *mut Self) {} }\n"
+                            "struct H { d: D; }\n"
+                            "enum O { Some(D), None }\n"
+                            "fun take(d: D) {}\n"
+                            "fun main() -> i64 { " +
+                            body + " return 0; }";
+    SourceBuffer buf("own.sl", src);
+    DiagnosticEngine diag;
+    Parser p(buf, diag);
+    auto parsed = p.parse_program();
+    (void)analyze_with_core("own", parsed.program, diag);
+    std::vector<std::string> out;
+    for (const auto& d : diag.diagnostics())
+      if (d.severity == slang::diag::DiagnosticSeverity::Error)
+        out.emplace_back(to_string(d.code));
+    return out;
+  };
+  using V = std::vector<std::string>;
+  CHECK(codes("const a = D.{ id: 1 }; take(move a);") == V{});
+  CHECK(codes("const a = D.{ id: 1 }; take(a);") == V{"S0023"});
+  CHECK(codes("const a = D.{ id: 1 }; take(move a); take(move a);") == V{"S0012"});
+  CHECK(codes("const a = D.{ id: 1 }; if true { take(move a); } take(move a);") == V{"S0012"});
+  CHECK(codes("const a = D.{ id: 1 }; for { take(move a); }") == V{"S0012"});
+  CHECK(codes("var a = D.{ id: 1 }; for { take(move a); a = D.{ id: 2 }; }") == V{});
+  CHECK(codes("const h = H.{ d: D.{ id: 1 } }; take(h.d);") == V{"S0024"});
+  CHECK(codes("const o = O.Some(D.{ id: 1 }); "
+              "match o { O.Some(x) => { take(move x); }, O.None => {}, }") == V{"S0024"});
+  CHECK(codes("const o = O.Some(D.{ id: 1 }); "
+              "match move o { O.Some(x) => { take(move x); }, O.None => {}, }") == V{});
+  CHECK(codes("const a: Any = D.{ id: 1 };") == V{"S0025"});
+  CHECK(codes("var a = D.{ id: 1 }; a.drop();") == V{"S0026"});
+  CHECK(codes("const o = O.None; match o { O.Some(3) => {}, _ => {}, }") == V{"S0027"});
 }
 
 TEST_CASE("Enum payloads with padding are sized with the target's alignment",
-          "[codegen][jit][e2e][enum]")
-{
-    // i64 aligns to 8 here but to 4 in LLVM's default layout; with the latter
-    // the payload came out one word short and lost the trailing bools.
-    auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e][enum]") {
+  // i64 aligns to 8 here but to 4 in LLVM's default layout; with the latter the payload came out
+  // one word short and lost the trailing bools.
+  auto res = jit_run_i64(R"(
 struct M { a: u64; m: u32; t: i64; b: bool; c: bool; }
 enum Res { Ok(M), Err(i64) }
 fun mk(kind: i32) -> Res {
@@ -384,14 +369,13 @@ fun score(r: Res) -> i64 {
 }
 fun main() -> i64 { return score(mk(2)) * 10 + score(mk(1)); }
 )");
-    REQUIRE(res.has_value());
-    CHECK(*res == 12);
+  REQUIRE(res.has_value());
+  CHECK(*res == 12);
 }
 
 TEST_CASE("Generic enum variants take their type arguments from the context",
-          "[codegen][jit][e2e][enum]")
-{
-    auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e][enum]") {
+  auto res = jit_run_i64(R"(
 enum Opt![T] { Some(T), None }
 enum Res![T, E] { Ok(T), Err(E) }
 type Out = Res![i64, str];
@@ -408,19 +392,19 @@ fun main() -> i64 {
     return a * 1000 + b * 100 + get(none) * 10 + get(Opt.Some(2));
 }
 )");
-    REQUIRE(res.has_value());
-    CHECK(*res == 4352);
+  REQUIRE(res.has_value());
+  CHECK(*res == 4352);
 
-    CHECK_FALSE(jit_run_i64(R"(
+  CHECK_FALSE(jit_run_i64(R"(
 enum Opt![T] { Some(T), None }
 fun main() -> i64 { const x = Opt.None; return 0; }
-)").has_value());
+)")
+                  .has_value());
 }
 
 TEST_CASE("Comparison operators cover strings and NaN and reject functions",
-          "[codegen][jit][e2e]")
-{
-    auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e]") {
+  auto res = jit_run_i64(R"(
 fun main() -> i64 {
     var n: i64 = 0;
     const a = "abc";
@@ -432,23 +416,20 @@ fun main() -> i64 {
     return n;
 }
 )");
-    REQUIRE(res.has_value());
-    CHECK(*res == 111);
+  REQUIRE(res.has_value());
+  CHECK(*res == 111);
 
-    for (const char* body :
-         {"const p = fun() {}; if p == p { return 1; }",
-          "var s = \"a\"; s += \"b\";", "if \"a\" == 1 { return 1; }"}) {
-        auto bad = jit_run_i64(std::string("fun main() -> i64 { ") + body +
-                               " return 0; }");
-        REQUIRE_FALSE(bad.has_value());
-        CHECK(bad.error() == "sema error");
-    }
+  for (const char* body : {"const p = fun() {}; if p == p { return 1; }",
+                           "var s = \"a\"; s += \"b\";", "if \"a\" == 1 { return 1; }"}) {
+    auto bad = jit_run_i64(std::string("fun main() -> i64 { ") + body + " return 0; }");
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error() == "sema error");
+  }
 }
 
 TEST_CASE("Addresses taken inside a region fit plain pointer parameters and fields",
-          "[codegen][jit][e2e][regions]")
-{
-    auto res = jit_run_i64(R"(
+          "[codegen][jit][e2e][regions]") {
+  auto res = jit_run_i64(R"(
 struct Ref { p: *mut i64; }
 fun bump(p: *mut i64) { p.* += 1; }
 fun same![T](p: T) -> T { return p; }
@@ -466,15 +447,14 @@ fun main() -> i64 {
     return n;
 }
 )");
-    REQUIRE(res.has_value());
-    CHECK(*res == 5);
+  REQUIRE(res.has_value());
+  CHECK(*res == 5);
 }
 
 TEST_CASE("Unknown fields and methods are diagnosed instead of crashing codegen",
-          "[codegen][e2e]")
-{
-    for (const char* expr : {"s.nope", "s.nope()", "S.nope()", "e.nope()", "n.len()"}) {
-        auto res = jit_run_i64(std::string(R"(
+          "[codegen][e2e]") {
+  for (const char* expr : {"s.nope", "s.nope()", "S.nope()", "e.nope()", "n.len()"}) {
+    auto res = jit_run_i64(std::string(R"(
 struct S { a: i64; }
 enum E { A, fun zero(self: *Self) -> i64 { return 0; } }
 fun main() -> i64 {
@@ -482,19 +462,18 @@ fun main() -> i64 {
     const e = E.A;
     const n = 5;
     return )") + expr + "; }");
-        REQUIRE_FALSE(res.has_value());
-        CHECK(res.error() == "sema error");
-    }
-    CHECK_FALSE(jit_run_i64(R"(
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error() == "sema error");
+  }
+  CHECK_FALSE(jit_run_i64(R"(
 enum E { A, fun drop(self: *mut Self) {} }
 fun main() -> i64 { return 0; }
-)").has_value());
+)")
+                  .has_value());
 }
 
-TEST_CASE("A labelled region takes its type from nested yields",
-          "[codegen][e2e]")
-{
-    auto res = jit_run_i64(R"(
+TEST_CASE("A labelled region takes its type from nested yields", "[codegen][e2e]") {
+  auto res = jit_run_i64(R"(
 fun pick(n: i64) -> i64 {
     const v = :r region {
         if n > 0 { yield :r n * 2; }
@@ -504,13 +483,12 @@ fun pick(n: i64) -> i64 {
 }
 fun main() -> i64 { return pick(5) * 10 + pick(0); }
 )");
-    REQUIRE(res.has_value());
-    CHECK(*res == 107);
+  REQUIRE(res.has_value());
+  CHECK(*res == 107);
 }
 
-TEST_CASE("Types without a JSON form are diagnosed", "[codegen][e2e]")
-{
-    auto res = jit_run_i64(R"(
+TEST_CASE("Types without a JSON form are diagnosed", "[codegen][e2e]") {
+  auto res = jit_run_i64(R"(
 enum E { A }
 fun main() -> i64 {
     const e = E.A;
@@ -518,13 +496,12 @@ fun main() -> i64 {
     return 0;
 }
 )");
-    REQUIRE_FALSE(res.has_value());
-    CHECK(res.error() == "sema error");
+  REQUIRE_FALSE(res.has_value());
+  CHECK(res.error() == "sema error");
 }
 
-TEST_CASE("match compares strings, big numbers, and booleans", "[codegen][e2e][match]")
-{
-    const auto res = jit_run_i64(R"SLANG(
+TEST_CASE("match compares strings, big numbers, and booleans", "[codegen][e2e][match]") {
+  const auto res = jit_run_i64(R"SLANG(
         fun word(s: str) -> i64 { return match s { "one" => 1, "two" => 2, _ => 0 }; }
         fun big(b: bigint) -> i64 {
             return match b { 100000000000000000000000 => 3, -4 => 4, _ => 0 };
@@ -540,14 +517,12 @@ TEST_CASE("match compares strings, big numbers, and booleans", "[codegen][e2e][m
             return n * 10 + flag(false);
         }
     )SLANG");
-    REQUIRE(res.has_value());
-    CHECK(*res == 2034567);
+  REQUIRE(res.has_value());
+  CHECK(*res == 2034567);
 }
 
-TEST_CASE("Numbers convert between widths and to arbitrary precision",
-          "[codegen][e2e][bignum]")
-{
-    const auto res = jit_run_i64(R"SLANG(
+TEST_CASE("Numbers convert between widths and to arbitrary precision", "[codegen][e2e][bignum]") {
+  const auto res = jit_run_i64(R"SLANG(
         fun check(ok: bool, bit: i64) -> i64 {
             return if ok { yield 0; } else { yield bit; };
         }
@@ -570,13 +545,12 @@ TEST_CASE("Numbers convert between widths and to arbitrary precision",
             return bad;
         }
     )SLANG");
-    REQUIRE(res.has_value());
-    CHECK(*res == 0);
+  REQUIRE(res.has_value());
+  CHECK(*res == 0);
 }
 
-TEST_CASE("An array is lent as a slice", "[codegen][e2e]")
-{
-    const auto res = jit_run_i64(R"SLANG(
+TEST_CASE("An array is lent as a slice", "[codegen][e2e]") {
+  const auto res = jit_run_i64(R"SLANG(
         struct S { x: []i64; }
         fun second(x: []i64) -> i64 { return x[1]; }
         fun main() -> i64 {
@@ -587,14 +561,13 @@ TEST_CASE("An array is lent as a slice", "[codegen][e2e]")
             return second(a as []i64) * 1000 + s.x[1] * 100 + second([3, 4]) * 10 + z[i];
         }
     )SLANG");
-    REQUIRE(res.has_value());
-    CHECK(*res == 2248);
+  REQUIRE(res.has_value());
+  CHECK(*res == 2248);
 }
 
 TEST_CASE("Closures own their environment and may outlive their creator",
-          "[codegen][e2e][closures][ownership]")
-{
-    const auto res = jit_run_i64(R"SLANG(
+          "[codegen][e2e][closures][ownership]") {
+  const auto res = jit_run_i64(R"SLANG(
         struct D { count: *mut i64; fun drop(self: *mut Self) { self.count.* += 1; } }
         fun add(k: i64) -> fun(i64) -> i64 { return fun[k](x: i64) -> i64 { return x + k; }; }
         fun comp(f: fun(i64) -> i64, g: fun(i64) -> i64) -> fun(i64) -> i64 {
@@ -631,13 +604,12 @@ TEST_CASE("Closures own their environment and may outlive their creator",
             return received(0) * 10;
         }
     )SLANG");
-    REQUIRE(res.has_value());
-    CHECK(*res == 70);
+  REQUIRE(res.has_value());
+  CHECK(*res == 70);
 }
 
-TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro]")
-{
-    const auto res = jit_run_i64(R"SLANG(
+TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro]") {
+  const auto res = jit_run_i64(R"SLANG(
         fun start(b: bigint) -> Task![i64] {
             const f = fun[b](x: i64) -> i64 { return b as i64 + x; };
             return cor f(2);
@@ -653,13 +625,12 @@ TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro]")
             return wait u;
         }
     )SLANG");
-    REQUIRE(res.has_value());
-    CHECK(*res == 11);
+  REQUIRE(res.has_value());
+  CHECK(*res == 11);
 }
 
-TEST_CASE("An Any outlives the function that filled it", "[codegen][e2e][any]")
-{
-    const auto res = jit_run_i64(R"SLANG(
+TEST_CASE("An Any outlives the function that filled it", "[codegen][e2e][any]") {
+  const auto res = jit_run_i64(R"SLANG(
         fun mk(n: i64) -> Any {
             if n == 0 { return "hello"; }
             if n == 1 { return (1, 2, 3); }
@@ -686,18 +657,17 @@ TEST_CASE("An Any outlives the function that filled it", "[codegen][e2e][any]")
             return total;
         }
     )SLANG");
-    REQUIRE(res.has_value());
-    CHECK(*res == 5625);
+  REQUIRE(res.has_value());
+  CHECK(*res == 5625);
 }
 
 TEST_CASE("By-value recursive types are diagnosed instead of crashing layout",
-          "[codegen][e2e][enum]")
-{
-    auto res = jit_run_i64(R"(
+          "[codegen][e2e][enum]") {
+  auto res = jit_run_i64(R"(
 struct Node { v: i64; next: Link; }
 enum Link { None, Some(Node) }
 fun main() -> i64 { const l = Link.None; return 0; }
 )");
-    REQUIRE_FALSE(res.has_value());
-    CHECK(res.error() == "sema error");
+  REQUIRE_FALSE(res.has_value());
+  CHECK(res.error() == "sema error");
 }

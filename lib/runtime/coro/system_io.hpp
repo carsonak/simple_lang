@@ -1,10 +1,10 @@
 /// @file
 /// @brief What the runtime asks of the system for a descriptor, except watching it.
 ///
-/// Purpose: another system needs an implementation of this file and of poller.hpp, and
-/// nothing else of the runtime's input and output changes. posix_io.cpp is the one for
-/// Linux, macOS and the BSDs. Errors are the system's numbers; slang_rt_os_error_kind()
-/// gives them a meaning that is the same everywhere.
+/// Purpose: another system needs an implementation of this file and of poller.hpp, and nothing else
+/// of the runtime's input and output changes. posix_io.cpp is the one for Linux, macOS and the
+/// BSDs. Errors are the system's numbers; slang_rt_os_error_kind() gives them a meaning that is the
+/// same everywhere.
 #ifndef SLANG_RUNTIME_CORO_SYSTEM_IO_HPP
 #define SLANG_RUNTIME_CORO_SYSTEM_IO_HPP
 
@@ -18,8 +18,6 @@ enum class Side : std::uint8_t;
 
 /// @name None of these waits, except wait_until_ready()
 /// @{
-
-
 
 /// @brief Makes a descriptor give up instead of blocking its thread.
 /// @param fd Descriptor.

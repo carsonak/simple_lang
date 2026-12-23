@@ -51,80 +51,70 @@ constexpr std::array<TargetFeatureSpec, 30> kFeatures{{
 /// @brief Trims leading and trailing ASCII whitespace from @p sv.
 /// @param sv Input view.
 /// @return Trimmed view.
-std::string_view trim_ascii(std::string_view sv) noexcept
-{
-    while (!sv.empty() &&
-           std::isspace(static_cast<unsigned char>(sv.front())) != 0)
-        sv.remove_prefix(1);
-    while (!sv.empty() &&
-           std::isspace(static_cast<unsigned char>(sv.back())) != 0)
-        sv.remove_suffix(1);
-    return sv;
+std::string_view trim_ascii(std::string_view sv) noexcept {
+  while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front())) != 0)
+    sv.remove_prefix(1);
+  while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back())) != 0)
+    sv.remove_suffix(1);
+  return sv;
 }
 
 } // namespace
 
-std::span<const TargetFeatureSpec> all_target_features() noexcept
-{
-    return kFeatures;
+std::span<const TargetFeatureSpec> all_target_features() noexcept {
+  return kFeatures;
 }
 
-TargetInfo default_host_target_info()
-{
+TargetInfo default_host_target_info() {
 #if defined(__aarch64__) || defined(_M_ARM64)
-    return TargetInfo{.arch = "aarch64", .features = {"neon"}};
+  return TargetInfo{.arch = "aarch64", .features = {"neon"}};
 #else
-    return TargetInfo{.arch = "x86_64", .features = {"sse", "sse2"}};
+  return TargetInfo{.arch = "x86_64", .features = {"sse", "sse2"}};
 #endif
 }
 
-bool is_known_target_feature(std::string_view name) noexcept
-{
-    return std::ranges::any_of(
-        kFeatures, [name](const TargetFeatureSpec& s) { return s.name == name; });
+bool is_known_target_feature(std::string_view name) noexcept {
+  return std::ranges::any_of(kFeatures,
+                             [name](const TargetFeatureSpec& s) { return s.name == name; });
 }
 
-void offer_target_features(Closest& near)
-{
-    for (const TargetFeatureSpec& s : kFeatures)
-        near.offer(s.name);
+void offer_target_features(Closest& near) {
+  for (const TargetFeatureSpec& s : kFeatures)
+    near.offer(s.name);
 }
 
-std::optional<std::string_view>
-llvm_feature_for(std::string_view arch, std::string_view canonical_name) noexcept
-{
-    for (const TargetFeatureSpec& s : kFeatures) {
-        if (s.arch == arch && s.name == canonical_name)
-            return s.llvm_name;
-    }
+std::optional<std::string_view> llvm_feature_for(std::string_view arch,
+                                                 std::string_view canonical_name) noexcept {
+  for (const TargetFeatureSpec& s : kFeatures) {
+    if (s.arch == arch && s.name == canonical_name)
+      return s.llvm_name;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::vector<std::string>> parse_target_feature_list(std::string_view raw,
+                                                                  std::string& bad_feature) {
+  bad_feature.clear();
+  if (trim_ascii(raw).empty())
     return std::nullopt;
-}
-
-std::optional<std::vector<std::string>>
-parse_target_feature_list(std::string_view raw, std::string& bad_feature)
-{
-    bad_feature.clear();
-    if (trim_ascii(raw).empty())
-        return std::nullopt;
-    std::vector<std::string> out;
-    std::set<std::string> seen;
-    std::size_t pos = 0;
-    while (pos <= raw.size()) {
-        const std::size_t comma = raw.find(',', pos);
-        const std::string_view part = trim_ascii(
-            comma == std::string_view::npos ? raw.substr(pos)
-                                            : raw.substr(pos, comma - pos));
-        if (part.empty() || !is_known_target_feature(part)) {
-            bad_feature = std::string(part);
-            return std::nullopt;
-        }
-        if (seen.emplace(part).second)
-            out.emplace_back(part);
-        if (comma == std::string_view::npos)
-            break;
-        pos = comma + 1;
+  std::vector<std::string> out;
+  std::set<std::string> seen;
+  std::size_t pos = 0;
+  while (pos <= raw.size()) {
+    const std::size_t comma = raw.find(',', pos);
+    const std::string_view part = trim_ascii(
+        comma == std::string_view::npos ? raw.substr(pos) : raw.substr(pos, comma - pos));
+    if (part.empty() || !is_known_target_feature(part)) {
+      bad_feature = std::string(part);
+      return std::nullopt;
     }
-    return out;
+    if (seen.emplace(part).second)
+      out.emplace_back(part);
+    if (comma == std::string_view::npos)
+      break;
+    pos = comma + 1;
+  }
+  return out;
 }
 
 } // namespace slang::support

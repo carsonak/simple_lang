@@ -1,23 +1,10 @@
 /// @file
 /// @brief Whole programs compiled and run in the JIT, object files, and system shims.
 
-#include <cerrno>
-#include <catch2/catch_test_macros.hpp>
 #include "../support/temp_dir.hpp"
-
-#include <llvm/IR/LLVMContext.h>
-#include <llvm/IR/Module.h>
-
-#include <atomic>
-#include <cstdint>
-#include <cstring>
-#include <filesystem>
-#include <string>
-#include <thread>
-#include <vector>
-
-#include "jit_support.hpp"
 #include "core_module.hpp"
+#include "jit_support.hpp"
+
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/llvm_context.hpp"
@@ -29,6 +16,19 @@
 #include "slang/runtime/runtime_abi.h"
 #include "slang/source/source_buffer.hpp"
 
+#include <catch2/catch_test_macros.hpp>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <thread>
+#include <vector>
+
 using namespace slang::codegen;
 using namespace slang::diag;
 using namespace slang::module;
@@ -39,17 +39,16 @@ namespace {
 
 std::atomic<int> g_stale_traps{0};
 
-void test_trap_cb(const char* /*code*/, const char* /*msg*/)
-{
-    g_stale_traps.fetch_add(1, std::memory_order_relaxed);
+void test_trap_cb(const char* /*code*/, const char* /*msg*/) {
+  g_stale_traps.fetch_add(1, std::memory_order_relaxed);
 }
 
 } // namespace
 
-TEST_CASE("E2E JIT executes i24/i64 math, **, if-yield, for <-, then/finally, structs, enums, and generics",
-          "[codegen][jit][e2e]")
-{
-    const std::string src = R"(
+TEST_CASE("E2E JIT executes i24/i64 math, **, if-yield, for <-, then/finally, structs, enums, and "
+          "generics",
+          "[codegen][jit][e2e]") {
+  const std::string src = R"(
 struct Vec2 {
     x: i64;
     y: i64;
@@ -89,15 +88,14 @@ fun main() -> i64 {
     return total + picked + (small as i64) + double_val![i64](m); // 50 + 512 + 100 + 14 = 676
 }
 )";
-    auto res = jit_run_i64(src, OptLevel::O2);
-    REQUIRE(res.has_value());
-    CHECK(*res == 676);
+  auto res = jit_run_i64(src, OptLevel::O2);
+  REQUIRE(res.has_value());
+  CHECK(*res == 676);
 }
 
 TEST_CASE("E2E JIT executes f-strings with :x, :z base-62, alignment, and runtime bigint",
-          "[codegen][jit][fstring][bigint]")
-{
-    const std::string src = R"(
+          "[codegen][jit][fstring][bigint]") {
+  const std::string src = R"(
 fun main() -> String {
     const x: i64 = 255;
     const big: bigint = 100000000000000000000 + 23;
@@ -105,16 +103,16 @@ fun main() -> String {
     return f"hex={x:x}, b62={b62:z}, big={big}, ch={'A'}";
 }
 )";
-    auto res = jit_run_str(src);
-    REQUIRE(res.has_value());
-    CHECK(*res == "hex=ff, b62=10, big=100000000000000000023, ch=A");
+  auto res = jit_run_str(src);
+  REQUIRE(res.has_value());
+  CHECK(*res == "hex=ff, b62=10, big=100000000000000000023, ch=A");
 }
 
-TEST_CASE("E2E JIT executes Region blocks, coroutines (cor/wait), and runtime Region/Channel/Trap invariants",
-          "[codegen][jit][regions][coro]")
-{
-    // 1. JIT-executed `region` + `cor` + `wait`
-    const std::string src = R"(
+TEST_CASE("E2E JIT executes Region blocks, coroutines (cor/wait), and runtime Region/Channel/Trap "
+          "invariants",
+          "[codegen][jit][regions][coro]") {
+  // 1. JIT-executed `region` + `cor` + `wait`
+  const std::string src = R"(
 fun compute(a: i64, b: i64) -> i64 {
     return region work(cap: 2048) {
         yield a * b + 1;
@@ -127,76 +125,74 @@ fun main() -> i64 {
     return (wait t1) + (wait t2); // 43 + 73 = 116
 }
 )";
-    auto res = jit_run_i64(src, OptLevel::O1);
-    REQUIRE(res.has_value());
-    CHECK(*res == 116);
+  auto res = jit_run_i64(src, OptLevel::O1);
+  REQUIRE(res.has_value());
+  CHECK(*res == 116);
 
-    // 2. Region free lists, reset for reuse, and the generation check trap.
-    SlangRegion* region = slang_rt_region_with_cap(512);
-    const uint64_t first_gen = slang_rt_region_gen(region);
-    void* a = slang_rt_region_alloc(region, 40, 8);
-    REQUIRE(a != nullptr);
-    slang_rt_region_free(region, a, 40);
-    CHECK(slang_rt_region_alloc(region, 33, 8) == a); // same 64-byte class
-    CHECK(slang_rt_region_alloc(region, 33, 8) != a);
-    for (int i = 0; i < 200; ++i) // spills into more slabs
-        REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
-    void* large = slang_rt_region_alloc(region, 5000, 16);
-    REQUIRE(large != nullptr);
-    slang_rt_region_free(region, large, 5000); // too large to list: ignored
+  // 2. Region free lists, reset for reuse, and the generation check trap.
+  SlangRegion* region = slang_rt_region_with_cap(512);
+  const uint64_t first_gen = slang_rt_region_gen(region);
+  void* a = slang_rt_region_alloc(region, 40, 8);
+  REQUIRE(a != nullptr);
+  slang_rt_region_free(region, a, 40);
+  CHECK(slang_rt_region_alloc(region, 33, 8) == a); // same 64-byte class
+  CHECK(slang_rt_region_alloc(region, 33, 8) != a);
+  for (int i = 0; i < 200; ++i) // spills into more slabs
+    REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
+  void* large = slang_rt_region_alloc(region, 5000, 16);
+  REQUIRE(large != nullptr);
+  slang_rt_region_free(region, large, 5000); // too large to list: ignored
 
-    slang_rt_region_reset(region);
-    CHECK(slang_rt_region_gen(region) == first_gen + 1);
-    g_stale_traps.store(0);
-    slang_rt_set_trap_handler(&test_trap_cb);
-    slang_rt_check_gen(region, first_gen); // left over from before the reset
-    slang_rt_set_trap_handler(nullptr);
-    CHECK(g_stale_traps.load() == 1);
-    // The memory is reused: the first block after a reset is the start of the
-    // largest slab, and refilling it takes no new slabs.
-    void* again = slang_rt_region_alloc(region, 16, 16);
-    REQUIRE(again != nullptr);
-    for (int i = 0; i < 200; ++i)
-        REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
-    slang_rt_region_drop(region); // reclaims every slab (0 ASan leaks)
+  slang_rt_region_reset(region);
+  CHECK(slang_rt_region_gen(region) == first_gen + 1);
+  g_stale_traps.store(0);
+  slang_rt_set_trap_handler(&test_trap_cb);
+  slang_rt_check_gen(region, first_gen); // left over from before the reset
+  slang_rt_set_trap_handler(nullptr);
+  CHECK(g_stale_traps.load() == 1);
+  // The memory is reused: the first block after a reset is the start of the largest slab, and
+  // refilling it takes no new slabs.
+  void* again = slang_rt_region_alloc(region, 16, 16);
+  REQUIRE(again != nullptr);
+  for (int i = 0; i < 200; ++i)
+    REQUIRE(slang_rt_region_alloc(region, 1000, 16) != nullptr);
+  slang_rt_region_drop(region); // reclaims every slab (0 ASan leaks)
 
-    // 3. A closed channel gives what it still holds, then nothing.
-    SlangChan* ch = slang_rt_chan_new(4, sizeof(int64_t), nullptr);
-    for (int64_t value : {10, 20})
-        slang_rt_chan_send(ch, &value);
-    slang_rt_chan_close(ch);
-    int64_t got = 0;
-    CHECK(slang_rt_chan_recv(ch, &got) == 1);
-    CHECK(got == 10);
-    CHECK(slang_rt_chan_recv(ch, &got) == 1);
-    CHECK(got == 20);
-    CHECK(slang_rt_chan_recv(ch, &got) == 0);
-    slang_rt_chan_drop(ch);
+  // 3. A closed channel gives what it still holds, then nothing.
+  SlangChan* ch = slang_rt_chan_new(4, sizeof(int64_t), nullptr);
+  for (int64_t value : {10, 20})
+    slang_rt_chan_send(ch, &value);
+  slang_rt_chan_close(ch);
+  int64_t got = 0;
+  CHECK(slang_rt_chan_recv(ch, &got) == 1);
+  CHECK(got == 10);
+  CHECK(slang_rt_chan_recv(ch, &got) == 1);
+  CHECK(got == 20);
+  CHECK(slang_rt_chan_recv(ch, &got) == 0);
+  slang_rt_chan_drop(ch);
 }
 
-TEST_CASE("Traps that no program can cause yet", "[codegen][runtime]")
-{
-    static std::string seen;
-    slang_rt_set_trap_handler(
-        [](const char* code, const char*) { seen.append(code).push_back(' '); });
+TEST_CASE("Traps that no program can cause yet", "[codegen][runtime]") {
+  static std::string seen;
+  slang_rt_set_trap_handler(
+      [](const char* code, const char*) { seen.append(code).push_back(' '); });
 
-    slang_rt_bigint_drop(slang_rt_bigint_from_str("1x"));
-    CHECK(seen == "RT0000 ");
+  slang_rt_bigint_drop(slang_rt_bigint_from_str("1x"));
+  CHECK(seen == "RT0000 ");
 
-    seen.clear();
-    SlangChan* ch = slang_rt_chan_new(1, sizeof(int64_t), nullptr);
-    slang_rt_chan_close(ch);
-    int64_t value = 1;
-    slang_rt_chan_send(ch, &value);
-    CHECK(seen == "RT0007 ");
-    slang_rt_chan_drop(ch);
-    slang_rt_set_trap_handler(nullptr);
+  seen.clear();
+  SlangChan* ch = slang_rt_chan_new(1, sizeof(int64_t), nullptr);
+  slang_rt_chan_close(ch);
+  int64_t value = 1;
+  slang_rt_chan_send(ch, &value);
+  CHECK(seen == "RT0007 ");
+  slang_rt_chan_drop(ch);
+  slang_rt_set_trap_handler(nullptr);
 }
 
 TEST_CASE("AOT object emission (.o) and .slmod binary interface cache round-trip cleanly",
-          "[codegen][aot][slmod]")
-{
-    const std::string src = R"(
+          "[codegen][aot][slmod]") {
+  const std::string src = R"(
 pub struct Pair {
     a: i64;
     b: i64;
@@ -206,83 +202,81 @@ pub fun sum_pair(p: Pair) -> i64 {
     return p.a + p.b;
 }
 )";
-    SourceBuffer buf("mod_test.sl", src);
-    DiagnosticEngine diag;
-    Parser p(buf, diag);
-    auto parsed = p.parse_program();
-    REQUIRE_FALSE(diag.has_errors());
+  SourceBuffer buf("mod_test.sl", src);
+  DiagnosticEngine diag;
+  Parser p(buf, diag);
+  auto parsed = p.parse_program();
+  REQUIRE_FALSE(diag.has_errors());
 
-    auto hir_mod = analyze_with_core("demo.math", parsed.program, diag);
-    REQUIRE_FALSE(diag.has_errors());
+  auto hir_mod = analyze_with_core("demo.math", parsed.program, diag);
+  REQUIRE_FALSE(diag.has_errors());
 
-    // Emit `.slmod` binary cache and round-trip verify.
-    const auto tmp_dir = std::filesystem::temp_directory_path();
-    const auto slmod_path = tmp_dir / "slang_test_demo_math.slmod";
-    const auto obj_path = tmp_dir / "slang_test_demo_math.o";
+  // Emit `.slmod` binary cache and round-trip verify.
+  const auto tmp_dir = std::filesystem::temp_directory_path();
+  const auto slmod_path = tmp_dir / "slang_test_demo_math.slmod";
+  const auto obj_path = tmp_dir / "slang_test_demo_math.o";
 
-    const auto hash = compute_source_hash(src);
-    const auto art = extract_slmod(hir_mod, hash);
-    REQUIRE(write_slmod_file(art, slmod_path).has_value());
+  const auto hash = compute_source_hash(src);
+  const auto art = extract_slmod(hir_mod, hash);
+  REQUIRE(write_slmod_file(art, slmod_path).has_value());
 
-    auto loaded = read_slmod_file(slmod_path);
-    REQUIRE(loaded.has_value());
-    CHECK(loaded->format_version == 3);
-    CHECK(loaded->module_name == "demo.math");
-    CHECK(loaded->source_hash == hash);
-    REQUIRE(loaded->structs.size() == 1);
-    CHECK(loaded->structs[0].name == "Pair");
-    REQUIRE(loaded->functions.size() == 1);
-    CHECK(loaded->functions[0].name == "sum_pair");
+  auto loaded = read_slmod_file(slmod_path);
+  REQUIRE(loaded.has_value());
+  CHECK(loaded->format_version == 3);
+  CHECK(loaded->module_name == "demo.math");
+  CHECK(loaded->source_hash == hash);
+  REQUIRE(loaded->structs.size() == 1);
+  CHECK(loaded->structs[0].name == "Pair");
+  REQUIRE(loaded->functions.size() == 1);
+  CHECK(loaded->functions[0].name == "sum_pair");
 
-    // Verify `.slmod` summary round-trips has_loop/hides_region/hides_one_coroutine and rejects v1.
-    SlmodArtifact v2;
-    v2.module_name = "std.demo";
-    v2.source_hash = 42;
-    v2.functions.push_back(SlmodFunction{
-        .name = "std.demo.make",
-        .ret_type = "String",
-        .allocates = true,
-        .is_suspending = true,
-        .has_loop = true,
-        .hides_region = true,
-        .hides_one_coroutine = true,
-    });
-    const auto v2_path = tmp_dir / "slang_test_v2.slmod";
-    REQUIRE(write_slmod_file(v2, v2_path).has_value());
-    auto loaded_v2 = read_slmod_file(v2_path);
-    REQUIRE(loaded_v2.has_value());
-    REQUIRE(loaded_v2->functions.size() == 1);
-    CHECK(loaded_v2->functions[0].allocates);
-    CHECK(loaded_v2->functions[0].is_suspending);
-    CHECK(loaded_v2->functions[0].has_loop);
-    CHECK(loaded_v2->functions[0].hides_region);
-    CHECK(loaded_v2->functions[0].hides_one_coroutine);
+  // Verify `.slmod` summary round-trips has_loop/hides_region/hides_one_coroutine and rejects v1.
+  SlmodArtifact v2;
+  v2.module_name = "std.demo";
+  v2.source_hash = 42;
+  v2.functions.push_back(SlmodFunction{
+      .name = "std.demo.make",
+      .ret_type = "String",
+      .allocates = true,
+      .is_suspending = true,
+      .has_loop = true,
+      .hides_region = true,
+      .hides_one_coroutine = true,
+  });
+  const auto v2_path = tmp_dir / "slang_test_v2.slmod";
+  REQUIRE(write_slmod_file(v2, v2_path).has_value());
+  auto loaded_v2 = read_slmod_file(v2_path);
+  REQUIRE(loaded_v2.has_value());
+  REQUIRE(loaded_v2->functions.size() == 1);
+  CHECK(loaded_v2->functions[0].allocates);
+  CHECK(loaded_v2->functions[0].is_suspending);
+  CHECK(loaded_v2->functions[0].has_loop);
+  CHECK(loaded_v2->functions[0].hides_region);
+  CHECK(loaded_v2->functions[0].hides_one_coroutine);
 
-    SlmodArtifact v1 = v2;
-    v1.format_version = 1;
-    const auto v1_path = tmp_dir / "slang_test_v1.slmod";
-    REQUIRE(write_slmod_file(v1, v1_path).has_value());
-    CHECK_FALSE(read_slmod_file(v1_path).has_value());
-    std::filesystem::remove(v2_path);
-    std::filesystem::remove(v1_path);
+  SlmodArtifact v1 = v2;
+  v1.format_version = 1;
+  const auto v1_path = tmp_dir / "slang_test_v1.slmod";
+  REQUIRE(write_slmod_file(v1, v1_path).has_value());
+  CHECK_FALSE(read_slmod_file(v1_path).has_value());
+  std::filesystem::remove(v2_path);
+  std::filesystem::remove(v1_path);
 
-    // Emit native `.o` object file via LLVM 21 TargetMachine.
-    LlvmBackendContext backend;
-    auto llvm_mod = emit_llvm_ir(backend, hir_mod);
-    REQUIRE(llvm_mod.has_value());
-    REQUIRE(emit_object_file(**llvm_mod, obj_path, OptLevel::O2).has_value());
-    CHECK(std::filesystem::exists(obj_path));
-    CHECK(std::filesystem::file_size(obj_path) > 0);
+  // Emit native `.o` object file via LLVM 21 TargetMachine.
+  LlvmBackendContext backend;
+  auto llvm_mod = emit_llvm_ir(backend, hir_mod);
+  REQUIRE(llvm_mod.has_value());
+  REQUIRE(emit_object_file(**llvm_mod, obj_path, OptLevel::O2).has_value());
+  CHECK(std::filesystem::exists(obj_path));
+  CHECK(std::filesystem::file_size(obj_path) > 0);
 
-    std::error_code ec;
-    std::filesystem::remove(slmod_path, ec);
-    std::filesystem::remove(obj_path, ec);
+  std::error_code ec;
+  std::filesystem::remove(slmod_path, ec);
+  std::filesystem::remove(obj_path, ec);
 }
 
-TEST_CASE("A program is translated without what its entry does not lead to",
-          "[codegen]")
-{
-    SourceBuffer buf("used.sl", R"(
+TEST_CASE("A program is translated without what its entry does not lead to", "[codegen]") {
+  SourceBuffer buf("used.sl", R"(
 struct Held { n: i64; fun drop(self: *mut Self) { ended(); } }
 fun ended() {}
 fun pointed(x: i64) -> i64 { return x; }
@@ -292,30 +286,30 @@ fun only_there() -> i64 { return 2; }
 fun itself(n: i64) -> i64 { return itself(n); }
 fun main() { _ = used(); }
 )");
-    DiagnosticEngine diag;
-    const auto parsed = Parser(buf, diag).parse_program();
-    const auto hir = analyze_with_core("", parsed.program, diag);
-    REQUIRE_FALSE(diag.has_errors());
-    const auto has = [&](const EmitOptions& options, std::string_view name) {
-        LlvmBackendContext backend;
-        const auto mod = emit_llvm_ir(backend, hir, options);
-        REQUIRE(mod.has_value());
-        return (*mod)->getFunction(name) != nullptr;
-    };
-    const EmitOptions program{.emit_entry_shim = true};
-    for (const auto* name : {"_.used", "_.pointed", "Held.drop", "_.ended"})
-        CHECK(has(program, name));
-    for (const auto* name : {"_.unused", "_.only_there", "_.itself"}) {
-        CHECK_FALSE(has(program, name));
-        // An object file may be used by others.
-        CHECK(has(EmitOptions{}, name));
-    }
+  DiagnosticEngine diag;
+  const auto parsed = Parser(buf, diag).parse_program();
+  const auto hir = analyze_with_core("", parsed.program, diag);
+  REQUIRE_FALSE(diag.has_errors());
+  const auto has = [&](const EmitOptions& options, std::string_view name) {
+    LlvmBackendContext backend;
+    const auto mod = emit_llvm_ir(backend, hir, options);
+    REQUIRE(mod.has_value());
+    return (*mod)->getFunction(name) != nullptr;
+  };
+  const EmitOptions program{.emit_entry_shim = true};
+  for (const auto* name : {"_.used", "_.pointed", "Held.drop", "_.ended"})
+    CHECK(has(program, name));
+  for (const auto* name : {"_.unused", "_.only_there", "_.itself"}) {
+    CHECK_FALSE(has(program, name));
+    // An object file may be used by others.
+    CHECK(has(EmitOptions{}, name));
+  }
 }
 
-TEST_CASE("Synthesized Repr emits valid re-parseable simple_lang code and custom Display/Repr works",
-          "[codegen][repr][fmt]")
-{
-    const std::string src = R"(
+TEST_CASE(
+    "Synthesized Repr emits valid re-parseable simple_lang code and custom Display/Repr works",
+    "[codegen][repr][fmt]") {
+  const std::string src = R"(
         struct Point {
             x: i64;
             y: i64;
@@ -341,25 +335,25 @@ TEST_CASE("Synthesized Repr emits valid re-parseable simple_lang code and custom
         }
     )";
 
-    auto repr_res = jit_run_str(src);
-    REQUIRE(repr_res.has_value());
-    CHECK(*repr_res ==
-          R"(Boxed.{ pt: Point.{ x: 10, y: 20 }, col: Color.Rgb(1, 2, 3), label: "hi\n\"sl\"", ch: '\n' })");
+  auto repr_res = jit_run_str(src);
+  REQUIRE(repr_res.has_value());
+  CHECK(
+      *repr_res ==
+      R"(Boxed.{ pt: Point.{ x: 10, y: 20 }, col: Color.Rgb(1, 2, 3), label: "hi\n\"sl\"", ch: '\n' })");
 
-    // Re-parse the synthesized Repr output as a valid simple_lang expression.
-    const std::string reparse_src =
-        std::format("fun main() -> i64 {{ const x = {}; return 0; }}", *repr_res);
-    SourceBuffer rbuf("repr_roundtrip.sl", reparse_src);
-    DiagnosticEngine rdiag;
-    Parser rp(rbuf, rdiag);
-    auto rparsed = rp.parse_program();
-    CHECK_FALSE(rdiag.has_errors());
+  // Re-parse the synthesized Repr output as a valid simple_lang expression.
+  const std::string reparse_src =
+      std::format("fun main() -> i64 {{ const x = {}; return 0; }}", *repr_res);
+  SourceBuffer rbuf("repr_roundtrip.sl", reparse_src);
+  DiagnosticEngine rdiag;
+  Parser rp(rbuf, rdiag);
+  auto rparsed = rp.parse_program();
+  CHECK_FALSE(rdiag.has_errors());
 }
 
 TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run leak-free",
-          "[codegen][fmt][dbg]")
-{
-    const std::string custom_src = R"SLANG(
+          "[codegen][fmt][dbg]") {
+  const std::string custom_src = R"SLANG(
         struct Pair {
             a: i64;
             b: i64;
@@ -378,11 +372,11 @@ TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run 
         }
     )SLANG";
 
-    auto custom_res = jit_run_str(custom_src);
-    REQUIRE(custom_res.has_value());
-    CHECK(*custom_res == "(3, 4)|Pair.{ a: 3, b: 4 }");
+  auto custom_res = jit_run_str(custom_src);
+  REQUIRE(custom_res.has_value());
+  CHECK(*custom_res == "(3, 4)|Pair.{ a: 3, b: 4 }");
 
-    const std::string dbg_src = R"(
+  const std::string dbg_src = R"(
         fun main() -> i64 {
             const v = dbg(20 + 22);
             region r(cap: 4096) {
@@ -393,15 +387,15 @@ TEST_CASE("Custom fmt/repr, print/eprintln/dbg, and region-scoped f-strings run 
             return v;
         }
     )";
-    auto dbg_res = jit_run_i64(dbg_src);
-    REQUIRE(dbg_res.has_value());
-    CHECK(*dbg_res == 42);
+  auto dbg_res = jit_run_i64(dbg_src);
+  REQUIRE(dbg_res.has_value());
+  CHECK(*dbg_res == 42);
 }
 
-TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, @[...], and extern C work E2E",
-          "[codegen][constructors][tuples][directives]")
-{
-    const std::string src = R"SLANG(
+TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, @[...], and extern "
+          "C work E2E",
+          "[codegen][constructors][tuples][directives]") {
+  const std::string src = R"SLANG(
         extern "C" fun labs(value: i64) -> i64;
 
         struct Counter {
@@ -450,29 +444,29 @@ TEST_CASE("Constructors, default params, safe zero-init, sized regions, tuples, 
         }
     )SLANG";
 
-    // x = 0 + 10 + 5 + 7 + 20 = 42
-    // y = 3 * 10 + 2 = 32
-    // p = |-16| = 16
-    // total = 90
-    auto res = jit_run_i64(src);
-    REQUIRE(res.has_value());
-    CHECK(*res == 90);
+  // x = 0 + 10 + 5 + 7 + 20 = 42
+  // y = 3 * 10 + 2 = 32
+  // p = |-16| = 16
+  // total = 90
+  auto res = jit_run_i64(src);
+  REQUIRE(res.has_value());
+  CHECK(*res == 90);
 
-    const std::string tuple_repr_src = R"SLANG(
+  const std::string tuple_repr_src = R"SLANG(
         fun main() -> String {
             const t = (3, "ok");
             return f"{t:r}";
         }
     )SLANG";
-    auto trepr = jit_run_str(tuple_repr_src);
-    REQUIRE(trepr.has_value());
-    CHECK(*trepr == R"((3, "ok"))");
+  auto trepr = jit_run_str(tuple_repr_src);
+  REQUIRE(trepr.has_value());
+  CHECK(*trepr == R"((3, "ok"))");
 }
 
-TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, bigrat/bigfloat, and anon structs work E2E",
-          "[codegen][closures][try][slices][bignum]")
-{
-    const std::string clo_src = R"SLANG(
+TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, bigrat/bigfloat, and "
+          "anon structs work E2E",
+          "[codegen][closures][try][slices][bignum]") {
+  const std::string clo_src = R"SLANG(
         fun double_it(x: i64) -> i64 { return x * 2; }
         fun apply(f: fun(i64) -> i64, x: i64) -> i64 { return f(x); }
 
@@ -484,12 +478,12 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
             return apply(double_it, 5) + apply(add_k, 4) + apply(mul3, 6) + apply(sub_k, 25);
         }
     )SLANG";
-    // 10 + 14 + 18 + 15 = 57
-    auto clo_res = jit_run_i64(clo_src);
-    REQUIRE(clo_res.has_value());
-    CHECK(*clo_res == 57);
+  // 10 + 14 + 18 + 15 = 57
+  auto clo_res = jit_run_i64(clo_src);
+  REQUIRE(clo_res.has_value());
+  CHECK(*clo_res == 57);
 
-    const std::string try_slice_anon_src = R"SLANG(
+  const std::string try_slice_anon_src = R"SLANG(
         enum Res {
             Ok(i64),
             Err(i64),
@@ -524,11 +518,11 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
             return f"{rec.id}:{rec.err}:{rec.sub}:{rec.blen}:{rec.sl0}:{rec.sl_len}";
         }
     )SLANG";
-    auto tsa_res = jit_run_str(try_slice_anon_src);
-    REQUIRE(tsa_res.has_value());
-    CHECK(*tsa_res == "42:-99:bcd:3:20:2");
+  auto tsa_res = jit_run_str(try_slice_anon_src);
+  REQUIRE(tsa_res.has_value());
+  CHECK(*tsa_res == "42:-99:bcd:3:20:2");
 
-    const std::string bignum_src = R"SLANG(
+  const std::string bignum_src = R"SLANG(
         fun main() -> String {
             const r1 = bigrat.from_i64(1, 3);
             const r2 = bigrat.from_i64(1, 6);
@@ -537,15 +531,14 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
             return f"{rsum}|{bf:.6}";
         }
     )SLANG";
-    auto bn_res = jit_run_str(bignum_src);
-    REQUIRE(bn_res.has_value());
-    CHECK(bn_res->starts_with("1/2|1.41421"));
+  auto bn_res = jit_run_str(bignum_src);
+  REQUIRE(bn_res.has_value());
+  CHECK(bn_res->starts_with("1/2|1.41421"));
 }
 
 TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics work E2E",
-          "[codegen][jit][e2e][chunk5]")
-{
-    const std::string any_union_src = R"SLANG(
+          "[codegen][jit][e2e][chunk5]") {
+  const std::string any_union_src = R"SLANG(
         enum Val {
             Num(i64),
             Text(str),
@@ -573,11 +566,11 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
             return m_a + m_u + m_e;
         }
     )SLANG";
-    auto au_res = jit_run_i64(any_union_src);
-    REQUIRE(au_res.has_value());
-    CHECK(*au_res == 42 + 2 + 77);
+  auto au_res = jit_run_i64(any_union_src);
+  REQUIRE(au_res.has_value());
+  CHECK(*au_res == 42 + 2 + 77);
 
-    const std::string select_atomic_src = R"SLANG(
+  const std::string select_atomic_src = R"SLANG(
         @[intrinsic("atomic_load")]
         fun atomic_load(p: *i64) -> i64;
         @[intrinsic("atomic_add")]
@@ -619,109 +612,107 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
             return prev + cur + sel_val + def_val + (if cas_ok { yield 1; } else { yield 0; });
         }
     )SLANG";
-    auto sa_res = jit_run_i64(select_atomic_src);
-    if (!sa_res) FAIL(sa_res.error());
-    // prev(10) + cur(20) + sel_val(100) + def_val(3) + cas_ok(1) = 134
-    CHECK(*sa_res == 134);
+  auto sa_res = jit_run_i64(select_atomic_src);
+  if (!sa_res)
+    FAIL(sa_res.error());
+  // prev(10) + cur(20) + sel_val(100) + def_val(3) + cas_ok(1) = 134
+  CHECK(*sa_res == 134);
 }
 
 TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
-          "[runtime][os][epoll][sync]")
-{
-    namespace fs = std::filesystem;
-    const fs::path tmp = slang::test_support::unique_temp_dir("slang_rt_os_test");
-    std::error_code ec;
-    fs::remove_all(tmp, ec);
-    fs::create_directories(tmp, ec);
+          "[runtime][os][epoll][sync]") {
+  namespace fs = std::filesystem;
+  const fs::path tmp = slang::test_support::unique_temp_dir("slang_rt_os_test");
+  std::error_code ec;
+  fs::remove_all(tmp, ec);
+  fs::create_directories(tmp, ec);
 
-    // 1. rt_os: open/write/pread/ftruncate/chmod/stat/rename/unlink + getcwd/getrandom/clock_ns
-    const std::string p1 = (tmp / "a.txt").string();
-    const std::string p2 = (tmp / "b.txt").string();
-    const int32_t fd = slang_rt_os_open(p1.data(), static_cast<int64_t>(p1.size()),
-                                        1 | 2 | 4 | 8, 0644);
-    REQUIRE(fd >= 0);
-    const char* msg = "hello world";
-    CHECK(slang_rt_os_write(fd, reinterpret_cast<const uint8_t*>(msg), 11) == 11);
-    CHECK(slang_rt_os_ftruncate(fd, 5) == 0);
-    uint8_t rbuf[16] = {};
-    CHECK(slang_rt_os_pread(fd, rbuf, 16, 0) == 5);
-    CHECK(std::memcmp(rbuf, "hello", 5) == 0);
-    CHECK(slang_rt_os_fchmod(fd, 0600) == 0);
-    int64_t st_sz = 0;
-    uint32_t st_mode = 0;
-    int32_t st_kind = -1;
-    int64_t st_mtime = 0;
-    CHECK(slang_rt_os_fsync(fd) == 0);
-    CHECK(slang_rt_os_fstat(fd, &st_sz, &st_mode, &st_kind, &st_mtime) == 0);
-    CHECK(st_sz == 5);
-    CHECK((st_mode & 0777U) == 0600U);
-    CHECK(st_kind == 2);
-    CHECK(st_mtime > 0);
-    // A NUL byte must not cut the path short and reach another file.
-    const std::string nul_path = p1 + std::string("\0x", 2);
-    CHECK(slang_rt_os_unlink(nul_path.data(),
-                             static_cast<int64_t>(nul_path.size())) == -EINVAL);
-    CHECK(slang_rt_os_close(fd) == 0);
+  // 1. rt_os: open/write/pread/ftruncate/chmod/stat/rename/unlink + getcwd/getrandom/clock_ns
+  const std::string p1 = (tmp / "a.txt").string();
+  const std::string p2 = (tmp / "b.txt").string();
+  const int32_t fd =
+      slang_rt_os_open(p1.data(), static_cast<int64_t>(p1.size()), 1 | 2 | 4 | 8, 0644);
+  REQUIRE(fd >= 0);
+  const char* msg = "hello world";
+  CHECK(slang_rt_os_write(fd, reinterpret_cast<const uint8_t*>(msg), 11) == 11);
+  CHECK(slang_rt_os_ftruncate(fd, 5) == 0);
+  uint8_t rbuf[16] = {};
+  CHECK(slang_rt_os_pread(fd, rbuf, 16, 0) == 5);
+  CHECK(std::memcmp(rbuf, "hello", 5) == 0);
+  CHECK(slang_rt_os_fchmod(fd, 0600) == 0);
+  int64_t st_sz = 0;
+  uint32_t st_mode = 0;
+  int32_t st_kind = -1;
+  int64_t st_mtime = 0;
+  CHECK(slang_rt_os_fsync(fd) == 0);
+  CHECK(slang_rt_os_fstat(fd, &st_sz, &st_mode, &st_kind, &st_mtime) == 0);
+  CHECK(st_sz == 5);
+  CHECK((st_mode & 0777U) == 0600U);
+  CHECK(st_kind == 2);
+  CHECK(st_mtime > 0);
+  // A NUL byte must not cut the path short and reach another file.
+  const std::string nul_path = p1 + std::string("\0x", 2);
+  CHECK(slang_rt_os_unlink(nul_path.data(), static_cast<int64_t>(nul_path.size())) == -EINVAL);
+  CHECK(slang_rt_os_close(fd) == 0);
 
-    CHECK(slang_rt_os_rename(p1.data(), static_cast<int64_t>(p1.size()),
-                             p2.data(), static_cast<int64_t>(p2.size())) == 0);
-    CHECK(slang_rt_os_unlink(p2.data(), static_cast<int64_t>(p2.size())) == 0);
+  CHECK(slang_rt_os_rename(p1.data(), static_cast<int64_t>(p1.size()), p2.data(),
+                           static_cast<int64_t>(p2.size())) == 0);
+  CHECK(slang_rt_os_unlink(p2.data(), static_cast<int64_t>(p2.size())) == 0);
 
-    uint8_t cwd_buf[512] = {};
-    CHECK(slang_rt_os_getcwd(cwd_buf, sizeof(cwd_buf)) > 0);
-    uint8_t rnd[16] = {};
-    CHECK(slang_rt_os_getrandom(rnd, 16) == 16);
-    CHECK(slang_rt_os_clock_ns() > 0);
+  uint8_t cwd_buf[512] = {};
+  CHECK(slang_rt_os_getcwd(cwd_buf, sizeof(cwd_buf)) > 0);
+  uint8_t rnd[16] = {};
+  CHECK(slang_rt_os_getrandom(rnd, 16) == 16);
+  CHECK(slang_rt_os_clock_ns() > 0);
 
-    // 2. rt_net and rt_io: loopback UDP, tried and waited for
-    const int32_t srv = slang_rt_os_socket(1, 2, 0);
-    const int32_t cli = slang_rt_os_socket(1, 2, 0);
-    REQUIRE(srv >= 0);
-    REQUIRE(cli >= 0);
-    const uint32_t lo_be = 0x0100007fU; // 127.0.0.1 in little-endian u32
-    REQUIRE(slang_rt_os_bind_v4(srv, lo_be, 0) == 0);
-    const int32_t port = slang_rt_os_getsockname_port_v4(srv);
-    REQUIRE(port > 0);
-    SlangIo* const server = slang_rt_io_adopt(srv);
-    uint8_t ubuf[16] = {};
-    uint32_t seen = 0;
-    CHECK(slang_rt_io_try_read(server, ubuf, sizeof(ubuf), &seen) == SLANG_IO_NOT_NOW);
-    const char* ping = "ping";
-    CHECK(slang_rt_os_sendto_v4(cli, reinterpret_cast<const uint8_t*>(ping), 4,
-                                lo_be, static_cast<uint16_t>(port)) == 4);
-    slang_rt_io_wait(server, SLANG_IO_READ, seen);
-    uint32_t peer_ip = 0;
-    uint16_t peer_port = 0;
-    CHECK(slang_rt_os_recvfrom_v4(srv, ubuf, sizeof(ubuf), &peer_ip,
-                                  &peer_port) == 4);
-    CHECK(std::memcmp(ubuf, "ping", 4) == 0);
-    CHECK(slang_rt_os_close(cli) == 0);
-    slang_rt_io_close(server);
+  // 2. rt_net and rt_io: loopback UDP, tried and waited for
+  const int32_t srv = slang_rt_os_socket(1, 2, 0);
+  const int32_t cli = slang_rt_os_socket(1, 2, 0);
+  REQUIRE(srv >= 0);
+  REQUIRE(cli >= 0);
+  const uint32_t lo_be = 0x0100007fU; // 127.0.0.1 in little-endian u32
+  REQUIRE(slang_rt_os_bind_v4(srv, lo_be, 0) == 0);
+  const int32_t port = slang_rt_os_getsockname_port_v4(srv);
+  REQUIRE(port > 0);
+  SlangIo* const server = slang_rt_io_adopt(srv);
+  uint8_t ubuf[16] = {};
+  uint32_t seen = 0;
+  CHECK(slang_rt_io_try_read(server, ubuf, sizeof(ubuf), &seen) == SLANG_IO_NOT_NOW);
+  const char* ping = "ping";
+  CHECK(slang_rt_os_sendto_v4(cli, reinterpret_cast<const uint8_t*>(ping), 4, lo_be,
+                              static_cast<uint16_t>(port)) == 4);
+  slang_rt_io_wait(server, SLANG_IO_READ, seen);
+  uint32_t peer_ip = 0;
+  uint16_t peer_port = 0;
+  CHECK(slang_rt_os_recvfrom_v4(srv, ubuf, sizeof(ubuf), &peer_ip, &peer_port) == 4);
+  CHECK(std::memcmp(ubuf, "ping", 4) == 0);
+  CHECK(slang_rt_os_close(cli) == 0);
+  slang_rt_io_close(server);
 
-    // 3. rt_sync: Mutex, Semaphore, WaitGroup across threads
-    SlangMutex* mu = slang_rt_mutex_new();
-    SlangSemaphore* sem = slang_rt_sem_new(2);
-    SlangWaitGroup* wg = slang_rt_wg_new();
-    int64_t shared_sum = 0;
-    slang_rt_wg_add(wg, 4);
-    std::vector<std::thread> threads;
-    for (int i = 0; i < 4; ++i) {
-        threads.emplace_back([&]() {
-            slang_rt_sem_acquire(sem);
-            slang_rt_mutex_lock(mu);
-            shared_sum += 10;
-            slang_rt_mutex_unlock(mu);
-            slang_rt_sem_release(sem);
-            slang_rt_wg_done(wg);
-        });
-    }
-    slang_rt_wg_wait(wg);
-    for (auto& t : threads)
-        t.join();
-    CHECK(shared_sum == 40);
-    slang_rt_wg_drop(wg);
-    slang_rt_sem_drop(sem);
-    slang_rt_mutex_drop(mu);
+  // 3. rt_sync: Mutex, Semaphore, WaitGroup across threads
+  SlangMutex* mu = slang_rt_mutex_new();
+  SlangSemaphore* sem = slang_rt_sem_new(2);
+  SlangWaitGroup* wg = slang_rt_wg_new();
+  int64_t shared_sum = 0;
+  slang_rt_wg_add(wg, 4);
+  std::vector<std::thread> threads;
+  for (int i = 0; i < 4; ++i) {
+    threads.emplace_back([&]() {
+      slang_rt_sem_acquire(sem);
+      slang_rt_mutex_lock(mu);
+      shared_sum += 10;
+      slang_rt_mutex_unlock(mu);
+      slang_rt_sem_release(sem);
+      slang_rt_wg_done(wg);
+    });
+  }
+  slang_rt_wg_wait(wg);
+  for (auto& t : threads)
+    t.join();
+  CHECK(shared_sum == 40);
+  slang_rt_wg_drop(wg);
+  slang_rt_sem_drop(sem);
+  slang_rt_mutex_drop(mu);
 
-    fs::remove_all(tmp, ec);
+  fs::remove_all(tmp, ec);
 }

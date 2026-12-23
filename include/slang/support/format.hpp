@@ -15,21 +15,18 @@ namespace slang::support {
 /// @param text Format string, already checked against the arguments.
 /// @param args Type-erased arguments.
 /// @return The formatted text.
-[[nodiscard]] std::string vformat(std::string_view text,
-                                  std::format_args args);
+[[nodiscard]] std::string vformat(std::string_view text, std::format_args args);
 
 /// @brief Formats like `std::format`, with the same checks while compiling.
-/// @note `std::format` is inline: each file that calls it compiles the code for
-///       every type that can be formatted, which took 40% of its build time.
+/// @note `std::format` is inline: each file that calls it compiles the code for every type that can
+///       be formatted, which took 40% of its build time.
 /// @param text Format string.
 /// @param args Values for its placeholders.
 /// @return The formatted text.
 template <typename... Args>
-[[nodiscard]] std::string format(std::format_string<Args...> text,
-                                 Args&&... args)
-{
-    // Qualified, or a std::string argument would find std::vformat as well.
-    return support::vformat(text.get(), std::make_format_args(args...));
+[[nodiscard]] std::string format(std::format_string<Args...> text, Args&&... args) {
+  // Qualified, or a std::string argument would find std::vformat as well.
+  return support::vformat(text.get(), std::make_format_args(args...));
 }
 
 } // namespace slang::support

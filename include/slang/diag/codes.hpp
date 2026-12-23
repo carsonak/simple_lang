@@ -13,29 +13,28 @@
 
 namespace slang::diag {
 
-/// @brief A code from `codes.def`. Reporting one that is not listed there does
-///        not compile.
+/// @brief A code from `codes.def`. Reporting one that is not listed there does not compile.
 enum class Code : std::uint8_t {
 /// @cond
 #define SLANG_CODE(code, kind, title) code,
 #include "slang/diag/codes.def"
 #undef SLANG_CODE
-    /// @endcond
+  /// @endcond
 };
 
 /// @brief Who reports a code, and what it does.
 enum class CodeKind : std::uint8_t {
-    Error,   ///< Found by the compiler, which then makes nothing.
-    Warning, ///< Found by the compiler, which carries on.
-    Trap,    ///< Stops a running program.
+  Error,   ///< Found by the compiler, which then makes nothing.
+  Warning, ///< Found by the compiler, which carries on.
+  Trap,    ///< Stops a running program.
 };
 
 /// @brief One line of `codes.def`.
 struct CodeInfo {
-    Code code;              ///< The code.
-    std::string_view name;  ///< How it is written, e.g. `S0041`.
-    CodeKind kind;          ///< Who reports it.
-    std::string_view title; ///< What it means, in a few words.
+  Code code;              ///< The code.
+  std::string_view name;  ///< How it is written, e.g. `S0041`.
+  CodeKind kind;          ///< Who reports it.
+  std::string_view title; ///< What it means, in a few words.
 };
 
 /// @brief Returns every code, in the order of `codes.def`.
@@ -54,8 +53,8 @@ struct CodeInfo {
 
 /// @brief Tells whether a code reports a name that is never used.
 /// @param code Code to look up.
-/// @return `true` for `W0001`, `W0002` and `W0006` to `W0008`, which
-///         `slangc build` treats as errors.
+/// @return `true` for `W0001`, `W0002` and `W0006` to `W0008`, which `slangc build` treats as
+///         errors.
 [[nodiscard]] bool is_unused_code(Code code) noexcept;
 
 /// @brief Finds a code by its name.

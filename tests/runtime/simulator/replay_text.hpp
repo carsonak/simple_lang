@@ -13,12 +13,11 @@ namespace slang::rt::sim {
 /// @param text Shortened when it begins with @p word.
 /// @param word The expected word.
 /// @return Whether it was there.
-inline bool skip_word(std::string_view& text, std::string_view word)
-{
-    if (!text.starts_with(word))
-        return false;
-    text.remove_prefix(word.size());
-    return true;
+inline bool skip_word(std::string_view& text, std::string_view word) {
+  if (!text.starts_with(word))
+    return false;
+  text.remove_prefix(word.size());
+  return true;
 }
 
 /// @brief Removes a decimal number from the front of a text.
@@ -26,15 +25,12 @@ inline bool skip_word(std::string_view& text, std::string_view word)
 /// @param text Shortened by the number.
 /// @param number Receives it.
 /// @return Whether there was one that fits.
-template <class Number>
-bool read_number(std::string_view& text, Number& number)
-{
-    const auto [end, error] =
-        std::from_chars(text.data(), text.data() + text.size(), number);
-    if (error != std::errc{})
-        return false;
-    text.remove_prefix(static_cast<std::size_t>(end - text.data()));
-    return true;
+template <class Number> bool read_number(std::string_view& text, Number& number) {
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+  if (error != std::errc{})
+    return false;
+  text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+  return true;
 }
 
 } // namespace slang::rt::sim
