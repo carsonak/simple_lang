@@ -1,5 +1,5 @@
 /// @file
-/// @brief Parsing of format strings, closures, and struct literals.
+/// @brief Parsing of literals, closures, and expressions in parentheses.
 
 #include "parser_internal.hpp"
 
@@ -8,22 +8,119 @@
 #include "slang/ast/operators.hpp"
 #include "slang/ast/statements.hpp"
 #include "slang/ast/types.hpp"
+#include "slang/bigint/bigint.hpp"
 #include "slang/diag/codes.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace slang::parser {
 
 using diag::Code;
+
+namespace {
+
+/// @brief Parses a floating-point lexeme (stripping `_` separators) into IEEE-754 double.
+/// @param raw Float literal spelling.
+/// @return Parsed double value (or `0.0` on fallback).
+double parse_float_lexeme(std::string_view raw) {
+  std::string clean;
+  clean.reserve(raw.size());
+  for (char c : raw) {
+    if (c != '_')
+      clean.push_back(c);
+  }
+  double val = 0.0;
+  const auto [ptr, ec] = std::from_chars(clean.data(), clean.data() + clean.size(), val);
+  if (ec == std::errc{} && ptr == clean.data() + clean.size())
+    return val;
+  return std::strtod(clean.c_str(), nullptr);
+}
+
+} // namespace
+
+const ast::Expr* Parser::parse_literal(ast::BumpArena& arena) {
+  const auto& tok = peek();
+  const auto make = [&](ast::Expr::Kind kind) {
+    advance();
+    return arena.make<ast::Expr>(ast::Expr{.span = tok.span, .kind = std::move(kind)});
+  };
+  switch (tok.kind) {
+  case lexer::TokenKind::Integer: {
+    auto parsed = bigint::BigInt::parse(tok.lexeme);
+    return make(ast::IntLitExpr{.raw = arena.intern(tok.lexeme),
+                                .value = parsed ? std::move(*parsed) : bigint::BigInt{}});
+  }
+  case lexer::TokenKind::Float:
+    return make(ast::FloatLitExpr{.raw = arena.intern(tok.lexeme),
+                                  .value = parse_float_lexeme(tok.lexeme)});
+  case lexer::TokenKind::Char:
+    return make(ast::CharLitExpr{.codepoint = decode_utf8_scalar(tok.lexeme),
+                                 .utf8 = arena.intern(tok.lexeme)});
+  case lexer::TokenKind::String:
+  case lexer::TokenKind::ByteString:
+    return make(ast::StringLitExpr{.value = arena.intern(tok.lexeme),
+                                   .is_bytes = tok.kind == lexer::TokenKind::ByteString});
+  case lexer::TokenKind::KwTrue:
+  case lexer::TokenKind::KwFalse:
+    return make(ast::BoolLitExpr{.value = tok.kind == lexer::TokenKind::KwTrue});
+  case lexer::TokenKind::FStringStart:
+    return parse_fstring(arena);
+  default:
+    return nullptr;
+  }
+}
+
+const ast::Expr* Parser::parse_array_literal(ast::BumpArena& arena) {
+  const auto start = advance().span.start; // '['
+  std::vector<const ast::Expr*> elems;
+  const ast::Expr* repeat = nullptr;
+  while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
+    elems.push_back(parse_expr(arena));
+    if (elems.size() == 1 && match(lexer::TokenKind::Semicolon)) {
+      repeat = parse_expr(arena);
+      break;
+    }
+    if (!match(lexer::TokenKind::Comma))
+      break;
+  }
+  expect(lexer::TokenKind::RBracket, "']' closing array literal");
+  return arena.make<ast::Expr>(ast::Expr{
+      .span = merge_span(start, previous().span),
+      .kind = ast::ArrayLitExpr{.elements = arena.alloc_span(elems), .repeat = repeat},
+  });
+}
+
+const ast::Expr* Parser::parse_parenthesized(ast::BumpArena& arena) {
+  const auto start = advance().span.start; // '('
+  std::vector<const ast::Expr*> elems;
+  bool had_comma = false;
+  while (!at_eof() && !check(lexer::TokenKind::RParen)) {
+    elems.push_back(parse_expr(arena));
+    if (!match(lexer::TokenKind::Comma))
+      break;
+    had_comma = true;
+  }
+  expect(lexer::TokenKind::RParen, "')' closing parenthesized or tuple expression");
+  if (elems.size() == 1 && !had_comma)
+    return elems[0];
+  return arena.make<ast::Expr>(ast::Expr{
+      .span = merge_span(start, previous().span),
+      .kind = ast::TupleLitExpr{.elements = arena.alloc_span(elems)},
+  });
+}
 
 const ast::Expr* Parser::parse_fstring(ast::BumpArena& arena) {
   const auto start = advance().span.start; // FStringStart

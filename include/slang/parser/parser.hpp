@@ -22,9 +22,8 @@ namespace slang::support {
 class Logger;
 } // namespace slang::support
 
-namespace slang {
 /// @brief Syntactic analysis converting token streams into span-preserving ASTs.
-namespace parser {
+namespace slang::parser {
 
 /// @brief Owning result returned by Parser::parse_program(), pairing the root AST with its arena.
 struct ParseResult {
@@ -161,7 +160,19 @@ private:
   const ast::Pattern* parse_pattern(ast::BumpArena& arena);
 
   const ast::Expr* parse_expr(ast::BumpArena& arena, int min_bp = 1);
+  /// @brief Parses an operand with the operators in front of it.
   const ast::Expr* parse_prefix(ast::BumpArena& arena);
+  /// @brief Parses a number, a character, a text, a format string, or a truth value.
+  /// @return Null when the next token begins none of them; nothing is read then.
+  const ast::Expr* parse_literal(ast::BumpArena& arena);
+  /// @brief Parses `[a, b]` or `[value; count]`.
+  const ast::Expr* parse_array_literal(ast::BumpArena& arena);
+  /// @brief Parses `(a)`, which is just `a`, or a tuple such as `(a, b)` and `(a,)`.
+  const ast::Expr* parse_parenthesized(ast::BumpArena& arena);
+  /// @brief Parses `:label` and the `if`, `match`, `region` or block that has it.
+  const ast::Expr* parse_labeled_expr(ast::BumpArena& arena);
+  /// @brief Parses a name with its type arguments, or the struct literal that it begins.
+  const ast::Expr* parse_name(ast::BumpArena& arena);
   /// @brief Parses the arguments of a call and the `)` after them.
   std::span<const ast::Expr*> parse_call_args(ast::BumpArena& arena);
   /// @brief Parses what follows a value: calls, indexes, fields, and `?`.
@@ -189,7 +200,6 @@ private:
   bool is_test_file_ = false; ///< The file is named `*_test.sl`.
 };
 
-} // namespace parser
-} // namespace slang
+} // namespace slang::parser
 
 #endif // SLANG_PARSER_PARSER_HPP

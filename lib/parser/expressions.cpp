@@ -8,17 +8,13 @@
 #include "slang/ast/operators.hpp"
 #include "slang/ast/statements.hpp"
 #include "slang/ast/types.hpp"
-#include "slang/bigint/bigint.hpp"
 #include "slang/diag/codes.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/support/format.hpp"
 
 #include <array>
-#include <charconv>
-#include <cstdlib>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -90,21 +86,30 @@ std::optional<InfixInfo> lookup_infix(lexer::TokenKind kind) noexcept {
   }
 }
 
-/// @brief Parses a floating-point lexeme (stripping `_` separators) into IEEE-754 double.
-/// @param raw Float literal spelling.
-/// @return Parsed double value (or `0.0` on fallback).
-double parse_float_lexeme(std::string_view raw) {
-  std::string clean;
-  clean.reserve(raw.size());
-  for (char c : raw) {
-    if (c != '_')
-      clean.push_back(c);
+/// @brief Finds the operator that a token is in front of an operand.
+/// @param kind The token.
+/// @return The operator, or nothing.
+std::optional<ast::UnaryOp> prefix_operator(lexer::TokenKind kind) noexcept {
+  switch (kind) {
+  case lexer::TokenKind::Minus:
+    return ast::UnaryOp::Neg;
+  case lexer::TokenKind::Plus:
+    return ast::UnaryOp::Pos;
+  case lexer::TokenKind::Tilde:
+    return ast::UnaryOp::BitNot;
+  case lexer::TokenKind::KwNot:
+    return ast::UnaryOp::Not;
+  case lexer::TokenKind::KwCor:
+    return ast::UnaryOp::Cor;
+  case lexer::TokenKind::KwWait:
+    return ast::UnaryOp::Wait;
+  case lexer::TokenKind::KwMove:
+    return ast::UnaryOp::Move;
+  case lexer::TokenKind::LeftArrow:
+    return ast::UnaryOp::ChanRecv;
+  default:
+    return std::nullopt;
   }
-  double val = 0.0;
-  const auto [ptr, ec] = std::from_chars(clean.data(), clean.data() + clean.size(), val);
-  if (ec == std::errc{} && ptr == clean.data() + clean.size())
-    return val;
-  return std::strtod(clean.c_str(), nullptr);
 }
 
 } // namespace
@@ -161,37 +166,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
   const auto& tok = peek();
   const auto start = tok.span.start;
 
-  // Prefix unary operators (binding power 22).
-  std::optional<ast::UnaryOp> uop;
-  switch (tok.kind) {
-  case lexer::TokenKind::Minus:
-    uop = ast::UnaryOp::Neg;
-    break;
-  case lexer::TokenKind::Plus:
-    uop = ast::UnaryOp::Pos;
-    break;
-  case lexer::TokenKind::Tilde:
-    uop = ast::UnaryOp::BitNot;
-    break;
-  case lexer::TokenKind::KwNot:
-    uop = ast::UnaryOp::Not;
-    break;
-  case lexer::TokenKind::KwCor:
-    uop = ast::UnaryOp::Cor;
-    break;
-  case lexer::TokenKind::KwWait:
-    uop = ast::UnaryOp::Wait;
-    break;
-  case lexer::TokenKind::KwMove:
-    uop = ast::UnaryOp::Move;
-    break;
-  case lexer::TokenKind::LeftArrow:
-    uop = ast::UnaryOp::ChanRecv;
-    break;
-  default:
-    break;
-  }
-  if (uop.has_value()) {
+  // Binding power 22
+  if (const auto uop = prefix_operator(tok.kind)) {
     advance();
     // `wait t?` is `(wait t)?`: a task itself cannot fail.
     const ast::Expr* operand = uop == ast::UnaryOp::Wait
@@ -203,52 +179,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
     });
   }
 
-  if (tok.kind == lexer::TokenKind::Integer) {
-    advance();
-    auto parsed = BigInt::parse(tok.lexeme);
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = tok.span,
-        .kind = ast::IntLitExpr{.raw = arena.intern(tok.lexeme),
-                                .value = parsed ? std::move(*parsed) : BigInt{}},
-    });
-  }
-
-  if (tok.kind == lexer::TokenKind::Float) {
-    advance();
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = tok.span,
-        .kind = ast::FloatLitExpr{.raw = arena.intern(tok.lexeme),
-                                  .value = parse_float_lexeme(tok.lexeme)},
-    });
-  }
-
-  if (tok.kind == lexer::TokenKind::Char) {
-    advance();
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = tok.span,
-        .kind = ast::CharLitExpr{.codepoint = decode_utf8_scalar(tok.lexeme),
-                                 .utf8 = arena.intern(tok.lexeme)},
-    });
-  }
-
-  if (tok.kind == lexer::TokenKind::String || tok.kind == lexer::TokenKind::ByteString) {
-    advance();
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = tok.span,
-        .kind = ast::StringLitExpr{.value = arena.intern(tok.lexeme),
-                                   .is_bytes = tok.kind == lexer::TokenKind::ByteString},
-    });
-  }
-
-  if (tok.kind == lexer::TokenKind::FStringStart)
-    return parse_fstring(arena);
-
-  if (tok.kind == lexer::TokenKind::KwTrue || tok.kind == lexer::TokenKind::KwFalse) {
-    const bool val = (tok.kind == lexer::TokenKind::KwTrue);
-    advance();
-    return arena.make<ast::Expr>(
-        ast::Expr{.span = tok.span, .kind = ast::BoolLitExpr{.value = val}});
-  }
+  if (const ast::Expr* literal = parse_literal(arena))
+    return literal;
 
   if (tok.kind == lexer::TokenKind::KwSelf || tok.kind == lexer::TokenKind::KwSelfType) {
     const bool is_type = (tok.kind == lexer::TokenKind::KwSelfType);
@@ -273,67 +205,17 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
   if (tok.kind == lexer::TokenKind::KwRegion)
     return parse_region_expr(arena);
 
-  // Labeled expression (`:lbl if ...`, `:lbl match ...`, `:lbl region ...`, `:lbl { ... }`).
-  if (tok.kind == lexer::TokenKind::Colon && check(lexer::TokenKind::Identifier, 1)) {
-    advance();
-    const std::string_view label = arena.intern(advance().lexeme);
-    if (check(lexer::TokenKind::KwIf))
-      return parse_if_expr(arena, label);
-    if (check(lexer::TokenKind::KwMatch))
-      return parse_match_expr(arena, label);
-    if (check(lexer::TokenKind::KwRegion))
-      return parse_region_expr(arena, label);
-    if (check(lexer::TokenKind::LBrace)) {
-      const ast::BlockStmt* blk = parse_block(arena, label);
-      return arena.make<ast::Expr>(ast::Expr{
-          .span = merge_span(start, blk->span),
-          .kind = ast::BlockExpr{.label = label, .block = blk},
-      });
-    }
-    fail(Code::P0008, "expected 'if', 'match', 'region', or '{' after expression label",
-         peek().span);
-    return arena.make<ast::Expr>(ast::Expr{.span = tok.span, .kind = ast::ErrorExpr{}});
-  }
+  if (tok.kind == lexer::TokenKind::Colon && check(lexer::TokenKind::Identifier, 1))
+    return parse_labeled_expr(arena);
 
   if (tok.kind == lexer::TokenKind::DotLBrace)
     return parse_struct_literal_tail(arena, nullptr, start);
 
-  if (match(lexer::TokenKind::LBracket)) {
-    std::vector<const ast::Expr*> elems;
-    const ast::Expr* repeat = nullptr;
-    while (!at_eof() && !check(lexer::TokenKind::RBracket)) {
-      elems.push_back(parse_expr(arena));
-      if (elems.size() == 1 && match(lexer::TokenKind::Semicolon)) {
-        repeat = parse_expr(arena);
-        break;
-      }
-      if (!match(lexer::TokenKind::Comma))
-        break;
-    }
-    expect(lexer::TokenKind::RBracket, "']' closing array literal");
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = merge_span(start, previous().span),
-        .kind = ast::ArrayLitExpr{.elements = arena.alloc_span(elems), .repeat = repeat},
-    });
-  }
+  if (tok.kind == lexer::TokenKind::LBracket)
+    return parse_array_literal(arena);
 
-  if (match(lexer::TokenKind::LParen)) {
-    std::vector<const ast::Expr*> elems;
-    bool had_comma = false;
-    while (!at_eof() && !check(lexer::TokenKind::RParen)) {
-      elems.push_back(parse_expr(arena));
-      if (!match(lexer::TokenKind::Comma))
-        break;
-      had_comma = true;
-    }
-    expect(lexer::TokenKind::RParen, "')' closing parenthesized or tuple expression");
-    if (elems.size() == 1 && !had_comma)
-      return elems[0];
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = merge_span(start, previous().span),
-        .kind = ast::TupleLitExpr{.elements = arena.alloc_span(elems)},
-    });
-  }
+  if (tok.kind == lexer::TokenKind::LParen)
+    return parse_parenthesized(arena);
 
   if (tok.kind == lexer::TokenKind::LBrace) {
     const ast::BlockStmt* blk = parse_block(arena);
@@ -348,25 +230,8 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
     return parse_select_expr(arena);
   }
 
-  if (tok.kind == lexer::TokenKind::Identifier) {
-    const std::string_view name = arena.intern(advance().lexeme);
-    auto gargs = parse_generic_args(arena);
-    if (check(lexer::TokenKind::DotLBrace)) {
-      std::array<std::string_view, 1> seg{name};
-      const auto* ty = arena.make<ast::TypeNode>(ast::TypeNode{
-          .span = merge_span(start, previous().span),
-          .kind = ast::NamedType{.path = arena.alloc_span(std::span<const std::string_view>(seg)),
-                                 .generic_args = gargs},
-      });
-      return parse_struct_literal_tail(arena, ty, start);
-    }
-    if (default_names_ != nullptr)
-      default_names_->push_back(name);
-    return arena.make<ast::Expr>(ast::Expr{
-        .span = merge_span(start, previous().span),
-        .kind = ast::IdentExpr{.name = name, .generic_args = gargs},
-    });
-  }
+  if (tok.kind == lexer::TokenKind::Identifier)
+    return parse_name(arena);
 
   fail(Code::P0009, support::format("expected expression, found {}", lexer::describe(tok)),
        tok.span);
@@ -375,6 +240,47 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
     advance();
   }
   return arena.make<ast::Expr>(ast::Expr{.span = tok.span, .kind = ast::ErrorExpr{}});
+}
+
+const ast::Expr* Parser::parse_labeled_expr(ast::BumpArena& arena) {
+  const source::SourceSpan colon = advance().span;
+  const std::string_view label = arena.intern(advance().lexeme);
+  if (check(lexer::TokenKind::KwIf))
+    return parse_if_expr(arena, label);
+  if (check(lexer::TokenKind::KwMatch))
+    return parse_match_expr(arena, label);
+  if (check(lexer::TokenKind::KwRegion))
+    return parse_region_expr(arena, label);
+  if (check(lexer::TokenKind::LBrace)) {
+    const ast::BlockStmt* blk = parse_block(arena, label);
+    return arena.make<ast::Expr>(ast::Expr{
+        .span = merge_span(colon.start, blk->span),
+        .kind = ast::BlockExpr{.label = label, .block = blk},
+    });
+  }
+  fail(Code::P0008, "expected 'if', 'match', 'region', or '{' after expression label", peek().span);
+  return arena.make<ast::Expr>(ast::Expr{.span = colon, .kind = ast::ErrorExpr{}});
+}
+
+const ast::Expr* Parser::parse_name(ast::BumpArena& arena) {
+  const auto start = peek().span.start;
+  const std::string_view name = arena.intern(advance().lexeme);
+  auto gargs = parse_generic_args(arena);
+  if (check(lexer::TokenKind::DotLBrace)) {
+    std::array<std::string_view, 1> seg{name};
+    const auto* ty = arena.make<ast::TypeNode>(ast::TypeNode{
+        .span = merge_span(start, previous().span),
+        .kind = ast::NamedType{.path = arena.alloc_span(std::span<const std::string_view>(seg)),
+                               .generic_args = gargs},
+    });
+    return parse_struct_literal_tail(arena, ty, start);
+  }
+  if (default_names_ != nullptr)
+    default_names_->push_back(name);
+  return arena.make<ast::Expr>(ast::Expr{
+      .span = merge_span(start, previous().span),
+      .kind = ast::IdentExpr{.name = name, .generic_args = gargs},
+  });
 }
 
 std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena) {
