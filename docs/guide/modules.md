@@ -225,7 +225,7 @@ The settings are `opt-level` (0 to 3), `target-cpu`, `trace` (`"none"`, `"names"
 
 `slangc build` makes a program that runs on every processor of the kind you have, for example on any x86-64 processor. Newer ones can do more, such as computing with more numbers at a time. `--target-cpu=native` uses all that your own processor can do, but the program may then not run on an older one. Names such as `--target-cpu=x86-64-v3` pick a level in between. `run` and `test` use the processor that they run on, unless the command line or `slang.toml` names another one.
 
-`--target=<triple>` makes code for another 64-bit system, such as `aarch64-linux-gnu`, `aarch64-apple-macos` or `x86_64-pc-windows-msvc`. All tests run on x86-64. Code for 64-bit ARM is only checked, not run, and for others, such as `riscv64-linux-gnu`, a warning says that nobody has tried it. Only `build --emit=obj` and the text outputs can do that. The object file is linked with that system's own tools, and the processor names are those of its architecture.
+`--target=<triple>` makes code for another 64-bit system, such as `aarch64-linux-gnu` for Linux on 64-bit ARM. [Systems and processors](../reference/systems.md) lists them and how well each is tested; a warning says when nobody has tried one. Only `build --emit=obj` and the text outputs can do that. The object file is linked with that system's own tools, and the processor names are those of its architecture.
 
 ## What to use
 

@@ -166,7 +166,9 @@ std::string target_triple() {
 }
 
 SupportLevel support_level() {
-  return architecture_of(llvm::Triple(chosen_triple())).support;
+  const llvm::Triple triple(chosen_triple());
+  // The runtime is for Linux only, and so is every test.
+  return triple.isOSLinux() ? architecture_of(triple).support : SupportLevel::Untried;
 }
 
 std::uint32_t pointer_bits() {
