@@ -9,6 +9,7 @@
 
 #include <cassert>
 #include <vector>
+#include <utility>
 
 namespace slang::rt {
 
@@ -81,23 +82,38 @@ void Scheduler::submit(Task& task, Placement placement)
     pool_.work_was_added();
 }
 
-void Scheduler::run_main(Task& main_task)
+void Scheduler::run_main(Task& main_task, OnMainEnded on_main_ended)
 {
     Worker& worker = pool_.adopt_this_thread();
     main_worker_ = &worker;
     main_task_ = &main_task;
+    on_main_ended_ = std::move(on_main_ended);
     main_task.private_.is_main = true;
     // Straight into the lane: this thread takes it, and there is nothing to watch yet.
     lane_of(worker).add_last(main_task);
-    worker.run(&main_has_ended_);
+    worker.run(&may_main_return_);
     comes_after(&main_task);
-    pool_.main_has_left();
+    pool_.thread_leaves();
 }
 
-void Scheduler::on_main_ended()
+void Scheduler::on_main_ended(const Worker& worker)
 {
-    const Hidden from_race_detector; // run_main() takes the order over from the task
     main_has_ended_.store(true);
+    const bool is_first_thread = &worker == main_worker_;
+    if (on_main_ended_) {
+        // It may take long, and is no task: another worker takes over meanwhile.
+        if (!is_first_thread)
+            pool_.thread_leaves();
+        {
+            const Shown to_race_detector;
+            comes_after(main_task_);
+            on_main_ended_(is_first_thread);
+            comes_before(main_task_); // run_main() goes on from here
+        }
+        if (!is_first_thread)
+            pool_.thread_returns();
+    }
+    may_main_return_.store(true);
     pool_.wake(*main_worker_);
 }
 

@@ -10,6 +10,7 @@
 #include "turn_hooks.hpp"
 
 #include <cassert>
+#include <utility>
 
 namespace slang::rt {
 
@@ -68,6 +69,8 @@ void Worker::run_tasks(const sync::Atomic<bool>* leave)
         if (is_searching)
             pool.end_search(*this);
         run_turn(*task);
+        if (std::exchange(has_ended_main_, false))
+            scheduler_.on_main_ended(*this);
     }
     if (is_searching)
         pool.end_search(*this); // woken for work just when `main` ended
@@ -109,8 +112,7 @@ void Worker::run_turn(Task& task)
             functions_of(first).destroy(first.handle);
             const bool is_main = task.private_.is_main;
             task.finish();
-            if (is_main)
-                scheduler_.on_main_ended();
+            has_ended_main_ = is_main;
             goes_on = false;
             break;
         }

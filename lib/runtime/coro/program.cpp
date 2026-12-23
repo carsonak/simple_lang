@@ -9,6 +9,7 @@
 #include "turn_hooks.hpp"
 
 #include "slang/runtime/rt_panic.h"
+#include "slang/runtime/rt_process.h"
 #include "slang/runtime/rt_test.h"
 
 #include <algorithm>
@@ -24,6 +25,32 @@ sync::Lock g_exit_wait_lock;
 ExitWait g_exit_wait SLANG_GUARDED_BY(g_exit_wait_lock);
 /// Whether the program goes on to its end although some tasks have not stopped.
 sync::Atomic<bool> g_tasks_are_left{false};
+
+/// @brief The part of end_program() that waits.
+/// @param scheduler The program's.
+/// @return False when some tasks still run.
+bool end_tasks(Scheduler& scheduler)
+{
+    const std::int64_t main_ended = sync::now_ns();
+    restore_stop_signals();
+    ExitWait wait;
+    {
+        const LockScope scope(g_exit_wait_lock);
+        wait = g_exit_wait;
+    }
+    wait = read_exit_wait(wait);
+    const bool is_test = slang_rt_test_is_running() != 0;
+    if (is_test && !scheduler.stop_if_tasks_are_left(
+                       main_ended + std::min(wait.report_after_ns, wait.longest_ns) / 2))
+        print_message("slang: some coroutines still run after the test, so it is not known "
+                      "whether others wait forever\n");
+    if (end_detached_tasks(scheduler, wait, main_ended))
+        return true;
+    if (is_test)
+        slang_rt_panic("RT0027", "the test has ended, but coroutines still run");
+    g_tasks_are_left.store(true);
+    return false;
+}
 } // namespace
 
 Scheduler& program_scheduler()
@@ -37,14 +64,21 @@ Scheduler& program_scheduler()
     return *new Scheduler(read_program_settings());
 }
 
-void run_main_task(FrameHeader& first_frame)
+std::int64_t run_main_task(FrameHeader& first_frame, std::int64_t (*status_of)(void* result),
+                           void* result)
 {
     Scheduler& scheduler = program_scheduler();
     Task& main_task = new_task(0, nullptr);
     first_frame.task = &main_task;
     main_task.private_.frame = &first_frame;
-    scheduler.run_main(main_task);
+    std::int64_t status = 0;
+    scheduler.run_main(main_task, [&](bool is_first_thread) {
+        status = status_of(result);
+        if (!is_first_thread && !end_tasks(scheduler))
+            slang_rt_process_exit(static_cast<std::int32_t>(status));
+    });
     main_task.drop_reference();
+    return status;
 }
 
 void set_exit_wait(const ExitWait& wait)
@@ -57,28 +91,13 @@ bool end_program()
 {
     if (g_tasks_are_left.load())
         return false;
-    restore_stop_signals();
     Scheduler* const scheduler = Scheduler::current();
-    if (scheduler == nullptr)
+    if (scheduler == nullptr) {
+        restore_stop_signals();
         return true;
-    ExitWait wait;
-    {
-        const LockScope scope(g_exit_wait_lock);
-        wait = g_exit_wait;
     }
-    wait = read_exit_wait(wait);
-    const std::int64_t main_ended = sync::now_ns();
-    const bool is_test = slang_rt_test_is_running() != 0;
-    if (is_test && !scheduler->stop_if_tasks_are_left(
-                       main_ended + std::min(wait.report_after_ns, wait.longest_ns) / 2))
-        print_message("slang: some coroutines still run after the test, so it is not known "
-                      "whether others wait forever\n");
-    if (!end_detached_tasks(*scheduler, wait, main_ended)) {
-        if (is_test)
-            slang_rt_panic("RT0027", "the test has ended, but coroutines still run");
-        g_tasks_are_left.store(true);
+    if (!end_tasks(*scheduler))
         return false;
-    }
     delete scheduler;
     return true;
 }

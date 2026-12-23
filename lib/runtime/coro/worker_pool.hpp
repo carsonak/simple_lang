@@ -100,8 +100,10 @@ public:
     /// @param worker Worker of this pool.
     void wake(Worker& worker);
 
-    /// @brief The thread of `main` runs no more tasks: another worker may.
-    void main_has_left();
+    /// @brief The calling worker runs no more tasks for now: another one may.
+    void thread_leaves();
+    /// @brief It runs tasks again.
+    void thread_returns();
 
     /// @brief Whether every worker sleeps, so that only something outside can go on.
     /// @return False while a worker runs, blocks, or is on its way to sleep or to wake.
@@ -153,7 +155,7 @@ private:
     [[nodiscard]] std::size_t count_awake() const SLANG_REQUIRES(lock_)
     {
         const std::size_t asleep = sleepers_.size() + (can_call_watcher() ? 1U : 0U);
-        return workers_.size() - asleep - (main_has_left_ ? 1U : 0U);
+        return workers_.size() - asleep - away_;
     }
 
     Scheduler& scheduler_;
@@ -165,7 +167,7 @@ private:
     // it also takes its place, as with sleepers_.
     sync::Atomic<Worker*> watcher_{nullptr}; // changed under the lock
     bool watcher_is_called_ SLANG_GUARDED_BY(lock_) = false;
-    bool main_has_left_ SLANG_GUARDED_BY(lock_) = false;
+    std::size_t away_ SLANG_GUARDED_BY(lock_) = 0; // by thread_leaves()
     sync::Atomic<std::int64_t> free_places_; // below 0: is_crowded()
     sync::Atomic<std::uint32_t> searching_{0};
     sync::Atomic<bool> stopping_{false};

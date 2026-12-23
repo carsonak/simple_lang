@@ -178,11 +178,20 @@ std::int64_t WorkerPool::thread_that_runs(const Task& task)
     return thread;
 }
 
-void WorkerPool::main_has_left()
+void WorkerPool::thread_leaves()
 {
     add_place(); // first, so that all do not seem to sleep while a task of its lane is ready
     const LockScope scope(lock_);
-    main_has_left_ = true;
+    ++away_;
+}
+
+void WorkerPool::thread_returns()
+{
+    {
+        const LockScope scope(lock_);
+        --away_;
+    }
+    remove_place();
 }
 
 void WorkerPool::sleep_until_somebody_runs(sync::Signal& signal)

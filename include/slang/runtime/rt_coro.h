@@ -64,8 +64,16 @@ void slang_rt_coro_cleanup_leave(SlangFrame* frame);
 /// @param frame Frame of a function that leaves because of a cancel.
 void slang_rt_coro_leave_cancelled(SlangFrame* frame);
 /// @brief Runs `main` until it has ended.
+///
+/// Does not return when `main` has ended on another thread and the calling one is stuck in
+/// a coroutine that does not stop: the process then ends as after slang_rt_tasks_finish().
 /// @param frame Its frame, not begun yet.
-void slang_rt_coro_run_main(SlangFrame* frame);
+/// @param status_of Makes the exit status out of the result and destroys the result. Called
+///        once, on any thread.
+/// @param result Where the frame puts the result; may be null.
+/// @return The status.
+int64_t slang_rt_coro_run_main(SlangFrame* frame, int64_t (*status_of)(void* result),
+                               void* result);
 /// @brief Cancels the coroutines that still run after `main` has returned, and waits for
 ///        their destructors, but not forever.
 ///

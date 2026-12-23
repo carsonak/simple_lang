@@ -513,6 +513,7 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
 {
     const HirFunction& meta = *fn_meta_.at(target);
     const TypeId ret = meta.ret_type;
+    llvm::Function* status_of = emit_result_status(symbol + ".status", ret);
     return emit_helper_fn(
         symbol, i64_ty_, {}, [&](llvm::Function*) {
             builder_.CreateCall(rt_fn("slang_rt_stack_watch", void_ty_, {}),
@@ -523,28 +524,23 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
                 llvm::ConstantPointerNull::get(ptr_ty_);
             builder_.CreateStore(no_region, active_region_slot_);
             std::vector<llvm::Value*> args;
-            llvm::Value* res = nullptr;
+            llvm::Type* rty = lower_type(ret);
+            llvm::Value* place = no_region;
+            if (!rty->isVoidTy())
+                place = create_entry_alloca(rty, "main.ret");
             const bool run_as_coro =
                 program_uses_coro_ && meta.is_suspending &&
                 (!meta.is_test || test_fn_uses_coro(hir_, meta));
             if (run_as_coro) {
-                llvm::Type* rty = lower_type(ret);
-                llvm::AllocaInst* ret_slot =
-                    !rty->isVoidTy() ? create_entry_alloca(rty, "main.ret")
-                                     : nullptr;
-                args.push_back(ret_slot != nullptr
-                                   ? static_cast<llvm::Value*>(ret_slot)
-                                   : no_region);
+                args.push_back(place);
                 if (meta.allocates && target != "main")
                     args.push_back(no_region);
                 llvm::CallInst* frame = builder_.CreateCall(
                     coro_fn_map_.at(target), args);
                 frame->setIsNoInline();
-                builder_.CreateCall(
-                    rt_fn("slang_rt_coro_run_main", void_ty_, {ptr_ty_}),
-                    {frame});
-                if (ret_slot != nullptr)
-                    res = builder_.CreateLoad(rty, ret_slot);
+                builder_.CreateRet(builder_.CreateCall(
+                    rt_fn("slang_rt_coro_run_main", i64_ty_, {ptr_ty_, ptr_ty_, ptr_ty_}),
+                    {frame, status_of, place}));
             } else {
                 if (meta.allocates && target != "main")
                     args.push_back(no_region);
@@ -553,20 +549,29 @@ llvm::Function* IrEmitter::emit_status_function(const std::string& symbol,
                 // Inlined, its frame would be made before the stack is watched, and
                 // the lines of the program would be lost: there is no debug info here.
                 call_res->setIsNoInline();
-                res = call_res;
+                if (!rty->isVoidTy())
+                    builder_.CreateStore(call_res, place);
+                builder_.CreateRet(builder_.CreateCall(status_of, {place}));
             }
-
-            const auto* result =
-                std::get_if<EnumType>(&hir_.types.get(ret).kind);
-            if (result == nullptr) {
-                builder_.CreateRet(
-                    res != nullptr && res->getType()->isIntegerTy()
-                        ? builder_.CreateSExtOrTrunc(res, i64_ty_)
-                        : llvm::ConstantInt::get(i64_ty_, 0));
-                return;
-            }
-            emit_error_status(res, ret, result->enum_id);
         });
+}
+
+llvm::Function* IrEmitter::emit_result_status(const std::string& symbol, TypeId type)
+{
+    return emit_helper_fn(symbol, i64_ty_, {ptr_ty_}, [&](llvm::Function* fn) {
+        active_region_slot_ = create_entry_alloca(ptr_ty_, "__active_region");
+        builder_.CreateStore(llvm::ConstantPointerNull::get(ptr_ty_), active_region_slot_);
+        llvm::Type* stored = lower_type(type);
+        llvm::Value* result =
+            stored->isVoidTy() ? nullptr : builder_.CreateLoad(stored, fn->getArg(0));
+        if (const auto* choice = std::get_if<EnumType>(&hir_.types.get(type).kind)) {
+            emit_error_status(result, type, choice->enum_id);
+            return;
+        }
+        builder_.CreateRet(result != nullptr && stored->isIntegerTy()
+                               ? builder_.CreateSExtOrTrunc(result, i64_ty_)
+                               : llvm::ConstantInt::get(i64_ty_, 0));
+    });
 }
 
 void IrEmitter::emit_error_status(llvm::Value* res, TypeId type,

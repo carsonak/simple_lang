@@ -19,8 +19,10 @@ fun pay_in_and_count(account: *Account, times: i64) {
     }
 }
 struct Farewell { text: str; fun drop(self: *mut Self) { println(self.text); } }
-fun wait_for_lock(lock: *sync.Mutex![i64]) {
+/// Says when it has begun: a task that is cancelled before never runs.
+fun wait_for_lock(lock: *sync.Mutex![i64], begun: Chan![i64]) {
     const _noted = Farewell.{ text: "gave up" };
+    begun <- 1;
     const _guard = lock.lock();
     println("never here");
 }
@@ -34,7 +36,9 @@ fun main() {
     // A coroutine that is cancelled while it waits leaves the queue.
     {
         const _held = account.turns.lock();
-        const stuck = cor wait_for_lock(account.turns.&);
+        const begun = Chan![i64]();
+        const stuck = cor wait_for_lock(account.turns.&, begun.dup());
+        _ = <-begun;
         yield;
         stuck.cancel();
     }

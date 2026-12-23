@@ -120,6 +120,13 @@ public:
     llvm::Function* emit_status_function(const std::string& symbol,
                                          const std::string& target);
 
+    /// @brief Emits an `i64(ptr)` function that makes an exit status out of the result of
+    ///        `main` or a test at that address, and destroys the result.
+    /// @param symbol Name of the new function.
+    /// @param type Type of the result.
+    /// @return The function.
+    llvm::Function* emit_result_status(const std::string& symbol, TypeId type);
+
     /// @brief Emits kRunEntry.
     /// @return It, or `nullptr` when there is nothing to run.
     llvm::Function* emit_run_entry();

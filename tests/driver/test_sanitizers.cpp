@@ -203,6 +203,8 @@ TEST_CASE("build --race sees a race between coroutines that only the scheduler p
 import std.sync;
 struct Count {
     at: i64;
+    lock: sync.Mutex![i64]; // so that `at` is read again although `count` is constant
+    pub fun new() -> Count { return Count.{ at: 0, lock: sync.Mutex(0) }; }
     @[unsafe]
     fun add(self: *Self) {
         const at = self.at.& as RawPtr;
@@ -226,7 +228,7 @@ fun second(count: *Count, has_ended: *sync.Atomic![bool]) {
 )";
     const std::string main_function = R"(
 fun main() {
-    const count = Count.{ at: 0 };
+    const count = Count();
     const has_ended = sync.Atomic![bool]();
     const a = cor first(count.&, has_ended.&);
     const b = cor second(count.&, has_ended.&);
@@ -253,6 +255,8 @@ import std.sync;
 import std.time;
 struct Count {
     at: i64;
+    lock: sync.Mutex![i64]; // so that `at` is read again although `count` is constant
+    pub fun new() -> Count { return Count.{ at: 0, lock: sync.Mutex(0) }; }
     @[unsafe]
     fun add(self: *Self) {
         const at = self.at.& as RawPtr;
@@ -276,7 +280,7 @@ fun add_when_cancelled(count: *Count, has_begun: Chan![i64]) {
     for { yield; }
 }
 fun main() {
-    const count = Count.{ at: 0 };
+    const count = Count();
     for _ <- 0..20 {
         count.add();
         wait cor add(count.&);

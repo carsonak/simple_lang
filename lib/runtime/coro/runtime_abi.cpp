@@ -109,7 +109,11 @@ void slang_rt_coro_leave_cancelled(SlangFrame* frame)
         header.task->private_.has_result = false;
 }
 
-void slang_rt_coro_run_main(SlangFrame* frame) { run_main_task(*unwrap(frame)); }
+int64_t slang_rt_coro_run_main(SlangFrame* frame, int64_t (*status_of)(void* result),
+                               void* result)
+{
+    return run_main_task(*unwrap(frame), status_of, result);
+}
 
 int32_t slang_rt_tasks_finish(void) { return end_program() ? 1 : 0; }
 

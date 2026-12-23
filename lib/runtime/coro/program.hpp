@@ -9,6 +9,8 @@
 #include "scheduler.hpp"
 #include "task.hpp"
 
+#include <cstdint>
+
 namespace slang::rt {
 
 /// @brief The program's scheduler, made on the first call. Any thread may call it.
@@ -16,8 +18,15 @@ namespace slang::rt {
 [[nodiscard]] Scheduler& program_scheduler();
 
 /// @brief Runs `main` as a task on the calling thread, until it has ended.
+///
+/// `main` may end on another thread while this one is busy with a detached task. The wait of
+/// end_program() then takes place over there, and when that is in vain the process ends.
 /// @param first_frame Frame of `main`, which has not begun.
-void run_main_task(FrameHeader& first_frame);
+/// @param status_of Makes the exit status out of the result, once, when `main` has ended.
+/// @param result Where `main` puts its result.
+/// @return The status.
+std::int64_t run_main_task(FrameHeader& first_frame, std::int64_t (*status_of)(void* result),
+                           void* result);
 
 /// @brief Sets how the end of the program waits. The environment wins over it.
 /// @param wait How long, and what to report.

@@ -114,6 +114,7 @@ private:
     sync::Atomic<Task*> running_task_{nullptr};      // read by others for reports only
     sync::Atomic<std::int64_t> system_thread_{0};    // the same
     std::uint64_t random_state_;
+    bool has_ended_main_ = false; // in the turn that is just over
 
     std::uint32_t checks_until_clock_ = kChecksPerClock; // only without a monitor
     std::int64_t first_check_ns_ = 0;                    // the same

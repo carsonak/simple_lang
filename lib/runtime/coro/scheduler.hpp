@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace slang::rt {
@@ -51,9 +52,17 @@ public:
     /// @param placement Where in the queue.
     void submit(Task& task, Placement placement);
 
+    /// @brief What to do as soon as `main` has ended, on the thread where that happens.
+    ///
+    /// The argument tells whether it is the thread that called run_main(). When it is not,
+    /// that one may be busy with another task, even forever, so the function should not
+    /// return before the program may end; until then run_main() goes on running tasks.
+    using OnMainEnded = std::function<void(bool is_first_thread)>;
+
     /// @brief Runs @p main_task on the calling thread, with others beside it, until done.
     /// @param main_task Task with a reference that the caller keeps.
-    void run_main(Task& main_task);
+    /// @param on_main_ended See above; may be empty.
+    void run_main(Task& main_task, OnMainEnded on_main_ended = {});
 
     /// @brief Looks for a task: own lane, then the shared queue, then the other lanes.
     ///
@@ -83,7 +92,8 @@ public:
     [[nodiscard]] bool stop_if_tasks_are_left(std::int64_t deadline_ns);
 
     /// @brief Lets run_main() return. Called after the task of `main` has finished.
-    void on_main_ended();
+    /// @param worker The calling worker, which has run the end of it.
+    void on_main_ended(const Worker& worker);
 
     [[nodiscard]] DetachedTasks& detached_tasks() noexcept { return detached_tasks_; }
     [[nodiscard]] WorkerPool& pool() noexcept { return pool_; }
@@ -110,7 +120,9 @@ private:
     Monitor monitor_;
     Task* main_task_ = nullptr; // set before any other thread can see it; gone after main
     Worker* main_worker_ = nullptr;
-    sync::Atomic<bool> main_has_ended_{false};
+    OnMainEnded on_main_ended_;                 // set with main_task_
+    sync::Atomic<bool> main_has_ended_{false};  // nobody waits for `main` any more
+    sync::Atomic<bool> may_main_return_{false}; // run_main() may
     sync::Atomic<sync::Signal*> waits_until_all_sleep_{nullptr};
     sync::Atomic<bool> has_reported_deadlock_{false};
 };
