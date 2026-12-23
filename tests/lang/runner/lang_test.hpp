@@ -81,6 +81,7 @@ struct Tools {
   std::filesystem::path filecheck = {}; ///< LLVM's FileCheck, for `x.ir.sl`.
   std::string sanitizer = {};           ///< `--asan` or `--race`: run programs built with it.
   bool bless = false;                   ///< Rewrite `x.out` files instead of comparing.
+  int rounds = 1;                       ///< How often a program runs with each setting.
   BatchWorker* worker = nullptr;        ///< Optional persistent `slangc --batch` worker.
 };
 

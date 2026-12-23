@@ -14,7 +14,7 @@ permissions:
 jobs:
   check:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.machine || 'ubuntu-26.04' }}
     timeout-minutes: 180
     strategy:
       # One failure should not hide the others
@@ -36,7 +36,15 @@ jobs:
             parts: gcc
             packages: *compilers
           - name: Release
-            parts: release
+            parts: release stress
+            packages: *compilers
+          - name: ARM, Clang with sanitizers
+            machine: ubuntu-26.04-arm
+            parts: debug programs
+            packages: *compilers
+          - name: ARM, release
+            machine: ubuntu-26.04-arm
+            parts: release stress
             packages: *compilers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

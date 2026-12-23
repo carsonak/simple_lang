@@ -13,6 +13,8 @@
 #     programs  compiled programs with --asan and --race; needs the debug build
 #     gcc       the debug build and its tests with the second compiler
 #     release   the optimised build and its tests
+#     stress    the coroutine programs again and again, with more threads than cores, for what
+#               goes wrong only now and then; needs the release build
 #     short     a build with AddressSanitizer only, and the tests of the C++ code that the changes
 #               concern, but for the fuzzers
 #     short-language
@@ -34,7 +36,7 @@ mkdir -p "$logs"
 export CXX="${CXX:-clang++-21}"
 quick="${QUICK:-0}"
 failed=0
-full_parts="style files docs lint debug programs gcc release counts"
+full_parts="style files docs lint debug programs gcc release stress counts"
 short_parts="style files docs short short-language short-gcc lint"
 if [[ "${SHORT:-0}" == 1 ]]; then
   parts="${PARTS:-$short_parts}"
@@ -162,6 +164,12 @@ part_short-gcc() { with_gcc short-gcc short all; }
 
 # Without precompiled headers, so that every file includes what it uses
 part_release() { preset release 1 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON; }
+
+# Without a sanitizer, whose checks put the threads in an order of their own
+part_stress() {
+  check "coroutine programs, 20 rounds" stress release/tests/lang/slang_lang_tests \
+    -j$((2 * $(nproc))) --rounds=20 tests/lang/coroutines
+}
 
 part_counts() { check "instruction counts" counts benchmarks/kernels/count.py; }
 

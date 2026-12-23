@@ -195,6 +195,10 @@ private:
   ///        each setting of its matrix. It must always behave as expected.
   void execute();
 
+  /// @brief Runs the program once with each setting of its matrix.
+  /// @param input Standard input.
+  void execute_matrix(const std::string& input);
+
   /// @brief Runs the program in the compiler's own process.
   /// @param input Standard input.
   void execute_in_compiler(const std::string& input);
@@ -434,6 +438,13 @@ void Run::execute() {
     return;
   execute_built({.level = level_for(3)}, false, input);
 
+  execute_matrix(input);
+  // What goes wrong only now and then needs one report, not one for each round.
+  for (int round = 1; round < tools_.rounds && report_.empty(); ++round)
+    execute_matrix(input);
+}
+
+void Run::execute_matrix(const std::string& input) {
   std::set<Setting> done;
   for (Setting setting : test_.matrix) {
     if (ran_too_long_)
