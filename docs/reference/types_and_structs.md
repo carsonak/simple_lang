@@ -42,7 +42,7 @@
   - Slice: `[]T` (elements can only be read) and `[]mut T`, fixed-size array: `[N]T`. A slice of an array, `a[1..3]`, is `[]mut T` if the array can be changed. <!-- rule: type.slice -->
   - Tuple: `(A, B)` (and unit `()`), positional `.0`/`.1`, also one after the other as in `t.0.1` <!-- rule: type.tuple -->
   - Function type: `fun(A, B) -> R`
-- **Size and alignment**: `size_of![T]()` gives the bytes that a `T` takes in an array, `align_of![T]()` the number its address is a multiple of, both as `i64` and known while compiling. No type has an alignment above 16, not even a wide vector such as `Simd![u64, 8]`, so memory from any allocator fits every type. A struct may be stored with its fields in another order than written, so that it has fewer unused bytes; `slangc build --emit=layout` shows the order and the unused bytes. A type without values, such as `()`, takes 0 bytes and has alignment 1. <!-- rule: type.size -->
+- **Size and alignment**: `size_of![T]()` gives the bytes that a `T` takes in an array, `align_of![T]()` the number its address is a multiple of, both as `usize` and known while compiling. No type has an alignment above 16, not even a wide vector such as `Simd![u64, 8]`, so memory from any allocator fits every type. A struct may be stored with its fields in another order than written, so that it has fewer unused bytes; `slangc build --emit=layout` shows the order and the unused bytes. A type without values, such as `()`, takes 0 bytes and has alignment 1. <!-- rule: type.size -->
 
 ### Structs & Interfaces (No Class Hierarchy)
 

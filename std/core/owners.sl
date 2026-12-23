@@ -128,22 +128,26 @@ struct OwnedObject![T] {
     }
 }
 
+/// Where the value of an `Rc` or `Arc` starts: behind the counter, aligned as a `T` has to be.
+fun value_start![T]() -> usize {
+    return if align_of![T]() > 8 { yield 16; } else { yield 8; };
+}
+
 pub struct Rc![T] {
     raw: RawPtr;
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        const elem_sz = size_of![T]();
-        const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
+        const mem = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64);
         ptr_write![i64](mem, 1);
-        const val_ptr = ptr_offset(mem, 8);
+        const val_ptr = ptr_offset(mem, value_start![T]());
         ptr_write![T](val_ptr, move val);
         return Rc![T].{ raw: mem };
     }
 
     @[unsafe]
     op deref(self: *Self) -> *T {
-        return ptr_offset(self.raw, 8) as *T;
+        return ptr_offset(self.raw, value_start![T]()) as *T;
     }
 
     @[unsafe]
@@ -155,7 +159,7 @@ pub struct Rc![T] {
     pub fun drop(self: *mut Self) {
         const rc = ptr_read![i64](self.raw);
         if rc <= 1 {
-            drop_in_place![T](ptr_offset(self.raw, 8));
+            drop_in_place![T](ptr_offset(self.raw, value_start![T]()));
             slang_rt_mem_free(self.raw);
         } else {
             ptr_write![i64](self.raw, rc - 1);
@@ -190,17 +194,16 @@ pub struct Arc![T] {
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        const elem_sz = size_of![T]();
-        const mem = slang_rt_mem_alloc((8 + elem_sz) as i64);
+        const mem = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64);
         ptr_write![i64](mem, 1);
-        const val_ptr = ptr_offset(mem, 8);
+        const val_ptr = ptr_offset(mem, value_start![T]());
         ptr_write![T](val_ptr, move val);
         return Arc![T].{ raw: mem };
     }
 
     @[unsafe]
     op deref(self: *Self) -> *T {
-        return ptr_offset(self.raw, 8) as *T;
+        return ptr_offset(self.raw, value_start![T]()) as *T;
     }
 
     @[unsafe]
@@ -212,7 +215,7 @@ pub struct Arc![T] {
     pub fun drop(self: *mut Self) {
         const prev = __core_atomic_sub(self.raw as *mut i64, 1);
         if prev <= 1 {
-            drop_in_place![T](ptr_offset(self.raw, 8));
+            drop_in_place![T](ptr_offset(self.raw, value_start![T]()));
             slang_rt_mem_free(self.raw);
         }
     }
