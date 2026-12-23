@@ -18,7 +18,8 @@
 #define SLANG_RUNTIME_CORO_RACE_VIEW_HPP
 
 #ifdef SLANG_RT_RACE_DETECTOR
-extern "C" { // of ThreadSanitizer
+extern "C" {
+// NOLINTBEGIN(readability-identifier-naming): ThreadSanitizer's names
 void AnnotateIgnoreSyncBegin(const char* file, int line);
 void AnnotateIgnoreSyncEnd(const char* file, int line);
 void AnnotateIgnoreReadsBegin(const char* file, int line);
@@ -27,6 +28,7 @@ void AnnotateIgnoreWritesBegin(const char* file, int line);
 void AnnotateIgnoreWritesEnd(const char* file, int line);
 void __tsan_acquire(void* address);
 void __tsan_release(void* address);
+// NOLINTEND(readability-identifier-naming)
 }
 #endif
 

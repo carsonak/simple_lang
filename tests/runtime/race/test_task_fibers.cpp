@@ -11,6 +11,7 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -82,6 +83,18 @@ TestCoroutine add_some(int& number, int turns) {
   }
 }
 
+/// @brief Starts a task for each number that adds to it.
+/// @param numbers Must stay in place until the tasks have been joined.
+/// @param turns How often each adds 1.
+/// @return The tasks, to be joined.
+std::vector<Task*> spawn_adding(std::vector<int>& numbers, int turns) {
+  std::vector<Task*> tasks;
+  tasks.reserve(numbers.size());
+  for (int& number : numbers)
+    tasks.push_back(spawn(add_some(number, turns)));
+  return tasks;
+}
+
 } // namespace
 
 TEMPLATE_TEST_CASE_SIG("Tasks that change the same variable are reported on any number of workers",
@@ -123,9 +136,9 @@ TEST_CASE("Tasks that hand a variable on are not reported", "[race]") {
           co_await YieldTurn();
         }
       };
-      std::vector<Task*> tasks;
-      for (int i = 0; i < 20; ++i)
-        tasks.push_back(spawn(add_in_turn()));
+      std::array<Task*, 20> tasks{};
+      for (Task*& task : tasks)
+        task = spawn(add_in_turn());
       for (Task* const task : tasks)
         (void)co_await join(task);
       ++number;
@@ -143,10 +156,7 @@ TEST_CASE("Tasks with variables of their own are not reported when they share me
     std::vector<int> numbers(400);
     const int reports = reports_of(count, [&]() -> TestCoroutine {
       for (int round = 0; round < 5; ++round) {
-        std::vector<Task*> tasks;
-        for (int& number : numbers)
-          tasks.push_back(spawn(add_some(number, 3)));
-        for (Task* const task : tasks)
+        for (Task* const task : spawn_adding(numbers, 3))
           (void)co_await join(task);
       }
     });
@@ -163,10 +173,7 @@ TEST_CASE("Whoever ends the program may read what main has written, on any threa
     int result = 0;
     const auto main_call = [&]() -> TestCoroutine {
       std::vector<int> numbers(8);
-      std::vector<Task*> tasks;
-      for (int& number : numbers)
-        tasks.push_back(spawn(add_some(number, 5)));
-      for (Task* const task : tasks)
+      for (Task* const task : spawn_adding(numbers, 5))
         (void)co_await join(task);
       result = 1;
     };
@@ -194,6 +201,7 @@ TEST_CASE("More tasks than there can be fibers run and are not reported", "[race
       (void)use_stack(2);
     };
     std::vector<Task*> tasks;
+    tasks.reserve(numbers.size());
     for (int& number : numbers)
       tasks.push_back(spawn(wait_and_add(number)));
     for (std::size_t i = 0; i < numbers.size(); ++i)
@@ -219,11 +227,8 @@ TEST_CASE("A thread that a task has caused to start is in no order with the task
     };
     const auto add_and_start = [&]() -> TestCoroutine {
       ++number;
-      std::vector<Task*> tasks;
       std::vector<int> own(8);
-      for (int& mine : own)
-        tasks.push_back(spawn(add_some(mine, 20)));
-      for (Task* const task : tasks)
+      for (Task* const task : spawn_adding(own, 20))
         (void)co_await join(task);
     };
     Task* const waits = spawn(wait_and_add());
