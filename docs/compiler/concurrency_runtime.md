@@ -86,6 +86,7 @@ A function that may wait exists twice: as a plain function that blocks its threa
 
 - **Calls**: the caller makes the callee's frame, tells the worker to switch to it, and stops. When the callee has ended, the worker goes on with the caller, which destroys the callee's frame. No C++ stack grows with the depth of calls.
 - **Operations**: for each runtime function `NAME` that may wait, there are `NAME`, which blocks the thread, `NAME_start` and `NAME_finish`. In `std` it is declared once, marked `@[suspends]`; the compiler picks the right ones. A new one therefore needs no change in the compiler.
+- **Temporaries**: a value without a name, such as the array in `first(["one", "two"])`, has to be in the caller's frame when the called function may read it after a stop. LLVM does not see such a use, so `lib/codegen/coroutine_temporaries.hpp` finds these values and marks them. Named variables are always marked.
 - **Cancelling**: when an operation or a called function reports that it was cancelled, the function runs its destructors, reports the same to its caller, and ends. In destructors a task cannot be cancelled.
 - **Loops**: every loop in a coroutine asks now and then whether to yield or to stop. The loops of a nest share one budget of work, so they run in long stretches without asking, and LLVM still vectorizes them. `lib/codegen/coro_loops.hpp` tells how, and the longest time between two questions.
 - **Functions that only have loops** get the coroutine form too, for when something starts them with `cor`. Ordinary calls run their plain form.

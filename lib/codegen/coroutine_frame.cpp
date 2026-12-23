@@ -4,6 +4,7 @@
 #include "coroutine_frame.hpp"
 
 #include "cleanup.hpp"
+#include "coroutine_temporaries.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/items.hpp"
@@ -191,6 +192,8 @@ void CoroutineFrame::finish()
         {e_.coro_handle_, b.getFalse(), llvm::ConstantTokenNone::get(e_.ctx_)});
     b.CreateRet(e_.coro_header_);
 
+    keep_lent_temporaries(*e_.cur_llvm_fn_, *llvm::cast<llvm::Instruction>(e_.coro_handle_),
+                          *e_.coro_end_bb_, *e_.coro_header_);
     e_.in_coro_ = false;
 }
 

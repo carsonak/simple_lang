@@ -13,6 +13,7 @@ add_library(
     coro_loop_saves.cpp
     coroutine_calls.cpp
     coroutine_frame.cpp
+    coroutine_temporaries.cpp
     dynamic_values.cpp
     expressions.cpp
     formatting.cpp
