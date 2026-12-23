@@ -22,8 +22,6 @@ namespace fs = std::filesystem;
 using detail::lines;
 using detail::to_number;
 using detail::words;
-using support::ProcessRequest;
-using support::ProcessResult;
 
 namespace {
 

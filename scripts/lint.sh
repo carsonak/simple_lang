@@ -103,8 +103,9 @@ xargs -P "${JOBS:-$(nproc)}" -I{} bash -c '
 ' _ {} <<< "$sources"
 
 findings="$logs/findings.txt"
-# What the analyzer says about system headers is not about this code
-cat "$logs"/*.cpp.txt | grep -E '(warning|error): ' | sed "s#$PWD/##" | grep -v '^/' |
+# What the analyzer says about headers of the system, or of libraries fetched into the
+# build directory, is not about this code
+cat "$logs"/*.cpp.txt | grep -E '(warning|error): ' | sed "s#$PWD/##" | grep -vE '^(/|build/)' |
   sort -u > "$findings"
 if [[ -s "$findings" ]] || [[ -e "$logs/failed" ]]; then
   cat "$findings"
