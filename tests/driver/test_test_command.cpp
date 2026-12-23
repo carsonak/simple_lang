@@ -196,17 +196,29 @@ TEST_CASE("A test that leaves a coroutine running fails", "[driver][test_command
 fun hang() { for { _ = usleep(100000); } }
 struct Stuck { fun drop(self: *mut Self) { hang(); } }
 fun never_ends(has_begun: Chan![i64]) { const _stuck = Stuck.{}; has_begun <- 1; }
-fun ends_soon(has_begun: Chan![i64]) { has_begun <- 1; for { yield; } }
 @[test] fun leaves_it() { const ch = Chan![i64](cap: 1); cor never_ends(ch.dup()); _ = <-ch; }
-@[test] fun can_be_cancelled() { const ch = Chan![i64](cap: 1); cor ends_soon(ch.dup()); _ = <-ch; }
 )");
   ::setenv("SLANG_EXIT_TIMEOUT_MS", "600", 1);
   const Outcome all = run_tests({project.at("")});
   ::unsetenv("SLANG_EXIT_TIMEOUT_MS");
   INFO(all.out << all.err);
   CHECK(all.status == 1);
-  CHECK(all.out.ends_with("\n1 passed, 1 failed\n"));
-  CHECK(all.out.contains("c_test.sl:7): stopped with RT0027\n"));
+  CHECK(all.out.ends_with("\n0 passed, 1 failed\n"));
+  CHECK(all.out.contains("c_test.sl:6): stopped with RT0027\n"));
+}
+
+// With the usual limit of seconds: a loaded machine may let a thread wait for longer than the
+// 0.6 s above, and then a coroutine that does end seems to be stuck.
+TEST_CASE("A test may leave a coroutine running that can be cancelled", "[driver][test_command]") {
+  const Project project;
+  project.write("src/c/c_test.sl", R"(
+fun ends_soon(has_begun: Chan![i64]) { has_begun <- 1; for { yield; } }
+@[test] fun can_be_cancelled() { const ch = Chan![i64](cap: 1); cor ends_soon(ch.dup()); _ = <-ch; }
+)");
+  const Outcome all = run_tests({project.at("")});
+  INFO(all.out << all.err);
+  CHECK(all.status == 0);
+  CHECK(all.out.ends_with("\n1 passed\n"));
 }
 
 TEST_CASE("Programs that a test leaves behind are ended", "[driver][test_command]") {
