@@ -159,7 +159,7 @@ fun main() -> i64 {
   slang_rt_region_drop(region); // reclaims every slab (0 ASan leaks)
 
   // 3. A closed channel gives what it still holds, then nothing.
-  SlangChan* ch = slang_rt_chan_new(4, sizeof(int64_t), nullptr);
+  SlangChan* ch = slang_rt_chan_new(4, sizeof(int64_t), alignof(int64_t), nullptr);
   for (int64_t value : {10, 20})
     slang_rt_chan_send(ch, &value);
   slang_rt_chan_close(ch);
@@ -181,7 +181,7 @@ TEST_CASE("Traps that no program can cause yet", "[codegen][runtime]") {
   CHECK(seen == "RT0000 ");
 
   seen.clear();
-  SlangChan* ch = slang_rt_chan_new(1, sizeof(int64_t), nullptr);
+  SlangChan* ch = slang_rt_chan_new(1, sizeof(int64_t), alignof(int64_t), nullptr);
   slang_rt_chan_close(ch);
   int64_t value = 1;
   slang_rt_chan_send(ch, &value);
