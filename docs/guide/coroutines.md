@@ -321,10 +321,9 @@ fun main() {
 In the example above, both tasks borrow the basket, and `main` waits for them before the basket ends. A detached task promises nothing of that kind. It might still be running when the basket is gone, so the compiler does not let it borrow anything. Give each task a share of the ownership instead, with an [`Arc`](memory.md#between-coroutines-arc) around the `Mutex`:
 
 ```slang run
-import std.core;
 import std.sync;
 
-fun add_eggs(basket: core.Arc![sync.Mutex![i64]], done: Chan![bool]) {
+fun add_eggs(basket: sync.Arc![sync.Mutex![i64]], done: Chan![bool]) {
     {
         var eggs = basket.lock();
         eggs.* += 6;
@@ -333,7 +332,7 @@ fun add_eggs(basket: core.Arc![sync.Mutex![i64]], done: Chan![bool]) {
 }
 
 fun main() {
-    const basket = core.Arc(sync.Mutex(0));
+    const basket = sync.Arc(sync.Mutex(0));
     const done = Chan![bool]();
     cor add_eggs(basket.dup(), done.dup()); // detached: each has a share of its own
     cor add_eggs(basket.dup(), done.dup());
@@ -472,7 +471,7 @@ The usual reasons are a channel that nobody closes, and two coroutines that take
 | hand values from one coroutine to another | a channel, `Chan![T]` |
 | wait for the first of several things | `select` |
 | change one value from several coroutines | `sync.Mutex`; for a plain number, `sync.Atomic` |
-| share it with a detached task | the same in a `core.Arc` |
+| share it with a detached task | the same in a `sync.Arc` |
 | let many read and few change | `sync.RwLock` |
 | let at most `n` work at the same time | `sync.Semaphore` |
 | give up after some time | `t.wait_timeout(...)` |

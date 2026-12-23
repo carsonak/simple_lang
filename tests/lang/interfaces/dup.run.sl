@@ -69,7 +69,7 @@ fun main() {
     const n2 = make_dup(n.&);
     println(f"{n2.val}");
 
-    const a = core.Arc(sync.Mutex(10));
+    const a = sync.Arc(sync.Mutex(10));
     const a2 = a.dup();
     println(f"{a.strong_count()} {a2.strong_count()}");
 

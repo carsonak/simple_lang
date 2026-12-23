@@ -7,7 +7,7 @@ You need none of this for a first program. Come back when the compiler, or a des
 ## At a glance
 
 - `core.Owned![T]` keeps one value elsewhere in memory. It still has one owner.
-- `core.Rc![T]` gives a value several owners and counts them. `core.Arc![T]` does the same between coroutines.
+- `core.Rc![T]` gives a value several owners and counts them. `sync.Arc![T]` does the same between coroutines.
 - `core.Cell![T]` and `core.RefCell![T]` let a value change although others can see it.
 - A `region` block is memory for many values that end at the same time.
 
@@ -126,19 +126,19 @@ fun main() {
 }
 ```
 
-`core.Arc` is the same thing with an *atomic* count, which stays right however many coroutines change it. That makes `dup` a little slower, which is the only reason to have both. `cor` in this example starts a call that runs beside the rest of the program, and `wait` gets its result; the [next chapter](coroutines.md) is about them.
+`Arc`, from `std.sync`, is the same thing with an *atomic* count, which stays right however many coroutines change it. That makes `dup` a little slower, which is the only reason to have both. `cor` in this example starts a call that runs beside the rest of the program, and `wait` gets its result; the [next chapter](coroutines.md) is about them.
 
 ```slang run
-import std.core;
+import std.sync;
 
 struct Recipe { dish: String; minutes: i64; }
 
-fun card(recipe: core.Arc![Recipe]) -> String {
+fun card(recipe: sync.Arc![Recipe]) -> String {
     return f"{recipe.dish} takes {recipe.minutes} minutes";
 }
 
 fun main() {
-    const recipe = core.Arc(Recipe.{ dish: String("bread"), minutes: 45 });
+    const recipe = sync.Arc(Recipe.{ dish: String("bread"), minutes: 45 });
     const task = cor card(recipe.dup()); // one more owner, for the task
     println(wait task);
     println(f"{recipe.strong_count()} owner left"); // the task has ended, and its share with it
@@ -150,7 +150,7 @@ bread takes 45 minutes
 1 owner left
 ```
 
-An `Arc` only lends its value for reading. To change what several coroutines share, put a [`Mutex`](coroutines.md#sharing-with-a-lock-mutex) into it: `core.Arc![sync.Mutex![T]]`.
+An `Arc` only lends its value for reading. To change what several coroutines share, put a [`Mutex`](coroutines.md#sharing-with-a-lock-mutex) into it: `sync.Arc![sync.Mutex![T]]`.
 
 ## Changing what is shared: `Cell` and `RefCell`
 
@@ -372,7 +372,7 @@ How to use a region again for the next request, and what exactly happens to valu
 | You have | Use |
 | --- | --- |
 | a type that contains itself | `core.Owned![T]`, or a `Vec![T]` |
-| a value with several owners | `core.Rc![T]`; between coroutines `core.Arc![T]` |
+| a value with several owners | `core.Rc![T]`; between coroutines `sync.Arc![T]` |
 | a small value to change through a `*T` | `core.Cell![T]` |
 | a large value to change through a `*T` | `core.RefCell![T]`; between coroutines `sync.Mutex![T]` |
 | many values that end at the same time | a `region` block |

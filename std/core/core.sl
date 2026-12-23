@@ -12,13 +12,6 @@ extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: u64, 
 extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, old_size: u64, new_size: i64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
 
-@[intrinsic("atomic_load")]
-fun __core_atomic_load(p: *i64) -> i64;
-@[intrinsic("atomic_add")]
-fun __core_atomic_add(p: *mut i64, v: i64) -> i64;
-@[intrinsic("atomic_sub")]
-fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
-
 /// Bytes that `count` values of a type take. More than a `usize` can say gives
 /// the largest number, for which no memory is found (RT0003) in any build.
 @[inline]

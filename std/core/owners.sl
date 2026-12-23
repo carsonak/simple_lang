@@ -1,4 +1,5 @@
-/// Pointers that own what they point to: `Owned`, `Rc` and `Arc`.
+/// Pointers that own what they point to: `Owned` and `Rc`. `Arc`, an `Rc` for several
+/// coroutines, is in `std.sync`.
 
 extern "C" fun slang_rt_mem_alloc(size: i64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
@@ -130,48 +131,51 @@ struct OwnedObject![T] {
     }
 }
 
-/// Where the value starts in the block of an `Rc` or `Arc`: at the first multiple of its alignment
-/// behind the counter.
-fun value_start![T]() -> usize {
-    return larger(align_of![T](), size_of![i64]());
+/// What the owners of an `Rc` share.
+struct RcBlock![T] {
+    owners: i64;
+    value: T;
 }
 
-/// Makes such a block, with one owner.
-@[unsafe]
-fun shared_block![T](val: T) -> RawPtr {
-    const block = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64,
-                                     larger(align_of![T](), align_of![i64]()) as u64);
-    ptr_write![i64](block, 1);
-    ptr_write![T](ptr_offset(block, value_start![T]()), move val);
-    return block;
-}
-
+/// A value with several owners in one coroutine: each `dup` makes another owner, and the last one
+/// destroys the value. A cycle of owners is never destroyed.
 pub struct Rc![T] {
     raw: RawPtr;
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        return Rc![T].{ raw: shared_block![T](move val) };
+        const raw = slang_rt_mem_alloc(size_of![RcBlock![T]]() as i64,
+                                       align_of![RcBlock![T]]() as u64);
+        const block = raw as *mut RcBlock![T];
+        // One field at a time: LLVM follows that better than a whole struct.
+        ptr_write![i64](block.owners.& as RawPtr, 1);
+        ptr_write![T](block.value.& as RawPtr, move val);
+        return Rc![T].{ raw: raw };
+    }
+
+    @[unsafe]
+    fun block(self: *Self) -> *mut RcBlock![T] {
+        return self.raw as *mut RcBlock![T];
     }
 
     @[unsafe]
     op deref(self: *Self) -> *T {
-        return ptr_offset(self.raw, value_start![T]()) as *T;
+        return self.block().value.&;
     }
 
     @[unsafe]
     pub fun strong_count(self: *Self) -> i64 {
-        return ptr_read![i64](self.raw);
+        return self.block().owners;
     }
 
     @[unsafe]
     pub fun drop(self: *mut Self) {
-        const rc = ptr_read![i64](self.raw);
-        if rc <= 1 {
-            drop_in_place![T](ptr_offset(self.raw, value_start![T]()));
+        const block = self.block();
+        if block.owners == 1 {
+            drop_in_place![T](block.value.& as RawPtr);
             slang_rt_mem_free(self.raw);
         } else {
-            ptr_write![i64](self.raw, rc - 1);
+            block.owners -= 1;
         }
     }
 }
@@ -191,57 +195,7 @@ op Rc![T: Hash].hash(self: *Self, h: *mut Hasher) {
 fits Dup for Rc![T] {
     @[unsafe]
     fun dup(self: *Self) -> Self {
-        const rc = ptr_read![i64](self.raw);
-        ptr_write![i64](self.raw, rc + 1);
+        self.block().owners += 1;
         return Rc![T].{ raw: self.raw };
-    }
-}
-
-@[coroutines(any)]
-pub struct Arc![T] {
-    raw: RawPtr;
-
-    @[unsafe]
-    pub fun new(val: T) -> Self {
-        return Arc![T].{ raw: shared_block![T](move val) };
-    }
-
-    @[unsafe]
-    op deref(self: *Self) -> *T {
-        return ptr_offset(self.raw, value_start![T]()) as *T;
-    }
-
-    @[unsafe]
-    pub fun strong_count(self: *Self) -> i64 {
-        return __core_atomic_load(self.raw as *i64);
-    }
-
-    @[unsafe]
-    pub fun drop(self: *mut Self) {
-        const prev = __core_atomic_sub(self.raw as *mut i64, 1);
-        if prev <= 1 {
-            drop_in_place![T](ptr_offset(self.raw, value_start![T]()));
-            slang_rt_mem_free(self.raw);
-        }
-    }
-}
-
-op Arc![T: Eq].==(self: *Self, other: *Self) -> bool {
-    return self.*.* == other.*.*;
-}
-
-op Arc![T: Ord].<=>(self: *Self, other: *Self) -> Ordering {
-    return self.*.* <=> other.*.*;
-}
-
-op Arc![T: Hash].hash(self: *Self, h: *mut Hasher) {
-    h.add(self.*.*.&);
-}
-
-fits Dup for Arc![T] {
-    @[unsafe]
-    fun dup(self: *Self) -> Self {
-        _ = __core_atomic_add(self.raw as *mut i64, 1);
-        return Arc![T].{ raw: self.raw };
     }
 }

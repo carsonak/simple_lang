@@ -109,10 +109,8 @@ fun owned_and_shared_values_are_destroyed_once() {
         assert(drops.get() == 0);
     }
     assert(drops.get() == 1);
-    { const c = Arc(Count.{ cell: drops.& }); const _d = c.dup(); }
+    { const _c = Owned(Count.{ cell: drops.& }); }
     assert(drops.get() == 2);
-    { const _e = Owned(Count.{ cell: drops.& }); }
-    assert(drops.get() == 3);
 }
 
 @[test]
