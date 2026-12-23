@@ -8,7 +8,7 @@ namespace slang::codegen {
 const Architecture& architecture_of(const llvm::Triple& triple) {
   using enum SupportLevel;
   using llvm::Triple;
-  static constexpr Architecture kX86_64{"x86_64", "x86-64", "", "", 64, Tested};
+  static constexpr Architecture kX8664{"x86_64", "x86-64", "", "", 64, Tested};
   static constexpr Architecture kAarch64{"aarch64", "generic", "", "", 128, Checked};
   // The x87 unit of older processors rounds differently from one optimization level to the next.
   static constexpr Architecture kX86{nullptr, "pentium4", "", "", 64, Checked};
@@ -22,7 +22,7 @@ const Architecture& architecture_of(const llvm::Triple& triple) {
   static constexpr Architecture kOther{nullptr, "generic", "", "", 64, Untried};
   switch (triple.getArch()) {
   case Triple::x86_64:
-    return kX86_64;
+    return kX8664;
   case Triple::aarch64:
     return kAarch64;
   case Triple::x86:

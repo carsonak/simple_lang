@@ -34,7 +34,9 @@ bool has(const std::vector<std::string>& command, std::string_view argument) {
 /// @brief Sets `PATH` for one test and puts the old one back.
 class PathForTest {
 public:
-  explicit PathForTest(const std::string& path) : old_(std::getenv("PATH")) {
+  explicit PathForTest(const std::string& path) {
+    if (const char* old = std::getenv("PATH"))
+      old_ = old;
     ::setenv("PATH", path.c_str(), 1);
   }
 

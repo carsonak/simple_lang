@@ -28,6 +28,11 @@ function(slang_add_test name)
             slang_sanitizer_options
             ${arg_LIBRARIES}
     )
+    # The macros that LLVM's headers need would not fit the other precompiled header. Clang lets that
+    # pass, GCC does not.
+    if("slang_codegen" IN_LIST arg_LIBRARIES AND NOT arg_USES_LLVM)
+        message(FATAL_ERROR "${name} links slang_codegen, so it needs USES_LLVM")
+    endif()
     if(arg_USES_LLVM)
         slang_use_pch(slang_pch_tests_llvm ${name})
     else()
@@ -109,7 +114,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         SOURCES codegen/test_llvm_smoke.cpp
         LIBRARIES slang_codegen
     )
-    slang_add_test(test_linker SOURCES codegen/test_linker.cpp LIBRARIES slang_codegen)
+    slang_add_test(test_linker USES_LLVM SOURCES codegen/test_linker.cpp LIBRARIES slang_codegen)
     slang_add_test(
         test_runtime_functions
         USES_LLVM
