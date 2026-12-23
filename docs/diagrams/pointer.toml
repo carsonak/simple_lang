@@ -1,0 +1,36 @@
+title = "With an i64, the function gets a copy of the number. With a pointer it gets the place of the variable, and what it changes there changes for the caller."
+
+[[groups]]
+label = "with `tickets: i64`"
+rows = [
+  [
+    { id = "copy", title = "`tickets`", badge = "COPY", accent = "slate", lines = [
+      "`100`, a copy",
+    ] },
+  ],
+  [
+    { id = "left", title = "`left`", accent = "blue", lines = [
+      "`100`, in `main`",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "with `tickets: *mut i64`"
+rows = [
+  [
+    { id = "pointer", title = "`tickets`", badge = "POINTER", accent = "amber", lines = [
+      "leads to `left`",
+    ] },
+  ],
+  [
+    { id = "target", title = "`left`", accent = "blue", lines = [
+      "`97`, changed by `sell`",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "pointer.bottom"
+to = "target.top"
+accent = "amber"

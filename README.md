@@ -1,6 +1,6 @@
 # simple_lang
 
-`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i65535`, `u1..u65535`) with GC-free region memory management and dual-entry stackless coroutines.
+`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i512`, `u1..u512`) with GC-free region memory management and dual-entry stackless coroutines.
 
 ## Prerequisites
 

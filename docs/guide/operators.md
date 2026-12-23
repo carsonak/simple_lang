@@ -1,151 +1,148 @@
 # Operators
 
-## Equal
+Two friends play cards. Are these two the same card? Is a queen higher than a ten? How many points do both hands have together? They ask these questions all the time, and they mean `==`, `<` and `+`, only for cards and not for numbers.
 
-`==` works for most types without a word about it. Two structs are equal when all their fields are, two enums when they are the same variant with the same content. Tuples, arrays and slices are compared element by element:
+simple_lang lets your own types answer such questions. Many answers come by themselves, some with a single line, and the rest is a small function. In this chapter we make cards, scores and boards that can be compared, added, sorted and looped over like the types that are built in.
+
+## At a glance
+
+- `==` works for structs, enums, tuples and arrays without any help.
+- `@[derive(Ord)]` gives a type an order, so that `<`, `>` and `sort` work.
+- `op +(self: *Self, other: *Self) -> Self { ... }` defines an operator for your own type.
+- `op []`, `op iter` and `op deref` do the same for `x[i]`, for loops, and for types that lead to another value.
+- A struct can be the key of a `HashMap` if all of its parts can.
+
+## Equal: `==`
+
+Two structs are equal when all their fields are, and two enums when they are the same variant with the same content. Tuples, arrays and slices are compared element by element:
 
 ```slang run
-struct Point { x: i64; y: i64; }
+enum Suit { Clubs, Diamonds, Hearts, Spades }
+
+struct Card { suit: Suit; rank: i64; }
 
 fun main() {
-    const home = Point.{ x: 1, y: 2 };
-    println(f"{home == Point.{ x: 1, y: 2 }} {home != Point.{ x: 1, y: 3 }}");
+    const queen = Card.{ suit: Suit.Hearts, rank: 12 };
+    println(queen == Card.{ suit: Suit.Hearts, rank: 12 });
+    println(queen != Card.{ suit: Suit.Spades, rank: 12 });
     println(f"{[1, 2] == [1, 2]} {("a", 1) == ("b", 1)}");
 }
 ```
 
 ```text output
-true true
+true
+true
 true false
 ```
 
-A reference is an address: `p == q` asks whether both lead to the same place, and `p.* == q.*` whether the values there are equal.
+> [!NOTE]
+> A pointer holds an address. So `p == q` asks whether both lead to the same place, and `p.* == q.*` whether the values there are equal.
 
-## Less and greater
+## Less and greater: `@[derive(Ord)]`
 
-Whether one value comes before another depends on what the type is for, so a struct or an enum says it. `@[derive(Ord)]` compares the fields one after the other, as they are declared, up to the first difference:
+Whether a queen beats a ten depends on the game, so the compiler does not guess. `@[derive(Ord)]` says that the usual order is right. For a struct, that is to compare the first field, then the second if the first ones are equal, and so on. For an enum it is the order in which the variants are written:
 
 ```slang run
-@[derive(Ord)]
-struct Version { major: i64; minor: i64; }
+import std.collections;
 
 @[derive(Ord)]
-enum Level { Info, Warning, Failure }
+enum Suit { Clubs, Diamonds, Hearts, Spades }
+
+@[derive(Ord)]
+struct Card { rank: i64; suit: Suit; } // `rank` first, since it matters more
 
 fun main() {
-    println(f"{Version.{ major: 1, minor: 9 } < Version.{ major: 2, minor: 0 }}");
-    println(f"{Level.Failure > Level.Warning}");
-    println(f"{3 <=> 4}");
+    const ten = Card.{ rank: 10, suit: Suit.Spades };
+    const queen = Card.{ rank: 12, suit: Suit.Hearts };
+    println(f"{queen > ten} {Suit.Clubs < Suit.Hearts}");
+
+    var hand = [queen, ten, Card.{ rank: 10, suit: Suit.Clubs }];
+    collections.sort(hand[..]);
+    for card <- hand { println(f"{card.rank} of {card.suit}"); }
 }
 ```
 
 ```text output
-true
-true
-Ordering.Less
+true true
+10 of Suit.Clubs
+10 of Suit.Spades
+12 of Suit.Hearts
 ```
 
-`<=>` answers with an `Ordering`: `Less`, `Equal` or `Greater`. The other four comparisons come from it. Floats have `<`, but no `<=>`, since NaN is neither less than, equal to, nor greater than anything.
+Behind all four comparisons stands one operator, `<=>`. It gives an `Ordering`, an enum with the variants `Less`, `Equal` and `Greater`. `3 <=> 4` is `Ordering.Less`, for example.
 
-`collections.sort` sorts whatever has `<=>`: an array, a `Vec`, or a part of one. For any other order there is `sort_by`, which takes a function:
+For any other order there is `sort_by`, which takes a function that compares two elements:
 
 ```slang run
 import std.collections;
 import std.core;
 
 fun main() {
-    var names = ["pear", "fig", "apple"];
-    collections.sort(names[..]);
-    println(f"{names}");
-    collections.sort_by(names[..], fun(a: *str, b: *str) -> Ordering { return a.len() <=> b.len(); });
-    println(f"{names}");
+    var players = ["Grace", "Bo", "Ada"];
+    collections.sort_by(players[..], fun(a: *str, b: *str) -> Ordering {
+        return a.len() <=> b.len(); // the shortest name first
+    });
+    println(f"{players}");
 
-    // `compare_floats` puts NaN last.
-    var sizes = [2.5, -1.0];
-    collections.sort_by(sizes[..], core.compare_floats);
-    println(f"{sizes}");
+    var points = [2.5, -1.0];
+    collections.sort_by(points[..], core.compare_floats); // floats have no `<=>`
+    println(f"{points}");
 }
 ```
 
 ```text output
-["apple", "fig", "pear"]
-["fig", "pear", "apple"]
+["Bo", "Ada", "Grace"]
 [-1, 2.5]
 ```
 
-## Operators of your own
+Floats can be compared with `<`, but they have no `<=>`. One of them is NaN, "not a number", which is neither less than, equal to, nor greater than anything, so a list with it has no order. `core.compare_floats` settles this by putting NaN last.
 
-Where the parts do not say it, the type does. `op` is like `fun`, with a symbol for a name:
+## Operators of your own: `op`
+
+`op` is like `fun`, with a symbol instead of a name. Here a score can be added to another one, and a player's own rule says who is ahead:
 
 ```slang run
-struct Money {
-    cents: i64;
+struct Score {
+    points: i64;
+    tricks: i64;
 
     op +(self: *Self, other: *Self) -> Self {
-        return Money.{ cents: self.cents + other.cents };
+        return Score.{ points: self.points + other.points, tricks: self.tricks + other.tricks };
     }
-    op -(self: *Self) -> Self {
-        return Money.{ cents: -self.cents };
+
+    op -(self: *Self) -> Self { // one operand: the minus sign in front of a value
+        return Score.{ points: -self.points, tricks: -self.tricks };
     }
-}
 
-struct Task {
-    priority: i64;
-    name: str;
-
-    // The most important one first.
     op <=>(self: *Self, other: *Self) -> Ordering {
-        return other.priority <=> self.priority;
+        return self.points <=> other.points; // tricks do not count here
     }
 }
 
 fun main() {
-    var sum = Money.{ cents: 250 } + Money.{ cents: 50 };
-    sum += Money.{ cents: 5 };
-    println(f"{sum.cents} {(-sum).cents}");
-    const bugs = Task.{ priority: 9, name: "bugs" };
-    println(f"{bugs < Task.{ priority: 1, name: "lunch" }}");
+    const first = Score.{ points: 40, tricks: 3 };
+    var ada = first + Score.{ points: 25, tricks: 1 };
+    ada += Score.{ points: 5, tricks: 0 }; // works too, once there is a `+`
+    println(f"{ada.points} points, {(-first).points} to take back");
+    println(ada > Score.{ points: 60, tricks: 9 });
 }
 ```
 
 ```text output
-305 -305
+70 points, -40 to take back
 true
 ```
 
-- Both sides have the same type, and the operator only looks at them. So `a + b` leaves `a` and `b` as they were.
-- `==`, `<=>`, `+ - * / %`, `& | ^ << >>` and `-` or `~` before a value can be defined. `!=` follows from `==`, and `<` from `<=>`, so they can never disagree.
-- `a += b` is `a = a + b`. If `a` can be changed in place, which saves making a new value, define `op +=(self: *mut Self, other: *Self)` too.
-- Where an operator needs something of a type parameter, write it outside: `op Pair![A: Ord, B].<=>(self: *Self, other: *Self) -> Ordering { ... }`.
+Both sides have the same type, and the operator only looks at them, so `a + b` never changes `a` or `b`. You can define `+ - * / %`, `& | ^ << >>`, `==`, `<=>`, and `-` and `~` in front of a value. The others follow: `!=` from `==`, and `<` from `<=>`, so they can never contradict each other.
 
-## Elements and what is inside
+> [!TIP]
+> Define an operator only where everybody expects it. That two scores can be added needs no explanation. What `player + card` does is anybody's guess, and a method with a name is better.
 
-`v[i]` is an element of a `Vec` or a `Deque`, and `m[key]` the value of a key in a `HashMap`. Both are places, as in an array: they can be read, changed and lent. A missing element or key stops the program; `get` answers with an `Option` instead, and `get_or` with a value of your choice:
+Two things are for later, when you need them. `a += b` means `a = a + b`, and if changing `a` in place saves work, define `op +=(self: *mut Self, other: *Self)` as well. And an operator that needs something of a type parameter is written outside of the type: `op Pair![A: Ord, B].<=>(self: *Self, other: *Self) -> Ordering { ... }`.
 
-```slang run
-import std.collections;
+## Elements: `op []`
 
-fun main() {
-    var names = collections.Vec![String]();
-    names.push(String("ann"));
-    names[0].push_str("e");
-    println(f"{names[0]} {names[..].len()}");
-
-    var ages = collections.HashMap![str, i64]();
-    _ = ages.insert("anne", 40);
-    ages["anne"] += 1;
-    println(f"{ages["anne"]} {ages.get_or("bob", 0)}");
-}
-```
-
-```text output
-anne 1
-41 0
-```
-
-`ages["bob"] = 7` does not add a key: it stops the program, so a misspelled key cannot create a second entry. `insert` adds one.
-
-A type of your own gets brackets from `op []`, which returns a reference to the element. `op []mut` is the one that the compiler calls where the element is changed:
+In a `Vec` or an array, `x[i]` is a place. You can read it, change it, and lend it. A type of your own gets brackets with `op []`, which returns a pointer to the element. `op []mut` is the one that the compiler calls when the element is changed:
 
 ```slang run
 struct Board {
@@ -160,146 +157,105 @@ struct Board {
 }
 
 fun main() {
-    var board = Board.{ cells: ['.', '.', '.', '.', '.', '.', '.', '.', '.'] };
-    board[(1, 2)] = 'x';
-    println(f"{board[(1, 2)]} {board[(0, 0)]}");
+    var board = Board.{ cells: ['.'; 9] };
+    board[(1, 2)] = 'x'; // `op []mut`: row 1, column 2
+    for row <- 0 as usize..3 {
+        println(f"{board[(row, 0)]}{board[(row, 1)]}{board[(row, 2)]}"); // `op []`
+    }
 }
 ```
 
 ```text output
-x .
+...
+..x
+...
 ```
 
-`op [..]` and `op [..]mut` do the same for `x[from..to]`, and return a slice.
+What stands in the brackets can have any type, here a tuple of row and column. `op [..]` and `op [..]mut` do the same for `x[from..to]`, and return a slice.
 
-Some types are only a way to another value: `Owned`, `Rc`, `Arc`, and the guards of `Mutex` and `RefCell`, which the chapters on [memory](memory.md) and [coroutines](coroutines.md) introduce. `guard.*` is that value, and its fields, methods and elements can be used directly. `op deref` and `op deref_mut` give this to a type of your own.
+## Loops over a type of your own: `op iter` and `next`
+
+`for` works with everything that has a method `next`. It hands out one element after the other as `Some(element)`, and `None` when there are no more. If a type is not such a value itself, `op iter` makes one:
 
 ```slang run
-import std.collections;
-import std.sync;
-
-fun main() {
-    const queue = sync.Mutex(collections.Vec![str]());
-    {
-        var jobs = queue.lock();
-        jobs.push("wash");
-        jobs.push("dry");
-        jobs[0] = "rinse";
-    } // Here the guard ends, and others can lock the queue.
-    const jobs = queue.lock();
-    println(f"{jobs.len()} {jobs[0]}");
-}
-```
-
-```text output
-2 rinse
-```
-
-## Loops over a type of your own
-
-A loop goes through an array, a slice, a channel, and everything with `op [..]`, such as `Vec`. `HashMap`, `HashSet` and `Deque` have `op iter` instead, because their elements do not lie side by side. It returns a value with a method `next`, which hands out one element after the other until it returns `None`:
-
-```slang run
-import std.collections;
-
 struct Countdown {
     left: i64;
 
     pub fun next(self: *mut Self) -> Option![i64] {
-        if self.left == 0 {
-            return Option![i64].None;
-        }
+        if self.left == 0 { return Option.None; } // ends the loop
         self.left -= 1;
-        return Option![i64].Some(self.left + 1);
+        return Option.Some(self.left + 1);
     }
 }
 
-struct Rocket {
-    stages: i64;
+struct Game {
+    rounds: i64;
 
-    op iter(self: *Self) -> Countdown {
-        return Countdown.{ left: self.stages };
-    }
+    op iter(self: *Self) -> Countdown { return Countdown.{ left: self.rounds }; }
 }
 
 fun main() {
-    const rocket = Rocket.{ stages: 3 };
-    for n <- rocket {
-        println(n);
-    }
-    // A value with `next` can be used directly.
-    for i, n <- Countdown.{ left: 2 } {
-        println(f"{i}: {n}");
-    }
-
-    var ages = collections.HashMap![str, i64]();
-    _ = ages.insert("anne", 40);
-    for name, age <- ages {
-        println(f"{name} is {age}");
-    }
+    const game = Game.{ rounds: 3 };
+    for left <- game { println(f"rounds left: {left}"); }     // calls `op iter`, then `next`
+    for i, n <- Countdown.{ left: 2 } { println(f"{i}: {n}"); } // has `next` itself
 }
 ```
 
 ```text output
-3
-2
-1
+rounds left: 3
+rounds left: 2
+rounds left: 1
 0: 2
 1: 1
-anne is 40
 ```
 
-A `next` that returns `Option![*T]` lends elements: in the loop, `x` is then the `T` in its place. What is gone through cannot change until the loop is over. The order of a `HashMap` or `HashSet` differs from run to run, so nothing can come to depend on it.
+This is how `HashMap`, `HashSet` and `Deque` work with loops. A `Vec` has `op [..]`, and a loop goes through that slice. If `next` returns an `Option![*T]`, it lends its elements, and in the loop you use them like a `T`. While a loop goes through something, it cannot be changed.
 
-## Keys of a hash map
+## Keys of a hash map: `Hash`
 
-A struct or an enum can be the key of a `HashMap` as it is, if all its parts can. Floats and references cannot.
+A struct or an enum can be the key of a `HashMap`, or an element of a `HashSet`, without any help. All its parts have to be able to, which excludes floats and references other than `str`:
 
 ```slang run
 import std.collections;
 
-struct Square { file: char; rank: i64; }
-struct User { name: String; id: i64; }
+enum Suit { Clubs, Diamonds, Hearts, Spades }
+struct Card { suit: Suit; rank: i64; }
 
 fun main() {
-    var pieces = collections.HashMap![Square, str]();
-    _ = pieces.insert(Square.{ file: 'e', rank: 1 }, "king");
-    println(f"{pieces.contains(Square.{ file: 'e', rank: 1 })}");
+    var holder = collections.HashMap![Card, str](); // who has which card
+    _ = holder.insert(Card.{ suit: Suit.Hearts, rank: 12 }, "Ada");
+    println(holder[Card.{ suit: Suit.Hearts, rank: 12 }]);
+    println(holder.contains(Card.{ suit: Suit.Clubs, rank: 2 }));
 
-    var ages = collections.HashMap![String, i64]();
-    _ = ages.insert(String("ann"), 41);
-    println(f"{ages.contains("ann")}");
-
-    var online = collections.HashSet![User]();
-    _ = online.insert(User.{ name: String("ann"), id: 1 });
-    const ann = User.{ name: String("ann"), id: 1 };
-    println(f"{online.contains(ann.&)}");
+    var points = collections.HashMap![String, i64]();
+    _ = points.insert(String("Ada"), 70); // the map owns its key
+    println(points["Ada"]);               // looking it up takes any text
 }
 ```
 
 ```text output
-true
-true
-true
+Ada
+false
+70
 ```
 
-Inserting gives the key away. A lookup only looks at it, so it takes a `str` for a `String`, and a reference to a key that cannot be copied.
+Inserting gives the key to the map. Looking something up only needs to compare, so it takes a `str` where the keys are `String`. For other keys that cannot be copied it takes a reference, `key.&`.
 
-A type with an `op ==` of its own says what its hash depends on, because two equal values must have the same hash:
+A map finds its entries through a **hash**, a number that is computed from the key. Equal keys must have the same hash, or the map would look in the wrong place. If you define `==` yourself, say with `op hash` what counts:
 
 ```slang run
 import std.core;
 
-struct Page {
-    number: i64;
-    visits: i64; // Says nothing about which page it is.
+struct Player {
+    name: str;
+    games: i64; // says nothing about who it is
 
-    op ==(self: *Self, other: *Self) -> bool { return self.number == other.number; }
-    op hash(self: *Self, h: *mut core.Hasher) { h.add(self.number.&); }
+    op ==(self: *Self, other: *Self) -> bool { return self.name == other.name; }
+    op hash(self: *Self, h: *mut core.Hasher) { h.add(self.name.&); } // only the name, too
 }
 
 fun main() {
-    println(f"{Page.{ number: 3, visits: 0 } == Page.{ number: 3, visits: 9 }}");
+    println(Player.{ name: "Ada", games: 3 } == Player.{ name: "Ada", games: 9 });
 }
 ```
 
@@ -308,3 +264,42 @@ true
 ```
 
 If a type is little more than a text or a list, `op borrow(self: *Self) -> str` makes it compare, hash and be looked up like that text.
+
+## Types that lead to another value: `op deref`
+
+Some types are only a way to another value. The box `Owned` is one, and so are `Rc` and the guards of a `Mutex`, which the chapters on [memory](memory.md) and [coroutines](coroutines.md) introduce. `x.*` is the value that they lead to, and its fields, methods and elements can be used directly. `op deref` and `op deref_mut` give this to a type of your own:
+
+```slang run
+struct Deck { cards: i64; fun is_empty(self: *Self) -> bool { return self.cards == 0; } }
+
+struct Sealed {
+    deck: Deck;
+    op deref(self: *Self) -> *Deck { return self.deck.&; } // to look, but not to change
+}
+
+fun main() {
+    const box = Sealed.{ deck: Deck.{ cards: 52 } };
+    println(f"{box.cards} {box.is_empty()} {box.*.cards}"); // `cards` is a field of the `Deck`
+}
+```
+
+```text output
+52 false 52
+```
+
+## What to use
+
+| You want | Write |
+| --- | --- |
+| to compare two values for equality | nothing, `==` is there |
+| the usual order | `@[derive(Ord)]` |
+| an order of your own | `op <=>`, or `sort_by` for one place |
+| `a + b` | `op +` |
+| `x[i]` | `op []`, and `op []mut` to change it |
+| `for y <- x` | `op iter`, or `next` |
+| a key of a map | nothing, or `op hash` next to an `op ==` |
+
+## Going on
+
+- Who may use a value, and for how long: [Ownership and references](ownership.md).
+- The exact rules: [Generics and operators](../reference/generics_and_pointers.md).

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 298" width="880" height="298" role="img">
+<title>With an i64, the function gets a copy of the number. With a pointer it gets the place of the variable, and what it changes there changes for the caller.</title>
+<style>text{font-family:Helvetica, Arial, 'Liberation Sans', sans-serif}.mono{font-family:Menlo, Consolas, 'DejaVu Sans Mono', monospace}rect{stroke-width:2}.arrow{fill:none!important;stroke-width:2.5}.canvas{fill:#ffffff}.group{fill:#f1f5f9}.card{fill:#ffffff}.rule{fill:#cbd5e1}.strong{fill:#0f172a}.text{fill:#334155}.fill-blue{fill:#1d4ed8}.line-blue{stroke:#1d4ed8}.fill-cyan{fill:#0e7490}.line-cyan{stroke:#0e7490}.fill-emerald{fill:#047857}.line-emerald{stroke:#047857}.fill-amber{fill:#b45309}.line-amber{stroke:#b45309}.fill-violet{fill:#6d28d9}.line-violet{stroke:#6d28d9}.fill-rose{fill:#be123c}.line-rose{stroke:#be123c}.fill-slate{fill:#475569}.line-slate{stroke:#475569}.rule{stroke:#cbd5e1}@media(prefers-color-scheme:dark){.canvas{fill:#0b1120}.group{fill:#0f172a}.card{fill:#172236}.rule{fill:#334155}.strong{fill:#ffffff}.text{fill:#e2e8f0}.fill-blue{fill:#60a5fa}.line-blue{stroke:#60a5fa}.fill-cyan{fill:#22d3ee}.line-cyan{stroke:#22d3ee}.fill-emerald{fill:#34d399}.line-emerald{stroke:#34d399}.fill-amber{fill:#fbbf24}.line-amber{stroke:#fbbf24}.fill-violet{fill:#c084fc}.line-violet{stroke:#c084fc}.fill-rose{fill:#fb7185}.line-rose{stroke:#fb7185}.fill-slate{fill:#94a3b8}.line-slate{stroke:#94a3b8}.rule{stroke:#334155}}</style>
+<defs><marker id="head-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-amber"/></marker></defs>
+<rect width="880" height="298" rx="12" class="canvas"/>
+<rect x="20" y="20" width="398.608" height="258" rx="8" class="group"/>
+<text x="36.0" y="47" font-size="14" font-weight="700" textLength="26.4" lengthAdjust="spacingAndGlyphs" class="fill-slate">with</text>
+<text x="66.5" y="47" font-size="14" font-weight="700" textLength="101.1" lengthAdjust="spacingAndGlyphs" class="mono fill-slate">tickets: i64</text>
+<rect x="442.608" y="20" width="417.392" height="258" rx="8" class="group"/>
+<text x="458.6" y="47" font-size="14" font-weight="700" textLength="26.4" lengthAdjust="spacingAndGlyphs" class="fill-slate">with</text>
+<text x="489.1" y="47" font-size="14" font-weight="700" textLength="143.3" lengthAdjust="spacingAndGlyphs" class="mono fill-slate">tickets: *mut i64</text>
+<rect x="36" y="64" width="366.608" height="73" rx="8" class="card line-slate"/>
+<text x="52.0" y="90" font-size="15" font-weight="700" textLength="63.2" lengthAdjust="spacingAndGlyphs" class="mono strong">tickets</text>
+<text x="353.6" y="89" font-size="11" font-weight="700" textLength="33.0" lengthAdjust="spacingAndGlyphs" class="fill-slate">COPY</text>
+<path d="M36 104l366.608 0" class="rule"/>
+<text x="52.0" y="126" font-size="14" textLength="25.3" lengthAdjust="spacingAndGlyphs" class="mono text">100</text>
+<text x="77.3" y="126" font-size="14" textLength="49.0" lengthAdjust="spacingAndGlyphs" class="text">, a copy</text>
+<rect x="36" y="189" width="366.608" height="73" rx="8" class="card line-blue"/>
+<text x="52.0" y="215" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">left</text>
+<path d="M36 229l366.608 0" class="rule"/>
+<text x="52.0" y="251" font-size="14" textLength="25.3" lengthAdjust="spacingAndGlyphs" class="mono text">100</text>
+<text x="77.3" y="251" font-size="14" textLength="18.7" lengthAdjust="spacingAndGlyphs" class="text">, in</text>
+<text x="99.9" y="251" font-size="14" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="mono text">main</text>
+<rect x="458.608" y="64" width="385.392" height="73" rx="8" class="card line-amber"/>
+<text x="474.6" y="90" font-size="15" font-weight="700" textLength="63.2" lengthAdjust="spacingAndGlyphs" class="mono strong">tickets</text>
+<text x="776.2" y="89" font-size="11" font-weight="700" textLength="51.8" lengthAdjust="spacingAndGlyphs" class="fill-amber">POINTER</text>
+<path d="M458.608 104l385.392 0" class="rule"/>
+<text x="474.6" y="126" font-size="14" textLength="49.0" lengthAdjust="spacingAndGlyphs" class="text">leads to</text>
+<text x="527.5" y="126" font-size="14" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="mono text">left</text>
+<rect x="458.608" y="189" width="385.392" height="73" rx="8" class="card line-blue"/>
+<text x="474.6" y="215" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">left</text>
+<path d="M458.608 229l385.392 0" class="rule"/>
+<text x="474.6" y="251" font-size="14" textLength="16.9" lengthAdjust="spacingAndGlyphs" class="mono text">97</text>
+<text x="491.5" y="251" font-size="14" textLength="80.2" lengthAdjust="spacingAndGlyphs" class="text">, changed by</text>
+<text x="575.5" y="251" font-size="14" textLength="33.7" lengthAdjust="spacingAndGlyphs" class="mono text">sell</text>
+<path d="M651.304 137L651.304 189" class="arrow line-amber" marker-end="url(#head-amber)"/>
+</svg>

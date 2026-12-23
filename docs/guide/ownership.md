@@ -171,7 +171,7 @@ the longest of 2 titles has 7 letters
 | `[]T`, `[]mut T` | values in a row, to read or to change | `x[..]` |
 | `str` | text, to read | `"..."`, or `s[..]` of a `String` |
 
-You have seen `*T` and `*mut T` before: the chapter on [functions](functions.md#changing-something-of-the-caller) calls them *pointers*. They are the same types. "Pointer" says what they hold, an address, and "reference" says what they mean for ownership: whoever has one borrows.
+You have seen `*T` and `*mut T` before: the chapter on [functions](functions.md#changing-something-of-the-caller-mut-t) calls them *pointers*. They are the same types. "Pointer" says what they hold, an address, and "reference" says what they mean for ownership: whoever has one borrows.
 
 A reference with `mut` may change what it leads to:
 
