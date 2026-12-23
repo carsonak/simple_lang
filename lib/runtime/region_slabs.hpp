@@ -12,21 +12,26 @@
 
 namespace slang::rt {
 
+/// Payload of the smallest slab; each size class doubles it.
 inline constexpr size_t kMinSlabBytes = 256;
+/// Payload of the largest slab that a thread keeps for reuse.
 inline constexpr size_t kMaxPooledSlabBytes = size_t{256} * 1024;
+/// Slabs from this size on come from `mmap`, so that their pages can go back to the system.
 inline constexpr size_t kMadviseThreshold = size_t{64} * 1024;
-inline constexpr size_t kNumSizeClasses = 11; // 256, 512, 1K, 2K, 4K, 8K, 16K, 32K, 64K, 128K, 256K
+/// Size classes of slabs: 256, 512, 1K, 2K, 4K, 8K, 16K, 32K, 64K, 128K, 256K.
+inline constexpr size_t kNumSizeClasses = 11;
+/// Size of a page of memory.
 inline constexpr size_t kPageBytes = 4096;
 /// Largest size that a program can ask for; a pointer difference holds it.
 inline constexpr size_t kMaxBytes = PTRDIFF_MAX;
 
 /// @brief A block of memory that regions cut their allocations from.
 struct Slab {
-  Slab* next = nullptr;
-  size_t cap = 0;
-  size_t size_class = 0;
-  bool is_mmap = false;
-  alignas(16) unsigned char payload[1];
+  Slab* next = nullptr;                 ///< The next slab of a region or of a pool.
+  size_t cap = 0;                       ///< Bytes of payload.
+  size_t size_class = 0;                ///< kNumSizeClasses when it is too large for a pool.
+  bool is_mmap = false;                 ///< Whether it came from `mmap`, not `malloc`.
+  alignas(16) unsigned char payload[1]; ///< The memory itself, `cap` bytes.
 };
 
 /// @brief Computes size-class index `[0, kNumSizeClasses)` for a requested slab capacity.
@@ -88,8 +93,9 @@ inline void free_raw_slab(Slab* s) noexcept {
 
 /// @brief Worker-thread LIFO slab cache returning pooled slabs cleanly at thread exit.
 struct ThreadSlabPool {
-  Slab* heads[kNumSizeClasses]{};
-  size_t counts[kNumSizeClasses]{};
+  Slab* heads[kNumSizeClasses]{};   ///< Kept slabs of each class.
+  size_t counts[kNumSizeClasses]{}; ///< How many those are.
+  /// Slabs of one class that a thread keeps; more go back to the system.
   static constexpr size_t kMaxCachedPerClass = 16;
 
   ThreadSlabPool() = default;
@@ -109,6 +115,9 @@ struct ThreadSlabPool {
     }
   }
 
+  /// @brief Takes a kept slab, or makes one.
+  /// @param min_bytes Bytes of payload that are needed.
+  /// @return The slab, or null when there is no memory.
   Slab* acquire(size_t min_bytes) {
     auto [cls, cap] = classify_slab(min_bytes);
     if (cls < kNumSizeClasses && heads[cls] != nullptr) {
@@ -121,6 +130,8 @@ struct ThreadSlabPool {
     return alloc_raw_slab(cls, cap);
   }
 
+  /// @brief Keeps a slab for reuse, or gives it back when there are enough of its class.
+  /// @param s The slab, or null.
   void release(Slab* s) noexcept {
     if (s == nullptr)
       return;

@@ -15,7 +15,9 @@
 
 namespace slang::rt {
 
+/// Bit of `gen_flags` that says that the region has ended.
 inline constexpr uint64_t kFlagTombstone = 1ULL << 0;
+/// Where the generation starts in `gen_flags`, above the flags.
 inline constexpr uint64_t kGenShift = 8U;
 
 /// @brief Type-stable descriptor slab allocator keeping SlangRegionHeader memory valid across reuse
