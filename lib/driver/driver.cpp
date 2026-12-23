@@ -7,6 +7,8 @@
 #include "build_profile.hpp"
 #include "compilation.hpp"
 #include "module_loader.hpp"
+#include "module_search.hpp"
+#include "parsed_files.hpp"
 #include "test_command.hpp"
 #include "unit_compiler.hpp"
 

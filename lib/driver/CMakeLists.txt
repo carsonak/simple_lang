@@ -1,5 +1,5 @@
 add_library(slang_driver STATIC build_cache.cpp build_profile.cpp command_line.cpp
-    compilation.cpp compilation_backend.cpp driver.cpp module_loader.cpp repl.cpp test_command.cpp unit_compiler.cpp)
+    compilation.cpp compilation_backend.cpp driver.cpp module_loader.cpp module_search.cpp parsed_files.cpp repl.cpp test_command.cpp unit_compiler.cpp)
 target_link_libraries(
     slang_driver
     PUBLIC slang_lexer slang_ast slang_parser slang_module slang_hir slang_sema

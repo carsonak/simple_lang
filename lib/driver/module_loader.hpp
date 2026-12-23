@@ -14,7 +14,6 @@
 #include "slang/source/source_buffer.hpp"
 #include "slang/support/logger.hpp"
 
-#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -25,22 +24,6 @@
 #include <vector>
 
 namespace slang::driver {
-
-/// @brief Reads a whole file.
-/// @param path File to open.
-/// @return Its bytes, or why it could not be read.
-[[nodiscard]] std::expected<std::string, std::string> read_file_contents(const std::string& path);
-
-/// @brief Returns the directory of the running `slangc`.
-/// @return The directory, or an empty path when the system does not tell.
-[[nodiscard]] std::filesystem::path get_self_exe_dir();
-
-/// @brief Finds `slang.toml`, `slang.lock`, and std for a program.
-/// @param entry_dir Directory of the entry file.
-/// @param std_override Value of `--std-path`, or empty.
-/// @return Where imports are looked up.
-[[nodiscard]] module::ModuleSearchConfig build_search_config(const std::filesystem::path& entry_dir,
-                                                             std::string_view std_override);
 
 /// @brief The modules that a program imports, with everything they refer to.
 struct LoadedModules {
