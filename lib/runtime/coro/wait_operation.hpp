@@ -60,6 +60,12 @@ public:
   WaitOperation(const WaitOperation&) = delete;
   WaitOperation& operator=(const WaitOperation&) = delete;
 
+  /// @brief The wait of this operation.
+  /// @return Lives as long as the operation.
+  [[nodiscard]] const WaitRecord& record() const noexcept {
+    return record_;
+  }
+
 protected:
   ~WaitOperation() = default;
 
@@ -134,7 +140,7 @@ Result run_in_thread(Arguments... arguments) {
   sync::Signal signal;
   Operation operation(signal);
   if (operation.start(arguments...)) {
-    stop_if_only_thread_waits(Operation::kKind);
+    stop_if_only_thread_waits(operation.record(), Operation::kKind);
     const BlockingScope makes_up_for_this_worker;
     signal.sleep();
   }

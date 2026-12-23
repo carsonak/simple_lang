@@ -174,8 +174,11 @@ void stop_because_all_wait(const std::vector<TaskReference>& first_tasks) {
   slang_rt_panic("RT0026", text.c_str());
 }
 
-void stop_if_only_thread_waits(WaitKind kind) {
+void stop_if_only_thread_waits(const WaitRecord& record, WaitKind kind) {
   if (Scheduler::current() != nullptr || count_process_threads() != 1)
+    return;
+  // Looked at last: a thread of a C library may have ended the wait and then itself.
+  if (!record.is_open())
     return;
   const std::string text = std::string(kAllWait) + "\n  waiting for " + name_of(kind);
   slang_rt_panic("RT0026", text.c_str());

@@ -130,6 +130,9 @@ private:
 
   [[nodiscard]] Task* steal_for(Worker& worker);
 
+  /// Whether no task can go on, and nothing outside is awaited that could wake one.
+  [[nodiscard]] bool does_everybody_wait();
+
   const SchedulerSettings settings_;
   const std::unique_ptr<ReadyQueue[]> lanes_; // one for each core
   ReadyQueue shared_queue_;                   // from threads that are no workers

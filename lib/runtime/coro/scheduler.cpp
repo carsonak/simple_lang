@@ -132,6 +132,10 @@ void Scheduler::look_outside() {
     on_all_sleep();
 }
 
+bool Scheduler::does_everybody_wait() {
+  return !events_.can_wake_somebody() && !has_ready_tasks() && pool_.do_all_sleep();
+}
+
 void Scheduler::on_all_sleep() {
   if (main_has_ended_.load()) {
     if (sync::Signal* const waiting = waits_until_all_sleep_.exchange(nullptr))
@@ -139,12 +143,14 @@ void Scheduler::on_all_sleep() {
     return;
   }
   // Without a task for `main`, its thread is none of ours and may do anything.
-  if (main_task_ == nullptr || pool_.is_stopping() || events_.can_wake_somebody() ||
-      has_ready_tasks() || !pool_.do_all_sleep())
+  if (main_task_ == nullptr || pool_.is_stopping() || !does_everybody_wait())
     return;
   // A C library may have threads that wake a coroutine some day.
   const std::size_t known = 1 + pool_.count_threads() + (monitor_.is_started() ? 1U : 0U);
   if (count_process_threads() > known)
+    return;
+  // Or one had such a thread, which has woken somebody since the first look and has ended.
+  if (!does_everybody_wait())
     return;
   // The last worker and the monitor may both have come here.
   if (has_reported_deadlock_.exchange(true))
