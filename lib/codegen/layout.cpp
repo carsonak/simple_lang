@@ -231,6 +231,7 @@ llvm::Type* IrEmitter::lower_type(TypeId id) {
           if (auto it = union_types_.find(id); it != union_types_.end())
             return it->second;
           std::vector<llvm::Type*> payloads;
+          payloads.reserve(t.members.size());
           for (const TypeId member : t.members)
             payloads.push_back(storage_type(member));
           auto* sty = llvm::StructType::get(ctx_, {i32_ty_, payload_area(payloads)});

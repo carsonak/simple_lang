@@ -64,8 +64,8 @@ std::int64_t test_c_bytes(CBytes b, std::int64_t after) {
 }
 
 std::int64_t test_c_big(std::int32_t before, CBig b, std::int32_t after) {
-  return static_cast<std::int64_t>(before * 100'000 + b.a * 10'000 + b.b * 1000 + b.c.x * 100 +
-                                   b.c.y * 10 + after);
+  return static_cast<std::int64_t>(std::int64_t{before} * 100'000 + b.a * 10'000 + b.b * 1000 +
+                                   b.c.x * 100 + b.c.y * 10 + after);
 }
 
 // One integer register is left on x86-64 when the struct comes: it needs two and goes onto the
