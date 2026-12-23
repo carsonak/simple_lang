@@ -38,6 +38,7 @@ public:
     [[nodiscard]] static Channel& make(std::size_t capacity, std::size_t value_bytes,
                                        ValueDestructor destroy_value);
 
+    /// @brief Keeps the channel until one more drop_reference().
     void add_reference() noexcept { references_.fetch_add(1, std::memory_order_relaxed); }
     /// @brief Gives a reference back; the last one destroys the values left inside.
     void drop_reference() noexcept;
@@ -62,6 +63,9 @@ public:
 
     /// @name Under lock(), which `select` takes for several channels at once
     /// @{
+
+    /// @brief What guards the queue and both lists.
+    /// @return The lock, not taken.
     sync::Lock& lock() SLANG_RETURNS(lock_) { return lock_; }
     /// @brief Takes a value into `node.value`.
     /// @param node Node in no list. `succeeded` says whether there was a value, or the
@@ -72,9 +76,17 @@ public:
     /// @param node Node in no list. `succeeded` is false when the channel is closed.
     /// @return Whether it is done, and whom to wake.
     [[nodiscard]] Attempt try_send(WaitNode& node) SLANG_REQUIRES(lock_);
+    /// @brief Lets a receiver wait behind the others.
+    /// @param node Node in no list, after try_receive() was not done.
     void link_receiver(WaitNode& node) SLANG_REQUIRES(lock_) { receivers_.append(node); }
+    /// @brief Lets a sender wait behind the others.
+    /// @param node Node in no list, after try_send() was not done.
     void link_sender(WaitNode& node) SLANG_REQUIRES(lock_) { senders_.append(node); }
+    /// @brief Takes a receiver out, if it is still in.
+    /// @param node Node given to link_receiver().
     void unlink_receiver(WaitNode& node) SLANG_REQUIRES(lock_) { receivers_.remove(node); }
+    /// @brief Takes a sender out, if it is still in.
+    /// @param node Node given to link_sender().
     void unlink_sender(WaitNode& node) SLANG_REQUIRES(lock_) { senders_.remove(node); }
     /// @}
 

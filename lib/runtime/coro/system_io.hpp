@@ -19,6 +19,8 @@ enum class Side : std::uint8_t;
 /// @name None of these waits, except wait_until_ready()
 /// @{
 
+
+
 /// @brief Makes a descriptor give up instead of blocking its thread.
 /// @param fd Descriptor.
 void make_non_blocking(int fd) noexcept;

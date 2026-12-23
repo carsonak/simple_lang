@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <utility>
 
+/// @brief The environment, which POSIX does not declare anywhere.
 extern char** environ;
 
 namespace slang::rt {

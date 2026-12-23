@@ -46,8 +46,8 @@ struct WaitNode {
         WaitNode* previous = nullptr; ///< in a list
         TimerPlace timer_place;       ///< in a heap
     };
-    WaitNode* next = nullptr;
-    WaitRecord* record = nullptr;
+    WaitNode* next = nullptr;     ///< in a list, or in a chain of those to wake
+    WaitRecord* record = nullptr; ///< the wait that it is part of
     union {
         void* value = nullptr; ///< where a value comes from or goes to, in the waiter's frame
         const void* lock_owner; ///< for locks instead: who will hold it, see lock_owner.hpp

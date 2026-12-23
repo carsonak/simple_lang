@@ -41,6 +41,7 @@ std::vector<std::string> words_of(std::string_view text)
 
 } // namespace
 
+/// @cond
 extern "C" {
 
 int32_t slang_rt_process_start(const uint8_t* words, int64_t words_len, const uint8_t* dir,
@@ -99,3 +100,4 @@ int32_t slang_rt_process_watch_stops(SlangIo** requests)
 }
 
 } // extern "C"
+/// @endcond

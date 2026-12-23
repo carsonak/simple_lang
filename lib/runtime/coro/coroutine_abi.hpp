@@ -26,6 +26,7 @@
         return ::slang::rt::finish_in_coroutine<Operation>(                            \
             storage, static_cast<Result*>(out));                                       \
     }
+/// @brief Takes the parentheses off a list of parameters.
 #define SLANG_EACH(...) __VA_ARGS__
 
 #endif // SLANG_RUNTIME_CORO_COROUTINE_ABI_HPP

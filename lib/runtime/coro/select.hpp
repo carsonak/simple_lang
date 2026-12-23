@@ -18,9 +18,9 @@ namespace slang::rt {
 /// @brief One arm. Compiled code keeps an array of them in its frame and sets
 ///        `node.value`, `channel` and `is_send`; coroutine_layout.h names their places.
 struct SelectArm {
-    WaitNode node;
-    Channel* channel = nullptr;
-    std::uint32_t is_send = 0;
+    WaitNode node;                ///< in a list of the channel while the `select` waits
+    Channel* channel = nullptr;   ///< where it sends to or receives from
+    std::uint32_t is_send = 0;    ///< 0: receives
     std::uint32_t lock_order = 0; ///< at place i: the arm whose channel is locked i-th
 };
 

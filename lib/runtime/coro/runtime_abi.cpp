@@ -63,6 +63,7 @@ Number unwrap(Number number)
 
 } // namespace
 
+/// @cond
 extern "C" {
 
 // ---- Frames ----
@@ -329,3 +330,4 @@ SLANG_DEFINE_IN_COROUTINE(slang_rt_wg_wait, WaitGroupOperation, Nothing,
 void slang_rt_wg_drop(SlangWaitGroup* wg) { delete unwrap(wg); }
 
 } // extern "C"
+/// @endcond

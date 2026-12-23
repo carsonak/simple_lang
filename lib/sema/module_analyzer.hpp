@@ -162,6 +162,7 @@ public:
     ///        `@[test]` and `@[traps]` must stand where they may (`S0045`).
     /// @param decl Function that may have them.
     /// @param may_test Whether a test is allowed here.
+    /// @param is_in_std Whether the module is part of `std`, which has marks of its own.
     void check_function_marks(const ast::FunDecl& decl, bool may_test,
                               bool is_in_std = false);
 

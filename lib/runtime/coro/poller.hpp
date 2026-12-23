@@ -24,7 +24,7 @@ class Descriptor;
 
 /// @brief One descriptor on which something has changed.
 struct PollEvent {
-    Descriptor* descriptor = nullptr;
+    Descriptor* descriptor = nullptr; ///< what watch() was given
     bool can_read = false;  ///< or it has ended, or failed
     bool can_write = false; ///< the same
 };

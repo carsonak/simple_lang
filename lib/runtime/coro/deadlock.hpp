@@ -29,8 +29,8 @@ namespace slang::rt {
 
 /// @brief One step on the way from a task to whom it waits for in the end.
 struct WaitLink {
-    TaskReference waiter;
-    WaitReason reason;
+    TaskReference waiter;                ///< who waits
+    WaitReason reason;                   ///< for what, and where
     const char* function_name = nullptr; ///< innermost function of the waiter
     TaskReference holder;                ///< who can end the wait; null when nobody knows
 };

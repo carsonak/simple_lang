@@ -67,9 +67,10 @@ int wait_for_events(int epoll, std::span<epoll_event> events, std::int64_t timeo
 
 } // namespace
 
+/// @brief The descriptors of the system behind a Poller.
 struct Poller::System {
-    int epoll = -1;
-    int wake_event = -1;
+    int epoll = -1;      ///< Of `epoll_create1`.
+    int wake_event = -1; ///< An `eventfd`, which wake() makes ready.
 
     /// @brief Moves what the kernel says to where the caller wants it.
     /// @param events Of the caller.

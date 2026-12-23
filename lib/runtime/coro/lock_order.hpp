@@ -42,8 +42,8 @@ public:
     using Calls = std::vector<CallPlace>;
     /// @brief One lock taken while another was held.
     struct Step {
-        const void* held = nullptr;
-        const void* taken = nullptr;
+        const void* held = nullptr;  ///< the lock that the owner had
+        const void* taken = nullptr; ///< the one that it took then
         Calls held_at;  ///< where `held` was taken; empty: unknown
         Calls taken_at; ///< the same for `taken`
     };

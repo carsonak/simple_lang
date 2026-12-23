@@ -26,8 +26,8 @@ namespace slang::rt {
 
 /// @brief What the environment of the program asks for.
 struct SchedulerSettings {
-    WorkerPool::Limits limits;
-    bool has_monitor = true;
+    WorkerPool::Limits limits; ///< how many workers and threads
+    bool has_monitor = true;   ///< false: a task that never stops keeps its worker
     std::uint64_t seed = 0; ///< 0: not repeatable; else tasks yield and are taken at random
 };
 
@@ -95,9 +95,17 @@ public:
     /// @param worker The calling worker, which has run the end of it.
     void on_main_ended(const Worker& worker);
 
+    /// @brief The tasks that nobody waits for.
+    /// @return Lives as long as the scheduler, as do the next three.
     [[nodiscard]] DetachedTasks& detached_tasks() noexcept { return detached_tasks_; }
+    /// @brief The threads.
+    /// @return See detached_tasks().
     [[nodiscard]] WorkerPool& pool() noexcept { return pool_; }
+    /// @brief Timers and descriptors.
+    /// @return See detached_tasks().
     [[nodiscard]] OutsideEvents& events() noexcept { return events_; }
+    /// @brief What it was made with.
+    /// @return See detached_tasks().
     [[nodiscard]] const SchedulerSettings& settings() const noexcept { return settings_; }
 
 private:

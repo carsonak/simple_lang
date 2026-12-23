@@ -50,6 +50,9 @@ public:
 
     /// @name For the code of the task that it runs
     /// @{
+
+    /// @brief The task whose turn it is.
+    /// @return Null between two turns. From other threads only good for a look.
     [[nodiscard]] Task* running_task() const noexcept
     {
         return running_task_.load(std::memory_order_relaxed);
@@ -61,6 +64,8 @@ public:
 
     /// @name Watching turns
     /// @{
+
+
     /// @brief Starts a turn, or goes on with it after a blocking call.
     void begin_watch() noexcept;
     /// @brief Ends the present turn, and gives back the place that it had caused by

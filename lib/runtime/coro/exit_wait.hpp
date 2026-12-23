@@ -38,7 +38,7 @@ struct ExitWait {
 
     std::int64_t longest_ns = 5'000'000'000;      ///< from the end of `main` on
     std::int64_t report_after_ns = 3'000'000'000; ///< with a shorter limit, at the limit
-    ExitDetail detail = ExitDetail::List;
+    ExitDetail detail = ExitDetail::List;         ///< how much the report tells
 };
 
 /// @brief Cancels the detached tasks, waits for them, and reports those that take long.

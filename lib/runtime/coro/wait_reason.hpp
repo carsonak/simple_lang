@@ -27,7 +27,7 @@ enum class WaitKind : std::uint8_t {
 struct WaitReason {
     const void* thing = nullptr; ///< of the type that the kind says; null when unknown
     std::uintptr_t place = 0;    ///< code address of the wait
-    WaitKind kind = WaitKind::Task;
+    WaitKind kind = WaitKind::Task; ///< what sort of thing it is
 };
 
 } // namespace slang::rt

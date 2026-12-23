@@ -19,6 +19,7 @@ SlangIo* wrap(IoHandle* handle) { return reinterpret_cast<SlangIo*>(handle); }
 
 } // namespace
 
+/// @cond
 extern "C" {
 
 SlangIo* slang_rt_io_adopt(int32_t fd) { return wrap(new IoHandle(fd)); }
@@ -60,3 +61,4 @@ SLANG_DEFINE_IN_COROUTINE(slang_rt_io_wait, ReadinessOperation, Nothing,
                           &unwrap(io)->watched(), static_cast<Side>(side), seen)
 
 } // extern "C"
+/// @endcond

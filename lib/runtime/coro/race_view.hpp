@@ -75,6 +75,7 @@ inline void comes_after(void* address) noexcept { __tsan_acquire(address); }
 
 #else
 
+/// @cond
 inline constexpr bool kHasRaceDetector = false;
 [[nodiscard]] constexpr bool is_runtime_checked() noexcept { return true; }
 namespace race_view {
@@ -83,6 +84,7 @@ inline void show() noexcept {}
 } // namespace race_view
 inline void comes_before(void* /*address*/) noexcept {}
 inline void comes_after(void* /*address*/) noexcept {}
+/// @endcond
 
 #endif
 

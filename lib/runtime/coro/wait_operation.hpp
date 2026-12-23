@@ -107,7 +107,7 @@ protected:
         return task != nullptr ? task->private_.wait_reason.place : 0;
     }
 
-    WaitRecord record_;
+    WaitRecord record_; ///< The wait; the nodes of the derived class point to it.
 
 private:
     static bool has_holder(WaitKind kind) noexcept
