@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Checks code and doc shape against Decision 40:
-- Hard 40,000-byte limit per file (comments included; test data and generated files exempt).
-- Functions, C++ classes, and .sl structs over 200 code lines fail unless annotated
-  with `// size: <reason>` directly above.
+"""Lists files, functions, classes and .sl structs that may do more than one thing.
+
+Size is only a hint: files over 40,000 bytes and blocks over 150 lines of code are worth a
+look, whether they have parts that could stand on their own. Much shorter code may have such
+parts as well. `// size: <reason>` above a block says that somebody has looked. --strict exits
+with 1 when something without a reason is over the limits, for use by hand.
 """
 
 from __future__ import annotations
@@ -46,11 +48,36 @@ def is_code_line(line: str, in_block: bool) -> tuple[bool, bool]:
     return True, False
 
 
+# What opens a brace at the level of declarations without being a function or a class
+NOT_A_BLOCK = re.compile(r"^(?:inline\s+)?(?:namespace|extern|enum|union)\b|=\s*\{$")
+
+
+def cpp_header(lines: list[str], i: int) -> tuple[int, str]:
+    """Reads a C++ declaration that starts at line i, up to the brace or semicolon that
+    ends its header. Returns the last line of the header and its text."""
+    text = ""
+    for j in range(i, len(lines)):
+        part = lines[j].split("//")[0].strip()
+        text = f"{text} {part}".strip()
+        if part.endswith(("{", ";", "}", ":")) or not part:
+            return j, text
+    return len(lines) - 1, text
+
+
+RAW_STRING = re.compile(r'R"([^()\\\s"]*)\(.*?\)\1"', re.S)
+
+
+def hide_raw_strings(text: str) -> str:
+    """Keeps the number of lines of each raw string, but not the braces in it."""
+    return RAW_STRING.sub(lambda m: '""' + "\n text" * m.group(0).count("\n"), text)
+
+
 def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
     """Finds brace-delimited C++/.sl functions, classes, and structs over 150 code lines."""
     if path.suffix not in (".cpp", ".hpp", ".h", ".sl"):
         return []
-    lines = path.read_text(errors="replace").splitlines()
+    text = path.read_text(errors="replace")
+    lines = (text if path.suffix == ".sl" else hide_raw_strings(text)).splitlines()
     results: list[tuple[int, str, int, bool]] = []
     i = 0
     while i < len(lines):
@@ -62,28 +89,39 @@ def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
         indent = len(line) - len(line.lstrip(" "))
         is_decl = False
         header = stripped
+        body = i + 1
         if path.suffix == ".sl":
             if re.match(r"^(?:pub\s+)?(?:struct|fun|op)\b", stripped) and stripped.endswith("{"):
                 is_decl = True
         else:
-            if stripped == "{" and i > 0:
-                prev = lines[i - 1].strip()
-                if not prev.startswith("namespace") and not prev.startswith("extern"):
-                    is_decl = True
-                    header = prev
-            elif re.match(r"^(?:class|struct)\s+\w+.*\{$", stripped) and not stripped.endswith("};"):
-                is_decl = True
+            last, header = cpp_header(lines, i)
+            is_decl = (
+                header.endswith("{")
+                and not NOT_A_BLOCK.search(header)
+                and ("(" in header or re.match(r"^(?:template\b.*>\s*)?(?:class|struct)\b", header))
+            )
+            body = last + 1
+            if not is_decl:
+                i = body
+                # Nothing in a table or an enum is a declaration
+                if header.endswith("{") and not re.match(r"(?:inline\s+)?(?:namespace|extern)\b", header):
+                    while i < len(lines) and not (
+                        lines[i].strip().startswith("}")
+                        and len(lines[i]) - len(lines[i].lstrip(" ")) == indent
+                    ):
+                        i += 1
+                continue
         if not is_decl:
             i += 1
             continue
         has_reason = False
-        for k in range(max(0, i - 5), i + 1):
+        for k in range(max(0, i - 5), body):
             if "// size:" in lines[k]:
                 has_reason = True
                 break
         code_lines = 0
         in_block = False
-        j = i + 1
+        j = body
         while j < len(lines):
             lj = lines[j]
             sj = lj.strip()

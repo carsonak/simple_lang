@@ -163,6 +163,7 @@
 - [Architecture](architecture_and_bootstrap.md)
     - [Layout & modularity](compiler/layout.md)
     - [Command-line interface](compiler/cli.md)
+    - [C++ coding style](compiler/coding_style.md)
     - [Building, checks & separate compilation](compiler/building_and_checks.md)
     - [The Concurrency Runtime](compiler/concurrency_runtime.md)
 - [How it is tested](testing.md)

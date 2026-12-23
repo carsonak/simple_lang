@@ -49,6 +49,13 @@
             "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
         },
         {
+            "name": "lint",
+            "description": "Not built, only read by clang-tidy, which cannot use another compiler's precompiled headers",
+            "inherits": ["debug"],
+            "binaryDir": "build/lint",
+            "cacheVariables": { "CMAKE_DISABLE_PRECOMPILE_HEADERS": true }
+        },
+        {
             "name": "fuzz",
             "description": "The fuzzers of tests/fuzz, with sanitizers (Clang only)",
             "inherits": ["configure-base"],

@@ -37,6 +37,9 @@ The compiler is built and tested with both Clang and GCC because their warnings,
 - **`support::format`** replaces inline `std::format` in compiler translation units to keep build times low.
 - **Memory**: with Ninja, CMake caps parallel compile and link jobs to available memory. An installed Catch2 3.8 is reused when found via `CMAKE_PREFIX_PATH`.
 
+- **Formatting and linting**: `mise run format` and `mise run lint` (clang-format and clang-tidy, versions pinned in `mise.toml`), see [C++ coding style](coding_style.md).
+- **On GitHub**, `.github/workflows/checks.yml` runs the parts of `scripts/verify.sh` side by side, for each pull request and the newest commit of `main`. `PARTS="style lint" mise run verify` runs some of them on your machine.
+
 See [How simple_lang is tested](../testing.md) for the test suites, fuzzers, and instruction-count checks.
 
 ## Separate Compilation, REPL & Self-Hosting

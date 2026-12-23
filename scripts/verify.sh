@@ -1,9 +1,16 @@
 #!/bin/bash
-# Every check a change must pass before it is merged: both compilers, the release
-# build, compiled programs with sanitizers, the instructions that the kernels take,
-# and the documentation. Run it with `mise run verify`.
+# Every check a change must pass before it is merged. Run it with `mise run verify`.
 #
 # Usage: scripts/verify.sh [ctest arguments]
+#   PARTS="<part>..."  only these parts, in this order (default: all):
+#     style     formatting
+#     lint      clang-tidy, for the sources that differ from main
+#     debug     build with sanitizers, and its tests
+#     programs  compiled programs with --asan and --race; needs the debug build
+#     gcc       the debug build and its tests with the second compiler
+#     release   the optimised build and its tests
+#     counts    instructions that the kernels take; needs the release build
+#     docs      the documentation of the code
 #   QUICK=1     run the debug tests once instead of three times
 #   CXX=<c++>   compiler of the debug and release presets (default clang++-21)
 # Logs go to build/verify. Exit status: 0 when every check passed, 1 otherwise.
@@ -67,17 +74,40 @@ sanitized() {
   check "std with $flag" "std$flag" debug/tools/slangc/slangc test "$flag" std
 }
 
-preset debug "$debug_runs"
-sanitized --asan
-sanitized --race
-if command -v g++-15 > /dev/null; then
-  preset debug-gcc 1
-else
-  say skipped "debug-gcc: g++-15 is not installed"
-fi
+part_style() {
+  check "formatting" format scripts/format.sh --check
+}
+
+part_lint() { check "clang-tidy" lint scripts/lint.sh; }
+
+part_debug() { preset debug "$debug_runs"; }
+
+part_programs() {
+  sanitized --asan
+  sanitized --race
+}
+
+part_gcc() {
+  if command -v g++-15 > /dev/null; then
+    preset debug-gcc 1
+  else
+    say skipped "debug-gcc: g++-15 is not installed"
+  fi
+}
+
 # Without precompiled headers, so that every file includes what it uses
-preset release 1 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
-check "instruction counts" counts benchmarks/kernels/count.py
-check "documentation" doxygen doxygen Doxyfile
+part_release() { preset release 1 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON; }
+
+part_counts() { check "instruction counts" counts benchmarks/kernels/count.py; }
+
+part_docs() { check "documentation" doxygen doxygen Doxyfile; }
+
+for part in ${PARTS:-style lint debug programs gcc release counts docs}; do
+  if ! declare -F "part_$part" > /dev/null; then
+    echo "there is no part '$part'; see the top of scripts/verify.sh" >&2
+    exit 1
+  fi
+  "part_$part"
+done
 
 exit $failed

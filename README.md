@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- CMake 3.27+ (or `mise install` via [mise.toml](mise.toml) for portable CLI tools `cmake`, `ninja`, and `python`)
+- CMake 3.27+ (or `mise install` via [mise.toml](mise.toml) for portable CLI tools `cmake`, `ninja`, `python`, `clang-format`, and `clang-tidy`)
 - C++23 compiler (Clang 21+ or GCC 15+) and LLVM 21 (`llvm-config-21` / `LLVMConfig.cmake` with `libLLVM`) via your OS package manager
 - Doxygen (`doxygen Doxyfile`) for generating API documentation
 - Network access on first configure if Catch2 v3.8.0 is fetched via CMake `FetchContent`
@@ -28,7 +28,7 @@
 ## Building, Testing & Benchmarking
 
 ```bash
-mise install          # cmake, ninja, python
+mise install          # cmake, ninja, python, clang-format, clang-tidy
 mise run doctor       # names the system packages that are missing
 mise run build        # debug build with ASan + UBSan
 mise run test
@@ -45,7 +45,9 @@ mise run verify       # everything a change must pass before it is merged
 | `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs` or `frontend` |
 | `bench:count` | Fails when the kernels run more instructions than the stored counts |
 | `bench:compare [kernels]` | Time and memory of the kernels beside Go and Rust |
-| `verify` | Debug tests three times, sanitizers, GCC, release, instruction counts, and the documentation. `QUICK=1` runs the debug tests once |
+| `format`, `format:check` | Formats the C++ code, or tells what is not formatted |
+| `lint [files]` | Looks for mistakes with clang-tidy: in what differs from `main`, in the files named, or with `--all` everywhere |
+| `verify` | Formatting and linting, debug tests three times, sanitizers, GCC, release, instruction counts, and the documentation. `QUICK=1` runs the debug tests once, `PARTS="style debug"` only some parts |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 

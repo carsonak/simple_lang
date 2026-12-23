@@ -9,6 +9,9 @@
 cmake = "4.2"
 ninja = "1.12"
 python = "3"
+uv = "0.14" # installs the next two, which are programs from PyPI
+"pipx:clang-format" = "21.1.8" # another version formats differently
+"pipx:clang-tidy" = "21.1.6"
 
 # Tasks use clang++-21 unless CXX names another compiler.
 
@@ -83,6 +86,18 @@ CXX="${CXX:-clang++-21}" cmake --preset release
 cmake --build --preset release
 ctest --preset release
 """
+
+[tasks.format]
+description = "Format the C++ code, all of it or the files named"
+run = "scripts/format.sh"
+
+[tasks."format:check"]
+description = "Tell which C++ files are not formatted"
+run = "scripts/format.sh --check"
+
+[tasks.lint]
+description = "Look for mistakes with clang-tidy in the sources that differ from main, in the files named, or with --all in every one"
+run = "scripts/lint.sh"
 
 [tasks.verify]
 description = "Run every check a change must pass before it is merged (QUICK=1 while working)"
