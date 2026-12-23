@@ -67,6 +67,26 @@ TEST_CASE("The bound of a function covers those that it calls", "[sema][work]") 
         2 * slang::hir::kRuntimeCallWork);
 }
 
+TEST_CASE("Arithmetic that reports an overflow is short", "[sema][work]") {
+  const char* const functions[] = {
+      "fun f(a: i64) -> i64 { return a.checked_mul(2).unwrap_or(0); }",
+      "fun f(a: i64) -> i64 { return a.wrapping_add(a.rotl(3)); }",
+      "fun f(a: u64) -> u8 { return a.checked_as![u8]().unwrap_or(0); }",
+      "fun f(a: u64) -> u64 { return a.trailing_zeros() + a.leading_zeros() + a.count_ones(); }",
+  };
+  for (const char* function : functions) {
+    const std::uint32_t bound = bound_of(function);
+    INFO(function);
+    CHECK(bound > 0);
+    CHECK(bound < slang::hir::kRuntimeCallWork);
+  }
+}
+
+TEST_CASE("A look at a region costs less than an allocation", "[sema][work]") {
+  CHECK(slang::hir::work_of_runtime_call("slang_rt_check_gen") * 16 <=
+        slang::hir::work_of_runtime_call("slang_rt_region_alloc"));
+}
+
 TEST_CASE("What may take long has no bound", "[sema][work]") {
   const char* const functions[] = {
       // Loops, here and in what is called

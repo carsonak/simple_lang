@@ -24,6 +24,9 @@ namespace slang::codegen {
 
 namespace {
 
+/// @brief Turns that a whole budget must allow for a loop to get a nearer limit.
+constexpr std::uint64_t kFewestCountedTurns = 32;
+
 /// @brief Removes the comparison and the branch that use an answer.
 /// @param question Question whose head gets another end.
 void remove_branch(const LoopQuestion& question) {
@@ -288,8 +291,8 @@ YieldPoint limit_loop(llvm::Loop& loop, const LoopQuestion& question, std::uint6
                 .ask = *ask,
                 .budget = budget,
                 .units = units};
-  // Rounding the units of a turn up to a power of two must leave some turns.
-  if (counted && units <= kTurnBudget / 64)
+  // A nearer limit is worth its few instructions only for a good number of turns.
+  if (counted && units <= kTurnBudget / kFewestCountedTurns)
     limit_count(cut, *counted);
   else
     count_turns(cut, has_test);
