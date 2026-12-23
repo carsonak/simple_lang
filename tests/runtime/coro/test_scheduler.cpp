@@ -130,6 +130,25 @@ TEST_CASE("Tasks woken by a plain thread run", "[coro][sim]") {
   g_process_threads = 0;
 }
 
+TEST_CASE("A plain thread that wakes a task and ends leaves no deadlock", "[coro][sim]") {
+  sim::explore("scheduler: last wake from outside", scheduler_search(), [] {
+    g_process_threads = 2;
+    run_program(simulated_workers(1), []() -> TestCoroutine {
+      Semaphore semaphore(0);
+      sync::Thread outside;
+      const auto release_and_end = [](void* s) {
+        static_cast<Semaphore*>(s)->release();
+        g_process_threads = 1;
+      };
+      (void)outside.start(release_and_end, &semaphore, 0);
+      SIM_CHECK(
+          co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
+      outside.join(); // the scheduler must outlive its call
+    });
+    g_process_threads = 0;
+  });
+}
+
 /// Work that spreads: each call starts two more.
 TestCoroutine tree(int depth, sync::Atomic<int>& leaves) {
   if (depth == 0) {

@@ -21,6 +21,7 @@
 
 #include "task.hpp"
 #include "wait_reason.hpp"
+#include "wait_record.hpp"
 
 #include <string>
 #include <vector>
@@ -58,8 +59,9 @@ void stop_because_all_wait(const std::vector<TaskReference>& first_tasks);
 
 /// @brief Stops a program that has started no coroutine, when its only thread begins to wait for
 ///        something that another one would have to do.
+/// @param record The wait, which others can reach already.
 /// @param kind What it waits for; not for a time or for input.
-void stop_if_only_thread_waits(WaitKind kind);
+void stop_if_only_thread_waits(const WaitRecord& record, WaitKind kind);
 
 /// @brief Stops a test that has ended while tasks that it has detached wait forever.
 /// @param tasks Those tasks.

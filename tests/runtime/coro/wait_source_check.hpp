@@ -25,6 +25,7 @@
 
 #include "coroutine_fixture.hpp"
 #include "explore.hpp"
+#include "scheduler_alone.hpp"
 
 #include <string>
 #include <tuple>
@@ -130,6 +131,7 @@ template <class Source> void check_wait_source(const std::string& name) {
   });
   sim::explore(name + ": on a plain thread", {}, [] {
     Source source;
+    g_process_threads = 2;
     sim::run_together(
         [&] {
           std::apply(
@@ -139,7 +141,11 @@ template <class Source> void check_wait_source(const std::string& name) {
               },
               source.arguments());
         },
-        [&] { source.make_ready(); });
+        [&] {
+          source.make_ready();
+          g_process_threads = 1; // it ends, and the other one is no deadlock
+        });
+    g_process_threads = 0;
     SIM_CHECK(source.is_ready() != Source::kTakesIt);
   });
 }
