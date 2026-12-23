@@ -220,7 +220,7 @@ fun ends_soon(has_begun: Chan![i64]) { has_begun <- 1; for { yield; } }
   const Outcome all = run_tests({project.at("")});
   INFO(all.out << all.err);
   CHECK(all.status == 0);
-  CHECK(all.out.ends_with("\n1 passed\n"));
+  CHECK(all.out == "1 passed\n");
 }
 
 TEST_CASE("Programs that a test leaves behind are ended", "[driver][test_command]") {
