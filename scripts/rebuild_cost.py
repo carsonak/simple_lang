@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Reports for each project header how many .cpp files include it transitively
-and their combined compile time from a Ninja build's .ninja_log."""
+"""Tells what a change of each header costs.
+
+That is how many .cpp files include it, directly or not, and how long these take to compile
+according to the .ninja_log of a build.
+"""
 
 from __future__ import annotations
 
 import argparse
-import os
 import re
-import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -16,6 +17,7 @@ SOURCE_ROOTS = ("include", "lib", "tests", "tools")
 
 
 def find_headers_and_sources(root: Path) -> tuple[dict[str, Path], list[Path]]:
+    """Finds the headers, by each name they are included with, and the .cpp files."""
     headers: dict[str, Path] = {}
     sources: list[Path] = []
     for sub in SOURCE_ROOTS:
@@ -36,6 +38,7 @@ def find_headers_and_sources(root: Path) -> tuple[dict[str, Path], list[Path]]:
 
 
 def resolve_include(inc: str, current: Path, root: Path, headers: dict[str, Path]) -> str | None:
+    """Finds the file of the project that an include means, or None for others."""
     local = current.parent / inc
     if local.is_file():
         return local.resolve().relative_to(root.resolve()).as_posix()
@@ -45,6 +48,7 @@ def resolve_include(inc: str, current: Path, root: Path, headers: dict[str, Path
 
 
 def parse_includes(path: Path, root: Path, headers: dict[str, Path]) -> list[str]:
+    """Lists the files of the project that a file includes itself."""
     out: list[str] = []
     with path.open(errors="replace") as fh:
         for line in fh:
@@ -57,6 +61,7 @@ def parse_includes(path: Path, root: Path, headers: dict[str, Path]) -> list[str
 
 
 def parse_ninja_log(log_path: Path) -> dict[str, float]:
+    """Reads how many seconds each object file took."""
     times: dict[str, float] = {}
     if not log_path.is_file():
         return times
@@ -79,6 +84,7 @@ def parse_ninja_log(log_path: Path) -> dict[str, float]:
 
 
 def main() -> int:
+    """Prints the most expensive headers."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=Path.cwd())
     ap.add_argument("--build", type=Path, default=Path("debug"))

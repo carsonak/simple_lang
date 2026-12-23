@@ -29,13 +29,14 @@ concerned() {
     case "$file" in
       *.cpp) echo "$file" ;;
       *.hpp | *.h) git grep -lE "#include \"([^\"]*/)?$(basename "$file")\"" -- '*.cpp' ;;
+      *) ;; # not C++
     esac
   done
 }
 
-if [ "${1:-}" = --all ] || { [ $# = 0 ] && [ -z "$base" ]; }; then
+if [[ "${1:-}" == --all ]] || { [[ $# == 0 ]] && [[ -z "$base" ]]; }; then
   sources="$(git ls-files '*.cpp')"
-elif [ $# -gt 0 ]; then
+elif [[ $# -gt 0 ]]; then
   sources="$(printf '%s\n' "$@" | concerned)"
 else
   since="$(git merge-base HEAD "$base" 2> /dev/null)" || {
@@ -48,7 +49,7 @@ else
   } | concerned)"
 fi
 sources="$(sort -u <<< "$sources" | grep -v '^$')"
-if [ -z "$sources" ]; then
+if [[ -z "$sources" ]]; then
   echo "no C++ source to check"
   exit 0
 fi
@@ -88,7 +89,7 @@ findings="$logs/findings.txt"
 # What the analyzer says about system headers is not about this code
 cat "$logs"/*.cpp.txt | grep -E '(warning|error): ' | sed "s#$PWD/##" | grep -v '^/' |
   sort -u > "$findings"
-if [ -s "$findings" ] || [ -e "$logs/failed" ]; then
+if [[ -s "$findings" ]] || [[ -e "$logs/failed" ]]; then
   cat "$findings"
   echo "$(wc -l < "$findings") findings in $(wc -l <<< "$sources") sources; with their surroundings in $logs" >&2
   exit 1

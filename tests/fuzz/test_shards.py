@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Verifies that sharded fuzz CTests cover the exact same inputs as unsplit runs,
-and that SLANG_FUZZ_SEED_OFFSET shifts seeds deterministically."""
+"""Checks how the replay of the fuzzers is divided into tests.
+
+Together the parts must cover the same inputs as an undivided run, and
+SLANG_FUZZ_SEED_OFFSET must shift the seeds the same way each time.
+"""
 
 import os
 import subprocess
@@ -8,6 +11,7 @@ import sys
 
 
 def run_list(replay: str, args: list[str], env: dict[str, str] | None = None) -> list[str]:
+    """Asks the program which inputs it would try."""
     merged = os.environ.copy()
     if env:
         merged.update(env)
@@ -20,6 +24,7 @@ def run_list(replay: str, args: list[str], env: dict[str, str] | None = None) ->
 
 
 def check_parity(replay: str, name: str, unsplit: list[str], shards: list[list[str]]) -> None:
+    """Fails unless the parts have each input of the whole exactly once."""
     expected = sorted(run_list(replay, unsplit))
     combined: list[str] = []
     for s in shards:
@@ -31,6 +36,7 @@ def check_parity(replay: str, name: str, unsplit: list[str], shards: list[list[s
 
 
 def main() -> int:
+    """Checks each kind of input."""
     if len(sys.argv) != 4:
         print("usage: test_shards.py <slang_fuzz_replay> <corpus_dir> <lang_dir>", file=sys.stderr)
         return 2

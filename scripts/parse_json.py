@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Operate on numbers from json document."""
 
-from argparse import ArgumentParser
 import json
 import sys
-from typing import Callable, NamedTuple
+from argparse import ArgumentParser
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
 
 if hasattr(sys, "set_int_max_str_digits"):
     sys.set_int_max_str_digits(200_000)
@@ -62,7 +64,7 @@ def parse_argv(argv: list[str]) -> tuple[str, AccessKeys, str | None, AccessKeys
     if tokens.num2_token is not None:
         num2_keys = get_accesskeys(tokens.num2_token)
 
-    if operator is None and num2_keys is not None or operator is not None and num2_keys is None:
+    if (operator is None and num2_keys is not None) or (operator is not None and num2_keys is None):
         parser.error("invalid syntax: the operator and second number key are mutually inclusive")
 
     return tokens.json_file, num1_keys, operator, num2_keys
@@ -80,7 +82,7 @@ def main(argv: list[str]) -> None:
     }
 
     json_file, num1_keys, operator, num2_keys = parse_argv(argv)
-    with open(json_file, encoding="utf-8") as f:
+    with Path(json_file).open(encoding="utf-8") as f:
         numstr_dict: dict[str, dict[str, str]] = json.load(f)
 
     n1 = get_value(numstr_dict, num1_keys)
@@ -89,7 +91,7 @@ def main(argv: list[str]) -> None:
         n2 = get_value(numstr_dict, num2_keys)
 
     if operator is not None:
-        print(f"{n1} '{operator}' {n2} =", ops[operator](n1, n2))  # noqa: B907
+        print(f"{n1} '{operator}' {n2} =", ops[operator](n1, n2))
     else:
         print(n1)
 

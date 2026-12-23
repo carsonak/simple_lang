@@ -15,9 +15,9 @@ INSTALL_DIR="${SLANG_LLVM_ASSERTIONS_DIR:-${REPO_ROOT}/build/llvm-assertions}"
 WORK_DIR="${SLANG_LLVM_ASSERTIONS_BUILD_DIR:-${INSTALL_DIR}.work}"
 TARGETS="${SLANG_LLVM_TARGETS:-X86;AArch64;ARM}"
 
-if [ -x "${INSTALL_DIR}/bin/llvm-config" ] &&
-  [ "$("${INSTALL_DIR}/bin/llvm-config" --version)" = "${LLVM_VERSION}" ] &&
-  [ "$("${INSTALL_DIR}/bin/llvm-config" --assertion-mode)" = "ON" ]; then
+if [[ -x "${INSTALL_DIR}/bin/llvm-config" ]] &&
+  [[ "$("${INSTALL_DIR}/bin/llvm-config" --version)" == "${LLVM_VERSION}" ]] &&
+  [[ "$("${INSTALL_DIR}/bin/llvm-config" --assertion-mode)" == "ON" ]]; then
   echo "LLVM ${LLVM_VERSION} (assertions ON) already installed at ${INSTALL_DIR}"
   exit 0
 fi
@@ -25,7 +25,7 @@ fi
 mkdir -p "${WORK_DIR}" "${INSTALL_DIR}"
 TARBALL_PATH="${WORK_DIR}/${LLVM_TARBALL}"
 
-if [ ! -f "${TARBALL_PATH}" ]; then
+if [[ ! -f "${TARBALL_PATH}" ]]; then
   echo "Downloading ${LLVM_URL}..."
   curl -fsSL --retry 3 -o "${TARBALL_PATH}.part" "${LLVM_URL}"
   mv "${TARBALL_PATH}.part" "${TARBALL_PATH}"
@@ -34,7 +34,7 @@ fi
 echo "${LLVM_SHA256}  ${TARBALL_PATH}" | sha256sum -c -
 
 SRC_DIR="${WORK_DIR}/llvm-project-${LLVM_VERSION}.src"
-if [ ! -d "${SRC_DIR}/llvm" ]; then
+if [[ ! -d "${SRC_DIR}/llvm" ]]; then
   echo "Extracting ${LLVM_TARBALL}..."
   tar -xf "${TARBALL_PATH}" -C "${WORK_DIR}"
 fi
@@ -45,10 +45,10 @@ NPROC="$(nproc 2> /dev/null || echo 2)"
 MEM_KB="$(awk '/MemAvailable:/ {print $2; exit}' /proc/meminfo 2> /dev/null || echo 4194304)"
 MEM_GB=$((MEM_KB / 1048576))
 COMPILE_JOBS=$((MEM_GB / 2))
-if [ "${COMPILE_JOBS}" -lt 1 ]; then COMPILE_JOBS=1; fi
-if [ "${COMPILE_JOBS}" -gt "${NPROC}" ]; then COMPILE_JOBS="${NPROC}"; fi
+if [[ "${COMPILE_JOBS}" -lt 1 ]]; then COMPILE_JOBS=1; fi
+if [[ "${COMPILE_JOBS}" -gt "${NPROC}" ]]; then COMPILE_JOBS="${NPROC}"; fi
 LINK_JOBS=1
-if [ "${MEM_GB}" -ge 12 ]; then LINK_JOBS=2; fi
+if [[ "${MEM_GB}" -ge 12 ]]; then LINK_JOBS=2; fi
 
 CXX_COMPILER="${CXX:-clang++-21}"
 C_COMPILER="${CC:-clang-21}"

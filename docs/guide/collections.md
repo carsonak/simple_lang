@@ -50,9 +50,9 @@ import std.collections;
 fun main() {
     const names = collections.Vec.from([String("Ada"), String("Bo"), String("Cy")]);
     for name <- names {
-        print(f"{name} ");
+        print(f"{name}. ");
     }
-    println("");
+    println("Done.");
 
     var long = collections.Vec![String]();
     for name <- move names {
@@ -65,7 +65,7 @@ fun main() {
 ```
 
 ```text output
-Ada Bo Cy 
+Ada. Bo. Cy. Done.
 1 Ada
 ```
 

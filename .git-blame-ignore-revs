@@ -6,3 +6,6 @@
 
 # Blank lines between definitions and between the steps of long functions
 80d55016af533399dbae5c10c173ef88fb2e012b
+
+# style: format scripts, CMake files and benchmarks
+fecda25eb279fc26eecc9f1176cbd484fd5f4095

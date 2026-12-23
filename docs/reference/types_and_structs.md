@@ -3,6 +3,7 @@
 ## 3. Bindings, Types & Structs
 
 ### Bindings & Safe Zero-Initialization
+
 - `const x = 10;` declares an **immutable** binding (with optional explicit type `const x: i32 = 10;`). When initialized by a compile-time constant expression it is compile-time folded (and usable in type positions such as `[MAX_SIZE]u8`); module-level `const` declarations require compile-time constant initializers. A module-level `const` may also be an array of numbers, `bool`, `char`, or `str`, written as a list or as `[value; length]` (`const SBOX: [256]u8 = [...];`). It is stored once in read-only memory: indexing and slicing it copy nothing, and `var t = SBOX;` makes a copy that can change. <!-- rule: const.value -->
 - `var count = 0;` declares a **mutable** binding (never-reassigned `var`s optimize identically to `const` under SSA).
 - **Immutable means all of it**: fields and elements of a `const`, a parameter, or a pattern binding cannot be assigned or borrowed with `.&mut`, and nothing can be changed through a `*T` or a `[]T` (`S0005`). Take a `var`, a `*mut T`, or a `[]mut T`. <!-- rule: type.immutable -->
@@ -29,6 +30,7 @@
 - **Tuple Destructuring**: `const (q, r) = divmod(17, 5);` unpacks tuple values directly into bindings. <!-- rule: bind.tuple -->
 
 ### Primitive & Arbitrary Bit-Width Types
+
 - **Signed/Unsigned Integers**: Zig-style `i1..i512` and `u1..u512` lowering directly to LLVM `iN` types (for example, `i24`, `u12`, `i64`, `u256`, `u512`), plus pointer-sized `isize` and `usize`. Every fixed-width integer and float type supports `T()` (zero value), `T.min()`, and `T.max()`. <!-- rule: type.wide -->
 - **Arbitrary-Precision Numbers**: `bigint` (exact arbitrary-precision integer with truncated-toward-zero `/` and `%` matching fixed-width `sdiv`/`srem`), `bigrat` (exact reduced rational $p/q$), and `bigfloat` (configurable-precision floating-point with `sqrt`, `exp`, `ln`, `log2`, `log10`, `log`). `r.num()` and `r.den()` give a `bigrat`'s numerator and positive denominator in lowest terms, and `n.bit_len()` the bits a `bigint`'s magnitude needs, as a `usize` (0 for zero). `bigrat.from_i64(p, q)`, `bigfloat.from_i64(n, digits)` and `bigfloat.from_bigint(n, digits)` make the other kinds; `digits` is the precision in decimal digits. <!-- rule: big.parts -->
 - **Floats, Chars & Text**: `f32`, `f64`, `bool`, Unicode scalar `char` (`i32`), UTF-8 `str` slice. A `str` only looks at text; `String` owns it.
@@ -43,6 +45,7 @@
 - **Size and alignment**: `size_of![T]()` gives the bytes that a `T` takes in an array, `align_of![T]()` the number its address is a multiple of, both as `i64` and known while compiling. A struct may be stored with its fields in another order than written, so that it has fewer unused bytes; `slangc build --emit=layout` shows the order and the unused bytes. A type without values, such as `()`, takes 0 bytes and has alignment 1. <!-- rule: type.size -->
 
 ### Structs & Interfaces (No Class Hierarchy)
+
 - Structs store data fields and explicit-`self` methods; **there is no inheritance, `virtual` class tree, `|>`, or UFCS**:
 
 ```slang
@@ -55,6 +58,7 @@ struct Vec2 {
     }
 }
 ```
+
 - Struct construction uses `Type.{ field: val }`, context-inferred `.{ field: val }`, or constructor calls `Type(args...)` / `Type![T](args...)` invoking `fun new(...) -> Self` (with optional default parameter values). <!-- rule: struct.literal -->
 - Enums take methods too, written after the variants: `enum Shape { Dot, Box(i64, i64), fun area(self: *Self) -> i64 { ... } }`. They cannot define `drop` (`S0029`); their payloads are destroyed automatically. `self: Self` takes the receiver by value. <!-- rule: enum.drop -->
 - Compiler directives use `@[...]` (`@[inline]`, `@[noinline]`, `@[intrinsic("...")]`, `@[target_feature("...")]`, `@[unsafe]`, `@[no_profile]`, `@[test]`, `@[traps("RT0010")]`), and FFI declarations use `extern "C" fun name(...) -> R;`. A function mark that does not exist is an error (`S0052`). <!-- rule: fun.directive -->

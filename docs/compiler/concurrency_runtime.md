@@ -19,7 +19,7 @@ flowchart LR
 ## Rules that always hold
 
 | # | Rule | What it prevents | Kept by |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | R1 | Only its own thread touches a worker's private data. Nobody takes it away; another thread makes up for one that is blocked or stuck. | races after a handover | `Worker::current()` is the only way to it |
 | R2 | A ready task enters a queue through `submit()`, where every worker can take it. | tasks nobody sees | `ReadyQueue` has no other entrance |
 | R3 | A task that yields goes behind all others. | starvation | simulator |

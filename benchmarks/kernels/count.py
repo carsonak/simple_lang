@@ -60,6 +60,7 @@ def count(name: str, out: Path, slangc: Path) -> int:
 
 
 def main() -> int:
+    """Counts, compares with the baseline, and gives 1 when a kernel got worse."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slangc", type=Path, default=ROOT / "release/tools/slangc/slangc")
     parser.add_argument(
@@ -72,6 +73,7 @@ def main() -> int:
             zip(
                 names,
                 pool.map(lambda name: count(name, Path(out), options.slangc.resolve()), names),
+                strict=True,
             )
         )
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}

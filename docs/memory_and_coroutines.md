@@ -13,6 +13,7 @@ Destructors run through per-scope cleanups: every exit from a block (fallthrough
 For cyclic structures, variable-length ASTs/graphs, and batch temporary allocations with strong L1/L2 spatial locality, `simple_lang` provides **`Region` arenas**:
 
 ### Block Arenas & Reusable Pools
+
 ```slang run
 import std.collections;
 import std.json;
@@ -87,7 +88,7 @@ Non-owning references allocated inside a `Region` use **fat pointers** pairing a
 ## 4. Nested & Overlapping Lifetimes (Without Heap Tracing or Cycle Leaks)
 
 | Lifetime Pattern | Construct | Mechanism & Complexity |
-|---|---|---|
+| --- | --- | --- |
 | **Scoped / Nested** | `{ ... }`, `region { ... }`, `for ... finally { ... }` | Deterministic reverse-lexical `Drop` hook (`fun drop(self: *mut Self)`) on every block exit (acts like Python `with`; no `defer` keyword). Zero heap tracking. |
 | **Ad-hoc Cleanup / FFI** | `ScopeGuard` (`guard(...)`) | Stdlib RAII handle running an explicit rollback closure on scope exit. |
 | **Trees** | owned fields, `Vec![T]`, `Option![Owned![T]]` | One owner per value, so no cycles and nothing to count or trace. |
@@ -126,7 +127,7 @@ How this works inside, and what a change must keep, is in [The Concurrency Runti
 A running program reads these from its environment:
 
 | Variable | Meaning | Default |
-|---|---|---|
+| --- | --- | --- |
 | `SLANG_WORKERS` | threads that run coroutines at the same time | usable cores |
 | `SLANG_MAX_THREADS` | most threads, with those that are blocked; `0` for no limit | 10,000 (1,000 on 32 bits) |
 | `SLANG_WORKER_STACK_KB` | stack of each worker thread; `0` for what the system gives | 0 (1,024 on 32 bits) |

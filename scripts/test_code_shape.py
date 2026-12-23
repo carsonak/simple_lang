@@ -10,6 +10,7 @@ SCRIPT = Path(__file__).resolve().parent / "check_code_shape.py"
 
 
 def run_check(root: Path) -> subprocess.CompletedProcess[str]:
+    """Runs the script strictly on a folder."""
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--root", str(root), "--strict"],
         capture_output=True,
@@ -19,6 +20,7 @@ def run_check(root: Path) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> int:
+    """Runs every case."""
     with tempfile.TemporaryDirectory(prefix="slang-shape-test-") as td:
         base = Path(td)
 
@@ -63,7 +65,9 @@ def main() -> int:
         for number, header in enumerate(
             (
                 "void f(int x) {",
-                "std::vector<int>\nThing::f(const std::string& first, // the first\n         int x) {",
+                "std::vector<int>\n"
+                "Thing::f(const std::string& first, // the first\n"
+                "         int x) {",
                 "Thing::Thing(int x)\n    : x_(x) {",
                 "template <typename T>\nstruct Thing {",
             )

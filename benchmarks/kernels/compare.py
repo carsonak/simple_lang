@@ -39,6 +39,7 @@ def run(command: list[str], memory_file: Path) -> tuple[float, int, str]:
 
 
 def main() -> None:
+    """Times the kernels named on the command line and prints a table."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernels", nargs="*", default=sorted(SMALL))
     parser.add_argument("--runs", type=int, default=10)

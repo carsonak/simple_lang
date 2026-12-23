@@ -19,6 +19,7 @@ case "$target" in
     cmake --build --preset release --target slangc
     export SLANG_FUZZ_FAST_SLANGC="$PWD/release/tools/slangc/slangc"
     ;;
+  *) ;; # these start none
 esac
 
 found="build/fuzz/found/$target"

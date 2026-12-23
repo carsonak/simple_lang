@@ -3,6 +3,7 @@
 ## 5. Unified Control Flow, Labels, `yield` & `with`-Style `Drop`
 
 ### Conditionals & `match`
+
 - Headers require **no parentheses**: `if cond { ... } else if other { ... } else { ... }`. <!-- rule: flow.if accept-only --> Each further branch is `else if`, and `else` alone ends the chain. <!-- rule: flow.else_if -->
 - `match` arms are exhaustive: `bool` and enums need an arm for every value or variant, a `Union![...]` an arm for every member type (an interface arm covers the members that fit), and other types, `Any` among them, a `_` arm. A missing value and an arm that can never be reached are errors (`S0033`). <!-- rule: match.exhaustive -->
 - Patterns may be integers (also negative, of any width, and `bigint`), `char`, `str`, and `bool` literals. A pattern must fit the type of the matched value (`S0027`). <!-- rule: match.pattern -->
@@ -17,7 +18,9 @@ fun name_sign(x: i64) -> str {
 ```
 
 ### Every Exit Has a Value
+
 The language has no exceptions, so a declared type is a promise that every way out keeps:
+
 - A function with a return type ends every path in a `return` of a value of that type. Reaching the closing `}` is an error (`S0032`), as is `return;` or a value of another type (`S0010`). A path that never ends (`for { ... }` without `break`) needs no `return`. <!-- rule: flow.return -->
 - A block, `if`, or `match` used as a value yields on every path (`S0032`), always the same type (`S0010`). An `if` used as a value therefore needs an `else`. <!-- rule: flow.yield -->
 - `yield` ends the innermost block, `if`, `match`, or `region`. One that stands as a statement has nowhere to put a value, so yielding one there is an error (`S0048`); label the construct that takes it. <!-- rule: flow.yield_unused -->
@@ -40,24 +43,30 @@ The language has no exceptions, so a declared type is a promise that every way o
 - Every value is used. A statement that only computes one, such as a call of a function with a result, is an error (`S0037`); `_ = f();` discards it on purpose. This also holds for the value behind a `?` and the result of a `wait`. The exceptions are `cor f();`, which starts a task that nobody waits for, and `dbg(x);`. <!-- rule: result.unused -->
 
 ### Unified `for` Loops (`then` / `finally`)
+
 All looping forms consolidate cleanly under `for` (no `while` or `in` keyword):
+
 1. Infinite: `for { ... }`
 2. Condition: `for cond { ... }`
 3. Range / iterator / channel: `for item <- items { ... }` (and optional index `for idx, item <- items { ... }`), where `items` is an array, a slice, a channel, or a value of a type with `op [..]`, `op iter` or `next`. `for i <- a..b` counts from `a` up to, but not including, `b`, both of the same fixed-width integer type; when `a` is at or past `b` it does not run. `for _ <- 0..n` repeats `n` times. <!-- rule: flow.for_range --> `for i <- (a..b).by(s)` counts in steps of `s`, down when `s` is negative: `(10..0).by(-1)` gives 10 to 1. A step that points away from the end runs nothing, and a step of 0 is an error (`S0064`) or, when only known while running, stops the program (`RT0022`). <!-- rule: flow.range_step -->
 4. C-style 3-clause: `for var i = 0; i < n; i += 1 { ... }` <!-- rule: flow.for_clauses accept-only -->
 
 Optional post-loop clauses execute cleanly in deterministic order:
+
 - `then { ... }`: runs **only** if the loop terminated normally without `break` or `return` (with access to loop-header state when exited cleanly). <!-- rule: flow.then accept-only -->
 - `finally { ... }`: **always** runs when control leaves the loop (normal completion, `break`, `return`, or coroutine unwind), **before** loop-scoped values drop and before enclosing function cleanup. <!-- rule: flow.finally accept-only -->
 
 ### Uniform `:label` Prefixes
+
 Any control construct can be labeled via a leading `:label`:
+
 - `:outer for row <- grid { ... break :outer; }`
 - `:pick if a { ... yield :pick 1; } else { yield :pick 2; }`
 - `:io { const f = File.open(path)?; ... yield :io f.read_all()?; }`
 - `:m match tag { ... }` and `:arena region r { ... }`
 
 ### `Drop`-Driven `{}` Scopes (No `defer` Keyword)
+
 There is **no `defer` keyword**. Any type implementing the compiler-recognized `Drop` interface (`fun drop(self: *mut Self)`) runs deterministically in reverse declaration order on **every exit** from its enclosing `{ ... }` block (fallthrough, `yield`, `break`, `continue`, `return`, `?`, or coroutine cancellation):
 
 - **Python `with`-style scoping**: Freestanding `{ ... }` or `:lbl { ... }` blocks isolate resources tightly so file handles, locks, and `Region` arenas drop cleanly before continuing. <!-- rule: drop.scope accept-only -->
@@ -67,10 +76,11 @@ There is **no `defer` keyword**. Any type implementing the compiler-recognized `
 - **Temporaries**: a value that nothing takes over is destroyed when its statement ends (a condition's temporaries: once the condition is evaluated). `var p = make().&;` keeps the pointee alive until `p`'s block ends. <!-- rule: drop.temporary accept-only -->
 
 ### Ownership & `move`
+
 A value whose type needs destruction has exactly one owner. Ownership moves as follows:
 
 | Use of an owning local `x` | Effect |
-|---|---|
+| --- | --- |
 | `return x;`, `yield x;`, or `x` inside a variant, struct, tuple, or array literal that is returned or yielded | Moves `x` implicitly. |
 | Any other by-value use: passing `x` to a function, assigning or storing it, sending it on a channel, `x?` | Needs `move x`, otherwise `S0023`. <!-- rule: move.needed --> |
 | `x.&`, field access, operators, formatting, `match x` | Borrows; `x` keeps ownership. |

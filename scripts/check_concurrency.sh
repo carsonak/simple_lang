@@ -20,7 +20,7 @@ export CXX="${CXX:-clang++-21}"
 export SLANG_CACHE_DIR="${SLANG_CACHE_DIR:-$PWD/debug/test-cache}"
 cores="${JOBS:-$(nproc)}"
 programs=("$@")
-if [ $# = 0 ]; then programs=(tests/lang/coroutines); fi
+if [[ $# == 0 ]]; then programs=(tests/lang/coroutines); fi
 lang_tests=debug/tests/lang/slang_lang_tests
 
 say() { printf '%-8s %6s  %s\n' "$1" "$2" "$3"; }
@@ -32,7 +32,7 @@ part() {
   shift 2
   "$@" > "$log" 2>&1 || status=$?
   time="$(awk -v a="$start" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.1fs", b - a }')"
-  if [ "$status" = 0 ]; then
+  if [[ "$status" == 0 ]]; then
     say ok "$time" "$name"
   else
     # One text, so that parts that end together do not mix their lines
@@ -45,6 +45,7 @@ $(tail -n 25 "$log")"
 # Tells whether the debug preset has a target
 has_target() { cmake --build --preset debug --target help | grep -q "^$1:"; }
 
+# shellcheck disable=SC2329 # `part build` calls it
 build() {
   cmake --build --preset debug --parallel "$cores" --target "$@"
 }
@@ -64,7 +65,7 @@ failed=0
 # as many parts as there are cores run at a time.
 # The second look at races shows ThreadSanitizer what the scheduler does itself.
 short=(asan race race-runtime)
-if [ -n "$simulator" ]; then
+if [[ -n "$simulator" ]]; then
   short=(simulator "${short[@]}")
 else
   say skipped - "simulator: this checkout has no test_concurrency yet"
@@ -88,14 +89,14 @@ run_short() {
 
 running=0
 for name in "${short[@]}"; do
-  if [ "$running" -ge "$lanes" ]; then
+  if [[ "$running" -ge "$lanes" ]]; then
     wait -n || failed=1
     running=$((running - 1))
   fi
   run_short "$name" &
   running=$((running + 1))
 done
-while [ "$running" -gt 0 ]; do
+while [[ "$running" -gt 0 ]]; do
   wait -n || failed=1
   running=$((running - 1))
 done
@@ -103,4 +104,4 @@ done
 # The matrix has more to do than all others together. After them it can use every core,
 # which takes less time than keeping one of them for each part until the end.
 part "programs, all settings" matrix "$lang_tests" -j"$cores" "${programs[@]}" || failed=1
-exit $failed
+exit "$failed"
