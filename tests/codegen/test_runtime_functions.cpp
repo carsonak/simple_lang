@@ -108,12 +108,14 @@ TEST_CASE("The standard library declares runtime functions as they are", "[codeg
   INFO(errors);
   CHECK(status == 0);
 
-  // The same look finds a wrong declaration that nothing uses.
-  const std::string wrong = "extern \"C\" fun slang_rt_region_gen(r: RawPtr) -> u32;\n";
-  const std::string right = "extern \"C\" fun slang_rt_region_gen(r: RawPtr) -> u64;\n";
+  // The same look finds a wrong declaration that nothing uses. Take a function that `std` does not
+  // declare: only the first declaration of a C function counts, wherever it is.
+  const std::string name = "slang_rt_region_reset";
+  const std::string right = "extern \"C\" fun " + name + "(r: RawPtr);\n";
+  const std::string wrong = "extern \"C\" fun " + name + "(r: RawPtr) -> u32;\n";
   CHECK(compile(right + "fun main() {}\n", errors) == 0);
   CHECK(compile(wrong + "fun main() {}\n", errors) != 0);
-  CHECK(errors.contains("slang_rt_region_gen"));
+  CHECK(errors.contains(name));
 }
 
 } // namespace slang::codegen
