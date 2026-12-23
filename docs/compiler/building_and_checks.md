@@ -52,19 +52,19 @@ The compiler is built and tested with both Clang and GCC because their warnings,
 - **Release** keeps `_FORTIFY_SOURCE`, stack protectors, and LTO (use `-DSIMPLE_LANG_ENABLE_LTO=OFF` for faster local relinks).
 - **`slangc build`** links with the compiler that built the runtime, since sanitizer runtimes differ across compilers.
 - **`--asan` and `--race`** (`build`, `test`) add LLVM's AddressSanitizer or ThreadSanitizer passes and link `libslang_rt_asan.a` or `libslang_rt_tsan.a`. Under `--asan`, each region allocation uses `malloc` so use-after-free, reset, or drop bugs report both allocation and free sites.
-- **Precompiled headers** (`lib/pch/`, `cmake/precompiled_headers.cmake`) hold only stable third-party/standard headers (STL, LLVM, Catch2). Every file still includes what it uses (verified by Release builds, which disable PCH, or `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`).
+- **Precompiled headers** (`lib/pch/`, `cmake/precompiled_headers.cmake`) hold only stable third-party/standard headers (STL, LLVM, Catch2). Every file still includes what it uses: `mise run lint` compiles each without them (preset `lint`) and names those that rely on them.
 - **`support::format`** replaces inline `std::format` in compiler translation units to keep build times low.
 - **Memory**: with Ninja, CMake caps parallel compile and link jobs to available memory. An installed Catch2 3.8 is reused when found via `CMAKE_PREFIX_PATH`.
 
 - **Formatting and linting**: `mise run format`, `mise run lint` (C++) and `mise run lint:files` (everything else), with the versions pinned in `mise.toml`, see [C++ coding style](coding_style.md#what-the-tools-check).
 - **`mise run ci`**, the short checks, is what GitHub runs for each pull request and each push to `main` (`.github/workflows/checks.yml`). A missing program is a failure. A job takes at most 15 minutes, but for clang-tidy after a large change. It runs the tests that the change concerns: `scripts/affected_tests.py` follows the changed files to every source that is compiled again, and from there to each test program that contains one. A change of C++ in the compiler concerns all programs in `tests/lang`, one of the runtime also its simulator, and one of a page only the examples. Code that relies on what was changed without being compiled again is not found this way; the full checks run every test. Two jobs share the tests of the Clang build: one those of the C++ code, the other those that compile programs in the language. `mise run test:changed` does the same while working.
-- **`mise run verify`**, the full checks, takes about two hours and must pass before a change is merged. The workflow `Full checks` (`.github/workflows/full.yml`) runs it on GitHub when somebody starts it. `PARTS="style lint"` runs some parts of either.
+- **`mise run verify`**, the full checks, takes about an hour and must pass before a change is merged. It stops building once a part has failed (`KEEP_GOING=1` does not). The workflow `Full checks` (`.github/workflows/full.yml`) runs it on GitHub when somebody starts it. `PARTS="style lint"` runs some parts of either.
 
 | | Short | Full |
 | --- | --- | --- |
 | Format, scripts, Markdown, documentation | yes | yes |
-| Build and tests with Clang | with AddressSanitizer | with AddressSanitizer and UBSan, three times |
-| Build and tests with GCC | without sanitizers | with AddressSanitizer and UBSan |
+| Build and tests with Clang | with AddressSanitizer | with AddressSanitizer and UBSan; tests that depend on [timing or random programs](../testing.md#what-is-worth-repeating) three times |
+| Build and tests with GCC | without sanitizers | without sanitizers; on GitHub also with AddressSanitizer and UBSan |
 | Fuzzers with stored and a few random inputs | | yes |
 | Programs of `tests/lang` with `--asan` and `--race` | coroutines with `--race` | all, and the examples and `std` |
 | Optimised build | | yes |

@@ -69,6 +69,7 @@ foreach(entry IN LISTS entries)
         set_tests_properties(lang.${name} PROPERTIES PROCESSORS ${half_cores})
     endif()
 endforeach()
+set_tests_properties(lang.coroutines PROPERTIES LABELS timing)
 
 # The tests of std, in its own files; std has no warnings either
 add_test(
@@ -76,7 +77,7 @@ add_test(
     COMMAND slangc test --deny-warnings --jobs ${half_cores} std
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
-set_tests_properties(std.tests PROPERTIES PROCESSORS ${half_cores})
+set_tests_properties(std.tests PROPERTIES PROCESSORS ${half_cores} LABELS timing)
 
 # The examples in the documents, such as the page of every error, and in the comments of std,
 # sharded 4 ways so all cores stay busy from second 0.

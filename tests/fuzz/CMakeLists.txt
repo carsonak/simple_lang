@@ -46,7 +46,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             NAME fuzz.references.${idx}
             COMMAND slang_fuzz_replay references --seed=${idx} --random=1
         )
-        set_tests_properties(fuzz.references.${idx} PROPERTIES TIMEOUT 600 COST 120)
+        set_tests_properties(
+            fuzz.references.${idx}
+            PROPERTIES TIMEOUT 600 COST 120 LABELS random
+        )
     endforeach()
 
     foreach(idx RANGE 0 3)
@@ -56,7 +59,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
                 slang_fuzz_replay frontend --random=200 --shard=${idx}/4
                 ${CMAKE_CURRENT_SOURCE_DIR}/corpus/frontend ${PROJECT_SOURCE_DIR}/tests/lang
         )
-        set_tests_properties(fuzz.frontend.${idx} PROPERTIES TIMEOUT 600 COST 100)
+        set_tests_properties(
+            fuzz.frontend.${idx}
+            PROPERTIES TIMEOUT 600 COST 100 LABELS random
+        )
     endforeach()
 
     foreach(idx RANGE 0 3)
@@ -65,7 +71,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             NAME fuzz.rejected.${idx}
             COMMAND slang_fuzz_replay rejected --seed=${seed} --random=25
         )
-        set_tests_properties(fuzz.rejected.${idx} PROPERTIES TIMEOUT 600 COST 80)
+        set_tests_properties(
+            fuzz.rejected.${idx}
+            PROPERTIES TIMEOUT 600 COST 80 LABELS random
+        )
     endforeach()
 
     foreach(idx RANGE 0 3)
@@ -74,7 +83,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             NAME fuzz.programs.${idx}
             COMMAND slang_fuzz_replay programs --seed=${seed} --random=6
         )
-        set_tests_properties(fuzz.programs.${idx} PROPERTIES TIMEOUT 600 COST 60)
+        set_tests_properties(
+            fuzz.programs.${idx}
+            PROPERTIES TIMEOUT 600 COST 60 LABELS random
+        )
     endforeach()
 
     add_test(

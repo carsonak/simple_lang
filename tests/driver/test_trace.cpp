@@ -57,7 +57,7 @@ TEST_CASE("A trap shows no calls with --trace=none", "[driver][trace]") {
                "grep -q 'panic\\[RT0010\\]' err && ! grep -q '  at c' err") == 0);
 }
 
-TEST_CASE("A trap in a coroutine shows where it was started", "[driver][trace]") {
+TEST_CASE("A trap in a coroutine shows where it was started", "[driver][trace][timing]") {
   CHECK(traced("slang_trace_coroutine", R"SL(fun work(n: i64) -> i64 {
     const v = [1, 2];
     return v[n as usize];

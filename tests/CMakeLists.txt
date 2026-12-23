@@ -33,7 +33,12 @@ function(slang_add_test name)
     else()
         slang_use_pch(slang_pch_tests ${name})
     endif()
-    catch_discover_tests(${name} PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}")
+    # CTest knows the tags as labels. What `timing` and `random` are for is in docs/testing.md.
+    catch_discover_tests(
+        ${name}
+        ADD_TAGS_AS_LABELS
+        PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+    )
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)

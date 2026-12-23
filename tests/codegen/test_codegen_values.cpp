@@ -83,7 +83,7 @@ fun main() -> i64 {
 }
 
 TEST_CASE("Aggregate values cross channels, select, and Task results intact",
-          "[codegen][jit][e2e][coro]") {
+          "[codegen][jit][e2e][coro][timing]") {
   const std::string src = R"(
 struct Pt { a: i64; b: i64; c: i64; }
 fun work(n: i64) -> Pt { return Pt.{ a: n, b: n * 2, c: n * 3 }; }
@@ -269,7 +269,7 @@ fun main() -> i64 {
 }
 
 TEST_CASE("Numbers and channels copy implicitly; spawned calls run detached",
-          "[codegen][jit][e2e][ownership]") {
+          "[codegen][jit][e2e][ownership][timing]") {
   auto res = jit_run_i64(R"(
 fun bump(n: bigint) -> bigint { return n + 1; }
 fun feed(ch: Chan![bigint], n: bigint) { ch <- n; }
@@ -296,7 +296,7 @@ fun main() -> i64 {
 }
 
 TEST_CASE("Detached tasks finish before their compiled code is freed",
-          "[codegen][jit][e2e][coro]") {
+          "[codegen][jit][e2e][coro][timing]") {
   for (int i = 0; i < 5; ++i) {
     const auto res = jit_run_i64(R"(
 fun spin(n: i64) -> i64 {
@@ -608,7 +608,7 @@ TEST_CASE("Closures own their environment and may outlive their creator",
   CHECK(*res == 70);
 }
 
-TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro]") {
+TEST_CASE("Coroutines run function values", "[codegen][e2e][closures][coro][timing]") {
   const auto res = jit_run_i64(R"SLANG(
         fun start(b: bigint) -> Task![i64] {
             const f = fun[b](x: i64) -> i64 { return b as i64 + x; };
