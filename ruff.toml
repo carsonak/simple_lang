@@ -1,0 +1,30 @@
+# Rules for the Python scripts: PEP 8 with docstrings in Google's form
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = [
+  "E",    # layout
+  "W",
+  "F",    # names that are missing or unused
+  "I",    # order of imports
+  "N",    # names
+  "D",    # docstrings
+  "Q",    # quotes
+  "B",    # likely mistakes
+  "UP",   # old ways of writing something
+  "C4",   # comprehensions
+  "SIM",  # what could be simpler
+  "PIE",
+  "PERF", # unnecessary work
+  "PTH",  # paths as pathlib
+  "PGH",  # `noqa` without a code
+  "RUF",
+]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+# These show how a Python program would usually be written, and are timed as they are
+"benchmarks/kernels/python/*" = ["D", "PERF", "PTH"]

@@ -1,0 +1,104 @@
+#!/bin/bash
+# Tests scripts/format.sh and scripts/lint_files.sh: each check has to accept a small
+# repository without mistakes, and to fail for one mistake of its kind.
+# `mise run lint:files` runs it. Exit status: 0 when every check does so.
+set -u
+root="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
+work="$(mktemp -d)" || exit 2
+trap 'rm -rf "$work"' EXIT
+wrong=0
+
+# fresh: goes to a new repository with the scripts, their rules, and one good file of each kind
+fresh() {
+  rm -rf "$work/repo"
+  mkdir -p "$work/repo/scripts" "$work/repo/.github/workflows"
+  cd "$work/repo" || exit 2
+  cp "$root"/scripts/{format,lint_files,verify,tools}.sh scripts/
+  cp "$root"/{.clang-format,.editorconfig,.gersemirc,.gitattributes} .
+  cp "$root"/{.markdownlint-cli2.yaml,.shellcheckrc,.taplo.toml,ruff.toml} .
+  cp "$root/.github/actionlint.yaml" .github/
+  cp "$root/.github/workflows/checks.yml" .github/workflows/
+  printf 'int one() {\n  return 1;\n}\n' > a.cpp
+  printf '"""Nothing."""\n' > a.py
+  printf 'set(a 1)\n' > a.cmake
+  printf 'a = 1\n' > a.toml
+  printf '{ "a": 1 }\n' > a.json
+  printf 'package main\n\nfunc main() {}\n' > a.go
+  printf 'fn main() {}\n' > a.rs
+  printf '# Title\n\nText.\n' > a.md
+  git init -q . && git add -A
+}
+
+# expect <0|1> <what> <command...>: runs a script of this repository, which has to end so
+expect() {
+  local status=0 want="$1" what="$2" output
+  shift 2
+  git add -A
+  output="$("$@" 2>&1)" || status=$?
+  if [[ "$status" != "$want" ]]; then
+    printf 'test_checks.sh: %s: ended with %s instead of %s\n%s\n' "$what" "$status" "$want" "$output"
+    wrong=1
+  fi
+}
+
+# finds <check> <program it needs, or -> <what> <file> <text>: the check has to fail for a
+# file with this text
+finds() {
+  if [[ "$2" != - ]] && ! command -v "$2" > /dev/null; then
+    echo "skipped the test of '$1': $2 is missing"
+    return
+  fi
+  fresh
+  printf '%b' "$5" > "$4"
+  if [[ "$1" == format ]]; then
+    expect 1 "$3" scripts/format.sh --check
+    # Formatting has to repair what the check complains about
+    expect 0 "formatting $4" scripts/format.sh
+    expect 0 "$4 once formatted" scripts/format.sh --check
+  else
+    expect 1 "$3" scripts/lint_files.sh "$1"
+  fi
+}
+
+fresh
+expect 0 "good files, format" scripts/format.sh --check
+# Not `scripts`, which would run this test again
+expect 0 "good files" scripts/lint_files.sh shell python workflow data go whitespace modes \
+  paths markdown
+
+finds format clang-format "unformatted C++" a.cpp 'int  one( ){return 1;}\n'
+finds format shfmt "an unformatted shell script" a.sh 'if true\nthen echo a\nfi\n'
+finds format ruff "unformatted Python" a.py "a = 'b'\n"
+finds format gersemi "unformatted CMake" a.cmake 'set( a   1 )\n'
+finds format taplo "unformatted TOML" a.toml 'a=1\n'
+finds format gofmt "unformatted Go" a.go 'package main\nfunc main() { }\n'
+finds format rustfmt "unformatted Rust" a.rs 'fn main( ) { }\n'
+
+# shellcheck disable=SC2016 # the text of a script, not a variable
+finds shell shellcheck "an unquoted variable" a.sh '#!/bin/bash\na="$1"\nrm $a\n'
+finds python ruff "an unused import" a.py '"""Nothing."""\n\nimport os\n'
+finds data - "broken JSON" a.json '{ "a": 1, }\n'
+finds data taplo "broken TOML" a.toml 'a = \n'
+finds go go "a wrong format in Go" a.go \
+  'package main\n\nimport "fmt"\n\nfunc main() { fmt.Printf("%d", "a") }\n'
+finds whitespace - "a blank at the end of a line" a.md '# Title \n'
+finds whitespace - "a conflict marker" a.py '<<<<<<< HEAD\n'
+finds whitespace - "a missing last newline" a.md '# Title'
+finds modes - "a script that cannot be run" b.py '#!/usr/bin/env python3\n'
+finds paths - "a folder of one computer" a.md "See /ho""me/somebody/file.\n"
+finds markdown markdownlint-cli2 "a list without a blank line" a.md '# Title\n\nText:\n- one\n'
+finds workflow actionlint "a wrong key in the workflow" .github/workflows/b.yml 'nam: B\n'
+
+fresh
+sed -i 's/style files docs/style files/' .github/workflows/checks.yml
+expect 1 "a part that no job runs" scripts/lint_files.sh workflow
+
+fresh
+expect 2 "a check that does not exist" scripts/lint_files.sh nothing
+# Bash, git and the like, but none of the programs that mise brings
+expect 0 "a missing program" env PATH=/usr/bin:/bin STRICT=0 scripts/lint_files.sh markdown
+expect 2 "a missing program with STRICT" env PATH=/usr/bin:/bin STRICT=1 \
+  scripts/lint_files.sh markdown
+
+if [[ "$wrong" == 0 ]]; then echo "test_checks.sh: every check finds its mistake"; fi
+exit "$wrong"

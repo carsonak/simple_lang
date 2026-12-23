@@ -3,17 +3,21 @@
 #
 # Usage: scripts/verify.sh [ctest arguments]
 #   PARTS="<part>..."  only these parts, in this order (default: all):
-#     style     formatting
-#     lint      clang-tidy, for the sources that differ from main
+#     style     the format of all code, scripts and settings
+#     files     mistakes in everything but C++: scripts, the workflow, data, Markdown
+#     docs      the documentation of the C++ code, with Doxygen
+#     lint      mistakes in the C++ sources that differ from main, with clang-tidy
 #     debug     build with sanitizers, and its tests
 #     programs  compiled programs with --asan and --race; needs the debug build
 #     gcc       the debug build and its tests with the second compiler
 #     release   the optimised build and its tests
 #     counts    instructions that the kernels take; needs the release build
-#     docs      the documentation of the code
 #   QUICK=1     run the debug tests once instead of three times
+#   STRICT=1    a missing program is a failure, instead of skipping what needs it
+#   LINT_BASE=<rev>  what clang-tidy compares with (default main); empty for every source
 #   CXX=<c++>   compiler of the debug and release presets (default clang++-21)
 # Logs go to build/verify. Exit status: 0 when every check passed, 1 otherwise.
+# shellcheck disable=SC2329 # the loop at the end calls each part_... by its name
 set -u
 cd "$(dirname "$0")/.." || exit 1
 logs="$PWD/build/verify"
@@ -30,6 +34,8 @@ check() {
   shift 2
   if "$@" > "$log" 2>&1; then
     say ok "$name"
+    # What a script left out
+    sed -n 's/^skipped /skipped   /p' "$log"
   else
     say FAILED "$name, see $log"
     tail -n 25 "$log"
@@ -49,7 +55,7 @@ preset() {
   check "build $name" "build-$name" cmake --build --preset "$name" || return
   for i in $(seq "$runs"); do
     local extra=() offset=0
-    if [ "$i" -gt 1 ]; then
+    if [[ "$i" -gt 1 ]]; then
       extra=(--schedule-random)
       offset=$(((i - 1) * 1000))
     fi
@@ -60,9 +66,9 @@ preset() {
 }
 
 ctest_args=("$@")
-if [ $# = 0 ]; then ctest_args=(-j "$(nproc)"); fi
+if [[ $# == 0 ]]; then ctest_args=(-j "$(nproc)"); fi
 debug_runs=3
-if [ "$quick" = 1 ]; then debug_runs=1; fi
+if [[ "$quick" == 1 ]]; then debug_runs=1; fi
 
 # sanitized <flag>: runs compiled programs under AddressSanitizer or
 # ThreadSanitizer
@@ -78,6 +84,8 @@ part_style() {
   check "formatting" format scripts/format.sh --check
 }
 
+part_files() { check "scripts, data and Markdown" files scripts/lint_files.sh; }
+
 part_lint() { check "clang-tidy" lint scripts/lint.sh; }
 
 part_debug() { preset debug "$debug_runs"; }
@@ -90,6 +98,9 @@ part_programs() {
 part_gcc() {
   if command -v g++-15 > /dev/null; then
     preset debug-gcc 1
+  elif [[ "${STRICT:-0}" == 1 ]]; then
+    say FAILED "debug-gcc: g++-15 is not installed"
+    failed=1
   else
     say skipped "debug-gcc: g++-15 is not installed"
   fi
@@ -102,7 +113,7 @@ part_counts() { check "instruction counts" counts benchmarks/kernels/count.py; }
 
 part_docs() { check "documentation" doxygen doxygen Doxyfile; }
 
-for part in ${PARTS:-style lint debug programs gcc release counts docs}; do
+for part in ${PARTS:-style files docs lint debug programs gcc release counts}; do
   if ! declare -F "part_$part" > /dev/null; then
     echo "there is no part '$part'; see the top of scripts/verify.sh" >&2
     exit 1
@@ -110,4 +121,4 @@ for part in ${PARTS:-style lint debug programs gcc release counts docs}; do
   "part_$part"
 done
 
-exit $failed
+exit "$failed"

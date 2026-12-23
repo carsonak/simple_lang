@@ -2,12 +2,12 @@
 
 Far more programs are invalid than valid. Every bug, unclear rule, or construct that has to be rejected gets a test in the same change, so it cannot come back. A fix starts from a test that fails without it, and a rule is tested with a program that it accepts and the nearest one that it rejects.
 
-`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working.
+`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working, and `mise run ci` runs [what GitHub checks](compiler/building_and_checks.md#compilers-and-checks).
 
 ## Where a test goes
 
 | What is tested | Where | Why there |
-|---|---|---|
+| --- | --- | --- |
 | A rule of the language: accepted, rejected, trapping, output | `tests/lang/**.sl` | one program in each file, readable without knowing C++ |
 | What `std` does, and your own programs | `*_test.sl` beside the code | part of the same module, so it reaches private names |
 | Threads of the runtime that wait for each other | `tests/runtime/simulator` (Catch2) | a simulator tries the orderings, and repeats the one that failed |
@@ -33,7 +33,7 @@ fun f() -> *i64 {
 The name says what must happen:
 
 | Name | Must |
-|---|---|
+| --- | --- |
 | `x.ok.sl` | compile without an error or a warning |
 | `x.reject.sl` | give exactly the codes marked `//~ S0041`, on exactly those lines (`//~^` means the line above) |
 | `x.trap.sl` | stop with the code in `//@ trap: RT0010` |
@@ -62,7 +62,7 @@ A program with coroutines must do the same whatever the scheduler does. Header l
 Each line stands for every combination of its values, and lines add up. This program runs with one worker, then with 2, 4 and 64 workers, with the monitor and without it.
 
 | Key | Values | Without it |
-|---|---|---|
+| --- | --- | --- |
 | `workers` | numbers of workers (`SLANG_WORKERS`) | one for each core |
 | `monitor` | `on`, `off` (`SLANG_NO_MONITOR=1`) | `on` |
 | `seed` | seeds for the order in which tasks run (`SLANG_SCHED_SEED`) | no seed |

@@ -1,5 +1,6 @@
-# Runs the parts of scripts/verify.sh, side by side, for the newest commit of main and
-# of each pull request. `mise run verify` runs the same on your own machine.
+# Runs `mise run ci` for the newest commit of main and of each pull request, with one job
+# for each group of its parts. `mise run ci` runs the same on your own machine.
+# `mise run lint:files` fails when a part of scripts/verify.sh is in no job.
 #
 # Left out: the instruction counts, which depend on the processor and so cannot be
 # compared between runners, and the two extra runs of the debug tests.
@@ -28,12 +29,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Style
-            parts: style
-            packages: ""
-          - name: Documentation
-            parts: docs
-            packages: doxygen
+          - name: Format, scripts and documentation
+            parts: style files docs
+            packages: doxygen golang-go rustfmt
           - name: clang-tidy
             parts: lint
             packages: &compilers >-
@@ -56,7 +54,6 @@ jobs:
           persist-credentials: false
 
       - name: Install system packages
-        if: matrix.packages != ''
         env:
           PACKAGES: ${{ matrix.packages }}
         run: |
@@ -70,10 +67,9 @@ jobs:
       - name: Check
         env:
           PARTS: ${{ matrix.parts }}
-          QUICK: "1"
           # Every source on main, and the changed ones of a pull request
           LINT_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) }}
-        run: mise run verify
+        run: mise run ci
 
       - name: Keep the logs
         if: failure()

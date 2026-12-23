@@ -28,11 +28,12 @@
 ## Building, Testing & Benchmarking
 
 ```bash
-mise install          # cmake, ninja, python, clang-format, clang-tidy
+mise install          # cmake, ninja, python, and the programs that check the code
 mise run doctor       # names the system packages that are missing
 mise run build        # debug build with ASan + UBSan
 mise run test
 mise run verify       # everything a change must pass before it is merged
+mise run ci           # what GitHub checks: format, mistakes, documentation, tests
 ```
 
 | Task | Does |
@@ -45,9 +46,11 @@ mise run verify       # everything a change must pass before it is merged
 | `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs` or `frontend` |
 | `bench:count` | Fails when the kernels run more instructions than the stored counts |
 | `bench:compare [kernels]` | Time and memory of the kernels beside Go and Rust |
-| `format`, `format:check` | Formats the C++ code, or tells what is not formatted |
+| `format`, `format:check` | Formats code, scripts and settings, or tells what is not formatted |
 | `lint [files]` | Looks for mistakes with clang-tidy: in what differs from `main`, in the files named, or with `--all` everywhere |
-| `verify` | Formatting and linting, debug tests three times, sanitizers, GCC, release, instruction counts, and the documentation. `QUICK=1` runs the debug tests once, `PARTS="style debug"` only some parts |
+| `lint:files` | Looks for mistakes in everything but C++: scripts, the workflow, data, Markdown |
+| `ci` | Every check of the GitHub workflow: format, mistakes, documentation, and the tests with Clang, GCC and optimised. A missing program is a failure |
+| `verify` | The checks of `ci`, with the debug tests three times and the instruction counts. `QUICK=1` runs the debug tests once. `PARTS="style debug"` runs only some parts, of `ci` too |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 

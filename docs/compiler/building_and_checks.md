@@ -5,12 +5,15 @@
 Every library component is free of mutable globals and takes explicit `Logger*` and `DiagnosticEngine&` dependencies so unit tests and micro-benchmarks run in-memory without subprocess or filesystem overhead.
 
 - Build benchmarks with Catch2 `BENCHMARK`:
+
   ```bash
   cmake --preset release -DSIMPLE_LANG_ENABLE_BENCHMARKS=ON
   cmake --build --preset release -j
   ./release/tests/slang_benchmarks "[!benchmark]"
   ```
+
 - Inspect phase timing and token traces on any input file with `slangc`:
+
   ```bash
   slangc check --log-level=debug --log-filter=driver,lexer example.sl
   ```
@@ -20,9 +23,12 @@ Every library component is free of mutable globals and takes explicit `Logger*` 
 - Public headers (`include/slang/`), internal headers (`lib/*/*.hpp`), and internal `.cpp` helper functions carry `///` Doxygen comments (`@file`, `@brief`, `@param`, `@return`, `@note`, `@invariant`) matching `Doxyfile` (`JAVADOC_AUTOBRIEF = NO`).
 - Do not duplicate header API doc blocks on `.cpp` method definitions; use concise inline comments in `.cpp` files to explain non-obvious invariants.
 - Verify zero documentation warnings with Clang `-Wdocumentation` (under `-Werror`) and Doxygen:
+
   ```bash
   doxygen Doxyfile
   ```
+
+- The C functions that compiled programs call are documented in `include/slang/runtime/*.h`. `/// @cond` hides their definitions from Doxygen, and a comment in front of each `@cond` says why the section is hidden.
 
 ## Compilers and Checks
 
@@ -37,8 +43,9 @@ The compiler is built and tested with both Clang and GCC because their warnings,
 - **`support::format`** replaces inline `std::format` in compiler translation units to keep build times low.
 - **Memory**: with Ninja, CMake caps parallel compile and link jobs to available memory. An installed Catch2 3.8 is reused when found via `CMAKE_PREFIX_PATH`.
 
-- **Formatting and linting**: `mise run format` and `mise run lint` (clang-format and clang-tidy, versions pinned in `mise.toml`), see [C++ coding style](coding_style.md).
-- **On GitHub**, `.github/workflows/checks.yml` runs the parts of `scripts/verify.sh` side by side, for each pull request and the newest commit of `main`. `PARTS="style lint" mise run verify` runs some of them on your machine.
+- **Formatting and linting**: `mise run format`, `mise run lint` (C++) and `mise run lint:files` (everything else), with the versions pinned in `mise.toml`, see [C++ coding style](coding_style.md#what-the-tools-check).
+- **`mise run ci`** runs every check that GitHub does: format, mistakes, documentation, and the tests with Clang, GCC and in release mode. A missing program is a failure. `.github/workflows/checks.yml` calls it for each pull request and the newest commit of `main`, with one job for each group of parts.
+- **`mise run verify`** is what a change must pass before it is merged. It repeats the debug tests to find those that pass only sometimes, and counts instructions, which GitHub's changing processors cannot. `PARTS="style lint"` runs some parts of either.
 
 See [How simple_lang is tested](../testing.md) for the test suites, fuzzers, and instruction-count checks.
 

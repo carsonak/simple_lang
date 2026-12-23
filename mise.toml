@@ -8,10 +8,20 @@
 [tools]
 cmake = "4.2"
 ninja = "1.12"
+ruff = "0.17.8" # formats Python; above python, whose own programs would hide it
 python = "3"
-uv = "0.14" # installs the next two, which are programs from PyPI
-"pipx:clang-format" = "21.1.8" # another version formats differently
+
+# Format the code and look for mistakes; pinned because another version decides differently
+uv = "0.14"                        # installs those named pipx:, which are programs from PyPI
+"pipx:clang-format" = "21.1.8"
 "pipx:clang-tidy" = "21.1.6"
+"pipx:gersemi" = "0.30.0"          # CMake
+actionlint = "1.7.12"              # GitHub workflows
+shellcheck = "0.12.0"
+shfmt = "3.15.0"
+taplo = "0.10.0"                   # TOML
+node = "26"                        # runs the next one
+"npm:markdownlint-cli2" = "0.25.0"
 
 # Tasks use clang++-21 unless CXX names another compiler.
 
@@ -88,16 +98,32 @@ ctest --preset release
 """
 
 [tasks.format]
-description = "Format the C++ code, all of it or the files named"
+description = "Format all code, scripts and settings, or the files named"
 run = "scripts/format.sh"
 
 [tasks."format:check"]
-description = "Tell which C++ files are not formatted"
+description = "Tell which files are not formatted"
 run = "scripts/format.sh --check"
+
+[tasks."lint:files"]
+description = "Look for mistakes in everything but C++: scripts, the workflow, data, Markdown"
+run = "scripts/lint_files.sh"
 
 [tasks.lint]
 description = "Look for mistakes with clang-tidy in the sources that differ from main, in the files named, or with --all in every one"
 run = "scripts/lint.sh"
+
+# What GitHub runs, there with one PARTS for each job. Every source is linted, every test
+# runs once, and a missing program is a failure. `verify` is for before a merge: it repeats
+# the tests to find those that pass only sometimes, and counts instructions.
+[tasks.ci]
+description = "Run every check of the GitHub workflow: format, lint, documentation, all builds and tests; PARTS=\"style files docs\" for some"
+raw = true
+run = '''
+export STRICT=1 QUICK=1 LINT_BASE="${LINT_BASE-}"
+export PARTS="${PARTS:-style files docs debug programs gcc release lint}"
+scripts/verify.sh
+'''
 
 [tasks.verify]
 description = "Run every check a change must pass before it is merged (QUICK=1 while working)"
