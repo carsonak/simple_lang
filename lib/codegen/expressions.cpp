@@ -201,7 +201,7 @@ void IrEmitter::emit_text_cut(llvm::Value* text, llvm::Value* length, llvm::Valu
                             llvm::ConstantInt::get(i8_ty_, 0x80)),
       wrong, fine);
   builder_.SetInsertPoint(wrong);
-  builder_.CreateCall(rt_fn("slang_rt_text_cut", void_ty_, {ptr_ty_, i64_ty_, i64_ty_, ptr_ty_}),
+  builder_.CreateCall(rt_fn("slang_rt_text_cut"),
                       {text, length, at, make_global_cstr(place_line())});
   builder_.CreateUnreachable();
   builder_.SetInsertPoint(fine);
@@ -263,8 +263,7 @@ llvm::Value* IrEmitter::emit_addr_of(const HirAddrOf& e, TypeId type) {
   if (const auto* pt = std::get_if<PointerType>(&hir_.types.get(type).kind)) {
     if (pt->is_region_fat) {
       llvm::Value* reg = builder_.CreateLoad(ptr_ty_, active_region_slot_);
-      llvm::Value* gen =
-          builder_.CreateCall(rt_fn("slang_rt_region_gen", i64_ty_, {ptr_ty_}), {reg});
+      llvm::Value* gen = builder_.CreateCall(rt_fn("slang_rt_region_gen"), {reg});
       llvm::Value* fat = llvm::UndefValue::get(fat_ptr_ty_);
       fat = builder_.CreateInsertValue(fat, raw_ptr, 0);
       fat = builder_.CreateInsertValue(fat, reg, 1);

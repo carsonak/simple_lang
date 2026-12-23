@@ -41,6 +41,7 @@ add_library(
     printing.cpp
     relocation.cpp
     runtime_attributes.cpp
+    runtime_functions.cpp
     simd.cpp
     statements.cpp
     target_machine.cpp

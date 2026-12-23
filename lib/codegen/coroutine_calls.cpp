@@ -17,7 +17,7 @@ using namespace slang::hir;
 
 void CoroutineCalls::emit_stop() {
   auto suspend =
-      e_.rt_fn("llvm.coro.suspend", e_.i8_ty_, {llvm::Type::getTokenTy(e_.ctx_), e_.i1_ty_});
+      e_.llvm_fn("llvm.coro.suspend", e_.i8_ty_, {llvm::Type::getTokenTy(e_.ctx_), e_.i1_ty_});
   auto* resumed = llvm::BasicBlock::Create(e_.ctx_, "coro.resumed", e_.cur_llvm_fn_);
   llvm::Value* next = e_.builder_.CreateCall(
       suspend, {llvm::ConstantTokenNone::get(e_.ctx_), e_.builder_.getFalse()});
@@ -55,7 +55,7 @@ void CoroutineCalls::emit_run_child(llvm::Value* child, Cancel cancel) {
 
   llvm::Value* handle =
       b.CreateLoad(e_.ptr_ty_, b.CreateConstInBoundsGEP1_64(e_.i8_ty_, child, SLANG_FRAME_HANDLE));
-  b.CreateCall(e_.rt_fn("llvm.coro.destroy", e_.void_ty_, {e_.ptr_ty_}), {handle});
+  b.CreateCall(e_.llvm_fn("llvm.coro.destroy", e_.void_ty_, {e_.ptr_ty_}), {handle});
   if (cancel == Cancel::Possible) {
     llvm::Value* mark =
         b.CreateLoad(e_.i32_ty_, frame.header_field(SLANG_FRAME_CALLEE_WAS_CANCELLED));
@@ -82,12 +82,8 @@ llvm::Value* CoroutineCalls::emit_operation(std::string_view name,
                                             llvm::Type* result, Cancel cancel,
                                             llvm::function_ref<void()> on_cancel) {
   llvm::IRBuilder<>& b = e_.builder_;
-  std::vector<llvm::Type*> types;
-  types.reserve(args.size());
-  for (llvm::Value* arg : args)
-    types.push_back(arg->getType());
   if (!e_.in_coro_) {
-    llvm::Value* value = b.CreateCall(e_.rt_fn(name, result, types), args);
+    llvm::Value* value = b.CreateCall(e_.rt_fn_named(name), args);
     return result->isVoidTy() ? nullptr : value;
   }
 
@@ -98,9 +94,7 @@ llvm::Value* CoroutineCalls::emit_operation(std::string_view name,
   }
   std::vector<llvm::Value*> start_args{e_.coro_operation_, CoroutineFrame(e_).load_task()};
   start_args.insert(start_args.end(), args.begin(), args.end());
-  types.insert(types.begin(), {e_.ptr_ty_, e_.ptr_ty_});
-  llvm::Value* must_stop =
-      b.CreateCall(e_.rt_fn(std::string(name) + "_start", e_.i32_ty_, types), start_args);
+  llvm::Value* must_stop = b.CreateCall(e_.rt_fn_named(std::string(name) + "_start"), start_args);
   auto* stop_bb = llvm::BasicBlock::Create(e_.ctx_, "operation.stop", e_.cur_llvm_fn_);
   auto* finish_bb = llvm::BasicBlock::Create(e_.ctx_, "operation.finish", e_.cur_llvm_fn_);
   b.CreateCondBr(b.CreateIsNotNull(must_stop), stop_bb, finish_bb);
@@ -113,8 +107,7 @@ llvm::Value* CoroutineCalls::emit_operation(std::string_view name,
   if (!result->isVoidTy())
     place = e_.create_entry_alloca(result, "operation.result");
   llvm::Value* was_cancelled =
-      b.CreateCall(e_.rt_fn(std::string(name) + "_finish", e_.i32_ty_, {e_.ptr_ty_, e_.ptr_ty_}),
-                   {e_.coro_operation_, place});
+      b.CreateCall(e_.rt_fn_named(std::string(name) + "_finish"), {e_.coro_operation_, place});
   if (cancel == Cancel::Possible)
     leave_if(b.CreateIsNotNull(was_cancelled), on_cancel);
   return result->isVoidTy() ? nullptr : b.CreateLoad(result, place);
@@ -123,15 +116,15 @@ llvm::Value* CoroutineCalls::emit_operation(std::string_view name,
 void CoroutineCalls::emit_yield() {
   llvm::IRBuilder<>& b = e_.builder_;
   if (!e_.in_coro_) {
-    b.CreateCall(e_.rt_fn("slang_rt_coro_yield", e_.void_ty_, {}), {});
+    b.CreateCall(e_.rt_fn("slang_rt_coro_yield"), {});
     return;
   }
   b.CreateStore(b.getInt32(SLANG_STOP_YIELDS),
                 b.CreateConstInBoundsGEP1_64(e_.i8_ty_, CoroutineFrame(e_).load_task(),
                                              SLANG_TASK_STOP_REASON));
   emit_stop();
-  llvm::Value* is_cancelled = b.CreateCall(
-      e_.rt_fn("slang_rt_coro_is_cancelled", e_.i32_ty_, {e_.ptr_ty_}), {e_.coro_header_});
+  llvm::Value* is_cancelled =
+      b.CreateCall(e_.rt_fn("slang_rt_coro_is_cancelled"), {e_.coro_header_});
   leave_if(b.CreateIsNotNull(is_cancelled), nullptr);
 }
 
@@ -207,8 +200,7 @@ CoroutineCalls::LoopCheck CoroutineCalls::begin_loop_check() {
       .yield = llvm::BasicBlock::Create(e_.ctx_, "for.yield", e_.cur_llvm_fn_),
       .turn = llvm::BasicBlock::Create(e_.ctx_, "for.turn", e_.cur_llvm_fn_),
   };
-  llvm::Value* stop =
-      e_.builder_.CreateCall(e_.rt_fn(kShouldYieldFn, e_.i32_ty_, {e_.ptr_ty_}), {e_.coro_header_});
+  llvm::Value* stop = e_.builder_.CreateCall(e_.rt_fn(kShouldYieldFn), {e_.coro_header_});
   e_.builder_.CreateCondBr(e_.builder_.CreateIsNotNull(stop), check.yield, check.turn);
   e_.builder_.SetInsertPoint(check.turn);
   return check;

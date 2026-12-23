@@ -18,6 +18,14 @@ Far more programs are invalid than valid. Every bug, unclear rule, or construct 
 
 Tests compare the code of a message (`S0041`, `RT0010`), its line, and the exit status. They never compare its wording, so messages can be improved freely.
 
+## Functions of the runtime
+
+Compiled programs meet the runtime (`slang_rt_*`) only in the linker, which does not notice a wrong signature. So each signature is written once, in `include/slang/runtime/*.h`, and `lib/codegen/runtime_functions.def` lists the names. The code generator and the JIT take the rest from the headers. What `std` declares with `extern "C"` is compared with that table whenever a program is compiled, and `tests/codegen/test_runtime_functions.cpp` does it for all of `std`.
+
+To add a function, declare it in a header and add its name to the list.
+
+LLVM has one type for all pointers, so none of this notices a pointer to the wrong struct, two arguments of the same type in the wrong order, signed taken for unsigned, or memory that the wrong side frees. Tests with `--asan` and `--race` are the check for those.
+
 ## Language tests
 
 `tests/lang` holds one program in each file. `slang_lang_tests` (`mise run test:lang`) starts `slangc` for each, with a time limit, so a crash or a hang of the compiler is one failed test. An example:

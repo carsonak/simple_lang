@@ -45,6 +45,8 @@
 #ifndef SLANG_LIB_CODEGEN_CORO_LOOPS_HPP
 #define SLANG_LIB_CODEGEN_CORO_LOOPS_HPP
 
+#include "runtime_functions.hpp"
+
 #include <llvm/IR/PassManager.h>
 
 #include <cstdint>
@@ -57,7 +59,7 @@ class Module;
 namespace slang::codegen {
 
 /// @brief Runtime function that tells a coroutine whether to yield now; not 0 means yes.
-inline constexpr std::string_view kShouldYieldFn = "slang_rt_coro_should_yield";
+inline constexpr RuntimeName kShouldYieldFn = "slang_rt_coro_should_yield";
 
 /// @brief Units of work that all loops of a nest share between two questions.
 inline constexpr std::uint64_t kTurnBudget = 8192;

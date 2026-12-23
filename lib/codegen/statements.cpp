@@ -158,7 +158,7 @@ void IrEmitter::emit_stmt_kind(const HirExprStmt& s) {
   // directly to `slang_rt_task_detach`.
   if (call != nullptr && call->is_coro_spawn) {
     if (llvm::Value* val = emit_expr(s.expr.get()))
-      builder_.CreateCall(rt_fn("slang_rt_task_detach", void_ty_, {ptr_ty_}), {val});
+      builder_.CreateCall(rt_fn("slang_rt_task_detach"), {val});
     return;
   }
   (void)emit_borrow(s.expr.get());

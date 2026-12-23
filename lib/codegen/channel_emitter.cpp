@@ -41,9 +41,8 @@ llvm::Value* ChannelEmitter::emit_new(llvm::Value* capacity, TypeId element) {
   llvm::Value* destroy_value = llvm::ConstantPointerNull::get(e_.ptr_ty_);
   if (type_needs_drop(e_.hir_, element))
     destroy_value = CleanupEmitter(e_).region_dtor(element);
-  return e_.builder_.CreateCall(
-      e_.rt_fn("slang_rt_chan_new", e_.ptr_ty_, {e_.i64_ty_, e_.i64_ty_, e_.ptr_ty_}),
-      {capacity, e_.builder_.getInt64(size), destroy_value});
+  return e_.builder_.CreateCall(e_.rt_fn("slang_rt_chan_new"),
+                                {capacity, e_.builder_.getInt64(size), destroy_value});
 }
 
 void ChannelEmitter::emit_send(llvm::Value* channel, llvm::Value* value, TypeId element) {
@@ -79,8 +78,7 @@ llvm::Value* ChannelEmitter::emit_try_receive(llvm::Value* channel, TypeId eleme
   if (slot != nullptr)
     b.CreateStore(llvm::Constant::getNullValue(slot->getAllocatedType()), slot);
   llvm::Value* has_value =
-      b.CreateCall(e_.rt_fn("slang_rt_chan_try_recv", e_.i32_ty_, {e_.ptr_ty_, e_.ptr_ty_}),
-                   {channel, address_of(slot, e_.ptr_ty_)});
+      b.CreateCall(e_.rt_fn("slang_rt_chan_try_recv"), {channel, address_of(slot, e_.ptr_ty_)});
   llvm::Value* value = slot != nullptr ? b.CreateLoad(slot->getAllocatedType(), slot) : nullptr;
   return e_.emit_option(option, value, b.CreateIsNull(has_value));
 }

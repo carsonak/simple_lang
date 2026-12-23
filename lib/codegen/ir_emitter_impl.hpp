@@ -5,6 +5,7 @@
 #define SLANG_LIB_CODEGEN_IR_EMITTER_IMPL_HPP
 
 #include "emitter_state.hpp"
+#include "runtime_functions.hpp"
 #include "scope_exits.hpp"
 
 #include "slang/codegen/ir_emitter.hpp"
@@ -319,13 +320,21 @@ public:
   /// @param text Input parameter.
   /// @return Emitted value or status.
   llvm::Value* make_slang_str(std::string_view text);
-  /// @brief `rt_fn`.
-  /// @param name Input parameter.
-  /// @param ret Input parameter.
-  /// @param params Input parameter.
-  /// @return Emitted value or status.
-  llvm::FunctionCallee rt_fn(std::string_view name, llvm::Type* ret,
-                             const std::vector<llvm::Type*>& params);
+  /// @brief A function of the runtime, declared as its C header has it.
+  /// @param name Its name; one that is not in runtime_functions.def does not compile.
+  /// @return What to call.
+  llvm::FunctionCallee rt_fn(RuntimeName name);
+  /// @brief As rt_fn(), for a name that is put together while the compiler runs.
+  /// @param name Its name. The compiler stops when there is none like it.
+  /// @return What to call.
+  llvm::FunctionCallee rt_fn_named(std::string_view name);
+  /// @brief One of LLVM's own functions.
+  /// @param name Its name, such as `llvm.coro.size.i64`.
+  /// @param ret What it returns.
+  /// @param params What it takes.
+  /// @return What to call.
+  llvm::FunctionCallee llvm_fn(std::string_view name, llvm::Type* ret,
+                               const std::vector<llvm::Type*>& params);
 
   /// @brief Returns the last line of a trap's message: where the expression being emitted is, as
   ///        `file:line:column`.

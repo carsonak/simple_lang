@@ -22,7 +22,7 @@ int32_t slang_rt_os_socket(int32_t domain, int32_t type, int32_t proto);
 /// @param ip_be IPv4 address in network byte order (`0` = `INADDR_ANY`).
 /// @param port Port in host byte order (`0` = ephemeral).
 /// @return `0` on success, or `-errno` on failure.
-int32_t slang_rt_os_bind_v4(int32_t fd, uint32_t ip_be, uint16_t port);
+int32_t slang_rt_os_bind_v4(int32_t fd, uint32_t ip_be, uint32_t port);
 
 /// @brief Marks stream socket @p fd as passive listener with @p backlog.
 /// @param fd Socket file descriptor.
@@ -42,7 +42,7 @@ int32_t slang_rt_os_accept(int32_t fd, uint32_t* out_ip_be, uint16_t* out_port);
 /// @param ip_be Target IPv4 address in network byte order.
 /// @param port Target port in host byte order.
 /// @return `0` on immediate connect, or `-errno` (e.g. `-EINPROGRESS`) on pending/failure.
-int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint16_t port);
+int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint32_t port);
 
 /// @brief Sends a UDP datagram to an IPv4 peer.
 /// @param fd Socket file descriptor.
@@ -52,7 +52,7 @@ int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint16_t port);
 /// @param port Target port in host byte order.
 /// @return Bytes sent on success, or `-errno` on failure.
 int64_t slang_rt_os_sendto_v4(int32_t fd, const uint8_t* buf, int64_t len, uint32_t ip_be,
-                              uint16_t port);
+                              uint32_t port);
 
 /// @brief Receives a UDP datagram and records the peer IPv4 endpoint.
 /// @param fd Socket file descriptor.

@@ -37,11 +37,11 @@ int32_t slang_rt_os_socket(int32_t domain, int32_t type, int32_t proto) {
   return fd < 0 ? -errno : fd;
 }
 
-int32_t slang_rt_os_bind_v4(int32_t fd, uint32_t ip_be, uint16_t port) {
+int32_t slang_rt_os_bind_v4(int32_t fd, uint32_t ip_be, uint32_t port) {
   struct sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = ip_be;
-  addr.sin_port = htons(port);
+  addr.sin_port = htons(static_cast<uint16_t>(port));
   return ::bind(fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) < 0 ? -errno : 0;
 }
 
@@ -63,21 +63,21 @@ int32_t slang_rt_os_accept(int32_t fd, uint32_t* out_ip_be, uint16_t* out_port) 
   return cfd;
 }
 
-int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint16_t port) {
+int32_t slang_rt_os_connect_v4(int32_t fd, uint32_t ip_be, uint32_t port) {
   struct sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = ip_be;
-  addr.sin_port = htons(port);
+  addr.sin_port = htons(static_cast<uint16_t>(port));
   return ::connect(fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) < 0 ? -errno
                                                                                           : 0;
 }
 
 int64_t slang_rt_os_sendto_v4(int32_t fd, const uint8_t* buf, int64_t len, uint32_t ip_be,
-                              uint16_t port) {
+                              uint32_t port) {
   struct sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = ip_be;
-  addr.sin_port = htons(port);
+  addr.sin_port = htons(static_cast<uint16_t>(port));
   const ssize_t n = ::sendto(fd, buf, static_cast<size_t>(len > 0 ? len : 0), 0,
                              reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr));
   return n < 0 ? -errno : static_cast<int64_t>(n);

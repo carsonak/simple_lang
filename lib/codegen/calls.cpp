@@ -53,7 +53,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
   if (call.callee_name == "__slang_cpu_has" && call.args.size() == 1) {
     llvm::Value* s = e_.emit_borrow(call.args[0].get());
     llvm::Value* res = e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_cpu_has", e_.i32_ty_, {e_.ptr_ty_, e_.i64_ty_}),
+        e_.rt_fn("slang_rt_cpu_has"),
         {e_.builder_.CreateExtractValue(s, 0), e_.builder_.CreateExtractValue(s, 1)});
     return e_.builder_.CreateICmpNE(res, llvm::ConstantInt::get(e_.i32_ty_, 0));
   }
@@ -203,11 +203,11 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
 
   // Runtime Region / Task helpers
   if (call.callee_name == "slang_rt_region_new") {
-    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_new", e_.ptr_ty_, {}), {});
+    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_new"), {});
   }
   if (call.callee_name == "slang_rt_region_with_cap" && !call.args.empty()) {
     return e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_region_with_cap", e_.ptr_ty_, {e_.i64_ty_}),
+        e_.rt_fn("slang_rt_region_with_cap"),
         {e_.coerce_to_i64(e_.emit_borrow(call.args[0].get()), call.args[0]->type)});
   }
   if (call.callee_name == "slang_rt_chan_new") {
@@ -221,9 +221,8 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     return TaskEmitter(e_).emit_wait(e_.emit_expr(call.args[0].get()), res_ty);
   }
   if (call.callee_name == "slang_rt_task_is_done" && !call.args.empty()) {
-    llvm::Value* r =
-        e_.builder_.CreateCall(e_.rt_fn("slang_rt_task_is_done", e_.i32_ty_, {e_.ptr_ty_}),
-                               {e_.emit_borrow(call.args[0].get())});
+    llvm::Value* r = e_.builder_.CreateCall(e_.rt_fn("slang_rt_task_is_done"),
+                                            {e_.emit_borrow(call.args[0].get())});
     return e_.builder_.CreateICmpNE(r, llvm::ConstantInt::get(e_.i32_ty_, 0));
   }
   if (call.callee_name == "slang_rt_task_done_within") {
@@ -235,8 +234,7 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     return nullptr;
   }
   if (call.callee_name == "slang_rt_task_detach" && !call.args.empty()) {
-    e_.builder_.CreateCall(e_.rt_fn(call.callee_name, e_.void_ty_, {e_.ptr_ty_}),
-                           {e_.emit_expr(call.args[0].get())});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_task_detach"), {e_.emit_expr(call.args[0].get())});
     return nullptr;
   }
   if (call.callee_name == "slang_rt_chan_try_recv") {
@@ -244,14 +242,12 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     return ChannelEmitter(e_).emit_try_receive(e_.emit_borrow(call.args[0].get()), element, res_ty);
   }
   if (call.callee_name == "slang_rt_chan_close") {
-    e_.builder_.CreateCall(e_.rt_fn(call.callee_name, e_.void_ty_, {e_.ptr_ty_}),
-                           {e_.emit_borrow(call.args[0].get())});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_chan_close"), {e_.emit_borrow(call.args[0].get())});
     return nullptr;
   }
   if (call.callee_name == "slang_rt_chan_is_closed") {
-    return e_.builder_.CreateIsNotNull(
-        e_.builder_.CreateCall(e_.rt_fn(call.callee_name, e_.i32_ty_, {e_.ptr_ty_}),
-                               {e_.emit_borrow(call.args[0].get())}));
+    return e_.builder_.CreateIsNotNull(e_.builder_.CreateCall(
+        e_.rt_fn("slang_rt_chan_is_closed"), {e_.emit_borrow(call.args[0].get())}));
   }
   if (call.callee_name == "slang_rt_coro_yield") {
     CoroutineCalls(e_).emit_yield();
@@ -325,39 +321,39 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
 std::optional<llvm::Value*> CallEmitter::emit_big_builtin(const HirCall& call) {
   if (call.callee_name == "slang_rt_bigrat_from_i64" && call.args.size() == 2) {
     return e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_bigrat_from_i64", e_.ptr_ty_, {e_.i64_ty_, e_.i64_ty_}),
+        e_.rt_fn("slang_rt_bigrat_from_i64"),
         {e_.coerce_to_i64(e_.emit_borrow(call.args[0].get()), call.args[0]->type),
          e_.coerce_to_i64(e_.emit_borrow(call.args[1].get()), call.args[1]->type)});
   }
   if (call.callee_name == "slang_rt_bigfloat_from_i64" && call.args.size() == 2) {
     return e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_bigfloat_from_i64", e_.ptr_ty_, {e_.i64_ty_, e_.i64_ty_}),
+        e_.rt_fn("slang_rt_bigfloat_from_i64"),
         {e_.coerce_to_i64(e_.emit_borrow(call.args[0].get()), call.args[0]->type),
          e_.coerce_to_i64(e_.emit_borrow(call.args[1].get()), call.args[1]->type)});
   }
   if (call.callee_name == "slang_rt_bigfloat_from_f64" && call.args.size() == 2) {
     return e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_bigfloat_from_f64", e_.ptr_ty_, {e_.f64_ty_, e_.i64_ty_}),
+        e_.rt_fn("slang_rt_bigfloat_from_f64"),
         {e_.emit_borrow(call.args[0].get()),
          e_.coerce_to_i64(e_.emit_borrow(call.args[1].get()), call.args[1]->type)});
   }
   if (call.callee_name == "slang_rt_bigfloat_from_bigint" && call.args.size() == 2) {
     return e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_bigfloat_from_bigint", e_.ptr_ty_, {e_.ptr_ty_, e_.i64_ty_}),
+        e_.rt_fn("slang_rt_bigfloat_from_bigint"),
         {e_.emit_borrow(call.args[0].get()),
          e_.coerce_to_i64(e_.emit_borrow(call.args[1].get()), call.args[1]->type)});
   }
   if ((call.callee_name == "slang_rt_bigrat_num" || call.callee_name == "slang_rt_bigrat_den") &&
       call.args.size() == 1) {
-    return e_.builder_.CreateCall(e_.rt_fn(call.callee_name, e_.ptr_ty_, {e_.ptr_ty_}),
+    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigint_bit_len"),
                                   {e_.emit_borrow(call.args[0].get())});
   }
   if (call.callee_name == "slang_rt_bigint_bit_len" && call.args.size() == 1) {
-    return e_.builder_.CreateCall(e_.rt_fn(call.callee_name, e_.i64_ty_, {e_.ptr_ty_}),
+    return e_.builder_.CreateCall(e_.rt_fn_named(call.callee_name),
                                   {e_.emit_borrow(call.args[0].get())});
   }
   if (call.callee_name == "slang_rt_bigfloat_sqrt" && call.args.size() == 1) {
-    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigfloat_sqrt", e_.ptr_ty_, {e_.ptr_ty_}),
+    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigfloat_sqrt"),
                                   {e_.emit_borrow(call.args[0].get())});
   }
   return std::nullopt;
@@ -426,8 +422,7 @@ llvm::Value* CallEmitter::emit_intrinsic_call(std::string_view iname,
     return nullptr;
   }
   if (iname == "region_alloc_bytes" && args.size() == 3) {
-    return e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_region_alloc", e_.ptr_ty_, {e_.ptr_ty_, e_.i64_ty_, e_.i64_ty_}), args);
+    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_alloc"), args);
   }
   return IntrinsicsEmitter(e_).emit(iname, args, res_ty);
 }

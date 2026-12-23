@@ -45,7 +45,7 @@ llvm::Value* IrEmitter::emit_shared_new(llvm::Type* type, llvm::Function* destro
   if (dtor == nullptr)
     dtor = llvm::ConstantPointerNull::get(ptr_ty_);
   return builder_.CreateCall(
-      rt_fn("slang_rt_shared_new", ptr_ty_, {i64_ty_, ptr_ty_}),
+      rt_fn("slang_rt_shared_new"),
       {llvm::ConstantInt::get(i64_ty_, mod_.getDataLayout().getTypeAllocSize(type)), dtor});
 }
 

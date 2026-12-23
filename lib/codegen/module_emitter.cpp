@@ -135,24 +135,23 @@ std::expected<void, std::string> IrEmitter::emit() {
     auto* bb = llvm::BasicBlock::Create(ctx_, "entry", entry_fn);
     builder_.SetInsertPoint(bb);
 
-    builder_.CreateCall(rt_fn("slang_rt_set_args", void_ty_, {i32_ty_, ptr_ty_}),
-                        {entry_fn->getArg(0), entry_fn->getArg(1)});
+    builder_.CreateCall(rt_fn("slang_rt_set_args"), {entry_fn->getArg(0), entry_fn->getArg(1)});
 
     const uint32_t pflags = (opts_.profile_alloc ? 1U : 0U) | (opts_.profile_region ? 2U : 0U) |
                             (opts_.profile_coro ? 4U : 0U);
     if (pflags != 0U) {
-      builder_.CreateCall(rt_fn("slang_rt_profile_enable", void_ty_, {i32_ty_}),
+      builder_.CreateCall(rt_fn("slang_rt_profile_enable"),
                           {llvm::ConstantInt::get(i32_ty_, pflags)});
     }
 
     llvm::Value* status = builder_.CreateCall(run_entry, {});
-    llvm::Value* have_ended = builder_.CreateCall(rt_fn("slang_rt_tasks_finish", i32_ty_, {}), {});
+    llvm::Value* have_ended = builder_.CreateCall(rt_fn("slang_rt_tasks_finish"), {});
 
     if (pflags != 0U) {
-      builder_.CreateCall(rt_fn("slang_rt_profile_flush", void_ty_, {}), {});
+      builder_.CreateCall(rt_fn("slang_rt_profile_flush"), {});
     }
     if (opts_.instrument_functions) {
-      builder_.CreateCall(rt_fn("slang_rt_trace_flush", void_ty_, {}), {});
+      builder_.CreateCall(rt_fn("slang_rt_trace_flush"), {});
     }
 
     llvm::Value* exit_status = builder_.CreateTrunc(status, i32_ty_);
@@ -161,7 +160,7 @@ std::expected<void, std::string> IrEmitter::emit() {
     auto* return_bb = llvm::BasicBlock::Create(ctx_, "return", entry_fn);
     builder_.CreateCondBr(builder_.CreateIsNotNull(have_ended), return_bb, leave_bb);
     builder_.SetInsertPoint(leave_bb);
-    builder_.CreateCall(rt_fn("slang_rt_process_exit", void_ty_, {i32_ty_}), {exit_status});
+    builder_.CreateCall(rt_fn("slang_rt_process_exit"), {exit_status});
     builder_.CreateUnreachable();
     builder_.SetInsertPoint(return_bb);
     builder_.CreateRet(exit_status);

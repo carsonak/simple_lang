@@ -6,6 +6,7 @@
 #include "ir_emitter_impl.hpp"
 #include "param_attributes.hpp"
 #include "runtime_attributes.hpp"
+#include "runtime_functions.hpp"
 #include "task_emitter.hpp"
 
 #include "slang/codegen/target_cpu.hpp"
@@ -23,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace slang::codegen {
@@ -52,6 +54,11 @@ void IrEmitter::declare_function(const HirFunction& fn) {
   llvm::Type* ret_ty = lower_type(fn.ret_type);
   auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
 
+  if (fn.is_extern) {
+    if (std::string mismatch = describe_mismatch(symbol_name(fn), ft); !mismatch.empty())
+      report_internal_error(std::move(mismatch));
+  }
+
   // A C function may be declared already, by a call the compiler made itself (`rt_fn`) before the
   // program named it.
   llvm::Function* lfn = mod_.getFunction(symbol_name(fn));
@@ -59,10 +66,14 @@ void IrEmitter::declare_function(const HirFunction& fn) {
   // definition takes over that declaration.
   if (lfn == nullptr || lfn->getFunctionType() != ft || (!fn.is_extern && !lfn->isDeclaration()))
     lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage, symbol_name(fn), mod_);
-  if (fn.is_extern)
+  if (fn.is_extern) {
     apply_runtime_attributes(*lfn);
-  else
+    add_c_extensions(*lfn, fn, [this](TypeId type) {
+      return !is_unsigned_type(type) && type != hir_.types.bool_ty();
+    });
+  } else {
     add_param_attributes(*lfn, fn, hir_, [this](TypeId t) { return lower_type(t); });
+  }
   if (fn.is_inline) {
     if (fn.target_features.empty())
       lfn->addFnAttr(llvm::Attribute::AlwaysInline);
@@ -171,8 +182,7 @@ void IrEmitter::emit_function_body(const HirFunction& fn) {
     emit_capture_unpack(fn);
 
   if (opts_.instrument_functions && !fn.is_no_profile && !fn.is_extern) {
-    builder_.CreateCall(rt_fn("slang_rt_trace_enter", void_ty_, {ptr_ty_}),
-                        {make_global_cstr(fn.name)});
+    builder_.CreateCall(rt_fn("slang_rt_trace_enter"), {make_global_cstr(fn.name)});
   }
 
   if (fn.body != nullptr)
@@ -189,7 +199,7 @@ void IrEmitter::emit_function_body(const HirFunction& fn) {
 
   if (opts_.instrument_functions && !fn.is_no_profile && !fn.is_extern) {
     llvm::Value* fn_cstr = make_global_cstr(fn.name);
-    auto exit_fn = rt_fn("slang_rt_trace_exit", void_ty_, {ptr_ty_});
+    auto exit_fn = rt_fn("slang_rt_trace_exit");
     for (auto& bb : *lfn) {
       if (auto* ret = llvm::dyn_cast<llvm::ReturnInst>(bb.getTerminator())) {
         auto* ci = llvm::CallInst::Create(exit_fn, {fn_cstr}, "", ret->getIterator());

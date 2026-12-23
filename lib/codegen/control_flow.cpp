@@ -517,10 +517,10 @@ llvm::Value* IrEmitter::emit_region_expr(const HirRegionExpr& re, TypeId res_ty)
     // A stored `Region`: the block borrows it and empties it at the end.
     reg = builder_.CreateLoad(ptr_ty_, emit_borrow(re.from.get()), "pool");
   } else if (re.cap != nullptr) {
-    reg = builder_.CreateCall(rt_fn("slang_rt_region_with_cap", ptr_ty_, {i64_ty_}),
+    reg = builder_.CreateCall(rt_fn("slang_rt_region_with_cap"),
                               {coerce_to_i64(emit_expr(re.cap.get()), re.cap->type)});
   } else {
-    reg = builder_.CreateCall(rt_fn("slang_rt_region_new", ptr_ty_, {}), {});
+    reg = builder_.CreateCall(rt_fn("slang_rt_region_new"), {});
   }
   builder_.CreateStore(reg, active_region_slot_);
   llvm::AllocaInst* reg_slot = spill(reg, "region.own");

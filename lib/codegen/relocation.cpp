@@ -239,15 +239,14 @@ llvm::Value* Relocation::emit_region_alloc(const HirCall& call) {
     ty = e_.i8_ty_;
   const auto& dl = e_.mod_.getDataLayout();
   llvm::Value* mem = e_.builder_.CreateCall(
-      e_.rt_fn("slang_rt_region_alloc", e_.ptr_ty_, {e_.ptr_ty_, e_.i64_ty_, e_.i64_ty_}),
+      e_.rt_fn("slang_rt_region_alloc"),
       {region, llvm::ConstantInt::get(e_.i64_ty_, dl.getTypeAllocSize(ty)),
        llvm::ConstantInt::get(e_.i64_ty_, storage_alignment(dl, ty).value())});
   if (vals[1] != nullptr && !vals[1]->getType()->isVoidTy() && vals[1]->getType() == ty)
     e_.builder_.CreateStore(vals[1], mem);
   if (type_needs_drop(e_.hir_, type)) {
-    e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_region_defer_drop", e_.void_ty_, {e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_}),
-        {region, mem, CleanupEmitter(e_).region_dtor(type)});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_defer_drop"),
+                           {region, mem, CleanupEmitter(e_).region_dtor(type)});
   }
   return mem;
 }

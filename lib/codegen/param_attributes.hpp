@@ -28,6 +28,16 @@ void add_param_attributes(llvm::Function& lfn, const hir::HirFunction& fn,
                           const hir::HirModule& hir,
                           const std::function<llvm::Type*(hir::TypeId)>& lower);
 
+/// @brief Says how a C function gets and returns integers smaller than 32 bits.
+///
+/// C code compiled by Clang expects them widened to 32 bits, by zeros or by the sign. Without this
+/// LLVM leaves the upper bits of the register as they were.
+/// @param lfn Declaration of the C function.
+/// @param fn Its HIR function.
+/// @param is_signed Tells for an integer type whether it is widened by its sign.
+void add_c_extensions(llvm::Function& lfn, const hir::HirFunction& fn,
+                      const std::function<bool(hir::TypeId)>& is_signed);
+
 } // namespace slang::codegen
 
 #endif // SLANG_CODEGEN_PARAM_ATTRIBUTES_HPP

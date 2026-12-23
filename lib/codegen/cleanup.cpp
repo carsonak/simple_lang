@@ -102,8 +102,7 @@ void CleanupEmitter::emit_handle_call(std::string_view fn, llvm::Value* val, Typ
     args = {e_.builder_.CreateExtractValue(val, 1)};
   else if (std::holds_alternative<AnyType>(kind))
     args = {e_.builder_.CreateExtractValue(val, 0), e_.builder_.CreateExtractValue(val, 1)};
-  const std::vector<llvm::Type*> params(args.size(), e_.ptr_ty_);
-  e_.builder_.CreateCall(e_.rt_fn(fn, e_.void_ty_, params), args);
+  e_.builder_.CreateCall(e_.rt_fn_named(fn), args);
 }
 
 llvm::Value* CleanupEmitter::emit_clone(llvm::Value* val, TypeId type) {
@@ -112,7 +111,7 @@ llvm::Value* CleanupEmitter::emit_clone(llvm::Value* val, TypeId type) {
     emit_handle_call(fn, val, type);
     return val;
   }
-  return e_.builder_.CreateCall(e_.rt_fn(fn, e_.ptr_ty_, {e_.ptr_ty_}), {val});
+  return e_.builder_.CreateCall(e_.rt_fn_named(fn), {val});
 }
 
 void CleanupEmitter::emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* region) {
@@ -127,8 +126,8 @@ void CleanupEmitter::emit_drop_at(llvm::Value* ptr, TypeId type, llvm::Value* re
     return found != e_.fn_meta_.end() && found->second->is_suspending;
   };
   if (e_.in_coro_ && dropping_may_wait(e_.hir_, type, may_wait)) {
-    const auto tell_runtime = [&](const char* what) {
-      e_.builder_.CreateCall(e_.rt_fn(what, e_.void_ty_, {e_.ptr_ty_}), {e_.coro_header_});
+    const auto tell_runtime = [&](RuntimeName what) {
+      e_.builder_.CreateCall(e_.rt_fn(what), {e_.coro_header_});
     };
     tell_runtime("slang_rt_coro_cleanup_enter");
     emit_drop_members(type, ptr, region);
@@ -245,7 +244,7 @@ void CleanupEmitter::emit_cleanup(const Cleanup& c) {
     e_.builder_.CreateStore(e_.builder_.CreateLoad(e_.ptr_ty_, c.ptr), e_.active_region_slot_);
     return;
   case Cleanup::Kind::ResetRegion:
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_reset", e_.void_ty_, {e_.ptr_ty_}),
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_reset"),
                            {e_.builder_.CreateLoad(e_.ptr_ty_, c.ptr)});
     return;
   case Cleanup::Kind::Finally: {

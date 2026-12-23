@@ -5,6 +5,7 @@
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
 #include "runtime_attributes.hpp"
+#include "runtime_functions.hpp"
 
 #include "slang/diag/codes.hpp"
 #include "slang/hir/drop_info.hpp"
@@ -15,6 +16,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/Support/ErrorHandling.h>
 
 #include <algorithm>
 #include <string>
@@ -48,14 +50,24 @@ llvm::Value* IrEmitter::make_slang_str(std::string_view text) {
   return agg;
 }
 
-llvm::FunctionCallee IrEmitter::rt_fn(std::string_view name, llvm::Type* ret,
-                                      const std::vector<llvm::Type*>& params) {
-  auto* ft = llvm::FunctionType::get(ret, params, false);
-  llvm::FunctionCallee callee =
-      mod_.getOrInsertFunction(llvm::StringRef(name.data(), name.size()), ft);
+llvm::FunctionCallee IrEmitter::rt_fn(RuntimeName name) {
+  return rt_fn_named(name.text());
+}
+
+llvm::FunctionCallee IrEmitter::rt_fn_named(std::string_view name) {
+  const RuntimeFunction* const function = find_runtime_function(name);
+  if (function == nullptr)
+    llvm::reportFatalInternalError(
+        llvm::Twine("no such function of the runtime: ").concat(llvm::StringRef(name)));
+  llvm::FunctionCallee callee = mod_.getOrInsertFunction(name, llvm_type_of(ctx_, *function));
   if (auto* fn = llvm::dyn_cast<llvm::Function>(callee.getCallee()))
     apply_runtime_attributes(*fn);
   return callee;
+}
+
+llvm::FunctionCallee IrEmitter::llvm_fn(std::string_view name, llvm::Type* ret,
+                                        const std::vector<llvm::Type*>& params) {
+  return mod_.getOrInsertFunction(name, llvm::FunctionType::get(ret, params, false));
 }
 
 void IrEmitter::emit_trap_if(llvm::Value* bad, diag::Code code, std::string_view why) {
@@ -63,7 +75,7 @@ void IrEmitter::emit_trap_if(llvm::Value* bad, diag::Code code, std::string_view
   auto* ok_bb = llvm::BasicBlock::Create(ctx_, "check.ok", cur_llvm_fn_);
   builder_.CreateCondBr(bad, trap_bb, ok_bb);
   builder_.SetInsertPoint(trap_bb);
-  builder_.CreateCall(rt_fn("slang_rt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
+  builder_.CreateCall(rt_fn("slang_rt_panic"),
                       {make_global_cstr(to_string(code)),
                        make_global_cstr(support::format("{}{}", why, place_line()))});
   builder_.CreateUnreachable();
@@ -95,8 +107,7 @@ std::string IrEmitter::source_text(source::SourceSpan span) const {
 
 void IrEmitter::emit_panic(llvm::Value* buf, diag::Code code) {
   Formatting(*this).emit_append_cstr(buf, place_line());
-  builder_.CreateCall(rt_fn("slang_rt_fmt_panic", void_ty_, {ptr_ty_, ptr_ty_}),
-                      {buf, make_global_cstr(to_string(code))});
+  builder_.CreateCall(rt_fn("slang_rt_fmt_panic"), {buf, make_global_cstr(to_string(code))});
   builder_.CreateUnreachable();
   // What follows in the source still needs a block to go to.
   builder_.SetInsertPoint(llvm::BasicBlock::Create(ctx_, "after.panic", cur_llvm_fn_));
@@ -171,8 +182,7 @@ llvm::Value* IrEmitter::emit_checked_fat_ptr(llvm::Value* fat_ptr, bool check_ge
   builder_.CreateCondBr(ok, ok_bb, trap_bb);
 
   builder_.SetInsertPoint(trap_bb);
-  builder_.CreateCall(rt_fn("slang_rt_trap_stale_ref", void_ty_, {i64_ty_, i64_ty_}),
-                      {expected_gen, actual_gen});
+  builder_.CreateCall(rt_fn("slang_rt_trap_stale_ref"), {expected_gen, actual_gen});
   builder_.CreateBr(ok_bb);
 
   builder_.SetInsertPoint(ok_bb);

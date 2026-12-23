@@ -66,8 +66,7 @@ bool Formatting::emit_number_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
                                  const ast::FormatSpec* spec) {
   const auto& kind = e_.hir_.types.get(ty).kind;
   const auto call = [&](const char* name, llvm::Value* number) {
-    e_.builder_.CreateCall(e_.rt_fn(name, e_.void_ty_, {e_.ptr_ty_, number->getType(), e_.ptr_ty_}),
-                           {buf, number, format_spec(spec)});
+    e_.builder_.CreateCall(e_.rt_fn_named(name), {buf, number, format_spec(spec)});
   };
   if (std::holds_alternative<FloatType>(kind)) {
     call("slang_rt_fmt_f64",
@@ -83,7 +82,7 @@ bool Formatting::emit_number_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
   } else if (val->getType()->getIntegerBitWidth() > 64) {
     llvm::Value* big = e_.emit_big_cast(val, ty, e_.hir_.types.bigint_ty());
     call("slang_rt_fmt_bigint", big);
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigint_drop", e_.void_ty_, {e_.ptr_ty_}), {big});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigint_drop"), {big});
   } else {
     const bool is_unsigned = e_.is_unsigned_type(ty);
     llvm::Value* word = e_.coerce_to_i64(val, ty);
@@ -107,9 +106,7 @@ void Formatting::emit_format_part(llvm::Value* buf, llvm::Value* val, TypeId ty,
   llvm::Value* start = e_.builder_.CreateLoad(e_.i64_ty_, length);
   emit_value_to_fmt_buf(buf, val, ty, spec->type == 'r');
   if (spec->width.has_value())
-    e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_fmt_pad", e_.void_ty_, {e_.ptr_ty_, e_.i64_ty_, e_.ptr_ty_}),
-        {buf, start, format_spec(spec)});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_pad"), {buf, start, format_spec(spec)});
 }
 
 void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeId ty,
@@ -125,7 +122,7 @@ void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeI
   if (std::holds_alternative<StrType>(kind)) {
     if (as_code) {
       e_.builder_.CreateCall(
-          e_.rt_fn("slang_rt_fmt_str_repr", e_.void_ty_, {e_.ptr_ty_, e_.ptr_ty_, e_.i64_ty_}),
+          e_.rt_fn("slang_rt_fmt_str_repr"),
           {buf, e_.builder_.CreateExtractValue(val, 0), e_.builder_.CreateExtractValue(val, 1)});
     } else {
       emit_buf_call("write_str", {buf, val});
@@ -139,8 +136,7 @@ void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeI
   }
   if (std::holds_alternative<CharType>(kind)) {
     if (as_code)
-      e_.builder_.CreateCall(
-          e_.rt_fn("slang_rt_fmt_char_repr", e_.void_ty_, {e_.ptr_ty_, e_.i32_ty_}), {buf, val});
+      e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_char_repr"), {buf, val});
     else
       emit_buf_call("write_char", {buf, val});
     return;
@@ -148,8 +144,7 @@ void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeI
   if (std::holds_alternative<PointerType>(kind) || std::holds_alternative<RawPtrType>(kind)) {
     llvm::Value* raw_ptr =
         val->getType()->isStructTy() ? e_.builder_.CreateExtractValue(val, 0) : val;
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_ptr", e_.void_ty_, {e_.ptr_ty_, e_.ptr_ty_}),
-                           {buf, raw_ptr});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_ptr"), {buf, raw_ptr});
     return;
   }
   if (std::holds_alternative<VoidType>(kind)) {
@@ -218,8 +213,7 @@ llvm::Function* Formatting::formatter(TypeId ty) {
           emit_union_fmt(buf, place, ty, *ut, repr);
         } else {
           llvm::Value* any = load(e_.any_ty_);
-          e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_any", e_.void_ty_,
-                                          {e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_, e_.i32_ty_}),
+          e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_any"),
                                  {buf, e_.builder_.CreateExtractValue(any, 0),
                                   e_.builder_.CreateExtractValue(any, 1), repr});
         }

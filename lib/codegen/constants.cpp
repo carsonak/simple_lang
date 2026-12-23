@@ -40,17 +40,16 @@ llvm::Constant* float_constant(llvm::Type* type, const BigInt& value) {
 
 llvm::Value* IrEmitter::emit_int_lit(const HirIntLit& e, TypeId type) {
   if (is_bigint_type(type)) {
-    return builder_.CreateCall(rt_fn("slang_rt_bigint_from_str", ptr_ty_, {ptr_ty_}),
+    return builder_.CreateCall(rt_fn("slang_rt_bigint_from_str"),
                                {make_global_cstr(e.value.to_string())});
   }
   if (is_float_type(type)) {
     return float_constant(lower_type(type), e.value);
   }
   if (is_bigrat_type(type) || is_bigfloat_type(type)) {
-    return emit_from_bigint_temp(
-        builder_.CreateCall(rt_fn("slang_rt_bigint_from_str", ptr_ty_, {ptr_ty_}),
-                            {make_global_cstr(e.value.to_string())}),
-        type);
+    return emit_from_bigint_temp(builder_.CreateCall(rt_fn("slang_rt_bigint_from_str"),
+                                                     {make_global_cstr(e.value.to_string())}),
+                                 type);
   }
   auto* ity = llvm::cast<llvm::IntegerType>(lower_type(type));
   const std::string dec = e.value.to_string();
@@ -179,17 +178,16 @@ llvm::Value* IrEmitter::emit_const_value(const HirConst& c) {
         using T = std::decay_t<decltype(v)>;
         if constexpr (std::is_same_v<T, BigInt>) {
           if (is_bigint_type(c.type)) {
-            return builder_.CreateCall(rt_fn("slang_rt_bigint_from_str", ptr_ty_, {ptr_ty_}),
+            return builder_.CreateCall(rt_fn("slang_rt_bigint_from_str"),
                                        {make_global_cstr(v.to_string())});
           }
           if (is_float_type(c.type)) {
             return float_constant(lower_type(c.type), v);
           }
           if (is_bigrat_type(c.type) || is_bigfloat_type(c.type)) {
-            return emit_from_bigint_temp(
-                builder_.CreateCall(rt_fn("slang_rt_bigint_from_str", ptr_ty_, {ptr_ty_}),
-                                    {make_global_cstr(v.to_string())}),
-                c.type);
+            return emit_from_bigint_temp(builder_.CreateCall(rt_fn("slang_rt_bigint_from_str"),
+                                                             {make_global_cstr(v.to_string())}),
+                                         c.type);
           }
           auto* ity = llvm::cast<llvm::IntegerType>(lower_type(c.type));
           const std::string dec = v.to_string();

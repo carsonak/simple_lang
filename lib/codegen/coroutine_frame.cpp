@@ -35,7 +35,7 @@ llvm::Value* CoroutineFrame::load_task() {
 
 void CoroutineFrame::emit_suspend(bool is_final, llvm::BasicBlock* resumed) {
   auto suspend =
-      e_.rt_fn("llvm.coro.suspend", e_.i8_ty_, {llvm::Type::getTokenTy(e_.ctx_), e_.i1_ty_});
+      e_.llvm_fn("llvm.coro.suspend", e_.i8_ty_, {llvm::Type::getTokenTy(e_.ctx_), e_.i1_ty_});
   llvm::Value* next = e_.builder_.CreateCall(
       suspend, {llvm::ConstantTokenNone::get(e_.ctx_), e_.builder_.getInt1(is_final)});
   // Neither resumed nor destroyed: this is the way out that gives the thread back.
@@ -54,25 +54,24 @@ llvm::Value* CoroutineFrame::emit_ramp(std::string_view name) {
   auto* begin_bb = llvm::BasicBlock::Create(e_.ctx_, "coro.begin", e_.cur_llvm_fn_);
 
   e_.coro_id_ = b.CreateCall(
-      e_.rt_fn("llvm.coro.id", token, {e_.i32_ty_, e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_}),
+      e_.llvm_fn("llvm.coro.id", token, {e_.i32_ty_, e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_}),
       {b.getInt32(kFrameAlign), e_.coro_header_, none, none});
   llvm::Value* needs_memory =
-      b.CreateCall(e_.rt_fn("llvm.coro.alloc", e_.i1_ty_, {token}), {e_.coro_id_});
+      b.CreateCall(e_.llvm_fn("llvm.coro.alloc", e_.i1_ty_, {token}), {e_.coro_id_});
   b.CreateCondBr(needs_memory, alloc_bb, begin_bb);
 
   b.SetInsertPoint(alloc_bb);
-  llvm::Value* size = b.CreateCall(e_.rt_fn("llvm.coro.size.i64", e_.i64_ty_, {}), {});
+  llvm::Value* size = b.CreateCall(e_.llvm_fn("llvm.coro.size.i64", e_.i64_ty_, {}), {});
   // LLVM stores vectors in the frame as widely aligned as it likes.
-  llvm::Value* align = b.CreateCall(e_.rt_fn("llvm.coro.align.i64", e_.i64_ty_, {}), {});
-  llvm::Value* memory = b.CreateCall(
-      e_.rt_fn("slang_rt_coro_alloc", e_.ptr_ty_, {e_.i64_ty_, e_.i64_ty_}), {size, align});
+  llvm::Value* align = b.CreateCall(e_.llvm_fn("llvm.coro.align.i64", e_.i64_ty_, {}), {});
+  llvm::Value* memory = b.CreateCall(e_.rt_fn("slang_rt_coro_alloc"), {size, align});
   b.CreateBr(begin_bb);
 
   b.SetInsertPoint(begin_bb);
   auto* block = b.CreatePHI(e_.ptr_ty_, 2, "coro.memory");
   block->addIncoming(none, entry);
   block->addIncoming(memory, alloc_bb);
-  llvm::Value* handle = b.CreateCall(e_.rt_fn("llvm.coro.begin", e_.ptr_ty_, {token, e_.ptr_ty_}),
+  llvm::Value* handle = b.CreateCall(e_.llvm_fn("llvm.coro.begin", e_.ptr_ty_, {token, e_.ptr_ty_}),
                                      {e_.coro_id_, block}, "coro.handle");
 
   // Not before this: what is stored earlier does not reach the frame.
@@ -112,8 +111,8 @@ void CoroutineFrame::begin(llvm::Function& fn, std::string_view name,
   llvm::Value* caller = b.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_CALLER));
   b.CreateCondBr(b.CreateIsNull(caller), first_bb, body_bb);
   b.SetInsertPoint(first_bb);
-  llvm::Value* is_cancelled = b.CreateCall(
-      e_.rt_fn("slang_rt_coro_is_cancelled", e_.i32_ty_, {e_.ptr_ty_}), {e_.coro_header_});
+  llvm::Value* is_cancelled =
+      b.CreateCall(e_.rt_fn("slang_rt_coro_is_cancelled"), {e_.coro_header_});
   b.CreateCondBr(b.CreateIsNotNull(is_cancelled), cancelled_bb, body_bb);
   b.SetInsertPoint(cancelled_bb);
   e_.coro_has_begun_ = false;
@@ -130,8 +129,8 @@ void CoroutineFrame::emit_return(llvm::Value* value) {
 }
 
 void CoroutineFrame::emit_leave_cancelled(llvm::function_ref<void()> before_cleanups) {
-  const auto tell_runtime = [&](const char* what) {
-    e_.builder_.CreateCall(e_.rt_fn(what, e_.void_ty_, {e_.ptr_ty_}), {e_.coro_header_});
+  const auto tell_runtime = [&](RuntimeName what) {
+    e_.builder_.CreateCall(e_.rt_fn(what), {e_.coro_header_});
   };
   tell_runtime("slang_rt_coro_cleanup_enter");
   if (before_cleanups)
@@ -140,7 +139,7 @@ void CoroutineFrame::emit_leave_cancelled(llvm::function_ref<void()> before_clea
   if (e_.is_terminated())
     return;
   if (e_.coro_has_begun_ && e_.traces_function(e_.cur_hir_fn_)) {
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_trace_exit", e_.void_ty_, {e_.ptr_ty_}),
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_trace_exit"),
                            {e_.make_global_cstr(e_.cur_hir_fn_->name)});
   }
   tell_runtime("slang_rt_coro_cleanup_leave");
@@ -166,17 +165,16 @@ void CoroutineFrame::finish() {
 
   auto* free_bb = llvm::BasicBlock::Create(e_.ctx_, "coro.give_back", e_.cur_llvm_fn_);
   b.SetInsertPoint(e_.coro_free_bb_);
-  llvm::Value* memory = b.CreateCall(e_.rt_fn("llvm.coro.free", e_.ptr_ty_, {token, e_.ptr_ty_}),
+  llvm::Value* memory = b.CreateCall(e_.llvm_fn("llvm.coro.free", e_.ptr_ty_, {token, e_.ptr_ty_}),
                                      {e_.coro_id_, e_.coro_handle_});
   b.CreateCondBr(b.CreateIsNull(memory), e_.coro_suspend_bb_, free_bb);
   b.SetInsertPoint(free_bb);
-  llvm::Value* size = b.CreateCall(e_.rt_fn("llvm.coro.size.i64", e_.i64_ty_, {}), {});
-  b.CreateCall(e_.rt_fn("slang_rt_coro_free", e_.void_ty_, {e_.ptr_ty_, e_.i64_ty_}),
-               {memory, size});
+  llvm::Value* size = b.CreateCall(e_.llvm_fn("llvm.coro.size.i64", e_.i64_ty_, {}), {});
+  b.CreateCall(e_.rt_fn("slang_rt_coro_free"), {memory, size});
   b.CreateBr(e_.coro_suspend_bb_);
 
   b.SetInsertPoint(e_.coro_suspend_bb_);
-  b.CreateCall(e_.rt_fn("llvm.coro.end", e_.i1_ty_, {e_.ptr_ty_, e_.i1_ty_, token}),
+  b.CreateCall(e_.llvm_fn("llvm.coro.end", e_.i1_ty_, {e_.ptr_ty_, e_.i1_ty_, token}),
                {e_.coro_handle_, b.getFalse(), llvm::ConstantTokenNone::get(e_.ctx_)});
   b.CreateRet(e_.coro_header_);
 

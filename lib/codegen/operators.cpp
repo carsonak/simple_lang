@@ -43,13 +43,13 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty) {
     return SimdEmitter(*this).emit_unary(u.op, u.operand->type, val);
   if (u.op == ast::UnaryOp::Neg) {
     if (is_bigint_type(u.operand->type)) {
-      return builder_.CreateCall(rt_fn("slang_rt_bigint_neg", ptr_ty_, {ptr_ty_}), {val});
+      return builder_.CreateCall(rt_fn("slang_rt_bigint_neg"), {val});
     }
     if (is_bigrat_type(u.operand->type)) {
-      return builder_.CreateCall(rt_fn("slang_rt_bigrat_neg", ptr_ty_, {ptr_ty_}), {val});
+      return builder_.CreateCall(rt_fn("slang_rt_bigrat_neg"), {val});
     }
     if (is_bigfloat_type(u.operand->type)) {
-      return builder_.CreateCall(rt_fn("slang_rt_bigfloat_neg", ptr_ty_, {ptr_ty_}), {val});
+      return builder_.CreateCall(rt_fn("slang_rt_bigfloat_neg"), {val});
     }
     if (is_float_type(u.operand->type))
       return builder_.CreateFNeg(val);
@@ -57,7 +57,7 @@ llvm::Value* IrEmitter::emit_unary(const HirUnary& u, TypeId res_ty) {
                            llvm::Constant::getNullValue(val->getType()), val, "-");
   }
   if (u.op == ast::UnaryOp::BitNot && is_bigint_type(res_ty))
-    return builder_.CreateCall(rt_fn("slang_rt_bigint_not", ptr_ty_, {ptr_ty_}), {val});
+    return builder_.CreateCall(rt_fn("slang_rt_bigint_not"), {val});
   if (u.op == ast::UnaryOp::BitNot || u.op == ast::UnaryOp::Not)
     return builder_.CreateNot(val);
   return val;
@@ -132,7 +132,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
   }
   if (is_bigint_type(operand_ty)) {
     auto bin_call = [&](std::string_view name) {
-      return builder_.CreateCall(rt_fn(name, ptr_ty_, {ptr_ty_, ptr_ty_}), {lhs, rhs});
+      return builder_.CreateCall(rt_fn_named(name), {lhs, rhs});
     };
     switch (op) {
     case ast::BinaryOp::Add:
@@ -158,8 +158,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
     case ast::BinaryOp::Pow:
       return bin_call("slang_rt_bigint_pow");
     default: {
-      llvm::Value* cmp = builder_.CreateCall(
-          rt_fn("slang_rt_bigint_cmp", i32_ty_, {ptr_ty_, ptr_ty_}), {lhs, rhs});
+      llvm::Value* cmp = builder_.CreateCall(rt_fn("slang_rt_bigint_cmp"), {lhs, rhs});
       return emit_ordering(op, cmp);
     }
     }
@@ -168,8 +167,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
   if (is_bigrat_type(operand_ty) || is_bigfloat_type(operand_ty)) {
     const std::string pfx = is_bigrat_type(operand_ty) ? "slang_rt_bigrat_" : "slang_rt_bigfloat_";
     auto bin_call = [&](std::string_view suffix) {
-      return builder_.CreateCall(rt_fn(pfx + std::string(suffix), ptr_ty_, {ptr_ty_, ptr_ty_}),
-                                 {lhs, rhs});
+      return builder_.CreateCall(rt_fn_named(pfx + std::string(suffix)), {lhs, rhs});
     };
     switch (op) {
     case ast::BinaryOp::Add:
@@ -181,8 +179,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
     case ast::BinaryOp::Div:
       return bin_call("div");
     default: {
-      llvm::Value* cmp =
-          builder_.CreateCall(rt_fn(pfx + "cmp", i32_ty_, {ptr_ty_, ptr_ty_}), {lhs, rhs});
+      llvm::Value* cmp = builder_.CreateCall(rt_fn_named(pfx + "cmp"), {lhs, rhs});
       return emit_ordering(op, cmp);
     }
     }
@@ -190,7 +187,7 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
 
   if (operand_ty == hir_.types.str_ty()) {
     llvm::Value* cmp = builder_.CreateCall(
-        rt_fn("slang_rt_str_cmp", i32_ty_, {ptr_ty_, i64_ty_, ptr_ty_, i64_ty_}),
+        rt_fn("slang_rt_str_cmp"),
         {builder_.CreateExtractValue(lhs, 0), builder_.CreateExtractValue(lhs, 1),
          builder_.CreateExtractValue(rhs, 0), builder_.CreateExtractValue(rhs, 1)});
     return emit_ordering(op, cmp);

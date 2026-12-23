@@ -99,6 +99,14 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         LIBRARIES slang_codegen
     )
     slang_add_test(
+        test_runtime_functions
+        USES_LLVM
+        SOURCES codegen/test_runtime_functions.cpp
+        LIBRARIES slang_driver slang_codegen
+    )
+    # The table of runtime functions is internal to the code generator.
+    target_include_directories(test_runtime_functions PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
+    slang_add_test(
         test_codegen_e2e
         USES_LLVM
         SOURCES
@@ -177,6 +185,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(test_spelling SOURCES support/test_spelling.cpp LIBRARIES slang_support)
     add_subdirectory(lang)
     target_compile_definitions(test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std")
+    target_compile_definitions(
+        test_runtime_functions
+        PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
+    )
 endif()
 
 if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_FUZZING)

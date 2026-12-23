@@ -48,7 +48,7 @@ std::optional<LoopQuestion> find_question(llvm::BasicBlock& head) {
     return std::nullopt;
   auto* call = llvm::dyn_cast<llvm::CallInst>(answer);
   if (call == nullptr || call->getCalledFunction() == nullptr ||
-      call->getCalledFunction()->getName() != llvm::StringRef(kShouldYieldFn) ||
+      call->getCalledFunction()->getName() != llvm::StringRef(kShouldYieldFn.text()) ||
       !call->hasOneUse() || &*head.getFirstNonPHIOrDbg() != call ||
       yield->getSinglePredecessor() != &head)
     return std::nullopt;

@@ -68,7 +68,7 @@ std::uint64_t InstructionCounts::of_call(const llvm::CallBase& call) {
   const llvm::Function* callee = call.getCalledFunction();
   if (callee == nullptr)
     return kUnbounded;
-  if (callee->isIntrinsic() || callee->getName() == llvm::StringRef(kShouldYieldFn))
+  if (callee->isIntrinsic() || callee->getName() == llvm::StringRef(kShouldYieldFn.text()))
     return 1;
   if (callee->getName().starts_with("slang_rt_"))
     return kRuntimeCallInstructions;

@@ -32,7 +32,7 @@ using namespace slang::hir;
 llvm::AllocaInst* Formatting::begin_print() {
   const TypeId string = e_.hir_.types.string_ty();
   llvm::AllocaInst* buf = e_.create_entry_alloca(e_.lower_type(string), "print.buf");
-  e_.builder_.CreateCall(e_.rt_fn("slang_rt_print_begin", e_.void_ty_, {e_.ptr_ty_}), {buf});
+  e_.builder_.CreateCall(e_.rt_fn("slang_rt_print_begin"), {buf});
   llvm::AllocaInst* flag = CleanupEmitter(e_).create_flag();
   CleanupEmitter(e_).set_flag(flag, true);
   CleanupEmitter(e_).push_drop(string, buf, flag, true);
@@ -41,10 +41,9 @@ llvm::AllocaInst* Formatting::begin_print() {
 
 void Formatting::end_print(llvm::Value* buf, bool newline, bool to_stderr) {
   // It is left without memory, so destroying it afterwards does nothing.
-  e_.builder_.CreateCall(
-      e_.rt_fn("slang_rt_print_end", e_.void_ty_, {e_.ptr_ty_, e_.i32_ty_, e_.i32_ty_}),
-      {buf, llvm::ConstantInt::get(e_.i32_ty_, newline),
-       llvm::ConstantInt::get(e_.i32_ty_, to_stderr)});
+  e_.builder_.CreateCall(e_.rt_fn("slang_rt_print_end"),
+                         {buf, llvm::ConstantInt::get(e_.i32_ty_, newline),
+                          llvm::ConstantInt::get(e_.i32_ty_, to_stderr)});
 }
 
 bool Formatting::uses_buffer(const HirFormatExpr& f) const {
@@ -163,8 +162,7 @@ void Formatting::emit_assert_call(const HirCall& call) {
   }
   if (goes_on) {
     emit_append_cstr(buf, e_.place_line());
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_test_check_failed", e_.void_ty_, {e_.ptr_ty_}),
-                           {buf});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_test_check_failed"), {buf});
     CleanupEmitter(e_).end_statement(depth);
   } else {
     e_.emit_panic(buf, diag::Code::RT0015);

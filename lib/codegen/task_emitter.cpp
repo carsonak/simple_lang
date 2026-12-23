@@ -47,7 +47,7 @@ void TaskEmitter::emit_coroutine_copy(const HirFunction& fn) {
   // The slots live as long as the function, also while it is stopped: a function that it called may
   // have borrowed one.
   const auto mark_slots = [&](const char* intrinsic) {
-    auto mark = e_.rt_fn(intrinsic, e_.void_ty_, {e_.i64_ty_, e_.ptr_ty_});
+    auto mark = e_.llvm_fn(intrinsic, e_.void_ty_, {e_.i64_ty_, e_.ptr_ty_});
     for (const HirLocal& local : fn.locals) {
       const std::uint64_t size =
           e_.mod_.getDataLayout().getTypeAllocSize(e_.local_types_[local.id]).getFixedValue();
@@ -75,8 +75,7 @@ void TaskEmitter::emit_coroutine_copy(const HirFunction& fn) {
   });
 
   if (e_.traces_function(&fn)) {
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_trace_enter", e_.void_ty_, {e_.ptr_ty_}),
-                           {e_.make_global_cstr(fn.name)});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_trace_enter"), {e_.make_global_cstr(fn.name)});
   }
   if (fn.body != nullptr)
     e_.emit_block(*fn.body);
@@ -128,13 +127,10 @@ llvm::Value* TaskEmitter::emit_start(const HirCall& call, TypeId result) {
   if (type_needs_drop(e_.hir_, result))
     destroy_result = CleanupEmitter(e_).region_dtor(result);
   llvm::Value* task =
-      b.CreateCall(e_.rt_fn("slang_rt_task_new", e_.ptr_ty_, {e_.i64_ty_, e_.ptr_ty_}),
-                   {b.getInt64(size), destroy_result}, "task");
-  args.insert(args.begin(),
-              b.CreateCall(e_.rt_fn("slang_rt_task_result", e_.ptr_ty_, {e_.ptr_ty_}), {task}));
+      b.CreateCall(e_.rt_fn("slang_rt_task_new"), {b.getInt64(size), destroy_result}, "task");
+  args.insert(args.begin(), b.CreateCall(e_.rt_fn("slang_rt_task_result"), {task}));
   llvm::Value* frame = b.CreateCall(first, args, "task.frame");
-  b.CreateCall(e_.rt_fn("slang_rt_task_start", e_.void_ty_, {e_.ptr_ty_, e_.ptr_ty_}),
-               {task, frame});
+  b.CreateCall(e_.rt_fn("slang_rt_task_start"), {task, frame});
   return task;
 }
 
