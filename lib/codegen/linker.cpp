@@ -91,7 +91,9 @@ std::string sanitizer_flag(const LinkRequest& request) {
   case Sanitizer::None:
     break;
   }
-  return request.target.empty() ? SLANG_RUNTIME_LINK_FLAGS : "";
+  // Empty unless the runtime of this build has sanitizers itself.
+  constexpr std::string_view kFlagsOfThisBuild = SLANG_RUNTIME_LINK_FLAGS;
+  return request.target.empty() ? std::string(kFlagsOfThisBuild) : std::string();
 }
 
 } // namespace
