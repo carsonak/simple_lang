@@ -4,30 +4,33 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from types import MappingProxyType
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
 # Small sizes, for counting instructions: each takes well below a second.
-SMALL = {
-    "big": 2_000,
-    "bignum": 500,
-    "chan": 20_000,
-    "json": 2_000,
-    "loop": 1_000_000,
-    "loop_modules": 1_000_000,
-    "map": 20_000,
-    "region_json": 2_000,
-    "slice": 5,
-    "sort": 1_000,
-    "spawn": 2_000,
-    "strs": 20_000,
-    "vecpush": 1,
-}
+SMALL = MappingProxyType(
+    {
+        "big": 2_000,
+        "bignum": 500,
+        "chan": 20_000,
+        "json": 2_000,
+        "loop": 1_000_000,
+        "loop_modules": 1_000_000,
+        "map": 20_000,
+        "region_json": 2_000,
+        "slice": 5,
+        "sort": 1_000,
+        "spawn": 2_000,
+        "strs": 20_000,
+        "vecpush": 1,
+    }
+)
 # Objects in the file that the json kernel reads (about 13.5 MB)
 JSON_OBJECTS = 300_000
 # Rust kernels that need crates; rustc alone builds the others
-CARGO = {"big", "bignum", "json", "region_json", "spawn"}
+CARGO = frozenset({"big", "bignum", "json", "region_json", "spawn"})
 
 
 def write_json(path: Path, objects: int) -> None:

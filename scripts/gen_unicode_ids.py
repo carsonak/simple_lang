@@ -52,7 +52,7 @@ def nfc_no(cp):
 
 
 # Scripts by the first word of the name, for letters only.
-SCRIPTS = [
+SCRIPTS = (
     "LATIN",
     "GREEK",
     "CYRILLIC",
@@ -71,7 +71,7 @@ SCRIPTS = [
     "TAMIL",
     "KHMER",
     "MONGOLIAN",
-]
+)
 
 
 def script(cp):

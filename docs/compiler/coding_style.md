@@ -42,17 +42,17 @@ The code is C++23 and uses it: `std::expected`, ranges, concepts, designated ini
 | `mise run lint` | Mistakes, wrong names, and unnecessary work, with clang-tidy: in the sources that differ from `main`, the files named, or with `--all` everything | `.clang-tidy` |
 | `mise run lint:files` | Mistakes in everything that is not C++: scripts, the GitHub workflow, JSON and TOML, Markdown; also blanks at line ends, conflict markers, and folders of somebody's own computer | the table below |
 | `mise run docs` | That everything in the C++ code is documented | `Doxyfile` |
-| `mise run ci` | All of this, and all builds and tests, as on GitHub; `PARTS="style files docs" mise run ci` takes half a minute | `scripts/verify.sh` |
+| `mise run ci` | All of this, and the [short tests](building_and_checks.md#compilers-and-checks), as on GitHub; `PARTS="style files docs" mise run ci` takes half a minute | `scripts/verify.sh` |
 
 | Files | Format | Mistakes | Rules |
 | --- | --- | --- | --- |
 | C++ | clang-format | clang-tidy | `.clang-format`, `.clang-tidy` |
 | Shell | shfmt | shellcheck | `.editorconfig`, `.shellcheckrc` |
 | Python | ruff | ruff | `ruff.toml` |
-| CMake | gersemi | | `.gersemirc` |
+| CMake | cmake-format | cmake-lint | `cmake-format.json` |
 | TOML | taplo | taplo | `.taplo.toml` |
 | Markdown | | markdownlint | `.markdownlint-cli2.yaml` |
-| GitHub workflow | | actionlint | `.github/actionlint.yaml` |
+| GitHub workflows | | actionlint | `.github/actionlint.yaml` |
 | Go and Rust benchmarks | gofmt, rustfmt | go vet | those of the languages |
 
 `mise install` brings the right versions of these tools, except Go and Rust; another version of a formatter formats differently. Where a tool is missing its check is skipped and says so. `mise run ci` fails instead, so that nothing is left out unnoticed.

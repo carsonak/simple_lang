@@ -32,8 +32,8 @@ mise install          # cmake, ninja, python, and the programs that check the co
 mise run doctor       # names the system packages that are missing
 mise run build        # debug build with ASan + UBSan
 mise run test
-mise run verify       # everything a change must pass before it is merged
-mise run ci           # what GitHub checks: format, mistakes, documentation, tests
+mise run ci           # the short checks, which GitHub runs too
+mise run verify       # everything a change must pass before it is merged, about two hours
 ```
 
 | Task | Does |
@@ -49,8 +49,8 @@ mise run ci           # what GitHub checks: format, mistakes, documentation, tes
 | `format`, `format:check` | Formats code, scripts and settings, or tells what is not formatted |
 | `lint [files]` | Looks for mistakes with clang-tidy: in what differs from `main`, in the files named, or with `--all` everywhere |
 | `lint:files` | Looks for mistakes in everything but C++: scripts, the workflow, data, Markdown |
-| `ci` | Every check of the GitHub workflow: format, mistakes, documentation, and the tests with Clang, GCC and optimised. A missing program is a failure |
-| `verify` | The checks of `ci`, with the debug tests three times and the instruction counts. `QUICK=1` runs the debug tests once. `PARTS="style debug"` runs only some parts, of `ci` too |
+| `ci` | The short checks, which GitHub runs for each push: format, mistakes, documentation, and the tests with Clang and GCC, without sanitizers and fuzzers. A missing program is a failure |
+| `verify` | Everything: also the tests with sanitizers, three times, the fuzzers, the optimised build, clang-tidy for every source that a change concerns, and the instruction counts. `QUICK=1` runs the debug tests once. `PARTS="style debug"` runs only some parts, of `ci` too |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 

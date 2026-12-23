@@ -6,9 +6,10 @@
 #   without any: all of these
 #     shell       mistakes in shell scripts, with shellcheck
 #     python      mistakes in Python scripts, with ruff
+#     cmake       mistakes and wrong names in CMake files, with cmake-lint
 #     scripts     the tests of the scripts themselves
-#     workflow    the GitHub workflow, with actionlint, and that it leaves out no part of
-#                 scripts/verify.sh
+#     workflow    the GitHub workflows, with actionlint, and that they leave out no part
+#                 of scripts/verify.sh
 #     data        JSON and TOML that cannot be read
 #     go          mistakes in the Go side of the benchmarks, with go vet
 #     whitespace  blanks at the end of lines, conflict markers, a missing last newline
@@ -32,6 +33,12 @@ check_python() {
   ruff check --quiet .
 }
 
+check_cmake() {
+  have cmake-lint "mistakes in CMake files" || return 0
+  sources '*CMakeLists.txt' '*.cmake' |
+    xargs -0 cmake-lint -c cmake-format.json --suppress-decorations --
+}
+
 check_scripts() {
   local status=0
   python3 scripts/test_code_shape.py || status=1
@@ -40,21 +47,23 @@ check_scripts() {
 }
 
 check_workflow() {
-  local parts part status=0
-  # The list that verify.sh goes through when nobody names a part. The instruction counts
-  # belong to one processor, and GitHub's differ.
-  # shellcheck disable=SC2016 # the text of the script, not a variable
-  parts="$(sed -n 's/^for part in ${PARTS:-\(.*\)}; do$/\1/p' scripts/verify.sh)"
-  if [[ -z "$parts" ]]; then
-    echo "scripts/verify.sh: its list of parts was not found"
-    return 1
-  fi
-  for part in $parts; do
-    if [[ "$part" != counts ]] &&
-      ! grep -qE "^ +(- )?parts: ([a-z ]+ )?$part( |$)" .github/workflows/checks.yml; then
-      echo ".github/workflows/checks.yml: no job runs the part '$part' of scripts/verify.sh"
+  local list workflow parts part status=0
+  # Each list of parts in verify.sh, and the workflow that goes through it. The instruction
+  # counts belong to one processor, and GitHub's differ.
+  for list in short:checks full:full; do
+    workflow=".github/workflows/${list#*:}.yml"
+    parts="$(sed -n "s/^${list%:*}_parts=\"\(.*\)\"$/\1/p" scripts/verify.sh)"
+    if [[ -z "$parts" ]]; then
+      echo "scripts/verify.sh: its list '${list%:*}_parts' was not found"
       status=1
     fi
+    for part in $parts; do
+      if [[ "$part" != counts ]] &&
+        ! grep -qE "^ +(- )?parts: ([a-z -]+ )?$part( |$)" "$workflow"; then
+        echo "$workflow: no job runs the part '$part' of scripts/verify.sh"
+        status=1
+      fi
+    done
   done
   have actionlint "mistakes in the workflow" || return "$status"
   actionlint || status=1
@@ -133,7 +142,7 @@ check_markdown() {
   return "${PIPESTATUS[1]}"
 }
 
-all=(shell python scripts workflow data go whitespace modes paths markdown)
+all=(shell python cmake scripts workflow data go whitespace modes paths markdown)
 if [[ $# -gt 0 ]]; then all=("$@"); fi
 for name in "${all[@]}"; do
   if ! declare -F "check_$name" > /dev/null; then

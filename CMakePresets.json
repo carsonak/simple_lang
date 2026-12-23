@@ -36,6 +36,22 @@
             }
         },
         {
+            "name": "plain",
+            "description": "For the short checks: without the sanitizers, so it builds and runs in much less time",
+            "inherits": ["debug"],
+            "binaryDir": "build/plain",
+            "cacheVariables": {
+                "CMAKE_CXX_FLAGS_DEBUG": "-g1",
+                "SIMPLE_LANG_ENABLE_SANITIZERS": false
+            }
+        },
+        {
+            "name": "plain-gcc",
+            "inherits": ["plain"],
+            "binaryDir": "build/plain-gcc",
+            "cacheVariables": { "CMAKE_CXX_COMPILER": "g++-15" }
+        },
+        {
             "name": "release",
             "inherits": ["configure-base"],
             "binaryDir": "release",
@@ -86,6 +102,16 @@
             "configuration": "Debug"
         },
         {
+            "name": "plain",
+            "configurePreset": "plain",
+            "configuration": "Debug"
+        },
+        {
+            "name": "plain-gcc",
+            "configurePreset": "plain-gcc",
+            "configuration": "Debug"
+        },
+        {
             "name": "release",
             "configurePreset": "release",
             "configuration": "Release"
@@ -118,6 +144,17 @@
             "name": "debug-gcc",
             "inherits": ["tests-base"],
             "configurePreset": "debug-gcc"
+        },
+        {
+            "name": "plain",
+            "inherits": ["tests-base"],
+            "configurePreset": "plain",
+            "filter": { "exclude": { "name": "^fuzz\\." } }
+        },
+        {
+            "name": "plain-gcc",
+            "inherits": ["plain"],
+            "configurePreset": "plain-gcc"
         },
         {
             "name": "release",

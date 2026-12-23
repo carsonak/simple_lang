@@ -2,7 +2,7 @@
 
 Far more programs are invalid than valid. Every bug, unclear rule, or construct that has to be rejected gets a test in the same change, so it cannot come back. A fix starts from a test that fails without it, and a rule is tested with a program that it accepts and the nearest one that it rejects.
 
-`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working, and `mise run ci` runs [what GitHub checks](compiler/building_and_checks.md#compilers-and-checks).
+`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working, and `mise run ci` runs the [short checks](compiler/building_and_checks.md#compilers-and-checks), which GitHub runs too.
 
 ## Where a test goes
 

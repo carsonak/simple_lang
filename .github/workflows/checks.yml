@@ -1,9 +1,9 @@
-# Runs `mise run ci` for the newest commit of main and of each pull request, with one job
-# for each group of its parts. `mise run ci` runs the same on your own machine.
-# `mise run lint:files` fails when a part of scripts/verify.sh is in no job.
+# The short checks, `mise run ci`, for the newest commit of main and of each pull request, with
+# one job for each group of parts. None may take more than 15 minutes.
 #
-# Left out: the instruction counts, which depend on the processor and so cannot be
-# compared between runners, and the two extra runs of the debug tests.
+# The full ones take about two hours: `mise run verify` on your own machine, or the workflow
+# `Full checks` by hand. Only they have the sanitizers for the compiler itself, the fuzzers, the
+# optimised build, and clang-tidy for every source.
 name: Checks
 
 on:
@@ -23,7 +23,7 @@ jobs:
   check:
     name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 20
     strategy:
       # One failure should not hide the others
       fail-fast: false
@@ -37,14 +37,11 @@ jobs:
             packages: &compilers >-
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev
-          - name: Clang, with sanitizers
-            parts: debug programs
+          - name: Clang
+            parts: plain
             packages: *compilers
-          - name: GCC, with sanitizers
-            parts: gcc
-            packages: *compilers
-          - name: Release
-            parts: release
+          - name: GCC
+            parts: plain-gcc
             packages: *compilers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,9 +64,12 @@ jobs:
       - name: Check
         env:
           PARTS: ${{ matrix.parts }}
-          # Every source on main, and the changed ones of a pull request
-          LINT_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) }}
-        run: mise run ci
+          # What a pull request or a push changes
+          LINT_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          # The first push of a branch and a forced one have no commit to compare with
+          git cat-file -e "$LINT_BASE^{commit}" 2> /dev/null || export LINT_BASE=HEAD~1
+          mise run ci
 
       - name: Keep the logs
         if: failure()

@@ -14,13 +14,14 @@ fresh() {
   mkdir -p "$work/repo/scripts" "$work/repo/.github/workflows"
   cd "$work/repo" || exit 2
   cp "$root"/scripts/{format,lint_files,verify,tools}.sh scripts/
-  cp "$root"/{.clang-format,.editorconfig,.gersemirc,.gitattributes} .
+  cp "$root"/{.clang-format,.editorconfig,.gitattributes} .
+  cp "$root"/cmake-format.json .
   cp "$root"/{.markdownlint-cli2.yaml,.shellcheckrc,.taplo.toml,ruff.toml} .
   cp "$root/.github/actionlint.yaml" .github/
-  cp "$root/.github/workflows/checks.yml" .github/workflows/
+  cp "$root"/.github/workflows/*.yml .github/workflows/
   printf 'int one() {\n  return 1;\n}\n' > a.cpp
   printf '"""Nothing."""\n' > a.py
-  printf 'set(a 1)\n' > a.cmake
+  printf 'set(size 1)\n' > a.cmake
   printf 'a = 1\n' > a.toml
   printf '{ "a": 1 }\n' > a.json
   printf 'package main\n\nfunc main() {}\n' > a.go
@@ -63,13 +64,13 @@ finds() {
 fresh
 expect 0 "good files, format" scripts/format.sh --check
 # Not `scripts`, which would run this test again
-expect 0 "good files" scripts/lint_files.sh shell python workflow data go whitespace modes \
+expect 0 "good files" scripts/lint_files.sh shell python cmake workflow data go whitespace modes \
   paths markdown
 
 finds format clang-format "unformatted C++" a.cpp 'int  one( ){return 1;}\n'
 finds format shfmt "an unformatted shell script" a.sh 'if true\nthen echo a\nfi\n'
 finds format ruff "unformatted Python" a.py "a = 'b'\n"
-finds format gersemi "unformatted CMake" a.cmake 'set( a   1 )\n'
+finds format cmake-format "unformatted CMake" a.cmake 'set( size   1 )\n'
 finds format taplo "unformatted TOML" a.toml 'a=1\n'
 finds format gofmt "unformatted Go" a.go 'package main\nfunc main() { }\n'
 finds format rustfmt "unformatted Rust" a.rs 'fn main( ) { }\n'
@@ -77,6 +78,7 @@ finds format rustfmt "unformatted Rust" a.rs 'fn main( ) { }\n'
 # shellcheck disable=SC2016 # the text of a script, not a variable
 finds shell shellcheck "an unquoted variable" a.sh '#!/bin/bash\na="$1"\nrm $a\n'
 finds python ruff "an unused import" a.py '"""Nothing."""\n\nimport os\n'
+finds cmake cmake-lint "a wrong name in CMake" a.cmake 'function(One)\nendfunction()\n'
 finds data - "broken JSON" a.json '{ "a": 1, }\n'
 finds data taplo "broken TOML" a.toml 'a = \n'
 finds go go "a wrong format in Go" a.go \
@@ -91,7 +93,11 @@ finds workflow actionlint "a wrong key in the workflow" .github/workflows/b.yml 
 
 fresh
 sed -i 's/style files docs/style files/' .github/workflows/checks.yml
-expect 1 "a part that no job runs" scripts/lint_files.sh workflow
+expect 1 "a short part that no job runs" scripts/lint_files.sh workflow
+
+fresh
+sed -i 's/debug programs/debug/' .github/workflows/full.yml
+expect 1 "a part that no job of the full checks runs" scripts/lint_files.sh workflow
 
 fresh
 expect 2 "a check that does not exist" scripts/lint_files.sh nothing

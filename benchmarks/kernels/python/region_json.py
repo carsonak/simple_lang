@@ -1,5 +1,4 @@
-"""Writes records as JSON, reads them back, summarises and sorts them, and writes a
-checkpoint file."""
+"""Writes records as JSON, reads them back, sums them up, and writes a checkpoint file."""
 
 import json
 import os
@@ -7,6 +6,7 @@ import sys
 
 
 def main():
+    """Does all of it, for as many records as the command line says."""
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200000
     path = (
         sys.argv[2]

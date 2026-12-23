@@ -44,8 +44,18 @@ The compiler is built and tested with both Clang and GCC because their warnings,
 - **Memory**: with Ninja, CMake caps parallel compile and link jobs to available memory. An installed Catch2 3.8 is reused when found via `CMAKE_PREFIX_PATH`.
 
 - **Formatting and linting**: `mise run format`, `mise run lint` (C++) and `mise run lint:files` (everything else), with the versions pinned in `mise.toml`, see [C++ coding style](coding_style.md#what-the-tools-check).
-- **`mise run ci`** runs every check that GitHub does: format, mistakes, documentation, and the tests with Clang, GCC and in release mode. A missing program is a failure. `.github/workflows/checks.yml` calls it for each pull request and the newest commit of `main`, with one job for each group of parts.
-- **`mise run verify`** is what a change must pass before it is merged. It repeats the debug tests to find those that pass only sometimes, and counts instructions, which GitHub's changing processors cannot. `PARTS="style lint"` runs some parts of either.
+- **`mise run ci`**, the short checks, is what GitHub runs for each pull request and each push to `main` (`.github/workflows/checks.yml`). A missing program is a failure. No job may take more than 15 minutes.
+- **`mise run verify`**, the full checks, takes about two hours and must pass before a change is merged. The workflow `Full checks` (`.github/workflows/full.yml`) runs it on GitHub when somebody starts it. `PARTS="style lint"` runs some parts of either.
+
+| | Short | Full |
+| --- | --- | --- |
+| Format, scripts, Markdown, documentation | yes | yes |
+| Build and tests with Clang and with GCC | without sanitizers | with AddressSanitizer and UBSan, the Clang ones three times |
+| Fuzzers with stored and a few random inputs | | yes |
+| Programs of `tests/lang` with `--asan` and `--race` | coroutines with `--race` | all, and the examples and `std` |
+| Optimised build | | yes |
+| clang-tidy | 40 sources at most, the changed ones first; it says how many it left out | every source that a change concerns |
+| Instruction counts | | yes, but not on GitHub, whose processors change |
 
 See [How simple_lang is tested](../testing.md) for the test suites, fuzzers, and instruction-count checks.
 

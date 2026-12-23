@@ -7,6 +7,8 @@
 #                that does
 #   --all        every source
 #   LINT_BASE=<rev>  what to compare with (default main); empty means --all
+#   LINT_LIMIT=<n>   check at most this many, the changed ones first, and say how many are
+#                left out (default: no limit)
 #   CXX=<c++>    compiler whose options are used (default clang++-21)
 #   JOBS=<n>     sources to check at once (default: all cores)
 # Findings go to standard output, each once although many sources include a header.
@@ -43,12 +45,22 @@ else
     echo "there is no '$base' to compare with; name files, or use --all" >&2
     exit 2
   }
-  sources="$({
+  changed="$({
     git diff --name-only --diff-filter=d "$since"
     git ls-files --others --exclude-standard
+  })"
+  # Those that changed themselves first, then those that only include a changed header
+  sources="$({
+    grep '\.cpp$' <<< "$changed"
+    grep -v '\.cpp$' <<< "$changed"
   } | concerned)"
 fi
-sources="$(sort -u <<< "$sources" | grep -v '^$')"
+# Each once
+sources="$(awk 'NF && !seen[$0]++' <<< "$sources")"
+if [[ -n "${LINT_LIMIT:-}" && "$(wc -l <<< "$sources")" -gt "$LINT_LIMIT" ]]; then
+  echo "skipped clang-tidy for $(($(wc -l <<< "$sources") - LINT_LIMIT)) of $(wc -l <<< "$sources") sources, over the limit of $LINT_LIMIT"
+  sources="$(head -n "$LINT_LIMIT" <<< "$sources")"
+fi
 if [[ -z "$sources" ]]; then
   echo "no C++ source to check"
   exit 0

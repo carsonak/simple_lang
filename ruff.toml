@@ -27,4 +27,4 @@ convention = "google"
 
 [lint.per-file-ignores]
 # These show how a Python program would usually be written, and are timed as they are
-"benchmarks/kernels/python/*" = ["D", "PERF", "PTH"]
+"benchmarks/kernels/python/*" = ["PERF", "PTH"]

@@ -22,10 +22,10 @@ from kernels import HERE, ROOT, SMALL, build, write_json
 ALLOWED = 0.03
 BASELINE = HERE / "baseline.json"
 # These run on several threads, whose waiting is counted as well
-UNSTEADY = {"chan", "spawn"}
+UNSTEADY = frozenset({"chan", "spawn"})
 # Each run seeds its hash maps anew, and more or fewer keys collide. The lowest
 # of several counts is the one without bad luck.
-SEEDED = {"json", "map"}
+SEEDED = frozenset({"json", "map"})
 SEEDED_RUNS = 6
 
 

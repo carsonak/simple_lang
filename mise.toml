@@ -12,15 +12,16 @@ ruff = "0.17.8" # formats Python; above python, whose own programs would hide it
 python = "3"
 
 # Format the code and look for mistakes; pinned because another version decides differently
-uv = "0.14"                        # installs those named pipx:, which are programs from PyPI
+uv = "0.14"                    # installs those named pipx:, which are programs from PyPI
 "pipx:clang-format" = "21.1.8"
 "pipx:clang-tidy" = "21.1.6"
-"pipx:gersemi" = "0.30.0"          # CMake
-actionlint = "1.7.12"              # GitHub workflows
+# CMake. Its last version, of 2020, does not start on Python 3.15
+"pipx:cmakelang" = { version = "0.6.13", uvx_args = "--python 3.13" }
+actionlint = "1.7.12"                                                 # GitHub workflows
 shellcheck = "0.12.0"
 shfmt = "3.15.0"
-taplo = "0.10.0"                   # TOML
-node = "26"                        # runs the next one
+taplo = "0.10.0"                                                      # TOML
+node = "26"                                                           # runs the next one
 "npm:markdownlint-cli2" = "0.25.0"
 
 # Tasks use clang++-21 unless CXX names another compiler.
@@ -113,20 +114,15 @@ run = "scripts/lint_files.sh"
 description = "Look for mistakes with clang-tidy in the sources that differ from main, in the files named, or with --all in every one"
 run = "scripts/lint.sh"
 
-# What GitHub runs, there with one PARTS for each job. Every source is linted, every test
-# runs once, and a missing program is a failure. `verify` is for before a merge: it repeats
-# the tests to find those that pass only sometimes, and counts instructions.
+# What GitHub runs for each pull request and each push to main, with one job for each group
+# of parts, none of which may take more than 15 minutes. A missing program is a failure.
 [tasks.ci]
-description = "Run every check of the GitHub workflow: format, lint, documentation, all builds and tests; PARTS=\"style files docs\" for some"
+description = "Run the short checks that GitHub runs: format, mistakes, documentation, builds and tests without sanitizers and fuzzers; PARTS=\"style files docs\" for some"
 raw = true
-run = '''
-export STRICT=1 QUICK=1 LINT_BASE="${LINT_BASE-}"
-export PARTS="${PARTS:-style files docs debug programs gcc release lint}"
-scripts/verify.sh
-'''
+run = "SHORT=1 STRICT=1 scripts/verify.sh"
 
 [tasks.verify]
-description = "Run every check a change must pass before it is merged (QUICK=1 while working)"
+description = "Run every check, for about two hours, before a change is merged (QUICK=1 while working)"
 raw = true
 run = "scripts/verify.sh"
 

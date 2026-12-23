@@ -6,6 +6,7 @@ from fractions import Fraction
 
 
 def split(a, b):
+    """Sums the terms a to b of the series as fractions, by halves."""
     if b - a == 1:
         if a == 0:
             return 1, 1, 13591409
@@ -20,6 +21,7 @@ def split(a, b):
 
 
 def main():
+    """Prints the start of each result."""
     terms = int(sys.argv[1]) if len(sys.argv) > 1 else 20000
     sys.set_int_max_str_digits(0)
     getcontext().prec = terms * 14
