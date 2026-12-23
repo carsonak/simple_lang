@@ -9,11 +9,7 @@ include(CheckLinkerFlag)
 # version: GCC and Clang each find bugs the other misses, and both gain flags
 # with every release. Code does the same with slang/support/compiler.h.
 
-option(
-    SIMPLE_LANG_USE_FAST_LINKER
-    "Prefer mold or lld over the default linker when available"
-    ON
-)
+option(SIMPLE_LANG_USE_FAST_LINKER "Prefer mold or lld over the default linker when available" ON)
 option(SIMPLE_LANG_ENABLE_LTO "Link-time optimization in Release builds" ON)
 
 if(SIMPLE_LANG_ENABLE_LTO)
@@ -147,9 +143,7 @@ endif()
 # What all code is compiled with, also where the sanitizers are chosen apart
 add_library(slang_base_options INTERFACE)
 target_compile_features(slang_base_options INTERFACE cxx_std_23)
-target_compile_options(
-    slang_base_options INTERFACE -fno-exceptions -Werror ${_slang_warnings}
-)
+target_compile_options(slang_base_options INTERFACE -fno-exceptions -Werror ${_slang_warnings})
 
 add_library(slang_compiler_options INTERFACE)
 target_link_libraries(slang_compiler_options INTERFACE slang_base_options)
@@ -175,30 +169,22 @@ if(SIMPLE_LANG_ENABLE_FUZZING)
     if(NOT SLANG_HAS_FUZZER)
         message(FATAL_ERROR "SIMPLE_LANG_ENABLE_FUZZING needs Clang's libFuzzer")
     endif()
-    target_compile_options(
-        slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link
-    )
-    target_link_options(
-        slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link
-    )
+    target_compile_options(slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link)
+    target_link_options(slang_compiler_options INTERFACE -fsanitize=fuzzer-no-link)
 endif()
 
 # _GLIBCXX_ASSERTIONS checks indexes and empty containers in libstdc++. Unlike
 # _GLIBCXX_DEBUG it keeps the layout of types, so prebuilt LLVM and Catch2 fit.
 target_compile_definitions(
     slang_compiler_options
-    INTERFACE
-        "$<${_slang_is_checked}:_GLIBCXX_ASSERTIONS>"
+    INTERFACE "$<${_slang_is_checked}:_GLIBCXX_ASSERTIONS>"
 )
 target_compile_options(
     slang_compiler_options
-    INTERFACE
-        "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>"
+    INTERFACE "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>"
 )
 
 target_link_options(
     slang_compiler_options
-    INTERFACE
-        "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG}>"
-        ${_slang_fast_linker_flag}
+    INTERFACE "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG}>" ${_slang_fast_linker_flag}
 )

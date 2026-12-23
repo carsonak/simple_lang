@@ -104,7 +104,9 @@ def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
             if not is_decl:
                 i = body
                 # Nothing in a table or an enum is a declaration
-                if header.endswith("{") and not re.match(r"(?:inline\s+)?(?:namespace|extern)\b", header):
+                if header.endswith("{") and not re.match(
+                    r"(?:inline\s+)?(?:namespace|extern)\b", header
+                ):
                     while i < len(lines) and not (
                         lines[i].strip().startswith("}")
                         and len(lines[i]) - len(lines[i].lstrip(" ")) == indent
@@ -162,8 +164,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=Path.cwd())
     ap.add_argument("--include-docs", action="store_true")
-    ap.add_argument("--skip-sl-structs", action="store_true",
-                    help="Skip .sl struct block-length checks until std split")
+    ap.add_argument(
+        "--skip-sl-structs",
+        action="store_true",
+        help="Skip .sl struct block-length checks until std split",
+    )
     ap.add_argument("--strict", action="store_true", help="Exit 1 on violations")
     args = ap.parse_args()
 
@@ -193,7 +198,11 @@ def main() -> int:
         print(f"  {size:7d} B  {rel}")
     print(f"Blocks over 150 code lines: {len(long_blocks)}")
     for code_lines, rel, line_no, header, has_reason in sorted(long_blocks, reverse=True):
-        mark = " [// size:]" if has_reason else (" [OVER 200]" if code_lines > MAX_BLOCK_CODE_LINES else "")
+        mark = (
+            " [// size:]"
+            if has_reason
+            else (" [OVER 200]" if code_lines > MAX_BLOCK_CODE_LINES else "")
+        )
         print(f"  {code_lines:4d} L  {rel}:{line_no}{mark}  {header}")
 
     if args.strict and violations:

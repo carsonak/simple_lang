@@ -2,7 +2,9 @@
 use std::collections::HashMap;
 
 fn size(usual: i64) -> i64 {
-    std::env::args().nth(1).map_or(usual, |text| text.parse().unwrap())
+    std::env::args()
+        .nth(1)
+        .map_or(usual, |text| text.parse().unwrap())
 }
 
 fn main() {

@@ -88,7 +88,9 @@ def main() -> int:
     root = args.root.resolve()
     headers, sources = find_headers_and_sources(root)
     direct: dict[str, list[str]] = {}
-    for rel, path in {p.resolve().relative_to(root).as_posix(): p for p in headers.values()}.items():
+    for rel, path in {
+        p.resolve().relative_to(root).as_posix(): p for p in headers.values()
+    }.items():
         direct[rel] = parse_includes(path, root, headers)
 
     memo: dict[str, set[str]] = {}
@@ -106,7 +108,11 @@ def main() -> int:
         memo[rel] = acc
         return acc
 
-    ninja_times = parse_ninja_log((root / args.build / ".ninja_log") if not args.build.is_absolute() else (args.build / ".ninja_log"))
+    ninja_times = parse_ninja_log(
+        (root / args.build / ".ninja_log")
+        if not args.build.is_absolute()
+        else (args.build / ".ninja_log")
+    )
 
     def source_time(src_rel: str) -> float:
         suffix = f"/{Path(src_rel).name}.o"

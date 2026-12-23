@@ -1,4 +1,5 @@
 """Adds up a million integers, again and again, after changing one."""
+
 import sys
 
 size = int(sys.argv[1]) if len(sys.argv) > 1 else 1000

@@ -1,4 +1,5 @@
 """What the scripts here share: the kernels, and how each language builds them."""
+
 import json
 import shutil
 import subprocess
@@ -36,10 +37,7 @@ def write_json(path: Path, objects: int) -> None:
     tags = ("alpha", "beta", "gamma")
     with path.open("w", encoding="utf-8") as file:
         json.dump(
-            [
-                {"id": i, "score": (i * 37 + 13) % 1000, "tag": tags[i % 3]}
-                for i in range(objects)
-            ],
+            [{"id": i, "score": (i * 37 + 13) % 1000, "tag": tags[i % 3]} for i in range(objects)],
             file,
         )
 
@@ -53,9 +51,19 @@ def build_with_cargo(name: str, out: Path) -> list[str] | None:
         return None
     target = out / "cargo"
     subprocess.run(
-        ["cargo", "build", "--quiet", "--release", "--locked", "--bin", name,
-         "--manifest-path", str(HERE / "rust/Cargo.toml"),
-         "--target-dir", str(target)],
+        [
+            "cargo",
+            "build",
+            "--quiet",
+            "--release",
+            "--locked",
+            "--bin",
+            name,
+            "--manifest-path",
+            str(HERE / "rust/Cargo.toml"),
+            "--target-dir",
+            str(target),
+        ],
         check=True,
     )
     return [str(target / "release" / name)]
@@ -87,8 +95,14 @@ def build(language: str, name: str, out: Path, slangc: Path) -> list[str] | None
         command = ["go", "build", "-o", str(program), str(source)]
     else:
         command = [
-            "rustc", "--edition=2024", "-Copt-level=3", "-Clto=fat",
-            "-Ccodegen-units=1", "-o", str(program), str(source),
+            "rustc",
+            "--edition=2024",
+            "-Copt-level=3",
+            "-Clto=fat",
+            "-Ccodegen-units=1",
+            "-o",
+            str(program),
+            str(source),
         ]
     if shutil.which(command[0]) is None:
         return None

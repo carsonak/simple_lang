@@ -1,23 +1,17 @@
 # Compiled once and linked into every test program
 add_library(slang_sanitizer_options OBJECT support/sanitizer_options.cpp)
-target_include_directories(
-    slang_sanitizer_options PRIVATE ${PROJECT_SOURCE_DIR}/include
-)
+target_include_directories(slang_sanitizer_options PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(slang_sanitizer_options PRIVATE slang_compiler_options)
 
 # Analyzes a test program together with std.core
 add_library(slang_test_core STATIC EXCLUDE_FROM_ALL support/core_module.cpp)
-target_include_directories(
-    slang_test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support
-)
+target_include_directories(slang_test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(
-    slang_test_core PUBLIC slang_parser slang_sema slang_hir slang_diag
-                           slang_source
-                    PRIVATE slang_compiler_options
+    slang_test_core
+    PUBLIC slang_parser slang_sema slang_hir slang_diag slang_source
+    PRIVATE slang_compiler_options
 )
-target_compile_definitions(
-    slang_test_core PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
-)
+target_compile_definitions(slang_test_core PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std")
 
 # Builds made by tests keep their modules here, not in the user's cache
 set(SLANG_TEST_ENVIRONMENT "SLANG_CACHE_DIR=${CMAKE_BINARY_DIR}/test-cache")
@@ -27,8 +21,12 @@ function(slang_add_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "USES_LLVM" "" "SOURCES;LIBRARIES")
     add_executable(${name} ${arg_SOURCES})
     target_link_libraries(
-        ${name} PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                        slang_sanitizer_options ${arg_LIBRARIES}
+        ${name}
+        PRIVATE
+            Catch2::Catch2WithMain
+            slang_compiler_options
+            slang_sanitizer_options
+            ${arg_LIBRARIES}
     )
     if(arg_USES_LLVM)
         slang_use_pch(slang_pch_tests_llvm ${name})
@@ -124,8 +122,8 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     set_property(
         SOURCE runtime/coro/test_layering.cpp
-        PROPERTY COMPILE_DEFINITIONS
-                 SLANG_COROUTINE_SOURCES="${PROJECT_SOURCE_DIR}/lib/runtime/coro"
+        PROPERTY
+            COMPILE_DEFINITIONS SLANG_COROUTINE_SOURCES="${PROJECT_SOURCE_DIR}/lib/runtime/coro"
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
@@ -155,21 +153,28 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     # small input: a language change that breaks one fails the suite.
     add_test(
         NAME bench_bignum_runs
-        COMMAND $<TARGET_FILE:slangc> run
-                ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/bignum.sl -- 20
+        COMMAND
+            $<TARGET_FILE:slangc> run ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/bignum.sl -- 20
     )
-    set_tests_properties(bench_bignum_runs PROPERTIES
-        ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
-        PASS_REGULAR_EXPRESSION "bignum terms=20 pi_head=3\\.141592653589793238 harmonic_num_bits=13 mp_mod=383848568")
+    set_tests_properties(
+        bench_bignum_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            PASS_REGULAR_EXPRESSION
+                "bignum terms=20 pi_head=3\\.141592653589793238 harmonic_num_bits=13 mp_mod=383848568"
+    )
     add_test(
         NAME bench_region_json_runs
-        COMMAND $<TARGET_FILE:slangc> run
-                ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/region_json.sl --
-                300 ${CMAKE_CURRENT_BINARY_DIR}/bench_region_json.json
+        COMMAND
+            $<TARGET_FILE:slangc> run ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/region_json.sl
+            -- 300 ${CMAKE_CURRENT_BINARY_DIR}/bench_region_json.json
     )
-    set_tests_properties(bench_region_json_runs PROPERTIES
-        ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
-        PASS_REGULAR_EXPRESSION "region_json count=300 acc=[0-9a-f]+")
+    set_tests_properties(
+        bench_region_json_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            PASS_REGULAR_EXPRESSION "region_json count=300 acc=[0-9a-f]+"
+    )
     slang_add_test(
         test_process
         SOURCES support/test_process.cpp
@@ -181,9 +186,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         LIBRARIES slang_support
     )
     add_subdirectory(lang)
-    target_compile_definitions(
-        test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std"
-    )
+    target_compile_definitions(test_driver PRIVATE SLANG_SOURCE_STD_DIR="${PROJECT_SOURCE_DIR}/std")
 endif()
 
 if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_FUZZING)
@@ -195,8 +198,9 @@ function(slang_set_test_environment directory)
     get_property(tests DIRECTORY ${directory} PROPERTY TESTS)
     if(tests)
         set_tests_properties(
-            ${tests} DIRECTORY ${directory} PROPERTIES ENVIRONMENT
-                                                    "${SLANG_TEST_ENVIRONMENT}"
+            ${tests}
+            DIRECTORY ${directory}
+            PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
         )
     endif()
     get_property(children DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
@@ -209,7 +213,7 @@ slang_set_test_environment(${CMAKE_CURRENT_SOURCE_DIR})
 if(SIMPLE_LANG_ENABLE_BENCHMARKS)
     add_executable(slang_benchmarks benchmarks/bench_compiler.cpp)
     target_link_libraries(
-        slang_benchmarks PRIVATE Catch2::Catch2WithMain slang_compiler_options
-                                 slang_bigint slang_lexer slang_parser
+        slang_benchmarks
+        PRIVATE Catch2::Catch2WithMain slang_compiler_options slang_bigint slang_lexer slang_parser
     )
 endif()

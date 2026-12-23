@@ -55,19 +55,24 @@ def main() -> int:
         fn_reason.parent.mkdir(parents=True)
         fn_reason.write_text(f"// size: test table\nvoid f(int x)\n{{\n{body}\n}}\n")
         res = run_check(base / "case_fn_ok")
-        assert res.returncode == 0, f"202-line function with '// size:' should pass:\n{res.stdout}\n{res.stderr}"
+        assert res.returncode == 0, (
+            f"202-line function with '// size:' should pass:\n{res.stdout}\n{res.stderr}"
+        )
 
         # 5. The same for a brace at the end of a header, however many lines that has.
-        for number, header in enumerate((
-            "void f(int x) {",
-            "std::vector<int>\nThing::f(const std::string& first, // the first\n         int x) {",
-            "Thing::Thing(int x)\n    : x_(x) {",
-            "template <typename T>\nstruct Thing {",
-        )):
+        for number, header in enumerate(
+            (
+                "void f(int x) {",
+                "std::vector<int>\nThing::f(const std::string& first, // the first\n         int x) {",
+                "Thing::Thing(int x)\n    : x_(x) {",
+                "template <typename T>\nstruct Thing {",
+            )
+        ):
             root = base / f"case_attached_{number}"
             (root / "lib").mkdir(parents=True)
             (root / "lib" / "long.cpp").write_text(
-                f"namespace slang {{\n\n{header}\n{body}\n}}\n\n}} // namespace slang\n")
+                f"namespace slang {{\n\n{header}\n{body}\n}}\n\n}} // namespace slang\n"
+            )
             res = run_check(root)
             assert res.returncode != 0, f"should fail: {header}"
 

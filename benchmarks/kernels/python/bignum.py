@@ -1,4 +1,5 @@
 """Big numbers: pi by the Chudnovsky series, a harmonic sum, and a modular power."""
+
 import sys
 from decimal import Decimal, getcontext
 from fractions import Fraction
@@ -29,8 +30,10 @@ def main():
     p = (1 << 521) - 1
     mp = pow(65537, (1 << 256) + 17, p)
     head = f"{pi:.18f}"
-    print(f"bignum terms={terms} pi_head={head} harmonic_num_bits={h.numerator.bit_length()} "
-          f"mp_mod={mp % 1_000_000_007}")
+    print(
+        f"bignum terms={terms} pi_head={head} harmonic_num_bits={h.numerator.bit_length()} "
+        f"mp_mod={mp % 1_000_000_007}"
+    )
 
 
 main()

@@ -1,5 +1,6 @@
 add_library(
-    slang_hir STATIC
+    slang_hir
+    STATIC
     types.cpp
     hir_nodes.cpp
     drop_info.cpp
@@ -10,9 +11,7 @@ add_library(
     walk.cpp
 )
 
-target_include_directories(
-    slang_hir PUBLIC "${PROJECT_SOURCE_DIR}/include"
-)
+target_include_directories(slang_hir PUBLIC "${PROJECT_SOURCE_DIR}/include")
 
 target_link_libraries(
     slang_hir

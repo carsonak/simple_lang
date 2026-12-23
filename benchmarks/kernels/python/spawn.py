@@ -1,8 +1,10 @@
 """Starts tasks one after the other and waits for the result of each."""
+
 import asyncio
 import sys
 
 size = int(sys.argv[1]) if len(sys.argv) > 1 else 500_000
+
 
 async def double(i):
     return i * 2

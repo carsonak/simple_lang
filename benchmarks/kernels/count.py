@@ -7,6 +7,7 @@ A change that is meant to cost more updates the baseline with --update.
 The counts depend on the processor's features and on the versions of LLVM and libc,
 so a new machine starts with --update on a commit that is known to be good.
 """
+
 import argparse
 import json
 import re
@@ -39,9 +40,17 @@ def count(name: str, out: Path, slangc: Path) -> int:
     counts = []
     for _ in range(SEEDED_RUNS if name in SEEDED else 1):
         result = subprocess.run(
-            ["valgrind", "--tool=cachegrind", "--cache-sim=no",
-             "--cachegrind-out-file=/dev/null", *command, argument],
-            check=True, capture_output=True, text=True,
+            [
+                "valgrind",
+                "--tool=cachegrind",
+                "--cache-sim=no",
+                "--cachegrind-out-file=/dev/null",
+                *command,
+                argument,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         )
         found = re.search(r"I\s+refs:\s+([\d,]+)", result.stderr)
         if found is None:
@@ -52,15 +61,19 @@ def count(name: str, out: Path, slangc: Path) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--slangc", type=Path,
-                        default=ROOT / "release/tools/slangc/slangc")
-    parser.add_argument("--update", action="store_true",
-                        help="store the counts as the new baseline")
+    parser.add_argument("--slangc", type=Path, default=ROOT / "release/tools/slangc/slangc")
+    parser.add_argument(
+        "--update", action="store_true", help="store the counts as the new baseline"
+    )
     options = parser.parse_args()
     names = [name for name in SMALL if name not in UNSTEADY]
     with tempfile.TemporaryDirectory() as out, ThreadPoolExecutor(2) as pool:
-        counts = dict(zip(names, pool.map(
-            lambda name: count(name, Path(out), options.slangc.resolve()), names)))
+        counts = dict(
+            zip(
+                names,
+                pool.map(lambda name: count(name, Path(out), options.slangc.resolve()), names),
+            )
+        )
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
     worse = False
     for name, now in counts.items():

@@ -27,9 +27,7 @@ def check_parity(replay: str, name: str, unsplit: list[str], shards: list[list[s
     if len(combined) != len(set(combined)):
         raise AssertionError(f"{name}: duplicate inputs across shards")
     if sorted(combined) != expected:
-        raise AssertionError(
-            f"{name}: shard union ({len(combined)}) != unsplit ({len(expected)})"
-        )
+        raise AssertionError(f"{name}: shard union ({len(combined)}) != unsplit ({len(expected)})")
 
 
 def main() -> int:
@@ -63,7 +61,9 @@ def main() -> int:
         [["frontend", "--random=200", f"--shard={i}/4", corpus, lang_dir] for i in range(4)],
     )
 
-    shifted = run_list(replay, ["references", "--seed=2", "--random=2"], {"SLANG_FUZZ_SEED_OFFSET": "1000"})
+    shifted = run_list(
+        replay, ["references", "--seed=2", "--random=2"], {"SLANG_FUZZ_SEED_OFFSET": "1000"}
+    )
     if shifted != ["seed:1002", "seed:1003"]:
         raise AssertionError(f"SLANG_FUZZ_SEED_OFFSET failed: got {shifted}")
     return 0

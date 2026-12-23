@@ -5,6 +5,7 @@ Prints the median time of each (with how far the runs spread) and the most memor
 it used, as Markdown. Stops when two languages print different results. Run it on
 an idle machine.
 """
+
 import argparse
 import statistics
 import subprocess
@@ -28,7 +29,8 @@ def run(command: list[str], memory_file: Path) -> tuple[float, int, str]:
     start = time.perf_counter()
     result = subprocess.run(
         ["/usr/bin/time", "-f", "%M", "-o", str(memory_file), *command],
-        stdout=subprocess.PIPE, text=True,
+        stdout=subprocess.PIPE,
+        text=True,
     )
     seconds = time.perf_counter() - start
     if result.returncode != 0:
@@ -40,10 +42,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernels", nargs="*", default=sorted(SMALL))
     parser.add_argument("--runs", type=int, default=10)
-    parser.add_argument("--languages", default=",".join(LANGUAGES[:3]),
-                        help="default: slang,go,rust; python takes long")
-    parser.add_argument("--slangc", type=Path,
-                        default=ROOT / "release/tools/slangc/slangc")
+    parser.add_argument(
+        "--languages",
+        default=",".join(LANGUAGES[:3]),
+        help="default: slang,go,rust; python takes long",
+    )
+    parser.add_argument("--slangc", type=Path, default=ROOT / "release/tools/slangc/slangc")
     options = parser.parse_args()
     languages = options.languages.split(",")
     print("| Kernel | " + " | ".join(languages) + " |")
@@ -63,18 +67,17 @@ def main() -> None:
                     cells.append("-")
                     continue
                 run(command + arguments, out / "memory")  # The first run fills caches
-                results = [run(command + arguments, out / "memory")
-                           for _ in range(options.runs)]
+                results = [run(command + arguments, out / "memory") for _ in range(options.runs)]
                 output = results[0][2]
                 if expected is not None and output != expected:
-                    sys.exit(f"{kernel}: {language} printed {output!r}, "
-                             f"not {expected!r}")
+                    sys.exit(f"{kernel}: {language} printed {output!r}, not {expected!r}")
                 expected = output
                 times = [seconds for seconds, _, _ in results]
                 memory = max(kilobytes for _, kilobytes, _ in results)
                 spread = (max(times) - min(times)) / 2
-                cells.append(f"{statistics.median(times):.3f} s ±{spread:.3f}, "
-                             f"{memory / 1024:.0f} MB")
+                cells.append(
+                    f"{statistics.median(times):.3f} s ±{spread:.3f}, {memory / 1024:.0f} MB"
+                )
             print(f"| {kernel} | " + " | ".join(cells) + " |", flush=True)
 
 

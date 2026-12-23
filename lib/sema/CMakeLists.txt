@@ -1,5 +1,6 @@
 add_library(
-    slang_sema STATIC
+    slang_sema
+    STATIC
     arguments.cpp
     borrow_calls.cpp
     borrow_check.cpp
@@ -52,9 +53,7 @@ add_library(
     type_resolution.cpp
 )
 
-target_include_directories(
-    slang_sema PUBLIC "${PROJECT_SOURCE_DIR}/include"
-)
+target_include_directories(slang_sema PUBLIC "${PROJECT_SOURCE_DIR}/include")
 
 target_link_libraries(
     slang_sema

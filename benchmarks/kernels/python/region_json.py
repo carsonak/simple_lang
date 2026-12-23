@@ -1,5 +1,6 @@
 """Writes records as JSON, reads them back, summarises and sorts them, and writes a
 checkpoint file."""
+
 import json
 import os
 import sys
@@ -7,12 +8,18 @@ import sys
 
 def main():
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200000
-    path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(
-        os.environ.get("TMPDIR", "/tmp"), "region_json_bench.json")
+    path = (
+        sys.argv[2]
+        if len(sys.argv) > 2
+        else os.path.join(os.environ.get("TMPDIR", "/tmp"), "region_json_bench.json")
+    )
     tags = ("alpha", "beta", "gamma")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump([{"id": i, "score": (i * 37 + 13) % 1000, "tag": tags[i % 3]}
-                   for i in range(n)], f, separators=(",", ":"))
+        json.dump(
+            [{"id": i, "score": (i * 37 + 13) % 1000, "tag": tags[i % 3]} for i in range(n)],
+            f,
+            separators=(",", ":"),
+        )
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     counts = {}

@@ -49,9 +49,26 @@ def nfc_no(cp):
 
 
 # Scripts by the first word of the name, for letters only.
-SCRIPTS = ["LATIN", "GREEK", "CYRILLIC", "ARMENIAN", "HEBREW", "ARABIC",
-           "DEVANAGARI", "BENGALI", "THAI", "GEORGIAN", "HANGUL", "HIRAGANA",
-           "KATAKANA", "CJK", "ETHIOPIC", "TAMIL", "KHMER", "MONGOLIAN"]
+SCRIPTS = [
+    "LATIN",
+    "GREEK",
+    "CYRILLIC",
+    "ARMENIAN",
+    "HEBREW",
+    "ARABIC",
+    "DEVANAGARI",
+    "BENGALI",
+    "THAI",
+    "GEORGIAN",
+    "HANGUL",
+    "HIRAGANA",
+    "KATAKANA",
+    "CJK",
+    "ETHIOPIC",
+    "TAMIL",
+    "KHMER",
+    "MONGOLIAN",
+]
 
 
 def script(cp):
@@ -98,8 +115,10 @@ def table(name, rows, width):
 
 
 def main():
-    print(f"// Written by scripts/gen_unicode_ids.py from Unicode "
-          f"{unicodedata.unidata_version}. Do not edit.")
+    print(
+        f"// Written by scripts/gen_unicode_ids.py from Unicode "
+        f"{unicodedata.unidata_version}. Do not edit."
+    )
     print(f'constexpr std::string_view kUnicodeVersion = "{unicodedata.unidata_version}";')
     table("kIdStart", ranges(is_start), 2)
     table("kIdContinue", ranges(is_continue), 2)

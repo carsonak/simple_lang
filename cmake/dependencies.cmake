@@ -10,9 +10,7 @@ option(
 
 # Locate LLVM 21 portably via CMake config or llvm-config
 if(SIMPLE_LANG_LLVM_ASSERTIONS AND NOT DEFINED LLVM_DIR)
-    if(DEFINED ENV{SLANG_LLVM_ASSERTIONS_DIR}
-       AND NOT "$ENV{SLANG_LLVM_ASSERTIONS_DIR}" STREQUAL ""
-    )
+    if(DEFINED ENV{SLANG_LLVM_ASSERTIONS_DIR} AND NOT "$ENV{SLANG_LLVM_ASSERTIONS_DIR}" STREQUAL "")
         set(_slang_llvm_assert_root "$ENV{SLANG_LLVM_ASSERTIONS_DIR}")
     else()
         set(_slang_llvm_assert_root "${CMAKE_SOURCE_DIR}/build/llvm-assertions")
@@ -21,8 +19,8 @@ if(SIMPLE_LANG_LLVM_ASSERTIONS AND NOT DEFINED LLVM_DIR)
     if(NOT EXISTS "${_slang_llvm_assert_cmake}/LLVMConfig.cmake")
         message(
             FATAL_ERROR
-                "LLVM with assertions not found at '${_slang_llvm_assert_root}'. "
-                "Run 'mise run llvm:assertions' or set SLANG_LLVM_ASSERTIONS_DIR."
+            "LLVM with assertions not found at '${_slang_llvm_assert_root}'. "
+            "Run 'mise run llvm:assertions' or set SLANG_LLVM_ASSERTIONS_DIR."
         )
     endif()
     set(LLVM_DIR "${_slang_llvm_assert_cmake}" CACHE PATH "LLVM CMake dir" FORCE)

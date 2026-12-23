@@ -1,30 +1,40 @@
 # Programs that say in comments what must happen, and the runner that checks them
 find_program(
-    SLANG_FILECHECK NAMES FileCheck-${LLVM_VERSION_MAJOR} FileCheck
+    SLANG_FILECHECK
+    NAMES FileCheck-${LLVM_VERSION_MAJOR} FileCheck
     HINTS ${LLVM_TOOLS_BINARY_DIR}
     DOC "Checks the LLVM IR of tests/lang/**.ir.sl"
 )
 
-add_library(slang_lang_test STATIC runner/batch_worker.cpp runner/book.cpp
-    runner/consistency.cpp runner/examples.cpp runner/lang_test.cpp runner/matrix.cpp
-    runner/text.cpp)
-target_include_directories(
-    slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner
+add_library(
+    slang_lang_test
+    STATIC
+    runner/batch_worker.cpp
+    runner/book.cpp
+    runner/consistency.cpp
+    runner/examples.cpp
+    runner/lang_test.cpp
+    runner/matrix.cpp
+    runner/text.cpp
 )
+target_include_directories(slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner)
 target_link_libraries(
-    slang_lang_test PUBLIC slang_support slang_diag PRIVATE slang_compiler_options
+    slang_lang_test
+    PUBLIC slang_support slang_diag
+    PRIVATE slang_compiler_options
 )
 target_compile_definitions(
     slang_lang_test
-    PUBLIC SLANG_TEST_SLANGC="$<TARGET_FILE:slangc>"
-           SLANG_TEST_FILECHECK="${SLANG_FILECHECK}"
-           SLANG_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    PUBLIC
+        SLANG_TEST_SLANGC="$<TARGET_FILE:slangc>"
+        SLANG_TEST_FILECHECK="${SLANG_FILECHECK}"
+        SLANG_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
 )
 
 add_executable(slang_lang_tests runner.cpp)
 target_link_libraries(
-    slang_lang_tests PRIVATE slang_lang_test slang_compiler_options
-                             slang_sanitizer_options
+    slang_lang_tests
+    PRIVATE slang_lang_test slang_compiler_options slang_sanitizer_options
 )
 add_dependencies(slang_lang_tests slangc)
 
@@ -43,11 +53,7 @@ math(EXPR half_cores "${cores} / 2")
 if(half_cores LESS 1)
     set(half_cores 1)
 endif()
-file(
-    GLOB entries
-    LIST_DIRECTORIES true
-    CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*
-)
+file(GLOB entries LIST_DIRECTORIES true CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*)
 foreach(entry IN LISTS entries)
     get_filename_component(name ${entry} NAME)
     if(IS_DIRECTORY ${entry} AND NOT name STREQUAL "runner")

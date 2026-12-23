@@ -1,5 +1,4 @@
-set(
-    sources
+set(sources
     bigint_core.cpp
     bigint_parse.cpp
     bigint_add_sub.cpp

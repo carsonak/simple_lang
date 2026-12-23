@@ -8,7 +8,9 @@
 function(slang_add_simulated_runtime)
     list(TRANSFORM ARGN PREPEND ${PROJECT_SOURCE_DIR}/lib/runtime/)
     add_library(
-        slang_rt_simulated STATIC EXCLUDE_FROM_ALL
+        slang_rt_simulated
+        STATIC
+        EXCLUDE_FROM_ALL
         crash_note.cpp
         exhaustive_strategy.cpp
         explore.cpp
@@ -21,17 +23,16 @@ function(slang_add_simulated_runtime)
     )
     target_include_directories(
         slang_rt_simulated
-        PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/lib/runtime/coro
-               ${PROJECT_SOURCE_DIR}/include
+        PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${PROJECT_SOURCE_DIR}/lib/runtime/coro
+            ${PROJECT_SOURCE_DIR}/include
     )
     target_compile_definitions(slang_rt_simulated PUBLIC SLANG_RT_SIMULATED)
-    target_link_libraries(
-        slang_rt_simulated PUBLIC Catch2::Catch2 PRIVATE slang_compiler_options
-    )
+    target_link_libraries(slang_rt_simulated PUBLIC Catch2::Catch2 PRIVATE slang_compiler_options)
     set_target_properties(
         slang_rt_simulated
-        PROPERTIES INTERFACE_SLANG_SYNC_LAYER simulated
-                   COMPATIBLE_INTERFACE_STRING SLANG_SYNC_LAYER
+        PROPERTIES INTERFACE_SLANG_SYNC_LAYER simulated COMPATIBLE_INTERFACE_STRING SLANG_SYNC_LAYER
     )
 endfunction()
 

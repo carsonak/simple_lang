@@ -1,4 +1,5 @@
 """Sorts random integers with the sort of the standard library."""
+
 import sys
 
 size = int(sys.argv[1]) if len(sys.argv) > 1 else 50_000

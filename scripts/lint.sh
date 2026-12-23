@@ -27,8 +27,8 @@ concerned() {
   local file
   while read -r file; do
     case "$file" in
-    *.cpp) echo "$file" ;;
-    *.hpp | *.h) git grep -lE "#include \"([^\"]*/)?$(basename "$file")\"" -- '*.cpp' ;;
+      *.cpp) echo "$file" ;;
+      *.hpp | *.h) git grep -lE "#include \"([^\"]*/)?$(basename "$file")\"" -- '*.cpp' ;;
     esac
   done
 }
@@ -42,8 +42,10 @@ else
     echo "there is no '$base' to compare with; name files, or use --all" >&2
     exit 2
   }
-  sources="$({ git diff --name-only --diff-filter=d "$since"
-    git ls-files --others --exclude-standard; } | concerned)"
+  sources="$({
+    git diff --name-only --diff-filter=d "$since"
+    git ls-files --others --exclude-standard
+  } | concerned)"
 fi
 sources="$(sort -u <<< "$sources" | grep -v '^$')"
 if [ -z "$sources" ]; then
@@ -55,15 +57,15 @@ rm -rf "$logs"
 mkdir -p "$logs"
 { cmake --preset lint && cmake --build build/lint --target lib/diag/error_pages.inc; } \
   > "$logs/configure.log" 2>&1 || {
-  tail -n 25 "$logs/configure.log" >&2
-  exit 2
-}
+    tail -n 25 "$logs/configure.log" >&2
+    exit 2
+  }
 
 # Several targets build the sources of the runtime, each with other options. One look at
 # each source is enough, with the options of the first target.
 commands="$PWD/build/lint/once"
 mkdir -p "$commands"
-python3 - build/lint/compile_commands.json "$commands/compile_commands.json" <<'EOF' || exit 2
+python3 - build/lint/compile_commands.json "$commands/compile_commands.json" << 'EOF' || exit 2
 import json, sys
 once = {}
 for entry in json.load(open(sys.argv[1])):

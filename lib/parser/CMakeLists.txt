@@ -1,5 +1,6 @@
 add_library(
-    slang_parser STATIC
+    slang_parser
+    STATIC
     control_flow.cpp
     declarations.cpp
     type_declarations.cpp
@@ -10,9 +11,7 @@ add_library(
     types.cpp
 )
 
-target_include_directories(
-    slang_parser PUBLIC "${PROJECT_SOURCE_DIR}/include"
-)
+target_include_directories(slang_parser PUBLIC "${PROJECT_SOURCE_DIR}/include")
 
 target_link_libraries(
     slang_parser

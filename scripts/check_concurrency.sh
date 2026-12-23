@@ -76,10 +76,12 @@ run_short() {
   case "$1" in
     simulator)
       part "simulator" simulator \
-        "$(find debug/tests -name test_concurrency -type f | head -n 1)" ;;
+        "$(find debug/tests -name test_concurrency -type f | head -n 1)"
+      ;;
     race-runtime)
       SLANG_RACE_RUNTIME=1 part "programs --race, runtime too" race-runtime \
-        "$lang_tests" -j"$share" --race "${programs[@]}" ;;
+        "$lang_tests" -j"$share" --race "${programs[@]}"
+      ;;
     *) part "programs --$1" "$1" "$lang_tests" -j"$share" "--$1" "${programs[@]}" ;;
   esac
 }

@@ -30,5 +30,4 @@ def num_to_base62(num: int, base: int) -> str:
         raise ValueError("maximum base is 62")
 
     symbols = string.digits + string.ascii_uppercase + string.ascii_lowercase
-    return ("-" if num < 0 else "" +
-            "".join([symbols[digit] for digit in num_to_anybase(num, base)]))
+    return "-" if num < 0 else "" + "".join([symbols[digit] for digit in num_to_anybase(num, base)])
