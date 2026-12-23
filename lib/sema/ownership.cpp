@@ -455,7 +455,7 @@ void OwnershipPass::visit_stmt_kind(HirFor& f) {
       state.moved[*f.item_local] = true;
   };
 
-  flow_ = normal_exit;
+  flow_ = std::move(normal_exit);
   retire_item(flow_);
   visit_block(f.then_block.get());
   flow_.merge(frame.exits);

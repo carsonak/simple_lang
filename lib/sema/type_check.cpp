@@ -86,7 +86,7 @@ private:
   /// @brief Says how a type of the program can be used in a loop.
   /// @param type Type that cannot.
   /// @return A hint, or an empty string.
-  [[nodiscard]] std::string loop_hint(TypeId type) const;
+  [[nodiscard]] std::string_view loop_hint(TypeId type) const;
 
   /// @brief Checks a subscript or slice bound.
   void require_integer(const HirExpr* index);
@@ -275,7 +275,7 @@ void TypeChecker::reject(const HirExpr* operand, std::string_view action, std::s
            operand->span, std::move(hint));
 }
 
-std::string TypeChecker::loop_hint(TypeId type) const {
+std::string_view TypeChecker::loop_hint(TypeId type) const {
   const auto& kind = mod_.types.get(type).kind;
   if (!std::holds_alternative<StructType>(kind) && !std::holds_alternative<EnumType>(kind))
     return {};
@@ -430,7 +430,7 @@ void TypeChecker::check(const HirFor& f, source::SourceSpan) {
   } else if (f.iterable != nullptr && type_as<ArrayType>(f.iterable.get()) == nullptr &&
              type_as<SliceType>(f.iterable.get()) == nullptr &&
              type_as<ChanType>(f.iterable.get()) == nullptr) {
-    reject(f.iterable.get(), "iterate over", loop_hint(f.iterable->type));
+    reject(f.iterable.get(), "iterate over", std::string(loop_hint(f.iterable->type)));
   }
   targets_.push_back(Target{.label = f.label, .is_loop = true});
   visit(f.post.get());

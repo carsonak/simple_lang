@@ -310,7 +310,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   Frame frame = std::move(frames_.back());
   frames_.pop_back();
 
-  flow_ = normal_exit;
+  flow_ = std::move(normal_exit);
   visit_block(f.then_block.get());
   flow_.merge(frame.exits);
   visit_block(f.finally_block.get());

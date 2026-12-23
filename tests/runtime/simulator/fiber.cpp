@@ -22,6 +22,7 @@
 /// @param next Stack pointer that an earlier call saved, or Fiber() prepared.
 extern "C" void slang_sim_switch_stack(void** saved, void* next);
 
+// NOLINTNEXTLINE(portability-no-assembler): nothing else can change the stack
 asm(R"(
     .pushsection .text
     .globl slang_sim_switch_stack

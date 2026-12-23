@@ -302,5 +302,5 @@ TEST_CASE("A misspelled keyword gets a hint that names the keyword", "[parser][d
   CHECK(hint_for("fucn main() { }\n") == "did you mean 'fun'?");
   CHECK(hint_for("struct P { x: i64; fum f(self: *Self) { } }\n") == "did you mean 'fun'?");
   // A name that is no keyword's slip keeps the usual hint.
-  CHECK(hint_for("fun main() { const x = 1 y; }\n").find("did you mean") == std::string::npos);
+  CHECK(!hint_for("fun main() { const x = 1 y; }\n").contains("did you mean"));
 }

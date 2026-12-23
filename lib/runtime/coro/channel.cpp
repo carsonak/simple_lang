@@ -25,8 +25,10 @@ Channel& Channel::make(std::size_t capacity, std::size_t value_bytes, std::size_
   if (!__builtin_mul_overflow(capacity, value_bytes, &slots_bytes) &&
       slots_bytes < SIZE_MAX - slots_offset)
     block = allocate_aligned(slots_offset + slots_bytes, std::max(alignof(Channel), value_align));
-  if (block == nullptr)
+  if (block == nullptr) {
     slang_rt_panic("RT0003", "out of memory for a channel");
+    std::abort(); // only the handler of a test comes back
+  }
   std::byte* const slots = static_cast<std::byte*>(block) + slots_offset;
   return *new (block) Channel(capacity, value_bytes, slots, destroy_value);
 }

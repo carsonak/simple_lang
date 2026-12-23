@@ -41,6 +41,7 @@ char* tail(SlangString& out, std::size_t count) {
 /// @param code Scalar value.
 void append_char(SlangString& out, std::uint32_t code) {
   if (code < 0x80U) {
+    // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): no text is as long as PTRDIFF_MAX
     *tail(out, 1) = static_cast<char>(code);
     ++out.length;
     return;

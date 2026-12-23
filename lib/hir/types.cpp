@@ -376,7 +376,7 @@ std::string TypeTable::to_string(TypeId id) const {
               out += ", ";
             out += to_string(t.elems[i]);
           }
-          out += ")";
+          out += ')';
           return out;
         } else if constexpr (std::is_same_v<T, FunctionType>) {
           std::string out = "fun(";
@@ -385,7 +385,7 @@ std::string TypeTable::to_string(TypeId id) const {
               out += ", ";
             out += to_string(t.params[i]);
           }
-          out += ")";
+          out += ')';
           if (t.ret != void_id_)
             out += " -> " + to_string(t.ret);
           return out;
@@ -410,7 +410,7 @@ std::string TypeTable::to_string(TypeId id) const {
               out += ", ";
             out += to_string(t.members[i]);
           }
-          out += "]";
+          out += ']';
           return out;
         }
       },
