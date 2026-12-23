@@ -1,4 +1,5 @@
 //@ rule: target.feature
+//@ processor: x86_64
 //@ flags: --target-cpu=x86-64
 // A wide vector goes through memory: the caller does not know which registers the function uses.
 type V = Simd![u64, 4];

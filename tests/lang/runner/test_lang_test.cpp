@@ -5,6 +5,8 @@
 #include "lang_test.hpp"
 #include "test_dir.hpp"
 
+#include "slang/support/target_features.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -58,6 +60,24 @@ TEST_CASE("Running programs print and exit as they should", "[lang-runner]") {
   CHECK(dir.run("hello.run.sl", hello) == "");
   dir.write("hello.out", "ho\n");
   CHECK(dir.run("hello.run.sl", hello).contains("line 1 of the output"));
+}
+
+TEST_CASE("Programs for another processor are compiled, not run", "[lang-runner]") {
+  const TestDir dir("slang_runner_processor");
+  const std::string here = slang::support::default_host_target_info().arch;
+  const std::string other = here == "x86_64" ? "aarch64" : "x86_64";
+  const std::string fails = "\nfun main() -> i64 { return 3; }\n";
+  CHECK(dir.run("a.run.sl", "//@ processor: " + here + fails).contains("exit status 3, not 0"));
+  CHECK(dir.run("b.run.sl", "//@ processor: " + other + fails) == "");
+  CHECK(dir.run("c.run.sl", "//@ processor: " + other + "\nfun main() { nope(); }\n")
+            .contains("error[S0006]"));
+
+  // Its marks count as they do here.
+  const std::string only_there = "//@ processor: " + other + "\n@[target_feature(\"" +
+                                 (other == "aarch64" ? "neon" : "sse2") +
+                                 "\")]\nfun f() -> i64 { return nope; } //~ S0006\n";
+  CHECK(dir.run("d.reject.sl", only_there) == "");
+  CHECK(dir.run("e.run.sl", "//@ processor: 6502" + fails).starts_with("problem"));
 }
 
 TEST_CASE("Programs that should trap stop with the given code", "[lang-runner]") {

@@ -57,6 +57,7 @@ struct LangTest {
   int exit_status = 0;                 ///< `exit:` status.
   std::chrono::seconds timeout{30};    ///< `timeout:` of each process.
   std::vector<Setting> matrix = {};    ///< `matrix:` settings of further runs.
+  std::string processor = {};          ///< `processor:` that it is about; empty for any.
   bool is_test_files = false;          ///< Compiled and run with `slangc test`.
   std::vector<Finding> expected = {};  ///< Codes marked with `//~`.
   std::string source = {};             ///< Program of an example.

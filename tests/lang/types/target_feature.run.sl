@@ -1,4 +1,5 @@
 //@ rule: target.feature
+//@ processor: x86_64
 @[target_feature("sse2")]
 fun with_sse2() -> i64 {
     if target_has("sse2") {

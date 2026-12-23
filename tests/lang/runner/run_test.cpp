@@ -6,6 +6,7 @@
 #include "text.hpp"
 
 #include "slang/support/process.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <array>
@@ -163,6 +164,10 @@ private:
   /// @return `true` for `W0006`, `W0007` and `W0008`.
   static bool is_unused_item(std::string_view code);
 
+  /// @brief Tells whether the test names a processor, and this machine has another one.
+  /// @return `true` when its program can be compiled, but not run.
+  [[nodiscard]] bool is_for_another_processor() const;
+
   /// @brief Tells whether the test is about names that are never used.
   /// @return `true` when it expects one of the codes of is_unused_item(), or tests one of the rules
   ///         about them.
@@ -190,6 +195,9 @@ private:
   void compare_messages(std::string_view err, std::string_view mark);
 
   void check_ir();
+
+  /// @brief Makes machine code of a program that cannot run here.
+  void translate_only();
 
   /// @brief Runs the program in the compiler's own process, as an optimised executable, and with
   ///        each setting of its matrix. It must always behave as expected.
@@ -301,6 +309,8 @@ std::optional<ProcessResult> Run::compile(std::vector<std::string> command) {
     command.emplace_back("--allow-unused");
   command.insert(command.begin(), tools_.slangc.string());
   command.insert(command.end(), test_.flags.begin(), test_.flags.end());
+  if (is_for_another_processor())
+    command.push_back(std::format("--target={}-linux-gnu", test_.processor));
   command.emplace_back("--error-format=short");
   command.push_back(test_.entry.string());
   if (tools_.worker != nullptr && command.size() > 1 &&
@@ -308,6 +318,10 @@ std::optional<ProcessResult> Run::compile(std::vector<std::string> command) {
     return completed(tools_.worker->run(command, dir_.path(), test_.timeout));
   }
   return start(std::move(command));
+}
+
+bool Run::is_for_another_processor() const {
+  return !test_.processor.empty() && test_.processor != support::default_host_target_info().arch;
 }
 
 bool Run::is_unused_item(std::string_view code) {
@@ -390,7 +404,9 @@ void Run::accept() {
 void Run::reject() {
   if (test_.is_test_files)
     return run_test_files();
-  const auto result = compile({"check"});
+  // Only what generates code takes a --target.
+  const auto result =
+      is_for_another_processor() ? compile({"build", "--emit=ir"}) : compile({"check"});
   if (!result)
     return;
   compare_findings(*result);
@@ -427,7 +443,18 @@ void Run::check_ir() {
     quote("FileCheck", check->err, report_);
 }
 
+void Run::translate_only() {
+  const fs::path object = dir_.path() / "program.o";
+  const auto built = compile({"build", "--emit=obj", "-O3", "-o", object.string()});
+  if (!built || (built->succeeded() && other_than_unused(built->err).empty()))
+    return;
+  report_.push_back(std::format("slangc build --emit=obj ended with {}", built->describe()));
+  quote("stderr", built->err, report_);
+}
+
 void Run::execute() {
+  if (is_for_another_processor())
+    return translate_only();
   const std::string input = test_.input.empty() ? std::string{} : read_file(test_.input);
   // With a sanitizer only programs built with it are of interest.
   if (tools_.sanitizer.empty())
