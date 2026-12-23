@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -175,7 +176,7 @@ TEST_CASE("A shared box is aligned, counted, and freed whatever its type", "[run
   CHECK(g_destroyed == 0);
   for (void* const payload : boxes)
     slang_rt_shared_drop(payload);
-  CHECK(g_destroyed == static_cast<int>(boxes.size()));
+  CHECK(g_destroyed == std::ssize(boxes));
 }
 
 TEST_CASE("Values in a channel are aligned as asked for", "[runtime][coro]") {
@@ -220,5 +221,5 @@ TEST_CASE("The result of a task is aligned as asked for", "[runtime][coro]") {
     task->drop_reference();
     task->drop_reference();
   }
-  CHECK(g_destroyed == static_cast<int>(tasks.size()));
+  CHECK(g_destroyed == std::ssize(tasks));
 }
