@@ -219,9 +219,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e,
   }
   if (const auto* to = std::get_if<PointerType>(&mod_.types.get(dst).kind)) {
     const auto* from = std::get_if<PointerType>(&mod_.types.get(op->type).kind);
-    if (from == nullptr)
+    if (from == nullptr) {
       (void)require_unsafe("making a pointer from an address", span);
-    else if (to->is_mut && !from->is_mut) {
+    } else if (to->is_mut && !from->is_mut) {
       // A `*T` may be passed as `noalias readonly`: writing through it would be undefined, so not
       // even @[unsafe] code may make one.
       report_once(Code::S0066,
@@ -230,8 +230,9 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e,
                                   mod_.types.to_string(dst), mod_.types.to_string(op->type)),
                   span);
       return error_expr(span);
-    } else if (from->pointee != to->pointee || (to->is_mut && !from->is_mut))
+    } else if (from->pointee != to->pointee || (to->is_mut && !from->is_mut)) {
       (void)require_unsafe("changing what a pointer points to", span);
+    }
   }
   return std::make_unique<HirExpr>(HirExpr{
       .type = dst,

@@ -86,20 +86,21 @@ TypeId ConstantTypes::of(const ast::Expr* expr) {
 std::optional<ConstValue> ConstantTypes::cast(const ConstValue& value, TypeId to) const {
   const TypeTable& types = sema_.mod_.types;
   BigInt number;
-  if (const auto* integer = std::get_if<BigInt>(&value))
+  if (const auto* integer = std::get_if<BigInt>(&value)) {
     number = *integer;
-  else if (const auto* flag = std::get_if<bool>(&value))
+  } else if (const auto* flag = std::get_if<bool>(&value)) {
     number = BigInt(*flag ? 1 : 0);
-  else if (const auto* character = std::get_if<std::uint32_t>(&value))
+  } else if (const auto* character = std::get_if<std::uint32_t>(&value)) {
     number = BigInt(static_cast<std::int64_t>(*character));
-  else if (const auto* real = std::get_if<double>(&value)) {
+  } else if (const auto* real = std::get_if<double>(&value)) {
     if (to == types.f64_ty())
       return value;
     if (to == types.f32_ty())
       return ConstValue{static_cast<double>(static_cast<float>(*real))};
     return std::nullopt;
-  } else
+  } else {
     return std::nullopt;
+  }
 
   if (to == types.f64_ty())
     return ConstValue{number.to_double()};

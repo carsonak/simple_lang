@@ -89,10 +89,11 @@ void drain(Fd& pipe, std::string& text, std::size_t limit) {
       text.append(chunk.data(), static_cast<std::size_t>(n));
       if (limit != 0 && text.size() > limit)
         text.erase(0, text.size() - limit);
-    } else if (n == 0 || (errno != EINTR && errno != EAGAIN))
+    } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
       pipe.reset();
-    else if (errno == EAGAIN)
+    } else if (errno == EAGAIN) {
       return;
+    }
   }
 }
 
@@ -236,8 +237,9 @@ std::expected<ProcessResult, std::string> run_process(const ProcessRequest& requ
         ::kill(-*pid, SIGKILL);
         break;
       }
-    } else if (errno != EINTR)
+    } else if (errno != EINTR) {
       return system_error("cannot wait for the program");
+    }
     if (request.timeout.count() > 0 && Clock::now() >= deadline && !result.timed_out) {
       result.timed_out = true;
       ::kill(-*pid, SIGKILL);

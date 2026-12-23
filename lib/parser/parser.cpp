@@ -131,9 +131,9 @@ std::string Parser::opened_at(lexer::TokenKind closing) const {
   std::size_t depth = 0;
   for (std::size_t i = std::min(pos_, tokens_.size()); i > 0; --i) {
     const lexer::Token& tok = tokens_[i - 1];
-    if (tok.kind == closing)
+    if (tok.kind == closing) {
       ++depth;
-    else if (opens(tok.kind) && depth-- == 0) {
+    } else if (opens(tok.kind) && depth-- == 0) {
       if (tok.span.start.line == peek().span.start.line)
         return {};
       return support::format("the {} it closes is on line {}", lexer::describe(tok),

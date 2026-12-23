@@ -262,19 +262,19 @@ void ModuleAnalyzer::lower_function(const std::string& canonical_name, const ast
   fn.is_pub = decl->is_pub;
   fn.is_extern = decl->is_extern;
   for (const auto& attr : decl->attrs) {
-    if (attr.name == "inline")
+    if (attr.name == "inline") {
       fn.is_inline = true;
-    else if (attr.name == "noinline")
+    } else if (attr.name == "noinline") {
       fn.is_noinline = true;
-    else if (attr.name == "no_profile")
+    } else if (attr.name == "no_profile") {
       fn.is_no_profile = true;
-    else if (attr.name == "intrinsic")
+    } else if (attr.name == "intrinsic") {
       fn.intrinsic_name = std::string(attr.arg);
-    else if (attr.name == "test")
+    } else if (attr.name == "test") {
       fn.is_test = true;
-    else if (attr.name == "traps")
+    } else if (attr.name == "traps") {
       fn.traps = std::string(attr.arg);
-    else if (attr.name == "target_feature") {
+    } else if (attr.name == "target_feature") {
       std::string bad;
       if (auto feats = support::parse_target_feature_list(attr.arg, bad)) {
         for (std::string& f : *feats) {

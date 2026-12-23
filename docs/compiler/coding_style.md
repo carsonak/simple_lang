@@ -16,12 +16,13 @@ The code is C++23 and uses it: `std::expected`, ranges, concepts, designated ini
 | --- | --- | --- |
 | Width | 100 columns for code and comments. Prose in comments fills the line, so that it breaks between 90 and 100 | this project; both have 80 |
 | Braces | as in Go: the opening one ends the line of the statement, the closing one stands on a line of its own. Only an empty body `{}` and a short lambda in a call stay on one line | this project |
-| Blank lines | like the breaks between paragraphs: between definitions, and in a function between its steps, usually in front of the comment that names the next step. None at the start or end of a block | Google |
+| Blank lines | like the breaks between paragraphs: between definitions, and in a function between its steps, usually in front of the comment that names the next step. None at the start or end of a block, and never two in a row | Google, Linux kernel |
 | Doxygen commands | `@brief`, never `\brief` | this project |
 | Pointers and references | `char* text`, `const Type& type` | Google |
 | Comments behind code | one space before `//` | LLVM |
 | `public:`, `private:` | as far left as `class` | LLVM |
-| Bodies of one simple statement | no braces, on a line of their own | LLVM; Go always has braces |
+| Bodies of one simple statement | no braces, on a line of their own. When one branch of an `if` needs braces, all its branches have them | LLVM, Google |
+| Local variables | declared close to where they are used. One that is used all over a scope is declared at the start of that scope | Google; the second part is this project's |
 | Order of includes | the file's own header; private headers; `slang/...`; LLVM; the system and `std`. Each group sorted; `mise run format` does it | LLVM |
 | `using namespace` | for `slang::...` and `llvm`: in `.cpp` files, and in private headers inside their own namespace. Never `std`, never in `include/` | LLVM, more freely |
 | Types, enumerators | `TokenKind::RightParen` | both for types, LLVM for enumerators |

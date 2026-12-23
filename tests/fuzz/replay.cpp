@@ -135,11 +135,11 @@ int main(int argc, char* argv[]) {
   bool list_only = false;
   bool unused = false;
   for (const std::string_view arg : args.subspan(2)) {
-    if (arg.starts_with("--random="))
+    if (arg.starts_with("--random=")) {
       count = static_cast<std::uint32_t>(std::strtoul(arg.data() + 9, nullptr, 10));
-    else if (arg.starts_with("--seed="))
+    } else if (arg.starts_with("--seed=")) {
       seed = static_cast<std::uint32_t>(std::strtoul(arg.data() + 7, nullptr, 10));
-    else if (arg.starts_with("--shard=")) {
+    } else if (arg.starts_with("--shard=")) {
       const std::string_view spec = arg.substr(8);
       const auto slash = spec.find('/');
       if (slash == std::string_view::npos) {
@@ -152,14 +152,15 @@ int main(int argc, char* argv[]) {
         std::cerr << "invalid --shard (need 0 <= K < N): " << spec << '\n';
         return 2;
       }
-    } else if (arg == "--print")
+    } else if (arg == "--print") {
       print = true;
-    else if (arg == "--list")
+    } else if (arg == "--list") {
       list_only = true;
-    else if (arg == "--unused")
+    } else if (arg == "--unused") {
       unused = true;
-    else
+    } else {
       read_files(arg, inputs);
+    }
   }
   if (const char* env_offset = std::getenv("SLANG_FUZZ_SEED_OFFSET");
       env_offset != nullptr && env_offset[0] != '\0') {

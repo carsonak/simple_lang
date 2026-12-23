@@ -28,8 +28,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref) {
     // A task goes on using its references, but from its new place.
     if (id < has_task_.size() && has_task_[id] != 0)
       return std::exchange(flow_.loans[id], {});
-  } else
+  } else {
     read_local(id, expr.span);
+  }
   return flow_.loans[id];
 }
 

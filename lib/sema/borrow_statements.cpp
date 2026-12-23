@@ -122,9 +122,9 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
   for (const Loan& l : loans) {
     if (!name.empty())
       break;
-    if (l.kind == OriginKind::OneCoroutine)
+    if (l.kind == OriginKind::OneCoroutine) {
       name = mod_.types.to_string(l.id);
-    else if (l.kind == OriginKind::Outside && may_hide_values) {
+    } else if (l.kind == OriginKind::Outside && may_hide_values) {
       report(Code::S0043,
              support::format("{} may hold a value that belongs to one "
                              "coroutine",

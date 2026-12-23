@@ -192,22 +192,23 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
       else if (is_bit && !is_float)
         ok = true;
     }
-  } else if (op == Order)
+  } else if (op == Order) {
     ok = lhs == rhs && methods.is_ordered(lhs);
-  else if (op == Eq || op == Ne || is_order)
+  } else if (op == Eq || op == Ne || is_order) {
     ok = lhs != rhs          ? is_pointer(lhs) && is_pointer(rhs)
          : !is_compound(lhs) ? true
          : is_order          ? methods.is_ordered(lhs)
                              : methods.is_equatable(lhs);
-  else if (is_bit)
+  } else if (is_bit) {
     ok = lhs == rhs && (mod_.types.is_fixed_int(lhs) || lhs == mod_.types.bigint_ty() ||
                         (lhs == mod_.types.bool_ty() && op != Shl && op != Shr));
-  else if (op == Pow && lhs == mod_.types.bigint_ty())
+  } else if (op == Pow && lhs == mod_.types.bigint_ty()) {
     ok = mod_.types.is_integer(rhs);
-  else if ((op == Pow || op == Mod) && is_big)
+  } else if ((op == Pow || op == Mod) && is_big) {
     ok = op == Mod && lhs == rhs && lhs == mod_.types.bigint_ty();
-  else
+  } else {
     ok = lhs == rhs && mod_.types.is_numeric(lhs);
+  }
   if (ok)
     return true;
   const bool both_numbers = mod_.types.is_numeric(lhs) && mod_.types.is_numeric(rhs);

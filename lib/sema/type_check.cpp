@@ -429,8 +429,9 @@ void TypeChecker::check(const HirFor& f, source::SourceSpan) {
     require(f.range_end.get(), f.iterable->type, "the end of a range");
   } else if (f.iterable != nullptr && type_as<ArrayType>(f.iterable.get()) == nullptr &&
              type_as<SliceType>(f.iterable.get()) == nullptr &&
-             type_as<ChanType>(f.iterable.get()) == nullptr)
+             type_as<ChanType>(f.iterable.get()) == nullptr) {
     reject(f.iterable.get(), "iterate over", loop_hint(f.iterable->type));
+  }
   targets_.push_back(Target{.label = f.label, .is_loop = true});
   visit(f.post.get());
   visit_block(f.body.get());

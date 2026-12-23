@@ -321,35 +321,35 @@ std::string TypeTable::to_string(TypeId id) const {
   return std::visit(
       [this](const auto& t) -> std::string {
         using T = std::decay_t<decltype(t)>;
-        if constexpr (std::is_same_v<T, ErrorType>)
+        if constexpr (std::is_same_v<T, ErrorType>) {
           return "<error>";
-        else if constexpr (std::is_same_v<T, VoidType>)
+        } else if constexpr (std::is_same_v<T, VoidType>) {
           return "()";
-        else if constexpr (std::is_same_v<T, NeverType>)
+        } else if constexpr (std::is_same_v<T, NeverType>) {
           return "never";
-        else if constexpr (std::is_same_v<T, BoolType>)
+        } else if constexpr (std::is_same_v<T, BoolType>) {
           return "bool";
-        else if constexpr (std::is_same_v<T, CharType>)
+        } else if constexpr (std::is_same_v<T, CharType>) {
           return "char";
-        else if constexpr (std::is_same_v<T, SignedIntType>)
+        } else if constexpr (std::is_same_v<T, SignedIntType>) {
           return t.is_size ? "isize" : support::format("i{}", t.bits);
-        else if constexpr (std::is_same_v<T, UnsignedIntType>)
+        } else if constexpr (std::is_same_v<T, UnsignedIntType>) {
           return t.is_size ? "usize" : support::format("u{}", t.bits);
-        else if constexpr (std::is_same_v<T, FloatType>)
+        } else if constexpr (std::is_same_v<T, FloatType>) {
           return support::format("f{}", t.bits);
-        else if constexpr (std::is_same_v<T, StrType>)
+        } else if constexpr (std::is_same_v<T, StrType>) {
           return "str";
-        else if constexpr (std::is_same_v<T, BigIntType>)
+        } else if constexpr (std::is_same_v<T, BigIntType>) {
           return "bigint";
-        else if constexpr (std::is_same_v<T, BigRatType>)
+        } else if constexpr (std::is_same_v<T, BigRatType>) {
           return "bigrat";
-        else if constexpr (std::is_same_v<T, BigFloatType>)
+        } else if constexpr (std::is_same_v<T, BigFloatType>) {
           return "bigfloat";
-        else if constexpr (std::is_same_v<T, UntypedIntType>)
+        } else if constexpr (std::is_same_v<T, UntypedIntType>) {
           return "{int}";
-        else if constexpr (std::is_same_v<T, UntypedFloatType>)
+        } else if constexpr (std::is_same_v<T, UntypedFloatType>) {
           return "{float}";
-        else if constexpr (std::is_same_v<T, PointerType>) {
+        } else if constexpr (std::is_same_v<T, PointerType>) {
           std::string p = t.is_mut ? "*mut " : "*";
           if (t.is_region_fat)
             p += "region ";
@@ -389,21 +389,21 @@ std::string TypeTable::to_string(TypeId id) const {
           if (t.ret != void_id_)
             out += " -> " + to_string(t.ret);
           return out;
-        } else if constexpr (std::is_same_v<T, StructType> || std::is_same_v<T, EnumType>)
+        } else if constexpr (std::is_same_v<T, StructType> || std::is_same_v<T, EnumType>) {
           return nominal_name(t.name, t.origin);
-        else if constexpr (std::is_same_v<T, InterfaceType>)
+        } else if constexpr (std::is_same_v<T, InterfaceType>) {
           return t.args.empty() ? t.name : nominal_name(t.name, {t.name, t.args});
-        else if constexpr (std::is_same_v<T, TypeParamType>)
+        } else if constexpr (std::is_same_v<T, TypeParamType>) {
           return t.name;
-        else if constexpr (std::is_same_v<T, RegionType>)
+        } else if constexpr (std::is_same_v<T, RegionType>) {
           return "Region";
-        else if constexpr (std::is_same_v<T, TaskType>)
+        } else if constexpr (std::is_same_v<T, TaskType>) {
           return support::format("Task![{}]", to_string(t.result));
-        else if constexpr (std::is_same_v<T, ChanType>)
+        } else if constexpr (std::is_same_v<T, ChanType>) {
           return support::format("Chan![{}]", to_string(t.elem));
-        else if constexpr (std::is_same_v<T, AnyType>)
+        } else if constexpr (std::is_same_v<T, AnyType>) {
           return "Any";
-        else if constexpr (std::is_same_v<T, UnionType>) {
+        } else if constexpr (std::is_same_v<T, UnionType>) {
           std::string out = "Union![";
           for (std::size_t i = 0; i < t.members.size(); ++i) {
             if (i > 0)

@@ -375,9 +375,10 @@ std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, Ty
         auto value = a_.lower_expr(arm.expr_body, kInvalidTypeId);
         a_.check_used_result(*value);
         stmt.kind = HirExprStmt{.expr = std::move(value)};
-      } else
+      } else {
         stmt.kind = HirYield{.label = std::string(me.label),
                              .value = a_.lower_yielded(arm.expr_body, yields)};
+      }
       ha.body = std::make_unique<HirBlock>();
       ha.body->span = arm.span;
       ha.body->stmts.push_back(std::make_unique<HirStmt>(std::move(stmt)));

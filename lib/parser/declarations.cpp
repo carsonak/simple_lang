@@ -381,18 +381,19 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub, std::str
   std::string_view name;
   source::SourceSpan name_span{};
   const bool has_owner = is_operator && place == FunPlace::TopLevel;
-  if (is_operator && !has_owner)
+  if (is_operator && !has_owner) {
     name = parse_operator();
-  else if (check(lexer::TokenKind::Identifier)) {
+  } else if (check(lexer::TokenKind::Identifier)) {
     name = arena.intern(advance().lexeme);
     name_span = previous().span;
   } else if (place != FunPlace::TopLevel && match(lexer::TokenKind::KwWait)) {
     name = arena.intern("wait"); // after a dot it cannot be the operator
     name_span = previous().span;
-  } else if (is_operator)
+  } else if (is_operator) {
     fail(Code::P0018, "an operator belongs to a type", peek().span, kOwner);
-  else
+  } else {
     expect(lexer::TokenKind::Identifier, "function name");
+  }
 
   auto generics = parse_generic_params(arena);
   std::string owner;
