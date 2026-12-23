@@ -39,6 +39,7 @@ endfunction()
 
 # The runtime's sources that the simulator runs. Add each new module here.
 slang_add_simulated_runtime(
+    aligned_memory.cpp
     coro/call_places.cpp
     coro/channel.cpp
     coro/coroutine_memory.cpp

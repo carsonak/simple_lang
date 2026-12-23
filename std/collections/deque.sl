@@ -17,7 +17,7 @@ pub struct Deque![T] {
     pub fun new(cap: usize = 0) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Deque![T].{
-            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap)); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap), align_of![T]()); },
             head: 0,
             length: 0,
             cap: cap,
@@ -47,7 +47,7 @@ pub struct Deque![T] {
         if self.arena.uses(from) {
             const dest = core.Arena.of(to);
             if self.cap > 0 {
-                self.data = dest.copy_in(self.data, self.cap * size_of![T]());
+                self.data = dest.copy_in(self.data, self.cap * size_of![T](), align_of![T]());
             }
             self.arena = dest;
         }
@@ -74,7 +74,7 @@ pub struct Deque![T] {
     fun grow(self: *mut Self) {
         const new_cap = core.grown(self.cap, 8);
         const elem_sz = size_of![T]();
-        const fresh = self.arena.alloc(core.bytes_of![T](new_cap));
+        const fresh = self.arena.alloc(core.bytes_of![T](new_cap), align_of![T]());
         for var i: usize = 0; i < self.length; i += 1 {
             slang_rt_mem_copy(ptr_offset(fresh, i * elem_sz), self.slot(i), elem_sz as i64);
         }

@@ -19,6 +19,7 @@
 #ifndef SLANG_RUNTIME_CORO_TASK_HPP
 #define SLANG_RUNTIME_CORO_TASK_HPP
 
+#include "../aligned_memory.hpp"
 #include "sync_layer.hpp"
 #include "wait_reason.hpp"
 #include "wait_record.hpp"
@@ -67,7 +68,7 @@ inline constexpr std::uint32_t kOperationsPerTurn = 128;
 using ResultDestructor = void (*)(void* result);
 
 /// @brief One started coroutine. See the head of this file.
-class alignas(16) Task {
+class alignas(kMallocAlign) Task {
 public:
   Task() = default;
   Task(const Task&) = delete;
@@ -86,6 +87,7 @@ public:
     bool is_main = false;                      ///< the one of Scheduler::run_main()
     ResultDestructor destroy_result = nullptr; ///< null when that needs nothing
     std::size_t block_bytes = 0;               ///< the task with its result
+    std::size_t result_offset = 0;             ///< from the start of the task
     std::uintptr_t started_at = 0;             ///< code address of the `cor`, for reports
     WaitReason wait_reason;                    ///< of its last wait, see look_at_wait()
     void* call_trace = nullptr;                ///< of `--instrument-functions`
@@ -193,10 +195,16 @@ public:
 
   /// @}
 
-  /// @brief Where the first function puts its result, right behind the task.
-  /// @return Memory of the size given at the start. Read it once the task is done.
+  /// @brief Where the first function puts its result, behind the task.
+  /// @return Memory of the size and alignment given at the start. Read it once the task is done.
   [[nodiscard]] void* result() noexcept {
-    return this + 1;
+    return reinterpret_cast<std::byte*>(this) + private_.result_offset;
+  }
+
+  /// @brief Size of the result.
+  /// @return The size given at the start.
+  [[nodiscard]] std::size_t result_bytes() const noexcept {
+    return private_.block_bytes - private_.result_offset;
   }
 
   Task* next_in_queue = nullptr;     ///< guarded by the lock of the queue it is in

@@ -32,7 +32,7 @@ using namespace slang::hir;
 namespace {
 
 /// Words in a table before its first method.
-constexpr unsigned kTableHead = 3;
+constexpr unsigned kTableHead = 4;
 
 } // namespace
 
@@ -54,11 +54,12 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface) {
                                builder_.CreateRetVoid();
                              });
   }
+  const auto number = [&](std::uint64_t value) {
+    return llvm::ConstantExpr::getIntToPtr(llvm::ConstantInt::get(i64_ty_, value), ptr_ty_);
+  };
+  const auto [size, align] = size_and_align(lower_type(type));
   std::vector<llvm::Constant*> entries{
-      destroy,
-      llvm::ConstantExpr::getIntToPtr(
-          llvm::ConstantInt::get(i64_ty_, mod_.getDataLayout().getTypeAllocSize(lower_type(type))),
-          ptr_ty_),
+      destroy, number(size), number(align),
       type_needs_relocate(hir_, type) ? Relocation(*this).relocate_glue(type) : none};
   const auto& wanted = std::get<InterfaceType>(hir_.types.get(iface).kind);
   for (const auto& method : hir_.interfaces[wanted.iface_id].methods) {

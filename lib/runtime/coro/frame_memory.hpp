@@ -11,6 +11,8 @@
 #ifndef SLANG_RUNTIME_CORO_FRAME_MEMORY_HPP
 #define SLANG_RUNTIME_CORO_FRAME_MEMORY_HPP
 
+#include "../aligned_memory.hpp"
+
 #include <array>
 #include <cstddef>
 
@@ -19,9 +21,6 @@ namespace slang::rt {
 /// @brief One worker's free frames. See the head of this file.
 class FrameMemory {
 public:
-  /// Alignment of every block; few frames need more.
-  static constexpr std::size_t kAlign = 16;
-
   FrameMemory() = default;
   ~FrameMemory();
   FrameMemory(const FrameMemory&) = delete;
@@ -29,9 +28,10 @@ public:
 
   /// @brief A block for a frame.
   /// @param bytes Size.
-  /// @param align Alignment that it needs, a power of two. More than kAlign is never reused memory.
-  /// @return Memory aligned to @p align and at least to kAlign. Stops the program when there is
-  ///         none.
+  /// @param align Alignment that it needs, a power of two. Few frames need more than kMallocAlign;
+  ///        those never get reused memory.
+  /// @return Memory aligned to @p align and at least to kMallocAlign. Stops the program when there
+  ///         is none.
   [[nodiscard]] void* allocate(std::size_t bytes, std::size_t align);
 
   /// @brief Takes a block back.

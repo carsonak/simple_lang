@@ -280,10 +280,10 @@ void IrEmitter::bind_matched(LocalId id, llvm::Value* ptr, bool owned) {
   if (ty->isVoidTy())
     return;
   if (!owned) {
-    CleanupEmitter(*this).bind_borrowed(id, ptr, payload_align(ty));
+    CleanupEmitter(*this).bind_borrowed(id, ptr, mod_.getDataLayout().getABITypeAlign(ty));
     return;
   }
-  builder_.CreateStore(builder_.CreateAlignedLoad(ty, ptr, payload_align(ty)), local_slots_[id]);
+  builder_.CreateStore(builder_.CreateLoad(ty, ptr), local_slots_[id]);
   CleanupEmitter(*this).own_local(id);
 }
 

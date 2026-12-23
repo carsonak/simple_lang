@@ -104,7 +104,7 @@ inline Task& this_task() {
 /// @param call Call that has not begun.
 /// @return Task with two references, one of them the caller's.
 inline Task& task_of(TestCoroutine call) {
-  Task& task = new_task(0, nullptr);
+  Task& task = new_task(0, 1, nullptr);
   call.header->task = &task;
   task.private_.frame = call.header;
   return task;
@@ -125,7 +125,7 @@ inline Task* spawn(TestCoroutine call) {
 template <class Operation, class Result, class... Arguments> struct Await {
   std::tuple<Arguments...> arguments;
   Result* result = nullptr;
-  alignas(16) std::byte storage[sizeof(Operation)];
+  alignas(SLANG_WAIT_OPERATION_ALIGN) std::byte storage[sizeof(Operation)];
 
   [[nodiscard]] bool await_ready() {
     return std::apply(

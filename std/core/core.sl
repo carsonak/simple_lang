@@ -2,14 +2,14 @@
 /// @brief What the language itself relies on: Option, Result, Ordering, arenas, and the
 /// interfaces of its operators.
 
-extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: usize, align: usize) -> RawPtr;
 extern "C" fun slang_rt_region_gen(reg: RawPtr) -> u64;
 extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
-extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: usize, new_size: usize) -> RawPtr;
-extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, size: i64) -> RawPtr;
+extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: usize, new_size: usize, align: usize) -> RawPtr;
+extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, old_size: usize, new_size: i64, align: usize) -> RawPtr;
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
 
 @[intrinsic("atomic_load")]
@@ -24,6 +24,12 @@ fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
 @[inline]
 pub fun bytes_of![T](count: usize) -> usize {
     return count.checked_mul(size_of![T]()).unwrap_or(-1 as usize);
+}
+
+/// The larger of two sizes or alignments. What holds two kinds of values needs
+/// the larger of their alignments.
+pub fun larger(a: usize, b: usize) -> usize {
+    return if a > b { yield a; } else { yield b; };
 }
 
 /// Where a container keeps its memory: the region that was active when the
@@ -48,10 +54,10 @@ pub struct Arena {
         return Arena.{ reg: r, gen: if (r as usize) == 0 { yield 0; } else { yield slang_rt_region_gen(r); } };
     }
 
-    /// Returns a copy, in this arena, of `bytes` bytes at `src`.
+    /// Returns a copy, in this arena, of `bytes` bytes at `src`, aligned to `align`.
     @[unsafe]
-    pub fun copy_in(self: *Self, src: RawPtr, bytes: usize) -> RawPtr {
-        const fresh = self.alloc(bytes);
+    pub fun copy_in(self: *Self, src: RawPtr, bytes: usize, align: usize) -> RawPtr {
+        const fresh = self.alloc(bytes, align);
         slang_rt_mem_copy(fresh, src, bytes as i64);
         return fresh;
     }
@@ -81,15 +87,16 @@ pub struct Arena {
         }
     }
 
-    /// Returns at least one byte, aligned for any type.
+    /// Returns at least one byte. `align` is the `align_of` of what goes in: how
+    /// much a type needs depends on the system, so there is no number for all.
     @[unsafe]
-    pub fun alloc(self: *Self, bytes: usize) -> RawPtr {
+    pub fun alloc(self: *Self, bytes: usize, align: usize) -> RawPtr {
         const n = if bytes == 0 { yield 1; } else { yield bytes; };
         if self.is_region() {
             self.check();
-            return slang_rt_region_alloc(self.reg, n, 16);
+            return slang_rt_region_alloc(self.reg, n, align);
         }
-        return slang_rt_mem_alloc(n as i64);
+        return slang_rt_mem_alloc(n as i64, align);
     }
 
     /// Gives back `bytes` bytes at `ptr` from `alloc`. A region keeps small
@@ -103,17 +110,18 @@ pub struct Arena {
         }
     }
 
-    /// Gives `ptr`, from `alloc` with `old_bytes`, room for `new_bytes`,
-    /// keeping what it holds. It moves only when it cannot grow in place; the
-    /// heap moves large blocks by their pages, without copying.
+    /// Gives `ptr`, from `alloc` with `old_bytes` and `align`, room for
+    /// `new_bytes`, keeping what it holds. It moves only when it cannot grow in
+    /// place; the heap moves large blocks by their pages, without copying, unless
+    /// `align` is more than all its blocks have.
     @[unsafe]
-    pub fun realloc(self: *Self, ptr: RawPtr, old_bytes: usize, new_bytes: usize) -> RawPtr {
+    pub fun realloc(self: *Self, ptr: RawPtr, old_bytes: usize, new_bytes: usize, align: usize) -> RawPtr {
         const n = if new_bytes == 0 { yield 1; } else { yield new_bytes; };
         if self.is_region() {
             self.check();
-            return slang_rt_region_realloc(self.reg, ptr, old_bytes, n);
+            return slang_rt_region_realloc(self.reg, ptr, old_bytes, n, align);
         }
-        return slang_rt_mem_realloc(ptr, n as i64);
+        return slang_rt_mem_realloc(ptr, old_bytes, n as i64, align);
     }
 }
 

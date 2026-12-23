@@ -26,7 +26,7 @@ pub struct Vec![T] {
     pub fun new(cap: usize = 0) -> Self {
         const arena = core.Arena.current@(region: active_region())();
         return Vec![T].{
-            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap)); },
+            data: if cap == 0 { yield 0 as RawPtr; } else { yield arena.alloc(core.bytes_of![T](cap), align_of![T]()); },
             length: 0,
             cap: cap,
             arena: arena,
@@ -56,7 +56,7 @@ pub struct Vec![T] {
         if self.arena.uses(from) {
             const dest = core.Arena.of(to);
             if self.cap > 0 {
-                self.data = dest.copy_in(self.data, self.cap * size_of![T]());
+                self.data = dest.copy_in(self.data, self.cap * size_of![T](), align_of![T]());
             }
             self.arena = dest;
         }
@@ -92,11 +92,11 @@ pub struct Vec![T] {
         const new_cap = core.grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
         const bytes = core.bytes_of![T](new_cap);
         if self.cap == 0 or used == 0 {
-            const fresh = self.arena.alloc(bytes);
+            const fresh = self.arena.alloc(bytes, align_of![T]());
             self.arena.free(self.data, self.cap * size_of![T]());
             self.data = fresh;
         } else {
-            self.data = self.arena.realloc(self.data, self.cap * size_of![T](), bytes);
+            self.data = self.arena.realloc(self.data, self.cap * size_of![T](), bytes, align_of![T]());
         }
         self.cap = new_cap;
     }
@@ -196,8 +196,8 @@ pub struct Vec![T] {
             slang_rt_panic(str_ptr("RT0010"), str_ptr("split_off past the end of a Vec"));
         }
         const n = self.length - at;
-        var rest = Vec![T].{ data: self.arena.alloc(core.bytes_of![T](n)), length: n,
-                             cap: n, arena: self.arena };
+        var rest = Vec![T].{ data: self.arena.alloc(core.bytes_of![T](n), align_of![T]()),
+                             length: n, cap: n, arena: self.arena };
         if n > 0 {
             slang_rt_mem_copy(rest.data, self.slot(at), (n * size_of![T]()) as i64);
         }

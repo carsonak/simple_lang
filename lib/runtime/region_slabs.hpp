@@ -4,10 +4,13 @@
 #ifndef SLANG_RUNTIME_REGION_SLABS_HPP
 #define SLANG_RUNTIME_REGION_SLABS_HPP
 
+#include "aligned_memory.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 
 namespace slang::rt {
@@ -20,18 +23,26 @@ inline constexpr size_t kMaxPooledSlabBytes = size_t{256} * 1024;
 inline constexpr size_t kMadviseThreshold = size_t{64} * 1024;
 /// Size classes of slabs: 256, 512, 1K, 2K, 4K, 8K, 16K, 32K, 64K, 128K, 256K.
 inline constexpr size_t kNumSizeClasses = 11;
-/// Size of a page of memory.
-inline constexpr size_t kPageBytes = 4096;
 /// Largest size that a program can ask for; a pointer difference holds it.
 inline constexpr size_t kMaxBytes = PTRDIFF_MAX;
 
+/// @brief Size of a page of memory.
+///
+/// No constant: the same program for 64-bit ARM may meet pages of 4, 16 or 64 KB.
+/// @return What the system says, asked once.
+inline size_t page_bytes() noexcept {
+  static const auto bytes = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+  return bytes;
+}
+
 /// @brief A block of memory that regions cut their allocations from.
 struct Slab {
-  Slab* next = nullptr;                 ///< The next slab of a region or of a pool.
-  size_t cap = 0;                       ///< Bytes of payload.
-  size_t size_class = 0;                ///< kNumSizeClasses when it is too large for a pool.
-  bool is_mmap = false;                 ///< Whether it came from `mmap`, not `malloc`.
-  alignas(16) unsigned char payload[1]; ///< The memory itself, `cap` bytes.
+  Slab* next = nullptr;  ///< The next slab of a region or of a pool.
+  size_t cap = 0;        ///< Bytes of payload.
+  size_t size_class = 0; ///< kNumSizeClasses when it is too large for a pool.
+  bool is_mmap = false;  ///< Whether it came from `mmap`, not `malloc`.
+  /// The memory itself, `cap` bytes. Whoever needs more alignment than this skips some of it.
+  alignas(kMallocAlign) unsigned char payload[1];
 };
 
 /// @brief Computes size-class index `[0, kNumSizeClasses)` for a requested slab capacity.
@@ -44,9 +55,7 @@ inline std::pair<size_t, size_t> classify_slab(size_t bytes) noexcept {
       return {cls, cap};
     cap <<= 1U;
   }
-  // Round oversized allocations to 4096-byte page boundary.
-  const size_t rounded = (bytes + 4095U) & ~size_t{4095U};
-  return {kNumSizeClasses, rounded};
+  return {kNumSizeClasses, align_up(bytes, page_bytes())};
 }
 
 /// @brief Allocates a fresh backing Slab from the OS or heap.
@@ -137,14 +146,13 @@ struct ThreadSlabPool {
       return;
     const size_t cls = s->size_class;
     if (cls < kNumSizeClasses && counts[cls] < kMaxCachedPerClass) {
-      if (s->is_mmap && s->cap > kPageBytes) {
+      const size_t page = page_bytes();
+      if (s->is_mmap && s->cap > page) {
         // Give the payload pages back; the OS zero-fills them on reuse. The first page holds the
         // header and stays mapped.
         auto* first = reinterpret_cast<unsigned char*>(s);
         const size_t total = offsetof(Slab, payload) + s->cap;
-        const size_t keep = kPageBytes;
-        if (total > keep)
-          ::madvise(first + keep, total - keep, MADV_DONTNEED);
+        ::madvise(first + page, total - page, MADV_DONTNEED);
       }
       s->next = heads[cls];
       heads[cls] = s;

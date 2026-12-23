@@ -184,7 +184,7 @@ fun stable![T, C: Before![T]](start: RawPtr, n: usize, by: C) {
         insertion![T, C](how, start, 0, 1, n);
         return;
     }
-    const buffer = slang_rt_mem_alloc(((n / 2 + 1) * size_of![T]()) as i64);
+    const buffer = slang_rt_mem_alloc(((n / 2 + 1) * size_of![T]()) as i64, align_of![T]());
     // Runs not merged yet: where each starts and, for all but the first, the
     // power of the boundary before it.
     var starts: [MAX_PENDING]usize;

@@ -3,8 +3,8 @@
 import std.core;
 
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
-extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
-extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, new_size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
+extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, old_size: usize, new_size: i64, align: usize) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
@@ -20,7 +20,7 @@ pub struct ByteBuf {
         if cap == 0 {
             return ByteBuf.{ data: 0 as RawPtr, length: 0, cap: 0 };
         }
-        return ByteBuf.{ data: slang_rt_mem_alloc(cap as i64), length: 0, cap: cap };
+        return ByteBuf.{ data: slang_rt_mem_alloc(cap as i64, 1), length: 0, cap: cap };
     }
 
     pub fun len(self: *Self) -> usize {
@@ -44,7 +44,7 @@ pub struct ByteBuf {
     @[unsafe]
     fun grow(self: *mut Self, needed: usize) {
         const new_cap = core.grown(self.cap, if needed < 64 { yield 64; } else { yield needed; });
-        self.data = slang_rt_mem_realloc(self.data, new_cap as i64);
+        self.data = slang_rt_mem_realloc(self.data, self.cap, new_cap as i64, 1);
         self.cap = new_cap;
     }
 

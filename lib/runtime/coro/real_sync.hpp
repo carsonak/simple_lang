@@ -3,6 +3,7 @@
 #ifndef SLANG_RUNTIME_CORO_REAL_SYNC_HPP
 #define SLANG_RUNTIME_CORO_REAL_SYNC_HPP
 
+#include "../target_constants.hpp"
 #include "thread_safety.hpp"
 
 #include <atomic>
@@ -65,9 +66,7 @@ private:
       if (seen == kFree && word_.compare_exchange_weak(seen, kHeld, std::memory_order_acquire,
                                                        std::memory_order_relaxed))
         return;
-#if defined(__x86_64__) || defined(__i386__)
-      __builtin_ia32_pause();
-#endif
+      pause_in_spin_loop();
     }
     // From here on the word says that somebody sleeps, also when it was this thread that got the
     // lock: one wake too many is harmless, one too few hangs.

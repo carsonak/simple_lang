@@ -43,6 +43,16 @@ flowchart TD
 | **Runtime** | `runtime/rt_*.h`, `runtime/runtime_abi.h` | `runtime/*.cpp` | C ABI runtime for regions, arenas, channels, tasks, formatting, bignums, OS I/O, and stack traces (built in plain, ASan, and TSan variants). |
 | **Module & Driver** | `module/*.hpp`, `driver/driver.hpp` | `module/*.cpp`, `driver/*.{hpp,cpp}`, `tools/slangc/main.cpp` | `slang.toml` / `slang.lock` manifests, module loading, per-module build cache, REPL, and CLI orchestration. |
 
+## Differences between systems
+
+One compiler makes code for every system, while the runtime is compiled once for each. So a number that differs between systems has one of these sources and is written nowhere else:
+
+- **The compiler** asks LLVM's data layout of the system chosen with `--target`, mostly through `IrEmitter::size_and_align()`. A `sizeof` or a constant in the compiler would describe the machine it runs on, not the one that the program is for.
+- **The runtime** has the constants of `lib/runtime/target_constants.hpp`, which the preprocessor picks for each system. A build can replace them, for example with `-DSLANG_CACHE_LINE_BYTES=128`. The size of a memory page is the exception: the same program may meet several on 64-bit ARM, so it asks the system.
+- **Places that both know**, such as the fields in a coroutine's frame, are in `include/slang/runtime/coroutine_layout.h`. The runtime compares them with its own structs while it is compiled. They are for 64-bit systems so far.
+
+Whatever gives out memory for values of a program takes a size and an alignment: `Arena.alloc` in `std`, and `slang_rt_mem_alloc`, `slang_rt_region_alloc`, `slang_rt_shared_new`, `slang_rt_chan_new`, `slang_rt_task_new` and `slang_rt_coro_alloc` in the runtime. A new container therefore cannot forget to say what its elements need. `tests/runtime/test_aligned_memory.cpp` and `tests/lang/types/wide_vectors.run.sl` try each of them.
+
 ## Modularity Principles
 
 - **One file, one subject**: keep cohesive data and behavior together; split along real subsystem boundaries rather than arbitrary line counts.

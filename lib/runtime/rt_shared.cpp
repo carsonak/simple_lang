@@ -3,9 +3,13 @@
 
 #include "slang/runtime/rt_shared.h"
 
+#include "aligned_memory.hpp"
+
 #include "slang/runtime/rt_panic.h"
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdlib>
 #include <new>
@@ -13,11 +17,19 @@
 namespace {
 
 /// @brief Bookkeeping stored right before the payload of a box.
-/// @invariant Its size keeps the payload aligned for every type.
-struct alignas(std::max_align_t) SharedHeader {
-  std::atomic<int64_t> owners{1};
-  void (*destroy)(void*) = nullptr;
+///
+/// A payload with a large alignment starts further behind the start of the block than the header is
+/// long. Who drops the box may not know its type, so the header tells how far.
+struct alignas(slang::rt::kMallocAlign) SharedHeader {
+  /// `[log2 of the payload's offset:8 | owners:56]`
+  std::atomic<std::uint64_t> state;
+  void (*destroy)(void*); ///< Destructor of the payload, or null.
 };
+
+/// How far the offset is shifted in SharedHeader::state.
+constexpr unsigned kOwnerBits = 56;
+/// The owners in SharedHeader::state.
+constexpr std::uint64_t kOwners = (std::uint64_t{1} << kOwnerBits) - 1;
 
 /// @brief Returns the header of a box.
 SharedHeader* header_of(void* payload) {
@@ -30,32 +42,37 @@ SharedHeader* header_of(void* payload) {
 /// @cond
 extern "C" {
 
-void* slang_rt_shared_new(int64_t size, void (*destroy)(void*)) {
-  void* raw = std::malloc(sizeof(SharedHeader) + static_cast<std::size_t>(size));
-  if (raw == nullptr) {
+void* slang_rt_shared_new(int64_t size, size_t align, void (*destroy)(void*)) {
+  const std::size_t offset = std::max(std::bit_ceil(sizeof(SharedHeader)), align);
+  void* const block = slang::rt::allocate_aligned(offset + static_cast<std::size_t>(size),
+                                                  std::max(align, alignof(SharedHeader)));
+  if (block == nullptr) {
     slang_rt_panic("RT0003", "out of memory allocating a shared value");
     std::abort();
   }
-  auto* header = new (raw) SharedHeader{};
-  header->destroy = destroy;
-  return header + 1;
+  void* const payload = static_cast<std::byte*>(block) + offset;
+  const auto log2_offset = static_cast<std::uint64_t>(std::countr_zero(offset));
+  new (header_of(payload))
+      SharedHeader{.state = (log2_offset << kOwnerBits) | 1, .destroy = destroy};
+  return payload;
 }
 
 void slang_rt_shared_retain(void* payload) {
   if (payload != nullptr)
-    header_of(payload)->owners.fetch_add(1, std::memory_order_relaxed);
+    header_of(payload)->state.fetch_add(1, std::memory_order_relaxed);
 }
 
 void slang_rt_shared_drop(void* payload) {
   if (payload == nullptr)
     return;
   SharedHeader* header = header_of(payload);
-  if (header->owners.fetch_sub(1, std::memory_order_acq_rel) != 1)
+  const std::uint64_t before = header->state.fetch_sub(1, std::memory_order_acq_rel);
+  if ((before & kOwners) != 1)
     return;
   if (header->destroy != nullptr)
     header->destroy(payload);
   header->~SharedHeader();
-  std::free(header);
+  std::free(static_cast<std::byte*>(payload) - (std::size_t{1} << (before >> kOwnerBits)));
 }
 
 void slang_rt_any_retain(const SlangTypeDesc* desc, void* data) {
@@ -70,6 +87,10 @@ void slang_rt_any_drop(const SlangTypeDesc* desc, void* data) {
 
 uint64_t slang_rt_object_size(const SlangObjectTable* table) {
   return static_cast<uint64_t>(table->size);
+}
+
+uint64_t slang_rt_object_align(const SlangObjectTable* table) {
+  return static_cast<uint64_t>(table->align);
 }
 
 void slang_rt_object_drop(const SlangObjectTable* table, void* value) {

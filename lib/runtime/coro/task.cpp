@@ -22,6 +22,7 @@ static_assert(offsetof(FrameHeader, function_name) == SLANG_FRAME_FUNCTION_NAME)
 static_assert(offsetof(FrameHeader, callee_was_cancelled) == SLANG_FRAME_CALLEE_WAS_CANCELLED);
 static_assert(offsetof(FrameHeader, call_line) == SLANG_FRAME_CALL_LINE);
 static_assert(sizeof(FrameHeader) == SLANG_FRAME_HEADER_BYTES);
+static_assert(alignof(FrameHeader) == SLANG_FRAME_HEADER_ALIGN);
 static_assert(offsetof(Task::Private, frame) == SLANG_TASK_FRAME);
 static_assert(offsetof(Task::Private, stop_reason) == SLANG_TASK_STOP_REASON);
 static_assert(static_cast<int>(StopReason::SwitchFrame) == SLANG_STOP_SWITCH_FRAME);

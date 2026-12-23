@@ -1,6 +1,8 @@
 /// @file
 /// @brief Raw memory for `std.collections` and other code that manages its own.
 
+#include "aligned_memory.hpp"
+
 #include "slang/runtime/rt_os.h"
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_profile.h"
@@ -25,19 +27,19 @@ size_t byte_count(int64_t size) {
 /// @cond
 extern "C" {
 
-void* slang_rt_mem_alloc(int64_t size) {
+void* slang_rt_mem_alloc(int64_t size, size_t align) {
   const size_t sz = byte_count(size);
   slang_rt_profile_record_alloc(sz);
-  void* out = std::calloc(1U, sz);
+  void* const out = slang::rt::allocate_zeroed(sz, align);
   if (out == nullptr)
     slang_rt_panic("RT0003", "out of memory");
   return out;
 }
 
-void* slang_rt_mem_realloc(void* ptr, int64_t new_size) {
+void* slang_rt_mem_realloc(void* ptr, size_t old_size, int64_t new_size, size_t align) {
   const size_t sz = byte_count(new_size);
   slang_rt_profile_record_alloc(sz);
-  void* out = std::realloc(ptr, sz);
+  void* const out = slang::rt::reallocate_aligned(ptr, old_size, sz, align);
   if (out == nullptr)
     slang_rt_panic("RT0003", "out of memory");
   return out;

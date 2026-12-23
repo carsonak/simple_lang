@@ -28,7 +28,6 @@ add_library(
     intrinsics.cpp
     ir_emitter.cpp
     jit_engine.cpp
-    alignment.cpp
     layout.cpp
     layout_report.cpp
     llvm_context.cpp

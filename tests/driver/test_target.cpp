@@ -26,8 +26,10 @@ struct Outcome {
 /// @param emit What to write.
 /// @param target `--target`.
 /// @param cpu `--target-cpu`.
+/// @param source The program.
 /// @return What it gave.
-Outcome drive(Command command, Emit emit, const std::string& target, const std::string& cpu = "") {
+Outcome drive(Command command, Emit emit, const std::string& target, const std::string& cpu = "",
+              const std::string& source = "fun main() { println(\"hi\"); }\n") {
   DriverOptions opts;
   opts.command = command;
   opts.emit = emit;
@@ -35,7 +37,7 @@ Outcome drive(Command command, Emit emit, const std::string& target, const std::
   opts.target_cpu = cpu;
   opts.input_files = {"-"};
   slang::driver::Driver driver(opts);
-  std::istringstream in("fun main() { println(\"hi\"); }\n");
+  std::istringstream in(source);
   std::ostringstream out;
   std::ostringstream err;
   Outcome o;
@@ -55,6 +57,20 @@ TEST_CASE("target: IR for another 64-bit system names it", "[driver][target]") {
   const Outcome host = drive(Command::Build, Emit::Ir, "");
   REQUIRE(host.status == 0);
   CHECK(host.out.find("aarch64") == std::string::npos);
+}
+
+TEST_CASE("target: sizes and alignments are those of the target", "[driver][target]") {
+  const auto layout_for = [](const std::string& target) {
+    return drive(Command::Build, Emit::Layout, target, "",
+                 "struct Wide { flag: bool; value: i128; }\n"
+                 "fun main() { println(f\"{size_of![Wide]()}\"); }\n")
+        .out;
+  };
+  // IBM Z aligns nothing to more than 8 bytes, whatever this machine does.
+  CHECK(layout_for("s390x-linux-gnu").find("struct Wide: size 24, align 8") != std::string::npos);
+  CHECK(layout_for("x86_64-linux-gnu").find("struct Wide: size 32, align 16") != std::string::npos);
+  CHECK(layout_for("aarch64-linux-gnu").find("struct Wide: size 32, align 16") !=
+        std::string::npos);
 }
 
 TEST_CASE("target: unknown, 32-bit and unusable choices are refused", "[driver][target]") {

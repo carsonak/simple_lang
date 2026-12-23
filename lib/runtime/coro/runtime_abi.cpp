@@ -149,8 +149,8 @@ void slang_rt_exit_wait_set(int64_t longest_ns, int64_t report_after_ns, int32_t
 
 // ---- Tasks ----
 
-SlangTask* slang_rt_task_new(size_t result_size, SlangValueDtor dtor) {
-  Task& task = new_task(result_size, dtor);
+SlangTask* slang_rt_task_new(size_t result_size, size_t result_align, SlangValueDtor dtor) {
+  Task& task = new_task(result_size, result_align, dtor);
   // One before the return address lies inside the call, so it has the line of `cor`.
   task.private_.started_at = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
   return reinterpret_cast<SlangTask*>(&task);
@@ -201,11 +201,12 @@ SLANG_DEFINE_IN_COROUTINE(slang_rt_task_drop, DropOperation, Nothing, (SlangTask
 
 // ---- Channels ----
 
-SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, SlangValueDtor dtor) {
+SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, size_t value_align,
+                             SlangValueDtor dtor) {
   if (capacity < 0)
     slang_rt_panic("RT0025", "the capacity of a channel is below 0");
   return reinterpret_cast<SlangChan*>(
-      &Channel::make(static_cast<std::size_t>(capacity), value_size, dtor));
+      &Channel::make(static_cast<std::size_t>(capacity), value_size, value_align, dtor));
 }
 
 void slang_rt_chan_retain(SlangChan* ch) {

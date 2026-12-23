@@ -17,6 +17,7 @@
 #define SLANG_FRAME_CALLEE_WAS_CANCELLED 32 ///< Whether the function it called was cancelled.
 #define SLANG_FRAME_CALL_LINE 36            ///< Line of the call that is running.
 #define SLANG_FRAME_HEADER_BYTES 40         ///< Size of all of these.
+#define SLANG_FRAME_HEADER_ALIGN 8          ///< Alignment of all of these.
 /// @}
 
 /// @name Start of a task
@@ -34,6 +35,8 @@
 
 /// Room that a function keeps in its frame for one operation that may wait.
 #define SLANG_WAIT_OPERATION_BYTES 128
+/// Alignment of that room.
+#define SLANG_WAIT_OPERATION_ALIGN 16
 
 /// @name One arm of a `select`, in bytes from its start
 /// @{
@@ -42,6 +45,7 @@
 #define SLANG_SELECT_ARM_CHANNEL 40   ///< The channel.
 #define SLANG_SELECT_ARM_IS_SEND 48   ///< 1 to send, 0 to receive.
 #define SLANG_SELECT_ARM_BYTES 56     ///< Size of an arm.
+#define SLANG_SELECT_ARM_ALIGN 8      ///< Alignment of an arm.
 /// @}
 
 #endif // SLANG_RUNTIME_COROUTINE_LAYOUT_H

@@ -3,8 +3,11 @@
 
 #include "channel.hpp"
 
+#include "../aligned_memory.hpp"
+
 #include "slang/runtime/rt_panic.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -14,21 +17,18 @@ namespace slang::rt {
 
 using sync::LockScope;
 
-namespace {
-/// Values start here, behind the channel, aligned for every type.
-constexpr std::size_t kSlotsOffset = (sizeof(Channel) + 15) / 16 * 16;
-} // namespace
-
-Channel& Channel::make(std::size_t capacity, std::size_t value_bytes,
+Channel& Channel::make(std::size_t capacity, std::size_t value_bytes, std::size_t value_align,
                        ValueDestructor destroy_value) {
+  const std::size_t slots_offset = align_up(sizeof(Channel), value_align);
   std::size_t slots_bytes = 0;
   void* block = nullptr;
   if (!__builtin_mul_overflow(capacity, value_bytes, &slots_bytes) &&
-      slots_bytes < SIZE_MAX - kSlotsOffset)
-    block = std::malloc(kSlotsOffset + slots_bytes);
+      slots_bytes < SIZE_MAX - slots_offset)
+    block = allocate_aligned(slots_offset + slots_bytes, std::max(alignof(Channel), value_align));
   if (block == nullptr)
     slang_rt_panic("RT0003", "out of memory for a channel");
-  return *new (block) Channel(capacity, value_bytes, destroy_value);
+  std::byte* const slots = static_cast<std::byte*>(block) + slots_offset;
+  return *new (block) Channel(capacity, value_bytes, slots, destroy_value);
 }
 
 void Channel::drop_reference() noexcept {
@@ -48,7 +48,7 @@ void Channel::drop_reference() noexcept {
 }
 
 std::byte* Channel::slot(std::size_t index) noexcept {
-  return reinterpret_cast<std::byte*>(this) + kSlotsOffset + index * value_bytes_;
+  return slots_ + index * value_bytes_;
 }
 
 void Channel::copy_value(void* to, const void* from) const noexcept {

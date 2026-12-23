@@ -7,6 +7,7 @@
 #include "turn_hooks.hpp"
 #include "worker.hpp"
 
+#include <algorithm>
 #include <new>
 
 namespace slang::rt {
@@ -24,10 +25,13 @@ void free_block(void* block, std::size_t bytes) noexcept {
     FrameMemory::free_unpooled(block);
 }
 
-Task& new_task(std::size_t result_bytes, ResultDestructor destroy_result) {
-  const std::size_t bytes = sizeof(Task) + result_bytes;
-  Task& task = *new (allocate_block(bytes, alignof(Task))) Task;
+Task& new_task(std::size_t result_bytes, std::size_t result_align,
+               ResultDestructor destroy_result) {
+  const std::size_t result_offset = align_up(sizeof(Task), result_align);
+  const std::size_t bytes = result_offset + result_bytes;
+  Task& task = *new (allocate_block(bytes, std::max(alignof(Task), result_align))) Task;
   task.private_.block_bytes = bytes;
+  task.private_.result_offset = result_offset;
   task.private_.destroy_result = destroy_result;
   return task;
 }

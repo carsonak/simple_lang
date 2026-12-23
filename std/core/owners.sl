@@ -1,8 +1,9 @@
 /// Pointers that own what they point to: `Owned`, `Rc` and `Arc`.
 
-extern "C" fun slang_rt_mem_alloc(size: i64) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_object_size(table: RawPtr) -> usize;
+extern "C" fun slang_rt_object_align(table: RawPtr) -> usize;
 extern "C" fun slang_rt_object_drop(table: RawPtr, value: RawPtr);
 extern "C" fun slang_rt_object_relocate(table: RawPtr, value: RawPtr, from: RawPtr, to: RawPtr);
 
@@ -18,7 +19,7 @@ pub struct Owned![T] {
     @[unsafe]
     pub fun new(val: T) -> Self {
         const arena = Arena.current@(region: active_region())();
-        const mem = arena.alloc(size_of![T]());
+        const mem = arena.alloc(size_of![T](), align_of![T]());
         ptr_write![T](mem, move val);
         return Owned![T].{ raw: mem, arena: arena };
     }
@@ -49,7 +50,7 @@ pub struct Owned![T] {
     fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.uses(from) {
             const dest = Arena.of(to);
-            self.raw = dest.copy_in(self.raw, size_of![T]());
+            self.raw = dest.copy_in(self.raw, size_of![T](), align_of![T]());
             self.arena = dest;
         }
         relocate_in_place![T](self.raw, from, to);
@@ -111,7 +112,7 @@ struct OwnedObject![T] {
     fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.uses(from) {
             const dest = Arena.of(to);
-            self.raw = dest.copy_in(self.raw, slang_rt_object_size(self.table));
+            self.raw = dest.copy_in(self.raw, slang_rt_object_size(self.table), slang_rt_object_align(self.table));
             self.arena = dest;
         }
         slang_rt_object_relocate(self.table, self.raw, from, to);
@@ -128,9 +129,20 @@ struct OwnedObject![T] {
     }
 }
 
-/// Where the value of an `Rc` or `Arc` starts: behind the counter, aligned as a `T` has to be.
+/// Where the value starts in the block of an `Rc` or `Arc`: at the first multiple of its alignment
+/// behind the counter.
 fun value_start![T]() -> usize {
-    return if align_of![T]() > 8 { yield 16; } else { yield 8; };
+    return larger(align_of![T](), size_of![i64]());
+}
+
+/// Makes such a block, with one owner.
+@[unsafe]
+fun shared_block![T](val: T) -> RawPtr {
+    const block = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64,
+                                     larger(align_of![T](), align_of![i64]()));
+    ptr_write![i64](block, 1);
+    ptr_write![T](ptr_offset(block, value_start![T]()), move val);
+    return block;
 }
 
 pub struct Rc![T] {
@@ -138,11 +150,7 @@ pub struct Rc![T] {
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        const mem = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64);
-        ptr_write![i64](mem, 1);
-        const val_ptr = ptr_offset(mem, value_start![T]());
-        ptr_write![T](val_ptr, move val);
-        return Rc![T].{ raw: mem };
+        return Rc![T].{ raw: shared_block![T](move val) };
     }
 
     @[unsafe]
@@ -194,11 +202,7 @@ pub struct Arc![T] {
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        const mem = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64);
-        ptr_write![i64](mem, 1);
-        const val_ptr = ptr_offset(mem, value_start![T]());
-        ptr_write![T](val_ptr, move val);
-        return Arc![T].{ raw: mem };
+        return Arc![T].{ raw: shared_block![T](move val) };
     }
 
     @[unsafe]

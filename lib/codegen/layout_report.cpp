@@ -3,8 +3,6 @@
 
 #include "slang/codegen/layout_report.hpp"
 
-#include "alignment.hpp"
-
 #include "slang/hir/module.hpp"
 #include "slang/support/format.hpp"
 
@@ -98,7 +96,7 @@ void print_layout(const hir::HirModule& hir, const llvm::Module& module,
     const std::uint64_t size = sl->getSizeInBytes();
     out << support::format("struct {}: size {}, align {}",
                            written(hir.types, hs.name, hs.type_args), size,
-                           std::min(sl->getAlignment(), kMostAlignment).value());
+                           sl->getAlignment().value());
     if (hs.is_packed || hs.fields.empty()) {
       out << (hs.is_packed ? ", packed\n" : "\n");
       continue;
@@ -134,7 +132,7 @@ void print_layout(const hir::HirModule& hir, const llvm::Module& module,
     out << support::format("enum {}: size {}, align {}\n",
                            written(hir.types, he.name, he.type_args),
                            dl.getTypeAllocSize(const_cast<llvm::StructType*>(type)).getFixedValue(),
-                           storage_alignment(dl, const_cast<llvm::StructType*>(type)).value());
+                           dl.getABITypeAlign(const_cast<llvm::StructType*>(type)).value());
   }
   for (const hir::HirFunction& fn : hir.functions) {
     const auto frame = frames.find(fn.name);

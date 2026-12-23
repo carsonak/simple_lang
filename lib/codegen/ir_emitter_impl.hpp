@@ -228,9 +228,25 @@ public:
 
   /// @brief The part of an enum or union that holds the value of one of its variants or members.
   /// @param payloads What it may hold.
-  /// @return Array of integers, large enough for each of @p payloads and as aligned as the one that
-  ///         needs it most, at least to 8 bytes.
+  /// @return Array of words, large enough for each of @p payloads and as aligned as the one that
+  ///         needs it most, at least as an `i64`.
   llvm::Type* payload_area(const std::vector<llvm::Type*>& payloads);
+
+  /// @brief Finds a type to fill memory with, so that the memory is aligned.
+  /// @param align Alignment, at least that of an `i64`.
+  /// @return An integer or a vector of bytes.
+  llvm::Type* word_aligned_to(llvm::Align align);
+
+  /// @brief What whoever makes memory for a value has to know. Both follow from the target.
+  struct SizeAndAlign {
+    std::uint64_t size;  ///< Bytes that it takes in an array.
+    std::uint64_t align; ///< Number that its address is a multiple of.
+  };
+
+  /// @brief Returns the size and alignment of a value.
+  /// @param type Its type; `void` for a type without values, which takes nothing and fits anywhere.
+  /// @return Both, in bytes.
+  [[nodiscard]] SizeAndAlign size_and_align(llvm::Type* type) const;
 
   /// @brief Lowers a type for use as a member; unit becomes a placeholder byte.
   /// @param id Input parameter.
@@ -253,7 +269,6 @@ public:
 
   /// @brief Loads payload @p field from an enum stored at @p slot.
   /// @return Payload value, or `nullptr` for a unit payload.
-  /// @note The payload area is only 8-byte aligned, so loads say so explicitly.
   /// @param slot Input parameter.
   /// @param enum_id Input parameter.
   /// @param variant Input parameter.
@@ -269,11 +284,6 @@ public:
   /// @param val Input parameter.
   void store_enum_payload(llvm::Value* slot, std::uint32_t enum_id, std::uint32_t variant,
                           std::uint32_t field, llvm::Value* val);
-
-  /// @brief Alignment of a value in a payload area, which is that of its type.
-  /// @param ty Type of the value.
-  /// @return What a load or store may expect.
-  llvm::Align payload_align(llvm::Type* ty) const;
 
   /// @brief `lower_type`.
   /// @param id Input parameter.

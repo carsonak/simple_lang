@@ -16,6 +16,7 @@
 #ifndef SLANG_RUNTIME_CORO_READY_QUEUE_HPP
 #define SLANG_RUNTIME_CORO_READY_QUEUE_HPP
 
+#include "../target_constants.hpp"
 #include "sync_layer.hpp"
 #include "task.hpp"
 
@@ -25,7 +26,7 @@
 namespace slang::rt {
 
 /// @brief One queue of ready tasks. See the head of this file.
-class alignas(64) ReadyQueue {
+class alignas(kCacheLineBytes) ReadyQueue {
 public:
   /// @brief Adds a task behind all others.
   /// @param task Task that is `Queued` and in no queue.

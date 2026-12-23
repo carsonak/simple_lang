@@ -36,13 +36,13 @@ llvm::Value* address_of(llvm::Value* slot, llvm::PointerType* type) {
 
 llvm::Value* ChannelEmitter::emit_new(llvm::Value* capacity, TypeId element) {
   llvm::Type* type = e_.lower_type(element);
-  const std::uint64_t size =
-      type->isVoidTy() ? 0 : e_.mod_.getDataLayout().getTypeAllocSize(type).getFixedValue();
+  const auto [size, align] = e_.size_and_align(type);
   llvm::Value* destroy_value = llvm::ConstantPointerNull::get(e_.ptr_ty_);
   if (type_needs_drop(e_.hir_, element))
     destroy_value = CleanupEmitter(e_).region_dtor(element);
-  return e_.builder_.CreateCall(e_.rt_fn("slang_rt_chan_new"),
-                                {capacity, e_.builder_.getInt64(size), destroy_value});
+  return e_.builder_.CreateCall(
+      e_.rt_fn("slang_rt_chan_new"),
+      {capacity, e_.builder_.getInt64(size), e_.builder_.getInt64(align), destroy_value});
 }
 
 void ChannelEmitter::emit_send(llvm::Value* channel, llvm::Value* value, TypeId element) {
@@ -93,7 +93,7 @@ std::vector<ChannelEmitter::Arm> ChannelEmitter::emit_arms(const HirSelect& sele
   }
   auto* bytes = llvm::ArrayType::get(e_.i8_ty_, made.size() * SLANG_SELECT_ARM_BYTES);
   llvm::AllocaInst* all = e_.create_entry_alloca(bytes, "select.arms");
-  all->setAlignment(llvm::Align(16));
+  all->setAlignment(llvm::Align(SLANG_SELECT_ARM_ALIGN));
   arms = all;
   for (std::size_t i = 0; i < made.size(); ++i) {
     Arm& arm = made[i];

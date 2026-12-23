@@ -3,6 +3,7 @@
 
 #include "program_settings.hpp"
 
+#include "../target_constants.hpp"
 #include "race_view.hpp"
 #include "usable_cores.hpp"
 
@@ -33,7 +34,6 @@ std::optional<std::int64_t> number_from_environment(const char* name) {
 } // namespace
 
 SchedulerSettings read_program_settings() {
-  constexpr bool kSmallAddressSpace = sizeof(void*) == 4;
   constexpr std::int64_t kMostWorkers = std::numeric_limits<std::int32_t>::max();
 
   SchedulerSettings settings;
@@ -42,16 +42,16 @@ SchedulerSettings read_program_settings() {
                               ? static_cast<std::uint32_t>(std::min(workers, kMostWorkers))
                               : std::max(usable_cores(), kHasRaceDetector ? kFewestWorkers : 1U);
   settings.limits.most_threads = static_cast<std::size_t>(std::max<std::int64_t>(
-      number_from_environment("SLANG_MAX_THREADS").value_or(kSmallAddressSpace ? 1'000 : 10'000),
+      number_from_environment("SLANG_MAX_THREADS").value_or(kHasSmallAddressSpace ? 1'000 : 10'000),
       0));
   if (settings.limits.most_threads > 0) // more could never run at the same time
     settings.limits.cores = static_cast<std::uint32_t>(
         std::min<std::size_t>(settings.limits.cores, settings.limits.most_threads));
-  settings.limits.stack_bytes =
-      static_cast<std::size_t>(std::max<std::int64_t>(
-          number_from_environment("SLANG_WORKER_STACK_KB").value_or(kSmallAddressSpace ? 1024 : 0),
-          0)) *
-      1024;
+  settings.limits.stack_bytes = static_cast<std::size_t>(std::max<std::int64_t>(
+                                    number_from_environment("SLANG_WORKER_STACK_KB")
+                                        .value_or(kHasSmallAddressSpace ? 1024 : 0),
+                                    0)) *
+                                1024;
   settings.has_monitor = number_from_environment("SLANG_NO_MONITOR").value_or(0) == 0;
   settings.seed =
       static_cast<std::uint64_t>(number_from_environment("SLANG_SCHED_SEED").value_or(0));

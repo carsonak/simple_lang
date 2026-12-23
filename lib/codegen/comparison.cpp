@@ -243,7 +243,7 @@ void Comparison::emit_each_part(TypeId type, const std::vector<llvm::Value*>& pl
                      return e_.enum_payload_ptr(place, en->enum_id, static_cast<std::uint32_t>(v),
                                                 i);
                    }),
-                   e_.payload_align(part));
+                   e_.mod_.getDataLayout().getABITypeAlign(part));
       }
     });
   }

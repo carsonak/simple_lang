@@ -33,6 +33,9 @@ constexpr bool kBlocksOnHeap = false;
 constexpr size_t kMaxListedBlock = size_t{16} << (SLANG_REGION_FREE_LISTS - 1U);
 static_assert(kMaxListedBlock == 2048);
 
+/// Every block has room and alignment for a FreeBlock and for a word of any system.
+constexpr size_t kLeastAlign = 8;
+
 /// @brief A freed block, linked into its region's free list.
 struct FreeBlock {
   FreeBlock* next;
@@ -96,11 +99,62 @@ Slab* take_slab(SlangRegion* region, size_t min_bytes) {
   return tl_slab_pool.acquire(min_bytes);
 }
 
+/// @brief Takes a freed block of a size class, if the first one happens to be aligned well enough.
+///
+/// Where a program needs a larger alignment, it usually frees blocks with the same one.
+/// @param region Region.
+/// @param cls Index of block_class().
+/// @param align Power of two.
+/// @return Block that holds anything, or null.
+void* take_freed_block(SlangRegion* region, size_t cls, size_t align) noexcept {
+  auto* const block = static_cast<FreeBlock*>(region->free_lists[cls]);
+  if (block == nullptr || !is_aligned(block, align))
+    return nullptr;
+  region->free_lists[cls] = block->next;
+  return block;
+}
+
+/// @brief Cuts a block from what is left of the active slab.
+/// @param region Region.
+/// @param size Byte count, at most kMaxBytes.
+/// @param align Power of two.
+/// @return Zeroed memory, or null when there is no room for it.
+void* cut_from_slab(SlangRegion* region, size_t size, size_t align) noexcept {
+  auto* const slab = static_cast<Slab*>(region->active_slab);
+  if (slab == nullptr)
+    return nullptr;
+  // The payload is only aligned to kMallocAlign, so the address counts and not the offset in it.
+  const auto payload = reinterpret_cast<uintptr_t>(slab->payload);
+  const size_t offset = align_up(payload + region->bump_used, align) - payload;
+  if (offset + size > region->bump_cap)
+    return nullptr;
+  region->bump_used = offset + size;
+  return std::memset(slab->payload + offset, 0, size);
+}
+
+/// @brief Makes a new slab the active one. Slabs grow geometrically up to kMaxPooledSlabBytes.
+/// @param region Region.
+/// @param least_bytes Payload that it needs at least.
+/// @return False when there is no memory.
+[[nodiscard]] bool add_slab(SlangRegion* region, size_t least_bytes) {
+  const size_t grown =
+      std::min(kMaxPooledSlabBytes, std::max(region->bump_cap * 2U, kMinSlabBytes));
+  Slab* const fresh = take_slab(region, std::max(grown, least_bytes));
+  if (fresh == nullptr)
+    return false;
+  fresh->next = static_cast<Slab*>(region->slab_head);
+  region->slab_head = fresh;
+  region->active_slab = fresh;
+  region->bump_used = 0;
+  region->bump_cap = fresh->cap;
+  return true;
+}
+
 /// @brief Precedes every block where each comes from `malloc` (kBlocksOnHeap).
 ///
 /// For AddressSanitizer, which then knows where each block ends, reports where it was allocated and
 /// freed, and keeps freed memory from being reused soon.
-struct alignas(16) HeapBlock {
+struct alignas(slang::rt::kMallocAlign) HeapBlock {
   HeapBlock* next; ///< Block allocated before this one.
   HeapBlock* prev; ///< Block allocated after this one, or null.
   void* base;      ///< What `malloc` returned.
@@ -119,8 +173,7 @@ void* heap_block_alloc(SlangRegion* region, size_t size, size_t align) noexcept 
   if (base == nullptr)
     return nullptr;
 
-  auto at = reinterpret_cast<uintptr_t>(base) + sizeof(HeapBlock);
-  at = (at + align - 1U) & ~(uintptr_t{align} - 1U);
+  const uintptr_t at = align_up(reinterpret_cast<uintptr_t>(base) + sizeof(HeapBlock), align);
   auto* payload = base + (at - reinterpret_cast<uintptr_t>(base));
   auto* block = reinterpret_cast<HeapBlock*>(payload - sizeof(HeapBlock));
 
@@ -209,69 +262,39 @@ SlangRegion* slang_rt_region_with_cap(size_t cap) {
 void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align) {
   if (region == nullptr)
     return nullptr;
-  if (size == 0)
-    size = 1;
-  if (align < 8)
-    align = 8;
+  size = std::max(size, size_t{1});
+  align = std::max(align, kLeastAlign);
   if (size > kMaxBytes) {
     slang_rt_panic("RT0003", "out of memory: the size is too large");
     return nullptr;
   }
 
+  slang_rt_profile_record_alloc(size);
   if (kBlocksOnHeap) {
     void* const memory = heap_block_alloc(region, size, align);
     if (memory == nullptr)
       slang_rt_panic("RT0003", "out of memory growing Region slab");
-    slang_rt_profile_record_alloc(size);
     return memory;
   }
 
-  // A freed block of the same class is reused first. Classes are powers of two from 16 bytes, so
-  // every listed block is aligned to 16.
-  if (size <= kMaxListedBlock && align <= 16) {
+  if (size <= kMaxListedBlock) {
     const size_t cls = block_class(size);
-    if (auto* block = static_cast<FreeBlock*>(region->free_lists[cls])) {
-      region->free_lists[cls] = block->next;
-      std::memset(block, 0, size_t{16} << cls);
-      slang_rt_profile_record_alloc(size);
-      return block;
-    }
+    // Every block of a class has room for its largest size, whatever it was allocated for.
     size = size_t{16} << cls;
-    align = 16;
+    if (void* const freed = take_freed_block(region, cls, align))
+      return std::memset(freed, 0, size);
   }
-
-  const size_t aligned_off = (region->bump_used + (align - 1U)) & ~(align - 1U);
-  if (region->active_slab != nullptr && aligned_off + size <= region->bump_cap) {
-    auto* slab = static_cast<Slab*>(region->active_slab);
-    unsigned char* ptr = slab->payload + aligned_off;
-    region->bump_used = aligned_off + size;
-    std::memset(ptr, 0, size);
-    slang_rt_profile_record_alloc(size);
-    return ptr;
-  }
-
-  // Grow geometrically up to kMaxPooledSlabBytes.
-  const size_t grown =
-      std::min(kMaxPooledSlabBytes, std::max(region->bump_cap * 2U, kMinSlabBytes));
-  const size_t req = std::max(grown, size + align);
-  Slab* fresh = take_slab(region, req);
-  if (fresh == nullptr) {
+  if (void* const memory = cut_from_slab(region, size, align))
+    return memory;
+  if (!add_slab(region, size + align)) {
     slang_rt_panic("RT0003", "out of memory growing Region slab");
     return nullptr;
   }
-
-  fresh->next = static_cast<Slab*>(region->slab_head);
-  region->slab_head = fresh;
-  region->active_slab = fresh;
-  region->bump_used = size;
-  region->bump_cap = fresh->cap;
-
-  std::memset(fresh->payload, 0, size);
-  slang_rt_profile_record_alloc(size);
-  return fresh->payload;
+  return cut_from_slab(region, size, align);
 }
 
-void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size) {
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size,
+                              size_t align) {
   if (region == nullptr)
     return nullptr;
   // The newest bump allocation grows where it is, while its slab has room:
@@ -290,7 +313,7 @@ void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, s
       return ptr;
     }
   }
-  void* const fresh = slang_rt_region_alloc(region, new_size, 16);
+  void* const fresh = slang_rt_region_alloc(region, new_size, align);
   if (ptr != nullptr && fresh != nullptr)
     std::memcpy(fresh, ptr, std::min(old_size, new_size));
   slang_rt_region_free(region, ptr, old_size);

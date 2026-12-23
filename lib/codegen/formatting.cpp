@@ -179,9 +179,8 @@ llvm::Function* Formatting::formatter(TypeId ty) {
         llvm::Value* place = fn->getArg(0);
         llvm::Value* buf = fn->getArg(1);
         llvm::Value* repr = fn->getArg(2);
-        // A value inside a union or an enum is aligned to 8 at most.
         const auto load = [&](llvm::Type* type) {
-          return e_.builder_.CreateAlignedLoad(type, place, e_.payload_align(type));
+          return e_.builder_.CreateLoad(type, place);
         };
         const auto& kind = e_.hir_.types.get(ty).kind;
         if (const auto* st = std::get_if<StructType>(&kind)) {
@@ -283,8 +282,7 @@ void Formatting::emit_elements_fmt(llvm::Value* buf, llvm::Value* first, llvm::V
   llvm::Value* value =
       elem_ty->isVoidTy()
           ? nullptr
-          : e_.builder_.CreateAlignedLoad(elem_ty, e_.builder_.CreateGEP(elem_ty, first, index),
-                                          e_.payload_align(elem_ty));
+          : e_.builder_.CreateLoad(elem_ty, e_.builder_.CreateGEP(elem_ty, first, index));
   emit_value_to_fmt_buf(buf, value, elem, true);
   index->addIncoming(e_.builder_.CreateAdd(index, llvm::ConstantInt::get(e_.i64_ty_, 1)),
                      e_.builder_.GetInsertBlock());
@@ -318,10 +316,7 @@ void Formatting::emit_place_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
     return;
   }
   llvm::Type* value_ty = e_.lower_type(ty);
-  llvm::Value* value =
-      value_ty->isVoidTy()
-          ? nullptr
-          : e_.builder_.CreateAlignedLoad(value_ty, place, e_.payload_align(value_ty));
+  llvm::Value* value = value_ty->isVoidTy() ? nullptr : e_.builder_.CreateLoad(value_ty, place);
 
   // Only text looks different when it is shown as code.
   if (ty != e_.hir_.types.str_ty() && ty != e_.hir_.types.string_ty() &&

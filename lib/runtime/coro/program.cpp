@@ -67,7 +67,7 @@ Scheduler& program_scheduler() {
 std::int64_t run_main_task(FrameHeader& first_frame, std::int64_t (*status_of)(void* result),
                            void* result) {
   Scheduler& scheduler = program_scheduler();
-  Task& main_task = new_task(0, nullptr);
+  Task& main_task = new_task(0, 1, nullptr);
   first_frame.task = &main_task;
   main_task.private_.frame = &first_frame;
   std::int64_t status = 0;

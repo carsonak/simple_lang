@@ -1,7 +1,6 @@
 /// @file
 /// @brief Values of type `Any` and of unions.
 
-#include "alignment.hpp"
 #include "cleanup.hpp"
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
@@ -38,17 +37,14 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty) {
   if (auto it = type_desc_cache_.find(tname); it != type_desc_cache_.end())
     return it->second;
   const std::uint64_t tid = fnv1a64(tname);
-  llvm::Type* ll_ty = lower_type(ty);
-  const auto& dl = mod_.getDataLayout();
-  const std::uint64_t sz = ll_ty->isVoidTy() ? 0 : dl.getTypeAllocSize(ll_ty);
-  const std::uint64_t align = ll_ty->isVoidTy() ? 1 : storage_alignment(dl, ll_ty).value();
+  const auto [size, align] = size_and_align(lower_type(ty));
 
   auto* desc_ty =
       llvm::StructType::get(ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_, i64_ty_, ptr_ty_});
   llvm::Value* name_ptr = make_global_cstr(tname);
   auto* init = llvm::ConstantStruct::get(
       desc_ty, {llvm::ConstantInt::get(i64_ty_, tid), llvm::cast<llvm::Constant>(name_ptr),
-                llvm::ConstantInt::get(i64_ty_, sz), llvm::ConstantInt::get(i64_ty_, align),
+                llvm::ConstantInt::get(i64_ty_, size), llvm::ConstantInt::get(i64_ty_, align),
                 llvm::ConstantInt::get(i64_ty_, is_boxed_in_any(ty) ? 1 : 0),
                 Formatting(*this).any_formatter(ty)});
   auto* gv = new llvm::GlobalVariable(mod_, desc_ty, true, llvm::GlobalValue::InternalLinkage, init,
@@ -102,7 +98,7 @@ llvm::Value* IrEmitter::emit_union_wrap(const HirUnionWrap& uw, TypeId union_ty)
   llvm::Value* tag_ptr = builder_.CreateStructGEP(u_ll, slot, 0);
   builder_.CreateStore(llvm::ConstantInt::get(i32_ty_, uw.member_index), tag_ptr);
   llvm::Value* pay_ptr = builder_.CreateStructGEP(u_ll, slot, 1);
-  builder_.CreateAlignedStore(payload, pay_ptr, payload_align(payload->getType()));
+  builder_.CreateStore(payload, pay_ptr);
   return builder_.CreateLoad(u_ll, slot);
 }
 

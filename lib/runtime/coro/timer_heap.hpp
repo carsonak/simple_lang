@@ -14,6 +14,7 @@
 #ifndef SLANG_RUNTIME_CORO_TIMER_HEAP_HPP
 #define SLANG_RUNTIME_CORO_TIMER_HEAP_HPP
 
+#include "../target_constants.hpp"
 #include "sync_layer.hpp"
 #include "wait_record.hpp"
 
@@ -28,7 +29,7 @@ namespace slang::rt {
 inline constexpr std::int64_t kNever = std::numeric_limits<std::int64_t>::max();
 
 /// @brief Deadlines, earliest first. See the head of this file.
-class alignas(64) TimerHeap {
+class alignas(kCacheLineBytes) TimerHeap {
 public:
   TimerHeap() = default;
   TimerHeap(const TimerHeap&) = delete;

@@ -55,8 +55,10 @@ void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
 /// @param ptr Block from slang_rt_region_alloc(), or null.
 /// @param old_size Size it was allocated with.
 /// @param new_size Size wanted.
-/// @return The block, aligned to 16; bytes after @p old_size are zero.
-void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size);
+/// @param align The alignment it was allocated with.
+/// @return The block; bytes after @p old_size are zero.
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size,
+                              size_t align);
 
 /// @brief Empties @p region for reuse: its memory stays with it, and the generation changes so that
 ///        anything left from before traps.

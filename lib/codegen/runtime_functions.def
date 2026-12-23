@@ -220,6 +220,7 @@ SLANG_RUNTIME_FUNCTION(slang_rt_shared_drop)
 SLANG_RUNTIME_FUNCTION(slang_rt_any_retain)
 SLANG_RUNTIME_FUNCTION(slang_rt_any_drop)
 SLANG_RUNTIME_FUNCTION(slang_rt_object_size)
+SLANG_RUNTIME_FUNCTION(slang_rt_object_align)
 SLANG_RUNTIME_FUNCTION(slang_rt_object_drop)
 SLANG_RUNTIME_FUNCTION(slang_rt_object_relocate)
 

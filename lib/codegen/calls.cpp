@@ -3,7 +3,6 @@
 
 #include "calls.hpp"
 
-#include "alignment.hpp"
 #include "channel_emitter.hpp"
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
@@ -274,14 +273,8 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
   if (call.callee_name == "__slang_active_region")
     return e_.builder_.CreateLoad(e_.ptr_ty_, e_.active_region_slot_);
   if (call.callee_name == "__slang_size_of" || call.callee_name == "__slang_align_of") {
-    llvm::Type* ty = e_.lower_type(call.type_arg);
-    const bool size = call.callee_name == "__slang_size_of";
-    // Nothing is stored for a type without values; it fits anywhere.
-    const std::uint64_t n =
-        ty->isVoidTy() ? (size ? 0 : 1)
-                       : (size ? e_.mod_.getDataLayout().getTypeAllocSize(ty).getFixedValue()
-                               : storage_alignment(e_.mod_.getDataLayout(), ty).value());
-    return llvm::ConstantInt::get(e_.i64_ty_, n);
+    const auto [size, align] = e_.size_and_align(e_.lower_type(call.type_arg));
+    return llvm::ConstantInt::get(e_.i64_ty_, call.callee_name == "__slang_size_of" ? size : align);
   }
   if (call.callee_name == "__slang_ptr_offset" && call.args.size() == 2) {
     llvm::Value* base = e_.emit_borrow(call.args[0].get());

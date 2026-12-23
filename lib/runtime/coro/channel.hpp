@@ -32,10 +32,11 @@ public:
   /// @brief Makes a channel, together with its queue in one block.
   /// @param capacity Length of the queue; 0 hands over directly.
   /// @param value_bytes Size of a value, a multiple of its alignment.
+  /// @param value_align Alignment of a value, a power of two.
   /// @param destroy_value Null when destroying a value needs nothing.
   /// @return The channel with one reference.
   [[nodiscard]] static Channel& make(std::size_t capacity, std::size_t value_bytes,
-                                     ValueDestructor destroy_value);
+                                     std::size_t value_align, ValueDestructor destroy_value);
 
   /// @brief Keeps the channel until one more drop_reference().
   void add_reference() noexcept {
@@ -109,8 +110,10 @@ public:
   /// @}
 
 private:
-  Channel(std::size_t capacity, std::size_t value_bytes, ValueDestructor destroy_value) noexcept
-      : capacity_(capacity), value_bytes_(value_bytes), destroy_value_(destroy_value) {}
+  Channel(std::size_t capacity, std::size_t value_bytes, std::byte* slots,
+          ValueDestructor destroy_value) noexcept
+      : capacity_(capacity), value_bytes_(value_bytes), slots_(slots),
+        destroy_value_(destroy_value) {}
 
   ~Channel() = default;
 
@@ -124,6 +127,7 @@ private:
 
   const std::size_t capacity_;
   const std::size_t value_bytes_;
+  std::byte* const slots_; // the queue, behind the channel in the same block
   const ValueDestructor destroy_value_;
   sync::Atomic<std::size_t> references_{1};
   sync::Lock lock_;

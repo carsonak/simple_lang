@@ -44,9 +44,10 @@ llvm::Value* IrEmitter::emit_shared_new(llvm::Type* type, llvm::Function* destro
   llvm::Value* dtor = destroy;
   if (dtor == nullptr)
     dtor = llvm::ConstantPointerNull::get(ptr_ty_);
+  const auto [size, align] = size_and_align(type);
   return builder_.CreateCall(
       rt_fn("slang_rt_shared_new"),
-      {llvm::ConstantInt::get(i64_ty_, mod_.getDataLayout().getTypeAllocSize(type)), dtor});
+      {llvm::ConstantInt::get(i64_ty_, size), llvm::ConstantInt::get(i64_ty_, align), dtor});
 }
 
 llvm::Function* IrEmitter::capture_env_dtor(const HirClosure& e, llvm::StructType* env_ty) {

@@ -121,13 +121,12 @@ llvm::Value* TaskEmitter::emit_start(const HirCall& call, TypeId result) {
 
   llvm::IRBuilder<>& b = e_.builder_;
   llvm::Type* type = e_.lower_type(result);
-  const std::uint64_t size =
-      type->isVoidTy() ? 0 : e_.mod_.getDataLayout().getTypeAllocSize(type).getFixedValue();
+  const auto [size, align] = e_.size_and_align(type);
   llvm::Value* destroy_result = llvm::ConstantPointerNull::get(e_.ptr_ty_);
   if (type_needs_drop(e_.hir_, result))
     destroy_result = CleanupEmitter(e_).region_dtor(result);
-  llvm::Value* task =
-      b.CreateCall(e_.rt_fn("slang_rt_task_new"), {b.getInt64(size), destroy_result}, "task");
+  llvm::Value* task = b.CreateCall(e_.rt_fn("slang_rt_task_new"),
+                                   {b.getInt64(size), b.getInt64(align), destroy_result}, "task");
   args.insert(args.begin(), b.CreateCall(e_.rt_fn("slang_rt_task_result"), {task}));
   llvm::Value* frame = b.CreateCall(first, args, "task.frame");
   b.CreateCall(e_.rt_fn("slang_rt_task_start"), {task, frame});

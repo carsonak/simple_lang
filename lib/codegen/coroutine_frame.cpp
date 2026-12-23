@@ -20,11 +20,6 @@ namespace slang::codegen {
 
 using namespace slang::hir;
 
-namespace {
-/// Alignment that every frame has; `llvm.coro.align` tells when one needs more.
-constexpr std::uint64_t kFrameAlign = 16;
-} // namespace
-
 llvm::Value* CoroutineFrame::header_field(std::uint64_t offset) {
   return e_.builder_.CreateConstInBoundsGEP1_64(e_.i8_ty_, e_.coro_header_, offset);
 }
@@ -55,7 +50,7 @@ llvm::Value* CoroutineFrame::emit_ramp(std::string_view name) {
 
   e_.coro_id_ = b.CreateCall(
       e_.llvm_fn("llvm.coro.id", token, {e_.i32_ty_, e_.ptr_ty_, e_.ptr_ty_, e_.ptr_ty_}),
-      {b.getInt32(kFrameAlign), e_.coro_header_, none, none});
+      {b.getInt32(0), e_.coro_header_, none, none}); // 0: `llvm.coro.align` tells the alignment
   llvm::Value* needs_memory =
       b.CreateCall(e_.llvm_fn("llvm.coro.alloc", e_.i1_ty_, {token}), {e_.coro_id_});
   b.CreateCondBr(needs_memory, alloc_bb, begin_bb);
@@ -96,7 +91,7 @@ void CoroutineFrame::begin(llvm::Function& fn, std::string_view name,
 
   e_.coro_header_ = e_.create_entry_alloca(
       llvm::ArrayType::get(e_.i8_ty_, SLANG_FRAME_HEADER_BYTES), "coro.header");
-  e_.coro_header_->setAlignment(llvm::Align(kFrameAlign));
+  e_.coro_header_->setAlignment(llvm::Align(SLANG_FRAME_HEADER_ALIGN));
   e_.coro_handle_ = emit_ramp(name);
   store_arguments();
 

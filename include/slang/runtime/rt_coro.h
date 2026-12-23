@@ -39,7 +39,7 @@ typedef void (*SlangValueDtor)(void* value);
 /// @brief Memory for a frame.
 /// @param size Bytes.
 /// @param align Power of two that the address has to be a multiple of.
-/// @return Block, never null, aligned to @p align and at least to 16 bytes.
+/// @return Block, never null, aligned to @p align and at least as any block of `malloc`.
 void* slang_rt_coro_alloc(size_t size, size_t align);
 /// @brief Frees a frame.
 /// @param ptr Block of slang_rt_coro_alloc().
@@ -102,12 +102,13 @@ void slang_rt_exit_wait_set(int64_t longest_ns, int64_t report_after_ns, int32_t
 
 /// @brief Makes a task for a call that is about to be made.
 /// @param result_size Bytes of its result.
+/// @param result_align Alignment that the result needs, a power of two.
 /// @param dtor Destroys a result that nobody takes, or null.
 /// @return The handle.
-SlangTask* slang_rt_task_new(size_t result_size, SlangValueDtor dtor);
+SlangTask* slang_rt_task_new(size_t result_size, size_t result_align, SlangValueDtor dtor);
 /// @brief Where the first function of a task puts its result.
 /// @param task The task.
-/// @return Address, aligned to 16 bytes.
+/// @return Address, aligned as asked for.
 void* slang_rt_task_result(SlangTask* task);
 /// @brief Lets a new task run.
 /// @param task Task of slang_rt_task_new().
@@ -143,10 +144,12 @@ SLANG_WAIT_OPERATION(void, slang_rt_task_drop, SlangTask* target);
 
 /// @brief Makes a channel.
 /// @param capacity Values it holds; 0 for handing over directly. Negative traps.
-/// @param value_size Bytes of a value.
+/// @param value_size Bytes of a value, a multiple of its alignment.
+/// @param value_align Alignment that a value needs, a power of two.
 /// @param dtor Destroys a value that nobody receives, or null.
 /// @return Channel with one reference.
-SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, SlangValueDtor dtor);
+SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, size_t value_align,
+                             SlangValueDtor dtor);
 /// @brief Adds a reference.
 /// @param ch Channel.
 void slang_rt_chan_retain(SlangChan* ch);

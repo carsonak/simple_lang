@@ -1,4 +1,5 @@
 set(sources
+    aligned_memory.cpp
     rt_panic.cpp
     rt_format.cpp
     rt_output.cpp

@@ -192,14 +192,19 @@ void slang_rt_os_cpu_time(int64_t* out_user, int64_t* out_system);
 
 /// @brief Allocates @p size bytes on the C heap (profile-tracked when `--profile=alloc`).
 /// @param size Byte count (`>= 1`).
+/// @param align Power of two that the address has to be a multiple of: `align_of` of what goes in.
 /// @return Newly allocated, zeroed memory. Without any left the program stops (`RT0003`).
-void* slang_rt_mem_alloc(int64_t size) SLANG_ALLOC_SIZE(1);
+void* slang_rt_mem_alloc(int64_t size, size_t align) SLANG_ALLOC_SIZE(1);
 
 /// @brief Reallocates @p ptr to @p new_size bytes.
 /// @param ptr Existing heap pointer (or `NULL`).
+/// @param old_size Size it was allocated with.
 /// @param new_size Target byte size.
-/// @return Reallocated pointer. Without memory left the program stops (`RT0003`).
-void* slang_rt_mem_realloc(void* ptr, int64_t new_size) SLANG_ALLOC_SIZE(2);
+/// @param align The alignment it was allocated with.
+/// @return Reallocated pointer; bytes after @p old_size hold anything. Without memory left the
+///         program stops (`RT0003`).
+void* slang_rt_mem_realloc(void* ptr, size_t old_size, int64_t new_size, size_t align)
+    SLANG_ALLOC_SIZE(3);
 
 /// @brief Frees a pointer previously returned by slang_rt_mem_alloc() / slang_rt_mem_realloc().
 /// @param ptr Heap pointer (`NULL`-safe).

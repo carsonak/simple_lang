@@ -1,7 +1,6 @@
 /// @file
 /// @brief LLVM types and the layout of enum payloads.
 
-#include "alignment.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/items.hpp"
@@ -111,14 +110,35 @@ void IrEmitter::define_enum(std::size_t idx) {
 llvm::Type* IrEmitter::payload_area(const std::vector<llvm::Type*>& payloads) {
   const llvm::DataLayout& dl = mod_.getDataLayout();
   std::uint64_t bytes = 1; // never empty, so that each has an address
-  llvm::Align align(8);
+  llvm::Align align = dl.getABITypeAlign(i64_ty_);
   for (llvm::Type* payload : payloads) {
     bytes = std::max(bytes, dl.getTypeAllocSize(payload).getFixedValue());
-    align = std::max(align, storage_alignment(dl, payload));
+    align = std::max(align, dl.getABITypeAlign(payload));
   }
   // The area is as aligned as its words, so a pointer to what it holds is like any other.
-  llvm::Type* word = builder_.getIntNTy(static_cast<unsigned>(align.value() * 8));
-  return llvm::ArrayType::get(word, llvm::divideCeil(bytes, align.value()));
+  llvm::Type* word = word_aligned_to(align);
+  return llvm::ArrayType::get(word,
+                              llvm::divideCeil(bytes, dl.getTypeAllocSize(word).getFixedValue()));
+}
+
+IrEmitter::SizeAndAlign IrEmitter::size_and_align(llvm::Type* type) const {
+  if (type->isVoidTy())
+    return {.size = 0, .align = 1};
+  const llvm::DataLayout& dl = mod_.getDataLayout();
+  return {.size = dl.getTypeAllocSize(type).getFixedValue(),
+          .align = dl.getABITypeAlign(type).value()};
+}
+
+llvm::Type* IrEmitter::word_aligned_to(llvm::Align align) {
+  const llvm::DataLayout& dl = mod_.getDataLayout();
+  // Not every target aligns an integer to its size, and none does so beyond 16 bytes.
+  for (const unsigned bits : {64U, 128U}) {
+    llvm::Type* word = builder_.getIntNTy(bits);
+    if (dl.getABITypeAlign(word) == align)
+      return word;
+  }
+  // The alignment comes from a vector, and any vector is aligned to its size.
+  return llvm::FixedVectorType::get(i8_ty_, static_cast<unsigned>(align.value()));
 }
 
 llvm::Type* IrEmitter::storage_type(TypeId id) {
@@ -145,20 +165,14 @@ llvm::Value* IrEmitter::load_enum_payload(llvm::Value* slot, std::uint32_t enum_
   llvm::Type* ty = lower_type(hir_.enums[enum_id].variants[variant].payload[field]);
   if (ty->isVoidTy())
     return nullptr;
-  return builder_.CreateAlignedLoad(ty, enum_payload_ptr(slot, enum_id, variant, field),
-                                    payload_align(ty));
+  return builder_.CreateLoad(ty, enum_payload_ptr(slot, enum_id, variant, field));
 }
 
 void IrEmitter::store_enum_payload(llvm::Value* slot, std::uint32_t enum_id, std::uint32_t variant,
                                    std::uint32_t field, llvm::Value* val) {
   if (val == nullptr || val->getType()->isVoidTy())
     return;
-  builder_.CreateAlignedStore(val, enum_payload_ptr(slot, enum_id, variant, field),
-                              payload_align(val->getType()));
-}
-
-llvm::Align IrEmitter::payload_align(llvm::Type* ty) const {
-  return storage_alignment(mod_.getDataLayout(), ty);
+  builder_.CreateStore(val, enum_payload_ptr(slot, enum_id, variant, field));
 }
 
 unsigned IrEmitter::member_slot(TypeId type, std::uint32_t index) {

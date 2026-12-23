@@ -22,7 +22,7 @@ namespace {
 class OwnedChannel {
 public:
   explicit OwnedChannel(std::size_t capacity)
-      : channel_(&Channel::make(capacity, sizeof(int), nullptr)) {}
+      : channel_(&Channel::make(capacity, sizeof(int), alignof(int), nullptr)) {}
 
   OwnedChannel(const OwnedChannel&) = delete;
   OwnedChannel& operator=(const OwnedChannel&) = delete;

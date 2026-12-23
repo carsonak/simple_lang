@@ -7,18 +7,8 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 
 namespace slang::rt::test {
-namespace {
-
-/// @brief Tells whether an address is a multiple of @p align.
-bool is_aligned(const void* block, std::size_t align) {
-  return reinterpret_cast<std::uintptr_t>(block) % align == 0;
-}
-
-} // namespace
-
 TEST_CASE("A frame is aligned as it needs, whatever was freed before", "[coro][memory]") {
   FrameMemory memory;
   constexpr std::array<std::size_t, 4> kAligns{1, 16, 64, 256};
@@ -31,7 +21,7 @@ TEST_CASE("A frame is aligned as it needs, whatever was freed before", "[coro][m
         for (void*& block : blocks[kind]) {
           block = memory.allocate(bytes, kAligns[kind]);
           CHECK(is_aligned(block, kAligns[kind]));
-          CHECK(is_aligned(block, FrameMemory::kAlign));
+          CHECK(is_aligned(block, kMallocAlign));
         }
       }
       // The next round finds the blocks of every alignment mixed.

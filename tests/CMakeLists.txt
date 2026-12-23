@@ -120,6 +120,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         test_runtime
         SOURCES
             runtime/coro/test_program_settings.cpp
+            runtime/test_aligned_memory.cpp
             runtime/test_trace.cpp
             runtime/test_utf8.cpp
             runtime/test_region_descriptors.cpp

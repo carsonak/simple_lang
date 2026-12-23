@@ -15,8 +15,8 @@ namespace slang::rt {
 /// @brief Memory for a frame.
 /// @param bytes Size.
 /// @param align Alignment that it needs, a power of two.
-/// @return Block aligned to @p align and at least to 16 bytes. Stops the program when there is
-/// none.
+/// @return Block aligned to @p align and at least to kMallocAlign. Stops the program when there is
+///         none.
 [[nodiscard]] void* allocate_block(std::size_t bytes, std::size_t align);
 
 /// @brief Takes a block back.
@@ -26,9 +26,11 @@ void free_block(void* block, std::size_t bytes) noexcept;
 
 /// @brief Makes a task that has no frame yet.
 /// @param result_bytes Room for the result of its first function.
+/// @param result_align Alignment that the result needs, a power of two.
 /// @param destroy_result Destroys a result that nobody takes; null when that needs nothing.
 /// @return Task in state `Queued`, in no queue, with two references.
-[[nodiscard]] Task& new_task(std::size_t result_bytes, ResultDestructor destroy_result);
+[[nodiscard]] Task& new_task(std::size_t result_bytes, std::size_t result_align,
+                             ResultDestructor destroy_result);
 
 } // namespace slang::rt
 

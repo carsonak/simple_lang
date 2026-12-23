@@ -90,7 +90,7 @@ llvm::Value* CoroutineCalls::emit_operation(std::string_view name,
   if (e_.coro_operation_ == nullptr) { // a function waits for one thing at a time
     e_.coro_operation_ = e_.create_entry_alloca(
         llvm::ArrayType::get(e_.i8_ty_, SLANG_WAIT_OPERATION_BYTES), "coro.operation");
-    e_.coro_operation_->setAlignment(llvm::Align(16));
+    e_.coro_operation_->setAlignment(llvm::Align(SLANG_WAIT_OPERATION_ALIGN));
   }
   std::vector<llvm::Value*> start_args{e_.coro_operation_, CoroutineFrame(e_).load_task()};
   start_args.insert(start_args.end(), args.begin(), args.end());
