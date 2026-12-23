@@ -20,6 +20,7 @@
 #include <llvm/IR/Module.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -77,25 +78,42 @@ std::string compile(const std::filesystem::path& path) {
   return written ? std::string() : written.error();
 }
 
+/// @brief Whether it is known how the C functions of a system take and give structs by value. If it
+///        is not, a program with such a function has to be rejected.
+enum class StructsInC : std::uint8_t {
+  Known,
+  Unknown
+};
+
+/// @brief Compiles the programs for the chosen target.
+/// @param structs What is known about its C functions.
+void check_programs(StructsInC structs) {
+  const std::vector<std::filesystem::path> programs = programs_without_imports();
+  CHECK(programs.size() > 100);
+  CHECK(std::ranges::contains(programs, "c_structs.run.sl", &std::filesystem::path::filename));
+  for (const std::filesystem::path& program : programs) {
+    INFO(program.string());
+    if (structs == StructsInC::Unknown && program.filename() == "c_structs.run.sl")
+      CHECK(compile(program) != "");
+    else
+      CHECK(compile(program) == "");
+  }
+}
+
 } // namespace
 
 // One case for each, so that they can run at the same time.
-#define SLANG_CHECK_PROGRAMS_FOR(name, triple)                                                     \
+#define SLANG_CHECK_PROGRAMS_FOR(name, triple, structs)                                            \
   TEST_CASE("Valid code for " name, "[codegen][target]") {                                         \
-    const std::vector<std::filesystem::path> programs = programs_without_imports();                \
-    CHECK(programs.size() > 100);                                                                  \
     const ChosenTarget chosen(triple);                                                             \
-    for (const std::filesystem::path& program : programs) {                                        \
-      INFO(program.string());                                                                      \
-      CHECK(compile(program) == "");                                                               \
-    }                                                                                              \
+    check_programs(structs);                                                                       \
   }
 
-SLANG_CHECK_PROGRAMS_FOR("aarch64", "aarch64-linux-gnu")
-SLANG_CHECK_PROGRAMS_FOR("i686", "i686-linux-gnu")
-SLANG_CHECK_PROGRAMS_FOR("armv7", "armv7-linux-gnueabihf")
-SLANG_CHECK_PROGRAMS_FOR("riscv64", "riscv64-linux-gnu")
-SLANG_CHECK_PROGRAMS_FOR("s390x", "s390x-linux-gnu")
+SLANG_CHECK_PROGRAMS_FOR("aarch64", "aarch64-linux-gnu", StructsInC::Known)
+SLANG_CHECK_PROGRAMS_FOR("i686", "i686-linux-gnu", StructsInC::Unknown)
+SLANG_CHECK_PROGRAMS_FOR("armv7", "armv7-linux-gnueabihf", StructsInC::Unknown)
+SLANG_CHECK_PROGRAMS_FOR("riscv64", "riscv64-linux-gnu", StructsInC::Unknown)
+SLANG_CHECK_PROGRAMS_FOR("s390x", "s390x-linux-gnu", StructsInC::Unknown)
 
 #undef SLANG_CHECK_PROGRAMS_FOR
 
