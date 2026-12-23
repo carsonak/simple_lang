@@ -14,10 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 
 namespace slang::rt {
 
@@ -28,14 +26,6 @@ struct TraceFrame {
   std::string file;           ///< Source file; empty without a line table.
   unsigned line = 0;          ///< Source line; 0 without a line table.
 };
-
-/// @brief Turns a symbol name into the spelling of the source.
-///
-/// `_.area` is `area` of the program's own module; `Pair__i64__str.fmt` is `Pair![i64, str].fmt`;
-/// `_xx` in a type argument is the character with hex code `xx`.
-/// @param symbol Name as linked.
-/// @return Name as written in the program.
-[[nodiscard]] std::string source_name(std::string_view symbol);
 
 /// @brief Writes one frame as `  at name (file:line)`, `  at name`, or `  at 0x... (no name)`.
 /// @param frame What is known about the frame.

@@ -2,6 +2,7 @@
 /// @brief How a trace spells names and frames, whatever a frame's code knows of itself.
 
 #include "rt_trace.hpp"
+#include "trace/symbol_names.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

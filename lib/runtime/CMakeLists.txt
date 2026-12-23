@@ -50,6 +50,10 @@ set(sources
     coro/wait_group.cpp
     coro/worker.cpp
     coro/worker_pool.cpp
+    trace/elf_image.cpp
+    trace/line_table.cpp
+    trace/program_symbols.cpp
+    trace/symbol_names.cpp
 )
 add_library(slang_rt STATIC ${sources})
 
