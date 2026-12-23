@@ -91,8 +91,8 @@ TEST_CASE("target: unknown, 32-bit and unusable choices are refused", "[driver][
 TEST_CASE("target: a system that nobody has tried gives a warning", "[driver][target]") {
   const Outcome untried = drive(Command::Build, Emit::Ir, "riscv64-linux-gnu");
   CHECK(untried.status == 0);
-  CHECK(untried.err.find("warning") != std::string::npos);
-  CHECK(untried.err.find("riscv64-linux-gnu") != std::string::npos);
+  CHECK(untried.err.contains("warning"));
+  CHECK(untried.err.contains("riscv64-linux-gnu"));
   CHECK(drive(Command::Build, Emit::Ir, "riscv64-linux-gnu", "", "fun main() {}\n", true).status ==
         1);
   CHECK(drive(Command::Build, Emit::Ir, "aarch64-linux-gnu", "", "fun main() {}\n", true).status ==
@@ -113,12 +113,11 @@ TEST_CASE("target: std.target has the numbers of the target", "[driver][target]"
   };
   const std::string plain = layout_for("x86_64-linux-gnu");
   INFO(plain);
-  CHECK(plain.find("struct Vector: size 16,") != std::string::npos);
-  CHECK(plain.find("struct Line: size 64,") != std::string::npos);
-  CHECK(plain.find("struct Pointer: size 64,") != std::string::npos);
-  CHECK(layout_for("x86_64-linux-gnu", "x86-64-v3").find("struct Vector: size 32,") !=
-        std::string::npos);
-  CHECK(layout_for("aarch64-linux-gnu").find("struct Line: size 128,") != std::string::npos);
+  CHECK(plain.contains("struct Vector: size 16,"));
+  CHECK(plain.contains("struct Line: size 64,"));
+  CHECK(plain.contains("struct Pointer: size 64,"));
+  CHECK(layout_for("x86_64-linux-gnu", "x86-64-v3").contains("struct Vector: size 32,"));
+  CHECK(layout_for("aarch64-linux-gnu").contains("struct Line: size 128,"));
   // Without vectors in every processor of the kind.
-  CHECK(layout_for("s390x-linux-gnu").find("struct Vector: size 16,") != std::string::npos);
+  CHECK(layout_for("s390x-linux-gnu").contains("struct Vector: size 16,"));
 }

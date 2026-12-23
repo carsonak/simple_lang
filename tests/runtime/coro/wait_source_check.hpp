@@ -23,6 +23,7 @@
 #ifndef SLANG_TESTS_RUNTIME_CORO_WAIT_SOURCE_CHECK_HPP
 #define SLANG_TESTS_RUNTIME_CORO_WAIT_SOURCE_CHECK_HPP
 
+#include "../../support/test_key.hpp"
 #include "coroutine_fixture.hpp"
 #include "explore.hpp"
 #include "scheduler_alone.hpp"
@@ -36,17 +37,15 @@ namespace slang::rt::test {
 
 /// @brief How long to search in scenarios with a whole scheduler, which take some hundred steps.
 ///
-/// The same orderings each time, so that a failure comes back. A second search is only worth its
-/// time with others: `SLANG_SIM_SEED_OFFSET=<n>` leaves out the exhaustive part, which would find
-/// the same again, and shifts the seeds of the random one.
+/// The exhaustive part finds the same each time, so one build in a run is enough for it, and the
+/// others set `SLANG_SIM_RANDOM_ONLY=1`. The random part starts from the key of the run.
 /// @return Options for sim::explore().
 inline sim::Options scheduler_search() {
   constexpr std::uint32_t kRandomRuns = 5'000;
-  const char* const text = std::getenv("SLANG_SIM_SEED_OFFSET");
-  const std::uint64_t offset = text == nullptr ? 0 : std::strtoull(text, nullptr, 10);
-  if (offset != 0)
-    return {.max_exhaustive_runs = 0, .random_runs = kRandomRuns, .first_seed = 1 + offset};
-  return {.max_exhaustive_runs = 60'000, .random_runs = kRandomRuns};
+  const bool is_random_only = std::getenv("SLANG_SIM_RANDOM_ONLY") != nullptr;
+  return {.max_exhaustive_runs = is_random_only ? 0U : 60'000U,
+          .random_runs = kRandomRuns,
+          .first_seed = 1 + std::uint64_t{test_support::test_key()}};
 }
 
 /// @brief A scheduler for scenarios.

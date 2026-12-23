@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests scripts/format.sh, scripts/lint_files.sh and scripts/lint.sh: each check has to accept a
-# small repository without mistakes, and to fail for one mistake of its kind.
+# small repository without mistakes, and to fail for one mistake of its kind. Also tests in which
+# order scripts/verify.sh builds and tests.
 # `mise run lint:files` runs it. Exit status: 0 when every check does so.
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
@@ -193,6 +194,72 @@ again 7 "a header still cannot be read"
 stand_ins 'a.cpp:1:1: warning: bad [a-check]\n/usr/a.h:1:1: error: worse\n' 1 # with options as at first
 again 8 "a source that does not compile"
 again 9 "a source that still does not compile"
+
+# stages <0|1> <what> <pattern of the call that fails, or -> [NAME=value...]: runs the debug, gcc and
+# release parts of scripts/verify.sh, with programs in place of CMake and CTest that note how they
+# were called in build/calls
+stages() {
+  local want="$1" what="$2" fails="$3" status=0 name
+  shift 3
+  mkdir -p programs build
+  for name in cmake ctest g++-15; do
+    # shellcheck disable=SC2016 # the text of a script, not a variable
+    printf '#!/bin/bash\necho "%s ${SLANG_TEST_KEY:-} $*" >> "%s/build/calls"\n' \
+      "$name" "$PWD" > "programs/$name"
+    printf '[[ "%s $*" != %s ]]\n' "$name" "$fails" >> "programs/$name"
+    chmod +x "programs/$name"
+  done
+  : > build/calls
+  # Without the settings of the run that this test may be a part of
+  env -u SLANG_TEST_KEY -u QUICK -u KEEP_GOING -u STRICT PATH="$PWD/programs:$PATH" \
+    PARTS="debug gcc release" "$@" scripts/verify.sh -j 1 > build/output 2>&1 || status=$?
+  if [[ "$status" != "$want" ]]; then
+    printf 'test_checks.sh: verify.sh, %s: ended with %s instead of %s\n' "$what" "$status" "$want"
+    cat build/output
+    wrong=1
+  fi
+}
+
+# called <what> <text>: the calls that stages() has noted, one letter for each, have to be these:
+# b a build, t tests, r tests that are repeated
+called() {
+  local calls
+  calls="$(sed -nE 's/^cmake .*--build.*/b/p; s/^ctest .*-L .*/r/p; s/^ctest .*/t/p' build/calls |
+    tr -d '\n')"
+  if [[ "$calls" != "$2" ]]; then
+    printf 'test_checks.sh: verify.sh, %s: it called %s instead of %s\n' "$1" "$calls" "$2"
+    cat build/calls
+    wrong=1
+  fi
+}
+
+fresh
+stages 0 "nothing fails" -
+called "every build comes before the tests" bbbtrrtt
+if [[ "$(grep '^ctest' build/calls | grep -- '-L\|preset debug' | cut -d' ' -f2 | sort -u | wc -l)" != 1 ]]; then
+  echo "test_checks.sh: verify.sh: a repeated test did not get the same key"
+  wrong=1
+fi
+first="$(grep '^ctest' build/calls)"
+stages 0 "a second run" -
+if [[ "$(grep '^ctest' build/calls)" == "$first" ]]; then
+  echo "test_checks.sh: verify.sh: two runs had the same key"
+  wrong=1
+fi
+stages 0 "the key of an earlier run" - SLANG_TEST_KEY="$(head -n 1 <<< "$first" | cut -d' ' -f2)"
+if [[ "$(grep '^ctest' build/calls)" != "$first" ]]; then
+  echo "test_checks.sh: verify.sh: the key of an earlier run did not repeat it"
+  wrong=1
+fi
+stages 0 "without repeats" - QUICK=1
+called "without repeats" bbbttt
+stages 1 "a build that fails" '"cmake --build --preset debug"'
+called "a build that fails hides no other, and no test runs" bbb
+stages 1 "a build that fails, and KEEP_GOING" '"cmake --build --preset debug"' KEEP_GOING=1
+called "tests of the build that failed do not run" bbbtt
+stages 1 "a test that fails" '"ctest --preset debug"*'
+called "no other tests after a failure" bbbt
+expect 1 "a part that does not exist" env PARTS=nothing scripts/verify.sh
 
 if [[ "$wrong" == 0 ]]; then echo "test_checks.sh: every check finds its mistake"; fi
 exit "$wrong"
