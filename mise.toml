@@ -81,7 +81,7 @@ run = "scripts/check_concurrency.sh"
 
 [tasks."test:changed"]
 description = "Build and run the tests of everything that is compiled again for what differs from main, or from CHANGED_SINCE"
-run = "SHORT=1 PARTS=short scripts/verify.sh"
+run = "SHORT=1 PARTS='short short-language' scripts/verify.sh"
 
 [tasks."test:gcc"]
 description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"

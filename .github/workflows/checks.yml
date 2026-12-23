@@ -39,8 +39,11 @@ jobs:
             packages: &compilers >-
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev
-          - name: Clang, with AddressSanitizer
+          - name: Tests of the C++ code, with AddressSanitizer
             parts: short
+            packages: *compilers
+          - name: Programs in the language, with AddressSanitizer
+            parts: short-language
             packages: *compilers
           - name: GCC
             parts: short-gcc

@@ -3,7 +3,7 @@
 #
 # Usage: scripts/verify.sh [ctest arguments]
 #   SHORT=1     the short checks, which take at most 15 minutes on one machine for each part:
-#               style files docs short short-gcc lint. `mise run ci` sets it.
+#               style files docs short short-language short-gcc lint. `mise run ci` sets it.
 #   PARTS="<part>..."  only these parts, in this order (default: all but the short ones):
 #     style     the format of all code, scripts and settings
 #     files     mistakes in everything but C++: scripts, the workflow, data, Markdown
@@ -13,9 +13,12 @@
 #     programs  compiled programs with --asan and --race; needs the debug build
 #     gcc       the debug build and its tests with the second compiler
 #     release   the optimised build and its tests
-#     short     a build with AddressSanitizer only, and the tests that the changes concern but for
-#               the fuzzers; and the programs of tests/lang/coroutines with --race
-#     short-gcc the same with the second compiler, and no sanitizer
+#     short     a build with AddressSanitizer only, and the tests of the C++ code that the changes
+#               concern, but for the fuzzers
+#     short-language
+#               the same build, and those tests that compile programs in the language: tests/lang,
+#               the examples in documents, and std; and tests/lang/coroutines with --race
+#     short-gcc both with the second compiler, and no sanitizer
 #     counts    instructions that the kernels take; needs the release build
 #   QUICK=1     run the debug tests once instead of three times
 #   STRICT=1    a missing program is a failure, instead of skipping what needs it
@@ -32,7 +35,7 @@ export CXX="${CXX:-clang++-21}"
 quick="${QUICK:-0}"
 failed=0
 full_parts="style files docs lint debug programs gcc release counts"
-short_parts="style files docs short short-gcc lint"
+short_parts="style files docs short short-language short-gcc lint"
 if [[ "${SHORT:-0}" == 1 ]]; then
   parts="${PARTS:-$short_parts}"
 else
@@ -125,35 +128,37 @@ with_gcc() {
 
 part_gcc() { with_gcc debug-gcc preset 1; }
 
-# short <preset>: builds and runs the tests that the changes concern, see
-# scripts/affected_tests.py. Returns 1 when there are none, or when something failed.
+# short <preset> <share>: builds and runs the tests that the changes concern, see
+# scripts/affected_tests.py, also for the share: language, parts or all. Returns 1 when there are
+# none, or when something failed.
 short() {
-  local name="$1" build="build/$1" targets=() list="$logs/tests-$1.txt"
-  if [[ -z "$CHANGED_SINCE" ]] || ! git merge-base HEAD "$CHANGED_SINCE" > /dev/null 2>&1; then
-    preset "$name" 1
-    return
-  fi
+  local name="$1" share="$2" build="build/$1" since="$CHANGED_SINCE" targets=()
+  local log="$1-$2" list="$logs/tests-$1-$2.txt"
+  if ! git merge-base HEAD "$since" > /dev/null 2>&1; then since=""; fi
   check "configure $name" "configure-$name" cmake --preset "$name" || return
-  mapfile -t targets < <(scripts/affected_tests.py targets "$build" "$CHANGED_SINCE" || echo failed)
+  mapfile -t targets < <(scripts/affected_tests.py targets "$share" "$build" "$since" || echo failed)
   if [[ "${#targets[@]}" == 0 || -z "${targets[0]}" ]]; then
-    say skipped "$name: no test is concerned by what differs from $CHANGED_SINCE"
+    say skipped "$log: no test is concerned by what differs from $since"
     return 1
   fi
-  check "build $name, ${#targets[@]} programs" "build-$name" \
+  check "build $log, ${#targets[@]} programs" "build-$log" \
     cmake --build --preset "$name" --target "${targets[@]}" || return
-  check "tests of $name" "select-$name" bash -c \
-    'scripts/affected_tests.py tests "$1" "$2" > "$3"' _ "$build" "$CHANGED_SINCE" "$list" || return
-  check "test $name, $(wc -l < "$list") tests that the changes concern" "test-$name-1" \
+  check "tests of $log" "select-$log" bash -c \
+    'scripts/affected_tests.py tests "$1" "$2" "$3" > "$4"' _ "$share" "$build" "$since" "$list" ||
+    return
+  check "test $log, $(wc -l < "$list") tests that the changes concern" "test-$log-1" \
     ctest --preset "$name" "${ctest_args[@]}" --no-tests=error --tests-from-file "$list"
 }
 
-part_short() {
-  short short || return 0
+part_short() { short short parts; }
+
+part_short-language() {
+  short short language || return 0
   check "tests/lang/coroutines with --race" short-race \
     build/short/tests/lang/slang_lang_tests --race tests/lang/coroutines
 }
 
-part_short-gcc() { with_gcc short-gcc short; }
+part_short-gcc() { with_gcc short-gcc short all; }
 
 # Without precompiled headers, so that every file includes what it uses
 part_release() { preset release 1 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON; }

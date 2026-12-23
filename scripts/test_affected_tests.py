@@ -3,7 +3,7 @@
 
 import sys
 
-from affected_tests import Selection, compiled_again
+from affected_tests import Selection, belongs_to, compiled_again
 
 SOURCES = {
     "include/slang/parser/parser.hpp": '#include "slang/parser/token.hpp"\n',
@@ -71,6 +71,10 @@ def main() -> int:
             (False, True, False),
         ),
     ]
+    for program, language in (("tools/slangc/slangc", True), ("tests/test_parser", False)):
+        shares = [belongs_to(share, program) for share in ("language", "parts", "all")]
+        results.append(expect(f"the share of {program}", shares, [language, not language, True]))
+
     if all(results):
         print("test_affected_tests.py: all cases passed")
 

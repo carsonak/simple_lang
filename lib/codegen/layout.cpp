@@ -1,6 +1,7 @@
 /// @file
 /// @brief LLVM types and the layout of enum payloads.
 
+#include "alignment.hpp"
 #include "ir_emitter_impl.hpp"
 
 #include "slang/hir/items.hpp"
@@ -10,6 +11,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Support/MathExtras.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -97,14 +99,26 @@ void IrEmitter::define_enum(std::size_t idx) {
   if (enum_defined_[idx])
     return;
   enum_defined_[idx] = true;
-  std::uint64_t max_words = 1;
+  std::vector<llvm::Type*> payloads;
   for (const auto& v : hir_.enums[idx].variants) {
     for (const TypeId p : v.payload)
       ensure_sized(p);
-    const std::uint64_t bytes = mod_.getDataLayout().getTypeAllocSize(variant_type(v));
-    max_words = std::max(max_words, (bytes + 7) / 8);
+    payloads.push_back(variant_type(v));
   }
-  enum_types_[idx]->setBody({i32_ty_, llvm::ArrayType::get(i64_ty_, max_words)});
+  enum_types_[idx]->setBody({i32_ty_, payload_area(payloads)});
+}
+
+llvm::Type* IrEmitter::payload_area(const std::vector<llvm::Type*>& payloads) {
+  const llvm::DataLayout& dl = mod_.getDataLayout();
+  std::uint64_t bytes = 1; // never empty, so that each has an address
+  llvm::Align align(8);
+  for (llvm::Type* payload : payloads) {
+    bytes = std::max(bytes, dl.getTypeAllocSize(payload).getFixedValue());
+    align = std::max(align, storage_alignment(dl, payload));
+  }
+  // The area is as aligned as its words, so a pointer to what it holds is like any other.
+  llvm::Type* word = builder_.getIntNTy(static_cast<unsigned>(align.value() * 8));
+  return llvm::ArrayType::get(word, llvm::divideCeil(bytes, align.value()));
 }
 
 llvm::Type* IrEmitter::storage_type(TypeId id) {
@@ -144,7 +158,7 @@ void IrEmitter::store_enum_payload(llvm::Value* slot, std::uint32_t enum_id, std
 }
 
 llvm::Align IrEmitter::payload_align(llvm::Type* ty) const {
-  return std::min(mod_.getDataLayout().getABITypeAlign(ty), llvm::Align(8));
+  return storage_alignment(mod_.getDataLayout(), ty);
 }
 
 unsigned IrEmitter::member_slot(TypeId type, std::uint32_t index) {
@@ -202,19 +216,10 @@ llvm::Type* IrEmitter::lower_type(TypeId id) {
         } else if constexpr (std::is_same_v<T, UnionType>) {
           if (auto it = union_types_.find(id); it != union_types_.end())
             return it->second;
-          const auto& dl = mod_.getDataLayout();
-          std::uint64_t max_bytes = 8;
-          for (TypeId m : t.members) {
-            llvm::Type* mty = lower_type(m);
-            if (!mty->isVoidTy()) {
-              const std::uint64_t sz = dl.getTypeAllocSize(mty);
-              if (sz > max_bytes)
-                max_bytes = sz;
-            }
-          }
-          const std::uint64_t max_words = std::max<std::uint64_t>(1, (max_bytes + 7) / 8);
-          auto* sty =
-              llvm::StructType::get(ctx_, {i32_ty_, llvm::ArrayType::get(i64_ty_, max_words)});
+          std::vector<llvm::Type*> payloads;
+          for (const TypeId member : t.members)
+            payloads.push_back(storage_type(member));
+          auto* sty = llvm::StructType::get(ctx_, {i32_ty_, payload_area(payloads)});
           union_types_[id] = sty;
           return sty;
         } else {

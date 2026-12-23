@@ -219,12 +219,18 @@ public:
   /// @return Emitted value or status.
   unsigned member_slot(TypeId type, std::uint32_t index);
 
-  /// @brief Sets the LLVM body of enum @p idx: `{ i32 tag, [N x i64] }`.
+  /// @brief Sets the LLVM body of enum @p idx: `{ i32 tag, [N x word] }`.
   ///
-  /// N covers the largest variant. Each variant views that area as a struct of its payload types
-  /// (see variant_type()).
+  /// The area covers the largest variant, see payload_area(). Each variant views that area as a
+  /// struct of its payload types (see variant_type()).
   /// @param idx Input parameter.
   void define_enum(std::size_t idx);
+
+  /// @brief The part of an enum or union that holds the value of one of its variants or members.
+  /// @param payloads What it may hold.
+  /// @return Array of integers, large enough for each of @p payloads and as aligned as the one that
+  ///         needs it most, at least to 8 bytes.
+  llvm::Type* payload_area(const std::vector<llvm::Type*>& payloads);
 
   /// @brief Lowers a type for use as a member; unit becomes a placeholder byte.
   /// @param id Input parameter.
@@ -264,9 +270,9 @@ public:
   void store_enum_payload(llvm::Value* slot, std::uint32_t enum_id, std::uint32_t variant,
                           std::uint32_t field, llvm::Value* val);
 
-  /// @brief Alignment guaranteed for @p ty inside an 8-byte-aligned payload area.
-  /// @param ty Input parameter.
-  /// @return Emitted value or status.
+  /// @brief Alignment of a value in a payload area, which is that of its type.
+  /// @param ty Type of the value.
+  /// @return What a load or store may expect.
   llvm::Align payload_align(llvm::Type* ty) const;
 
   /// @brief `lower_type`.

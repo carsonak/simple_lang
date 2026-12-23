@@ -9,12 +9,20 @@ type Wide = Simd![u64, 8];
 
 struct Pair { tag: u8; wide: Wide; }
 enum Either { Number(u8), Vector(Wide) }
+enum Large { Small(u8), Two(u8, i128) }
 
 @[noinline]
 fun wide(n: i64) -> Wide { return Wide.splat(n as u64); }
 
 @[noinline]
 fun sum(w: *Wide) -> u64 { return w.reduce_add(); }
+
+@[noinline]
+fun next(n: *i128) -> i128 { return n.* + 1; }
+
+fun next_of(either: Union![i128, bool]) -> i128 {
+    return match either { n: i128 => next(n.&), _b: bool => 0 };
+}
 
 @[noinline]
 fun pair(n: i64) -> Pair { return Pair.{ tag: 1, wide: wide(n) }; }
@@ -52,4 +60,20 @@ fun main() {
         Either.Vector(w) => println(f"{sum(w.&)}"),
         Either.Number(n) => println(f"{n}"),
     }
+
+    // An `i128` needs all 16 bytes of alignment too: behind the counter of an `Rc` or `Arc`, and
+    // behind the tag of an enum or union.
+    const counted = core.Rc(wide(1));
+    const number = core.Rc(41 as i128);
+    const number_shared = core.Arc(42 as i128);
+    println(f"{sum(counted.*.&)} {next(number.*.&)} {next(number_shared.*.&)}");
+    println(f"{size_of![Large]()} {align_of![Large]()} {size_of![Option![i64]]()} {align_of![Option![i64]]()}");
+    const larges = [Large.Two(1, 50), Large.Small(2), Large.Two(3, 60)];
+    for l <- larges {
+        match l {
+            Large.Two(_, n) => println(f"{next(n.&)}"),
+            Large.Small(n) => println(f"{n}"),
+        }
+    }
+    println(f"{next_of(70 as i128)} {next_of(true)}");
 }

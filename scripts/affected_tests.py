@@ -6,10 +6,14 @@ each program that contains one of these sources. Programs and documents that a t
 while it runs are looked at too. What this cannot see is code that relies on something which a
 change breaks elsewhere, without being compiled again; the full checks run every test.
 
-    affected_tests.py targets <build folder> <revision>   the programs to build
-    affected_tests.py tests <build folder> <revision>     the names of the tests, once built
+    affected_tests.py targets <share> <build folder> <revision>   the programs to build
+    affected_tests.py tests <share> <build folder> <revision>     the names of the tests, once built
 
 Changes are counted from where HEAD left the revision, together with those not committed.
+Everything counts as changed when the revision is empty.
+
+Two machines can share the work. `language` is what compiles programs in the language: tests/lang,
+the examples in documents, and std. `parts` is the rest, mostly the tests of the C++ code.
 """
 
 from __future__ import annotations
@@ -28,6 +32,8 @@ EVERYTHING = re.compile(
     r"(.*/)?CMakeLists\.txt|CMakePresets\.json|cmake/.*|lib/pch/.*"
     r"|scripts/(verify\.sh|tools\.sh|affected_tests\.py)"
 )
+# The programs that make up the share `language`
+LANGUAGE = ("slang_lang_tests", "slangc")
 # No test reads these
 NOTHING = re.compile(
     r"scripts/.*|\.[^/]*|\.github/.*|mise\.toml|ruff\.toml|Doxyfile|LICENSE"
@@ -114,6 +120,11 @@ class Selection:
         return any(re.fullmatch(pattern, name) for pattern in self.names)
 
 
+def belongs_to(share: str, program: str) -> bool:
+    """Whether a program, or a test that starts it, is in this share of the work."""
+    return share == "all" or (share == "language") == (PurePosixPath(program).name in LANGUAGE)
+
+
 def output_of(*command: str, folder: Path | None = None) -> str:
     """Runs a program and gives what it prints."""
     return subprocess.run(command, cwd=folder, check=True, capture_output=True, text=True).stdout
@@ -162,11 +173,15 @@ def tests(build: Path) -> list[tuple[str, str]]:
 
 def main(arguments: list[str]) -> int:
     """Prints targets or tests, one on each line."""
-    if len(arguments) != 3 or arguments[0] not in ("targets", "tests"):
+    if (
+        len(arguments) != 4
+        or arguments[0] not in ("targets", "tests")
+        or arguments[1] not in ("language", "parts", "all")
+    ):
         print(__doc__, file=sys.stderr)
         return 2
 
-    what, folder, revision = arguments
+    what, share, folder, revision = arguments
     build = Path(folder).resolve()
     paths = output_of("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     sources = {
@@ -174,7 +189,9 @@ def main(arguments: list[str]) -> int:
         for path in paths.split("\0")
         if path.endswith(CODE) and Path(path).is_file()
     }
-    selection = Selection(changed_files(revision), sources)
+    # A file that changes everything stands for a missing revision
+    changed = changed_files(revision) if revision else ["CMakePresets.json"]
+    selection = Selection(changed, sources)
     made = programs(build)
     concerned = {name for name, inputs in made.items() if selection.concerns_program(inputs)}
 
@@ -184,10 +201,12 @@ def main(arguments: list[str]) -> int:
             wanted = ("slang_lang_tests", "test_lang_runner", "slangc")
             concerned |= {name for name in made if PurePosixPath(name).name in wanted}
 
-        print("\n".join(sorted(concerned)))
+        print("\n".join(sorted(name for name in concerned if belongs_to(share, name))))
     else:
         for name, program in tests(build):
-            if program in concerned or selection.concerns_test(name):
+            if (program in concerned or selection.concerns_test(name)) and belongs_to(
+                share, program
+            ):
                 print(name)
 
     return 0
