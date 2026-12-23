@@ -1,6 +1,7 @@
 /// @file
 /// @brief system_process.hpp for Linux.
 
+#include "kept_errno.hpp"
 #include "sync_layer.hpp"
 #include "system_io.hpp"
 #include "system_process.hpp"
@@ -141,11 +142,10 @@ sync::Atomic<bool> g_watches_stops{false};
 std::array<struct sigaction, 2> g_before_watching;
 
 void on_stop_signal(int signal) {
-  const int saved = errno;
+  const KeptErrno kept;
   const char kind = signal == SIGINT ? 0 : 1;
   // A full pipe already has more requests than anybody has read.
   [[maybe_unused]] const ssize_t written = ::write(g_stop_pipe.load(), &kind, 1);
-  errno = saved;
 }
 
 } // namespace

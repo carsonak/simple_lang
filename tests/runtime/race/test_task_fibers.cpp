@@ -6,6 +6,8 @@
 
 #include "coroutine_fixture.hpp"
 #include "semaphore.hpp"
+#include "system_io.hpp"
+#include "system_process.hpp"
 #include "task_fiber.hpp"
 
 #include <catch2/catch_template_test_macros.hpp>
@@ -13,8 +15,10 @@
 
 #include <array>
 #include <atomic>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <unistd.h>
 #include <vector>
 
 using namespace slang::rt;
@@ -268,4 +272,28 @@ TEST_CASE("A thread that a task has caused to start is in no order with the task
     (void)co_await join(starts);
   });
   CHECK(reports > 0);
+}
+
+TEST_CASE("A signal that arrives in another task than the one before is not reported", "[race]") {
+  // Both the handler and a failed read use errno, which belongs to the thread and not to a task.
+  int requests = -1;
+  REQUIRE(watch_stop_requests(requests) == 0);
+  const int reports = reports_of(1, [&]() -> TestCoroutine {
+    const auto fail_to_read = []() -> TestCoroutine {
+      std::array<std::uint8_t, 1> room{};
+      REQUIRE(read_now(-1, room) < 0);
+      co_return;
+    };
+    const auto interrupt = []() -> TestCoroutine {
+      REQUIRE(std::raise(SIGINT) == 0);
+      co_return;
+    };
+    Task* const reads = spawn(fail_to_read());
+    Task* const interrupts = spawn(interrupt());
+    (void)co_await join(reads);
+    (void)co_await join(interrupts);
+  });
+  restore_stop_signals();
+  ::close(requests);
+  CHECK(reports == 0);
 }
