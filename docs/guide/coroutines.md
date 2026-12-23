@@ -296,7 +296,7 @@ the stove is off
 the house is safe
 ```
 
-`cancel` does not tear the task down in the middle of a line. The task ends the next time it waits or a loop starts over, and its [destructors](ownership.md#one-owner) run as always. `cancel` returns when they are done, so nothing is left behind.
+`cancel` does not tear the task down in the middle of a line. The task ends the next time it waits or a loop starts over, and its [destructors](ownership.md#values-that-belong-to-somebody) run as always. `cancel` returns when they are done, so nothing is left behind.
 
 The same happens when a task goes away without `wait`, for example because the function that started it returns early after an error. A task never outlives the place that keeps it, unless you detach it.
 
