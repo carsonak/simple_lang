@@ -3,10 +3,12 @@
 
 #include "worker.hpp"
 
+#include "../rt_unwatched.hpp"
 #include "monitor.hpp"
 #include "race_view.hpp"
 #include "running_calls.hpp"
 #include "scheduler.hpp"
+#include "task_fiber.hpp"
 #include "turn_hooks.hpp"
 
 #include <cassert>
@@ -38,12 +40,14 @@ Worker* Worker::current() noexcept {
 }
 
 void Worker::run_thread() {
+  comes_before(this); // the tasks that it will run
   const Hidden from_race_detector;
   on_worker_thread_began();
   run_tasks(nullptr);
 }
 
 void Worker::run(const sync::Atomic<bool>* leave) {
+  comes_before(this); // as in run_thread()
   const Hidden from_race_detector;
   run_tasks(leave);
 }
@@ -74,42 +78,28 @@ void Worker::run_tasks(const sync::Atomic<bool>* leave) {
 }
 
 void Worker::run_turn(Task& task) {
-  const Shown to_race_detector;
-  comes_after(&task);
   running_task_.store(&task, std::memory_order_relaxed);
   begin_watch();
   task.begin_running();
-  on_turn_begins(task);
+  const TaskFiber fiber = task.private_.fiber; // the task may be gone before the fiber can go
   for (bool goes_on = true; goes_on;) {
-    const FrameHeader& frame = *task.private_.frame;
-    functions_of(frame).resume(frame.handle);
-    if (task.private_.stop_reason == StopReason::SwitchFrame)
-      continue;
-    comes_before(&task);
-    on_turn_ends(task); // below it may be gone at any moment
-    switch (task.private_.stop_reason) {
+    on_turn_begins(task);
+    fiber.run([](Worker& worker, Task& turn) { worker.run_until_stop(turn); }, *this, task);
+    // Only now may another worker go on with it, or its stack would have two users.
+    goes_on = false;
+    switch (last_stop_) {
     case StopReason::Waits:
       goes_on = !task.settle_into_wait();
-      if (goes_on)
-        on_turn_begins(task);
       break;
     case StopReason::Yields:
       on_task_yields();
       task.return_to_queue();
       scheduler_.submit(task, Placement::Last);
-      goes_on = false;
       break;
-    case StopReason::Ends: {
-      // A called function is destroyed by its caller, the first one here.
-      const FrameHeader& first = *task.private_.frame;
-      functions_of(first).destroy(first.handle);
-      const bool is_main = task.private_.is_main;
-      task.finish();
-      has_ended_main_ = is_main;
-      goes_on = false;
+    case StopReason::Ends:
+      fiber.end();
       break;
-    }
-    case StopReason::SwitchFrame:
+    case StopReason::SwitchFrame: // not left for this
       break;
     }
   }
@@ -117,7 +107,32 @@ void Worker::run_turn(Task& task) {
   running_task_.store(nullptr, std::memory_order_relaxed);
 }
 
-bool Worker::should_yield() noexcept {
+void Worker::run_until_stop(Task& task) {
+  comes_after(this); // or what the start of the thread has written would seem to be raced for
+  comes_after(&task);
+  const Task::Private& state = task.private_;
+  do {
+    const FrameHeader& frame = *state.frame;
+    functions_of(frame).resume(frame.handle);
+  } while (state.stop_reason == StopReason::SwitchFrame);
+  const StopReason reason = state.stop_reason;
+  comes_before(&task); // the next turn; after the last look at the task
+  {
+    const Hidden from_race_detector; // this is the thread's
+    last_stop_ = reason;
+    has_ended_main_ = reason == StopReason::Ends && state.is_main;
+    on_turn_ends(task); // below it may be gone at any moment
+  }
+  if (reason != StopReason::Ends)
+    return;
+  // A called function is destroyed by its caller, the first one here.
+  const FrameHeader& first = *state.frame;
+  functions_of(first).destroy(first.handle);
+  task.finish();
+}
+
+// Hiding would cost more than the question, which every turn of a loop asks.
+SLANG_RT_UNWATCHED bool Worker::should_yield() noexcept {
   const SchedulerSettings& settings = scheduler_.settings();
   if (settings.seed != 0)
     return random() % kChecksPerRandomYield == 0;
@@ -170,7 +185,7 @@ WorkerPool& Worker::pool() noexcept {
   return scheduler_.pool();
 }
 
-std::uint64_t Worker::random() noexcept {
+SLANG_RT_UNWATCHED std::uint64_t Worker::random() noexcept {
   // xorshift64*: a few instructions, and good enough to spread work.
   random_state_ ^= random_state_ >> 12;
   random_state_ ^= random_state_ << 25;

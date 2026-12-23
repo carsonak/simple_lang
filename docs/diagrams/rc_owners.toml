@@ -1,0 +1,56 @@
+title = "Two readers own one book, and the count is 2. When Bob ends, the count is 1. When Ann ends, the count is 0 and drop runs."
+
+[[groups]]
+label = "both are reading"
+rows = [
+  [
+    { id = "ann", title = "`ann.book`", accent = "emerald" },
+    { id = "bob", title = "`bob.book`", accent = "cyan" },
+  ],
+  [
+    { id = "two", title = "`Book`", badge = "2 OWNERS", accent = "blue", lines = [
+      "`\"Atlas\"`",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "Bob's block ends"
+rows = [
+  [
+    { id = "ann1", title = "`ann.book`", accent = "emerald" },
+  ],
+  [
+    { id = "one", title = "`Book`", badge = "1 OWNER", accent = "blue", lines = [
+      "`\"Atlas\"`",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "`main` ends"
+rows = [
+  [
+    { id = "nobody", title = "nobody", faded = true },
+  ],
+  [
+    { id = "none", title = "`Book`", badge = "0 OWNERS", faded = true, accent = "rose", lines = [
+      "`drop` runs",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "ann.bottom"
+to = "two.top"
+accent = "emerald"
+
+[[edges]]
+from = "bob.bottom"
+to = "two.top"
+accent = "cyan"
+
+[[edges]]
+from = "ann1.bottom"
+to = "one.top"
+accent = "emerald"

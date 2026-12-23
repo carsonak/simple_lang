@@ -7,6 +7,7 @@
 # runtime, use-designated-initializers every row of a table such as the keywords, and
 # use-std-print the last words of a program that has failed, which must not allocate.
 # bugprone-branch-clone finds the lists of types where neighbours are treated alike.
+# bugprone-signed-bitwise is about shifts of signed numbers, which C++20 has defined.
 # concurrency-mt-unsafe is about getenv(), and nothing here changes the environment.
 Checks: >-
   -*,
@@ -16,6 +17,7 @@ Checks: >-
   -bugprone-exception-escape,
   -bugprone-multi-level-implicit-pointer-conversion,
   -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
   clang-analyzer-*,
   -clang-analyzer-optin.performance.Padding,
   concurrency-*,

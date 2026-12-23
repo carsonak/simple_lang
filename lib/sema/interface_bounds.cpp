@@ -47,7 +47,7 @@ std::string Bounds::signature_text(std::span<const TypeId> params, TypeId ret) c
   std::string out = "fun(";
   for (std::size_t i = 0; i < params.size(); ++i)
     out += (i == 0 ? "" : ", ") + a_.mod_.types.to_string(params[i]);
-  out += ")";
+  out += ')';
   if (ret != a_.mod_.types.void_ty())
     out += " -> " + a_.mod_.types.to_string(ret);
   return out;

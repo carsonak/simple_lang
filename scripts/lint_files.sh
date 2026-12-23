@@ -15,6 +15,7 @@
 #     modes       scripts that cannot be run, and other files that can
 #     paths       folders of somebody's own computer
 #     markdown    broken Markdown, with markdownlint
+#     diagrams    pictures of the documentation that do not fit their description
 #   STRICT=1  a missing program is a failure, instead of skipping its check
 # Exit status: 0 without findings, 1 with some, 2 when it could not run.
 # shellcheck disable=SC2329 # the loop at the end calls each check_... by its name
@@ -136,7 +137,11 @@ check_markdown() {
   return "${PIPESTATUS[1]}"
 }
 
-all=(shell python scripts workflow data go whitespace modes paths markdown)
+check_diagrams() {
+  python3 scripts/diagrams --check
+}
+
+all=(shell python scripts workflow data go whitespace modes paths markdown diagrams)
 if [[ $# -gt 0 ]]; then all=("$@"); fi
 for name in "${all[@]}"; do
   if ! declare -F "check_$name" > /dev/null; then

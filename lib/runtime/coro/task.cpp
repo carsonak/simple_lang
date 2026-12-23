@@ -140,6 +140,7 @@ void Task::end_wait() {
 }
 
 void Task::wake_after_claim() {
+  comes_before(this); // also when it has not stopped yet and is in no queue
   TaskState state = state_.load(std::memory_order_acquire);
   for (;;) {
     assert(state == TaskState::Running || state == TaskState::Suspended);

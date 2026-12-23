@@ -37,9 +37,9 @@ fun widths() -> i24 {
   CHECK_FALSE(diag.has_errors());
 
   const std::string hir_text = format_hir(mod);
-  CHECK(hir_text.find("const SMALL: i64 = 42;") != std::string::npos);
-  CHECK(hir_text.find("const HUGE: bigint = 100000000000000000000000000000;") != std::string::npos);
-  CHECK(hir_text.find("const BASE62_BIG: bigint") != std::string::npos);
+  CHECK(hir_text.contains("const SMALL: i64 = 42;"));
+  CHECK(hir_text.contains("const HUGE: bigint = 100000000000000000000000000000;"));
+  CHECK(hir_text.contains("const BASE62_BIG: bigint"));
 
   const auto found = std::ranges::find(mod.functions, "widths", &HirFunction::name);
   REQUIRE(found != mod.functions.end());
@@ -49,7 +49,7 @@ fun widths() -> i24 {
   CHECK(mod.types.to_string(fn.locals[2].type) == "bigint");
   CHECK(mod.types.to_string(fn.locals[3].type) == "i64");
   // bigint local gets an elaborated drop at block exit.
-  CHECK(hir_text.find("drop %2 : bigint via slang_rt_bigint_drop;") != std::string::npos);
+  CHECK(hir_text.contains("drop %2 : bigint via slang_rt_bigint_drop;"));
 }
 
 TEST_CASE(
@@ -104,8 +104,8 @@ fun call_metric![T: Metric](val: T) -> i64 {
   CHECK_FALSE(diag.has_errors());
 
   const std::string hir_text = format_hir(mod);
-  CHECK(hir_text.find("fun call_metric__Vec2(") != std::string::npos);
-  CHECK(hir_text.find("[mono]") != std::string::npos);
+  CHECK(hir_text.contains("fun call_metric__Vec2("));
+  CHECK(hir_text.contains("[mono]"));
 }
 
 TEST_CASE("Sema elaborates reverse-lexical Drops, Region dominance elision, allocates, and dual "
@@ -138,11 +138,11 @@ fun workflow(ch: Chan![i64]) -> i64 {
   CHECK_FALSE(diag.has_errors());
 
   const std::string hir_text = format_hir(mod);
-  CHECK(hir_text.find("fun async_leaf(") != std::string::npos);
-  CHECK(hir_text.find("[dual=$sync/$coro]") != std::string::npos);
-  CHECK(hir_text.find("[allocates]") != std::string::npos);
+  CHECK(hir_text.contains("fun async_leaf("));
+  CHECK(hir_text.contains("[dual=$sync/$coro]"));
+  CHECK(hir_text.contains("[allocates]"));
   // Dominance elides generation check inside enclosing region block.
-  CHECK(hir_text.find(".*[elided]") != std::string::npos);
+  CHECK(hir_text.contains(".*[elided]"));
   // f2 drops before f1 (reverse declaration order).
   const auto pos_f2 = hir_text.find("drop %2 : File via File.drop;");
   const auto pos_f1 = hir_text.find("drop %1 : File via File.drop;");
@@ -332,8 +332,8 @@ TEST_CASE("An unmet interface lists what is wrong, once", "[sema][diag]") {
   REQUIRE(diag.diagnostics().size() == 1);
   const auto& d = diag.diagnostics().front();
   CHECK(d.code == slang::diag::Code::S0008);
-  CHECK(d.hint.find("missing method 'area': fun() -> i64") != std::string::npos);
-  CHECK(d.hint.find("'name' is fun() -> i64, not fun() -> str") != std::string::npos);
+  CHECK(d.hint.contains("missing method 'area': fun() -> i64"));
+  CHECK(d.hint.contains("'name' is fun() -> i64, not fun() -> str"));
 }
 
 TEST_CASE("Raw memory and C functions need @[unsafe]", "[sema][diag][unsafe]") {
@@ -374,8 +374,7 @@ TEST_CASE("A Region is an ordinary value until a block activates it", "[sema][di
   // The active region stays in its block.
   CHECK(error_codes("fun f() { const q = region p { yield p; }; }") == "S0039");
   CHECK(error_codes("fun f() -> *mut Region { region p { return p; } }") == "S0039");
-  CHECK(error_codes("fun f() { region p { const g = fun[move p]() {}; } }").find("S0039") !=
-        std::string::npos);
+  CHECK(error_codes("fun f() { region p { const g = fun[move p]() {}; } }").contains("S0039"));
   CHECK(error_codes("fun use(r: *Region) {} fun g() {} "
                     "fun f() { " +
                     r +

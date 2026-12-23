@@ -21,6 +21,7 @@
 
 #include "../aligned_memory.hpp"
 #include "sync_layer.hpp"
+#include "task_fiber.hpp"
 #include "wait_reason.hpp"
 #include "wait_record.hpp"
 
@@ -93,9 +94,19 @@ public:
     std::uintptr_t started_at = 0;             ///< code address of the `cor`, for reports
     WaitReason wait_reason;                    ///< of its last wait, see look_at_wait()
     void* call_trace = nullptr;                ///< of `--instrument-functions`
+    [[no_unique_address]] TaskFiber fiber;     ///< for `--race`; empty without
   };
 
   Private private_; ///< Not guarded; see Private for who may use it when.
+
+  /// @brief Gives the task the function that it begins with. For whoever starts it.
+  /// @param first The function's frame.
+  /// @param stack_bytes Size of the stacks of workers, as in the scheduler's settings.
+  void set_first_function(FrameHeader& first, std::size_t stack_bytes) {
+    first.task = this;
+    private_.frame = &first;
+    private_.fiber.begin(first.function_name, stack_bytes);
+  }
 
   /// @name Lifetime
   /// The task holds one reference to itself until it is done, its handle another.

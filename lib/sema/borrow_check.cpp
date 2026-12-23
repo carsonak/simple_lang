@@ -48,6 +48,9 @@ void BorrowPass::find_hidden_values() {
     if (fn.is_cached_foreign) {
       if (fn.hides_region)
         add_loan(own, new_loan(OriginKind::Region, kInvalidLocalId, false));
+      // Which type it hides is not known any more
+      if (fn.hides_one_coroutine)
+        add_loan(own, new_loan(OriginKind::OneCoroutine, mod_.types.any_ty(), false));
       continue;
     }
     for_each_expression(fn.body.get(), [&](const HirExpr& expr) {
@@ -90,10 +93,8 @@ void BorrowPass::find_hidden_values() {
     if (it == hidden_.end())
       continue;
     for (const Loan& l : it->second) {
-      if (l.kind == OriginKind::Region) {
-        fn.hides_region = true;
-        break;
-      }
+      fn.hides_region |= l.kind == OriginKind::Region;
+      fn.hides_one_coroutine |= l.kind == OriginKind::OneCoroutine;
     }
   }
 }

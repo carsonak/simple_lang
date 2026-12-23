@@ -124,16 +124,18 @@ struct HirConst {
 /// @brief Typed function, method, closure helper, or monomorphized generic specialization.
 struct HirFunction {
   std::string name; ///< Canonical mangled/qualified name.
-  std::string
-      module; ///< Module whose source holds the body (`std.core`); empty for the program's own.
+  /// Module whose source holds the body (`std.core`); empty for the program's own.
+  std::string module;
   bool is_pub = false;            ///< Public visibility flag.
   bool is_extern = false;         ///< `true` when declared `extern "C" fun ...;`.
   bool is_inline = false;         ///< `true` when marked `@[inline]`.
   bool is_noinline = false;       ///< `true` when marked `@[noinline]`.
   bool is_cached_foreign = false; ///< `true` when body was skipped via cached foreign summary.
   bool hides_region = false;      ///< `true` when return value may hide a region allocation.
-  bool is_no_profile = false;     ///< `true` when marked `@[no_profile]`.
-  bool is_test = false;           ///< `true` when marked `@[test]`.
+  /// `true` when the return value may hide one that belongs to a coroutine, such as an `Rc`.
+  bool hides_one_coroutine = false;
+  bool is_no_profile = false; ///< `true` when marked `@[no_profile]`.
+  bool is_test = false;       ///< `true` when marked `@[test]`.
   std::string traps;          ///< Code in `@[traps("...")]` that the test must stop with, or empty.
   std::string intrinsic_name; ///< Non-empty when marked `@[intrinsic("...")]`.
   std::vector<std::string>
@@ -145,6 +147,8 @@ struct HirFunction {
   bool is_suspending = false; ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
   bool has_loop = false; ///< `true` when the body has a `for`: `cor` then starts a coroutine copy,
                          ///< which can stop inside it.
+  std::uint32_t work_bound = 0;   ///< Instructions that a call takes at most, or 0 when nothing
+                                  ///< bounds them; see bound_work().
   std::vector<LocalId> params;    ///< Formal parameter local IDs.
   bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
   std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.

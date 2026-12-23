@@ -110,7 +110,7 @@ compute_foreign_module_hash(const LoadedModules& modules, const std::string& mod
     h ^= module::compute_source_hash(sv);
     h *= 1099511628211ULL;
   };
-  mix("slmod_v2");
+  mix(compiler_identity());
   mix(mod_name);
   // `target_has` and `std.target` decide what a body does.
   mix(codegen::target_triple());

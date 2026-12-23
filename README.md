@@ -1,6 +1,6 @@
 # simple_lang
 
-`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i65535`, `u1..u65535`) with GC-free region memory management and dual-entry stackless coroutines.
+`simple_lang` (`slangc`) is an arbitrary-precision programming language and LLVM 21 compiler foundation written in **C++23** (`-fno-exceptions`). It combines arbitrary-precision and arbitrary bit-width integers (`bigint`, `i1..i512`, `u1..u512`) with GC-free region memory management and dual-entry stackless coroutines.
 
 ## Prerequisites
 
@@ -33,7 +33,7 @@ mise run doctor       # names the system packages that are missing
 mise run build        # debug build with ASan + UBSan
 mise run test
 mise run ci           # the short checks, which GitHub runs too
-mise run verify       # everything a change must pass before it is merged, about two hours
+mise run verify       # everything a change must pass before it is merged, about an hour
 ```
 
 | Task | Does |
@@ -50,7 +50,7 @@ mise run verify       # everything a change must pass before it is merged, about
 | `lint [files]` | Looks for mistakes with clang-tidy: in what differs from `main`, in the files named, or with `--all` everywhere |
 | `lint:files` | Looks for mistakes in everything but C++: scripts, the workflow, data, Markdown |
 | `ci` | The short checks, which GitHub runs for each push: format, mistakes in changed files, documentation, and the tests that the changes concern, with Clang and AddressSanitizer and with GCC. A missing program is a failure |
-| `verify` | Everything: also the tests with sanitizers, three times, the fuzzers, the optimised build, clang-tidy for every source that a change concerns, and the instruction counts. `QUICK=1` runs the debug tests once. `PARTS="style debug"` runs only some parts, of `ci` too |
+| `verify` | Everything: also the tests with sanitizers, those that depend on timing or random programs three times, the fuzzers, the optimised build, clang-tidy for every source that a change concerns, and the instruction counts. `QUICK=1` repeats no tests. `PARTS="style debug"` runs only some parts, of `ci` too |
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 

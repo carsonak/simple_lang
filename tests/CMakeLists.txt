@@ -33,7 +33,12 @@ function(slang_add_test name)
     else()
         slang_use_pch(slang_pch_tests ${name})
     endif()
-    catch_discover_tests(${name} PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}")
+    # CTest knows the tags as labels. What `timing` and `random` are for is in docs/testing.md.
+    catch_discover_tests(
+        ${name}
+        ADD_TAGS_AS_LABELS
+        PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+    )
 endfunction()
 
 if(SIMPLE_LANG_ENABLE_TESTING)
@@ -61,6 +66,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             sema/test_hir_verifier.cpp
             sema/test_names.cpp
             sema/test_sema_hir.cpp
+            sema/test_work_bounds.cpp
         LIBRARIES slang_test_core
     )
     slang_add_test(
@@ -142,6 +148,13 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     target_include_directories(test_wide_vectors PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
     slang_add_test(
+        test_loop_costs
+        USES_LLVM
+        SOURCES codegen/test_loop_costs.cpp
+        LIBRARIES slang_codegen
+    )
+    target_include_directories(test_loop_costs PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
+    slang_add_test(
         test_c_signatures
         USES_LLVM
         SOURCES codegen/test_c_signatures.cpp
@@ -196,6 +209,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             slang_sanitizer_options
             slang_rt_malloc8
     )
+    add_subdirectory(runtime/race)
     # The concurrency runtime under simulated threads. Its sources are listed in
     # runtime/simulator/CMakeLists.txt; slang_rt must not be linked here.
     add_subdirectory(runtime/simulator)

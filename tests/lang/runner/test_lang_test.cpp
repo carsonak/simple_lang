@@ -156,7 +156,11 @@ TEST_CASE("Examples in documents are tests", "[lang]") {
   const std::string file = "```slang file=a/b.sl\npub fun one() -> i64 { return "
                            "1; }\n```\n";
   const std::string uses = "import a;\nfun main() { println(f\"{a.one()}\"); }\n```\n";
-  CHECK(report(file + "Then:\n```slang run\n" + uses + "```text output\n1\n```\n").empty());
+  std::string used = file;
+  used += "Then:\n```slang run\n";
+  used += uses;
+  used += "```text output\n1\n```\n";
+  CHECK(report(used).empty());
   CHECK(report("```slang reject=M0001\n" + uses).empty());
   CHECK(report(file).contains("no example uses 'a/b.sl'"));
   CHECK(report("```slang trap=RT0001\nfun main() { var z = 0; _ = 1 / z; }\n"

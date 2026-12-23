@@ -1,0 +1,33 @@
+title = "The array week holds five numbers side by side. The slice week[1..4] leads to the second of them and has the length 3."
+
+[[groups]]
+label = "an array, and a slice of it"
+rows = [
+  [
+    { id = "slice", title = "`week[1..4]`", badge = "SLICE", accent = "cyan", lines = [
+      "leads to `week[1]`, length 3",
+    ] },
+  ],
+  [
+    { id = "a", title = "`17`", accent = "slate", lines = [
+      "`week[0]`",
+    ] },
+    { id = "b", title = "`21`", accent = "cyan", lines = [
+      "`week[1]`",
+    ] },
+    { id = "c", title = "`24`", accent = "cyan", lines = [
+      "`week[2]`",
+    ] },
+    { id = "d", title = "`23`", accent = "cyan", lines = [
+      "`week[3]`",
+    ] },
+    { id = "e", title = "`19`", accent = "slate", lines = [
+      "`week[4]`",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "slice.bottom-164"
+to = "b.top"
+accent = "cyan"

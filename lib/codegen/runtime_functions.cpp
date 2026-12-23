@@ -90,26 +90,26 @@ std::string to_text(const llvm::Type& type) {
 } // namespace
 
 std::span<const RuntimeFunction> runtime_functions() {
-  static const auto table = std::to_array<RuntimeFunction>({
+  static const auto kTable = std::to_array<RuntimeFunction>({
 // Used only for the list, and undefined at its end.
 /// @cond
 #define SLANG_RUNTIME_FUNCTION(name) describe(#name, &(name)),
 #include "runtime_functions.def"
       /// @endcond
   });
-  return table;
+  return kTable;
 }
 
 const RuntimeFunction* find_runtime_function(std::string_view name) {
-  static const auto by_name = [] {
+  static const auto kByName = [] {
     std::vector<const RuntimeFunction*> sorted;
     for (const RuntimeFunction& function : runtime_functions())
       sorted.push_back(&function);
     std::ranges::sort(sorted, {}, &RuntimeFunction::name);
     return sorted;
   }();
-  const auto at = std::ranges::lower_bound(by_name, name, {}, &RuntimeFunction::name);
-  return at != by_name.end() && (*at)->name == name ? *at : nullptr;
+  const auto at = std::ranges::lower_bound(kByName, name, {}, &RuntimeFunction::name);
+  return at != kByName.end() && (*at)->name == name ? *at : nullptr;
 }
 
 llvm::FunctionType* llvm_type_of(llvm::LLVMContext& context, const RuntimeFunction& function) {

@@ -66,7 +66,10 @@ void Scheduler::submit(Task& task, Placement placement) {
   const Hidden from_race_detector;
   if (settings_.has_monitor)
     monitor_.start_once();
-  const Worker* const worker = Worker::current();
+  Worker* const worker = Worker::current();
+  // To find races, an order that nobody has promised must not be the usual one.
+  if (kHasRaceDetector && worker != nullptr && worker->random() % 2 == 0)
+    placement = Placement::Last;
   ReadyQueue& queue = worker != nullptr ? lane_of(*worker) : shared_queue_;
   if (placement == Placement::Next)
     queue.add_next(task);
@@ -81,6 +84,7 @@ void Scheduler::run_main(Task& main_task, OnMainEnded on_main_ended) {
   main_task_ = &main_task;
   on_main_ended_ = std::move(on_main_ended);
   main_task.private_.is_main = true;
+  comes_before(&main_task);
   // Straight into the lane: this thread takes it, and there is nothing to watch yet.
   lane_of(worker).add_last(main_task);
   worker.run(&may_main_return_);
@@ -95,11 +99,12 @@ void Scheduler::on_main_ended(const Worker& worker) {
     // It may take long, and is no task: another worker takes over meanwhile.
     if (!is_first_thread)
       pool_.thread_leaves();
+    Task* const main_task = main_task_; // read before the order that it stands for is known
     {
       const Shown to_race_detector;
-      comes_after(main_task_);
+      comes_after(main_task);
       on_main_ended_(is_first_thread);
-      comes_before(main_task_); // run_main() goes on from here
+      comes_before(main_task); // run_main() goes on from here
     }
     if (!is_first_thread)
       pool_.thread_returns();

@@ -9,6 +9,7 @@
 #include "slang/support/logger.hpp"
 #include "slang/support/process.hpp"
 
+#include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Module.h>
 #include <llvm/MC/TargetRegistry.h>
@@ -20,6 +21,7 @@
 #include <llvm/Target/TargetOptions.h>
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -155,6 +157,20 @@ link_native_executable(std::span<const std::filesystem::path> object_files,
     logger->debug(support::LogCategory::Codegen, trace);
   }
   return run_program(std::move(args));
+}
+
+void require_fitting_runtime(llvm::Module& module, Sanitizer sanitizer) {
+  const char* name = "slang_rt_built_without_sanitizer";
+  if (sanitizer == Sanitizer::Address)
+    name = "slang_rt_built_with_asan";
+  else if (sanitizer == Sanitizer::Thread)
+    name = "slang_rt_built_with_race";
+  llvm::Constant* const mark =
+      module.getOrInsertGlobal(name, llvm::Type::getInt8Ty(module.getContext()));
+  auto* const use =
+      new llvm::GlobalVariable(module, mark->getType(), /*isConstant=*/true,
+                               llvm::GlobalValue::PrivateLinkage, mark, "slang.fitting_runtime");
+  llvm::appendToUsed(module, {use}); // or the linker drops it with the question it asks
 }
 
 } // namespace slang::codegen

@@ -21,7 +21,8 @@
 using namespace slang::driver;
 using namespace slang::support;
 
-TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E", "[driver][std][e2e]") {
+TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
+          "[driver][std][e2e][timing]") {
   namespace fs = std::filesystem;
   const fs::path std_dir = SLANG_SOURCE_STD_DIR;
 
@@ -112,7 +113,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E", "[driv
 }
 
 TEST_CASE("std containers, Rc, and Mutex own and destroy their elements",
-          "[driver][std][e2e][ownership]") {
+          "[driver][std][e2e][ownership][timing]") {
   // Destructors append their id as a digit to `log`; a non-zero result names the first failed
   // check. Every D shares `log`, so it is a Cell.
   CHECK(run_std_program("slang_std_ownership_test", R"SL(import std.core;
@@ -445,7 +446,7 @@ fun main() -> i32 {
 }
 
 TEST_CASE("Coroutines share values that change through Mutex and atomics",
-          "[driver][std][e2e][borrow]") {
+          "[driver][std][e2e][borrow][timing]") {
   // Both share the counter as a *T; lock() and fetch_add take *Self.
   CHECK(run_std_program("slang_share_test", R"SL(import std.sync;
 
@@ -483,11 +484,11 @@ fun main() -> i32 {
                            "fun bump(c: *core.Cell![i64]) { c.set(c.get() + 1); }\n";
   CHECK(std_errors("slang_cell_cor_test", bump + "fun main() { const c = core.Cell(0); "
                                                  "const t = cor bump(c.&); wait t; }")
-            .find("S0043") != std::string::npos);
+            .contains("S0043"));
   CHECK(std_errors("slang_rc_chan_test",
                    "import std.core;\nfun main() { const ch = Chan![core.Rc![i64]](cap: 1); "
                    "ch <- core.Rc![i64](1); }")
-            .find("S0043") != std::string::npos);
+            .contains("S0043"));
 }
 
 TEST_CASE("A RefCell lends its value and checks the lending while running",
@@ -541,7 +542,7 @@ TEST_CASE("A container cannot change while a pointer into it is used", "[driver]
       std_errors("slang_vec_get_push_test", head + "const g = v.get(0); v.push(2); " +
                                                 "match g { core.Option.Some(p) => { return p.*; } "
                                                 "core.Option.None => {} } return 0; }")
-          .find("S0042") != std::string::npos);
+          .contains("S0042"));
   CHECK(run_std_program("slang_vec_get_ok_test", head + first("return p.* - 1;")) == 0);
 }
 

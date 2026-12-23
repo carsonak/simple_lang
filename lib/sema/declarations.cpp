@@ -149,6 +149,24 @@ void ModuleAnalyzer::pass1_index_symbols(std::span<const ast::Program* const> pr
     resolve_fun_signature(sig, {}, sig.owner_struct);
     cur_module_prefix_.clear();
   }
+  check_repeated_externs();
+}
+
+void ModuleAnalyzer::check_repeated_externs() {
+  for (FnSig& again : repeated_externs_) {
+    const ScopedModulePrefix scope(cur_module_prefix_, again.module_prefix);
+    resolve_fun_signature(again, {}, {});
+    const FnSig& first = fn_sigs_.at(again.name);
+    if (again.param_types == first.param_types && again.ret_type == first.ret_type)
+      continue;
+    const std::string types = Bounds(*this).signature_text(first.param_types, first.ret_type);
+    report_once(Code::S0001,
+                support::format("'{}' is already declared with other types", again.name),
+                again.ast->span,
+                first.module_prefix.empty()
+                    ? support::format("it was declared as '{}'", types)
+                    : support::format("'{}' declares it as '{}'", first.module_prefix, types));
+  }
 }
 
 void ModuleAnalyzer::check_duplicate(std::string_view name, source::SourceSpan span) {
@@ -270,17 +288,20 @@ void ModuleAnalyzer::register_const_decl(const ast::ConstDecl* decl, std::string
 void ModuleAnalyzer::register_fun_decl(const ast::FunDecl* decl, std::string_view prefix) {
   const std::string name =
       decl->is_extern ? std::string(decl->name) : qualify_name(prefix, decl->name);
-  if (decl->is_extern && fn_sigs_.contains(name))
-    return;
-  check_duplicate(name, decl->span);
   check_signature_names(*decl);
-  fn_sigs_[name] = FnSig{
+  const FnSig sig{
       .name = name,
       .ast = decl,
       .owner_struct = {},
       .module_prefix = std::string(prefix),
       .is_generic = !decl->generics.empty(),
   };
+  if (decl->is_extern && fn_sigs_.contains(name)) {
+    repeated_externs_.push_back(sig); // several modules may use the same C function
+    return;
+  }
+  check_duplicate(name, decl->span);
+  fn_sigs_[name] = sig;
 }
 
 source::SourceSpan ModuleAnalyzer::type_decl_span(const std::string& name) const {

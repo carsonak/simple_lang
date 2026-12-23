@@ -82,8 +82,8 @@ TEST_CASE("The target CPU chooses the registers code may use", "[driver][target]
 TEST_CASE("A target CPU that LLVM does not know is rejected", "[driver][target]") {
   std::string err;
   CHECK(check_cpu("x86-64-v9", err) != 0);
-  CHECK(err.find("unknown CPU 'x86-64-v9'") != std::string::npos);
-  CHECK(err.find("did you mean") != std::string::npos);
+  CHECK(err.contains("unknown CPU 'x86-64-v9'"));
+  CHECK(err.contains("did you mean"));
   REQUIRE(slang::codegen::select_target_cpu("").has_value());
 }
 

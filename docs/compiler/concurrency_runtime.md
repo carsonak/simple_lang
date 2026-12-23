@@ -52,7 +52,7 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 - **Try first**: an operation on a descriptor, such as `slang_rt_io_try_read`, is tried at once, and tells in `seen` how often the descriptor had become ready before the try. Only when nothing was there does `slang_rt_io_wait` wait for a change since `seen`. A change in between is therefore never missed.
 - **Descriptors** are registered once, for both sides, when first waited for. Only the owner closes one, when nobody waits for it. Its `Descriptor` is used again but never freed, because an event for it may still be on its way.
 - **Another program** is a descriptor too (a `pidfd`), which is ready when the program has ended. Waiting for one needed no change in the scheduler.
-- **Another system** needs an implementation of `poller.hpp`, `system_io.hpp` and `system_process.hpp`; `epoll_poller.cpp`, `posix_io.cpp` and `posix_process.cpp` are those for Linux. No other file of `lib/runtime/coro/` includes system headers for this, which a test checks.
+- **Another system** needs an implementation of `poller.hpp`, `system_io.hpp` and `system_process.hpp`; `epoll_poller.cpp`, `posix_io.cpp` and `posix_process.cpp` are those for Linux. `task_fiber.cpp`, only for `--race`, asks the system for stacks. No other file of `lib/runtime/coro/` includes system headers for this, which a test checks.
 
 ## Waiting forever
 
@@ -76,9 +76,16 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 
 ThreadSanitizer takes two threads that use the same lock for ordered. All tasks pass through the locks of the scheduler, so without help it would miss most races between tasks. `race_view.hpp` hides the scheduler, and says where a task really goes on after another: after whoever started or woke it, and after its own last turn. Channels, locks and tasks stay visible, because their order is real.
 
+It also takes all that one thread does for ordered. So each task gets a *fiber*, a name under which a worker acts during the turns of the task (`task_fiber.hpp`), and a stack of its own, on which it does not meet variables of other tasks. Races are then found with a single worker too. Go does the same with its goroutines.
+
 - New code in the scheduler that a task calls gets a `Hidden`; new things to wait for need nothing.
-- Two tasks that ran on the same thread still seem ordered. `--race` uses at least four workers, but a race can still be missed. No report is no proof.
-- `SLANG_RACE_RUNTIME=1` hides nothing, to look for races in the runtime itself. The quick check runs the coroutine programs both ways.
+- **What belongs to a thread**, such as a `Worker` or a `thread_local` variable, is now used by many fibers in no order. Code that a task calls hides what it does with it, as `region_descriptors.hpp`, or does without it: with `--race` neither frames, nor blocks of regions, nor the buffer of `println` are kept for reuse.
+- **At most 1,000 tasks at a time** have a fiber, because a busy one takes up to half a megabyte. Any further task acts under the name of its worker, as an ordinary function would. The program says at its end when that happened.
+- **Costs**: starting a task and waiting for it takes about ten times as long with a fiber as without one, mostly to get a stack that ThreadSanitizer knows nothing about yet.
+- **The order of ready tasks** is changed at random, so that a test does not always see the usual one. `SLANG_SCHED_SEED` picks another order.
+- A race can still be missed: between accesses at the very same moment, or when much has happened in between. No report is no proof.
+- `SLANG_RACE_RUNTIME=1` hides nothing, to look for races in the runtime itself; tasks then have no fibers. The quick check runs the coroutine programs both ways.
+- **An object** made with `--emit=obj` refers to `slang_rt_built_with_race`, `slang_rt_built_with_asan` or `slang_rt_built_without_sanitizer`, which only the fitting runtime has. Parts with different options cannot be linked into a program that would report wrong races, or none.
 
 ## Compiled code
 
@@ -90,6 +97,7 @@ A function that may wait exists twice: as a plain function that blocks its threa
 - **Temporaries**: a value without a name, such as the array in `first(["one", "two"])`, has to be in the caller's frame when the called function may read it after a stop. LLVM does not see such a use, so `lib/codegen/coroutine_temporaries.hpp` finds these values and marks them. Named variables are always marked.
 - **Cancelling**: when an operation or a called function reports that it was cancelled, the function runs its destructors, reports the same to its caller, and ends. In destructors a task cannot be cancelled.
 - **Loops**: every loop in a coroutine asks now and then whether to yield or to stop. The loops of a nest share one budget of work, so they run in long stretches without asking, and LLVM still vectorizes them. `lib/codegen/coro_loops.hpp` tells how, and the longest time between two questions.
+- **Calls in a loop**: how much a called function does at most is worked out before code is made (`lib/hir/work_bounds.cpp`) and noted on its declaration, so a loop knows it for functions of other modules too. A loop that calls a function with loops, recursion or an unknown body asks at every turn. The bound is part of a module's interface: when it changes, the modules that import it are compiled again.
 - **Functions that only have loops** get the coroutine form too, for when something starts them with `cor`. Ordinary calls run their plain form.
 
 ## Adding something to wait for

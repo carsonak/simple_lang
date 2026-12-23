@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 298" width="880" height="298" role="img">
+<title>The function main calls prices.total, which is pub. It cannot call with_tax, which only prices.total uses.</title>
+<style>text{font-family:Helvetica, Arial, 'Liberation Sans', sans-serif}.mono{font-family:Menlo, Consolas, 'DejaVu Sans Mono', monospace}rect{stroke-width:2}.arrow{fill:none!important;stroke-width:2.5}.canvas{fill:#ffffff}.group{fill:#f1f5f9}.card{fill:#ffffff}.rule{fill:#cbd5e1}.strong{fill:#0f172a}.text{fill:#334155}.fill-blue{fill:#1d4ed8}.line-blue{stroke:#1d4ed8}.fill-cyan{fill:#0e7490}.line-cyan{stroke:#0e7490}.fill-emerald{fill:#047857}.line-emerald{stroke:#047857}.fill-amber{fill:#b45309}.line-amber{stroke:#b45309}.fill-violet{fill:#6d28d9}.line-violet{stroke:#6d28d9}.fill-rose{fill:#be123c}.line-rose{stroke:#be123c}.fill-slate{fill:#475569}.line-slate{stroke:#475569}.rule{stroke:#cbd5e1}@media(prefers-color-scheme:dark){.canvas{fill:#0b1120}.group{fill:#0f172a}.card{fill:#172236}.rule{fill:#334155}.strong{fill:#ffffff}.text{fill:#e2e8f0}.fill-blue{fill:#60a5fa}.line-blue{stroke:#60a5fa}.fill-cyan{fill:#22d3ee}.line-cyan{stroke:#22d3ee}.fill-emerald{fill:#34d399}.line-emerald{stroke:#34d399}.fill-amber{fill:#fbbf24}.line-amber{stroke:#fbbf24}.fill-violet{fill:#c084fc}.line-violet{stroke:#c084fc}.fill-rose{fill:#fb7185}.line-rose{stroke:#fb7185}.fill-slate{fill:#94a3b8}.line-slate{stroke:#94a3b8}.rule{stroke:#334155}}</style>
+<defs><marker id="head-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-blue"/></marker><marker id="head-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-emerald"/></marker><marker id="head-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="fill-rose"/></marker></defs>
+<rect width="880" height="298" rx="12" class="canvas"/>
+<rect x="20" y="20" width="442.175" height="258" rx="8" class="group"/>
+<text x="36.0" y="47" font-size="14" font-weight="700" textLength="59.0" lengthAdjust="spacingAndGlyphs" class="mono fill-slate">main.sl</text>
+<rect x="486.175" y="20" width="373.825" height="258" rx="8" class="group"/>
+<text x="502.2" y="47" font-size="14" font-weight="700" textLength="73.4" lengthAdjust="spacingAndGlyphs" class="fill-slate">the module</text>
+<text x="579.7" y="47" font-size="14" font-weight="700" textLength="50.6" lengthAdjust="spacingAndGlyphs" class="mono fill-slate">prices</text>
+<rect x="36" y="64" width="410.175" height="73" rx="8" class="card line-blue"/>
+<text x="52.0" y="90" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">main</text>
+<path d="M36 104l410.175 0" class="rule"/>
+<text x="52.0" y="126" font-size="14" textLength="143.3" lengthAdjust="spacingAndGlyphs" class="mono text">prices.total(...)</text>
+<rect x="36" y="189" width="410.175" height="73" rx="8" class="card line-rose" stroke-dasharray="6 4"/>
+<text x="52.0" y="215" font-size="15" font-weight="700" textLength="36.1" lengthAdjust="spacingAndGlyphs" class="mono strong">main</text>
+<path d="M36 229l410.175 0" class="rule"/>
+<text x="52.0" y="251" font-size="14" textLength="168.6" lengthAdjust="spacingAndGlyphs" class="mono text">prices.with_tax(...)</text>
+<text x="220.6" y="251" font-size="14" textLength="3.9" lengthAdjust="spacingAndGlyphs" class="text">:</text>
+<text x="228.3" y="251" font-size="14" textLength="42.1" lengthAdjust="spacingAndGlyphs" class="mono text">S0051</text>
+<rect x="502.175" y="64" width="341.825" height="73" rx="8" class="card line-emerald"/>
+<text x="518.2" y="90" font-size="15" font-weight="700" textLength="45.1" lengthAdjust="spacingAndGlyphs" class="mono strong">total</text>
+<text x="804.0" y="89" font-size="11" font-weight="700" textLength="24.0" lengthAdjust="spacingAndGlyphs" class="fill-emerald">PUB</text>
+<path d="M502.175 104l341.825 0" class="rule"/>
+<text x="518.2" y="126" font-size="14" textLength="89.5" lengthAdjust="spacingAndGlyphs" class="text">on the counter</text>
+<rect x="502.175" y="189" width="341.825" height="73" rx="8" class="card line-slate"/>
+<text x="518.2" y="215" font-size="15" font-weight="700" textLength="72.2" lengthAdjust="spacingAndGlyphs" class="mono strong">with_tax</text>
+<text x="778.1" y="214" font-size="11" font-weight="700" textLength="49.9" lengthAdjust="spacingAndGlyphs" class="fill-slate">PRIVATE</text>
+<path d="M502.175 229l341.825 0" class="rule"/>
+<text x="518.2" y="251" font-size="14" textLength="103.5" lengthAdjust="spacingAndGlyphs" class="text">in the back room</text>
+<path d="M446.175 100.5L502.175 100.5" class="arrow line-blue" marker-end="url(#head-blue)"/>
+<path d="M673.088 137L673.088 189" class="arrow line-emerald" marker-end="url(#head-emerald)"/>
+<path d="M446.175 225.5L502.175 225.5" class="arrow line-rose" stroke-dasharray="6 4" marker-end="url(#head-rose)"/>
+</svg>

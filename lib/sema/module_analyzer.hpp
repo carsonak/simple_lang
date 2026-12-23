@@ -175,10 +175,14 @@ public:
   /// @param prefix Input parameter.
   void register_const_decl(const ast::ConstDecl* decl, std::string_view prefix = {});
 
-  /// @brief `register_fun_decl`.
-  /// @param decl Input parameter.
-  /// @param prefix Input parameter.
+  /// @brief Makes a function known by its name. An `extern` function may be declared again.
+  /// @param decl The declaration.
+  /// @param prefix Name of its module; empty for the program.
   void register_fun_decl(const ast::FunDecl* decl, std::string_view prefix = {});
+
+  /// @brief Reports declarations of an `extern` function that disagree about its types (S0001).
+  ///        There is only one function of the name, so one of them must be wrong.
+  void check_repeated_externs();
 
   /// @brief Finds the declaration span of a struct/enum by canonical name.
   /// @param name Canonical or monomorphized type name.

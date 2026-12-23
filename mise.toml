@@ -14,7 +14,7 @@ python = "3"
 # Format the code and look for mistakes; pinned because another version decides differently
 uv = "0.14"                        # installs those named pipx:, which are programs from PyPI
 "pipx:clang-format" = "21.1.8"
-"pipx:clang-tidy" = "21.1.6"
+"pipx:clang-tidy" = "23.1.8"
 "pipx:gersemi" = "0.30.0"          # CMake
 actionlint = "1.7.12"              # GitHub workflows
 shellcheck = "0.12.0"
@@ -113,6 +113,10 @@ run = "scripts/format.sh --check"
 description = "Look for mistakes in everything but C++: scripts, the workflow, data, Markdown"
 run = "scripts/lint_files.sh"
 
+[tasks."docs:diagrams"]
+description = "Draw the pictures of the documentation again from docs/diagrams"
+run = "python3 scripts/diagrams"
+
 [tasks.lint]
 description = "Look for mistakes with clang-tidy in the sources that differ from main, in the files named, or with --all in every one"
 run = "scripts/lint.sh"
@@ -125,7 +129,7 @@ raw = true
 run = "SHORT=1 STRICT=1 scripts/verify.sh"
 
 [tasks.verify]
-description = "Run every check, for about two hours, before a change is merged (QUICK=1 while working)"
+description = "Run every check, for about an hour, before a change is merged (QUICK=1 repeats no tests)"
 raw = true
 run = "scripts/verify.sh"
 

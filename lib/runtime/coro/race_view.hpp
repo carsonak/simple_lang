@@ -9,22 +9,17 @@
 ///
 /// What programs wait for (channels, locks, tasks) stays visible: its order is real.
 ///
-/// Two tasks that ran on the same thread still seem ordered. `--race` therefore uses at least
-/// kFewestWorkers of them, also on a small machine.
+/// Tasks that run on the same thread are told apart by task_fiber.hpp. So what belongs to a thread
+/// is hidden too, wherever a task uses it.
 ///
 /// Hidden mistakes of the scheduler itself would stay hidden: with `SLANG_RACE_RUNTIME=1` nothing
-/// is hidden, to look for those.
-///
-/// Rejected: a fiber of ThreadSanitizer for each task, which would also tell apart tasks on one
-/// thread. They share the thread's stack, where each would seem to overwrite what the other has
-/// left; making it forget the stack at every turn costs more than the turn.
+/// is hidden, to look for those. Tasks then act under the name of their thread.
 #ifndef SLANG_RUNTIME_CORO_RACE_VIEW_HPP
 #define SLANG_RUNTIME_CORO_RACE_VIEW_HPP
 
-#include <cstdint>
-
 #ifdef SLANG_RT_RACE_DETECTOR
-extern "C" { // of ThreadSanitizer
+extern "C" {
+// NOLINTBEGIN(readability-identifier-naming): ThreadSanitizer's names
 void AnnotateIgnoreSyncBegin(const char* file, int line);
 void AnnotateIgnoreSyncEnd(const char* file, int line);
 void AnnotateIgnoreReadsBegin(const char* file, int line);
@@ -33,13 +28,11 @@ void AnnotateIgnoreWritesBegin(const char* file, int line);
 void AnnotateIgnoreWritesEnd(const char* file, int line);
 void __tsan_acquire(void* address);
 void __tsan_release(void* address);
+// NOLINTEND(readability-identifier-naming)
 }
 #endif
 
 namespace slang::rt {
-
-/// Without `SLANG_WORKERS`, for `--race`.
-inline constexpr std::uint32_t kFewestWorkers = 4;
 
 #ifdef SLANG_RT_RACE_DETECTOR
 
@@ -121,7 +114,9 @@ private:
   const bool hides_;
 };
 
-/// @brief The reverse, inside exactly one Hidden: for the turn of a task in the loop of its worker.
+/// @brief The reverse, inside exactly one Hidden: for the turn of a task that acts under the name
+/// of
+///        its worker.
 class Shown {
 public:
   Shown() noexcept : shows_(!is_runtime_checked()) {

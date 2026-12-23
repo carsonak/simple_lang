@@ -24,6 +24,7 @@
 #include "slang/hir/module.hpp"
 #include "slang/hir/packed.hpp"
 #include "slang/hir/walk.hpp"
+#include "slang/hir/work_bounds.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 
@@ -79,6 +80,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
   check_ownership(mod_, diag_);
   check_borrows(mod_, diag_);
   propagate_call_graph_effects();
+  bound_work(mod_);
   return std::move(mod_);
 }
 
@@ -126,6 +128,7 @@ void ModuleAnalyzer::pass2_lower_bodies() {
       fn.is_suspending = sum_it->second.is_suspending;
       fn.has_loop = sum_it->second.has_loop;
       fn.hides_region = sum_it->second.hides_region;
+      fn.hides_one_coroutine = sum_it->second.hides_one_coroutine;
       fn.ret_type = sig.ret_type;
       fn.span = sig.ast->span;
       for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {

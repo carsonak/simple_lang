@@ -52,10 +52,14 @@ build() {
 
 part configure configure cmake --preset debug || exit 1
 targets=(slangc slang_lang_tests)
-simulator=""
+simulator="" fibers=""
 if has_target test_concurrency; then
   targets+=(test_concurrency)
   simulator=1
+fi
+if has_target test_race; then
+  targets+=(test_race)
+  fibers=1
 fi
 part build build build "${targets[@]}" || exit 1
 
@@ -70,6 +74,7 @@ if [[ -n "$simulator" ]]; then
 else
   say skipped - "simulator: this checkout has no test_concurrency yet"
 fi
+if [[ -n "$fibers" ]]; then short+=(fibers); fi
 lanes=$((cores < ${#short[@]} ? cores : ${#short[@]}))
 share=$((cores / lanes))
 
@@ -78,6 +83,10 @@ run_short() {
     simulator)
       part "simulator" simulator \
         "$(find debug/tests -name test_concurrency -type f | head -n 1)"
+      ;;
+    fibers)
+      part "races between tasks" fibers \
+        "$(find debug/tests -name test_race -type f | head -n 1)"
       ;;
     race-runtime)
       SLANG_RACE_RUNTIME=1 part "programs --race, runtime too" race-runtime \

@@ -95,9 +95,9 @@ const MAX_N: usize = 64;
   REQUIRE(st->methods.size() == 1);
 
   const std::string ast_dump = format_ast(parsed.program);
-  CHECK(ast_dump.find("packed struct Vec2![T: Numeric]") != std::string::npos);
-  CHECK(ast_dump.find("enum Option![T]") != std::string::npos);
-  CHECK(ast_dump.find("interface Drop") != std::string::npos);
+  CHECK(ast_dump.contains("packed struct Vec2![T: Numeric]"));
+  CHECK(ast_dump.contains("enum Option![T]"));
+  CHECK(ast_dump.contains("interface Drop"));
 }
 
 TEST_CASE("Parser parses for <- loops, 3-clause loops, labels, then/finally, f-strings, regions, "
@@ -136,15 +136,15 @@ fun demo(items: []i64, ch: Chan![i64]) -> str {
   REQUIRE(parsed.program.items.size() == 1);
 
   const std::string dump = format_ast(parsed.program);
-  CHECK(dump.find("(range idx, item <- (id items))") != std::string::npos);
-  CHECK(dump.find("(then ") != std::string::npos);
-  CHECK(dump.find("(finally ") != std::string::npos);
-  CHECK(dump.find("(chan-send (id ch) (id acc))") != std::string::npos);
-  CHECK(dump.find("(region work (cap (int 4096))") != std::string::npos);
-  CHECK(dump.find("(closure [(id acc) (unary move (id ch))]") != std::string::npos);
-  CHECK(dump.find("(fstr ") != std::string::npos);
-  CHECK(dump.find(":x)") != std::string::npos);
-  CHECK(dump.find(":>4)") != std::string::npos);
+  CHECK(dump.contains("(range idx, item <- (id items))"));
+  CHECK(dump.contains("(then "));
+  CHECK(dump.contains("(finally "));
+  CHECK(dump.contains("(chan-send (id ch) (id acc))"));
+  CHECK(dump.contains("(region work (cap (int 4096))"));
+  CHECK(dump.contains("(closure [(id acc) (unary move (id ch))]"));
+  CHECK(dump.contains("(fstr "));
+  CHECK(dump.contains(":x)"));
+  CHECK(dump.contains(":>4)"));
 }
 
 TEST_CASE("Parser recovers cleanly across multiple syntax errors", "[parser][diag]") {
@@ -302,5 +302,5 @@ TEST_CASE("A misspelled keyword gets a hint that names the keyword", "[parser][d
   CHECK(hint_for("fucn main() { }\n") == "did you mean 'fun'?");
   CHECK(hint_for("struct P { x: i64; fum f(self: *Self) { } }\n") == "did you mean 'fun'?");
   // A name that is no keyword's slip keeps the usual hint.
-  CHECK(hint_for("fun main() { const x = 1 y; }\n").find("did you mean") == std::string::npos);
+  CHECK(!hint_for("fun main() { const x = 1 y; }\n").contains("did you mean"));
 }

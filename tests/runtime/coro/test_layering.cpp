@@ -22,9 +22,10 @@ constexpr std::array<std::string_view, 13> kLayerOnly{
     "sched_yield"};
 
 /// Files that stand between the runtime and the system.
-constexpr std::array<std::string_view, 8> kSystemFiles{
-    "real_sync.hpp",     "real_sync.cpp",     "epoll_poller.cpp", "posix_io.cpp",
-    "posix_process.cpp", "running_calls.cpp", "usable_cores.cpp", "usable_cores.hpp"};
+constexpr std::array<std::string_view, 9> kSystemFiles{
+    "real_sync.hpp",    "real_sync.cpp",     "epoll_poller.cpp",
+    "posix_io.cpp",     "posix_process.cpp", "running_calls.cpp",
+    "usable_cores.cpp", "usable_cores.hpp",  "task_fiber.cpp"};
 
 /// @brief Tells whether a line includes a header of the system: those that C++ does not define end
 ///        in `.h`.

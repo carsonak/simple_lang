@@ -10,6 +10,7 @@ set(sources
     rt_profile.cpp
     rt_os.cpp
     rt_arguments.cpp
+    rt_built_with.cpp
     rt_cpu_features.cpp
     rt_memory.cpp
     rt_text.cpp
@@ -48,6 +49,7 @@ set(sources
     coro/semaphore.cpp
     coro/sleep.cpp
     coro/task.cpp
+    coro/task_fiber.cpp
     coro/task_join.cpp
     coro/timer_heap.cpp
     coro/turn_hooks.cpp
@@ -106,11 +108,20 @@ endfunction()
 
 slang_add_sanitized_runtime(slang_rt_asan address)
 if(TARGET slang_rt_asan)
-    target_compile_definitions(slang_rt_asan PRIVATE SLANG_REGION_BLOCKS_ON_HEAP=1)
+    target_compile_definitions(
+        slang_rt_asan
+        PRIVATE SLANG_REGION_BLOCKS_ON_HEAP=1 SLANG_RT_BUILT_WITH=slang_rt_built_with_asan
+    )
 endif()
 slang_add_sanitized_runtime(slang_rt_tsan thread)
 if(TARGET slang_rt_tsan)
-    target_compile_definitions(slang_rt_tsan PRIVATE SLANG_RT_RACE_DETECTOR=1)
+    target_compile_definitions(
+        slang_rt_tsan
+        PRIVATE
+            SLANG_RT_RACE_DETECTOR=1
+            SLANG_REGION_BLOCKS_ON_HEAP=1
+            SLANG_RT_BUILT_WITH=slang_rt_built_with_race
+    )
 endif()
 
 # As on systems whose malloc aligns to 8 bytes, such as 32-bit ARM. Only a test uses it.

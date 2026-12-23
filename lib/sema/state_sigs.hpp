@@ -25,6 +25,8 @@ namespace slang::sema {
 struct SigState {
   /// Signatures of all functions and methods, by canonical name.
   std::map<std::string, FnSig> fn_sigs_;
+  /// Further declarations of `extern` functions, which must agree with the one in `fn_sigs_`.
+  std::vector<FnSig> repeated_externs_;
   /// Functions used as values, whose signature the receiving type fixes.
   std::set<std::string> fn_values_;
   /// Parameters that their function never reads: function, name, place.

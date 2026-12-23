@@ -116,6 +116,7 @@ SlmodArtifact extract_slmod_summary(const hir::HirModule& mod, std::string_view 
         .is_suspending = fn.is_suspending,
         .has_loop = fn.has_loop,
         .hides_region = fn.hides_region,
+        .hides_one_coroutine = fn.hides_one_coroutine,
     };
     art.functions.push_back(std::move(sf));
   }

@@ -5,6 +5,8 @@
 
 #include "coro_loops.hpp"
 
+#include "slang/hir/work_bounds.hpp"
+
 #include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/ScalarEvolution.h>
@@ -20,9 +22,12 @@ namespace slang::codegen {
 
 namespace {
 
-/// @brief What a call into the runtime counts for. Most allocate, compare or format; a few take
-///        long, which is why 256 of them use up a budget.
-constexpr std::uint64_t kRuntimeCallInstructions = kTurnBudget * kInstructionsPerUnit / 256;
+/// @brief What a call into the runtime counts for: 256 of them use up a budget.
+constexpr std::uint64_t kRuntimeCallInstructions = hir::kRuntimeCallWork;
+static_assert(kRuntimeCallInstructions * 256 == kTurnBudget * kInstructionsPerUnit);
+
+/// @brief Attribute of a function that holds its bound.
+constexpr const char* kWorkBound = "slang-work-bound";
 
 /// @brief Loops with at most this many instructions in all need no question.
 constexpr std::uint64_t kShortLoopInstructions = kTurnBudget * kInstructionsPerUnit / 128;
@@ -60,6 +65,11 @@ bool stops_otherwise(const llvm::Loop& loop, const LoopQuestion& question,
 
 } // namespace
 
+void set_work_bound(llvm::Function& function, std::uint32_t instructions) {
+  if (instructions != 0)
+    function.addFnAttr(kWorkBound, llvm::Twine(instructions).str());
+}
+
 std::uint64_t InstructionCounts::of_call(const llvm::CallBase& call) {
   if (call.doesNotReturn())
     return 0;
@@ -94,8 +104,11 @@ std::uint64_t InstructionCounts::of_function(const llvm::Function& fn) {
   // The call of a coroutine only makes its frame.
   if (fn.isPresplitCoroutine())
     return known_[&fn] = kRuntimeCallInstructions;
-  if (fn.isDeclaration() || fn.isInterposable())
-    return kUnbounded;
+  if (fn.isDeclaration() || fn.isInterposable()) {
+    std::uint64_t noted = 0;
+    const bool is_noted = !fn.getFnAttribute(kWorkBound).getValueAsString().getAsInteger(10, noted);
+    return known_[&fn] = is_noted ? noted : kUnbounded;
+  }
   llvm::SmallVector<std::pair<const llvm::BasicBlock*, const llvm::BasicBlock*>> back_edges;
   llvm::FindFunctionBackedges(fn, back_edges);
   if (!back_edges.empty())

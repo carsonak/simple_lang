@@ -21,8 +21,9 @@ using namespace slang::rt;
 
 namespace {
 
-/// Whether every block comes from `malloc`, so that AddressSanitizer can watch each of them. The
-/// build sets it for the runtime of `slangc build --asan`.
+/// Whether every block comes from `malloc`, so that a sanitizer can watch each of them. The build
+/// sets it for the runtimes of `slangc build --asan` and `--race`. ThreadSanitizer would also take
+/// tasks that get each other's freed slabs for racing.
 #if defined(SLANG_REGION_BLOCKS_ON_HEAP)
 constexpr bool kBlocksOnHeap = true;
 #else

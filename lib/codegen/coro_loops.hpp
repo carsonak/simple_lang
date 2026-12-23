@@ -28,9 +28,8 @@
 /// nothing bounds uses up the whole budget: the next turn asks. The call itself cannot be
 /// interrupted: ordinary calls run the plain function, which has no questions.
 ///
-/// **Known limit.** A function of another unit is only declared here, so nothing bounds it, however
-/// short it is. A loop that calls one asks on every turn and is not vectorized; loops over a `Vec`
-/// do, through the check of its arena.
+/// **Other units.** A function of another unit is only declared here. Its bound comes from the
+/// checked program (`hir::bound_work()`) as an attribute of the declaration.
 ///
 /// **What it relies on.** Nothing of how the runtime schedules: only the name of the function that
 /// answers, and the shape that begin_loop_check() emits. A question that has lost this shape stays

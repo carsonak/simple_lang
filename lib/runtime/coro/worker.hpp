@@ -110,6 +110,10 @@ private:
 
   void run_tasks(const sync::Atomic<bool>* leave);
   void run_turn(Task& task);
+  /// @brief The part of a turn that is the task's: runs it until it stops. After its last stop, it
+  ///        also ends the task, which is gone then.
+  /// @param task The task.
+  void run_until_stop(Task& task);
 
   Scheduler& scheduler_;
   const sync::Atomic<bool>* leave_ = nullptr;
@@ -117,7 +121,8 @@ private:
   sync::Atomic<std::int64_t> system_thread_{0}; // the same
   // NOLINTNEXTLINE(modernize-use-default-member-init): depends on what the constructor gets
   std::uint64_t random_state_;
-  bool has_ended_main_ = false; // in the turn that is just over
+  StopReason last_stop_ = StopReason::Ends; // why the turn that is just over has ended
+  bool has_ended_main_ = false;             // in that turn
 
   std::uint32_t checks_until_clock_ = kChecksPerClock; // only without a monitor
   std::int64_t first_check_ns_ = 0;                    // the same

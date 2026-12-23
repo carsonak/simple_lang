@@ -40,6 +40,16 @@ bool Thread::start(Entry entry, void* argument, std::size_t stack_bytes) {
   return started;
 }
 
+std::size_t Thread::default_stack_bytes() noexcept {
+  std::size_t bytes = 0;
+  pthread_attr_t attributes;
+  if (::pthread_attr_init(&attributes) != 0)
+    return 0;
+  (void)::pthread_attr_getstacksize(&attributes, &bytes);
+  ::pthread_attr_destroy(&attributes);
+  return bytes;
+}
+
 void Thread::join() {
   ::pthread_join(handle_, nullptr);
 }

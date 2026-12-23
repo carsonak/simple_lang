@@ -105,8 +105,7 @@ inline Task& this_task() {
 /// @return Task with two references, one of them the caller's.
 inline Task& task_of(TestCoroutine call) {
   Task& task = new_task(0, 1, nullptr);
-  call.header->task = &task;
-  task.private_.frame = call.header;
+  task.set_first_function(*call.header, 0);
   return task;
 }
 

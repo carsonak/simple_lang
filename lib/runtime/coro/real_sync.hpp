@@ -125,6 +125,10 @@ public:
   /// @return Whether the system could start it.
   [[nodiscard]] bool start(Entry entry, void* argument, std::size_t stack_bytes);
 
+  /// @brief The size that the system gives to the stack of a new thread.
+  /// @return Bytes; 0 when the system does not tell.
+  [[nodiscard]] static std::size_t default_stack_bytes() noexcept;
+
   /// @brief Waits until the function has returned.
   void join();
 

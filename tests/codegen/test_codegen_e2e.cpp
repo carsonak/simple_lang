@@ -110,7 +110,7 @@ fun main() -> String {
 
 TEST_CASE("E2E JIT executes Region blocks, coroutines (cor/wait), and runtime Region/Channel/Trap "
           "invariants",
-          "[codegen][jit][regions][coro]") {
+          "[codegen][jit][regions][coro][timing]") {
   // 1. JIT-executed `region` + `cor` + `wait`
   const std::string src = R"(
 fun compute(a: i64, b: i64) -> i64 {
@@ -620,7 +620,7 @@ TEST_CASE("Any, Union, type patterns, if const, select, and atomic intrinsics wo
 }
 
 TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
-          "[runtime][os][epoll][sync]") {
+          "[runtime][os][epoll][sync][timing]") {
   namespace fs = std::filesystem;
   const fs::path tmp = slang::test_support::unique_temp_dir("slang_rt_os_test");
   std::error_code ec;

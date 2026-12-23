@@ -133,6 +133,7 @@ uint64_t detect_cpu_features_once() noexcept {
     const bool avx_hw = (ecx & (1U << 28)) != 0;
     if (osxsave && avx_hw) {
       uint32_t xcr0_lo = 0, xcr0_hi = 0;
+      // NOLINTNEXTLINE(portability-no-assembler): the intrinsic needs the feature it asks about
       __asm__ volatile("xgetbv" : "=a"(xcr0_lo), "=d"(xcr0_hi) : "c"(0));
       os_avx = (xcr0_lo & 0x6U) == 0x6U;
       os_avx512 = os_avx && ((xcr0_lo & 0xE0U) == 0xE0U);

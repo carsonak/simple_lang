@@ -6,6 +6,7 @@
 #include "coroutine_memory.hpp"
 #include "program_settings.hpp"
 #include "system_process.hpp"
+#include "task_fiber.hpp"
 #include "turn_hooks.hpp"
 
 #include "slang/runtime/rt_panic.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 
 namespace slang::rt {
 
@@ -33,6 +35,10 @@ sync::Atomic<bool> g_tasks_are_left{false};
 bool end_tasks(Scheduler& scheduler) {
   const std::int64_t main_ended = sync::now_ns();
   slang_rt_stdout_flush_if_free(); // from here on a signal ends the program at once
+  if (TaskFiber::was_one_missing())
+    print_message("slang: --race tells " + std::to_string(kMostFibers) +
+                  " coroutines apart at a time, and there were more: it may have missed races "
+                  "between the others\n");
   restore_stop_signals();
   ExitWait wait;
   {
@@ -68,8 +74,7 @@ std::int64_t run_main_task(FrameHeader& first_frame, std::int64_t (*status_of)(v
                            void* result) {
   Scheduler& scheduler = program_scheduler();
   Task& main_task = new_task(0, 1, nullptr);
-  first_frame.task = &main_task;
-  main_task.private_.frame = &first_frame;
+  main_task.set_first_function(first_frame, scheduler.settings().limits.stack_bytes);
   std::int64_t status = 0;
   scheduler.run_main(main_task, [&](bool is_first_thread) {
     status = status_of(result);
