@@ -23,7 +23,7 @@ constexpr std::uint32_t kUndeclared = ~std::uint32_t{0};
 
 } // namespace
 
-TypeTable::TypeTable() {
+TypeTable::TypeTable(std::uint32_t pointer_bits) {
   error_id_ = push(ErrorType{});
   void_id_ = push(VoidType{});
   never_id_ = push(NeverType{});
@@ -31,8 +31,8 @@ TypeTable::TypeTable() {
   char_id_ = push(CharType{});
   i64_id_ = push(SignedIntType{.bits = 64, .is_size = false});
   u64_id_ = push(UnsignedIntType{.bits = 64, .is_size = false});
-  isize_id_ = push(SignedIntType{.bits = 64, .is_size = true});
-  usize_id_ = push(UnsignedIntType{.bits = 64, .is_size = true});
+  isize_id_ = push(SignedIntType{.bits = pointer_bits, .is_size = true});
+  usize_id_ = push(UnsignedIntType{.bits = pointer_bits, .is_size = true});
   f32_id_ = push(FloatType{.bits = 32});
   f64_id_ = push(FloatType{.bits = 64});
   str_id_ = push(StrType{});
@@ -376,7 +376,7 @@ std::string TypeTable::to_string(TypeId id) const {
               out += ", ";
             out += to_string(t.elems[i]);
           }
-          out += ")";
+          out += ')';
           return out;
         } else if constexpr (std::is_same_v<T, FunctionType>) {
           std::string out = "fun(";
@@ -385,7 +385,7 @@ std::string TypeTable::to_string(TypeId id) const {
               out += ", ";
             out += to_string(t.params[i]);
           }
-          out += ")";
+          out += ')';
           if (t.ret != void_id_)
             out += " -> " + to_string(t.ret);
           return out;
@@ -410,7 +410,7 @@ std::string TypeTable::to_string(TypeId id) const {
               out += ", ";
             out += to_string(t.members[i]);
           }
-          out += "]";
+          out += ']';
           return out;
         }
       },

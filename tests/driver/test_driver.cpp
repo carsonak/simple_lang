@@ -207,14 +207,14 @@ TEST_CASE(
 
   REQUIRE(repl.eval_line("1 + 2 * 3", out, err) == 0);
   CHECK(err.str().empty());
-  CHECK(out.str().find("7 : i64") != std::string::npos);
+  CHECK(out.str().contains("7 : i64"));
 
   out.str("");
   REQUIRE(repl.eval_line("var x = 10;", out, err) == 0);
   REQUIRE(repl.eval_line("x = x + 5;", out, err) == 0);
   REQUIRE(repl.eval_line("x", out, err) == 0);
   CHECK(err.str().empty());
-  CHECK(out.str().find("15 : i64") != std::string::npos);
+  CHECK(out.str().contains("15 : i64"));
 
   out.str("");
   const std::string struct_def = "struct Point { x: i64; y: i64; }";
@@ -222,26 +222,26 @@ TEST_CASE(
   CHECK_FALSE(ReplSession::is_input_complete("struct Point { x: i64;"));
   REQUIRE(repl.eval_line(struct_def, out, err) == 0);
   REQUIRE(repl.eval_line("Point.{ x: 3, y: 4 }", out, err) == 0);
-  CHECK(out.str().find("Point.{ x: 3, y: 4 } : Point") != std::string::npos);
+  CHECK(out.str().contains("Point.{ x: 3, y: 4 } : Point"));
 
   out.str("");
   REQUIRE(repl.eval_line(":type Point.{ x: 1, y: 2 }", out, err) == 0);
-  CHECK(out.str().find("Point") != std::string::npos);
+  CHECK(out.str().contains("Point"));
 
   out.str("");
   REQUIRE(repl.eval_line(":ir 1 + 2", out, err) == 0);
-  CHECK(out.str().find("define") != std::string::npos);
+  CHECK(out.str().contains("define"));
 
   out.str("");
   REQUIRE(repl.eval_line("import std.collections;", out, err) == 0);
   REQUIRE(repl.eval_line("collections.Vec![i64]().len()", out, err) == 0);
   CHECK(out.str() == "0 : usize\n");
   CHECK(repl.eval_line("import std.no_such_module;", out, err) == 1);
-  CHECK(err.str().find("M0001") != std::string::npos);
+  CHECK(err.str().contains("M0001"));
 
   out.str("");
   REQUIRE(repl.eval_line(":reset", out, err) == 0);
-  CHECK(out.str().find("session reset") != std::string::npos);
+  CHECK(out.str().contains("session reset"));
 
   CHECK(repl.eval_line(":quit", out, err) == -1);
 }

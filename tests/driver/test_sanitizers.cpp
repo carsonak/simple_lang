@@ -71,8 +71,8 @@ slang::support::ProcessResult run_checked(const std::string& src, Sanitizer sani
 std::string region_program(const std::string& before_read) {
   return R"(
 extern "C" fun slang_rt_region_new() -> RawPtr;
-extern "C" fun slang_rt_region_alloc(r: RawPtr, size: usize, align: usize) -> RawPtr;
-extern "C" fun slang_rt_region_free(r: RawPtr, ptr: RawPtr, size: usize);
+extern "C" fun slang_rt_region_alloc(r: RawPtr, size: u64, align: u64) -> RawPtr;
+extern "C" fun slang_rt_region_free(r: RawPtr, ptr: RawPtr, size: u64);
 extern "C" fun slang_rt_region_reset(r: RawPtr);
 extern "C" fun slang_rt_region_drop(r: RawPtr);
 
@@ -167,7 +167,7 @@ TEST_CASE("build --asan reports the use of region memory that is gone", "[driver
 }
 
 TEST_CASE("build --race reports a data race, and no race in a program with a lock",
-          "[driver][race]") {
+          "[driver][race][timing]") {
   const std::string add = "        ptr_write![i64](at, ptr_read![i64](at) + 1);\n";
   for (const OptLevel level : {OptLevel::O0, OptLevel::O3}) {
     const auto good =
@@ -186,7 +186,7 @@ TEST_CASE("build --race reports a data race, and no race in a program with a loc
 }
 
 TEST_CASE("build --race sees a race between coroutines that only the scheduler puts in order",
-          "[driver][race]") {
+          "[driver][race][timing]") {
   // One changes the number. A tenth of a second later the other one does. Between that, both start
   // a task, which takes them through the same locks of the scheduler. Nothing in the program says
   // that one change comes after the other, so it is a race, although it never goes wrong.
@@ -247,7 +247,8 @@ fun main() {
   }
 }
 
-TEST_CASE("build --race tells coroutines apart that take turns on one thread", "[driver][race]") {
+TEST_CASE("build --race tells coroutines apart that take turns on one thread",
+          "[driver][race][timing]") {
   // More at a time than can be told apart, and each gets memory that others have had before.
   const auto program = [](const std::string& body) {
     return R"(
@@ -297,7 +298,7 @@ fun main() {
   CHECK(shared.err.contains("main.sl:"));
 }
 
-TEST_CASE("build --race knows every way in which coroutines hand on", "[driver][race]") {
+TEST_CASE("build --race knows every way in which coroutines hand on", "[driver][race][timing]") {
   // The same number again, changed by one after the other in an order that is real.
   const std::string source = R"(
 import std.io;
@@ -372,7 +373,8 @@ fun main() {
   }
 }
 
-TEST_CASE("build --race still sees a race between users of different locks", "[driver][race]") {
+TEST_CASE("build --race still sees a race between users of different locks",
+          "[driver][race][timing]") {
   const std::string body = "        const own = sync.Mutex(0);\n"
                            "        const guard = own.lock();\n"
                            "        ptr_write![i64](at, ptr_read![i64](at) + 1);\n";
@@ -382,7 +384,7 @@ TEST_CASE("build --race still sees a race between users of different locks", "[d
   CHECK(bad.err.contains("ThreadSanitizer: data race"));
 }
 
-TEST_CASE("build --race reports locks taken in different orders", "[driver][race]") {
+TEST_CASE("build --race reports locks taken in different orders", "[driver][race][timing]") {
   // One after the other, so that nobody ever has to wait.
   const auto program = [](const std::string& second) {
     return R"(

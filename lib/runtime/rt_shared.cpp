@@ -44,10 +44,11 @@ SharedHeader* header_of(void* payload) {
 /// @cond
 extern "C" {
 
-void* slang_rt_shared_new(int64_t size, size_t align, void (*destroy)(void*)) {
-  const std::size_t offset = std::max(std::bit_ceil(sizeof(SharedHeader)), align);
+void* slang_rt_shared_new(int64_t size, uint64_t align, void (*destroy)(void*)) {
+  const auto value_align = static_cast<std::size_t>(align);
+  const std::size_t offset = std::max(std::bit_ceil(sizeof(SharedHeader)), value_align);
   void* const block = slang::rt::allocate_aligned(offset + static_cast<std::size_t>(size),
-                                                  std::max(align, alignof(SharedHeader)));
+                                                  std::max(value_align, alignof(SharedHeader)));
   if (block == nullptr) {
     slang_rt_panic("RT0003", "out of memory allocating a shared value");
     std::abort();

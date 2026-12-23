@@ -73,6 +73,20 @@ TargetInfo default_host_target_info() {
 #endif
 }
 
+std::optional<std::uint32_t> target_value(const TargetInfo& target,
+                                          std::string_view name) noexcept {
+  if (name == "pointer_bits")
+    return target.pointer_bits;
+  // Without vectors LLVM takes them apart, and a program needs a length for which it compiles.
+  if (name == "vector_bytes")
+    return std::max(target.vector_bytes, 16U);
+  if (name == "cache_line_bytes")
+    return target.cache_line_bytes;
+  if (name == "is_little_endian")
+    return target.is_little_endian ? 1 : 0;
+  return std::nullopt;
+}
+
 bool is_known_target_feature(std::string_view name) noexcept {
   return std::ranges::any_of(kFeatures,
                              [name](const TargetFeatureSpec& s) { return s.name == name; });

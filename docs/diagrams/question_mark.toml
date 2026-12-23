@@ -1,0 +1,37 @@
+title = "With Ok(10), the value 10 goes on to the next line of between. With an Err, between returns the same error to its caller at once."
+
+[[groups]]
+label = "`read_label(\"10\")?`"
+rows = [
+  [
+    { id = "ok", title = "`Ok(10)`", badge = "RESULT", accent = "emerald" },
+  ],
+  [
+    { id = "value", title = "`from` is `10`", accent = "blue", lines = [
+      "and `between` goes on",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "`read_label(\"\")?`"
+rows = [
+  [
+    { id = "err", title = "`Err(\"...\")`", badge = "RESULT", accent = "rose" },
+  ],
+  [
+    { id = "back", title = "`return Err(\"...\")`", accent = "rose", lines = [
+      "`between` ends here",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "ok.bottom"
+to = "value.top"
+accent = "emerald"
+
+[[edges]]
+from = "err.bottom"
+to = "back.top"
+accent = "rose"

@@ -201,7 +201,8 @@ class TypeTable {
 public:
   /// @brief Initializes built-in singleton primitive types (`error`, `void`, `i64`, `bigint`,
   /// etc.).
-  TypeTable();
+  /// @param pointer_bits Width of `usize` and `isize`: that of an address of the target.
+  explicit TypeTable(std::uint32_t pointer_bits = 64);
 
   /// @brief Returns the built-in Error TypeId.
   /// @return Interned Error TypeId.

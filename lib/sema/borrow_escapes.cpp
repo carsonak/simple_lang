@@ -49,7 +49,7 @@ void BorrowPass::check_returned_tasks(const Loans& loans, TypeId type, source::S
            support::format("the returned task may use what '{}' points to, but it "
                            "looks like one of the tasks that are there",
                            param.name),
-           span, "give the task its own copy of what it needs, or an Arc");
+           span, "give the task its own copy of what it needs, or a sync.Arc");
     return;
   }
 }
@@ -122,7 +122,7 @@ void BorrowPass::check_sendable(const Loans& loans, source::SourceSpan span,
   if (loans.empty())
     return;
   report(Code::S0043, support::format("{} cannot hold a reference", what), span,
-         "send an owned value; to share one, use Arc![Mutex![T]]");
+         "send an owned value; to share one, use sync.Arc![sync.Mutex![T]]");
 }
 
 } // namespace slang::sema

@@ -4,6 +4,7 @@
 #include "../support/temp_dir.hpp"
 #include "build_cache.hpp"
 
+#include "slang/codegen/target_cpu.hpp"
 #include "slang/driver/driver.hpp"
 #include "slang/module/manifest.hpp"
 #include "slang/support/logger.hpp"
@@ -406,5 +407,41 @@ TEST_CASE("A module matching *I on Any recompiles when new types are boxed into 
   CHECK(second.compiled.contains("checker"));
   CHECK(run(dir) == 22);
 
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("What is known of the standard library is kept for each target", "[driver][build]") {
+  // `target_has` decides what a function does, and so whether it waits or takes memory.
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_target_summaries");
+  std::error_code ec;
+  fs::create_directories(dir / "std", ec);
+  // At a place of its own, or another test in this process may have looked at it already.
+  fs::copy(fs::path(SLANG_SOURCE_STD_DIR) / "core", dir / "std/core", ec);
+  REQUIRE_FALSE(ec);
+  write(dir / "main.sl", "fun main() { println(\"hi\"); }\n");
+  const auto check_for = [&](const std::string& cpu) {
+    DriverOptions opts;
+    opts.command = Command::Check;
+    opts.std_path = (dir / "std").string();
+    opts.cache_dir = (dir / "cache").string();
+    opts.target_cpu = cpu;
+    opts.input_files = {(dir / "main.sl").string()};
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const int status = Driver(opts).run(in, out, err);
+    INFO(err.str());
+    REQUIRE(status == 0);
+    std::size_t summaries = 0;
+    for (const auto& entry : fs::directory_iterator(dir / "cache"))
+      summaries += entry.path().filename().string().starts_with("sema_") ? 1 : 0;
+    return summaries;
+  };
+  const std::size_t for_one = check_for("x86-64");
+  CHECK(for_one > 0);
+  CHECK(check_for("x86-64") == for_one);
+  CHECK(check_for("x86-64-v3") == 2 * for_one);
+  CHECK(check_for("x86-64") == 2 * for_one);
+  (void)slang::codegen::select_target_cpu("");
   fs::remove_all(dir, ec);
 }

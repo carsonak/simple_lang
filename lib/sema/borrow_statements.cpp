@@ -147,7 +147,7 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
            is_interface ? "the interface says nothing about coroutines; mark it "
                           "'@[coroutines(any)]' if every type that becomes one may "
                           "go to another"
-                        : "share a Mutex or atomics through Arc instead");
+                        : "share a Mutex or atomics through a sync.Arc instead");
   }
 }
 
@@ -310,7 +310,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   Frame frame = std::move(frames_.back());
   frames_.pop_back();
 
-  flow_ = normal_exit;
+  flow_ = std::move(normal_exit);
   visit_block(f.then_block.get());
   flow_.merge(frame.exits);
   visit_block(f.finally_block.get());

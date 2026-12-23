@@ -101,6 +101,17 @@ The page of a code has these parts, in this order:
 
 [SUMMARY.md](SUMMARY.md) is the table of contents, in the form that mdBook reads. The test also fails when a page is missing in it, when a link leads to no file or heading, and when the [list of errors](errors/index.md) is out of date. `SLANG_BLESS=1 ctest --preset debug -R "book is whole"` writes that list and its part of the table of contents from `codes.def`.
 
+## What is worth repeating
+
+A test that always does the same finds nothing the second time. Only two kinds can end in another way, and `mise run verify` runs only those again. CTest knows them by their labels:
+
+- `timing`: programs with coroutines on real threads, where the system decides who runs first. The second and third run have twice as many tests at once as there are cores, since some mistakes only show on a busy machine. Give a Catch2 test of this kind the tag `[timing]`; `lang.coroutines`, `std.tests` and the tests of `--race` have the label in CMake.
+- `random`: the fuzzers. Each run gets other seeds.
+
+`ctest --preset debug -L '^timing$' --repeat until-fail:20` looks for a mistake that shows only sometimes.
+
+The scenarios of the simulator are neither: they try the same orderings each time, so that a failure comes back. Repeating them is of no use, so the builds with GCC and with optimisation set `SLANG_SIM_SEED_OFFSET=<n>`, which leaves out the search through all orderings and tries other random ones.
+
 ## Examples in documents
 
 `slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), `file=shapes/area.sl` (a file of the next example, which is then the `main.sl` of a project), or `ignore=reason`. A block marked `text output` after it is the expected output.
@@ -112,6 +123,14 @@ The page of a code has these parts, in this order:
 ## Freed memory and data races
 
 Ordinary code cannot use freed memory or race, because the compiler rejects it. Mistakes are possible in `@[unsafe]` functions, in `std`, in the runtime, and in the compiler's own checks. `slangc build` and `slangc test` therefore take `--asan` (freed memory and bounds) and `--race` (data races). `slang_lang_tests` takes the same flags, and `mise run verify` uses both on the language tests, the examples, and `std`.
+
+## Other systems
+
+The tests run on one machine, but some mistakes only show on others. These find a part of them:
+
+- `test_portability` reads the sources. Code may only ask for the architecture in a few files, and the functions that compiled programs call have the same types on every system.
+- `test_targets` compiles programs of `tests/lang` for ARM, RISC-V, s390x and 32-bit systems and lets LLVM verify them. With Clang it also compares how the runtime's C functions are declared with what Clang makes of their headers, for every architecture that is planned for. A new architecture is added to the list in `test_clang_signatures.cpp`.
+- The part `portable` of `mise run verify` tests the runtime's memory with a `malloc` that aligns to 8 bytes only, and type-checks the runtime as 32-bit code. The second needs `libc6-dev-i386` and `lib32stdc++-15-dev` and is skipped without them.
 
 ## LLVM with assertions enabled
 
@@ -126,7 +145,7 @@ System packages of LLVM 21 ship with assertions disabled. To verify coroutine lo
 - `rejected`: one known mistake, such as a use after `move`, is put into a program of the first generator, at any statement and inside up to four constructs (a closure in a loop of a generic function). The compiler must report the right code on the right line and nothing else, and accept the program without the mistake. A change that adds a rule adds a way to break it to `mistakes.cpp`.
 - `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR. An error that comes first after sema is a failure. The replay also counts which stage rejected how many.
 
-The ordinary suite checks the stored inputs and a few random ones in parallel shards with `slang_fuzz_replay` (`--seed`, `--random`, `--shard=K/N`), which needs no fuzzer and names the `--seed` that fails. `scripts/verify.sh` sets `SLANG_FUZZ_SEED_OFFSET` (`0`, `1000`, `2000`) across the three debug runs so later runs check fresh reproducible seeds. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
+The ordinary suite checks the stored inputs and a few random ones in parallel shards with `slang_fuzz_replay` (`--seed`, `--random`, `--shard=K/N`), which needs no fuzzer and names the `--seed` that fails. `SLANG_FUZZ_SEED_OFFSET` shifts the seeds, and `scripts/verify.sh` gives each of its runs another one, so that all of them check new programs, which can be repeated. `mise run fuzz frontend 300` searches with libFuzzer, guided by the code that each input reaches. The reduced input of a bug found this way becomes a test in `tests/lang`, or in `tests/fuzz/corpus` when it shows no rule.
 
 Functions with few possible inputs are tested with all of them, such as arithmetic on every pair of `i8` values and decoding of short UTF-8 sequences.
 

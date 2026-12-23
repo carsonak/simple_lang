@@ -5,7 +5,7 @@ import std.collections;
 import std.io;
 
 extern "C" fun slang_rt_args_count() -> i64;
-extern "C" fun slang_rt_arg_at(idx: i64) -> str;
+extern "C" fun slang_rt_arg_at(idx: i64, out: *mut str);
 extern "C" fun slang_rt_os_getenv_buf(name: RawPtr, name_len: i64, buf: RawPtr, cap: i64) -> i64;
 extern "C" fun slang_rt_os_getcwd(buf: RawPtr, cap: i64) -> i64;
 
@@ -20,7 +20,9 @@ pub fun arg(idx: usize) -> Option![str] {
     if idx >= args_count() {
         return Option![str].None;
     }
-    return Option![str].Some(slang_rt_arg_at(idx as i64));
+    var text = "";
+    slang_rt_arg_at(idx as i64, text.&mut);
+    return Option![str].Some(text);
 }
 
 /// Every argument, the program's name first, each as its own `String`.

@@ -169,7 +169,7 @@ fun one(n: i64) { check(n == 1, msg: f"n is {n}"); }
   CHECK(all.out.contains("error: bad\n"));
 }
 
-TEST_CASE("A test that leaves a coroutine waiting fails", "[driver][test_command]") {
+TEST_CASE("A test that leaves a coroutine waiting fails", "[driver][test_command][timing]") {
   const Project project;
   project.write("src/c/c_test.sl", R"(import std.time;
 fun receive(ch: Chan![i64]) { _ = <-ch; }
@@ -191,7 +191,7 @@ fun nap() { time.sleep(time.millis(5)); }
   CHECK(all.out.contains("c_test.sl:11): stopped with RT0026\n"));
 }
 
-TEST_CASE("A test that leaves a coroutine running fails", "[driver][test_command]") {
+TEST_CASE("A test that leaves a coroutine running fails", "[driver][test_command][timing]") {
   const Project project;
   project.write("src/c/c_test.sl", R"(extern "C" fun usleep(microseconds: u32) -> i32;
 @[unsafe]
@@ -211,7 +211,8 @@ fun never_ends(has_begun: Chan![i64]) { const _stuck = Stuck.{}; has_begun <- 1;
 
 // With the usual limit of seconds: a loaded machine may let a thread wait for longer than the
 // 0.6 s above, and then a coroutine that does end seems to be stuck.
-TEST_CASE("A test may leave a coroutine running that can be cancelled", "[driver][test_command]") {
+TEST_CASE("A test may leave a coroutine running that can be cancelled",
+          "[driver][test_command][timing]") {
   const Project project;
   project.write("src/c/c_test.sl", R"(
 fun ends_soon(has_begun: Chan![i64]) { has_begun <- 1; for { yield; } }
@@ -223,7 +224,7 @@ fun ends_soon(has_begun: Chan![i64]) { has_begun <- 1; for { yield; } }
   CHECK(all.out == "1 passed\n");
 }
 
-TEST_CASE("Programs that a test leaves behind are ended", "[driver][test_command]") {
+TEST_CASE("Programs that a test leaves behind are ended", "[driver][test_command][timing]") {
   const Project project;
   // Whoever has the lock file open keeps the lock; it is free once all have ended.
   project.write("src/c/c_test.sl", R"(import std.process;

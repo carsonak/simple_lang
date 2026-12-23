@@ -2,22 +2,15 @@
 /// @brief What the language itself relies on: Option, Result, Ordering, arenas, and the
 /// interfaces of its operators.
 
-extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
-extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: usize, align: usize) -> RawPtr;
+extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: u64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_region_gen(reg: RawPtr) -> u64;
-extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: usize);
-extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: usize, new_size: usize, align: usize) -> RawPtr;
-extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, old_size: usize, new_size: i64, align: usize) -> RawPtr;
+extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: u64);
+extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: u64, new_size: u64, align: u64) -> RawPtr;
+extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, old_size: u64, new_size: i64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_check_gen(reg: RawPtr, expected_gen: u64);
-
-@[intrinsic("atomic_load")]
-fun __core_atomic_load(p: *i64) -> i64;
-@[intrinsic("atomic_add")]
-fun __core_atomic_add(p: *mut i64, v: i64) -> i64;
-@[intrinsic("atomic_sub")]
-fun __core_atomic_sub(p: *mut i64, v: i64) -> i64;
 
 /// Bytes that `count` values of a type take. More than a `usize` can say gives
 /// the largest number, for which no memory is found (RT0003) in any build.
@@ -94,9 +87,9 @@ pub struct Arena {
         const n = if bytes == 0 { yield 1; } else { yield bytes; };
         if self.is_region() {
             self.check();
-            return slang_rt_region_alloc(self.reg, n, align);
+            return slang_rt_region_alloc(self.reg, n as u64, align as u64);
         }
-        return slang_rt_mem_alloc(n as i64, align);
+        return slang_rt_mem_alloc(n as i64, align as u64);
     }
 
     /// Gives back `bytes` bytes at `ptr` from `alloc`. A region keeps small
@@ -104,7 +97,7 @@ pub struct Arena {
     @[unsafe]
     pub fun free(self: *Self, ptr: RawPtr, bytes: usize) {
         if self.is_region() {
-            slang_rt_region_free(self.reg, ptr, bytes);
+            slang_rt_region_free(self.reg, ptr, bytes as u64);
         } else {
             slang_rt_mem_free(ptr);
         }
@@ -119,9 +112,9 @@ pub struct Arena {
         const n = if new_bytes == 0 { yield 1; } else { yield new_bytes; };
         if self.is_region() {
             self.check();
-            return slang_rt_region_realloc(self.reg, ptr, old_bytes, n, align);
+            return slang_rt_region_realloc(self.reg, ptr, old_bytes as u64, n as u64, align as u64);
         }
-        return slang_rt_mem_realloc(ptr, old_bytes, n as i64, align);
+        return slang_rt_mem_realloc(ptr, old_bytes as u64, n as i64, align as u64);
     }
 }
 

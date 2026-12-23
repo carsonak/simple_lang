@@ -124,8 +124,8 @@ struct HirConst {
 /// @brief Typed function, method, closure helper, or monomorphized generic specialization.
 struct HirFunction {
   std::string name; ///< Canonical mangled/qualified name.
-  std::string
-      module; ///< Module whose source holds the body (`std.core`); empty for the program's own.
+  /// Module whose source holds the body (`std.core`); empty for the program's own.
+  std::string module;
   bool is_pub = false;            ///< Public visibility flag.
   bool is_extern = false;         ///< `true` when declared `extern "C" fun ...;`.
   bool is_inline = false;         ///< `true` when marked `@[inline]`.

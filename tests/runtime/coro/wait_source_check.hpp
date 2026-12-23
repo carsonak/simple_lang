@@ -27,15 +27,26 @@
 #include "explore.hpp"
 #include "scheduler_alone.hpp"
 
+#include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <tuple>
 
 namespace slang::rt::test {
 
 /// @brief How long to search in scenarios with a whole scheduler, which take some hundred steps.
+///
+/// The same orderings each time, so that a failure comes back. A second search is only worth its
+/// time with others: `SLANG_SIM_SEED_OFFSET=<n>` leaves out the exhaustive part, which would find
+/// the same again, and shifts the seeds of the random one.
 /// @return Options for sim::explore().
 inline sim::Options scheduler_search() {
-  return {.max_exhaustive_runs = 60'000, .random_runs = 5'000};
+  constexpr std::uint32_t kRandomRuns = 5'000;
+  const char* const text = std::getenv("SLANG_SIM_SEED_OFFSET");
+  const std::uint64_t offset = text == nullptr ? 0 : std::strtoull(text, nullptr, 10);
+  if (offset != 0)
+    return {.max_exhaustive_runs = 0, .random_runs = kRandomRuns, .first_seed = 1 + offset};
+  return {.max_exhaustive_runs = 60'000, .random_runs = kRandomRuns};
 }
 
 /// @brief A scheduler for scenarios.

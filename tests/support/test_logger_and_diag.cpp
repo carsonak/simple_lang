@@ -73,9 +73,9 @@ TEST_CASE("ScopedPhaseTimer emits start and end duration when enabled", "[suppor
   { ScopedPhaseTimer timer(&logger, LogCategory::Codegen, "ir_verify"); }
 
   const std::string output = sink.str();
-  CHECK(output.find("[debug][codegen] begin ir_verify\n") != std::string::npos);
-  CHECK(output.find("[debug][codegen] end ir_verify (") != std::string::npos);
-  CHECK(output.find(" us)\n") != std::string::npos);
+  CHECK(output.contains("[debug][codegen] begin ir_verify\n"));
+  CHECK(output.contains("[debug][codegen] end ir_verify ("));
+  CHECK(output.contains(" us)\n"));
 }
 
 TEST_CASE("SourceBuffer computes lines and byte offsets accurately", "[source][buffer]") {

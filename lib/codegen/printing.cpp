@@ -83,7 +83,7 @@ std::optional<llvm::Value*> Formatting::emit_print_call(const HirCall& call) {
       else
         emit_value_to_fmt_buf(buf, e_.emit_borrow(&arg), arg.type, false);
     }
-    end_print(buf, call.callee_name.ends_with("ln"), call.callee_name.starts_with("e"));
+    end_print(buf, call.callee_name.ends_with("ln"), call.callee_name.starts_with('e'));
     return nullptr;
   }
 

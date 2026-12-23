@@ -52,8 +52,8 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
   if (call.callee_name == "__slang_cpu_has" && call.args.size() == 1) {
     llvm::Value* s = e_.emit_borrow(call.args[0].get());
     llvm::Value* res = e_.builder_.CreateCall(
-        e_.rt_fn("slang_rt_cpu_has"),
-        {e_.builder_.CreateExtractValue(s, 0), e_.builder_.CreateExtractValue(s, 1)});
+        e_.rt_fn("slang_rt_cpu_has"), {e_.builder_.CreateExtractValue(s, 0),
+                                       e_.for_runtime(e_.builder_.CreateExtractValue(s, 1))});
     return e_.builder_.CreateICmpNE(res, llvm::ConstantInt::get(e_.i32_ty_, 0));
   }
   if (const auto done = emit_ownership_builtin(call, res_ty))
@@ -133,7 +133,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
     if (!meta->target_features.empty()) {
       // Never inline a `@[target_feature]` callee into a caller that does not statically guarantee
       // all of its required features.
-      const support::TargetInfo info = current_target_info();
+      const support::TargetInfo& info = e_.target_info_;
       const bool caller_has_all =
           std::ranges::all_of(meta->target_features, [&](const std::string& f) {
             return info.features.contains(f) ||
@@ -259,7 +259,7 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
   if (call.callee_name == "__slang_slice_len" && call.args.size() == 1) {
     const auto& tk = e_.hir_.types.get(call.args[0]->type).kind;
     if (const auto* ar = std::get_if<ArrayType>(&tk))
-      return llvm::ConstantInt::get(e_.i64_ty_, ar->length);
+      return llvm::ConstantInt::get(e_.size_ty_, ar->length);
     llvm::Value* sv = e_.emit_borrow(call.args[0].get());
     return e_.builder_.CreateExtractValue(sv, 1);
   }
@@ -274,11 +274,12 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
     return e_.builder_.CreateLoad(e_.ptr_ty_, e_.active_region_slot_);
   if (call.callee_name == "__slang_size_of" || call.callee_name == "__slang_align_of") {
     const auto [size, align] = e_.size_and_align(e_.lower_type(call.type_arg));
-    return llvm::ConstantInt::get(e_.i64_ty_, call.callee_name == "__slang_size_of" ? size : align);
+    return llvm::ConstantInt::get(e_.size_ty_,
+                                  call.callee_name == "__slang_size_of" ? size : align);
   }
   if (call.callee_name == "__slang_ptr_offset" && call.args.size() == 2) {
     llvm::Value* base = e_.emit_borrow(call.args[0].get());
-    llvm::Value* off = e_.coerce_to_i64(e_.emit_borrow(call.args[1].get()), call.args[1]->type);
+    llvm::Value* off = e_.coerce_to_size(e_.emit_borrow(call.args[1].get()), call.args[1]->type);
     return e_.builder_.CreateGEP(e_.i8_ty_, base, off);
   }
   if (call.callee_name == "__slang_ptr_read" && call.args.size() == 1) {
@@ -296,7 +297,7 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
   }
   if (call.callee_name == "__slang_slice_from_raw" && call.args.size() == 2) {
     llvm::Value* p = e_.emit_borrow(call.args[0].get());
-    llvm::Value* len = e_.coerce_to_i64(e_.emit_borrow(call.args[1].get()), call.args[1]->type);
+    llvm::Value* len = e_.coerce_to_size(e_.emit_borrow(call.args[1].get()), call.args[1]->type);
     llvm::Value* agg = llvm::UndefValue::get(e_.str_ty_);
     agg = e_.builder_.CreateInsertValue(agg, p, 0);
     agg = e_.builder_.CreateInsertValue(agg, len, 1);

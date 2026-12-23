@@ -1,0 +1,47 @@
+title = "The function main calls prices.total, which is pub. It cannot call with_tax, which only prices.total uses."
+
+[[groups]]
+label = "`main.sl`"
+rows = [
+  [
+    { id = "main", title = "`main`", accent = "blue", lines = [
+      "`prices.total(...)`",
+    ] },
+  ],
+  [
+    { id = "wrong", title = "`main`", faded = true, accent = "rose", lines = [
+      "`prices.with_tax(...)`: `S0051`",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "the module `prices`"
+rows = [
+  [
+    { id = "total", title = "`total`", badge = "PUB", accent = "emerald", lines = [
+      "on the counter",
+    ] },
+  ],
+  [
+    { id = "tax", title = "`with_tax`", badge = "PRIVATE", accent = "slate", lines = [
+      "in the back room",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "main.right"
+to = "total.left"
+accent = "blue"
+
+[[edges]]
+from = "total.bottom"
+to = "tax.top"
+accent = "emerald"
+
+[[edges]]
+from = "wrong.right"
+to = "tax.left"
+accent = "rose"
+dashed = true

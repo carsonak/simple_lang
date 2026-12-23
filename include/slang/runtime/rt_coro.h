@@ -40,11 +40,11 @@ typedef void (*SlangValueDtor)(void* value);
 /// @param size Bytes.
 /// @param align Power of two that the address has to be a multiple of.
 /// @return Block, never null, aligned to @p align and at least as any block of `malloc`.
-void* slang_rt_coro_alloc(size_t size, size_t align);
+void* slang_rt_coro_alloc(uint64_t size, uint64_t align);
 /// @brief Frees a frame.
 /// @param ptr Block of slang_rt_coro_alloc().
 /// @param size The size it was asked for with.
-void slang_rt_coro_free(void* ptr, size_t size);
+void slang_rt_coro_free(void* ptr, uint64_t size);
 /// @brief Whether the function has to leave because its task was cancelled.
 /// @param frame Frame of the running function.
 /// @return 0 or 1; always 0 in destructors.
@@ -105,7 +105,7 @@ void slang_rt_exit_wait_set(int64_t longest_ns, int64_t report_after_ns, int32_t
 /// @param result_align Alignment that the result needs, a power of two.
 /// @param dtor Destroys a result that nobody takes, or null.
 /// @return The handle.
-SlangTask* slang_rt_task_new(size_t result_size, size_t result_align, SlangValueDtor dtor);
+SlangTask* slang_rt_task_new(uint64_t result_size, uint64_t result_align, SlangValueDtor dtor);
 /// @brief Where the first function of a task puts its result.
 /// @param task The task.
 /// @return Address, aligned as asked for.
@@ -148,7 +148,7 @@ SLANG_WAIT_OPERATION(void, slang_rt_task_drop, SlangTask* target);
 /// @param value_align Alignment that a value needs, a power of two.
 /// @param dtor Destroys a value that nobody receives, or null.
 /// @return Channel with one reference.
-SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, size_t value_align,
+SlangChan* slang_rt_chan_new(int64_t capacity, uint64_t value_size, uint64_t value_align,
                              SlangValueDtor dtor);
 /// @brief Adds a reference.
 /// @param ch Channel.

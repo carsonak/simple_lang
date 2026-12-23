@@ -306,9 +306,9 @@ TEST_CASE("DWARF -g, --frame-pointers, --count, and --instrument-functions work 
     CHECK(driver.run(in, out, err) == 0);
     CHECK(err.str() == "");
     const std::string ir = out.str();
-    CHECK(ir.find("!DICompileUnit") != std::string::npos);
-    CHECK(ir.find("!DISubprogram") != std::string::npos);
-    CHECK(ir.find("\"frame-pointer\"=\"all\"") != std::string::npos);
+    CHECK(ir.contains("!DICompileUnit"));
+    CHECK(ir.contains("!DISubprogram"));
+    CHECK(ir.contains("\"frame-pointer\"=\"all\""));
   }
 
   // 2. Build native AOT binary with -g --frame-pointers --count --instrument-functions
@@ -350,13 +350,13 @@ TEST_CASE("DWARF -g, --frame-pointers, --count, and --instrument-functions work 
       return std::string(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
     };
     const std::string prof_json = read_all(prof_out);
-    CHECK(prof_json.find("\"region_creates\": 3") != std::string::npos);
-    CHECK(prof_json.find("\"region_drops\": 3") != std::string::npos);
-    CHECK(prof_json.find("\"alloc_count\": 0") == std::string::npos);
+    CHECK(prof_json.contains("\"region_creates\": 3"));
+    CHECK(prof_json.contains("\"region_drops\": 3"));
+    CHECK(!prof_json.contains("\"alloc_count\": 0"));
 
     const std::string trace_json = read_all(trace_out);
-    CHECK(trace_json.find("\"name\": \"work\", \"calls\": 3") != std::string::npos);
-    CHECK(trace_json.find("\"secret\"") == std::string::npos);
+    CHECK(trace_json.contains("\"name\": \"work\", \"calls\": 3"));
+    CHECK(!trace_json.contains("\"secret\""));
   }
 
   fs::remove_all(tmp, ec);
@@ -381,9 +381,9 @@ TEST_CASE("Errors in an imported module name its file", "[driver][diag]") {
   std::ostringstream out;
   std::ostringstream err;
   CHECK(driver.run(in, out, err) != 0);
-  CHECK(err.str().find("util.sl:3:") != std::string::npos);
-  CHECK(err.str().find("pub fun broken") != std::string::npos);
-  CHECK(err.str().find("main.sl") == std::string::npos);
+  CHECK(err.str().contains("util.sl:3:"));
+  CHECK(err.str().contains("pub fun broken"));
+  CHECK(!err.str().contains("main.sl"));
   fs::remove_all(tmp, ec);
 }
 

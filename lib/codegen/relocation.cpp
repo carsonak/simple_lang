@@ -210,7 +210,7 @@ void Relocation::emit_relocate_members(TypeId type, llvm::Value* ptr, llvm::Valu
   } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
     for (std::uint64_t i = 0; i < at->length; ++i) {
       member(e_.builder_.CreateGEP(e_.lower_type(at->elem), ptr,
-                                   {llvm::ConstantInt::get(e_.i64_ty_, i)}),
+                                   {llvm::ConstantInt::get(e_.size_ty_, i)}),
              at->elem);
     }
   } else if (const auto* et = std::get_if<EnumType>(&kind)) {

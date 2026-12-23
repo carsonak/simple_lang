@@ -63,7 +63,7 @@ std::expected<BigRat, BigIntError> BigRat::parse(std::string_view text) {
     const std::size_t rel_dot = sv.find('.');
     const std::string_view int_part = sv.substr(0, rel_dot);
     const std::string_view frac_part = sv.substr(rel_dot + 1);
-    if (int_part.empty() || frac_part.empty() || frac_part.find('.') != std::string_view::npos) {
+    if (int_part.empty() || frac_part.empty() || frac_part.contains('.')) {
       return std::unexpected(BigIntError::InvalidFormat);
     }
     std::string combined;

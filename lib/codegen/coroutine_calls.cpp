@@ -43,22 +43,23 @@ void CoroutineCalls::emit_run_child(llvm::Value* child, Cancel cancel) {
     b.CreateStore(value, b.CreateConstInBoundsGEP1_64(e_.i8_ty_, base, offset));
   };
   llvm::Value* task = frame.load_task();
-  store(e_.coro_header_, child, SLANG_FRAME_CALLER);
-  store(task, child, SLANG_FRAME_TASK);
+  store(e_.coro_header_, child, SLANG_FRAME_CALLER(e_.pointer_bytes()));
+  store(task, child, SLANG_FRAME_TASK(e_.pointer_bytes()));
   store(child, task, SLANG_TASK_FRAME);
-  store(b.getInt32(SLANG_STOP_SWITCH_FRAME), task, SLANG_TASK_STOP_REASON);
+  store(b.getInt32(SLANG_STOP_SWITCH_FRAME), task, SLANG_TASK_STOP_REASON(e_.pointer_bytes()));
 
   // This function is not on the stack while the other one runs: traces find it here.
   if (const llvm::DebugLoc place = b.getCurrentDebugLocation())
-    b.CreateStore(b.getInt32(place.getLine()), frame.header_field(SLANG_FRAME_CALL_LINE));
+    b.CreateStore(b.getInt32(place.getLine()),
+                  frame.header_field(SLANG_FRAME_CALL_LINE(e_.pointer_bytes())));
   emit_stop();
 
   llvm::Value* handle =
       b.CreateLoad(e_.ptr_ty_, b.CreateConstInBoundsGEP1_64(e_.i8_ty_, child, SLANG_FRAME_HANDLE));
   b.CreateCall(e_.llvm_fn("llvm.coro.destroy", e_.void_ty_, {e_.ptr_ty_}), {handle});
   if (cancel == Cancel::Possible) {
-    llvm::Value* mark =
-        b.CreateLoad(e_.i32_ty_, frame.header_field(SLANG_FRAME_CALLEE_WAS_CANCELLED));
+    llvm::Value* mark = b.CreateLoad(
+        e_.i32_ty_, frame.header_field(SLANG_FRAME_CALLEE_WAS_CANCELLED(e_.pointer_bytes())));
     leave_if(b.CreateIsNotNull(mark), nullptr);
   }
 }
@@ -121,7 +122,7 @@ void CoroutineCalls::emit_yield() {
   }
   b.CreateStore(b.getInt32(SLANG_STOP_YIELDS),
                 b.CreateConstInBoundsGEP1_64(e_.i8_ty_, CoroutineFrame(e_).load_task(),
-                                             SLANG_TASK_STOP_REASON));
+                                             SLANG_TASK_STOP_REASON(e_.pointer_bytes())));
   emit_stop();
   llvm::Value* is_cancelled =
       b.CreateCall(e_.rt_fn("slang_rt_coro_is_cancelled"), {e_.coro_header_});

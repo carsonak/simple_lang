@@ -133,7 +133,7 @@ constexpr const char* kStuckType =
 
 } // namespace
 
-TEST_CASE("A program waits for a destructor that takes over a second", "[driver][exit]") {
+TEST_CASE("A program waits for a destructor that takes over a second", "[driver][exit][timing]") {
   const Program program(leaves_behind("    save_slowly(has_begun);"));
   const ProcessResult result = program.run();
   INFO(result.err);
@@ -148,7 +148,8 @@ TEST_CASE("A program waits for a destructor that takes over a second", "[driver]
   CHECK(hasty.err.contains("1 coroutine"));
 }
 
-TEST_CASE("A program ends although a coroutine never does, and tells which", "[driver][exit]") {
+TEST_CASE("A program ends although a coroutine never does, and tells which",
+          "[driver][exit][timing]") {
   const Program program(kStuckType + leaves_behind(kStuck));
   const auto start = std::chrono::steady_clock::now();
   const std::vector<std::string> soon{"SLANG_EXIT_TIMEOUT_MS=400", "SLANG_EXIT_REPORT_MS=100"};
@@ -177,7 +178,7 @@ TEST_CASE("A program ends although a coroutine never does, and tells which", "[d
   CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(30));
 }
 
-TEST_CASE("A signal ends the wait for coroutines", "[driver][exit]") {
+TEST_CASE("A signal ends the wait for coroutines", "[driver][exit][timing]") {
   const std::vector<std::string> forever{"SLANG_EXIT_TIMEOUT_MS=-1", "SLANG_EXIT_REPORT_MS=0"};
   // 128 and SIGTERM.
   CHECK(Program(kStuckType + leaves_behind(kStuck)).run_and_stop(forever).out ==
@@ -189,7 +190,7 @@ TEST_CASE("A signal ends the wait for coroutines", "[driver][exit]") {
           .out == "main ends\n143\n");
 }
 
-TEST_CASE("A program sets how long its end waits", "[driver][exit]") {
+TEST_CASE("A program sets how long its end waits", "[driver][exit][timing]") {
   const Program program(kStuckType +
                         leaves_behind(kStuck, "    process.set_exit_wait(limit: time.millis(300), "
                                               "report_after: time.millis(100), "
@@ -206,7 +207,8 @@ TEST_CASE("A program sets how long its end waits", "[driver][exit]") {
   CHECK(other.err.contains("main.sl:"));
 }
 
-TEST_CASE("The result of main is the exit status, also when main has waited", "[driver][exit]") {
+TEST_CASE("The result of main is the exit status, also when main has waited",
+          "[driver][exit][timing]") {
   CHECK(Program("fun main() -> i32 { return 3; }").run().status == 3);
   CHECK(Program("fun three() -> i32 { yield; return 3; }\n"
                 "fun main() -> i32 { return wait cor three(); }")

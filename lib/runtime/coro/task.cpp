@@ -15,15 +15,19 @@ namespace slang::rt {
 using sync::LockScope;
 
 // Compiled code uses these places without asking the runtime.
+/// For the places in coroutine_layout.h.
+constexpr std::size_t kPointerBytes = sizeof(void*);
+
 static_assert(offsetof(FrameHeader, handle) == SLANG_FRAME_HANDLE);
-static_assert(offsetof(FrameHeader, caller) == SLANG_FRAME_CALLER);
-static_assert(offsetof(FrameHeader, task) == SLANG_FRAME_TASK);
-static_assert(offsetof(FrameHeader, function_name) == SLANG_FRAME_FUNCTION_NAME);
-static_assert(offsetof(FrameHeader, callee_was_cancelled) == SLANG_FRAME_CALLEE_WAS_CANCELLED);
-static_assert(offsetof(FrameHeader, call_line) == SLANG_FRAME_CALL_LINE);
-static_assert(sizeof(FrameHeader) == SLANG_FRAME_HEADER_BYTES);
+static_assert(offsetof(FrameHeader, caller) == SLANG_FRAME_CALLER(kPointerBytes));
+static_assert(offsetof(FrameHeader, task) == SLANG_FRAME_TASK(kPointerBytes));
+static_assert(offsetof(FrameHeader, function_name) == SLANG_FRAME_FUNCTION_NAME(kPointerBytes));
+static_assert(offsetof(FrameHeader, callee_was_cancelled) ==
+              SLANG_FRAME_CALLEE_WAS_CANCELLED(kPointerBytes));
+static_assert(offsetof(FrameHeader, call_line) == SLANG_FRAME_CALL_LINE(kPointerBytes));
+static_assert(sizeof(FrameHeader) == SLANG_FRAME_HEADER_BYTES(kPointerBytes));
 static_assert(offsetof(Task::Private, frame) == SLANG_TASK_FRAME);
-static_assert(offsetof(Task::Private, stop_reason) == SLANG_TASK_STOP_REASON);
+static_assert(offsetof(Task::Private, stop_reason) == SLANG_TASK_STOP_REASON(kPointerBytes));
 static_assert(static_cast<int>(StopReason::SwitchFrame) == SLANG_STOP_SWITCH_FRAME);
 static_assert(static_cast<int>(StopReason::Yields) == SLANG_STOP_YIELDS);
 static_assert(static_cast<int>(StopReason::Ends) == SLANG_STOP_ENDS);

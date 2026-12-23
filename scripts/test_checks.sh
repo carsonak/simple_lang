@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests scripts/format.sh and scripts/lint_files.sh: each check has to accept a small
-# repository without mistakes, and to fail for one mistake of its kind.
+# Tests scripts/format.sh, scripts/lint_files.sh and scripts/lint.sh: each check has to accept a
+# small repository without mistakes, and to fail for one mistake of its kind.
 # `mise run lint:files` runs it. Exit status: 0 when every check does so.
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
@@ -11,9 +11,12 @@ wrong=0
 # fresh: goes to a new repository with the scripts, their rules, and one good file of each kind
 fresh() {
   rm -rf "$work/repo"
-  mkdir -p "$work"/repo/{scripts,cmake,lib,tests,.github/workflows}
+  mkdir -p "$work"/repo/{scripts,cmake,lib,tests,docs/diagrams,docs/images,.github/workflows}
   cd "$work/repo" || exit 2
-  cp "$root"/scripts/{format.sh,lint_files.sh,verify.sh,tools.sh,blank_lines.py} scripts/
+  cp "$root"/scripts/{format.sh,lint_files.sh,lint.sh,cached_tidy.py,verify.sh,tools.sh,blank_lines.py} scripts/
+  cp -R "$root/scripts/diagrams" scripts/
+  cp "$root/docs/diagrams/move.toml" docs/diagrams/
+  cp "$root/docs/images/move.svg" docs/images/
   cp "$root"/{.clang-format,.editorconfig,.gersemirc,.gitattributes} .
   cp "$root"/{.markdownlint-cli2.yaml,.shellcheckrc,.taplo.toml,ruff.toml} .
   cp "$root/.github/actionlint.yaml" .github/
@@ -64,7 +67,7 @@ fresh
 expect 0 "good files, format" scripts/format.sh --check
 # Not `scripts`, which would run this test again
 expect 0 "good files" scripts/lint_files.sh shell python workflow data go whitespace modes \
-  paths markdown
+  paths markdown diagrams
 
 finds format clang-format "unformatted C++" a.cpp 'int  one( ){return 1;}\n'
 finds format shfmt "an unformatted shell script" a.sh 'if true\nthen echo a\nfi\n'
@@ -90,6 +93,15 @@ finds paths - "a folder of one computer" a.md "See /ho""me/somebody/file.\n"
 finds markdown markdownlint-cli2 "a list without a blank line" a.md '# Title\n\nText:\n- one\n'
 finds workflow actionlint "a wrong key in the workflow" .github/workflows/b.yml 'nam: B\n'
 
+finds diagrams - "a picture without a description" docs/images/b.svg '<svg/>\n'
+finds diagrams - "a description of an unknown kind" docs/diagrams/b.toml 'kind = "b"\n'
+
+fresh
+sed -i 's/EMPTY/GONE/' docs/diagrams/move.toml
+expect 1 "a picture that does not fit its description" scripts/lint_files.sh diagrams
+expect 0 "drawing it again" python3 scripts/diagrams
+expect 0 "the picture once drawn again" scripts/lint_files.sh diagrams
+
 fresh
 sed -i 's/style files docs/style files/' .github/workflows/checks.yml
 expect 1 "a short part that no job runs" scripts/lint_files.sh workflow
@@ -104,6 +116,83 @@ expect 2 "a check that does not exist" scripts/lint_files.sh nothing
 expect 0 "a missing program" env PATH=/usr/bin:/bin STRICT=0 scripts/lint_files.sh markdown
 expect 2 "a missing program with STRICT" env PATH=/usr/bin:/bin STRICT=1 \
   scripts/lint_files.sh markdown
+
+# stand_ins <what clang-tidy says> <its exit status>: puts programs in place of CMake, clang-tidy,
+# and those of the compiler into the repository. build/looks gets a line each time that clang-tidy
+# looks at a source.
+stand_ins() {
+  local name
+  mkdir -p programs build/lint
+  touch a.hpp
+  printf '[{ "file": "%s/a.cpp", "command": "c++ -c %s/a.cpp" }]\n' "$PWD" "$PWD" \
+    > build/lint/compile_commands.json
+  printf 'if [[ "$*" == *--version* ]]; then echo "version 1"; exit; fi\n' > programs/clang-tidy
+  printf 'echo "$*" >> "%s/build/looks"\nprintf "%%b" "%s"\nexit %s\n' "$PWD" "$1" "$2" \
+    >> programs/clang-tidy
+  printf 'echo "a.o: %s/a.cpp %s/a.hpp"\n' "$PWD" "$PWD" > programs/clang-scan-deps
+  printf 'echo /usr/lib\n' > programs/c++
+  printf 'true\n' > programs/cmake
+  for name in clang-tidy clang-scan-deps c++ cmake; do
+    sed -i '1i #!/bin/bash' "programs/$name"
+    chmod +x "programs/$name"
+  done
+}
+
+# lint <0|1> <what> <what it has to say> <what clang-tidy says> <its exit status>: runs
+# scripts/lint.sh for a.cpp, with programs in place of CMake and clang-tidy, since what is
+# tested is what becomes of clang-tidy's answer
+lint() {
+  local output status=0
+  fresh
+  stand_ins "$4" "$5"
+  output="$(PATH="$PWD/programs:$PATH" CXX=true LINT_CACHE=off scripts/lint.sh a.cpp 2>&1)" ||
+    status=$?
+  if [[ "$status" != "$1" ]] || [[ "$output" != *"$3"* ]]; then
+    printf 'test_checks.sh: lint.sh, %s: ended with %s\n%s\n' "$2" "$status" "$output"
+    wrong=1
+  fi
+}
+
+lint 0 "no finding" "1 sources without findings" '' 0
+lint 1 "a finding" "a.cpp:1:1: warning: bad" 'a.cpp:1:1: warning: bad [a-check]\n' 0
+lint 0 "a finding in a header of the system" "without findings" '/usr/a.h:1:1: warning: bad [b]\n' 0
+lint 1 "a source that does not compile, noticed in a header of the system" \
+  "a.cpp: not checked, since it does not compile: incomplete type" \
+  '/usr/a.h:1:1: error: incomplete type [clang-diagnostic-error]\n' 1
+lint 1 "a clang-tidy that crashes" "a.cpp: not checked" 'Stack dump\n' 139
+
+# again <expected number of looks> <what>: runs lint.sh once more on the same files, and expects
+# that clang-tidy has looked at a source so often by now, counted since the last new directory
+again() {
+  local looks
+  PATH="$PWD/programs:$PATH" CXX="$PWD/programs/c++" LINT_CACHE="$PWD/build/answers" \
+    scripts/lint.sh a.cpp > build/output 2>&1
+  looks="$(wc -l < build/looks)"
+  if [[ "$looks" != "$1" ]] || ! grep -q "a.cpp:1:1: warning: bad" build/output; then
+    printf 'test_checks.sh: lint.sh, %s: %s looks instead of %s\n' "$2" "$looks" "$1"
+    cat build/output
+    wrong=1
+  fi
+}
+
+fresh
+stand_ins 'a.cpp:1:1: warning: bad [a-check]\n' 0
+again 1 "the first time"
+again 1 "nothing has changed"
+echo "// more" >> a.hpp
+again 2 "a header has changed"
+sed -i 's/c++ -c/c++ -O2 -c/' build/lint/compile_commands.json
+again 3 "the options have changed"
+echo "Checks: '*'" > .clang-tidy
+again 4 "the rules have changed"
+sed -i 's/version 1/version 2/' programs/clang-tidy
+again 5 "clang-tidy has changed"
+sed -i 's/a.hpp/missing.hpp/' programs/clang-scan-deps
+again 6 "a header cannot be read"
+again 7 "a header still cannot be read"
+stand_ins 'a.cpp:1:1: warning: bad [a-check]\n/usr/a.h:1:1: error: worse\n' 1 # with options as at first
+again 8 "a source that does not compile"
+again 9 "a source that still does not compile"
 
 if [[ "$wrong" == 0 ]]; then echo "test_checks.sh: every check finds its mistake"; fi
 exit "$wrong"

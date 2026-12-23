@@ -120,7 +120,7 @@ std::optional<ConstValue> Constants::eval_const_expr(const ast::Expr* expr, Type
         } else if constexpr (std::is_same_v<T, ast::FieldExpr>) {
           // `module.NAME`; a local of that name hides the module.
           const auto* base = std::get_if<ast::IdentExpr>(&e.target->kind);
-          if (base == nullptr || a_.lookup_local(std::string(base->name)) != nullptr)
+          if (base == nullptr || a_.lookup_local(base->name) != nullptr)
             return std::nullopt;
           const std::string* imported = a_.find_import(base->name, e.target->span);
           return imported == nullptr
@@ -242,6 +242,14 @@ std::optional<ConstValue> Constants::eval_const_expr(const ast::Expr* expr, Type
             const auto* feat = arg ? std::get_if<std::string>(&*arg) : nullptr;
             if (feat != nullptr && support::is_known_target_feature(*feat))
               return ConstValue{a_.cur_target_features_.contains(*feat)};
+          }
+          // Only `std.target` asks this way.
+          if (id != nullptr && id->name == "__target_value" && e.args.size() == 1) {
+            const auto arg = eval_const_expr(e.args[0], a_.mod_.types.str_ty());
+            const auto* name = arg ? std::get_if<std::string>(&*arg) : nullptr;
+            if (name != nullptr)
+              if (const auto value = support::target_value(a_.target_info_, *name))
+                return ConstValue{BigInt(static_cast<std::int64_t>(*value))};
           }
           return std::nullopt;
         } else {

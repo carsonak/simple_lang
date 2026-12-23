@@ -1,7 +1,7 @@
 # The short checks, `mise run ci`, for the newest commit of main and of each pull request, with
 # one job for each group of parts: at most 15 minutes, but for clang-tidy after a large change.
 #
-# The full ones take about two hours: `mise run verify` on your own machine, or the workflow
+# The full ones take about an hour: `mise run verify` on your own machine, or the workflow
 # `Full checks` by hand. Only they have UBSan, the fuzzers, the optimised build, and clang-tidy
 # for the sources that merely include something changed.
 name: Checks
@@ -75,6 +75,15 @@ jobs:
       - name: Install the tools of mise.toml
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
+      # Answers of clang-tidy about sources that have not changed since
+      - name: Get what clang-tidy said before
+        if: contains(matrix.parts, 'lint')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/simple_lang/lint
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-
+
       - name: Check
         env:
           PARTS: ${{ matrix.parts }}
@@ -84,6 +93,14 @@ jobs:
           # The first push of a branch and a forced one have no commit to compare with
           git cat-file -e "$CHANGED_SINCE^{commit}" 2> /dev/null || export CHANGED_SINCE=HEAD~1
           mise run ci
+
+      - name: Keep what clang-tidy said
+        # Also when it found something
+        if: always() && contains(matrix.parts, 'lint')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/simple_lang/lint
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Keep the logs
         if: failure()

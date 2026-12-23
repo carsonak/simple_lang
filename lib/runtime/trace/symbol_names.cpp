@@ -75,7 +75,7 @@ std::string source_name(std::string_view symbol) {
         first = false;
         a = next + 2;
       }
-      out += "]";
+      out += ']';
     }
     start = dot + 1;
   }

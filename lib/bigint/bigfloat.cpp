@@ -171,7 +171,7 @@ std::expected<BigFloat, BigIntError> BigFloat::parse(std::string_view text,
   if (const std::size_t dot = sv.find('.'); dot != std::string_view::npos) {
     const std::string_view int_part = sv.substr(0, dot);
     const std::string_view frac_part = sv.substr(dot + 1);
-    if (frac_part.find('.') != std::string_view::npos)
+    if (frac_part.contains('.'))
       return std::unexpected(BigIntError::InvalidFormat);
     digits.append(int_part);
     digits.append(frac_part);

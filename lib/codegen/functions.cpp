@@ -1,6 +1,7 @@
 /// @file
 /// @brief Declares functions, and emits their bodies.
 
+#include "c_integers.hpp"
 #include "c_signatures.hpp"
 #include "cleanup.hpp"
 #include "coro_loop_costs.hpp"
@@ -71,9 +72,12 @@ void IrEmitter::declare_function(const HirFunction& fn) {
   if (fn.is_extern) {
     mark_as_c_function(*lfn);
     apply_runtime_attributes(*lfn);
-    add_c_extensions(*lfn, fn, [this](TypeId type) {
-      return !is_unsigned_type(type) && type != hir_.types.bool_ty();
-    });
+    // The runtime's own headers know better which of its integers have a sign.
+    if (find_runtime_function(symbol_name(fn)) == nullptr) {
+      add_c_extensions(*lfn, fn, [this](TypeId type) {
+        return !is_unsigned_type(type) && type != hir_.types.bool_ty();
+      });
+    }
   } else {
     add_param_attributes(*lfn, fn, hir_, [this](TypeId t) { return lower_type(t); });
   }
@@ -100,12 +104,11 @@ void IrEmitter::add_target_features(llvm::Function& lfn, const HirFunction& fn) 
   if (fn.target_features.empty())
     return;
   const TargetCpu cpu = target_cpu();
-  const support::TargetInfo info = current_target_info();
   if (!cpu.name.empty())
     lfn.addFnAttr("target-cpu", cpu.name);
   std::string features = cpu.features;
   for (const std::string& f : fn.target_features) {
-    if (const auto llvm_feat = support::llvm_feature_for(info.arch, f)) {
+    if (const auto llvm_feat = support::llvm_feature_for(target_info_.arch, f)) {
       if (!features.empty())
         features += ',';
       features += '+';

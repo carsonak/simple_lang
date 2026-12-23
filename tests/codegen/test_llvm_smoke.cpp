@@ -48,12 +48,12 @@ TEST_CASE("LlvmBackendContext builds and verifies i64 and arbitrary i24 IR", "[c
   REQUIRE(verified.has_value());
 
   const std::string ir = backend.emit_ir_string(*mod);
-  CHECK(ir.find("define i64 @add_i64(i64") != std::string::npos);
-  CHECK(ir.find("add i64") != std::string::npos);
-  CHECK(ir.find("define i24 @add_i24(i24") != std::string::npos);
-  CHECK(ir.find("add i24") != std::string::npos);
+  CHECK(ir.contains("define i64 @add_i64(i64"));
+  CHECK(ir.contains("add i64"));
+  CHECK(ir.contains("define i24 @add_i24(i24"));
+  CHECK(ir.contains("add i24"));
 
-  CHECK(log_sink.str().find("[debug][codegen] begin verify_module") != std::string::npos);
+  CHECK(log_sink.str().contains("[debug][codegen] begin verify_module"));
 }
 
 TEST_CASE("LlvmBackendContext reports invalid IR cleanly without exceptions", "[codegen][llvm]") {

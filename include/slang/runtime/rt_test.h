@@ -34,9 +34,9 @@ void slang_rt_test_check_failed(SlangString* text);
 int64_t slang_rt_test_status(int64_t status);
 
 /// @brief Makes the directory of the running test, if it is not there yet.
-/// @return Its path; empty when the program was not started by `slangc test`, or the directory
-///         cannot be made.
-SlangStr slang_rt_test_directory(void);
+/// @param out Receives its path; empty when the program was not started by `slangc test`, or the
+///            directory cannot be made.
+void slang_rt_test_directory(SlangStr* out);
 
 #ifdef __cplusplus
 } // extern "C"

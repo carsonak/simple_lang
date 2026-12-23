@@ -189,6 +189,12 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err, std::ost
     err << "error: " << target.error() << '\n';
     return 2;
   }
+  if (codegen::support_level() == codegen::SupportLevel::Untried) {
+    err << (options_.deny_warnings ? "error" : "warning") << ": nobody has tried programs for '"
+        << options_.target << "' yet; tested are x86-64 and, less thoroughly, aarch64\n";
+    if (options_.deny_warnings)
+      return 1;
+  }
 
   // Read once, before anything is compiled, so that a wrong limit is reported even when the cache
   // is not needed.

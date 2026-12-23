@@ -1,10 +1,23 @@
 # First program
 
+Everybody who learns a language starts by saying hello, and so do we. In this chapter you write a program that greets the world, then one that greets whoever you name. After that we make a mistake on purpose, because knowing how to read an error message is half of learning a language.
+
+You need `slangc`, the compiler, and any text editor. The [README](../../README.md) says how to get `slangc`.
+
+## At a glance
+
+- A program starts in the function `main`.
+- `slangc run hello.sl` compiles a program and runs it.
+- The compiler reads the whole program before anything runs. Every mistake it finds has a place and a code, such as `S0010`, and `slangc explain S0010` tells you more.
+- The examples in this book are whole programs. Type them in, run them, and change them.
+
+## Saying hello: `main` and `println`
+
 Put this in a file named `hello.sl`:
 
 ```slang run
 fun main() {
-    println("Hello!");
+    println("Hello!"); // prints one line
 }
 ```
 
@@ -12,22 +25,48 @@ fun main() {
 Hello!
 ```
 
-and run it:
+Then run it:
 
 ```text
 slangc run hello.sl
 ```
 
-A program starts in `main`. `println` prints a line; it is always there, without an import. Every statement ends with a semicolon.
+`fun` declares a function, a piece of a program with a name, and the braces hold what it does. The one with the name `main` is special: the program starts at its opening brace and is over at its closing one. `println` is a function too. It prints a line, and it is always there.
 
-## Reading an argument
+Text stands between double quotes, and a statement ends with a semicolon. What follows `//` is a comment, which is for people and not for the compiler.
+
+> [!TIP]
+> **Try it:** remove the semicolon and run the program again. The message says what the compiler expected, and where ([`P0001`](../errors/P0001.md)).
+
+## Putting values into text: `f"..."`
+
+A greeting for one person is a start. If the name has a place of its own in the program, it can be used more than once:
+
+```slang run
+fun main() {
+    const name = "Ada";            // from here on, `name` stands for "Ada"
+    println(f"Hello, {name}!");
+    println(f"Goodbye, {name}. And by the way, 2 + 3 is {2 + 3}.");
+}
+```
+
+```text output
+Hello, Ada!
+Goodbye, Ada. And by the way, 2 + 3 is 5.
+```
+
+`const` gives a value a name. The `f` in front of the quotes makes a **format string**: whatever stands between `{` and `}` is computed and put into the text. Without the `f`, the braces would be printed as they are.
+
+## Reading an argument: `import` and `env.arg`
+
+So far, greeting somebody else means changing the program. It is nicer to name them when the program is started:
 
 ```slang run
 import std.env;
 
 /// Greets whoever is named on the command line.
 fun main() {
-    const name = env.arg(1).unwrap_or("world");
+    const name = env.arg(1).unwrap_or("world"); // the first argument, or "world"
     println(f"Hello, {name}!");
 }
 ```
@@ -36,60 +75,92 @@ fun main() {
 Hello, world!
 ```
 
-`slangc run hello.sl -- Ada` prints `Hello, Ada!`. Three things are new:
+What comes after `--` goes to the program and not to `slangc`:
 
-- `import std.env;` makes the module `env` of the standard library known in this file.
-- There may be no argument, and the type says so: `env.arg(1)` gives an [`Option`](errors.md), and `unwrap_or` says what to take when it is empty.
-- `f"..."` is a format string. What stands between `{` and `}` is computed and put into the text.
+```text
+slangc run hello.sl -- Ada
+```
 
-`//` starts a comment. `///` starts one that documents what follows it.
+Now it prints `Hello, Ada!`. Three things in this program are new:
 
-## When something is wrong
+- `import std.env;` makes the module `env` of the standard library known in this file. Its functions are then called with its name in front, as in `env.arg(1)`.
+- There may be no argument at all, and simple_lang does not let you forget that. `env.arg(1)` does not give a text but an `Option`, which holds a text or nothing. `unwrap_or` says what to take when there is nothing. The chapter on [missing values](errors.md) is about this type.
+- `///` starts a comment that documents what comes after it, here the function `main`.
+
+## When something is wrong: error codes
+
+This program says that `count` is a whole number, an `i64`, and then gives it a text:
 
 ```slang reject=S0010
 fun main() {
-    const count: i64 = "three";
+    const count: i64 = "three"; // S0010: this is a text, not a number
     println(f"{count}");
 }
 ```
 
-The compiler names the place and the mistake, and gives the kind of mistake a code. Here it is `S0010`, "mismatched types". `slangc explain S0010` shows what the code means, what usually causes it, and how to fix it. The same pages are in the [list of errors](../errors/index.md).
+The compiler refuses to run it, and prints:
 
-A misspelt name gets a suggestion: `did you mean 'count'?`.
+```text
+error[S0010]: 'count' must be 'i64', not 'str'
+  --> hello.sl:2:24
+   |
+ 1 | fun main() {
+ 2 |     const count: i64 = "three"; // S0010: this is a text, not a number
+   |                        ^~~~~~~
+ 3 |     println(f"{count}");
+'slangc explain S0010' shows an example
+```
 
-Some programs are valid but probably not what was meant, for example one with a variable that is never used. These get a **warning**, with a code that starts with `W`, once there are no errors left. The program still runs; `--deny-warnings` makes a warning fail the build, as for a project's checks before a merge.
+Read such a message from the top. The first line says what is wrong, the second where: in the file `hello.sl`, line 2, column 24. Below it stands that line with the exact place marked. Many messages end with a hint, for example when a name is misspelled:
 
-Most mistakes are found before the program runs: wrong types, forgotten cases, unused errors, and memory that is used after it was freed. What can only be seen while it runs, such as an index outside of an array, [stops the program](errors.md#stopping-the-program) with a message.
+```slang reject=S0006
+fun main() {
+    const count = 3;
+    println(f"{cuont}"); // S0006, with the hint: did you mean 'count'?
+}
+```
 
-## The commands
+The code in brackets is the same for every mistake of this kind. `slangc explain S0010` shows what it means, what usually causes it, and how to fix it. The [list of errors](../errors/index.md) has the same pages.
+
+### Warnings: `W0001`
+
+Some programs are valid, but probably not what somebody meant. A variable that nothing uses is the usual example:
+
+```text
+warning[W0001]: 'count' is never used
+  --> hello.sl:2:5
+   |
+ 1 | fun main() {
+ 2 |     const count = 3;
+   |     ^~~~~~~~~~~~~~~~
+ 3 |     println("Hello!");
+   |
+   = hint: remove it; or call it '_count' if it is kept on purpose, such as for its destructor
+```
+
+The codes of warnings begin with `W`, and `slangc run` runs the program anyway. `slangc build`, which makes a finished program, stops at names that are never used. With `--deny-warnings`, every warning counts as an error.
+
+### Mistakes that only show while running
+
+The compiler finds most mistakes before the program runs: wrong types, forgotten cases, errors that nobody looked at, and memory that is used after it was given back. Some it cannot know in advance, such as which element of a list a user asks for. When a running program comes to a point where going on would be wrong, it [stops with a message](errors.md#stopping-the-program-assert-and-panic) and a code that begins with `RT`.
+
+## The commands of `slangc`
 
 | Command | Does |
 | --- | --- |
-| `slangc run f.sl` | runs a program |
-| `slangc check f.sl` | only looks for mistakes |
-| `slangc build f.sl -O3 -o f` | makes a fast executable |
+| `slangc run hello.sl` | compiles a program and runs it |
+| `slangc check hello.sl` | only looks for mistakes, which is quicker |
+| `slangc build hello.sl -O3 -o hello` | makes a fast program, the file `hello`, that runs without `slangc` |
 | `slangc test` | runs the [tests](modules.md#tests) of a project |
+| `slangc repl` | reads one line at a time and shows its result |
 | `slangc explain S0010` | explains an error |
 
-`run` and builds without `-O` check more while the program runs, for example that [numbers fit their type](values_and_types.md#integers). `-O1` to `-O3` make it fast.
+While you write a program, use `run`. It checks more while the program runs, for example that every [number fits its type](values_and_types.md#when-a-result-does-not-fit-rt0016). For the finished program there is `build`, where `-O1` to `-O3` make it faster and leave out some of these checks.
 
-A build runs on any x86-64 processor. `--target-cpu=native` makes it use everything the processor it is built on has, such as wider vector registers, so it may not run on older ones; `--target-cpu=x86-64-v3` and other names LLVM knows pick a level in between. `run` and `test` use the processor they run on, unless `slang.toml` or the command line names one (see [Profiles and build settings](modules.md#profiles-and-build-settings)).
+> [!NOTE]
+> A finished program runs on every processor of its kind. How to make one that uses all that your own processor can do, or one for another system, is described with the [build settings](modules.md#which-computer-a-program-is-for).
 
-`--target=<triple>` makes code for another 64-bit system, such as `aarch64-linux-gnu`, `aarch64-apple-macos` or `x86_64-pc-windows-msvc`. Only `build` can do that, and the processor names are those of the other architecture. See [Programs for other systems](first_program.md#programs-for-other-systems).
+## Going on
 
-## Programs for other systems
-
-`slangc` can make a program for 64-bit ARM on an ordinary PC, or the other way round. Such a program needs two things from the other system besides its own code:
-
-1. **The runtime**, a library that every simple_lang program contains. Build simple_lang on the other system and copy `libslang_rt.a` and `libslang_bigint.a` into a directory with the name of that system.
-2. **A linker and that system's C library**, which Linux distributions offer as a cross compiler. On Ubuntu, the package `g++-aarch64-linux-gnu` has both for ARM.
-
-```console
-$ ls runtimes/aarch64-linux-gnu
-libslang_bigint.a  libslang_rt.a
-$ SLANG_LIB_DIR=runtimes slangc build hello.sl --target=aarch64-linux-gnu --linker=aarch64-linux-gnu-g++ -o hello
-```
-
-`SLANG_LIB_DIR` names the directory above. Without `--linker`, `slangc` uses `clang++`, which links for every system whose C library is installed. When something is missing, the error says what it is and where it belongs.
-
-To link the program yourself, on the other system for example, write `--emit=obj` and pass `module.o` and the two libraries to a C++ compiler.
+- Numbers, text and lists: [Values and types](values_and_types.md).
+- All options of a command: `slangc help run`, `slangc help build` and so on.

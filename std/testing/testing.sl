@@ -1,7 +1,7 @@
 /// @file std/testing/testing.sl
 /// @brief What tests need besides `assert` and `check`.
 
-extern "C" fun slang_rt_test_directory() -> str;
+extern "C" fun slang_rt_test_directory(out: *mut str);
 
 /// A directory of this test's own, empty at first. `slangc test` removes it with
 /// everything in it when the test has ended, also when it stopped or ran too long.
@@ -20,7 +20,8 @@ extern "C" fun slang_rt_test_directory() -> str;
 /// ```
 @[unsafe]
 pub fun temp_dir() -> str {
-    const path = slang_rt_test_directory();
+    var path = "";
+    slang_rt_test_directory(path.&mut);
     if path.len() == 0 {
         panic("testing.temp_dir() needs 'slangc test', and a system that lets it make directories");
     }

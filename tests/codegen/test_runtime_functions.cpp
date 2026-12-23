@@ -66,7 +66,7 @@ TEST_CASE("A wrong declaration of a runtime function is noticed", "[codegen][run
     return !describe_mismatch(name, llvm::FunctionType::get(result, params, false)).empty();
   };
 
-  // void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align)
+  // void* slang_rt_region_alloc(SlangRegion* region, uint64_t size, uint64_t align)
   constexpr std::string_view kAlloc = "slang_rt_region_alloc";
   CHECK_FALSE(differs(kAlloc, ptr, {ptr, i64, i64}));
   CHECK(differs(kAlloc, ptr, {ptr, i64}));           // too few
@@ -75,17 +75,11 @@ TEST_CASE("A wrong declaration of a runtime function is noticed", "[codegen][run
   CHECK(differs(kAlloc, i64, {ptr, i64, i64}));      // another result
   CHECK(differs(kAlloc, nothing, {ptr, i64, i64}));  // no result
 
-  // SlangStr slang_rt_arg_at(int64_t index), a struct in two registers
+  // void slang_rt_arg_at(int64_t index, SlangStr* out)
   constexpr std::string_view kArgument = "slang_rt_arg_at";
-  const RuntimeFunction* const argument = find_runtime_function(kArgument);
-  REQUIRE(argument != nullptr);
-  REQUIRE(argument->result == AbiType::Text);
-  llvm::FunctionType* const right = llvm_type_of(context, *argument);
-  CHECK(describe_mismatch(kArgument, right).empty());
-  CHECK(differs(kArgument, ptr, right->params().vec())); // its first part only
-  std::vector<llvm::Type*> through_pointer{ptr};
-  through_pointer.insert(through_pointer.end(), right->param_begin(), right->param_end());
-  CHECK(differs(kArgument, nothing, through_pointer)); // in memory
+  CHECK_FALSE(differs(kArgument, nothing, {i64, ptr}));
+  CHECK(differs(kArgument, llvm::StructType::get(context, {ptr, i64}), {i64})); // in registers
+  CHECK(differs(kArgument, nothing, {ptr, i64}));                               // another order
 
   CHECK(differs("slang_rt_no_such_function", nothing, {}));
   CHECK_FALSE(differs("puts", i32, {ptr})); // not of the runtime

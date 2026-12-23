@@ -16,5 +16,8 @@ if(TARGET slang_rt_tsan)
     target_link_libraries(test_race PRIVATE Catch2::Catch2WithMain slang_base_options slang_rt_tsan)
     # ThreadSanitizer looks for __tsan_on_finalize() by its name
     set_target_properties(test_race PROPERTIES ENABLE_EXPORTS ON)
-    catch_discover_tests(test_race PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}")
+    catch_discover_tests(
+        test_race
+        PROPERTIES ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}" LABELS timing
+    )
 endif()

@@ -25,7 +25,7 @@ llvm::Value* CoroutineFrame::header_field(std::uint64_t offset) {
 }
 
 llvm::Value* CoroutineFrame::load_task() {
-  return e_.builder_.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_TASK));
+  return e_.builder_.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_TASK(e_.pointer_bytes())));
 }
 
 void CoroutineFrame::emit_suspend(bool is_final, llvm::BasicBlock* resumed) {
@@ -71,10 +71,11 @@ llvm::Value* CoroutineFrame::emit_ramp(std::string_view name) {
 
   // Not before this: what is stored earlier does not reach the frame.
   b.CreateStore(handle, header_field(SLANG_FRAME_HANDLE));
-  b.CreateStore(none, header_field(SLANG_FRAME_CALLER));
-  b.CreateStore(e_.make_global_cstr(name), header_field(SLANG_FRAME_FUNCTION_NAME));
-  b.CreateStore(b.getInt32(0), header_field(SLANG_FRAME_CALLEE_WAS_CANCELLED));
-  b.CreateStore(b.getInt32(0), header_field(SLANG_FRAME_CALL_LINE));
+  b.CreateStore(none, header_field(SLANG_FRAME_CALLER(e_.pointer_bytes())));
+  b.CreateStore(e_.make_global_cstr(name),
+                header_field(SLANG_FRAME_FUNCTION_NAME(e_.pointer_bytes())));
+  b.CreateStore(b.getInt32(0), header_field(SLANG_FRAME_CALLEE_WAS_CANCELLED(e_.pointer_bytes())));
+  b.CreateStore(b.getInt32(0), header_field(SLANG_FRAME_CALL_LINE(e_.pointer_bytes())));
   return handle;
 }
 
@@ -90,7 +91,7 @@ void CoroutineFrame::begin(llvm::Function& fn, std::string_view name,
   e_.coro_suspend_bb_ = llvm::BasicBlock::Create(e_.ctx_, "coro.suspend", &fn);
 
   e_.coro_header_ = e_.create_entry_alloca(
-      llvm::ArrayType::get(e_.i8_ty_, SLANG_FRAME_HEADER_BYTES), "coro.header");
+      llvm::ArrayType::get(e_.i8_ty_, SLANG_FRAME_HEADER_BYTES(e_.pointer_bytes())), "coro.header");
   e_.coro_header_->setAlignment(llvm::Align(SLANG_FRAME_HEADER_ALIGN));
   e_.coro_handle_ = emit_ramp(name);
   store_arguments();
@@ -103,7 +104,8 @@ void CoroutineFrame::begin(llvm::Function& fn, std::string_view name,
 
   // Only the first function of a task may find it cancelled here; a caller has just run.
   b.SetInsertPoint(start_bb);
-  llvm::Value* caller = b.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_CALLER));
+  llvm::Value* caller =
+      b.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_CALLER(e_.pointer_bytes())));
   b.CreateCondBr(b.CreateIsNull(caller), first_bb, body_bb);
   b.SetInsertPoint(first_bb);
   llvm::Value* is_cancelled =
@@ -149,13 +151,14 @@ void CoroutineFrame::finish() {
   // Who goes on: the caller, or whoever waits for the task.
   b.SetInsertPoint(e_.coro_end_bb_);
   llvm::Value* task = load_task();
-  llvm::Value* caller = b.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_CALLER));
+  llvm::Value* caller =
+      b.CreateLoad(e_.ptr_ty_, header_field(SLANG_FRAME_CALLER(e_.pointer_bytes())));
   llvm::Value* is_first = b.CreateIsNull(caller);
   b.CreateStore(b.CreateSelect(is_first, e_.coro_header_, caller),
                 b.CreateConstInBoundsGEP1_64(e_.i8_ty_, task, SLANG_TASK_FRAME));
   b.CreateStore(
       b.CreateSelect(is_first, b.getInt32(SLANG_STOP_ENDS), b.getInt32(SLANG_STOP_SWITCH_FRAME)),
-      b.CreateConstInBoundsGEP1_64(e_.i8_ty_, task, SLANG_TASK_STOP_REASON));
+      b.CreateConstInBoundsGEP1_64(e_.i8_ty_, task, SLANG_TASK_STOP_REASON(e_.pointer_bytes())));
   emit_suspend(/*is_final=*/true, nullptr);
 
   auto* free_bb = llvm::BasicBlock::Create(e_.ctx_, "coro.give_back", e_.cur_llvm_fn_);

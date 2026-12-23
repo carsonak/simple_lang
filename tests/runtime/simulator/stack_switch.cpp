@@ -11,6 +11,7 @@
 
 #elif defined(__x86_64__)
 
+// NOLINTNEXTLINE(portability-no-assembler): nothing else can change the stack
 asm(R"(
     .pushsection .text
     .globl slang_sim_switch_stack
@@ -47,6 +48,7 @@ void* slang::rt::sim::prepare_stack(void* top, void (*entry)()) {
 
 // A new stack begins in slang_sim_begin_stack. It clears the return address, where a printed stack
 // ends, which `ret` cannot do since it jumps to just that register.
+// NOLINTNEXTLINE(portability-no-assembler): as above
 asm(R"(
     .pushsection .text
     .globl slang_sim_switch_stack

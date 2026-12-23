@@ -10,7 +10,10 @@
 #   LINT_INCLUDERS=1     every source that includes a changed header, instead of one
 #   CXX=<c++>    compiler whose options are used (default clang++-21)
 #   JOBS=<n>     sources to check at once (default: all cores)
-# Findings go to standard output, each once although many sources include a header.
+#   LINT_CACHE=<directory>  answers about sources that have not changed, see
+#                scripts/cached_tidy.py; off to look at every source again
+# Findings go to standard output, each once although many sources include a header, and so do the
+# names of sources that clang-tidy could not compile, since it did not check those.
 # Exit status: 0 without findings, 1 with some, 2 when it could not run.
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -91,23 +94,30 @@ for entry in json.load(open(sys.argv[1])):
 json.dump(list(once.values()), open(sys.argv[2], "w"))
 EOF
 
-# One log for each source; a source that no target builds has no options and is left out
-# clang-tidy brings the headers of the compiler, but not those of the sanitizers
-sanitizer_headers="$("$CXX" -print-resource-dir)/include"
-export logs commands sanitizer_headers
-xargs -P "${JOBS:-$(nproc)}" -I{} bash -c '
-  file="$1"
-  grep -qF "/$file\"" "$commands/compile_commands.json" || exit 0
-  clang-tidy --quiet -p "$commands" --extra-arg=-idirafter "--extra-arg=$sanitizer_headers" "$file" > "$logs/${file//\//.}.txt" 2>&1 ||
-    echo "$file" >> "$logs/failed"
-' _ {} <<< "$sources"
+# One log for each source. clang-tidy brings the headers of the compiler, but not those of the
+# sanitizers.
+scripts/cached_tidy.py "$commands" "$logs" --extra-arg=-idirafter \
+  "--extra-arg=$("$CXX" -print-resource-dir)/include" <<< "$sources" || exit 2
 
 findings="$logs/findings.txt"
 # What the analyzer says about headers of the system, or of libraries fetched into the
 # build directory, is not about this code
 cat "$logs"/*.cpp.txt | grep -E '(warning|error): ' | sed "s#$PWD/##" | grep -vE '^(/|build/)' |
   sort -u > "$findings"
-if [[ -s "$findings" ]] || [[ -e "$logs/failed" ]]; then
+
+# clang-tidy only fails for a source that does not compile, or when it crashes. The compiler
+# often notices that inside a header of the system, which is not among the findings.
+if [[ -e "$logs/failed" ]]; then
+  while read -r file; do
+    log="$logs/${file//\//.}.txt"
+    reason="$(grep -m 1 -oE 'error: .*' "$log")" || reason="error: $(tail -n 1 "$log")"
+    echo "$file: not checked, since it does not compile: ${reason#error: }"
+  done < <(sort "$logs/failed") >> "$findings"
+fi
+if [[ -e "$logs/unbuilt" ]]; then
+  echo "not checked, since no target builds them: $(sort "$logs/unbuilt" | tr '\n' ' ')" >&2
+fi
+if [[ -s "$findings" ]]; then
   cat "$findings"
   echo "$(wc -l < "$findings") findings in $(wc -l <<< "$sources") sources; with their surroundings in $logs" >&2
   exit 1

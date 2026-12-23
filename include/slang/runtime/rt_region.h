@@ -17,14 +17,14 @@ SlangRegion* slang_rt_region_new(void);
 /// @brief Creates a new exclusive Region arena pre-sized to at least @p cap bytes.
 /// @param cap Requested initial byte capacity.
 /// @return Pointer to type-stable SlangRegion descriptor.
-SlangRegion* slang_rt_region_with_cap(size_t cap);
+SlangRegion* slang_rt_region_with_cap(uint64_t cap);
 
 /// @brief Bump-allocates @p size bytes aligned to @p align inside @p region.
 /// @param region Active arena handle.
 /// @param size Byte count.
 /// @param align Power-of-two alignment.
 /// @return Zeroed payload pointer inside @p region's slabs.
-void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align) SLANG_ALLOC_SIZE(2);
+void* slang_rt_region_alloc(SlangRegion* region, uint64_t size, uint64_t align) SLANG_ALLOC_SIZE(2);
 
 /// @brief Extracts the current 56-bit generation tag from @p region.
 /// @param region Active arena handle.
@@ -46,7 +46,7 @@ void slang_rt_region_drop(SlangRegion* region);
 /// @param region Region the block came from.
 /// @param ptr Block from slang_rt_region_alloc(), or null.
 /// @param size Size it was allocated with.
-void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
+void slang_rt_region_free(SlangRegion* region, void* ptr, uint64_t size);
 
 /// @brief Gives a block of @p region a new size, keeping its first bytes. The newest large block
 ///        grows in place while its slab has room; any other is copied to a new block and the old
@@ -57,8 +57,8 @@ void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size);
 /// @param new_size Size wanted.
 /// @param align The alignment it was allocated with.
 /// @return The block; bytes after @p old_size are zero.
-void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size,
-                              size_t align);
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, uint64_t old_size, uint64_t new_size,
+                              uint64_t align);
 
 /// @brief Empties @p region for reuse: its memory stays with it, and the generation changes so that
 ///        anything left from before traps.

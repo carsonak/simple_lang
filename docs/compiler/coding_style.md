@@ -39,7 +39,7 @@ The code is C++23 and uses it: `std::expected`, ranges, concepts, designated ini
 | Command | Checks | Configuration |
 | --- | --- | --- |
 | `mise run format` | Formats all files, or the ones named. `mise run format:check` only tells | the table below |
-| `mise run lint` | Mistakes, wrong names, and unnecessary work, with clang-tidy: in the sources that differ from `main`, the files named, or with `--all` everything | `.clang-tidy` |
+| `mise run lint` | Mistakes, wrong names, and unnecessary work, with clang-tidy: in the sources that differ from `main`, the files named, or with `--all` everything. It keeps its answers in `~/.cache/simple_lang/lint` and only looks again at sources where something it reads has changed | `.clang-tidy` |
 | `mise run lint:files` | Mistakes in everything that is not C++: scripts, the GitHub workflow, JSON and TOML, Markdown; also blanks at line ends, conflict markers, and folders of somebody's own computer | the table below |
 | `mise run docs` | That everything in the C++ code is documented | `Doxyfile` |
 | `mise run ci` | All of this, and the [short tests](building_and_checks.md#compilers-and-checks), as on GitHub; `PARTS="style files docs" mise run ci` takes half a minute | `scripts/verify.sh` |

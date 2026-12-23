@@ -30,10 +30,15 @@ jobs:
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev
           - name: Clang, with sanitizers
-            parts: debug programs
+            parts: debug programs portable
+            packages: >-
+              clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
+              zlib1g-dev libxml2-dev libc6-dev-i386 lib32stdc++-15-dev
+          - name: GCC
+            parts: gcc
             packages: *compilers
           - name: GCC, with sanitizers
-            parts: gcc
+            parts: gcc-sanitizers
             packages: *compilers
           - name: Release
             parts: release stress
@@ -62,12 +67,29 @@ jobs:
       - name: Install the tools of mise.toml
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
+      # Answers of clang-tidy about sources that have not changed since
+      - name: Get what clang-tidy said before
+        if: contains(matrix.parts, 'lint')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/simple_lang/lint
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-
+
       - name: Check
         env:
           PARTS: ${{ matrix.parts }}
           STRICT: "1"
           CHANGED_SINCE: "" # every source
         run: mise run verify
+
+      - name: Keep what clang-tidy said
+        # Also when it found something
+        if: always() && contains(matrix.parts, 'lint')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/simple_lang/lint
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Keep the logs
         if: failure()

@@ -1,0 +1,61 @@
+title = "Before the push, titles and first lead to the same memory. The push moves the titles to larger memory, and first would lead to memory that was given back."
+
+[[groups]]
+label = "before the second `push`"
+rows = [
+  [
+    { id = "titles", title = "`titles`", badge = "OWNER", accent = "emerald", lines = [
+      "1 title",
+    ] },
+    { id = "first", title = "`first`", badge = "LENT", accent = "amber", lines = [
+      "a `*String`",
+    ] },
+  ],
+  [
+    { id = "memory", title = "memory for 1 title", accent = "blue", lines = [
+      "`titles[0]`",
+    ] },
+  ],
+]
+
+[[groups]]
+label = "after it, if the compiler allowed it"
+rows = [
+  [
+    { id = "titles2", title = "`titles`", badge = "OWNER", accent = "emerald", lines = [
+      "2 titles",
+    ] },
+    { id = "first2", title = "`first`", badge = "LEADS NOWHERE", accent = "rose", lines = [
+      "a `*String`",
+    ] },
+  ],
+  [
+    { id = "larger", title = "larger memory", accent = "blue", lines = [
+      "`titles[0]`, `titles[1]`",
+    ] },
+    { id = "gone", title = "the old memory", faded = true, accent = "rose", lines = [
+      "given back",
+    ] },
+  ],
+]
+
+[[edges]]
+from = "titles.bottom"
+to = "memory.top"
+accent = "emerald"
+
+[[edges]]
+from = "first.bottom"
+to = "memory.top"
+accent = "amber"
+
+[[edges]]
+from = "titles2.bottom"
+to = "larger.top"
+accent = "emerald"
+
+[[edges]]
+from = "first2.bottom"
+to = "gone.top"
+accent = "rose"
+dashed = true
