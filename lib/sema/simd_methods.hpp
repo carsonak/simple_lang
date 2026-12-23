@@ -62,6 +62,70 @@ private:
                                          const SimdType& sv, const ast::CallExpr& call,
                                          source::SourceSpan span);
 
+  /// @brief The vector that a method is called on.
+  struct Receiver {
+    std::unique_ptr<HirExpr>& value; ///< The vector, or a pointer to it.
+    TypeId type;                     ///< Type of the vector.
+    SimdType vector;                 ///< The same, unpacked.
+  };
+
+  /// @brief Takes the vector out of the receiver, reading it through a pointer.
+  /// @param on The receiver; empty afterwards.
+  /// @return The vector.
+  static std::unique_ptr<HirExpr> take(Receiver& on);
+
+  /// @brief Checks how many arguments a call has, or reports `S0016`.
+  /// @param call Call expression as written.
+  /// @param method Name of the method.
+  /// @param count How many it takes.
+  /// @param described The same in words, for the message.
+  /// @param span Span of the call.
+  /// @return `true` when the number is right.
+  bool has_arguments(const ast::CallExpr& call, std::string_view method, std::size_t count,
+                     std::string_view described, source::SourceSpan span);
+
+  /// @brief Lowers an argument that must have one exact type.
+  /// @param arg The argument as written.
+  /// @param type What it has to be.
+  /// @param shown What the message calls it.
+  /// @return The argument, or null after reporting `S0010`.
+  std::unique_ptr<HirExpr> lower_argument(const ast::Expr* arg, TypeId type,
+                                          std::string_view shown);
+
+  /// @brief Checks that the lanes are integers, or reports `S0013`.
+  /// @param on The receiver.
+  /// @param method Name of the method.
+  /// @param span Span of the call.
+  /// @return `true` when they are.
+  bool is_for_integers(const Receiver& on, std::string_view method, source::SourceSpan span);
+
+  /// @brief Lowers `len`, `get`, `set`, `store` and `to_array`.
+  /// @param on The receiver.
+  /// @param method Name of the method.
+  /// @param call Call expression as written.
+  /// @param span Span of the call.
+  /// @return The call, or an error expression after reporting.
+  std::unique_ptr<HirExpr> lower_lanes(Receiver& on, std::string_view method,
+                                       const ast::CallExpr& call, source::SourceSpan span);
+
+  /// @brief Lowers the methods that calculate without looking for overflow.
+  /// @param on The receiver.
+  /// @param method Name of the method.
+  /// @param call Call expression as written.
+  /// @param span Span of the call.
+  /// @return The call, or an error expression after reporting.
+  std::unique_ptr<HirExpr> lower_wrapping(Receiver& on, std::string_view method,
+                                          const ast::CallExpr& call, source::SourceSpan span);
+
+  /// @brief Lowers the methods that make one value of all lanes.
+  /// @param on The receiver.
+  /// @param method Name of the method.
+  /// @param call Call expression as written.
+  /// @param span Span of the call.
+  /// @return The call, or an error expression after reporting.
+  std::unique_ptr<HirExpr> lower_reduction(Receiver& on, std::string_view method,
+                                           const ast::CallExpr& call, source::SourceSpan span);
+
   ModuleAnalyzer& sema_; ///< Owning semantic analyzer.
 };
 

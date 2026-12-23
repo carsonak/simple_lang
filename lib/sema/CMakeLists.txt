@@ -18,6 +18,7 @@ add_library(
     name_case.cpp
     conversions.cpp
     declarations.cpp
+    dup_calls.cpp
     expressions.cpp
     generics.cpp
     integer_methods.cpp
