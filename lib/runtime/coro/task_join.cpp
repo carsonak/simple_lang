@@ -28,8 +28,10 @@ bool JoinOperation::finish(std::int32_t& has_result)
     }
     Task::Private& target = target_->private_;
     has_result = target.has_result ? 1 : 0;
+    const std::size_t result_bytes = target.block_bytes - sizeof(Task);
     if (target.has_result && result_ != nullptr) {
-        std::memcpy(result_, target_->result(), target.block_bytes - sizeof(Task));
+        if (result_bytes != 0)
+            std::memcpy(result_, target_->result(), result_bytes);
         target.has_result = false; // it has moved
     }
     // First the end: whoever looks for a circle of waits follows this one to the target.

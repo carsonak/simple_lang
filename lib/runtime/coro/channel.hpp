@@ -88,6 +88,11 @@ private:
 
     [[nodiscard]] std::byte* slot(std::size_t index) noexcept;
     void push(const void* value) SLANG_REQUIRES(lock_);
+    /// @brief Moves the bytes of a value. A value without a size, such as `()`, may have no
+    ///        address.
+    /// @param to Where to.
+    /// @param from Where from.
+    void copy_value(void* to, const void* from) const noexcept;
     void pop_into(void* place) SLANG_REQUIRES(lock_);
 
     const std::size_t capacity_;

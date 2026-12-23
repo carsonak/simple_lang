@@ -10,6 +10,7 @@
 
 #include "slang/runtime/rt_panic.h"
 #include "slang/runtime/rt_process.h"
+#include "slang/runtime/rt_string.h"
 #include "slang/runtime/rt_test.h"
 
 #include <algorithm>
@@ -32,6 +33,7 @@ sync::Atomic<bool> g_tasks_are_left{false};
 bool end_tasks(Scheduler& scheduler)
 {
     const std::int64_t main_ended = sync::now_ns();
+    slang_rt_stdout_flush_if_free(); // from here on a signal ends the program at once
     restore_stop_signals();
     ExitWait wait;
     {

@@ -80,6 +80,14 @@ public:
         return write_out();
     }
 
+    /// @brief Like flush(), but does nothing while another thread prints.
+    /// @return 0, or the `errno` of the failure.
+    int flush_if_free()
+    {
+        const std::unique_lock lock(mutex_, std::try_to_lock);
+        return lock.owns_lock() ? write_out() : 0;
+    }
+
     /// @brief Writes what has been collected, without a lock.
     ///
     /// It reads the members directly: the functions of std::atomic and
@@ -207,6 +215,12 @@ int32_t slang_rt_stdout_flush(void)
 {
     Output* const out = __atomic_load_n(&g_stdout, __ATOMIC_ACQUIRE);
     return out != nullptr ? -out->flush() : 0;
+}
+
+void slang_rt_stdout_flush_if_free(void)
+{
+    if (Output* const out = __atomic_load_n(&g_stdout, __ATOMIC_ACQUIRE))
+        check_written(out->flush_if_free());
 }
 
 void slang_rt_stdout_finish(void) { check_written(-slang_rt_stdout_flush()); }

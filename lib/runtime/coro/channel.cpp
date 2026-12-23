@@ -54,20 +54,26 @@ std::byte* Channel::slot(std::size_t index) noexcept
     return reinterpret_cast<std::byte*>(this) + kSlotsOffset + index * value_bytes_;
 }
 
+void Channel::copy_value(void* to, const void* from) const noexcept
+{
+    if (value_bytes_ != 0)
+        std::memcpy(to, from, value_bytes_);
+}
+
 void Channel::push(const void* value)
 {
     assert(count_ < capacity_);
     std::size_t place = oldest_ + count_;
     if (place >= capacity_)
         place -= capacity_;
-    std::memcpy(slot(place), value, value_bytes_);
+    copy_value(slot(place), value);
     ++count_;
 }
 
 void Channel::pop_into(void* place)
 {
     assert(count_ > 0);
-    std::memcpy(place, slot(oldest_), value_bytes_);
+    copy_value(place, slot(oldest_));
     oldest_ = oldest_ + 1 == capacity_ ? 0 : oldest_ + 1;
     --count_;
 }
@@ -85,7 +91,7 @@ Channel::Attempt Channel::try_receive(WaitNode& node)
         return {.is_done = true, .to_wake = sender};
     }
     if (WaitNode* const sender = senders_.claim_first()) {
-        std::memcpy(node.value, sender->value, value_bytes_);
+        copy_value(node.value, sender->value);
         node.succeeded = true;
         sender->succeeded = true;
         return {.is_done = true, .to_wake = sender};
@@ -100,7 +106,7 @@ Channel::Attempt Channel::try_send(WaitNode& node)
     if (is_closed_)
         return {.is_done = true};
     if (WaitNode* const receiver = receivers_.claim_first()) {
-        std::memcpy(receiver->value, node.value, value_bytes_);
+        copy_value(receiver->value, node.value);
         receiver->succeeded = true;
         return {.is_done = true, .to_wake = receiver};
     }

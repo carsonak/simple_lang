@@ -112,6 +112,13 @@ void slang_rt_print_end(SlangString* text, int32_t newline, int32_t to_stderr);
 /// @return 0, or the negated `errno` of the failure.
 int32_t slang_rt_stdout_flush(void);
 
+/// @brief Writes what is in the buffer of stdout when `main` has ended but coroutines
+///        still run: a signal may end the program before its last flush.
+///
+/// Does nothing while another thread prints. That one may be stuck, and must not keep
+/// the program from ending. Stops with RT0018 when writing fails.
+void slang_rt_stdout_flush_if_free(void);
+
 /// @brief Writes what is in the buffer of stdout at the end of a program, which
 ///        stops with RT0018 when that fails.
 void slang_rt_stdout_finish(void);

@@ -194,11 +194,17 @@ TEST_CASE("build --race reports a data race, and no race in a program with a loc
 TEST_CASE("build --race sees a race between coroutines that only the scheduler puts in order",
           "[driver][race]")
 {
-    // One changes the number. A tenth of a second later the other one does, after both
-    // have been through the queues of the scheduler many times. Nothing in the program
-    // says that one comes after the other, so it is a race, although it never goes wrong.
-    // The first one stays on its thread until the end, since two coroutines on one thread
-    // do seem ordered.
+    // One changes the number. A tenth of a second later the other one does. Between that,
+    // both start a task, which takes them through the same locks of the scheduler. Nothing
+    // in the program says that one change comes after the other, so it is a race, although
+    // it never goes wrong.
+    //
+    // What would hide it from ThreadSanitizer:
+    // - Both on one thread. They wait for each other in a function that they only call,
+    //   which does not yield, and the second one never stops before its change.
+    // - A task that is over when the second one lets go of it, and that ran on the thread
+    //   of the first one. So these tasks take a while.
+    // - A loop after the first change, which fills the history of the thread.
     const std::string source = R"(
 import std.sync;
 struct Count {
@@ -213,25 +219,29 @@ struct Count {
 }
 extern "C" fun usleep(microseconds: u32) -> i32;
 @[unsafe]
-fun pause() { _ = usleep(100000); }
-fun first(count: *Count, has_ended: *sync.Atomic![bool]) {
-    count.add();
-    for _ <- 0..300 { yield; }
-    for not has_ended.load() { }
+fun pause(microseconds: u32) { _ = usleep(microseconds); }
+fun meet(arrived: *sync.Atomic![i64]) {
+    _ = arrived.fetch_add(1);
+    for arrived.load() < 2 { }
 }
-fun second(count: *Count, has_ended: *sync.Atomic![bool]) {
-    pause();
-    for _ <- 0..300 { yield; }
+fun first(count: *Count, arrived: *sync.Atomic![i64]) {
+    meet(arrived);
     count.add();
-    has_ended.store(true);
+    cor pause(300000);
+}
+fun second(count: *Count, arrived: *sync.Atomic![i64]) {
+    meet(arrived);
+    pause(100000);
+    cor pause(300000);
+    count.add();
 }
 )";
     const std::string main_function = R"(
 fun main() {
     const count = Count();
-    const has_ended = sync.Atomic![bool]();
-    const a = cor first(count.&, has_ended.&);
-    const b = cor second(count.&, has_ended.&);
+    const arrived = sync.Atomic![i64]();
+    const a = cor first(count.&, arrived.&);
+    const b = cor second(count.&, arrived.&);
     wait a; wait b;
     println(count.at);
 }
