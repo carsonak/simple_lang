@@ -26,6 +26,7 @@
     - [Control flow & ownership](reference/control_flow_and_ownership.md)
     - [Modules & manifests](reference/modules.md)
     - [Matching & warnings](reference/matching_and_warnings.md)
+    - [Systems & processors](reference/systems.md)
 - [Memory and coroutines](memory_and_coroutines.md)
 - [The typed program (HIR)](hir.md)
 - [Standard library](stdlib_design.md)

@@ -2,7 +2,7 @@
 """Checks how the replay of the fuzzers is divided into tests.
 
 Together the parts must cover the same inputs as an undivided run, and
-SLANG_FUZZ_SEED_OFFSET must shift the seeds the same way each time.
+SLANG_TEST_KEY must shift the seeds the same way each time.
 """
 
 import os
@@ -16,7 +16,7 @@ def run_list(replay: str, args: list[str], env: dict[str, str] | None = None) ->
     if env:
         merged.update(env)
     else:
-        merged.pop("SLANG_FUZZ_SEED_OFFSET", None)
+        merged.pop("SLANG_TEST_KEY", None)
 
     res = subprocess.run([replay, *args, "--list"], capture_output=True, text=True, env=merged)
     if res.returncode != 0:
@@ -72,11 +72,9 @@ def main() -> int:
         [["frontend", "--random=200", f"--shard={i}/4", corpus, lang_dir] for i in range(4)],
     )
 
-    shifted = run_list(
-        replay, ["references", "--seed=2", "--random=2"], {"SLANG_FUZZ_SEED_OFFSET": "1000"}
-    )
+    shifted = run_list(replay, ["references", "--seed=2", "--random=2"], {"SLANG_TEST_KEY": "1000"})
     if shifted != ["seed:1002", "seed:1003"]:
-        raise AssertionError(f"SLANG_FUZZ_SEED_OFFSET failed: got {shifted}")
+        raise AssertionError(f"SLANG_TEST_KEY failed: got {shifted}")
 
     return 0
 

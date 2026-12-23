@@ -134,6 +134,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         PRIVATE
             SLANG_LANGUAGE_TESTS="${PROJECT_SOURCE_DIR}/tests/lang"
             SLANG_INCLUDE_FOLDER="${PROJECT_SOURCE_DIR}/include"
+            SLANG_SYSTEMS_PAGE="${PROJECT_SOURCE_DIR}/docs/reference/systems.md"
             SLANG_CLANG="$<$<BOOL:${SLANG_CLANG}>:${SLANG_CLANG}>"
     )
     # The table of architectures is internal to the code generator, and its twin to the runtime.

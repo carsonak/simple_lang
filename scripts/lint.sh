@@ -10,8 +10,8 @@
 #   LINT_INCLUDERS=1     every source that includes a changed header, instead of one
 #   CXX=<c++>    compiler whose options are used (default clang++-21)
 #   JOBS=<n>     sources to check at once (default: all cores)
-#   LINT_CACHE=<directory>  answers about sources that have not changed, see
-#                scripts/cached_tidy.py; off to look at every source again
+#   CTCACHE_DISABLE=1    look at every source again. Otherwise ctcache, if it is there, remembers
+#                what clang-tidy said: https://github.com/matus-chochlik/ctcache
 # Findings go to standard output, each once although many sources include a header, and so do the
 # names of sources that clang-tidy could not compile, since it did not check those.
 # Exit status: 0 without findings, 1 with some, 2 when it could not run.
@@ -94,10 +94,32 @@ for entry in json.load(open(sys.argv[1])):
 json.dump(list(once.values()), open(sys.argv[2], "w"))
 EOF
 
-# One log for each source. clang-tidy brings the headers of the compiler, but not those of the
-# sanitizers.
-scripts/cached_tidy.py "$commands" "$logs" --extra-arg=-idirafter \
-  "--extra-arg=$("$CXX" -print-resource-dir)/include" <<< "$sources" || exit 2
+# ctcache takes no notice of the version of clang-tidy, so each version gets a directory. Comments
+# matter because of NOLINT. What it stores holds full paths, and so does what it compares:
+# checkouts in different directories share nothing.
+version="$(clang-tidy --version | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)"
+export CTCACHE_DIR="${CTCACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/simple_lang/lint}/$version"
+export CTCACHE_SAVE_OUTPUT=1 CTCACHE_HASH_INCLUDED_FILES=1 CTCACHE_NO_LOCAL_STATS=1
+
+# One log for each source; one that no target builds has no options and is only named. A source
+# that fails is looked at again: a crash may have been remembered, or a missing header.
+# clang-tidy brings the headers of the compiler, but not those of the sanitizers.
+sanitizer_headers="$("$CXX" -print-resource-dir)/include"
+export logs commands sanitizer_headers
+xargs -P "${JOBS:-$(nproc)}" -I{} bash -c '
+  file="$1"
+  grep -qF "/$file\"" "$commands/compile_commands.json" || {
+    echo "$file" >> "$logs/unbuilt"
+    exit 0
+  }
+  tidy=("$(command -v clang-tidy)" --quiet -p "$commands" --extra-arg=-idirafter
+    "--extra-arg=$sanitizer_headers" "$PWD/$file")
+  log="$logs/${file//\//.}.txt"
+  if command -v clang-tidy-cache > /dev/null; then
+    clang-tidy-cache "${tidy[@]}" > "$log" 2>&1 && exit
+  fi
+  "${tidy[@]}" > "$log" 2>&1 || echo "$file" >> "$logs/failed"
+' _ {} <<< "$sources"
 
 findings="$logs/findings.txt"
 # What the analyzer says about headers of the system, or of libraries fetched into the

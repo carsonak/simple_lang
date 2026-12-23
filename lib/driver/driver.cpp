@@ -191,7 +191,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err, std::ost
   }
   if (codegen::support_level() == codegen::SupportLevel::Untried) {
     err << (options_.deny_warnings ? "error" : "warning") << ": nobody has tried programs for '"
-        << options_.target << "' yet; tested are x86-64 and, less thoroughly, aarch64\n";
+        << options_.target << "' yet; tested is Linux on x86-64 and, less thoroughly, on aarch64\n";
     if (options_.deny_warnings)
       return 1;
   }

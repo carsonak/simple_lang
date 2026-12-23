@@ -5,10 +5,10 @@
 
 #include "../rt_trace.hpp"
 #include "call_places.hpp"
+#include "kept_errno.hpp"
 #include "sync_layer.hpp"
 
 #include <array>
-#include <cerrno>
 #include <csignal>
 #include <cstddef>
 #include <span>
@@ -39,7 +39,7 @@ std::size_t g_caller_count = 0;
 /// @}
 
 void on_question(int /*signal*/) {
-  const int saved = errno;
+  const KeptErrno kept;
   std::int64_t asked = ::syscall(SYS_gettid);
   if (g_asked.compare_exchange_strong(asked, kAnswers)) {
     g_call_count = capture_calls(g_calls);
@@ -47,7 +47,6 @@ void on_question(int /*signal*/) {
       g_caller_count = callers_of(*task->private_.frame, g_callers);
     g_asked.store(kNobody);
   }
-  errno = saved;
 }
 
 } // namespace

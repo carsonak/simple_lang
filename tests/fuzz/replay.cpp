@@ -2,6 +2,7 @@
 /// @brief `slang_fuzz_replay`: makes the checks of the fuzzers on files and on random inputs, with
 ///        any compiler and without a fuzzer.
 
+#include "../support/test_key.hpp"
 #include "mistakes.hpp"
 #include "references.hpp"
 #include "targets.hpp"
@@ -114,7 +115,7 @@ std::vector<std::uint8_t> random_bytes(std::uint32_t seed, std::size_t count) {
 ///             keeping the full file list for RNG indexing, `--print` to write
 ///             each input, `--list` to print selected input ids without running
 ///             checks, and `--unused` to name unused table entries.
-///             `SLANG_FUZZ_SEED_OFFSET` shifts `--seed` when set.
+///             The key of the run (test_key.hpp) is added to `--seed`.
 /// @return 0 when nothing was wrong.
 int main(int argc, char* argv[]) {
   using namespace slang::fuzz;
@@ -163,10 +164,7 @@ int main(int argc, char* argv[]) {
       read_files(arg, inputs);
     }
   }
-  if (const char* env_offset = std::getenv("SLANG_FUZZ_SEED_OFFSET");
-      env_offset != nullptr && env_offset[0] != '\0') {
-    seed += static_cast<std::uint32_t>(std::strtoul(env_offset, nullptr, 10));
-  }
+  seed += slang::test_support::test_key();
   const std::size_t files = inputs.size();
   std::size_t checked = 0;
   int failures = 0;

@@ -22,6 +22,8 @@ shfmt = "3.15.0"
 taplo = "0.10.0"                   # TOML
 node = "26"                        # runs the next one
 "npm:markdownlint-cli2" = "0.25.0"
+# Remembers what clang-tidy said. No release has CTCACHE_HASH_INCLUDED_FILES yet, so a commit
+"pipx:matus-chochlik/ctcache" = "311a479de1ef92d7f5547181c31fd856f8c6e7cd"
 
 # Tasks use clang++-21 unless CXX names another compiler.
 

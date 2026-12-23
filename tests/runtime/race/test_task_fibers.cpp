@@ -6,6 +6,8 @@
 
 #include "coroutine_fixture.hpp"
 #include "semaphore.hpp"
+#include "system_io.hpp"
+#include "system_process.hpp"
 #include "task_fiber.hpp"
 
 #include <catch2/catch_template_test_macros.hpp>
@@ -13,8 +15,10 @@
 
 #include <array>
 #include <atomic>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <unistd.h>
 #include <vector>
 
 using namespace slang::rt;
@@ -60,6 +64,24 @@ template <class MainCall> int reports_of(std::uint32_t worker_count, MainCall ma
 auto acquire(Semaphore& semaphore) {
   return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
 }
+
+/// @brief Acquires a permit; a task that has to wait for it is woken before it has stopped.
+class AcquireAndLingerOperation : public AcquireOperation {
+public:
+  using AcquireOperation::AcquireOperation;
+
+  /// @copydoc AcquireOperation::start
+  // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the one that is called here
+  [[nodiscard]] bool start(Semaphore* semaphore) {
+    const bool has_to_stop = AcquireOperation::start(semaphore);
+    while (has_to_stop && record().is_open())
+      sync::give_way();
+    // The claim is made, and the task is woken right after it.
+    if (has_to_stop)
+      ::usleep(1000);
+    return has_to_stop;
+  }
+};
 
 /// @brief Fills some kilobytes of the stack, so that tasks use the same places of it.
 [[gnu::noinline]] int use_stack(int depth) {
@@ -268,4 +290,52 @@ TEST_CASE("A thread that a task has caused to start is in no order with the task
     (void)co_await join(starts);
   });
   CHECK(reports > 0);
+}
+
+TEST_CASE("Whoever frees a task does not race with the one that has woken it", "[race]") {
+  // The waker goes on, and nothing that it does later comes before the end of the woken task. Only
+  // the waking does, and with it all that the waker has done to the task.
+  const int reports = reports_of(2, []() -> TestCoroutine {
+    for (int round = 0; round < 20; ++round) {
+      Semaphore gate(0);
+      const auto wait_for_gate = [&]() -> TestCoroutine {
+        (void)co_await run_operation<AcquireAndLingerOperation>(static_cast<Nothing*>(nullptr),
+                                                                &gate);
+      };
+      const auto open_gate = [&]() -> TestCoroutine {
+        gate.release();
+        for (int i = 0; i < 100; ++i)
+          co_await YieldTurn();
+      };
+      Task* const woken = spawn(wait_for_gate());
+      Task* const waker = spawn(open_gate());
+      (void)co_await join(woken);
+      (void)co_await join(waker);
+    }
+  });
+  CHECK(reports == 0);
+}
+
+TEST_CASE("A signal that arrives in another task than the one before is not reported", "[race]") {
+  // Both the handler and a failed read use errno, which belongs to the thread and not to a task.
+  int requests = -1;
+  REQUIRE(watch_stop_requests(requests) == 0);
+  const int reports = reports_of(1, [&]() -> TestCoroutine {
+    const auto fail_to_read = []() -> TestCoroutine {
+      std::array<std::uint8_t, 1> room{};
+      REQUIRE(read_now(-1, room) < 0);
+      co_return;
+    };
+    const auto interrupt = []() -> TestCoroutine {
+      REQUIRE(std::raise(SIGINT) == 0);
+      co_return;
+    };
+    Task* const reads = spawn(fail_to_read());
+    Task* const interrupts = spawn(interrupt());
+    (void)co_await join(reads);
+    (void)co_await join(interrupts);
+  });
+  restore_stop_signals();
+  ::close(requests);
+  CHECK(reports == 0);
 }
