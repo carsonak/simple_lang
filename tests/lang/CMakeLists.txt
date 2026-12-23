@@ -13,8 +13,9 @@ add_library(
     runner/book.cpp
     runner/consistency.cpp
     runner/examples.cpp
-    runner/lang_test.cpp
     runner/matrix.cpp
+    runner/read_test.cpp
+    runner/run_test.cpp
     runner/text.cpp
 )
 target_include_directories(slang_lang_test PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runner)

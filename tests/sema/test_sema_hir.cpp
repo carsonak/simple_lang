@@ -1,12 +1,12 @@
-#include "../../lib/sema/name_case.hpp"
-#include "core_module.hpp"
+/// @file
+/// @brief What programs mean: types, conversions, control flow, ownership, generics and regions.
+
+#include "analyzed_source.hpp"
 
 #include "slang/diag/codes.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/hir/hir_printer.hpp"
 #include "slang/hir/module.hpp"
-#include "slang/parser/parser.hpp"
-#include "slang/source/source_buffer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,36 +15,7 @@
 
 using namespace slang::diag;
 using namespace slang::hir;
-using namespace slang::parser;
-using namespace slang::source;
-
-namespace {
-
-HirModule analyze_src(std::string src, DiagnosticEngine& diag) {
-  SourceBuffer buf("sema_test.sl", std::move(src));
-  Parser parser(buf, diag);
-  auto parsed = parser.parse_program();
-  return analyze_with_core("test_mod", parsed.program, diag);
-}
-
-/// @brief Analyzes a program that must be rejected.
-/// @return Codes of its errors in order, separated by spaces.
-std::string error_codes(const std::string& src) {
-  DiagnosticEngine diag;
-  (void)analyze_src(src, diag);
-  std::string codes;
-  for (const auto& d : diag.diagnostics())
-    if (d.severity == slang::diag::DiagnosticSeverity::Error)
-      codes += (codes.empty() ? "" : " ") + std::string(to_string(d.code));
-  return codes;
-}
-
-/// @brief Wraps statements in a function without a return type.
-std::string in_fun(const std::string& body) {
-  return "fun f() { " + body + " }";
-}
-
-} // namespace
+using namespace slang::sema_tests;
 
 TEST_CASE("Sema resolves untyped integers, i24/u12 bounds, and auto-promotes >i64 to bigint",
           "[sema][hir][types]") {
@@ -207,11 +178,6 @@ TEST_CASE("Sema rejects uninitialized non-nullable pointers and resource handles
   CHECK(d2.diagnostics().front().code == slang::diag::Code::S0020);
 }
 
-TEST_CASE("A wrong name is reported once, not again where it is sliced", "[sema][diag]") {
-  CHECK(error_codes("fun f() { const s = nope[..]; }") == "S0006");
-  CHECK(error_codes("fun f(n: i64) { const s = n[..]; }") == "S0013");
-}
-
 TEST_CASE("Every way out of a function produces a value of the declared type",
           "[sema][diag][types]") {
   CHECK(error_codes("fun f() -> i64 { }") == "S0032");
@@ -275,100 +241,6 @@ TEST_CASE("Operators, conversions, and calls reject operands of the wrong type",
   CHECK(error_codes("fun f() { const a: i64 = 1.5; }") == "S0010");
 }
 
-TEST_CASE("A reference cannot outlive its target", "[sema][diag][borrow]") {
-  CHECK(error_codes("fun f() -> *i64 { const x = 1; return x.&; }") == "S0041");
-  CHECK(error_codes("fun f(p: *i64) -> *i64 { return p; }") == "");
-  CHECK(error_codes("fun f(s: *String) -> str { return s[..]; }") == "");
-  // A variable of an inner block ends with it.
-  CHECK(error_codes(in_fun("const a = 1; var p = a.&; "
-                           "{ const b = 2; p = b.&; } const c = p.*;")) == "S0041");
-  // A temporary ends with its statement.
-  CHECK(error_codes(in_fun("const v: str = f\"a{1}\" as str; const n = v.len();")) == "S0041");
-  CHECK(error_codes(in_fun("const s = f\"a{1}\"; const v: str = s as str; "
-                           "const n = v.len();")) == "");
-  // An array literal without a destructor lasts until the function returns.
-  CHECK(error_codes(in_fun("const z: []i64 = [7, 8]; const n = z[1];")) == "");
-  CHECK(error_codes("fun f() -> []i64 { return [7, 8]; }") == "S0041");
-  // Storing a reference where it outlives its target.
-  const std::string h = "struct H { p: *i64; } ";
-  CHECK(error_codes(h + "fun f(h: *mut H) { const b = 2; h.p = b.&; }") == "S0041");
-  CHECK(error_codes(h + "fun keep(h: *mut H, p: *i64) { h.p = p; } "
-                        "fun f() -> i64 { const a = 1; var h = H.{ p: a.& }; "
-                        "{ const b = 2; keep(h.&mut, b.&); } return h.p.*; }") == "S0041");
-  // A call does not store what its signature cannot hold.
-  CHECK(error_codes(h + "fun put(h: *mut H, s: str) {} "
-                        "fun f(h: *mut H) { const s = f\"x{1}\"; put(h, s as str); }") == "");
-}
-
-TEST_CASE("Values given to a region live as long as the region", "[sema][diag][borrow][regions]") {
-  CHECK(error_codes(in_fun("const x = 0; var p = x.&; "
-                           "region r { p = r.alloc(5); } const y = p.*;")) == "S0041");
-  CHECK(error_codes(in_fun("region r { const a = r.alloc(5); "
-                           "const b = r.alloc(6); const c = a.* + b.*; }")) == "");
-  CHECK(error_codes(in_fun("const p = Region(); const a = p.alloc(1);")) == "S0039");
-  // A destructor could reach a value the region already destroyed.
-  CHECK(error_codes("struct D { p: *i64; fun drop(self: *mut Self) {} } "
-                    "fun f() { const x = 1; region r { "
-                    "const d = r.alloc(D.{ p: x.& }); } }") == "S0044");
-}
-
-TEST_CASE("A target cannot change while a reference to it is in use", "[sema][diag][borrow]") {
-  CHECK(error_codes(in_fun("var x = 1; const p = x.&; x = 2; "
-                           "const y = p.*;")) == "S0042");
-  CHECK(error_codes(in_fun("var x = 1; const p = x.&mut; const y = x; "
-                           "p.* = 3;")) == "S0042");
-  CHECK(error_codes(in_fun("var x = 1; const p = x.&mut; p.* = 3; "
-                           "const y = x;")) == "");
-  CHECK(error_codes(in_fun("var a = [1, 2, 3]; const s: []i64 = a[..]; a[0] = 5; "
-                           "const y = s[0];")) == "S0042");
-  // Each iteration sees what the one before changed.
-  CHECK(error_codes(in_fun("var x = 1; const p = x.&; "
-                           "for i <- 0..3 { const y = p.*; x = i; }")) == "S0042");
-  // One call cannot get a `*mut` and another reference to one variable...
-  CHECK(error_codes("fun g(a: *mut i64, b: *i64) {} "
-                    "fun f() { var x = 1; g(x.&mut, x.&); }") == "S0042");
-  // ...but may read it while computing the other arguments.
-  CHECK(error_codes("fun len(a: *i64) -> i64 { return a.*; } "
-                    "fun g(a: *mut i64, n: i64) {} "
-                    "fun f() { var x = 1; g(x.&mut, len(x.&)); }") == "");
-  // Handing on a `*mut` ends what was derived from it.
-  CHECK(error_codes("fun at(a: *mut i64) -> *i64 { return a as *i64; } "
-                    "fun touch(a: *mut i64) {} "
-                    "fun f(p: *mut i64) -> i64 { const q = at(p); touch(p); "
-                    "return q.*; }") == "S0042");
-}
-
-TEST_CASE("Coroutines share no reference that one of them can change", "[sema][diag][borrow]") {
-  const std::string add = "fun add(t: *mut i64) { t.* += 1; } "
-                          "fun look(t: *i64) -> i64 { return t.*; } ";
-  CHECK(error_codes(add + "fun f() { var total = 0; "
-                          "const a = cor add(total.&mut); "
-                          "const b = cor add(total.&mut); _ = wait a; _ = wait b; }") == "S0043");
-  CHECK(error_codes(add + "fun f() { var total = 0; "
-                          "const a = cor add(total.&mut); _ = wait a; "
-                          "const b = cor add(total.&mut); _ = wait b; }") == "");
-  CHECK(error_codes(add + "fun f() { var total = 0; "
-                          "const a = cor look(total.&); "
-                          "const b = cor look(total.&); _ = wait a; _ = wait b; }") == "");
-  // Nobody waits for a detached coroutine.
-  CHECK(error_codes(add + "fun f() { var total = 0; cor add(total.&mut); }") == "S0043");
-  CHECK(error_codes("fun f(c: Chan![*i64]) { const x = 1; c <- x.&; }") == "S0043");
-}
-
-TEST_CASE("Closures that refer to a local cannot outlive it", "[sema][diag][ownership]") {
-  const std::string d = "struct D { id: i64; fun drop(self: *mut Self) {} } ";
-  const auto with = [&](const std::string& ret, const std::string& body) {
-    return error_codes(d + "fun f(d: D)" + ret + " { " + body + " }");
-  };
-  const std::string refers = "fun[d.&]() -> i64 { return d.id; }";
-  const std::string owns = "fun[move d]() -> i64 { return d.id; }";
-  CHECK(with(" -> fun() -> i64", "return " + refers + ";") == "S0041");
-  CHECK(with(" -> fun() -> i64", "const c = " + refers + "; return c;") == "S0041");
-  CHECK(with("", "const c = " + refers + "; cor c();") == "S0043");
-  CHECK(with(" -> fun() -> i64", "return " + owns + ";") == "");
-  CHECK(with(" -> i64", "const c = " + refers + "; return c();") == "");
-}
-
 TEST_CASE("Only mutable places can change", "[sema][diag][types]") {
   const std::string s = "struct S { v: i64; } ";
   CHECK(error_codes(s + in_fun("const s = S.{ v: 1 }; s.v = 2;")) == "S0005");
@@ -414,21 +286,6 @@ TEST_CASE("A Result cannot be silently ignored", "[sema][diag]") {
   CHECK(error_codes(decls + "fun f(x: bool) { match x { _ => a() } }") == "S0037");
   CHECK(error_codes(decls + "fun f() { _ = a(); const r = a(); "
                             "match a() { R.Ok(_) => {} R.Err(_) => {} } }") == "");
-}
-
-TEST_CASE("Names are declared once per scope", "[sema][diag]") {
-  CHECK(error_codes("struct P { x: i64; x: i64; }") == "S0001");
-  CHECK(error_codes("enum E { A, A }") == "S0001");
-  CHECK(error_codes("struct P { fun m(self: *Self) {} "
-                    "fun m(self: *Self) {} }") == "S0001");
-  CHECK(error_codes("fun f(a: i64, a: i64) {}") == "S0001");
-  CHECK(error_codes("fun f![T, T](a: T) {}") == "S0001");
-  CHECK(error_codes("interface I { fun m(self: *Self, a: i64, a: i64); }") == "S0001");
-  CHECK(error_codes("fun f() { const a = 1; const a = 2; }") == "S0001");
-  CHECK(error_codes("enum E { P(i64, i64) } fun f(e: E) { "
-                    "match e { E.P(a, a) => {} } }") == "S0001");
-  CHECK(error_codes("fun f(a: i64) { const a = a + 1; { const a = a; } "
-                    "const (_, _) = (1, 2); }") == "");
 }
 
 TEST_CASE("Generic bodies are checked where they are written", "[sema][diag][generics]") {
@@ -599,53 +456,6 @@ TEST_CASE("A String changes only where it may, and moves like other values",
   CHECK(error_codes("fun f(s: *String) { s.clear(); }") == "S0010");
   CHECK(error_codes(in_fun("const a = String(); const b = a;")) == "S0023");
   CHECK(error_codes(in_fun("const a = String(); const n: i64 = move a;")) == "S0010");
-}
-
-TEST_CASE("A misspelled name gets the nearest one as a hint", "[sema][diag]") {
-  const auto hint_of = [](const char* src) {
-    DiagnosticEngine diag;
-    analyze_src(src, diag);
-    REQUIRE(!diag.diagnostics().empty());
-    return diag.diagnostics().front().hint;
-  };
-  CHECK(hint_of("fun f() -> i64 { const count = 1; return cuont; }") == "did you mean 'count'?");
-  CHECK(hint_of("fun f() { prnitln(\"x\"); }") == "did you mean 'println'?");
-  CHECK(hint_of("struct P { width: i64; } "
-                "fun f(p: P) -> i64 { return p.widht; }") == "did you mean 'width'?");
-  CHECK(hint_of("struct P { width: i64; "
-                "fun area(self: *Self) -> i64 { return self.width; } } "
-                "fun f(p: P) -> i64 { return p.aera(); }") == "did you mean 'area'?");
-  CHECK(hint_of("struct P { width: i64; } "
-                "fun f() -> P { return P.{ widht: 1 }; }") == "did you mean 'width'?");
-  // Nothing near: no hint.
-  CHECK(hint_of("fun f() -> i64 { const count = 1; return total; }").empty());
-  // Types, variants, parameters, marks and built-in methods.
-  CHECK(hint_of("struct Point { x: i64; } fun f(p: Piont) {}") == "did you mean 'Point'?");
-  CHECK(hint_of("fun f(x: boool) {}") == "did you mean 'bool'?");
-  CHECK(hint_of("enum E { Red, Green } fun f() -> E { return E.Gren; }") ==
-        "did you mean 'Green'?");
-  CHECK(hint_of("enum E { Red, Green } "
-                "fun f(e: E) { match e { E.Gren => {}, _ => {} } }") == "did you mean 'Green'?");
-  CHECK(hint_of("fun g(count: i64) {} fun f() { g(cuont: 1); }") == "did you mean 'count'?");
-  CHECK(hint_of("@[inlinee] fun f() {}") == "did you mean 'inline'?");
-  CHECK(hint_of("@[cel] struct P { x: i64; }") == "did you mean 'cell'?");
-  CHECK(hint_of("fun f(s: str) -> usize { return s.lenn(); }") == "did you mean 'len'?");
-  CHECK(hint_of("fun f(x: i64) { _ = x.chekced_add(1); }") == "did you mean 'checked_add'?");
-  CHECK(hint_of("struct P { x: i64; fun make() -> P { return P.{ x: 1 }; } } "
-                "fun f() -> P { return P.mkae(); }") == "did you mean 'make'?");
-}
-
-TEST_CASE("Names are respelled word by word", "[sema][names]") {
-  using slang::sema::NameCase;
-  using slang::sema::respell;
-  CHECK(respell("JSONValue", NameCase::Pascal) == "JsonValue");
-  CHECK(respell("json_value", NameCase::Pascal) == "JsonValue");
-  CHECK(respell("userName", NameCase::Snake) == "user_name");
-  CHECK(respell("utf8_valid", NameCase::Snake) == "utf8_valid");
-  CHECK(respell("maxDepth", NameCase::UpperSnake) == "MAX_DEPTH");
-  CHECK(respell("_Unused", NameCase::Snake) == "_unused");
-  CHECK(respell("type_", NameCase::Snake) == "type_");
-  CHECK(respell("T", NameCase::Pascal) == "T");
 }
 
 TEST_CASE("Sema marks suspending functions accurately across select, indirect, interface, yield, "

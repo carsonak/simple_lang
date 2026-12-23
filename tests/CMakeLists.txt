@@ -56,7 +56,11 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(test_parser SOURCES parser/test_parser.cpp LIBRARIES slang_parser slang_module)
     slang_add_test(
         test_sema_hir
-        SOURCES sema/test_sema_hir.cpp sema/test_hir_verifier.cpp
+        SOURCES
+            sema/test_borrow.cpp
+            sema/test_hir_verifier.cpp
+            sema/test_names.cpp
+            sema/test_sema_hir.cpp
         LIBRARIES slang_test_core
     )
     slang_add_test(
@@ -70,6 +74,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         SOURCES
             driver/std_program.cpp
             driver/test_build_cache.cpp
+            driver/test_command_line.cpp
             driver/test_driver.cpp
             driver/test_driver_build.cpp
             driver/test_json.cpp
