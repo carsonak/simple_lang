@@ -2,6 +2,7 @@
 /// @brief Memory of frames: aligned as asked for, also when blocks are used again.
 
 #include "frame_memory.hpp"
+#include "frame_sizes.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -30,6 +31,17 @@ TEST_CASE("A frame is aligned as it needs, whatever was freed before", "[coro][m
           memory.free(block, bytes);
       }
     }
+  }
+}
+
+TEST_CASE("A frame gets the smallest block that holds it", "[coro][memory]") {
+  for (std::size_t bytes = 1; bytes <= 20000; ++bytes) {
+    const std::size_t size_class = frame_size_class(bytes);
+    const std::size_t block = frame_block_bytes(size_class);
+    REQUIRE(block >= bytes);
+    REQUIRE((size_class == 0 || frame_block_bytes(size_class - 1) < bytes));
+    REQUIRE((block == kSmallestFrameBlock || (block - bytes) * 5 < block));
+    REQUIRE(block % kMallocAlign == 0);
   }
 }
 

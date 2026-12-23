@@ -7,11 +7,24 @@
 #include "slang/hir/fwd.hpp"
 
 #include <cstdint>
+#include <string_view>
 
 namespace slang::hir {
 
 /// @brief What a call into the runtime counts for. Most allocate, compare or format; few take long.
-inline constexpr std::uint32_t kRuntimeCallWork = 2048;
+///        An allocation takes 50 to 200 instructions.
+inline constexpr std::uint32_t kRuntimeCallWork = 512;
+
+/// @brief Bounds one call into the runtime.
+///
+/// Each access to a list checks that its region is still there. Were these few instructions
+/// counted like an allocation, loops over lists would ask far too often.
+/// @param name Name of the function, `slang_rt_...`.
+/// @return Machine instructions.
+[[nodiscard]] constexpr std::uint32_t work_of_runtime_call(std::string_view name) {
+  const bool only_reads_region = name == "slang_rt_check_gen" || name == "slang_rt_region_gen";
+  return only_reads_region ? 16 : kRuntimeCallWork;
+}
 
 /// @brief Works out `HirFunction::work_bound` for every function of a program.
 ///
