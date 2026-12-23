@@ -20,6 +20,9 @@
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
 
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+
 #include <array>
 #include <cctype>
 #include <cstdint>

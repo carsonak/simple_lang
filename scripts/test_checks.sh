@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests scripts/format.sh and scripts/lint_files.sh: each check has to accept a small
-# repository without mistakes, and to fail for one mistake of its kind.
+# Tests scripts/format.sh, scripts/lint_files.sh and scripts/lint.sh: each check has to accept a
+# small repository without mistakes, and to fail for one mistake of its kind.
 # `mise run lint:files` runs it. Exit status: 0 when every check does so.
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
@@ -13,7 +13,7 @@ fresh() {
   rm -rf "$work/repo"
   mkdir -p "$work"/repo/{scripts,cmake,lib,tests,docs/diagrams,docs/images,.github/workflows}
   cd "$work/repo" || exit 2
-  cp "$root"/scripts/{format.sh,lint_files.sh,verify.sh,tools.sh,blank_lines.py} scripts/
+  cp "$root"/scripts/{format.sh,lint_files.sh,lint.sh,verify.sh,tools.sh,blank_lines.py} scripts/
   cp -R "$root/scripts/diagrams" scripts/
   cp "$root/docs/diagrams/move.toml" docs/diagrams/
   cp "$root/docs/images/move.svg" docs/images/
@@ -116,6 +116,32 @@ expect 2 "a check that does not exist" scripts/lint_files.sh nothing
 expect 0 "a missing program" env PATH=/usr/bin:/bin STRICT=0 scripts/lint_files.sh markdown
 expect 2 "a missing program with STRICT" env PATH=/usr/bin:/bin STRICT=1 \
   scripts/lint_files.sh markdown
+
+# lint <0|1> <what> <what it has to say> <what clang-tidy says> <its exit status>: runs
+# scripts/lint.sh for a.cpp, with programs in place of CMake and clang-tidy, since what is
+# tested is what becomes of clang-tidy's answer
+lint() {
+  local output status=0
+  fresh
+  mkdir -p programs build/lint
+  printf '[{ "file": "%s/a.cpp" }]\n' "$PWD" > build/lint/compile_commands.json
+  printf '#!/bin/bash\n' > programs/cmake
+  printf '#!/bin/bash\nprintf "%%b" "%s"\nexit %s\n' "$4" "$5" > programs/clang-tidy
+  chmod +x programs/*
+  output="$(PATH="$PWD/programs:$PATH" CXX=true scripts/lint.sh a.cpp 2>&1)" || status=$?
+  if [[ "$status" != "$1" ]] || [[ "$output" != *"$3"* ]]; then
+    printf 'test_checks.sh: lint.sh, %s: ended with %s\n%s\n' "$2" "$status" "$output"
+    wrong=1
+  fi
+}
+
+lint 0 "no finding" "1 sources without findings" '' 0
+lint 1 "a finding" "a.cpp:1:1: warning: bad" 'a.cpp:1:1: warning: bad [a-check]\n' 0
+lint 0 "a finding in a header of the system" "without findings" '/usr/a.h:1:1: warning: bad [b]\n' 0
+lint 1 "a source that does not compile, noticed in a header of the system" \
+  "a.cpp: not checked, since it does not compile: incomplete type" \
+  '/usr/a.h:1:1: error: incomplete type [clang-diagnostic-error]\n' 1
+lint 1 "a clang-tidy that crashes" "a.cpp: not checked" 'Stack dump\n' 139
 
 if [[ "$wrong" == 0 ]]; then echo "test_checks.sh: every check finds its mistake"; fi
 exit "$wrong"
