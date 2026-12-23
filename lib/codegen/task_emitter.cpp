@@ -54,6 +54,8 @@ void TaskEmitter::emit_coroutine_copy(const HirFunction& fn)
             const std::uint64_t size = e_.mod_.getDataLayout()
                                            .getTypeAllocSize(e_.local_types_[local.id])
                                            .getFixedValue();
+            if (size == 0)
+                continue; // AddressSanitizer cannot mark it
             e_.builder_.CreateCall(
                 mark, {e_.builder_.getInt64(size), e_.local_slots_[local.id]});
         }

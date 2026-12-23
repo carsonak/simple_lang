@@ -127,7 +127,9 @@ std::vector<llvm::AllocaInst*> slots_lent_across_stops(llvm::Function& coroutine
     std::vector<llvm::AllocaInst*> lent;
     for (llvm::Instruction& instruction : coroutine.getEntryBlock()) {
         auto* const slot = llvm::dyn_cast<llvm::AllocaInst>(&instruction);
-        if (slot == nullptr || slot == &header)
+        // Nobody reads a slot without a size, and AddressSanitizer cannot mark one.
+        if (slot == nullptr || slot == &header ||
+            coroutine.getDataLayout().getTypeAllocSize(slot->getAllocatedType()).isZero())
             continue;
         bool has_mark = false;
         const auto places = places_that_lend(*slot, has_mark);

@@ -33,6 +33,10 @@ fun speak(who: *Speaks) { who.speak(); }
 fun through(f: fun([]i64) -> i64, seed: i64) -> i64 { return f([seed, seed + 1]); }
 fun sum(all: []i64) -> i64 { pass(); return all[0] + all[1]; }
 
+struct Empty {}
+fun count![T](all: []T) -> usize { pass(); return all.len(); }
+fun count_numbers(all: []i64) -> usize { return count(all); }
+
 fun main() {
     println(texts(["one", "two", "three"]));
     match texts(["four"]) { 4 => println("four"), _ => println("wrong"), };
@@ -47,4 +51,8 @@ fun main() {
     // A new value in each turn, which has the same place.
     for i <- 0..3 { println(sum([i, i])); }
     println(wait cor texts(["in", "a", "task"]));
+    // Values without a size, with and without a name.
+    println(count_numbers([]) + count([Empty.{}]));
+    const none: [0]i64 = [];
+    println(count_numbers(none[..]));
 }
