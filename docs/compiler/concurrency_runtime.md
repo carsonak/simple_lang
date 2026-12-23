@@ -67,6 +67,7 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 `end_program()` runs when `main` has returned: it cancels the detached tasks, waits for them (`exit_wait.hpp`), joins the threads and destroys the scheduler.
 
 - **The wait has a limit**, since a C function cannot be interrupted and a destructor may hang. It is never passed over in silence: a report comes after 3 seconds, and another one when the program gives up. Tests stop with `RT0027` then.
+- **Which thread waits**: `main` may end on another thread while the one it began on is stuck in a coroutine, for example in a call of C. So the thread on which it ends makes the exit status and does the waiting (`Scheduler::on_main_ended`), and ends the process itself when the time is over.
 - **After giving up** the stuck threads still run, so nothing they may use is destroyed: compiled programs and `slangc run` end with `slang_rt_process_exit()`, not by returning from `main`.
 - **Signals**: `restore_stop_signals()` comes first. Nobody reads the requests of `process.stop_requests()` any more, so Ctrl-C has to end the process again.
 - **The calls of a running task** are written down by its own thread, which `running_calls.cpp` interrupts with a signal. That may end a call of the system early, so it is done only here and only for `SLANG_EXIT_DETAIL=calls`.
