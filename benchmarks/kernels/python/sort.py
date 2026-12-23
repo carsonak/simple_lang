@@ -12,8 +12,10 @@ for _ in range(size):
     x ^= x >> 7
     x ^= x << 17 & MASK
     values.append(x >> 1)
+
 values.sort()
 check = 0
 for value in values:
     check = (check * 31 + value) & MASK
+
 print(check)

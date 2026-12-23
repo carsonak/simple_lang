@@ -1,5 +1,6 @@
 add_library(
-    slang_codegen STATIC
+    slang_codegen
+    STATIC
     calls.cpp
     channel_emitter.cpp
     cleanup.cpp
@@ -41,7 +42,8 @@ add_library(
     values.cpp
 )
 target_link_libraries(
-    slang_codegen PUBLIC slang_diag slang_hir slang_rt slang_support slang_llvm
+    slang_codegen
+    PUBLIC slang_diag slang_hir slang_rt slang_support slang_llvm
     PRIVATE slang_compiler_options
 )
 target_include_directories(slang_codegen PUBLIC ${PROJECT_SOURCE_DIR}/include)
@@ -49,9 +51,10 @@ target_include_directories(slang_codegen PUBLIC ${PROJECT_SOURCE_DIR}/include)
 # `slangc build` links with the compiler and sanitizers that built the runtime
 target_compile_definitions(
     slang_codegen
-    PRIVATE SLANG_HOST_CXX="${CMAKE_CXX_COMPILER}"
-            # Names the LLVM pass that breaks the IR. Takes up to five times as long, so only where
-            # programs are small: in the fuzzers
-            SLANG_VERIFY_EACH_PASS=$<IF:$<CONFIG:RelWithDebInfo>,true,false>
-            "SLANG_RUNTIME_LINK_FLAGS=\"$<$<CONFIG:Debug,RelWithDebInfo>:${SLANG_SANITIZE_FLAG}>\""
+    PRIVATE
+        SLANG_HOST_CXX="${CMAKE_CXX_COMPILER}"
+        # Names the LLVM pass that breaks the IR. Takes up to five times as long, so only where
+        # programs are small: in the fuzzers
+        SLANG_VERIFY_EACH_PASS=$<IF:$<CONFIG:RelWithDebInfo>,true,false>
+        "SLANG_RUNTIME_LINK_FLAGS=\"$<$<CONFIG:Debug,RelWithDebInfo>:${SLANG_SANITIZE_FLAG}>\""
 )

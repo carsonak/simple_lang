@@ -6,7 +6,6 @@
 #   without any: all of these
 #     shell       mistakes in shell scripts, with shellcheck
 #     python      mistakes in Python scripts, with ruff
-#     cmake       mistakes and wrong names in CMake files, with cmake-lint
 #     scripts     the tests of the scripts themselves
 #     workflow    the GitHub workflows, with actionlint, and that they leave out no part
 #                 of scripts/verify.sh
@@ -33,15 +32,10 @@ check_python() {
   ruff check --quiet .
 }
 
-check_cmake() {
-  have cmake-lint "mistakes in CMake files" || return 0
-  sources '*CMakeLists.txt' '*.cmake' |
-    xargs -0 cmake-lint -c cmake-format.json --suppress-decorations --
-}
-
 check_scripts() {
   local status=0
   python3 scripts/test_code_shape.py || status=1
+  python3 scripts/test_affected_tests.py || status=1
   scripts/test_checks.sh || status=1
   return "$status"
 }
@@ -142,7 +136,7 @@ check_markdown() {
   return "${PIPESTATUS[1]}"
 }
 
-all=(shell python cmake scripts workflow data go whitespace modes paths markdown)
+all=(shell python scripts workflow data go whitespace modes paths markdown)
 if [[ $# -gt 0 ]]; then all=("$@"); fi
 for name in "${all[@]}"; do
   if ! declare -F "check_$name" > /dev/null; then

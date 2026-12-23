@@ -24,9 +24,11 @@ def find_headers_and_sources(root: Path) -> tuple[dict[str, Path], list[Path]]:
         base = root / sub
         if not base.exists():
             continue
+
         for path in sorted(base.rglob("*")):
             if not path.is_file():
                 continue
+
             rel = path.relative_to(root).as_posix()
             if path.suffix in (".hpp", ".h", ".def", ".inc"):
                 headers[rel] = path
@@ -34,6 +36,7 @@ def find_headers_and_sources(root: Path) -> tuple[dict[str, Path], list[Path]]:
                     headers[rel[len("include/") :]] = path
             elif path.suffix == ".cpp":
                 sources.append(path)
+
     return headers, sources
 
 
@@ -42,8 +45,10 @@ def resolve_include(inc: str, current: Path, root: Path, headers: dict[str, Path
     local = current.parent / inc
     if local.is_file():
         return local.resolve().relative_to(root.resolve()).as_posix()
+
     if inc in headers:
         return headers[inc].resolve().relative_to(root.resolve()).as_posix()
+
     return None
 
 
@@ -57,6 +62,7 @@ def parse_includes(path: Path, root: Path, headers: dict[str, Path]) -> list[str
                 target = resolve_include(m.group(1), path, root, headers)
                 if target is not None:
                     out.append(target)
+
     return out
 
 
@@ -65,21 +71,27 @@ def parse_ninja_log(log_path: Path) -> dict[str, float]:
     times: dict[str, float] = {}
     if not log_path.is_file():
         return times
+
     with log_path.open(errors="replace") as fh:
         for line in fh:
             if line.startswith("#"):
                 continue
+
             parts = line.rstrip("\n").split("\t")
             if len(parts) < 4:
                 continue
+
             start_ms, end_ms, _, out_file = parts[0], parts[1], parts[2], parts[3]
             if not out_file.endswith(".o"):
                 continue
+
             try:
                 sec = max(0.0, (int(end_ms) - int(start_ms)) / 1000.0)
             except ValueError:
                 continue
+
             times[out_file] = sec
+
     return times
 
 
@@ -104,12 +116,15 @@ def main() -> int:
     def closure(rel: str, stack: set[str]) -> set[str]:
         if rel in memo:
             return memo[rel]
+
         if rel in stack:
             return set()
+
         stack.add(rel)
         acc = {rel}
         for child in direct.get(rel, ()):
             acc |= closure(child, stack)
+
         stack.remove(rel)
         memo[rel] = acc
         return acc
@@ -125,6 +140,7 @@ def main() -> int:
         for out_file, sec in ninja_times.items():
             if out_file.endswith(suffix):
                 return sec
+
         return 0.0
 
     users: dict[str, list[tuple[str, float]]] = defaultdict(list)
@@ -136,6 +152,7 @@ def main() -> int:
         seen: set[str] = set()
         for inc in parse_includes(src, root, headers):
             seen |= closure(inc, set())
+
         for h in seen:
             users[h].append((src_rel, sec))
 
@@ -147,6 +164,7 @@ def main() -> int:
     print(f"{'Files':>6}  {'Time(s)':>8}  Header")
     for count, sec, h in rows[: args.top]:
         print(f"{count:6d}  {sec:8.1f}  {h}")
+
     return 0
 
 

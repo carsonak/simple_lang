@@ -11,7 +11,11 @@ include(CheckLinkerFlag)
 
 option(SIMPLE_LANG_USE_FAST_LINKER "Prefer mold or lld over the default linker when available" ON)
 option(SIMPLE_LANG_ENABLE_LTO "Link-time optimization in Release builds" ON)
-option(SIMPLE_LANG_ENABLE_SANITIZERS "Check the compiler with sanitizers in Debug builds" ON)
+set(SIMPLE_LANG_SANITIZERS
+    "all"
+    CACHE STRING
+    "Sanitizers of Debug builds: all, address (much faster to build), or none"
+)
 
 if(SIMPLE_LANG_ENABLE_LTO)
     check_ipo_supported(RESULT _slang_lto_supported OUTPUT _slang_lto_msg)
@@ -108,7 +112,7 @@ slang_supported_flags(
 
 # For configurations that look for bugs (Debug, RelWithDebInfo). Not pointer-compare and
 # pointer-subtract: Clang reports correct code inside libstdc++, such as std::vector::back().
-if(SIMPLE_LANG_ENABLE_SANITIZERS)
+if(SIMPLE_LANG_SANITIZERS STREQUAL "all")
     slang_supported_sanitizers(
         SLANG_SANITIZERS
         address
@@ -119,6 +123,10 @@ if(SIMPLE_LANG_ENABLE_SANITIZERS)
         local-bounds
         nullability
     )
+elseif(SIMPLE_LANG_SANITIZERS STREQUAL "address")
+    slang_supported_sanitizers(SLANG_SANITIZERS address)
+elseif(NOT SIMPLE_LANG_SANITIZERS STREQUAL "none")
+    message(FATAL_ERROR "SIMPLE_LANG_SANITIZERS is all, address or none")
 endif()
 slang_supported_flags(
     _slang_checked_flags
@@ -140,7 +148,7 @@ set(SLANG_SANITIZE_FLAG "")
 if(SLANG_SANITIZERS)
     set(SLANG_SANITIZE_FLAG "-fsanitize=${SLANG_SANITIZERS}")
     message(STATUS "Sanitizers in checked builds: ${SLANG_SANITIZERS}")
-elseif(SIMPLE_LANG_ENABLE_SANITIZERS)
+elseif(NOT SIMPLE_LANG_SANITIZERS STREQUAL "none")
     message(WARNING "No sanitizer works with this compiler; Debug finds fewer bugs")
 endif()
 
@@ -154,8 +162,10 @@ target_link_libraries(slang_compiler_options INTERFACE slang_base_options)
 
 target_compile_options(
     slang_compiler_options
-    INTERFACE "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG};${_slang_checked_flags}>"
-              "$<$<CONFIG:Release>:${_slang_release_flags}>" "$<$<CONFIG:Debug>:-Og>"
+    INTERFACE
+        "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG};${_slang_checked_flags}>"
+        "$<$<CONFIG:Release>:${_slang_release_flags}>"
+        "$<$<CONFIG:Debug>:-Og>"
 )
 
 # The compiler tells the fuzzers which of its code an input reaches
@@ -178,13 +188,15 @@ endif()
 # _GLIBCXX_ASSERTIONS checks indexes and empty containers in libstdc++. Unlike _GLIBCXX_DEBUG it
 # keeps the layout of types, so prebuilt LLVM and Catch2 fit.
 target_compile_definitions(
-    slang_compiler_options INTERFACE "$<${_slang_is_checked}:_GLIBCXX_ASSERTIONS>"
+    slang_compiler_options
+    INTERFACE "$<${_slang_is_checked}:_GLIBCXX_ASSERTIONS>"
 )
 target_compile_options(
-    slang_compiler_options INTERFACE "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>"
+    slang_compiler_options
+    INTERFACE "$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>"
 )
 
 target_link_options(
-    slang_compiler_options INTERFACE "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG}>"
-    ${_slang_fast_linker_flag}
+    slang_compiler_options
+    INTERFACE "$<${_slang_is_checked}:${SLANG_SANITIZE_FLAG}>" ${_slang_fast_linker_flag}
 )

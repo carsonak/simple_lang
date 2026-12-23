@@ -3,12 +3,11 @@
 # Run it with `mise run lint`, which has the right version.
 #
 # Usage: scripts/lint.sh [--all | files]
-#   without any: the sources that differ from main, and those that include a header
-#                that does
+#   without any: the sources that differ from main, and for each changed header one source that
+#                includes it, since a header is only checked together with one
 #   --all        every source
-#   LINT_BASE=<rev>  what to compare with (default main); empty means --all
-#   LINT_LIMIT=<n>   check at most this many, the changed ones first, and say how many are
-#                left out (default: no limit)
+#   CHANGED_SINCE=<rev>  what to compare with (default main); empty means --all
+#   LINT_INCLUDERS=1     every source that includes a changed header, instead of one
 #   CXX=<c++>    compiler whose options are used (default clang++-21)
 #   JOBS=<n>     sources to check at once (default: all cores)
 # Findings go to standard output, each once although many sources include a header.
@@ -16,7 +15,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 export CXX="${CXX:-clang++-21}"
-base="${LINT_BASE-main}"
+base="${CHANGED_SINCE-main}"
 logs="$PWD/build/lint-logs"
 
 command -v clang-tidy > /dev/null || {
@@ -24,16 +23,32 @@ command -v clang-tidy > /dev/null || {
   exit 2
 }
 
-# Sources that a changed file concerns: itself, or those that include it
+# includers <header>: the sources that include it, the one named like it first
+includers() {
+  local name
+  name="$(basename "$1")"
+  git ls-files "*/${name%.*}.cpp"
+  git grep -lE "#include \"([^\"]*/)?$name\"" -- '*.cpp'
+}
+
+# Reads names of files, and prints the sources to look at for them
 concerned() {
-  local file
+  local file header found=() headers=()
   while read -r file; do
     case "$file" in
-      *.cpp) echo "$file" ;;
-      *.hpp | *.h) git grep -lE "#include \"([^\"]*/)?$(basename "$file")\"" -- '*.cpp' ;;
+      *.cpp) found+=("$file") ;;
+      *.hpp | *.h) headers+=("$file") ;;
       *) ;; # not C++
     esac
   done
+  for header in "${headers[@]}"; do
+    if [[ -n "${LINT_INCLUDERS:-}" ]]; then
+      mapfile -t -O "${#found[@]}" found < <(includers "$header")
+    else
+      mapfile -t -O "${#found[@]}" found < <(includers "$header" | head -n 1)
+    fi
+  done
+  printf '%s\n' "${found[@]}"
 }
 
 if [[ "${1:-}" == --all ]] || { [[ $# == 0 ]] && [[ -z "$base" ]]; }; then
@@ -45,22 +60,12 @@ else
     echo "there is no '$base' to compare with; name files, or use --all" >&2
     exit 2
   }
-  changed="$({
+  sources="$({
     git diff --name-only --diff-filter=d "$since"
     git ls-files --others --exclude-standard
-  })"
-  # Those that changed themselves first, then those that only include a changed header
-  sources="$({
-    grep '\.cpp$' <<< "$changed"
-    grep -v '\.cpp$' <<< "$changed"
   } | concerned)"
 fi
-# Each once
-sources="$(awk 'NF && !seen[$0]++' <<< "$sources")"
-if [[ -n "${LINT_LIMIT:-}" && "$(wc -l <<< "$sources")" -gt "$LINT_LIMIT" ]]; then
-  echo "skipped clang-tidy for $(($(wc -l <<< "$sources") - LINT_LIMIT)) of $(wc -l <<< "$sources") sources, over the limit of $LINT_LIMIT"
-  sources="$(head -n "$LINT_LIMIT" <<< "$sources")"
-fi
+sources="$(sort -u <<< "$sources" | grep -v '^$')"
 if [[ -z "$sources" ]]; then
   echo "no C++ source to check"
   exit 0

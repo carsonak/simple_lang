@@ -9,5 +9,7 @@ for _ in range(size):
     values = []
     for i in range(1_000_000):
         values.append(i)
+
     total += len(values)
+
 print(total)

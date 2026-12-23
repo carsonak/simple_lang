@@ -37,6 +37,7 @@ def write_json(path: Path, objects: int) -> None:
     """Writes the input of the json kernel, unless it is there."""
     if path.exists():
         return
+
     tags = ("alpha", "beta", "gamma")
     with path.open("w", encoding="utf-8") as file:
         json.dump(
@@ -52,6 +53,7 @@ def build_with_cargo(name: str, out: Path) -> list[str] | None:
     """
     if shutil.which("cargo") is None:
         return None
+
     target = out / "cargo"
     subprocess.run(
         [
@@ -83,14 +85,18 @@ def build(language: str, name: str, out: Path, slangc: Path) -> list[str] | None
         source = HERE / "python" / ("json_file.py" if name == "json" else f"{name}.py")
         python = shutil.which("python3")
         return [python, str(source)] if python else None
+
     suffix = {"slang": "sl", "go": "go", "rust": "rs"}[language]
     source = HERE / language / f"{name}.{suffix}"
     if language == "slang" and not source.exists():
         source = HERE / language / name / "main.sl"  # A kernel of several modules
+
     if not source.exists():
         return None
+
     if language == "rust" and name in CARGO:
         return build_with_cargo(name, out)
+
     program = out / f"{language}-{name}"
     if language == "slang":
         command = [str(slangc), "build", "-O3", "--deny-warnings", "-o", str(program), str(source)]
@@ -107,7 +113,9 @@ def build(language: str, name: str, out: Path, slangc: Path) -> list[str] | None
             str(program),
             str(source),
         ]
+
     if shutil.which(command[0]) is None:
         return None
+
     subprocess.run(command, check=True)
     return [str(program)]

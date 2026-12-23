@@ -58,7 +58,7 @@ jobs:
         env:
           PARTS: ${{ matrix.parts }}
           STRICT: "1"
-          LINT_BASE: "" # every source
+          CHANGED_SINCE: "" # every source
         run: mise run verify
 
       - name: Keep the logs

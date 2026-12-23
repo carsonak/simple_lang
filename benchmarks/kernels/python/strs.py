@@ -8,4 +8,5 @@ total = 0
 for i in range(size):
     text = f"item-{i}-{i * 3}"
     total += len(text)
+
 print(total)

@@ -36,20 +36,23 @@
             }
         },
         {
-            "name": "plain",
-            "description": "For the short checks: without the sanitizers, so it builds and runs in much less time",
+            "name": "short",
+            "description": "For the short checks: only AddressSanitizer, since the others make up a third of the time to build",
             "inherits": ["debug"],
-            "binaryDir": "build/plain",
+            "binaryDir": "build/short",
             "cacheVariables": {
                 "CMAKE_CXX_FLAGS_DEBUG": "-g1",
-                "SIMPLE_LANG_ENABLE_SANITIZERS": false
+                "SIMPLE_LANG_SANITIZERS": "address"
             }
         },
         {
-            "name": "plain-gcc",
-            "inherits": ["plain"],
-            "binaryDir": "build/plain-gcc",
-            "cacheVariables": { "CMAKE_CXX_COMPILER": "g++-15" }
+            "name": "short-gcc",
+            "inherits": ["short"],
+            "binaryDir": "build/short-gcc",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "g++-15",
+                "SIMPLE_LANG_SANITIZERS": "none"
+            }
         },
         {
             "name": "release",
@@ -102,13 +105,13 @@
             "configuration": "Debug"
         },
         {
-            "name": "plain",
-            "configurePreset": "plain",
+            "name": "short",
+            "configurePreset": "short",
             "configuration": "Debug"
         },
         {
-            "name": "plain-gcc",
-            "configurePreset": "plain-gcc",
+            "name": "short-gcc",
+            "configurePreset": "short-gcc",
             "configuration": "Debug"
         },
         {
@@ -146,15 +149,15 @@
             "configurePreset": "debug-gcc"
         },
         {
-            "name": "plain",
+            "name": "short",
             "inherits": ["tests-base"],
-            "configurePreset": "plain",
+            "configurePreset": "short",
             "filter": { "exclude": { "name": "^fuzz\\." } }
         },
         {
-            "name": "plain-gcc",
-            "inherits": ["plain"],
-            "configurePreset": "plain-gcc"
+            "name": "short-gcc",
+            "inherits": ["short"],
+            "configurePreset": "short-gcc"
         },
         {
             "name": "release",

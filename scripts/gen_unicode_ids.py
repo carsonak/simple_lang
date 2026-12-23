@@ -30,8 +30,10 @@ def ranges(test):
         elif start is not None:
             out.append((start, cp - 1))
             start = None
+
     if start is not None:
         out.append((start, LIMIT - 1))
+
     return out
 
 
@@ -78,6 +80,7 @@ def script(cp):
     """Number of a letter's script in SCRIPTS from 1, or 0."""
     if not unicodedata.category(chr(cp)).startswith("L"):
         return 0
+
     word = unicodedata.name(chr(cp), "").split(" ")[0]
     return SCRIPTS.index(word) + 1 if word in SCRIPTS else 0
 
@@ -90,9 +93,12 @@ def script_ranges():
         if s != current:
             if current:
                 out.append((start, cp - 1, current))
+
             start, current = cp, s
+
     if current:
         out.append((start, LIMIT - 1, current))
+
     return out
 
 
@@ -107,9 +113,11 @@ def compose_pairs():
         d = unicodedata.decomposition(c)
         if not d or d.startswith("<") or unicodedata.normalize("NFC", c) != c:
             continue
+
         parts = [int(x, 16) for x in d.split()]
         if len(parts) == 2:
             pairs.append((parts[0], parts[1], cp))
+
     return sorted(pairs)
 
 
@@ -118,6 +126,7 @@ def table(name, rows, width):
     print(f"constexpr std::array<std::array<char32_t, {width}>, {len(rows)}> {name}{{{{")
     for row in rows:
         print("    {" + ", ".join(f"0x{v:X}" for v in row) + "},")
+
     print("}};")
 
 

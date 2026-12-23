@@ -48,8 +48,8 @@ The code is C++23 and uses it: `std::expected`, ranges, concepts, designated ini
 | --- | --- | --- | --- |
 | C++ | clang-format | clang-tidy | `.clang-format`, `.clang-tidy` |
 | Shell | shfmt | shellcheck | `.editorconfig`, `.shellcheckrc` |
-| Python | ruff | ruff | `ruff.toml` |
-| CMake | cmake-format | cmake-lint | `cmake-format.json` |
+| Python | ruff; `scripts/blank_lines.py` for a blank line after each block | ruff | `ruff.toml` |
+| CMake | gersemi | | `.gersemirc` |
 | TOML | taplo | taplo | `.taplo.toml` |
 | Markdown | | markdownlint | `.markdownlint-cli2.yaml` |
 | GitHub workflows | | actionlint | `.github/actionlint.yaml` |

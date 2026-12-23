@@ -12,16 +12,15 @@ ruff = "0.17.8" # formats Python; above python, whose own programs would hide it
 python = "3"
 
 # Format the code and look for mistakes; pinned because another version decides differently
-uv = "0.14"                    # installs those named pipx:, which are programs from PyPI
+uv = "0.14"                        # installs those named pipx:, which are programs from PyPI
 "pipx:clang-format" = "21.1.8"
 "pipx:clang-tidy" = "21.1.6"
-# CMake. Its last version, of 2020, does not start on Python 3.15
-"pipx:cmakelang" = { version = "0.6.13", uvx_args = "--python 3.13" }
-actionlint = "1.7.12"                                                 # GitHub workflows
+"pipx:gersemi" = "0.30.0"          # CMake
+actionlint = "1.7.12"              # GitHub workflows
 shellcheck = "0.12.0"
 shfmt = "3.15.0"
-taplo = "0.10.0"                                                      # TOML
-node = "26"                                                           # runs the next one
+taplo = "0.10.0"                   # TOML
+node = "26"                        # runs the next one
 "npm:markdownlint-cli2" = "0.25.0"
 
 # Tasks use clang++-21 unless CXX names another compiler.
@@ -80,6 +79,10 @@ run = "debug/tests/lang/slang_lang_tests"
 description = "Check coroutines quickly, all of tests/lang/coroutines or the paths named: scheduler simulator, worker counts, --asan, and --race"
 run = "scripts/check_concurrency.sh"
 
+[tasks."test:changed"]
+description = "Build and run the tests of everything that is compiled again for what differs from main, or from CHANGED_SINCE"
+run = "SHORT=1 PARTS=short scripts/verify.sh"
+
 [tasks."test:gcc"]
 description = "Build and test the Debug preset with GCC, which finds other bugs than Clang"
 run = """
@@ -115,9 +118,9 @@ description = "Look for mistakes with clang-tidy in the sources that differ from
 run = "scripts/lint.sh"
 
 # What GitHub runs for each pull request and each push to main, with one job for each group
-# of parts, none of which may take more than 15 minutes. A missing program is a failure.
+# of parts. A missing program is a failure.
 [tasks.ci]
-description = "Run the short checks that GitHub runs: format, mistakes, documentation, builds and tests without sanitizers and fuzzers; PARTS=\"style files docs\" for some"
+description = "Run the short checks that GitHub runs: format, mistakes in changed files, documentation, and the tests that the changes concern; PARTS=\"style files docs\" for some"
 raw = true
 run = "SHORT=1 STRICT=1 scripts/verify.sh"
 

@@ -35,6 +35,7 @@ def run(command: list[str], memory_file: Path) -> tuple[float, int, str]:
     seconds = time.perf_counter() - start
     if result.returncode != 0:
         sys.exit(f"{command} ended with {result.returncode}")
+
     return seconds, int(memory_file.read_text()), result.stdout
 
 
@@ -60,6 +61,7 @@ def main() -> None:
             if kernel == "json":
                 write_json(out / "data.json", JSON_OBJECTS)
                 arguments = [str(out / "data.json")]
+
             cells = []
             expected = None
             for language in languages:
@@ -67,11 +69,13 @@ def main() -> None:
                 if command is None:
                     cells.append("-")
                     continue
+
                 run(command + arguments, out / "memory")  # The first run fills caches
                 results = [run(command + arguments, out / "memory") for _ in range(options.runs)]
                 output = results[0][2]
                 if expected is not None and output != expected:
                     sys.exit(f"{kernel}: {language} printed {output!r}, not {expected!r}")
+
                 expected = output
                 times = [seconds for seconds, _, _ in results]
                 memory = max(kilobytes for _, kilobytes, _ in results)
@@ -79,6 +83,7 @@ def main() -> None:
                 cells.append(
                     f"{statistics.median(times):.3f} s ±{spread:.3f}, {memory / 1024:.0f} MB"
                 )
+
             print(f"| {kernel} | " + " | ".join(cells) + " |", flush=True)
 
 

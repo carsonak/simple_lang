@@ -17,9 +17,11 @@ def run_list(replay: str, args: list[str], env: dict[str, str] | None = None) ->
         merged.update(env)
     else:
         merged.pop("SLANG_FUZZ_SEED_OFFSET", None)
+
     res = subprocess.run([replay, *args, "--list"], capture_output=True, text=True, env=merged)
     if res.returncode != 0:
         raise RuntimeError(f"command failed ({res.returncode}): {args}\n{res.stderr}")
+
     return [line.strip() for line in res.stdout.splitlines() if line.strip()]
 
 
@@ -29,8 +31,10 @@ def check_parity(replay: str, name: str, unsplit: list[str], shards: list[list[s
     combined: list[str] = []
     for s in shards:
         combined.extend(run_list(replay, s))
+
     if len(combined) != len(set(combined)):
         raise AssertionError(f"{name}: duplicate inputs across shards")
+
     if sorted(combined) != expected:
         raise AssertionError(f"{name}: shard union ({len(combined)}) != unsplit ({len(expected)})")
 
@@ -40,6 +44,7 @@ def main() -> int:
     if len(sys.argv) != 4:
         print("usage: test_shards.py <slang_fuzz_replay> <corpus_dir> <lang_dir>", file=sys.stderr)
         return 2
+
     replay, corpus, lang_dir = sys.argv[1:4]
 
     check_parity(
@@ -72,6 +77,7 @@ def main() -> int:
     )
     if shifted != ["seed:1002", "seed:1003"]:
         raise AssertionError(f"SLANG_FUZZ_SEED_OFFSET failed: got {shifted}")
+
     return 0
 
 

@@ -29,6 +29,7 @@ def is_generated(path: Path) -> bool:
             first = fh.readline().lower()
     except OSError:
         return False
+
     return any(m in first for m in GENERATED_MARKERS)
 
 
@@ -39,14 +40,19 @@ def is_code_line(line: str, in_block: bool) -> tuple[bool, bool]:
         if "*/" in s:
             after = s.split("*/", 1)[1].strip()
             return bool(after and not after.startswith("//")), False
+
         return False, True
+
     if not s or s.startswith(("//", "#")):
         return False, False
+
     if s.startswith("/*"):
         if "*/" in s:
             after = s.split("*/", 1)[1].strip()
             return bool(after and not after.startswith("//")), False
+
         return False, True
+
     return True, False
 
 
@@ -65,6 +71,7 @@ def cpp_header(lines: list[str], i: int) -> tuple[int, str]:
         text = f"{text} {part}".strip()
         if part.endswith(("{", ";", "}", ":")) or not part:
             return j, text
+
     return len(lines) - 1, text
 
 
@@ -80,6 +87,7 @@ def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
     """Finds brace-delimited C++/.sl functions, classes, and structs over 150 code lines."""
     if path.suffix not in (".cpp", ".hpp", ".h", ".sl"):
         return []
+
     text = path.read_text(errors="replace")
     lines = (text if path.suffix == ".sl" else hide_raw_strings(text)).splitlines()
     results: list[tuple[int, str, int, bool]] = []
@@ -90,6 +98,7 @@ def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
         if not stripped or stripped.startswith(("//", "/*")):
             i += 1
             continue
+
         indent = len(line) - len(line.lstrip(" "))
         is_decl = False
         header = stripped
@@ -116,15 +125,19 @@ def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
                         and len(lines[i]) - len(lines[i].lstrip(" ")) == indent
                     ):
                         i += 1
+
                 continue
+
         if not is_decl:
             i += 1
             continue
+
         has_reason = False
         for k in range(max(0, i - 5), body):
             if "// size:" in lines[k]:
                 has_reason = True
                 break
+
         code_lines = 0
         in_block = False
         j = body
@@ -133,13 +146,18 @@ def find_long_blocks(path: Path) -> list[tuple[int, str, int, bool]]:
             sj = lj.strip()
             if (sj == "}" or sj == "};") and (len(lj) - len(lj.lstrip(" "))) == indent:
                 break
+
             is_code, in_block = is_code_line(lj, in_block)
             if is_code:
                 code_lines += 1
+
             j += 1
+
         if code_lines > 150:
             results.append((i + 1, header[:70], code_lines, has_reason))
+
         i = j + 1
+
     return results
 
 
@@ -151,17 +169,22 @@ def iter_files(root: Path, include_docs: bool) -> list[Path]:
         base = root / sub
         if not base.exists():
             continue
+
         for path in sorted(base.rglob("*")):
             if not path.is_file():
                 continue
+
             rel = path.relative_to(root)
             if any(part.startswith(".") for part in rel.parts):
                 continue
+
             if len(rel.parts) >= 2 and rel.parts[0] == "tests" and rel.parts[1] == "data":
                 continue
+
             allowed = DOC_EXTS if sub == "docs" else CODE_EXTS
             if path.suffix in allowed:
                 out.append(path)
+
     return out
 
 
@@ -189,9 +212,11 @@ def main() -> int:
         if size > MAX_BYTES and not is_generated(path):
             large_files.append((size, rel))
             violations.append(f"file > {MAX_BYTES} B: {rel} ({size} B)")
+
         for line_no, header, code_lines, has_reason in find_long_blocks(path):
             if args.skip_sl_structs and path.suffix == ".sl" and "struct " in header:
                 continue
+
             long_blocks.append((code_lines, rel, line_no, header, has_reason))
             if code_lines > MAX_BLOCK_CODE_LINES and not has_reason:
                 violations.append(
@@ -202,6 +227,7 @@ def main() -> int:
     print(f"Files over {MAX_BYTES} B: {len(large_files)}")
     for size, rel in sorted(large_files, reverse=True):
         print(f"  {size:7d} B  {rel}")
+
     print(f"Blocks over 150 code lines: {len(long_blocks)}")
     for code_lines, rel, line_no, header, has_reason in sorted(long_blocks, reverse=True):
         mark = (
@@ -214,6 +240,7 @@ def main() -> int:
     if args.strict and violations:
         print(f"\nFAILED: {len(violations)} code-shape violation(s)", file=sys.stderr)
         return 1
+
     return 0
 
 

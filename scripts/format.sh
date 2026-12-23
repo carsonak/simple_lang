@@ -10,8 +10,8 @@
 # Files            Program       Rules
 # C++              clang-format  .clang-format
 # shell            shfmt         .editorconfig
-# Python           ruff          ruff.toml
-# CMake            cmake-format  cmake-format.json
+# Python           ruff          ruff.toml; then scripts/blank_lines.py
+# CMake            gersemi       .gersemirc
 # TOML             taplo         .taplo.toml
 # Go, Rust         gofmt, rustfmt; the benchmarks, with the rules of the language
 # Exit status: 0 when done or nothing to change, 1 when --check found something or a file
@@ -63,11 +63,21 @@ if collect '*.sh' && have shfmt "the format of shell scripts"; then
 fi
 
 if collect '*.py' && have ruff "the format of Python"; then
-  if [[ -n "$check" ]]; then run ruff format --quiet --diff; else run ruff format --quiet; fi
+  if [[ -n "$check" ]]; then
+    run ruff format --quiet --diff
+    run scripts/blank_lines.py --check
+  else
+    run ruff format --quiet
+    run scripts/blank_lines.py
+  fi
 fi
 
-if collect '*CMakeLists.txt' '*.cmake' && have cmake-format "the format of CMake"; then
-  if [[ -n "$check" ]]; then run cmake-format -c cmake-format.json --check --; else run cmake-format -c cmake-format.json --in-place --; fi
+if collect '*CMakeLists.txt' '*.cmake' && have gersemi "the format of CMake"; then
+  if [[ -n "$check" ]]; then
+    run gersemi --quiet --diff --check
+  else
+    run gersemi --quiet --in-place
+  fi
 fi
 
 if collect '*.toml' && have taplo "the format of TOML"; then

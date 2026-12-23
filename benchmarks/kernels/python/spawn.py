@@ -16,6 +16,7 @@ async def main():
     total = 0
     for i in range(size):
         total += await asyncio.create_task(double(i))
+
     print(total)
 
 

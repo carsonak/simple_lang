@@ -11,11 +11,10 @@ wrong=0
 # fresh: goes to a new repository with the scripts, their rules, and one good file of each kind
 fresh() {
   rm -rf "$work/repo"
-  mkdir -p "$work/repo/scripts" "$work/repo/.github/workflows"
+  mkdir -p "$work"/repo/{scripts,cmake,lib,tests,.github/workflows}
   cd "$work/repo" || exit 2
-  cp "$root"/scripts/{format,lint_files,verify,tools}.sh scripts/
-  cp "$root"/{.clang-format,.editorconfig,.gitattributes} .
-  cp "$root"/cmake-format.json .
+  cp "$root"/scripts/{format.sh,lint_files.sh,verify.sh,tools.sh,blank_lines.py} scripts/
+  cp "$root"/{.clang-format,.editorconfig,.gersemirc,.gitattributes} .
   cp "$root"/{.markdownlint-cli2.yaml,.shellcheckrc,.taplo.toml,ruff.toml} .
   cp "$root/.github/actionlint.yaml" .github/
   cp "$root"/.github/workflows/*.yml .github/workflows/
@@ -64,13 +63,14 @@ finds() {
 fresh
 expect 0 "good files, format" scripts/format.sh --check
 # Not `scripts`, which would run this test again
-expect 0 "good files" scripts/lint_files.sh shell python cmake workflow data go whitespace modes \
+expect 0 "good files" scripts/lint_files.sh shell python workflow data go whitespace modes \
   paths markdown
 
 finds format clang-format "unformatted C++" a.cpp 'int  one( ){return 1;}\n'
 finds format shfmt "an unformatted shell script" a.sh 'if true\nthen echo a\nfi\n'
 finds format ruff "unformatted Python" a.py "a = 'b'\n"
-finds format cmake-format "unformatted CMake" a.cmake 'set( size   1 )\n'
+finds format ruff "a block without a blank line after it" a.py 'if 1:\n    pass\nprint()\n'
+finds format gersemi "unformatted CMake" a.cmake 'set( size   1 )\n'
 finds format taplo "unformatted TOML" a.toml 'a=1\n'
 finds format gofmt "unformatted Go" a.go 'package main\nfunc main() { }\n'
 finds format rustfmt "unformatted Rust" a.rs 'fn main( ) { }\n'
@@ -78,7 +78,6 @@ finds format rustfmt "unformatted Rust" a.rs 'fn main( ) { }\n'
 # shellcheck disable=SC2016 # the text of a script, not a variable
 finds shell shellcheck "an unquoted variable" a.sh '#!/bin/bash\na="$1"\nrm $a\n'
 finds python ruff "an unused import" a.py '"""Nothing."""\n\nimport os\n'
-finds cmake cmake-lint "a wrong name in CMake" a.cmake 'function(One)\nendfunction()\n'
 finds data - "broken JSON" a.json '{ "a": 1, }\n'
 finds data taplo "broken TOML" a.toml 'a = \n'
 finds go go "a wrong format in Go" a.go \

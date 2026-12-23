@@ -3,23 +3,24 @@
 #
 # Usage: scripts/verify.sh [ctest arguments]
 #   SHORT=1     the short checks, which take at most 15 minutes on one machine for each part:
-#               style files docs plain plain-gcc lint. `mise run ci` sets it.
-#   PARTS="<part>..."  only these parts, in this order (default: all but the plain ones):
+#               style files docs short short-gcc lint. `mise run ci` sets it.
+#   PARTS="<part>..."  only these parts, in this order (default: all but the short ones):
 #     style     the format of all code, scripts and settings
 #     files     mistakes in everything but C++: scripts, the workflow, data, Markdown
 #     docs      the documentation of the C++ code, with Doxygen
-#     lint      mistakes in the C++ sources that differ from main, with clang-tidy
+#     lint      mistakes in the changed C++ sources, with clang-tidy
 #     debug     build with sanitizers, and its tests
 #     programs  compiled programs with --asan and --race; needs the debug build
 #     gcc       the debug build and its tests with the second compiler
 #     release   the optimised build and its tests
-#     plain     a build without sanitizers and its tests, but for the fuzzers; and the
-#               programs of tests/lang/coroutines with --race
-#     plain-gcc the same build and tests with the second compiler
+#     short     a build with AddressSanitizer only, and the tests that the changes concern but for
+#               the fuzzers; and the programs of tests/lang/coroutines with --race
+#     short-gcc the same with the second compiler, and no sanitizer
 #     counts    instructions that the kernels take; needs the release build
 #   QUICK=1     run the debug tests once instead of three times
 #   STRICT=1    a missing program is a failure, instead of skipping what needs it
-#   LINT_BASE=<rev>  what clang-tidy compares with (default main); empty for every source
+#   CHANGED_SINCE=<rev>  what counts as changed, for clang-tidy and the short tests: what differs
+#               from this (default main); empty for everything
 #   CXX=<c++>   compiler of the debug and release presets (default clang++-21)
 # Logs go to build/verify. Exit status: 0 when every check passed, 1 otherwise.
 # shellcheck disable=SC2329 # the loop at the end calls each part_... by its name
@@ -31,14 +32,15 @@ export CXX="${CXX:-clang++-21}"
 quick="${QUICK:-0}"
 failed=0
 full_parts="style files docs lint debug programs gcc release counts"
-short_parts="style files docs plain plain-gcc lint"
+short_parts="style files docs short short-gcc lint"
 if [[ "${SHORT:-0}" == 1 ]]; then
   parts="${PARTS:-$short_parts}"
-  # About 10 minutes on 4 cores
-  export LINT_LIMIT="${LINT_LIMIT-40}"
 else
   parts="${PARTS:-$full_parts}"
+  # A finding in a source that includes a changed header matters as well
+  export LINT_INCLUDERS=1
 fi
+export CHANGED_SINCE="${CHANGED_SINCE-main}"
 
 say() { printf '%-9s %s\n' "$1" "$2"; }
 
@@ -109,10 +111,10 @@ part_programs() {
   sanitized --race
 }
 
-# with_gcc <preset>
+# with_gcc <preset> <function> [arguments]: calls the function with the preset if it can
 with_gcc() {
   if command -v g++-15 > /dev/null; then
-    preset "$1" 1
+    "$2" "$1" "${@:3}"
   elif [[ "${STRICT:-0}" == 1 ]]; then
     say FAILED "$1: g++-15 is not installed"
     failed=1
@@ -121,15 +123,37 @@ with_gcc() {
   fi
 }
 
-part_gcc() { with_gcc debug-gcc; }
+part_gcc() { with_gcc debug-gcc preset 1; }
 
-part_plain() {
-  preset plain 1
-  check "tests/lang/coroutines with --race" plain-race \
-    build/plain/tests/lang/slang_lang_tests --race tests/lang/coroutines
+# short <preset>: builds and runs the tests that the changes concern, see
+# scripts/affected_tests.py. Returns 1 when there are none, or when something failed.
+short() {
+  local name="$1" build="build/$1" targets=() list="$logs/tests-$1.txt"
+  if [[ -z "$CHANGED_SINCE" ]] || ! git merge-base HEAD "$CHANGED_SINCE" > /dev/null 2>&1; then
+    preset "$name" 1
+    return
+  fi
+  check "configure $name" "configure-$name" cmake --preset "$name" || return
+  mapfile -t targets < <(scripts/affected_tests.py targets "$build" "$CHANGED_SINCE" || echo failed)
+  if [[ "${#targets[@]}" == 0 || -z "${targets[0]}" ]]; then
+    say skipped "$name: no test is concerned by what differs from $CHANGED_SINCE"
+    return 1
+  fi
+  check "build $name, ${#targets[@]} programs" "build-$name" \
+    cmake --build --preset "$name" --target "${targets[@]}" || return
+  check "tests of $name" "select-$name" bash -c \
+    'scripts/affected_tests.py tests "$1" "$2" > "$3"' _ "$build" "$CHANGED_SINCE" "$list" || return
+  check "test $name, $(wc -l < "$list") tests that the changes concern" "test-$name-1" \
+    ctest --preset "$name" "${ctest_args[@]}" --no-tests=error --tests-from-file "$list"
 }
 
-part_plain-gcc() { with_gcc plain-gcc; }
+part_short() {
+  short short || return 0
+  check "tests/lang/coroutines with --race" short-race \
+    build/short/tests/lang/slang_lang_tests --race tests/lang/coroutines
+}
+
+part_short-gcc() { with_gcc short-gcc short; }
 
 # Without precompiled headers, so that every file includes what it uses
 part_release() { preset release 1 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON; }

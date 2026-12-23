@@ -19,6 +19,7 @@ async def main():
     total = 0
     for _ in range(size):
         total += await queue.get()
+
     await sender
     print(total)
 

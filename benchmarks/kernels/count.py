@@ -37,6 +37,7 @@ def count(name: str, out: Path, slangc: Path) -> int:
         data = out / "small.json"
         write_json(data, SMALL[name])
         argument = str(data)
+
     counts = []
     for _ in range(SEEDED_RUNS if name in SEEDED else 1):
         result = subprocess.run(
@@ -55,7 +56,9 @@ def count(name: str, out: Path, slangc: Path) -> int:
         found = re.search(r"I\s+refs:\s+([\d,]+)", result.stderr)
         if found is None:
             sys.exit(f"{name}: valgrind printed no count\n{result.stderr}")
+
         counts.append(int(found[1].replace(",", "")))
+
     return min(counts)
 
 
@@ -76,6 +79,7 @@ def main() -> int:
                 strict=True,
             )
         )
+
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
     worse = False
     for name, now in counts.items():
@@ -86,11 +90,14 @@ def main() -> int:
         note = "  TOO MANY" if is_worse else ""
         if before is None:
             note = "  not in the baseline"
+
         print(f"{name:12} {now:13,} {change:+7.1%}{note}")
+
     if options.update:
         BASELINE.write_text(json.dumps(counts, indent=4) + "\n")
     elif min(now / baseline.get(name, now) for name, now in counts.items()) < 1 - ALLOWED:
         print("Some counts fell: store them with --update, so that they stay low.")
+
     return 1 if worse else 0
 
 

@@ -20,28 +20,34 @@ def main():
             f,
             separators=(",", ":"),
         )
+
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
+
     counts = {}
     summaries = []
     for item in doc:
         tag = item.get("tag", "none")
         counts[tag] = counts.get(tag, 0) + 1
         summaries.append((item.get("id", 0), item.get("score", 0), tag))
+
     summaries.sort(key=lambda s: -s[1])
     tmp, final = path + ".chk.tmp", path + ".chk"
     with open(tmp, "w", encoding="utf-8") as out:
         if summaries:
             i, score, tag = summaries[0]
             out.write(f"top=#{i}({tag}:{score}) tags={len(counts)}\n")
+
     os.rename(tmp, final)
     with open(final, "a", encoding="utf-8") as out:
         out.write("verified\n")
+
     os.remove(final)
     os.remove(path)
     acc = 0
     for i, score, _ in summaries:
         acc = (acc * 131 + (i ^ score)) & 0xFFFFFFFFFFFFFFFF
+
     print(f"region_json count={len(summaries)} acc={acc:x}")
 
 

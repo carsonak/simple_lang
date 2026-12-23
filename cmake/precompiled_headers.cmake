@@ -18,7 +18,9 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_pch(slang_pch_tests "${PROJECT_SOURCE_DIR}/tests/support/pch.hpp" Catch2::Catch2)
     # LLVM defines macros, and GCC only accepts a header built with the same ones
     slang_add_pch(
-        slang_pch_tests_llvm "${PROJECT_SOURCE_DIR}/tests/support/pch.hpp" Catch2::Catch2
+        slang_pch_tests_llvm
+        "${PROJECT_SOURCE_DIR}/tests/support/pch.hpp"
+        Catch2::Catch2
         slang_llvm
     )
 endif()

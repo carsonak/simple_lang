@@ -10,10 +10,12 @@ def split(a, b):
     if b - a == 1:
         if a == 0:
             return 1, 1, 13591409
+
         p = (6 * a - 5) * (2 * a - 1) * (6 * a - 1)
         q = a * a * a * 10939058860032000
         t = p * (13591409 + 545140134 * a)
         return p, q, -t if a % 2 == 1 else t
+
     mid = (a + b) // 2
     lp, lq, lt = split(a, mid)
     rp, rq, rt = split(mid, b)

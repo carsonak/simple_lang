@@ -1,9 +1,9 @@
 # The short checks, `mise run ci`, for the newest commit of main and of each pull request, with
-# one job for each group of parts. None may take more than 15 minutes.
+# one job for each group of parts: at most 15 minutes, but for clang-tidy after a large change.
 #
 # The full ones take about two hours: `mise run verify` on your own machine, or the workflow
-# `Full checks` by hand. Only they have the sanitizers for the compiler itself, the fuzzers, the
-# optimised build, and clang-tidy for every source.
+# `Full checks` by hand. Only they have UBSan, the fuzzers, the optimised build, and clang-tidy
+# for the sources that merely include something changed.
 name: Checks
 
 on:
@@ -23,7 +23,7 @@ jobs:
   check:
     name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.minutes || 20 }}
     strategy:
       # One failure should not hide the others
       fail-fast: false
@@ -34,14 +34,16 @@ jobs:
             packages: doxygen golang-go rustfmt
           - name: clang-tidy
             parts: lint
+            # Usually a few minutes, but there is no limit to what a change may touch
+            minutes: 90
             packages: &compilers >-
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev
-          - name: Clang
-            parts: plain
+          - name: Clang, with AddressSanitizer
+            parts: short
             packages: *compilers
           - name: GCC
-            parts: plain-gcc
+            parts: short-gcc
             packages: *compilers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,10 +67,10 @@ jobs:
         env:
           PARTS: ${{ matrix.parts }}
           # What a pull request or a push changes
-          LINT_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
+          CHANGED_SINCE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
         run: |
           # The first push of a branch and a forced one have no commit to compare with
-          git cat-file -e "$LINT_BASE^{commit}" 2> /dev/null || export LINT_BASE=HEAD~1
+          git cat-file -e "$CHANGED_SINCE^{commit}" 2> /dev/null || export CHANGED_SINCE=HEAD~1
           mise run ci
 
       - name: Keep the logs
