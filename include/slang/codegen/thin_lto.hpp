@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+// Documented where they are defined.
 /// @cond
 namespace llvm {
 class Module;

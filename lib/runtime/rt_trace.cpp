@@ -26,30 +26,30 @@
 #include <unistd.h>
 #endif
 
-/// @cond
-// What a debugger reads to find code made while a program runs. `slangc run` registers its code
-// there; in an executable nothing defines it.
 // NOLINTBEGIN(readability-identifier-naming, bugprone-reserved-identifier): the debugger's names
 extern "C" {
+/// @brief Code made while a program runs, as GDB's JIT interface describes it.
 struct jit_code_entry {
-  jit_code_entry* next_entry;
-  jit_code_entry* prev_entry;
-  const char* symfile_addr;
-  std::uint64_t symfile_size;
+  jit_code_entry* next_entry; ///< The next one, or null.
+  jit_code_entry* prev_entry; ///< The one before, or null.
+  const char* symfile_addr;   ///< An object file in memory, with the debug information.
+  std::uint64_t symfile_size; ///< Its size in bytes.
 };
 
+/// @brief Head of the list of all such code.
 struct jit_descriptor {
-  std::uint32_t version;
-  std::uint32_t action_flag;
-  jit_code_entry* relevant_entry;
-  jit_code_entry* first_entry;
+  std::uint32_t version;          ///< Version of the interface, 1.
+  std::uint32_t action_flag;      ///< What happened last; only for debuggers.
+  jit_code_entry* relevant_entry; ///< What it happened to.
+  jit_code_entry* first_entry;    ///< Start of the list.
 };
 
+/// @brief Where a debugger looks. `slangc run` registers its code here; in an executable nothing
+///        defines it.
 extern jit_descriptor __jit_debug_descriptor __attribute__((weak));
 }
 
 // NOLINTEND(readability-identifier-naming, bugprone-reserved-identifier)
-/// @endcond
 
 namespace slang::rt {
 

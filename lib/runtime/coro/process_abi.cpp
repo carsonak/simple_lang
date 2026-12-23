@@ -44,6 +44,7 @@ std::vector<std::string> words_of(std::string_view text) {
 
 } // namespace
 
+// Documented in rt_process.h.
 /// @cond
 extern "C" {
 

@@ -4,6 +4,7 @@
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/statements.hpp"
 
+// Doxygen does not know the template of the standard library.
 /// @cond
 void std::default_delete<slang::hir::HirExpr>::operator()(
     const slang::hir::HirExpr* p) const noexcept {

@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+// Documented where they are defined.
 /// @cond
 namespace llvm {
 class Module;

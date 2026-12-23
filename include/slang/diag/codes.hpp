@@ -15,6 +15,7 @@ namespace slang::diag {
 
 /// @brief A code from `codes.def`. Reporting one that is not listed there does not compile.
 enum class Code : std::uint8_t {
+// Doxygen cannot read the list; docs/errors/ describes each code.
 /// @cond
 #define SLANG_CODE(code, kind, title) code,
 #include "slang/diag/codes.def"

@@ -47,6 +47,7 @@ void print_line(std::string_view line, std::ostream& out) {
 
 /// Sorted by the name of the code; generated when the compiler is built.
 constexpr std::array kPages{
+// Written by a program.
 /// @cond
 #include "error_pages.inc"
     /// @endcond

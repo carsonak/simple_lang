@@ -13,6 +13,7 @@ namespace {
 
 /// Indexed by the value of the code.
 constexpr std::array kCodes{
+// Doxygen cannot read the list; docs/errors/ describes each code.
 /// @cond
 #define SLANG_CODE(code, kind, title) CodeInfo{Code::code, #code, CodeKind::kind, title},
 #include "slang/diag/codes.def"

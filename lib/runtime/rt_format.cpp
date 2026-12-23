@@ -204,6 +204,7 @@ void append_number(SlangString& out, bool is_negative, std::string_view digits, 
 
 } // namespace slang::runtime
 
+// Documented in rt_format.h.
 /// @cond
 extern "C" {
 

@@ -28,8 +28,8 @@ typedef struct SlangIo SlangIo;
 
 /// @name Sides, for slang_rt_io_wait()
 /// @{
-#define SLANG_IO_READ 0
-#define SLANG_IO_WRITE 1
+#define SLANG_IO_READ 0  ///< To read.
+#define SLANG_IO_WRITE 1 ///< To write.
 /// @}
 
 /// @brief Takes over a descriptor of the system, and makes it not block.
@@ -60,7 +60,10 @@ int64_t slang_rt_io_try_read(SlangIo* io, uint8_t* buf, int64_t len, uint32_t* s
 /// @return Bytes written, SLANG_IO_NOT_NOW, or `-errno`.
 int64_t slang_rt_io_try_write(SlangIo* io, const uint8_t* buf, int64_t len, uint32_t* seen)
     SLANG_ACCESS(read_only, 2, 3);
-/// Waits until it is worth to try again: a side has changed since @p seen was taken.
+/// @brief Waits until it is worth trying again: a side has changed since the last try.
+/// @param io Handle.
+/// @param side SLANG_IO_READ or SLANG_IO_WRITE.
+/// @param seen What the last try set.
 SLANG_WAIT_OPERATION(void, slang_rt_io_wait, SlangIo* io, int32_t side, uint32_t seen);
 
 #ifdef __cplusplus

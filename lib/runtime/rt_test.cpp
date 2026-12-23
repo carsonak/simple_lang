@@ -53,6 +53,7 @@ void record_failure() {
 
 } // namespace
 
+// Documented in rt_test.h.
 /// @cond
 extern "C" {
 

@@ -142,13 +142,13 @@ void check_written(int error) {
 /// @brief Returns stdout, and sees to it that it is written at the end.
 /// @return The only Output.
 Output& output() {
-  static Output* const the_one = [] {
+  static Output* const kTheOne = [] {
     auto* out = new Output;
     __atomic_store_n(&g_stdout, out, __ATOMIC_RELEASE);
     (void)std::atexit(slang_rt_stdout_finish);
     return out;
   }();
-  return *the_one;
+  return *kTheOne;
 }
 
 /// @brief Memory that a thread keeps from one text to the next.
@@ -169,6 +169,7 @@ thread_local Kept t_kept;
 
 } // namespace
 
+// Documented in rt_output.h.
 /// @cond
 extern "C" {
 

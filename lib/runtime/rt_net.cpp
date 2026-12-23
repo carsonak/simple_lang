@@ -26,6 +26,7 @@ int set_nonblock_cloexec(int fd) noexcept {
 
 } // namespace
 
+// Documented in rt_net.h.
 /// @cond
 extern "C" {
 

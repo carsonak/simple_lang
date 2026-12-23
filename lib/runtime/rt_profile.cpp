@@ -84,6 +84,7 @@ std::string json_escape(const std::string& s) {
 
 } // namespace
 
+// Documented in rt_profile.h.
 /// @cond
 extern "C" {
 

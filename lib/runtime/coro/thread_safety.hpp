@@ -7,6 +7,7 @@
 #ifndef SLANG_RUNTIME_CORO_THREAD_SAFETY_HPP
 #define SLANG_RUNTIME_CORO_THREAD_SAFETY_HPP
 
+// Used only by the macros below.
 /// @cond
 #if defined(__clang__)
 #define SLANG_THREAD_ATTRIBUTE(x) __attribute__((x))

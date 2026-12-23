@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 
+// Documented where they are defined.
 /// @cond
 namespace slang::support {
 class Logger;

@@ -17,6 +17,7 @@ std::function<void(const std::string&)> g_on_message;
 std::size_t g_process_threads = 0;
 } // namespace slang::rt::test
 
+// Stand in for functions of the runtime, whose headers document them.
 /// @cond
 extern "C" void slang_rt_panic(const char* code, const char* message) {
   if (slang::rt::test::g_on_trap)

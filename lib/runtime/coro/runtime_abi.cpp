@@ -33,6 +33,7 @@ using namespace slang::rt;
 /// @brief The runtime's class behind an opaque pointer of compiled code.
 template <class Pointer> struct ClassOf;
 
+// Rows of a table that the template above describes.
 /// @cond
 template <> struct ClassOf<SlangTask*> {
   using Type = Task*;
@@ -87,6 +88,7 @@ Number unwrap(Number number) {
 
 } // namespace
 
+// Documented in rt_coro.h and rt_sync.h.
 /// @cond
 extern "C" {
 

@@ -142,6 +142,7 @@ private:
 
 } // namespace
 
+// Documented in rt_stack.h.
 /// @cond
 extern "C" {
 

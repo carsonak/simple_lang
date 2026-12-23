@@ -157,8 +157,8 @@ private:
 /// @brief Tells running threads apart.
 /// @return An even address that no other running thread gets.
 inline const void* this_thread() noexcept {
-  alignas(2) static thread_local const char address_of_this = 0;
-  return &address_of_this;
+  alignas(2) static thread_local const char kAddress = 0;
+  return &kAddress;
 }
 
 /// @brief Lets another thread have the processor, if one wants it.

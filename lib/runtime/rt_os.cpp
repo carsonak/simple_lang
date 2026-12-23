@@ -313,6 +313,7 @@ uint64_t detect_cpu_features_once() noexcept {
 
 } // namespace
 
+// Documented in rt_os.h.
 /// @cond
 extern "C" {
 
@@ -647,12 +648,12 @@ void slang_rt_text_cut(const uint8_t* ptr, int64_t len, int64_t at, const char* 
 }
 
 uint64_t slang_rt_hash_seed(void) {
-  static const uint64_t seed = [] {
+  static const uint64_t kSeed = [] {
     uint64_t value = 0;
     slang_rt_os_getrandom(reinterpret_cast<uint8_t*>(&value), sizeof value);
     return value;
   }();
-  return seed;
+  return kSeed;
 }
 
 uint64_t slang_rt_hash_bytes(uint64_t start, const char* ptr, int64_t len) {
@@ -704,10 +705,10 @@ SlangStr slang_rt_arg_at(int64_t index) {
 int32_t slang_rt_cpu_has(const char* name, int64_t len) {
   if (name == nullptr || len <= 0)
     return 0;
-  static const uint64_t mask = detect_cpu_features_once();
+  static const uint64_t kMask = detect_cpu_features_once();
   const std::string_view feat(name, static_cast<std::size_t>(len));
   const auto* const known = std::ranges::find(kCpuFeatures, feat, &NamedCpuFeature::name);
-  return known != kCpuFeatures.end() && (mask & bit_of(known->feature)) != 0 ? 1 : 0;
+  return known != kCpuFeatures.end() && (kMask & bit_of(known->feature)) != 0 ? 1 : 0;
 }
 
 } // extern "C"

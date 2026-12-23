@@ -21,20 +21,20 @@
 #include <system_error>
 #include <type_traits>
 
-/// @cond
+/// @brief What a `bigint` of a program points to.
 struct SlangBigInt {
-  slang::BigInt value;
+  slang::BigInt value; ///< The number.
 };
 
+/// @brief What a `bigrat` of a program points to.
 struct SlangBigRat {
-  slang::bigint::BigRat value;
+  slang::bigint::BigRat value; ///< The number.
 };
 
+/// @brief What a `bigfloat` of a program points to.
 struct SlangBigFloat {
-  slang::bigint::BigFloat value;
+  slang::bigint::BigFloat value; ///< The number.
 };
-
-/// @endcond
 
 namespace {
 
@@ -79,6 +79,7 @@ template <class Float> int32_t parse_float(std::string_view text, Float& out) {
 
 } // namespace
 
+// Documented in rt_bigint.h.
 /// @cond
 extern "C" {
 

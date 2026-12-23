@@ -41,6 +41,7 @@ std::string_view as_text(const std::uint8_t* data, std::size_t size) {
 
 } // namespace
 
+// libFuzzer calls it; its documentation describes it.
 /// @cond
 extern "C" std::size_t LLVMFuzzerCustomMutator(std::uint8_t* data, std::size_t size,
                                                std::size_t max_size, unsigned seed) {

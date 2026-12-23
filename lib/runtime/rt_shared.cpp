@@ -26,6 +26,7 @@ SharedHeader* header_of(void* payload) {
 
 } // namespace
 
+// Documented in rt_shared.h.
 /// @cond
 extern "C" {
 

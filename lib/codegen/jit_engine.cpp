@@ -332,13 +332,11 @@ std::expected<void, std::string> register_runtime_symbols(llvm::orc::LLJIT& jit)
 
 } // namespace
 
-/// @cond
+/// @brief What the header keeps to itself, so that it needs no LLVM.
 struct JitEngine::Impl {
-  support::Logger* logger = nullptr;
-  std::unique_ptr<llvm::orc::LLJIT> jit;
+  support::Logger* logger = nullptr;     ///< For the times of phases, or null.
+  std::unique_ptr<llvm::orc::LLJIT> jit; ///< LLVM's engine.
 };
-
-/// @endcond
 
 JitEngine::JitEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 

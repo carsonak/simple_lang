@@ -24,7 +24,8 @@ typedef struct SlangWaitGroup SlangWaitGroup;
 /// @brief Makes a free mutex.
 /// @return The mutex.
 SlangMutex* slang_rt_mutex_new(void);
-/// Takes the mutex. Traps when the coroutine has it already.
+/// @brief Takes the mutex. Traps when the coroutine has it already.
+/// @param m Mutex.
 SLANG_WAIT_OPERATION(void, slang_rt_mutex_lock, SlangMutex* m);
 /// @brief Takes the mutex if it is free.
 /// @param m Mutex.
@@ -40,9 +41,11 @@ void slang_rt_mutex_drop(SlangMutex* m);
 /// @brief Makes a free lock for readers and writers.
 /// @return The lock.
 SlangRwLock* slang_rt_rwlock_new(void);
-/// Takes the lock together with other readers.
+/// @brief Takes the lock together with other readers.
+/// @param l The lock.
 SLANG_WAIT_OPERATION(void, slang_rt_rwlock_read, SlangRwLock* l);
-/// Takes the lock alone. Traps when the coroutine has it already for writing.
+/// @brief Takes the lock alone. Traps when the coroutine has it already for writing.
+/// @param l The lock.
 SLANG_WAIT_OPERATION(void, slang_rt_rwlock_write, SlangRwLock* l);
 /// @brief Gives back what slang_rt_rwlock_read() took.
 /// @param l The lock.
@@ -58,7 +61,8 @@ void slang_rt_rwlock_drop(SlangRwLock* l);
 /// @param permits Free permits; below 0 counts as 0.
 /// @return The semaphore.
 SlangSemaphore* slang_rt_sem_new(int64_t permits);
-/// Takes a permit.
+/// @brief Takes a permit.
+/// @param s Semaphore.
 SLANG_WAIT_OPERATION(void, slang_rt_sem_acquire, SlangSemaphore* s);
 /// @brief Takes a permit if there is one.
 /// @param s Semaphore.
@@ -81,7 +85,8 @@ void slang_rt_wg_add(SlangWaitGroup* wg, int64_t delta);
 /// @brief Takes 1 from the count.
 /// @param wg Group.
 void slang_rt_wg_done(SlangWaitGroup* wg);
-/// Waits until the count is 0.
+/// @brief Waits until the count is 0.
+/// @param wg Group.
 SLANG_WAIT_OPERATION(void, slang_rt_wg_wait, SlangWaitGroup* wg);
 /// @brief Frees a group that nobody uses.
 /// @param wg Group, or null.

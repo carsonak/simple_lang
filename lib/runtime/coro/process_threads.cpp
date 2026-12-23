@@ -8,6 +8,7 @@
 #include <iterator>
 #include <system_error>
 
+// Used only below, and defined once for each kind of compiler.
 /// @cond
 #if defined(__SANITIZE_THREAD__) // GCC
 #define SLANG_HAS_THREAD_SANITIZER 1

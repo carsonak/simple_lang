@@ -110,8 +110,8 @@ void LockOrder::forget(const void* lock) {
 
 LockOrder& program_lock_order() {
   // Never destroyed: threads may still use locks while the process ends.
-  static auto* const all = new LockOrder;
-  return *all;
+  static auto* const kAll = new LockOrder;
+  return *kAll;
 }
 
 void check_lock_order(const void* lock, std::uintptr_t place) {

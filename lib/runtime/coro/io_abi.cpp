@@ -24,6 +24,7 @@ SlangIo* wrap(IoHandle* handle) {
 
 } // namespace
 
+// Documented in rt_io.h.
 /// @cond
 extern "C" {
 

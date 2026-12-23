@@ -17,6 +17,7 @@ namespace {
 std::atomic<SlangTrapCallback> g_trap_handler{nullptr};
 } // namespace
 
+// Documented in rt_panic.h.
 /// @cond
 extern "C" {
 
@@ -47,6 +48,7 @@ void slang_rt_trap_stale_ref(uint64_t expected_gen, uint64_t actual_gen) {
 /// @endcond
 
 #if defined(SLANG_SANITIZED_RUNTIME)
+// The sanitizers call these; their documentation describes them.
 /// @cond
 extern "C" {
 

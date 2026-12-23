@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstdlib>
 
+// Used only below, and defined once for each kind of compiler.
 /// @cond
 #if defined(__SANITIZE_ADDRESS__)
 #define SLANG_KEEP_FRAMES 0

@@ -445,6 +445,7 @@ void run_deferred_drops(SlangRegion* region) {
 
 } // namespace
 
+// Documented in rt_region.h.
 /// @cond
 extern "C" {
 

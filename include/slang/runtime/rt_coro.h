@@ -122,13 +122,18 @@ void slang_rt_task_request_cancel(SlangTask* task);
 /// @brief Lets a task run on without its handle.
 /// @param task The handle; it is gone afterwards.
 void slang_rt_task_detach(SlangTask* task);
-/// Waits for @p task and moves its result to @p result. Gives 0 when the task was cancelled and has
-/// none. The handle is gone, unless the wait itself was cancelled.
+/// @brief Waits for a task and takes its result.
+/// @param target The task's handle; it is gone afterwards, unless the wait itself was cancelled.
+/// @param result Where the result goes.
+/// @return 1, or 0 when the task was cancelled and has no result.
 SLANG_WAIT_OPERATION(int32_t, slang_rt_task_wait, SlangTask* target, void* result);
-/// Waits until @p target is done, at most @p duration_ns nanoseconds. Gives whether it is done. The
-/// handle stays.
+/// @brief Waits until a task is done, but not for longer than a certain time.
+/// @param target The task's handle, which stays.
+/// @param duration_ns Longest wait in nanoseconds.
+/// @return 1 when the task is done, or 0.
 SLANG_WAIT_OPERATION(int32_t, slang_rt_task_done_within, SlangTask* target, int64_t duration_ns);
-/// Cancels @p task, waits for its destructors and frees it.
+/// @brief Cancels a task, waits for its destructors and frees it.
+/// @param target The task's handle.
 SLANG_WAIT_OPERATION(void, slang_rt_task_drop, SlangTask* target);
 
 /// @}
@@ -159,19 +164,28 @@ int32_t slang_rt_chan_is_closed(SlangChan* ch);
 /// @param value Where it goes; unchanged when there is none.
 /// @return 1 with a value; 0 when it is empty, closed or not.
 int32_t slang_rt_chan_try_recv(SlangChan* ch, void* value);
-/// Moves the value at @p value into the channel. Traps when it is closed.
+/// @brief Moves a value into a channel. Traps when it is closed.
+/// @param ch Channel.
+/// @param value Where the value is.
 SLANG_WAIT_OPERATION(void, slang_rt_chan_send, SlangChan* ch, void* value);
-/// Moves a value out of the channel to @p value. Gives 0 when it is closed and empty.
+/// @brief Moves a value out of a channel.
+/// @param ch Channel.
+/// @param value Where it goes.
+/// @return 1 with a value; 0 when the channel is closed and empty.
 SLANG_WAIT_OPERATION(int32_t, slang_rt_chan_recv, SlangChan* ch, void* value);
-/// Waits for the first of @p count arms, and gives its number, or -1 for the default.
-/// `coroutine_layout.h` describes an arm.
+/// @brief Waits for the first of several arms.
+/// @param arms The arms; `coroutine_layout.h` describes one.
+/// @param count How many.
+/// @param has_default 1 to wait for none when no arm can go on now.
+/// @return Number of the arm, or -1 for the default.
 SLANG_WAIT_OPERATION(int32_t, slang_rt_select, void* arms, uint32_t count, int32_t has_default);
 
 /// @}
 /// @name Time
 /// @{
 
-/// Goes on after @p duration_ns nanoseconds, at once when that is not above 0.
+/// @brief Goes on after a time.
+/// @param duration_ns Nanoseconds; at once when it is not above 0.
 SLANG_WAIT_OPERATION(void, slang_rt_time_sleep, int64_t duration_ns);
 
 /// @}

@@ -79,6 +79,7 @@ inline void comes_after(void* address) noexcept {
 
 #else
 
+// The same names as above, which do nothing here.
 /// @cond
 inline constexpr bool kHasRaceDetector = false;
 

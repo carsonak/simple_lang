@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+// Documented where they are defined.
 /// @cond
 namespace slang::support {
 class Logger;

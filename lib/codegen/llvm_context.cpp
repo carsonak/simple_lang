@@ -39,7 +39,7 @@ void initialize_native_llvm_target_once() {
 /// @brief Returns the data layout of the host, computed once.
 /// @return Host layout, or nothing when LLVM does not support the host.
 const std::optional<llvm::DataLayout>& host_data_layout() {
-  static const std::optional<llvm::DataLayout> layout = []() -> std::optional<llvm::DataLayout> {
+  static const std::optional<llvm::DataLayout> kLayout = []() -> std::optional<llvm::DataLayout> {
     auto builder = llvm::orc::JITTargetMachineBuilder::detectHost();
     if (!builder) {
       llvm::consumeError(builder.takeError());
@@ -52,7 +52,7 @@ const std::optional<llvm::DataLayout>& host_data_layout() {
     }
     return std::move(*dl);
   }();
-  return layout;
+  return kLayout;
 }
 
 } // namespace

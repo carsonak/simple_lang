@@ -58,8 +58,8 @@ std::int32_t make_pipe(std::array<int, 2>& ends) noexcept {
 #endif
   // Writing to a pipe that nobody reads is an error for the writer, not the end of the program.
   // Writing to stdout still ends it, see rt_output.cpp.
-  static const auto ignored = std::signal(SIGPIPE, SIG_IGN);
-  (void)ignored;
+  static const auto kIgnored = std::signal(SIGPIPE, SIG_IGN);
+  (void)kIgnored;
   return 0;
 }
 

@@ -38,6 +38,7 @@ using ConstValue = std::variant<std::monostate, BigInt, double, bool, std::uint3
 
 } // namespace slang::hir
 
+// Doxygen does not know the template of the standard library.
 /// @cond
 template <> struct std::default_delete<slang::hir::HirExpr> {
   void operator()(const slang::hir::HirExpr* p) const noexcept;

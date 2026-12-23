@@ -49,7 +49,7 @@ std::string native_linker_driver() {
 ///         for the compiler's own. mold links a small program in about half the time of `ld.bfd`,
 ///         which is most of an unoptimised build.
 std::string fast_linker_flag() {
-  static const std::string chosen = [] {
+  static const std::string kChosen = [] {
     const char* path = std::getenv("PATH");
     if (path == nullptr)
       return std::string();
@@ -66,7 +66,7 @@ std::string fast_linker_flag() {
     }
     return std::string();
   }();
-  return chosen;
+  return kChosen;
 }
 
 /// @brief Runs a program that should print nothing and succeed.
