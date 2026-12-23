@@ -38,8 +38,9 @@ typedef void (*SlangValueDtor)(void* value);
 
 /// @brief Memory for a frame.
 /// @param size Bytes.
-/// @return Block aligned to 16 bytes, never null.
-void* slang_rt_coro_alloc(size_t size);
+/// @param align Power of two that the address has to be a multiple of.
+/// @return Block, never null, aligned to @p align and at least to 16 bytes.
+void* slang_rt_coro_alloc(size_t size, size_t align);
 /// @brief Frees a frame.
 /// @param ptr Block of slang_rt_coro_alloc().
 /// @param size The size it was asked for with.

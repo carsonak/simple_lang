@@ -14,8 +14,10 @@ namespace slang::rt {
 
 /// @brief Memory for a frame.
 /// @param bytes Size.
-/// @return Block aligned to 16 bytes. Stops the program when there is none.
-[[nodiscard]] void* allocate_block(std::size_t bytes);
+/// @param align Alignment that it needs, a power of two.
+/// @return Block aligned to @p align and at least to 16 bytes. Stops the program when there is
+/// none.
+[[nodiscard]] void* allocate_block(std::size_t bytes, std::size_t align);
 
 /// @brief Takes a block back.
 /// @param block From allocate_block().

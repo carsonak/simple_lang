@@ -1,6 +1,7 @@
 /// @file
 /// @brief Values of type `Any` and of unions.
 
+#include "alignment.hpp"
 #include "cleanup.hpp"
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
@@ -40,7 +41,7 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty) {
   llvm::Type* ll_ty = lower_type(ty);
   const auto& dl = mod_.getDataLayout();
   const std::uint64_t sz = ll_ty->isVoidTy() ? 0 : dl.getTypeAllocSize(ll_ty);
-  const std::uint64_t align = ll_ty->isVoidTy() ? 1 : dl.getABITypeAlign(ll_ty).value();
+  const std::uint64_t align = ll_ty->isVoidTy() ? 1 : storage_alignment(dl, ll_ty).value();
 
   auto* desc_ty =
       llvm::StructType::get(ctx_, {i64_ty_, ptr_ty_, i64_ty_, i64_ty_, i64_ty_, ptr_ty_});

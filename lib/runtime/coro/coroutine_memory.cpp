@@ -11,10 +11,10 @@
 
 namespace slang::rt {
 
-void* allocate_block(std::size_t bytes) {
+void* allocate_block(std::size_t bytes, std::size_t align) {
   Worker* const worker = Worker::current();
-  return worker != nullptr ? worker->frame_memory.allocate(bytes)
-                           : FrameMemory::allocate_unpooled(bytes);
+  return worker != nullptr ? worker->frame_memory.allocate(bytes, align)
+                           : FrameMemory::allocate_unpooled(bytes, align);
 }
 
 void free_block(void* block, std::size_t bytes) noexcept {
@@ -26,7 +26,7 @@ void free_block(void* block, std::size_t bytes) noexcept {
 
 Task& new_task(std::size_t result_bytes, ResultDestructor destroy_result) {
   const std::size_t bytes = sizeof(Task) + result_bytes;
-  Task& task = *new (allocate_block(bytes)) Task;
+  Task& task = *new (allocate_block(bytes, alignof(Task))) Task;
   task.private_.block_bytes = bytes;
   task.private_.destroy_result = destroy_result;
   return task;

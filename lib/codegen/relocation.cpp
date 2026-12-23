@@ -3,6 +3,7 @@
 
 #include "relocation.hpp"
 
+#include "alignment.hpp"
 #include "cleanup.hpp"
 #include "ir_emitter_impl.hpp"
 
@@ -240,7 +241,7 @@ llvm::Value* Relocation::emit_region_alloc(const HirCall& call) {
   llvm::Value* mem = e_.builder_.CreateCall(
       e_.rt_fn("slang_rt_region_alloc", e_.ptr_ty_, {e_.ptr_ty_, e_.i64_ty_, e_.i64_ty_}),
       {region, llvm::ConstantInt::get(e_.i64_ty_, dl.getTypeAllocSize(ty)),
-       llvm::ConstantInt::get(e_.i64_ty_, dl.getABITypeAlign(ty).value())});
+       llvm::ConstantInt::get(e_.i64_ty_, storage_alignment(dl, ty).value())});
   if (vals[1] != nullptr && !vals[1]->getType()->isVoidTy() && vals[1]->getType() == ty)
     e_.builder_.CreateStore(vals[1], mem);
   if (type_needs_drop(e_.hir_, type)) {

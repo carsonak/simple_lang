@@ -1,6 +1,7 @@
 /// @file
 /// @brief Puts a module together: its functions, the entry point, and debug information.
 
+#include "alignment.hpp"
 #include "cleanup.hpp"
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
@@ -169,6 +170,7 @@ std::expected<void, std::string> IrEmitter::emit() {
     dib_->finalize();
   if (!internal_error_.empty())
     return std::unexpected(internal_error_);
+  limit_expected_alignment(mod_);
   return {};
 }
 

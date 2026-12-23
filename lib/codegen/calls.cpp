@@ -3,6 +3,7 @@
 
 #include "calls.hpp"
 
+#include "alignment.hpp"
 #include "channel_emitter.hpp"
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
@@ -283,7 +284,7 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
     const std::uint64_t n =
         ty->isVoidTy() ? (size ? 0 : 1)
                        : (size ? e_.mod_.getDataLayout().getTypeAllocSize(ty).getFixedValue()
-                               : e_.mod_.getDataLayout().getABITypeAlign(ty).value());
+                               : storage_alignment(e_.mod_.getDataLayout(), ty).value());
     return llvm::ConstantInt::get(e_.i64_ty_, n);
   }
   if (call.callee_name == "__slang_ptr_offset" && call.args.size() == 2) {

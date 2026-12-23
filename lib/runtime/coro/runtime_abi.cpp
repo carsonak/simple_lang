@@ -94,8 +94,8 @@ extern "C" {
 
 // ---- Frames ----
 
-void* slang_rt_coro_alloc(size_t size) {
-  return allocate_block(size);
+void* slang_rt_coro_alloc(size_t size, size_t align) {
+  return allocate_block(size, align);
 }
 
 void slang_rt_coro_free(void* ptr, size_t size) {

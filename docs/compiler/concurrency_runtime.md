@@ -84,6 +84,7 @@ ThreadSanitizer takes two threads that use the same lock for ordered. All tasks 
 
 A function that may wait exists twice: as a plain function that blocks its thread while waiting, and as a coroutine, `NAME$coro`. The first field in a coroutine's frame is a `FrameHeader`. `include/slang/runtime/coroutine_layout.h` names the places that compiled code reads and writes itself.
 
+- **Alignment**: a frame is as aligned as `llvm.coro.align` asks, since LLVM keeps wide vectors in it. All other memory is aligned to 16 bytes, and `lib/codegen/alignment.hpp` keeps compiled code from expecting more.
 - **Calls**: the caller makes the callee's frame, tells the worker to switch to it, and stops. When the callee has ended, the worker goes on with the caller, which destroys the callee's frame. No C++ stack grows with the depth of calls.
 - **Operations**: for each runtime function `NAME` that may wait, there are `NAME`, which blocks the thread, `NAME_start` and `NAME_finish`. In `std` it is declared once, marked `@[suspends]`; the compiler picks the right ones. A new one therefore needs no change in the compiler.
 - **Temporaries**: a value without a name, such as the array in `first(["one", "two"])`, has to be in the caller's frame when the called function may read it after a stop. LLVM does not see such a use, so `lib/codegen/coroutine_temporaries.hpp` finds these values and marks them. Named variables are always marked.

@@ -1,5 +1,7 @@
 /// Text that grows (`String`) and the buffer that formatting writes to (`FmtBuf`).
 
+extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
+
 /// Text that owns its bytes and can grow. They are always valid UTF-8.
 ///
 /// `String(text)` copies `text`, `f"..."` makes one, and `s as str` or `s[..]`

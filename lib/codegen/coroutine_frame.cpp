@@ -21,7 +21,7 @@ namespace slang::codegen {
 using namespace slang::hir;
 
 namespace {
-/// Alignment of frames, which every type of the language fits.
+/// Alignment that every frame has; `llvm.coro.align` tells when one needs more.
 constexpr std::uint64_t kFrameAlign = 16;
 } // namespace
 
@@ -62,8 +62,10 @@ llvm::Value* CoroutineFrame::emit_ramp(std::string_view name) {
 
   b.SetInsertPoint(alloc_bb);
   llvm::Value* size = b.CreateCall(e_.rt_fn("llvm.coro.size.i64", e_.i64_ty_, {}), {});
-  llvm::Value* memory =
-      b.CreateCall(e_.rt_fn("slang_rt_coro_alloc", e_.ptr_ty_, {e_.i64_ty_}), {size});
+  // LLVM stores vectors in the frame as widely aligned as it likes.
+  llvm::Value* align = b.CreateCall(e_.rt_fn("llvm.coro.align.i64", e_.i64_ty_, {}), {});
+  llvm::Value* memory = b.CreateCall(
+      e_.rt_fn("slang_rt_coro_alloc", e_.ptr_ty_, {e_.i64_ty_, e_.i64_ty_}), {size, align});
   b.CreateBr(begin_bb);
 
   b.SetInsertPoint(begin_bb);

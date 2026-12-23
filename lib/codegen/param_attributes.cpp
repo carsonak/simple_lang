@@ -3,6 +3,8 @@
 
 #include "param_attributes.hpp"
 
+#include "alignment.hpp"
+
 #include "slang/hir/module.hpp"
 
 #include <llvm/IR/Attributes.h>
@@ -80,7 +82,7 @@ void add_param_attributes(llvm::Function& lfn, const hir::HirFunction& fn,
     lfn.addParamAttr(i, llvm::Attribute::NoUndef);
     lfn.addDereferenceableParamAttr(i, size);
     lfn.addParamAttr(
-        i, llvm::Attribute::getWithAlignment(lfn.getContext(), layout.getABITypeAlign(target)));
+        i, llvm::Attribute::getWithAlignment(lfn.getContext(), storage_alignment(layout, target)));
     if (ptr->is_mut) {
       lfn.addParamAttr(i, llvm::Attribute::NoAlias);
     } else if (!holds_cell(hir, ptr->pointee)) {

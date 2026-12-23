@@ -19,6 +19,9 @@ namespace slang::rt {
 /// @brief One worker's free frames. See the head of this file.
 class FrameMemory {
 public:
+  /// Alignment of every block; few frames need more.
+  static constexpr std::size_t kAlign = 16;
+
   FrameMemory() = default;
   ~FrameMemory();
   FrameMemory(const FrameMemory&) = delete;
@@ -26,8 +29,10 @@ public:
 
   /// @brief A block for a frame.
   /// @param bytes Size.
-  /// @return Memory aligned to 16 bytes. Stops the program when there is none.
-  [[nodiscard]] void* allocate(std::size_t bytes);
+  /// @param align Alignment that it needs, a power of two. More than kAlign is never reused memory.
+  /// @return Memory aligned to @p align and at least to kAlign. Stops the program when there is
+  ///         none.
+  [[nodiscard]] void* allocate(std::size_t bytes, std::size_t align);
 
   /// @brief Takes a block back.
   /// @param block From allocate() of any FrameMemory, or allocate_unpooled().
@@ -36,8 +41,9 @@ public:
 
   /// @brief A block for a thread that is no worker.
   /// @param bytes Size.
+  /// @param align As allocate().
   /// @return As allocate().
-  [[nodiscard]] static void* allocate_unpooled(std::size_t bytes);
+  [[nodiscard]] static void* allocate_unpooled(std::size_t bytes, std::size_t align);
   /// @brief Takes a block back on a thread that is no worker.
   /// @param block As free().
   static void free_unpooled(void* block) noexcept;
