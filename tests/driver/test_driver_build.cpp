@@ -167,6 +167,55 @@ TEST_CASE("An object linked by hand behaves like the program that build makes",
   fs::remove_all(tmp, ec);
 }
 
+TEST_CASE("An object links only with the runtime for its sanitizer", "[driver][build]") {
+  namespace fs = std::filesystem;
+  using slang::codegen::Sanitizer;
+  const fs::path tmp = slang::test_support::unique_temp_dir("slang_fitting_runtime_test");
+  std::error_code ec;
+  fs::remove_all(tmp, ec);
+  fs::create_directories(tmp);
+  std::ofstream(tmp / "main.sl") << "fun main() { println(\"hello\"); }\n";
+  const fs::path libraries = fs::read_symlink("/proc/self/exe").parent_path() / "../lib";
+
+  struct Kind {
+    Sanitizer sanitizer;
+    const char* mark;
+    std::vector<fs::path> archives;
+  };
+
+  const std::vector<Kind> kinds{
+      {Sanitizer::None,
+       "slang_rt_built_without_sanitizer",
+       {libraries / "runtime/libslang_rt.a", libraries / "bigint/libslang_bigint.a"}},
+      {Sanitizer::Address, "slang_rt_built_with_asan", {libraries / "runtime/libslang_rt_asan.a"}},
+      {Sanitizer::Thread, "slang_rt_built_with_race", {libraries / "runtime/libslang_rt_tsan.a"}},
+  };
+  for (const Kind& object : kinds) {
+    DriverOptions opts;
+    opts.command = Command::Build;
+    opts.emit = Emit::Obj;
+    opts.sanitizer = object.sanitizer;
+    opts.output_path = (tmp / "main.o").string();
+    opts.input_files = {(tmp / "main.sl").string()};
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    REQUIRE(Driver(opts).run(in, out, err) == 0);
+    for (const Kind& runtime : kinds) {
+      INFO(object.mark << " with " << runtime.mark);
+      const std::vector objects{tmp / "main.o"};
+      const auto linked = slang::codegen::link_native_executable(
+          objects, runtime.archives, tmp / "main", nullptr, object.sanitizer);
+      INFO((linked ? std::string() : linked.error()));
+      const bool fits = object.sanitizer == runtime.sanitizer;
+      CHECK(linked.has_value() == fits);
+      if (!linked)
+        CHECK(linked.error().contains(object.mark));
+    }
+  }
+  fs::remove_all(tmp, ec);
+}
+
 TEST_CASE("Executables are linked without a shell, so any path works", "[driver][link]") {
   namespace fs = std::filesystem;
   const fs::path tmp = slang::test_support::unique_temp_dir("slang_link_path_test");

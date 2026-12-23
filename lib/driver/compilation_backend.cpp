@@ -284,6 +284,7 @@ std::string Compilation::code_options() const {
 int Compilation::write_object(const hir::HirModule& hir, llvm::Module& module) {
   const std::filesystem::path object =
       options_.output_path.empty() ? "module.o" : options_.output_path;
+  codegen::require_fitting_runtime(module, options_.sanitizer);
   if (auto res = codegen::emit_object_file(module, object, options_.opt_level, &logger_); !res)
     return fail("obj", res.error());
   std::filesystem::path interface = object;

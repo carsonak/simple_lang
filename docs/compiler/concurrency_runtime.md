@@ -85,6 +85,7 @@ It also takes all that one thread does for ordered. So each task gets a *fiber*,
 - **The order of ready tasks** is changed at random, so that a test does not always see the usual one. `SLANG_SCHED_SEED` picks another order.
 - A race can still be missed: between accesses at the very same moment, or when much has happened in between. No report is no proof.
 - `SLANG_RACE_RUNTIME=1` hides nothing, to look for races in the runtime itself; tasks then have no fibers. The quick check runs the coroutine programs both ways.
+- **An object** made with `--emit=obj` refers to `slang_rt_built_with_race`, `slang_rt_built_with_asan` or `slang_rt_built_without_sanitizer`, which only the fitting runtime has. Parts with different options cannot be linked into a program that would report wrong races, or none.
 
 ## Compiled code
 
