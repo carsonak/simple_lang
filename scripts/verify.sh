@@ -76,6 +76,8 @@ check() {
     sed -n 's/^skipped /skipped   /p' "$log"
   else
     say FAILED "$name, see $log"
+    # The errors of a build that went on after them are not at its end
+    grep -E '(^|[ :])error: ' "$log" | sort -u | head -n 25 || true
     tail -n 25 "$log"
     failed=1
     return 1
@@ -91,7 +93,8 @@ build() {
   # A build directory remembers this option, and older versions of this script set it
   check "configure $name" "configure-$name" \
     cmake --preset "$name" -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF || return
-  check "build $name" "build-$name" cmake --build --preset "$name" || return
+  # -k 0 goes on after an error, so that one run names all of them
+  check "build $name" "build-$name" cmake --build --preset "$name" -- -k 0 || return
   built[$name]=yes
 }
 
