@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,18 +67,21 @@ TEST_CASE("Programs for another processor are compiled, not run", "[lang-runner]
   const TestDir dir("slang_runner_processor");
   const std::string here = slang::support::default_host_target_info().arch;
   const std::string other = here == "x86_64" ? "aarch64" : "x86_64";
-  const std::string fails = "\nfun main() -> i64 { return 3; }\n";
-  CHECK(dir.run("a.run.sl", "//@ processor: " + here + fails).contains("exit status 3, not 0"));
-  CHECK(dir.run("b.run.sl", "//@ processor: " + other + fails) == "");
-  CHECK(dir.run("c.run.sl", "//@ processor: " + other + "\nfun main() { nope(); }\n")
-            .contains("error[S0006]"));
+  const auto program_for = [](const std::string& processor, std::string_view main) {
+    return std::format("//@ processor: {}\n{}\n", processor, main);
+  };
+  constexpr std::string_view kFails = "fun main() -> i64 { return 3; }";
+  CHECK(dir.run("a.run.sl", program_for(here, kFails)).contains("exit status 3, not 0"));
+  CHECK(dir.run("b.run.sl", program_for(other, kFails)) == "");
+  CHECK(dir.run("c.run.sl", program_for(other, "fun main() { nope(); }")).contains("error[S0006]"));
 
   // Its marks count as they do here.
-  const std::string only_there = "//@ processor: " + other + "\n@[target_feature(\"" +
-                                 (other == "aarch64" ? "neon" : "sse2") +
-                                 "\")]\nfun f() -> i64 { return nope; } //~ S0006\n";
+  const std::string only_there =
+      program_for(other, std::format("@[target_feature(\"{}\")]\n"
+                                     "fun f() -> i64 {{ return nope; }} //~ S0006",
+                                     other == "aarch64" ? "neon" : "sse2"));
   CHECK(dir.run("d.reject.sl", only_there) == "");
-  CHECK(dir.run("e.run.sl", "//@ processor: 6502" + fails).starts_with("problem"));
+  CHECK(dir.run("e.run.sl", program_for("6502", kFails)).starts_with("problem"));
 }
 
 TEST_CASE("Programs that should trap stop with the given code", "[lang-runner]") {

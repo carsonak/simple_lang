@@ -34,7 +34,7 @@ struct LlvmState {
 
   /// @brief The size of an address of the target, for the places in `coroutine_layout.h`.
   /// @return Bytes.
-  [[nodiscard]] std::uint32_t pointer_bytes() const {
+  [[nodiscard]] std::uint64_t pointer_bytes() const {
     return target_info_.pointer_bits / 8;
   }
 

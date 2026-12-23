@@ -99,7 +99,7 @@ int main(int argc, char* argv[]) {
         return 1;
       }
     } else if (arg.starts_with("--rounds=")) {
-      tools.rounds = std::atoi(argv[i] + 9);
+      tools.rounds = static_cast<int>(std::strtol(argv[i] + 9, nullptr, 10));
       if (tools.rounds < 1) {
         std::cerr << "invalid --rounds (need a number above 0): " << arg.substr(9) << '\n';
         return 1;
