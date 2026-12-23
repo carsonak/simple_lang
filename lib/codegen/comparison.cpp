@@ -210,7 +210,7 @@ void Comparison::emit_each_part(TypeId type, const std::vector<llvm::Value*>& pl
     for (unsigned i = 0; i < tuple->elems.size(); ++i)
       visit.part(tuple->elems[i], member(i), {});
   } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
-    emit_each_element(array->elem, places, llvm::ConstantInt::get(e_.i64_ty_, array->length),
+    emit_each_element(array->elem, places, llvm::ConstantInt::get(e_.size_ty_, array->length),
                       visit);
   } else if (const auto* slice = std::get_if<SliceType>(&kind)) {
     std::vector<llvm::Value*> data;
@@ -257,10 +257,10 @@ void Comparison::emit_each_element(TypeId elem, const std::vector<llvm::Value*>&
   auto* head = llvm::BasicBlock::Create(e_.ctx_, "elem.hdr", e_.cur_llvm_fn_);
   auto* body = llvm::BasicBlock::Create(e_.ctx_, "elem.body", e_.cur_llvm_fn_);
   auto* done = llvm::BasicBlock::Create(e_.ctx_, "elem.end", e_.cur_llvm_fn_);
-  llvm::AllocaInst* index = e_.spill(llvm::ConstantInt::get(e_.i64_ty_, 0), "i");
+  llvm::AllocaInst* index = e_.spill(llvm::ConstantInt::get(e_.size_ty_, 0), "i");
   e_.builder_.CreateBr(head);
   e_.builder_.SetInsertPoint(head);
-  llvm::Value* i = e_.builder_.CreateLoad(e_.i64_ty_, index);
+  llvm::Value* i = e_.builder_.CreateLoad(e_.size_ty_, index);
   e_.builder_.CreateCondBr(e_.builder_.CreateICmpULT(i, count), body, done);
   e_.builder_.SetInsertPoint(body);
   std::vector<llvm::Value*> places;
@@ -268,7 +268,7 @@ void Comparison::emit_each_element(TypeId elem, const std::vector<llvm::Value*>&
   for (llvm::Value* first : data)
     places.push_back(e_.builder_.CreateGEP(type, first, {i}));
   visit.part(elem, places, {});
-  e_.builder_.CreateStore(e_.builder_.CreateAdd(i, llvm::ConstantInt::get(e_.i64_ty_, 1)), index);
+  e_.builder_.CreateStore(e_.builder_.CreateAdd(i, llvm::ConstantInt::get(e_.size_ty_, 1)), index);
   e_.builder_.CreateBr(head);
   e_.builder_.SetInsertPoint(done);
 }

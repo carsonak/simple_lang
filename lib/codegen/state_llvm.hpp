@@ -5,7 +5,9 @@
 #define SLANG_LIB_CODEGEN_STATE_LLVM_HPP
 
 #include "slang/codegen/ir_emitter.hpp"
+#include "slang/codegen/target_cpu.hpp"
 #include "slang/hir/fwd.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/IRBuilder.h>
@@ -27,7 +29,14 @@ struct LlvmState {
   /// @param opts Emission options.
   LlvmState(llvm::LLVMContext& ctx, llvm::Module& mod, const HirModule& hir,
             const EmitOptions& opts)
-      : ctx_(ctx), mod_(mod), hir_(hir), opts_(opts), builder_(ctx) {}
+      : ctx_(ctx), mod_(mod), hir_(hir), opts_(opts), target_info_(current_target_info()),
+        builder_(ctx) {}
+
+  /// @brief The size of an address of the target, for the places in `coroutine_layout.h`.
+  /// @return Bytes.
+  [[nodiscard]] std::uint32_t pointer_bytes() const {
+    return target_info_.pointer_bits / 8;
+  }
 
   /// Owns the types.
   llvm::LLVMContext& ctx_;
@@ -37,6 +46,8 @@ struct LlvmState {
   const HirModule& hir_;
   /// How to lower it.
   const EmitOptions& opts_;
+  /// What the code is for.
+  const support::TargetInfo target_info_;
   /// Where code is emitted.
   llvm::IRBuilder<> builder_;
   /// `ptr`.
@@ -49,6 +60,9 @@ struct LlvmState {
   llvm::IntegerType* i32_ty_ = nullptr;
   /// `i64`.
   llvm::IntegerType* i64_ty_ = nullptr;
+  /// `usize`: as wide as an address of the target. Lengths and positions have it; what goes to the
+  /// runtime is an `i64` on every target.
+  llvm::IntegerType* size_ty_ = nullptr;
   /// `float`.
   llvm::Type* f32_ty_ = nullptr;
   /// `double`.

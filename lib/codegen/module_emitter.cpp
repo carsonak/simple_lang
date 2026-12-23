@@ -45,6 +45,7 @@ IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod, const HirModule&
   i8_ty_ = llvm::Type::getInt8Ty(ctx_);
   i32_ty_ = llvm::Type::getInt32Ty(ctx_);
   i64_ty_ = llvm::Type::getInt64Ty(ctx_);
+  size_ty_ = mod_.getDataLayout().getIntPtrType(ctx_);
   f32_ty_ = llvm::Type::getFloatTy(ctx_);
   f64_ty_ = llvm::Type::getDoubleTy(ctx_);
   void_ty_ = llvm::Type::getVoidTy(ctx_);
@@ -52,7 +53,7 @@ IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod, const HirModule&
   // Literal types, not named ones: LLVM makes all literal types of one shape the same type, so when
   // ThinLTO copies a function into another module its parameters keep the types of the calls, and
   // it can be inlined. A named type could be taken for another of the same shape.
-  str_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, i64_ty_});
+  str_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, size_ty_});
   fat_ptr_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_, i64_ty_});
   closure_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_});
   any_ty_ = llvm::StructType::get(ctx_, {ptr_ty_, ptr_ty_});

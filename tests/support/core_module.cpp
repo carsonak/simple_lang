@@ -60,10 +60,11 @@ struct Core {
 } // namespace
 
 hir::HirModule analyze_with_core(std::string_view name, const ast::Program& program,
-                                 diag::DiagnosticEngine& diag) {
+                                 diag::DiagnosticEngine& diag, const support::TargetInfo& target) {
   static const Core kCore;
   const std::array programs{&program};
   const std::array imports{sema::ImportedModule{
       .canonical_name = "std.core", .programs = kCore.programs, .test_names = {}}};
-  return sema::SemanticAnalyzer(diag).analyze_with_imports(name, programs, imports);
+  return sema::SemanticAnalyzer(diag, nullptr, target)
+      .analyze_with_imports(name, programs, imports);
 }

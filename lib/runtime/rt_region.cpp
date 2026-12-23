@@ -239,7 +239,7 @@ SlangRegion* slang_rt_region_new(void) {
   return slang_rt_region_with_cap(kMinSlabBytes);
 }
 
-SlangRegion* slang_rt_region_with_cap(size_t cap) {
+SlangRegion* slang_rt_region_with_cap(uint64_t cap) {
   SlangRegionHeader* hdr = tl_descriptors.acquire();
   if (hdr == nullptr) {
     slang_rt_panic("RT0003", "out of memory allocating Region descriptor");
@@ -259,11 +259,11 @@ SlangRegion* slang_rt_region_with_cap(size_t cap) {
   return hdr;
 }
 
-void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align) {
+void* slang_rt_region_alloc(SlangRegion* region, uint64_t size, uint64_t align) {
   if (region == nullptr)
     return nullptr;
-  size = std::max(size, size_t{1});
-  align = std::max(align, kLeastAlign);
+  size = std::max(size, uint64_t{1});
+  align = std::max(align, uint64_t{kLeastAlign});
   if (size > kMaxBytes) {
     slang_rt_panic("RT0003", "out of memory: the size is too large");
     return nullptr;
@@ -293,8 +293,8 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align) {
   return cut_from_slab(region, size, align);
 }
 
-void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, size_t new_size,
-                              size_t align) {
+void* slang_rt_region_realloc(SlangRegion* region, void* ptr, uint64_t old_size, uint64_t new_size,
+                              uint64_t align) {
   if (region == nullptr)
     return nullptr;
   // The newest bump allocation grows where it is, while its slab has room:
@@ -320,7 +320,7 @@ void* slang_rt_region_realloc(SlangRegion* region, void* ptr, size_t old_size, s
   return fresh;
 }
 
-void slang_rt_region_free(SlangRegion* region, void* ptr, size_t size) {
+void slang_rt_region_free(SlangRegion* region, void* ptr, uint64_t size) {
   if (region == nullptr || ptr == nullptr || size == 0)
     return;
   if (kBlocksOnHeap) {

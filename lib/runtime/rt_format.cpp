@@ -208,9 +208,10 @@ void append_number(SlangString& out, bool is_negative, std::string_view digits, 
 /// @cond
 extern "C" {
 
-void slang_rt_string_grow(SlangString* out, size_t min_cap) {
-  const std::size_t twice = out->cap > SIZE_MAX / 2 ? min_cap : out->cap * 2;
-  const std::size_t cap = std::max({min_cap, twice, kSmallest});
+void slang_rt_string_grow(SlangString* out, uint64_t min_cap) {
+  const auto needed = static_cast<std::size_t>(min_cap);
+  const std::size_t twice = out->cap > SIZE_MAX / 2 ? needed : out->cap * 2;
+  const std::size_t cap = std::max({needed, twice, kSmallest});
   if (min_cap < out->length)
     slang_rt_panic("RT0003", "out of memory: the text is too long");
   if (out->region == nullptr) {
@@ -229,7 +230,7 @@ void slang_rt_string_grow(SlangString* out, size_t min_cap) {
   out->cap = cap;
 }
 
-void slang_rt_fmt_pad(SlangString* out, size_t start, const SlangFmtSpec* spec) {
+void slang_rt_fmt_pad(SlangString* out, uint64_t start, const SlangFmtSpec* spec) {
   pad(*out, start, *spec, '<');
 }
 

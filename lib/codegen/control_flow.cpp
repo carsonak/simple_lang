@@ -78,12 +78,12 @@ void IrEmitter::emit_for(const HirFor& f) {
     if (f.iterable_is_channel) {
       chan_hdl = emit_borrow(f.iterable.get());
     } else {
-      range_idx = create_entry_alloca(i64_ty_, "range.i");
-      builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0), range_idx);
+      range_idx = create_entry_alloca(size_ty_, "range.i");
+      builder_.CreateStore(llvm::ConstantInt::get(size_ty_, 0), range_idx);
       const auto& ik = hir_.types.get(f.iterable->type).kind;
       if (const auto* ar = std::get_if<ArrayType>(&ik)) {
         range_elem_ty = storage_type(ar->elem);
-        range_len = llvm::ConstantInt::get(i64_ty_, ar->length);
+        range_len = llvm::ConstantInt::get(size_ty_, ar->length);
         if (llvm::Value* lv = emit_lvalue_ptr(f.iterable.get())) {
           range_base_ptr = lv;
         } else {
@@ -135,7 +135,7 @@ void IrEmitter::emit_for(const HirFor& f) {
       builder_.CreateCondBr(ChannelEmitter(*this).emit_receive_into(chan_hdl, element, received),
                             body_bb, normal_exit_bb);
     } else if (range_idx != nullptr && range_len != nullptr) {
-      llvm::Value* i_val = builder_.CreateLoad(i64_ty_, range_idx);
+      llvm::Value* i_val = builder_.CreateLoad(size_ty_, range_idx);
       llvm::Value* cond = builder_.CreateICmpULT(i_val, range_len);
       builder_.CreateCondBr(cond, body_bb, normal_exit_bb);
     } else {
@@ -159,7 +159,7 @@ void IrEmitter::emit_for(const HirFor& f) {
   }
   if (f.mode == HirFor::Mode::Range && !f.iterable_is_channel && range_idx != nullptr &&
       range_base_ptr != nullptr) {
-    llvm::Value* i_val = builder_.CreateLoad(i64_ty_, range_idx);
+    llvm::Value* i_val = builder_.CreateLoad(size_ty_, range_idx);
     if (f.index_local.has_value())
       builder_.CreateStore(i_val, local_slots_[*f.index_local]);
     if (f.item_local.has_value()) {
@@ -206,8 +206,8 @@ void IrEmitter::emit_for(const HirFor& f) {
   } else if (f.mode == HirFor::Mode::ThreeClause && f.post != nullptr) {
     emit_stmt(*f.post);
   } else if (f.mode == HirFor::Mode::Range && range_idx != nullptr) {
-    llvm::Value* next_i = builder_.CreateAdd(builder_.CreateLoad(i64_ty_, range_idx),
-                                             llvm::ConstantInt::get(i64_ty_, 1));
+    llvm::Value* next_i = builder_.CreateAdd(builder_.CreateLoad(size_ty_, range_idx),
+                                             llvm::ConstantInt::get(size_ty_, 1));
     builder_.CreateStore(next_i, range_idx);
   }
   if (builder_.GetInsertBlock()->getTerminator() == nullptr)
@@ -394,10 +394,11 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty) {
 
         // The value stays where it is: in the box, or in the word of the `Any` itself, or in the
         // union's payload.
-        llvm::Value* at = !is_any ? builder_.CreateStructGEP(scrut->getType(), place, 1)
-                          : is_boxed_in_any(type)
-                              ? any_data_ptr
-                              : spill(builder_.CreatePtrToInt(any_data_ptr, i64_ty_), "any.inline");
+        llvm::Value* at =
+            !is_any ? builder_.CreateStructGEP(scrut->getType(), place, 1)
+            : is_boxed_in_any(type)
+                ? any_data_ptr
+                : spill(builder_.CreatePtrToInt(any_data_ptr, size_ty_), "any.inline");
         llvm::Value* value_of = llvm::PoisonValue::get(fat);
         value_of = builder_.CreateInsertValue(value_of, at, 0);
         value_of = builder_.CreateInsertValue(value_of, interface_table(type, arm.by_interface), 1);
@@ -450,7 +451,7 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty) {
         llvm::Value* payload =
             is_boxed_in_any(cur_hir_fn_->locals[lid].type)
                 ? any_data_ptr
-                : spill(builder_.CreatePtrToInt(any_data_ptr, i64_ty_), "any.inline");
+                : spill(builder_.CreatePtrToInt(any_data_ptr, size_ty_), "any.inline");
         bind_matched(lid, payload, false);
       } else if (is_union && arm.is_type_match) {
         bind_matched(lid, builder_.CreateStructGEP(scrut->getType(), place, 1, "union.pay"), owned);

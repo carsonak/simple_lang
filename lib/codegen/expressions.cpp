@@ -202,7 +202,7 @@ void IrEmitter::emit_text_cut(llvm::Value* text, llvm::Value* length, llvm::Valu
       wrong, fine);
   builder_.SetInsertPoint(wrong);
   builder_.CreateCall(rt_fn("slang_rt_text_cut"),
-                      {text, length, at, make_global_cstr(place_line())});
+                      {text, for_runtime(length), for_runtime(at), make_global_cstr(place_line())});
   builder_.CreateUnreachable();
   builder_.SetInsertPoint(fine);
 }
@@ -214,14 +214,14 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e) {
   llvm::Type* elem_llvm_ty = i8_ty_;
   if (const auto* ar = std::get_if<ArrayType>(&tk)) {
     elem_llvm_ty = storage_type(ar->elem);
-    total_len = llvm::ConstantInt::get(i64_ty_, ar->length);
+    total_len = llvm::ConstantInt::get(size_ty_, ar->length);
     llvm::Value* arr_ptr = emit_lvalue_ptr(e.target.get());
     if (arr_ptr == nullptr) {
       arr_ptr = emit_referent(e.target.get());
     }
     base_ptr = builder_.CreateGEP(
         lower_type(e.target->type), arr_ptr,
-        {llvm::ConstantInt::get(i64_ty_, 0), llvm::ConstantInt::get(i64_ty_, 0)});
+        {llvm::ConstantInt::get(size_ty_, 0), llvm::ConstantInt::get(size_ty_, 0)});
   } else {
     if (const auto* sl = std::get_if<SliceType>(&tk))
       elem_llvm_ty = storage_type(sl->elem);
@@ -238,10 +238,10 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e) {
   llvm::Value* end = value_of(e.end.get());
   const auto bound = [&](llvm::Value* value, llvm::Value* limit) {
     emit_trap_if(emit_past(value, limit, true), diag::Code::RT0011, "slice bounds out of range");
-    return builder_.CreateTrunc(value, i64_ty_);
+    return builder_.CreateTrunc(value, size_ty_);
   };
   llvm::Value* hi = end != nullptr ? bound(end, total_len) : total_len;
-  llvm::Value* lo = start != nullptr ? bound(start, hi) : llvm::ConstantInt::get(i64_ty_, 0);
+  llvm::Value* lo = start != nullptr ? bound(start, hi) : llvm::ConstantInt::get(size_ty_, 0);
   if (std::holds_alternative<StrType>(tk)) {
     for (llvm::Value* at : {start != nullptr ? lo : nullptr, end != nullptr ? hi : nullptr}) {
       if (at != nullptr)

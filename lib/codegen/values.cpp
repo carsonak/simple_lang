@@ -46,7 +46,7 @@ llvm::Value* IrEmitter::make_slang_str(std::string_view text) {
   llvm::Value* ptr = make_global_cstr(text);
   llvm::Value* agg = llvm::UndefValue::get(str_ty_);
   agg = builder_.CreateInsertValue(agg, ptr, 0);
-  agg = builder_.CreateInsertValue(agg, llvm::ConstantInt::get(i64_ty_, text.size()), 1);
+  agg = builder_.CreateInsertValue(agg, llvm::ConstantInt::get(size_ty_, text.size()), 1);
   return agg;
 }
 
@@ -147,23 +147,12 @@ llvm::Value* IrEmitter::coerce_to_i64(llvm::Value* v, TypeId ty) {
   return llvm::ConstantInt::get(i64_ty_, 0);
 }
 
-llvm::Value* IrEmitter::coerce_from_i64(llvm::Value* word, TypeId ty) {
-  llvm::Type* dst = lower_type(ty);
-  if (dst == i64_ty_)
-    return word;
-  if (dst->isIntegerTy()) {
-    const unsigned bw = dst->getIntegerBitWidth();
-    if (bw < 64)
-      return builder_.CreateTrunc(word, dst);
-    return is_unsigned_type(ty) ? builder_.CreateZExt(word, dst) : builder_.CreateSExt(word, dst);
-  }
-  if (dst->isPointerTy())
-    return builder_.CreateIntToPtr(word, dst);
-  if (dst->isDoubleTy())
-    return builder_.CreateBitCast(word, dst);
-  report_internal_error(support::format(
-      "internal error: cannot rebuild type '{}' from a 64-bit word", hir_.types.to_string(ty)));
-  return llvm::Constant::getNullValue(dst);
+llvm::Value* IrEmitter::coerce_to_size(llvm::Value* v, TypeId ty) {
+  return builder_.CreateIntCast(v, size_ty_, !is_unsigned_type(ty));
+}
+
+llvm::Value* IrEmitter::for_runtime(llvm::Value* length) {
+  return builder_.CreateZExt(length, i64_ty_);
 }
 
 llvm::Value* IrEmitter::emit_checked_fat_ptr(llvm::Value* fat_ptr, bool check_gen_required) {

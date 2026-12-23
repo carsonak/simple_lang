@@ -122,6 +122,10 @@ std::expected<void, std::string> apply_build_settings(DriverOptions& opts,
 std::expected<void, std::string> select_code_target(const DriverOptions& opts) {
   if (auto target = codegen::select_target(opts.target); !target)
     return target;
+  if (codegen::pointer_bits() != 64)
+    return std::unexpected(support::format(
+        "'{}' is a {}-bit system; simple_lang makes code for 64-bit systems only so far",
+        opts.target, codegen::pointer_bits()));
   if (!codegen::targets_host()) {
     if (opts.command == Command::Run || opts.command == Command::Test ||
         opts.command == Command::Repl)

@@ -13,10 +13,12 @@
 extern "C" {
 #endif
 
-/// @brief UTF-8 string slice representation (`{ ptr, i64 }` in LLVM IR).
+/// @brief UTF-8 string slice representation (`str` of a program). Functions write one to an address
+/// and never return it:
+///        how a struct is returned differs between systems.
 typedef struct SlangStr {
   const char* ptr; ///< Pointer to UTF-8 byte buffer (may be non-NUL-terminated).
-  int64_t len;     ///< Byte length of the slice.
+  size_t len;      ///< Byte length of the slice.
 } SlangStr;
 
 /// @brief Opaque runtime handle to an arbitrary-precision `bigint`.
@@ -77,8 +79,8 @@ typedef struct SlangChan SlangChan;
 typedef struct SlangTypeDesc {
   uint64_t type_id;  ///< FNV-1a 64-bit hash of the canonical type name.
   const char* name;  ///< NUL-terminated canonical type name.
-  size_t size;       ///< Size in bytes of the concrete type.
-  size_t align;      ///< Alignment in bytes of the concrete type.
+  uint64_t size;     ///< Size in bytes of the concrete type.
+  uint64_t align;    ///< Alignment in bytes of the concrete type.
   uint64_t is_boxed; ///< `1` when values live in a slang_rt_shared_new() box.
   /// Appends the value at `value` to `buf`, as written in a program when `repr` is not 0.
   void (*format)(const void* value, SlangString* buf, int32_t repr);
@@ -87,7 +89,7 @@ typedef struct SlangTypeDesc {
 /// @brief Dynamically typed `Any` value (`{ *SlangTypeDesc, *void }` in LLVM IR).
 typedef struct SlangAny {
   const SlangTypeDesc* desc; ///< Runtime type descriptor.
-  void* data;                ///< Plain data up to 8 bytes inline, anything else in a shared box.
+  void* data; ///< Plain data up to the size of a pointer inline, anything else in a shared box.
 } SlangAny;
 
 /// @brief Function pointer signature for test-interceptable runtime trap callbacks.

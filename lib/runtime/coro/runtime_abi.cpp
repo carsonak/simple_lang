@@ -94,11 +94,11 @@ extern "C" {
 
 // ---- Frames ----
 
-void* slang_rt_coro_alloc(size_t size, size_t align) {
+void* slang_rt_coro_alloc(uint64_t size, uint64_t align) {
   return allocate_block(size, align);
 }
 
-void slang_rt_coro_free(void* ptr, size_t size) {
+void slang_rt_coro_free(void* ptr, uint64_t size) {
   free_block(ptr, size);
 }
 
@@ -149,7 +149,7 @@ void slang_rt_exit_wait_set(int64_t longest_ns, int64_t report_after_ns, int32_t
 
 // ---- Tasks ----
 
-SlangTask* slang_rt_task_new(size_t result_size, size_t result_align, SlangValueDtor dtor) {
+SlangTask* slang_rt_task_new(uint64_t result_size, uint64_t result_align, SlangValueDtor dtor) {
   Task& task = new_task(result_size, result_align, dtor);
   // One before the return address lies inside the call, so it has the line of `cor`.
   task.private_.started_at = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
@@ -201,7 +201,7 @@ SLANG_DEFINE_IN_COROUTINE(slang_rt_task_drop, DropOperation, Nothing, (SlangTask
 
 // ---- Channels ----
 
-SlangChan* slang_rt_chan_new(int64_t capacity, size_t value_size, size_t value_align,
+SlangChan* slang_rt_chan_new(int64_t capacity, uint64_t value_size, uint64_t value_align,
                              SlangValueDtor dtor) {
   if (capacity < 0)
     slang_rt_panic("RT0025", "the capacity of a channel is below 0");

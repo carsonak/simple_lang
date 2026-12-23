@@ -47,9 +47,11 @@ flowchart TD
 
 One compiler makes code for every system, while the runtime is compiled once for each. So a number that differs between systems has one of these sources and is written nowhere else:
 
-- **The compiler** asks LLVM's data layout of the system chosen with `--target`, mostly through `IrEmitter::size_and_align()`. A `sizeof` or a constant in the compiler would describe the machine it runs on, not the one that the program is for.
+- **The compiler** asks LLVM's data layout of the system chosen with `--target`, mostly through `IrEmitter::size_and_align()`. The type for lengths and sizes is `size_ty_`, as wide as an address; `i64_ty_` is for what has 64 bits everywhere. What LLVM does not decide, such as the baseline processor, is in the table of `lib/codegen/architectures.cpp`. `support::TargetInfo` tells the rest of the compiler, and programs through `std.target`. A `sizeof` or a constant in the compiler would describe the machine it runs on, not the one that the program is for.
 - **The runtime** has the constants of `lib/runtime/target_constants.hpp`, which the preprocessor picks for each system. A build can replace them, for example with `-DSLANG_CACHE_LINE_BYTES=128`. The size of a memory page is the exception: the same program may meet several on 64-bit ARM, so it asks the system.
-- **Places that both know**, such as the fields in a coroutine's frame, are in `include/slang/runtime/coroutine_layout.h`. The runtime compares them with its own structs while it is compiled. They are for 64-bit systems so far.
+- **Places that both know**, such as the fields in a coroutine's frame, are in `include/slang/runtime/coroutine_layout.h`. The runtime compares them with its own structs while it is compiled. They are written as multiples of the size of a pointer, which the compiler takes from its target.
+
+Three tests keep it that way. `tests/portability` finds code that asks for an architecture outside of the few files that may, and functions of the runtime whose signatures would differ between systems. `tests/codegen/test_clang_signatures.cpp` compares how C functions are declared with what Clang makes of the same headers, on every architecture that is planned for. `tests/codegen/test_target_programs.cpp` compiles the programs of `tests/lang` for others than this machine, among them 32-bit ones, which finds a pointer that is taken for an `i64`.
 
 Whatever gives out memory for values of a program takes a size and an alignment: `Arena.alloc` in `std`, and `slang_rt_mem_alloc`, `slang_rt_region_alloc`, `slang_rt_shared_new`, `slang_rt_chan_new`, `slang_rt_task_new` and `slang_rt_coro_alloc` in the runtime. A new container therefore cannot forget to say what its elements need. `tests/runtime/test_aligned_memory.cpp` and `tests/lang/types/wide_vectors.run.sl` try each of them.
 
@@ -60,6 +62,16 @@ Functions of the language pass what LLVM can hold in registers directly, with on
 `lib/codegen/wide_vectors.cpp` applies it to the finished module, to every function and every call at once. Code that makes calls does not have to know about it. Where LLVM sees both sides, as after inlining, nothing of it is left.
 
 C functions follow the rules of C instead. For structs by value those are different on every system: two `float`s share one register on x86-64 and take two on 64-bit ARM, a struct over 16 bytes is copied onto the stack or passed as an address, and a large result is written to an address that comes before the parameters. `lib/codegen/c_signatures.cpp` has the rules of System V for x86-64 and of AAPCS64, and applies them to the finished module too. Both steps share `lib/codegen/signature_change.cpp`, which takes values apart and puts them together again; a new system needs a new rule, not new code for calls.
+
+An integer smaller than a register leaves the upper bits of it open. Most systems let the called function rely on the caller having widened integers under 32 bits, 64-bit ARM on Linux does not, and RISC-V, LoongArch, 64-bit PowerPC and s390x ask for 32-bit ones too. `lib/codegen/c_integers.cpp` has these rules, for `extern "C"` functions and for the runtime's own.
+
+## Adding an architecture
+
+1. A line in the table of `lib/codegen/architectures.cpp`, with the baseline processor and the name of the ABI, and one in `lib/runtime/target_constants.hpp` if the common values do not fit.
+2. Its triple in the list of `tests/codegen/test_clang_signatures.cpp`. The test then says whether integers are widened as C code there expects.
+3. A case in `tests/codegen/test_target_programs.cpp`, which compiles the programs of the language tests for it.
+4. The rule for structs by value in `lib/codegen/c_signatures.cpp`.
+5. The runtime compiled for it, and the tests on a machine or an emulator of that kind. Until then the table says `Checked` or `Untried`, and `slangc` warns.
 
 ## Modularity Principles
 

@@ -112,6 +112,10 @@ compute_foreign_module_hash(const LoadedModules& modules, const std::string& mod
   };
   mix("slmod_v2");
   mix(mod_name);
+  // `target_has` and `std.target` decide what a body does.
+  mix(codegen::target_triple());
+  mix(codegen::target_cpu().name);
+  mix(codegen::target_cpu().features);
   if (const auto fit = modules.module_files.find(mod_name); fit != modules.module_files.end()) {
     for (std::uint32_t fid : fit->second) {
       const auto& buf = *modules.buffers.at(fid - 1);

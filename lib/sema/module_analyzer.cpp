@@ -49,6 +49,7 @@ ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEng
                                support::Logger* logger, support::TargetInfo target)
     : TypeQueries(diag, logger) {
   mod_.name = std::string(module_name);
+  mod_.types = TypeTable(target.pointer_bits);
   target_info_ = std::move(target);
   cur_target_features_ = target_info_.features;
 }

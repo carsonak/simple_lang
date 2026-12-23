@@ -1,6 +1,7 @@
 add_library(
     slang_codegen
     STATIC
+    c_integers.cpp
     c_signatures.cpp
     calls.cpp
     channel_emitter.cpp
@@ -45,6 +46,7 @@ add_library(
     signature_change.cpp
     simd.cpp
     statements.cpp
+    architectures.cpp
     target_machine.cpp
     task_emitter.cpp
     thin_lto.cpp

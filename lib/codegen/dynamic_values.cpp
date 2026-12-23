@@ -56,7 +56,8 @@ llvm::Value* IrEmitter::get_type_desc(TypeId ty) {
 bool IrEmitter::is_boxed_in_any(TypeId id) {
   llvm::Type* ty = lower_type(id);
   return type_needs_drop(hir_, id) ||
-         (!ty->isVoidTy() && mod_.getDataLayout().getTypeAllocSize(ty) > 8);
+         (!ty->isVoidTy() &&
+          mod_.getDataLayout().getTypeAllocSize(ty) > mod_.getDataLayout().getPointerSize());
 }
 
 llvm::Value* IrEmitter::emit_box_any(const HirBoxAny& box) {
@@ -80,10 +81,10 @@ llvm::Value* IrEmitter::emit_box_any(const HirBoxAny& box) {
     data_ptr = emit_shared_new(val->getType(), destroy);
     builder_.CreateStore(val, data_ptr);
   } else {
-    llvm::AllocaInst* tmp = create_entry_alloca(i64_ty_, "any.inline");
-    builder_.CreateStore(llvm::ConstantInt::get(i64_ty_, 0), tmp);
+    llvm::AllocaInst* tmp = create_entry_alloca(size_ty_, "any.inline");
+    builder_.CreateStore(llvm::ConstantInt::get(size_ty_, 0), tmp);
     builder_.CreateStore(val, tmp);
-    data_ptr = builder_.CreateIntToPtr(builder_.CreateLoad(i64_ty_, tmp), ptr_ty_);
+    data_ptr = builder_.CreateIntToPtr(builder_.CreateLoad(size_ty_, tmp), ptr_ty_);
   }
   llvm::Value* agg = llvm::UndefValue::get(any_ty_);
   agg = builder_.CreateInsertValue(agg, desc, 0);

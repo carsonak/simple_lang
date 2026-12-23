@@ -1,9 +1,9 @@
 /// Pointers that own what they point to: `Owned`, `Rc` and `Arc`.
 
-extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
-extern "C" fun slang_rt_object_size(table: RawPtr) -> usize;
-extern "C" fun slang_rt_object_align(table: RawPtr) -> usize;
+extern "C" fun slang_rt_object_size(table: RawPtr) -> u64;
+extern "C" fun slang_rt_object_align(table: RawPtr) -> u64;
 extern "C" fun slang_rt_object_drop(table: RawPtr, value: RawPtr);
 extern "C" fun slang_rt_object_relocate(table: RawPtr, value: RawPtr, from: RawPtr, to: RawPtr);
 
@@ -112,7 +112,8 @@ struct OwnedObject![T] {
     fun relocate(self: *mut Self, from: RawPtr, to: RawPtr) {
         if self.arena.uses(from) {
             const dest = Arena.of(to);
-            self.raw = dest.copy_in(self.raw, slang_rt_object_size(self.table), slang_rt_object_align(self.table));
+            self.raw = dest.copy_in(self.raw, slang_rt_object_size(self.table) as usize,
+                                    slang_rt_object_align(self.table) as usize);
             self.arena = dest;
         }
         slang_rt_object_relocate(self.table, self.raw, from, to);
@@ -123,7 +124,7 @@ struct OwnedObject![T] {
         // A value in a region that is gone is gone as well.
         if (self.raw as usize) != 0 and self.arena.is_live() {
             slang_rt_object_drop(self.table, self.raw);
-            self.arena.free(self.raw, slang_rt_object_size(self.table));
+            self.arena.free(self.raw, slang_rt_object_size(self.table) as usize);
         }
         self.raw = 0 as RawPtr;
     }
@@ -139,7 +140,7 @@ fun value_start![T]() -> usize {
 @[unsafe]
 fun shared_block![T](val: T) -> RawPtr {
     const block = slang_rt_mem_alloc((value_start![T]() + size_of![T]()) as i64,
-                                     larger(align_of![T](), align_of![i64]()));
+                                     larger(align_of![T](), align_of![i64]()) as u64);
     ptr_write![i64](block, 1);
     ptr_write![T](ptr_offset(block, value_start![T]()), move val);
     return block;

@@ -109,6 +109,14 @@ The page of a code has these parts, in this order:
 
 Ordinary code cannot use freed memory or race, because the compiler rejects it. Mistakes are possible in `@[unsafe]` functions, in `std`, in the runtime, and in the compiler's own checks. `slangc build` and `slangc test` therefore take `--asan` (freed memory and bounds) and `--race` (data races). `slang_lang_tests` takes the same flags, and `mise run verify` uses both on the language tests, the examples, and `std`.
 
+## Other systems
+
+The tests run on one machine, but some mistakes only show on others. These find a part of them:
+
+- `test_portability` reads the sources. Code may only ask for the architecture in a few files, and the functions that compiled programs call have the same types on every system.
+- `test_targets` compiles programs of `tests/lang` for ARM, RISC-V, s390x and 32-bit systems and lets LLVM verify them. With Clang it also compares how the runtime's C functions are declared with what Clang makes of their headers, for every architecture that is planned for. A new architecture is added to the list in `test_clang_signatures.cpp`.
+- The part `portable` of `mise run verify` tests the runtime's memory with a `malloc` that aligns to 8 bytes only, and type-checks the runtime as 32-bit code. The second needs `libc6-dev-i386` and `lib32stdc++-15-dev` and is skipped without them.
+
 ## LLVM with assertions enabled
 
 System packages of LLVM 21 ship with assertions disabled. To verify coroutine lowering, loop checks, and optimization passes against LLVM's own internal assertions, run `mise run llvm:assertions` to fetch, checksum-verify, and build pinned LLVM 21.1.8 into `build/llvm-assertions` (or `$SLANG_LLVM_ASSERTIONS_DIR`), then configure and test with `cmake --preset debug-llvm-assertions`. `mise run doctor` reports whether this optional build is present.

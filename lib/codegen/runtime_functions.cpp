@@ -34,12 +34,13 @@ template <typename T> consteval AbiType abi_type() {
     return AbiType::Float32;
   } else if constexpr (std::is_same_v<T, double>) {
     return AbiType::Float64;
-  } else if constexpr (std::is_same_v<T, SlangStr>) {
-    return AbiType::Text;
   } else {
     static_assert(std::is_integral_v<T> && (sizeof(T) == 4 || sizeof(T) == 8),
-                  "pass integers of 32 or 64 bits, floats, pointers, or SlangStr");
-    return sizeof(T) == 4 ? AbiType::Int32 : AbiType::Int64;
+                  "pass integers of 32 or 64 bits, floats, or pointers");
+    if constexpr (sizeof(T) == 8)
+      return AbiType::Int64;
+    else
+      return std::is_signed_v<T> ? AbiType::Int32 : AbiType::UInt32;
   }
 }
 
@@ -65,6 +66,7 @@ llvm::Type* llvm_type_of(llvm::LLVMContext& context, AbiType type) {
   case AbiType::Nothing:
     return llvm::Type::getVoidTy(context);
   case AbiType::Int32:
+  case AbiType::UInt32:
     return llvm::Type::getInt32Ty(context);
   case AbiType::Int64:
     return llvm::Type::getInt64Ty(context);
@@ -74,9 +76,6 @@ llvm::Type* llvm_type_of(llvm::LLVMContext& context, AbiType type) {
     return llvm::Type::getDoubleTy(context);
   case AbiType::Pointer:
     return llvm::PointerType::getUnqual(context);
-  case AbiType::Text:
-    return llvm::StructType::get(
-        context, {llvm::PointerType::getUnqual(context), llvm::Type::getInt64Ty(context)});
   }
   return nullptr;
 }

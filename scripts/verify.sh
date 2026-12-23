@@ -11,6 +11,8 @@
 #     lint      mistakes in the changed C++ sources, with clang-tidy
 #     debug     build with sanitizers, and its tests
 #     programs  compiled programs with --asan and --race; needs the debug build
+#     portable  the runtime as other systems need it: with a malloc that aligns to 8 bytes, and
+#               type-checked as 32-bit code; needs the debug build
 #     gcc       the debug build and its tests with the second compiler
 #     release   the optimised build and its tests
 #     short     a build with AddressSanitizer only, and the tests of the C++ code that the changes
@@ -34,7 +36,7 @@ mkdir -p "$logs"
 export CXX="${CXX:-clang++-21}"
 quick="${QUICK:-0}"
 failed=0
-full_parts="style files docs lint debug programs gcc release counts"
+full_parts="style files docs lint debug programs portable gcc release counts"
 short_parts="style files docs short short-language short-gcc lint"
 if [[ "${SHORT:-0}" == 1 ]]; then
   parts="${PARTS:-$short_parts}"
@@ -112,6 +114,13 @@ part_debug() { preset debug "$debug_runs"; }
 part_programs() {
   sanitized --asan
   sanitized --race
+}
+
+part_portable() {
+  check "build the runtime for a malloc of 8 bytes" build-malloc8 \
+    cmake --build --preset debug --target test_runtime_malloc8 &&
+    check "memory of the runtime, with a malloc of 8 bytes" malloc8 debug/tests/test_runtime_malloc8
+  check "the runtime as 32-bit code" 32bit scripts/check_32bit.sh
 }
 
 # with_gcc <preset> <function> [arguments]: calls the function with the preset if it can

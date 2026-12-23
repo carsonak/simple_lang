@@ -188,8 +188,8 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
   if (operand_ty == hir_.types.str_ty()) {
     llvm::Value* cmp = builder_.CreateCall(
         rt_fn("slang_rt_str_cmp"),
-        {builder_.CreateExtractValue(lhs, 0), builder_.CreateExtractValue(lhs, 1),
-         builder_.CreateExtractValue(rhs, 0), builder_.CreateExtractValue(rhs, 1)});
+        {builder_.CreateExtractValue(lhs, 0), for_runtime(builder_.CreateExtractValue(lhs, 1)),
+         builder_.CreateExtractValue(rhs, 0), for_runtime(builder_.CreateExtractValue(rhs, 1))});
     return emit_ordering(op, cmp);
   }
 

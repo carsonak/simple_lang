@@ -25,7 +25,7 @@ void SimdEmitter::emit_slice_bounds_check(llvm::Value* len, llvm::Value* at, std
   llvm::Value* past_end = e_.builder_.CreateICmpUGT(at, len);
   llvm::Value* rem = e_.builder_.CreateSub(len, at);
   llvm::Value* too_short =
-      e_.builder_.CreateICmpULT(rem, llvm::ConstantInt::get(e_.i64_ty_, lanes));
+      e_.builder_.CreateICmpULT(rem, llvm::ConstantInt::get(e_.size_ty_, lanes));
   e_.emit_trap_if(e_.builder_.CreateOr(past_end, too_short), diag::Code::RT0010,
                   "Simd slice access index out of range");
 }
@@ -47,7 +47,7 @@ std::optional<llvm::Value*> SimdEmitter::emit_builtin(const HirCall& call, TypeI
     const auto ops = e_.emit_operands(call.args);
     llvm::Value* ptr = e_.builder_.CreateExtractValue(ops[0], 0);
     llvm::Value* len = e_.builder_.CreateExtractValue(ops[0], 1);
-    llvm::Value* at = e_.coerce_to_i64(ops[1], call.args[1]->type);
+    llvm::Value* at = e_.coerce_to_size(ops[1], call.args[1]->type);
     emit_slice_bounds_check(len, at, sv.lanes);
     llvm::Type* elem_ty = e_.lower_type(sv.elem);
     llvm::Type* vec_ty = e_.lower_type(res_ty);
@@ -64,7 +64,7 @@ std::optional<llvm::Value*> SimdEmitter::emit_builtin(const HirCall& call, TypeI
     llvm::Value* vec = ops[0];
     llvm::Value* ptr = e_.builder_.CreateExtractValue(ops[1], 0);
     llvm::Value* len = e_.builder_.CreateExtractValue(ops[1], 1);
-    llvm::Value* at = e_.coerce_to_i64(ops[2], call.args[2]->type);
+    llvm::Value* at = e_.coerce_to_size(ops[2], call.args[2]->type);
     emit_slice_bounds_check(len, at, sv.lanes);
     llvm::Type* elem_ty = e_.lower_type(sv.elem);
     llvm::Value* addr = e_.builder_.CreateGEP(elem_ty, ptr, at);
@@ -75,14 +75,14 @@ std::optional<llvm::Value*> SimdEmitter::emit_builtin(const HirCall& call, TypeI
   if (name == "len" && call.args.size() == 1) {
     const auto& sv = std::get<SimdType>(e_.hir_.types.get(call.args[0]->type).kind);
     (void)e_.emit_borrow(call.args[0].get());
-    return llvm::ConstantInt::get(e_.i64_ty_, sv.lanes);
+    return llvm::ConstantInt::get(e_.size_ty_, sv.lanes);
   }
 
   if (name == "get" && call.args.size() == 2) {
     const auto& sv = std::get<SimdType>(e_.hir_.types.get(call.args[0]->type).kind);
     const auto ops = e_.emit_operands(call.args);
-    llvm::Value* idx = e_.coerce_to_i64(ops[1], call.args[1]->type);
-    e_.emit_trap_if(e_.builder_.CreateICmpUGE(idx, llvm::ConstantInt::get(e_.i64_ty_, sv.lanes)),
+    llvm::Value* idx = e_.coerce_to_size(ops[1], call.args[1]->type);
+    e_.emit_trap_if(e_.builder_.CreateICmpUGE(idx, llvm::ConstantInt::get(e_.size_ty_, sv.lanes)),
                     diag::Code::RT0010, "Simd lane index out of range");
     return e_.builder_.CreateExtractElement(ops[0], idx);
   }
@@ -90,8 +90,8 @@ std::optional<llvm::Value*> SimdEmitter::emit_builtin(const HirCall& call, TypeI
   if (name == "set" && call.args.size() == 3) {
     const auto& sv = std::get<SimdType>(e_.hir_.types.get(call.args[0]->type).kind);
     const auto ops = e_.emit_operands(call.args);
-    llvm::Value* idx = e_.coerce_to_i64(ops[1], call.args[1]->type);
-    e_.emit_trap_if(e_.builder_.CreateICmpUGE(idx, llvm::ConstantInt::get(e_.i64_ty_, sv.lanes)),
+    llvm::Value* idx = e_.coerce_to_size(ops[1], call.args[1]->type);
+    e_.emit_trap_if(e_.builder_.CreateICmpUGE(idx, llvm::ConstantInt::get(e_.size_ty_, sv.lanes)),
                     diag::Code::RT0010, "Simd lane index out of range");
     return e_.builder_.CreateInsertElement(ops[0], ops[2], idx);
   }

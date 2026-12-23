@@ -194,7 +194,7 @@ void slang_rt_os_cpu_time(int64_t* out_user, int64_t* out_system);
 /// @param size Byte count (`>= 1`).
 /// @param align Power of two that the address has to be a multiple of: `align_of` of what goes in.
 /// @return Newly allocated, zeroed memory. Without any left the program stops (`RT0003`).
-void* slang_rt_mem_alloc(int64_t size, size_t align) SLANG_ALLOC_SIZE(1);
+void* slang_rt_mem_alloc(int64_t size, uint64_t align) SLANG_ALLOC_SIZE(1);
 
 /// @brief Reallocates @p ptr to @p new_size bytes.
 /// @param ptr Existing heap pointer (or `NULL`).
@@ -203,7 +203,7 @@ void* slang_rt_mem_alloc(int64_t size, size_t align) SLANG_ALLOC_SIZE(1);
 /// @param align The alignment it was allocated with.
 /// @return Reallocated pointer; bytes after @p old_size hold anything. Without memory left the
 ///         program stops (`RT0003`).
-void* slang_rt_mem_realloc(void* ptr, size_t old_size, int64_t new_size, size_t align)
+void* slang_rt_mem_realloc(void* ptr, uint64_t old_size, int64_t new_size, uint64_t align)
     SLANG_ALLOC_SIZE(3);
 
 /// @brief Frees a pointer previously returned by slang_rt_mem_alloc() / slang_rt_mem_realloc().
@@ -269,10 +269,10 @@ void slang_rt_set_args(int32_t argc, const char* const* argv);
 /// @return Argument count (`>= 0`).
 int64_t slang_rt_args_count(void);
 
-/// @brief Returns the CLI argument at @p index as a SlangStr slice.
-/// @param index Zero-based argument index.
-/// @return UTF-8 SlangStr (empty if out of range).
-SlangStr slang_rt_arg_at(int64_t index);
+/// @brief Finds a CLI argument.
+/// @param index Its place, from 0 for the name of the program.
+/// @param out Receives its text, which stays as long as the program; empty if there are fewer.
+void slang_rt_arg_at(int64_t index, SlangStr* out);
 
 /// @brief Queries whether the running CPU supports a named canonical feature (cached once per
 /// process).

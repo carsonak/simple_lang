@@ -103,10 +103,11 @@ void Formatting::emit_format_part(llvm::Value* buf, llvm::Value* val, TypeId ty,
   // The `String` in the buffer holds its length after its address.
   llvm::Value* length =
       e_.builder_.CreateStructGEP(e_.lower_type(e_.hir_.types.string_ty()), buf, 1);
-  llvm::Value* start = e_.builder_.CreateLoad(e_.i64_ty_, length);
+  llvm::Value* start = e_.builder_.CreateLoad(e_.size_ty_, length);
   emit_value_to_fmt_buf(buf, val, ty, spec->type == 'r');
   if (spec->width.has_value())
-    e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_pad"), {buf, start, format_spec(spec)});
+    e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_pad"),
+                           {buf, e_.for_runtime(start), format_spec(spec)});
 }
 
 void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeId ty,
@@ -121,9 +122,9 @@ void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeI
 
   if (std::holds_alternative<StrType>(kind)) {
     if (as_code) {
-      e_.builder_.CreateCall(
-          e_.rt_fn("slang_rt_fmt_str_repr"),
-          {buf, e_.builder_.CreateExtractValue(val, 0), e_.builder_.CreateExtractValue(val, 1)});
+      e_.builder_.CreateCall(e_.rt_fn("slang_rt_fmt_str_repr"),
+                             {buf, e_.builder_.CreateExtractValue(val, 0),
+                              e_.for_runtime(e_.builder_.CreateExtractValue(val, 1))});
     } else {
       emit_buf_call("write_str", {buf, val});
     }
@@ -190,9 +191,9 @@ llvm::Function* Formatting::formatter(TypeId ty) {
           if (!emit_custom_fmt(place, buf, repr, et->name))
             emit_enum_fmt(buf, place, *et, ty);
         } else if (const auto* at = std::get_if<ArrayType>(&kind)) {
-          emit_elements_fmt(buf, place, llvm::ConstantInt::get(e_.i64_ty_, at->length), at->elem);
+          emit_elements_fmt(buf, place, llvm::ConstantInt::get(e_.size_ty_, at->length), at->elem);
         } else if (const auto* sv = std::get_if<SimdType>(&kind)) {
-          emit_elements_fmt(buf, place, llvm::ConstantInt::get(e_.i64_ty_, sv->lanes), sv->elem);
+          emit_elements_fmt(buf, place, llvm::ConstantInt::get(e_.size_ty_, sv->lanes), sv->elem);
         } else if (const auto* sl = std::get_if<SliceType>(&kind)) {
           llvm::Value* slice = load(e_.lower_type(ty));
           emit_elements_fmt(buf, e_.builder_.CreateExtractValue(slice, 0),
@@ -261,7 +262,7 @@ void Formatting::emit_elements_fmt(llvm::Value* buf, llvm::Value* first, llvm::V
                                    TypeId elem) {
   emit_append_cstr(buf, "[");
   llvm::Type* elem_ty = e_.lower_type(elem);
-  llvm::Value* zero = llvm::ConstantInt::get(e_.i64_ty_, 0);
+  llvm::Value* zero = llvm::ConstantInt::get(e_.size_ty_, 0);
   auto* entry = e_.builder_.GetInsertBlock();
   auto* loop = llvm::BasicBlock::Create(e_.ctx_, "elem.loop", e_.cur_llvm_fn_);
   auto* comma = llvm::BasicBlock::Create(e_.ctx_, "elem.comma", e_.cur_llvm_fn_);
@@ -270,7 +271,7 @@ void Formatting::emit_elements_fmt(llvm::Value* buf, llvm::Value* first, llvm::V
   auto* check = llvm::BasicBlock::Create(e_.ctx_, "elem.check", e_.cur_llvm_fn_);
   e_.builder_.CreateBr(loop);
   e_.builder_.SetInsertPoint(loop);
-  auto* index = e_.builder_.CreatePHI(e_.i64_ty_, 2, "index");
+  auto* index = e_.builder_.CreatePHI(e_.size_ty_, 2, "index");
   index->addIncoming(zero, entry);
   e_.builder_.CreateCondBr(e_.builder_.CreateICmpEQ(index, count), done, check);
   e_.builder_.SetInsertPoint(check);
@@ -284,7 +285,7 @@ void Formatting::emit_elements_fmt(llvm::Value* buf, llvm::Value* first, llvm::V
           ? nullptr
           : e_.builder_.CreateLoad(elem_ty, e_.builder_.CreateGEP(elem_ty, first, index));
   emit_value_to_fmt_buf(buf, value, elem, true);
-  index->addIncoming(e_.builder_.CreateAdd(index, llvm::ConstantInt::get(e_.i64_ty_, 1)),
+  index->addIncoming(e_.builder_.CreateAdd(index, llvm::ConstantInt::get(e_.size_ty_, 1)),
                      e_.builder_.GetInsertBlock());
   e_.builder_.CreateBr(loop);
   e_.builder_.SetInsertPoint(done);
@@ -428,7 +429,7 @@ llvm::Value* Formatting::emit_format_expr(const HirFormatExpr& f) {
   const TypeId string = e_.hir_.types.string_ty();
   llvm::Value* empty = e_.builder_.CreateCall(
       e_.fn_map_.at("std.core.String.new"),
-      {llvm::ConstantInt::get(e_.i64_ty_, size),
+      {llvm::ConstantInt::get(e_.size_ty_, size),
        e_.builder_.CreateLoad(e_.ptr_ty_, e_.active_region_slot_, "fmt_reg")});
   // A value that leaves the function, as in `f"{read()?}"`, destroys it.
   const auto [buf, is_owned] = CleanupEmitter(e_).hold_temporary(empty, string);

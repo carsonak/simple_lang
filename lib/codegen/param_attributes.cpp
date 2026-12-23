@@ -90,20 +90,4 @@ void add_param_attributes(llvm::Function& lfn, const hir::HirFunction& fn,
   }
 }
 
-void add_c_extensions(llvm::Function& lfn, const hir::HirFunction& fn,
-                      const std::function<bool(hir::TypeId)>& is_signed) {
-  const auto extension = [&](hir::TypeId type) {
-    return is_signed(type) ? llvm::Attribute::SExt : llvm::Attribute::ZExt;
-  };
-  const auto is_small = [](const llvm::Type* type) {
-    return type->isIntegerTy() && type->getIntegerBitWidth() < 32;
-  };
-  for (unsigned i = 0; i < fn.params.size(); ++i) {
-    if (is_small(lfn.getArg(i)->getType()))
-      lfn.addParamAttr(i, extension(fn.locals[fn.params[i]].type));
-  }
-  if (is_small(lfn.getReturnType()))
-    lfn.addRetAttr(extension(fn.ret_type));
-}
-
 } // namespace slang::codegen

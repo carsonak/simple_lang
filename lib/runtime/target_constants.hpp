@@ -51,8 +51,7 @@ inline constexpr bool kHasSmallAddressSpace = sizeof(void*) == 4;
 
 /// @brief Tells the processor that this thread waits for another one in a short loop.
 ///
-/// It then leaves more to the other thread of its core and saves power. On processors that are not
-/// named here nothing happens, which is only slower.
+/// It then leaves more to the other thread of its core and saves power.
 inline void pause_in_spin_loop() noexcept {
 #if defined(__x86_64__) || defined(__i386__)
   __builtin_ia32_pause();
@@ -62,6 +61,8 @@ inline void pause_in_spin_loop() noexcept {
   __asm__ volatile("yield");
 #elif defined(__riscv)
   __asm__ volatile(".insn i 0x0F, 0, x0, x0, 0x010"); // `pause`, which older ones ignore
+#else
+  // Only slower.
 #endif
 }
 

@@ -221,19 +221,19 @@ void CleanupEmitter::emit_drop_members(TypeId type, llvm::Value* ptr, llvm::Valu
 }
 
 void CleanupEmitter::emit_drop_array(const ArrayType& at, llvm::Value* ptr, llvm::Value* region) {
-  llvm::AllocaInst* idx = e_.create_entry_alloca(e_.i64_ty_, "i");
-  e_.builder_.CreateStore(llvm::ConstantInt::get(e_.i64_ty_, 0), idx);
+  llvm::AllocaInst* idx = e_.create_entry_alloca(e_.size_ty_, "i");
+  e_.builder_.CreateStore(llvm::ConstantInt::get(e_.size_ty_, 0), idx);
   auto* head = llvm::BasicBlock::Create(e_.ctx_, "arr.hdr", e_.cur_llvm_fn_);
   auto* body = llvm::BasicBlock::Create(e_.ctx_, "arr.body", e_.cur_llvm_fn_);
   auto* done = llvm::BasicBlock::Create(e_.ctx_, "arr.end", e_.cur_llvm_fn_);
   e_.builder_.CreateBr(head);
   e_.builder_.SetInsertPoint(head);
-  llvm::Value* i = e_.builder_.CreateLoad(e_.i64_ty_, idx);
+  llvm::Value* i = e_.builder_.CreateLoad(e_.size_ty_, idx);
   e_.builder_.CreateCondBr(
-      e_.builder_.CreateICmpULT(i, llvm::ConstantInt::get(e_.i64_ty_, at.length)), body, done);
+      e_.builder_.CreateICmpULT(i, llvm::ConstantInt::get(e_.size_ty_, at.length)), body, done);
   e_.builder_.SetInsertPoint(body);
   emit_drop_at(e_.builder_.CreateGEP(e_.storage_type(at.elem), ptr, {i}), at.elem, region);
-  e_.builder_.CreateStore(e_.builder_.CreateAdd(i, llvm::ConstantInt::get(e_.i64_ty_, 1)), idx);
+  e_.builder_.CreateStore(e_.builder_.CreateAdd(i, llvm::ConstantInt::get(e_.size_ty_, 1)), idx);
   e_.builder_.CreateBr(head);
   e_.builder_.SetInsertPoint(done);
 }

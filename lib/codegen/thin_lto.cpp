@@ -3,6 +3,7 @@
 
 #include "slang/codegen/thin_lto.hpp"
 
+#include "architectures.hpp"
 #include "target_machine.hpp"
 
 #include "slang/support/format.hpp"
@@ -50,6 +51,7 @@ llvm::lto::Config config(OptLevel level) {
   conf.Options.FunctionSections = true;
   conf.Options.DataSections = true;
   conf.DefaultTriple = target_triple();
+  conf.Options.MCOptions.ABIName = architecture_of(llvm::Triple(conf.DefaultTriple)).abi;
   switch (level) {
   case OptLevel::O0:
     conf.OptLevel = 0;
