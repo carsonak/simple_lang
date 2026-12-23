@@ -160,11 +160,21 @@ def programs(build: Path) -> dict[str, set[str]]:
 
 def tests(build: Path) -> list[tuple[str, str]]:
     """Lists each test with the executable that it starts, as Ninja names it."""
-    listing = json.loads(output_of("ctest", "--show-only=json-v1", folder=build))
+    return tests_in(json.loads(output_of("ctest", "--show-only=json-v1", folder=build)), build)
+
+
+def tests_in(listing: dict, build: Path) -> list[tuple[str, str]]:
+    """Lists the tests in what CTest tells about them.
+
+    A test whose executable has not been built has no command. It is left out: the other share
+    builds and runs it.
+    """
     found = []
     for test in listing["tests"]:
-        command = test.get("command", [""])
-        started = [Path(word) for word in command if word.startswith("/")]
+        if "command" not in test:
+            continue
+
+        started = [Path(word) for word in test["command"] if word.startswith("/")]
         names = [p.relative_to(build).as_posix() for p in started if p.is_relative_to(build)]
         found.append((test["name"], names[0] if names else ""))
 

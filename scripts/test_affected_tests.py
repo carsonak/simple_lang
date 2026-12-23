@@ -2,8 +2,9 @@
 """Tests scripts/affected_tests.py with a small made-up project."""
 
 import sys
+from pathlib import Path
 
-from affected_tests import Selection, belongs_to, compiled_again
+from affected_tests import Selection, belongs_to, compiled_again, tests_in
 
 SOURCES = {
     "include/slang/parser/parser.hpp": '#include "slang/parser/token.hpp"\n',
@@ -74,6 +75,22 @@ def main() -> int:
     for program, language in (("tools/slangc/slangc", True), ("tests/test_parser", False)):
         shares = [belongs_to(share, program) for share in ("language", "parts", "all")]
         results.append(expect(f"the share of {program}", shares, [language, not language, True]))
+
+    # What CTest tells about one test that is built, one that is not, and one that is a script
+    listing = {
+        "tests": [
+            {"name": "parser", "command": ["/build/tests/test_parser", "a case"]},
+            {"name": "lang.types"},
+            {"name": "scripts", "command": ["/usr/bin/bash", "/source/scripts/check.sh"]},
+        ]
+    }
+    results.append(
+        expect(
+            "tests whose program is not built",
+            tests_in(listing, Path("/build")),
+            [("parser", "tests/test_parser"), ("scripts", "")],
+        )
+    )
 
     if all(results):
         print("test_affected_tests.py: all cases passed")
