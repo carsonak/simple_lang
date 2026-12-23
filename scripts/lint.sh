@@ -72,11 +72,13 @@ json.dump(list(once.values()), open(sys.argv[2], "w"))
 EOF
 
 # One log for each source; a source that no target builds has no options and is left out
-export logs commands
+# clang-tidy brings the headers of the compiler, but not those of the sanitizers
+sanitizer_headers="$("$CXX" -print-resource-dir)/include"
+export logs commands sanitizer_headers
 xargs -P "${JOBS:-$(nproc)}" -I{} bash -c '
   file="$1"
   grep -qF "/$file\"" "$commands/compile_commands.json" || exit 0
-  clang-tidy --quiet -p "$commands" "$file" > "$logs/${file//\//.}.txt" 2>&1 ||
+  clang-tidy --quiet -p "$commands" --extra-arg=-idirafter "--extra-arg=$sanitizer_headers" "$file" > "$logs/${file//\//.}.txt" 2>&1 ||
     echo "$file" >> "$logs/failed"
 ' _ {} <<< "$sources"
 

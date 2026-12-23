@@ -187,7 +187,7 @@ TestCoroutine keeps_lock(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>&
   co_await acquire_inside(mutex);
   has_begun.release();
   while (!let_go.load())
-    co_await yield_turn();
+    co_await YieldTurn();
   mutex.release();
   --this_task().private_.cleanup_depth;
 }

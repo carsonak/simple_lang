@@ -113,7 +113,7 @@ void ModuleAnalyzer::pass2_lower_bodies() {
   for (const std::string& name : concrete_names) {
     const auto& sig = fn_sigs_.at(name);
     if (const auto sum_it = cached_foreign_summaries_.find(name);
-        sum_it != cached_foreign_summaries_.end() && sig.ast != nullptr) {
+        sum_it != cached_foreign_summaries_.end()) {
       HirFunction fn;
       fn.name = name;
       fn.module = sig.module_prefix;

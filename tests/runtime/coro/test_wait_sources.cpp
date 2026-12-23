@@ -301,10 +301,10 @@ TestCoroutine writer_comes_first() {
   SIM_CHECK(lock.try_acquire(Access::Read));
   Task* const writer =
       spawn(take(lock, turns, writer_turn, static_cast<RwLockOperation<Access::Write>*>(nullptr)));
-  co_await yield_turn(); // with one worker, the writer waits when this goes on
+  co_await YieldTurn(); // with one worker, the writer waits when this goes on
   Task* const reader =
       spawn(take(lock, turns, reader_turn, static_cast<RwLockOperation<Access::Read>*>(nullptr)));
-  co_await yield_turn();
+  co_await YieldTurn();
   SIM_CHECK(turns == 0);
   lock.release(Access::Read);
   SIM_CHECK(co_await join(writer));
@@ -334,7 +334,7 @@ TestCoroutine readers_enter_together() {
   SIM_CHECK(lock.try_acquire(Access::Write));
   Task* const first = spawn(meet(lock, both));
   Task* const second = spawn(meet(lock, both));
-  co_await yield_turn(); // so that both wait already in some orderings
+  co_await YieldTurn(); // so that both wait already in some orderings
   lock.release(Access::Write);
   SIM_CHECK(co_await join(first));
   SIM_CHECK(co_await join(second));

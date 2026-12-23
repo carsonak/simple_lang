@@ -551,6 +551,7 @@ void BorrowPass::check_sendable(const Loans& loans, source::SourceSpan span,
 TypeId BorrowPass::param_type(const HirCall& call, std::size_t i, TypeId fallback) const {
   if (call.callee_expr != nullptr || call.callee_name == kInterfaceCall) {
     const auto* ft = std::get_if<FunctionType>(
+        // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): the condition asks for it
         &mod_.types.get(call.callee_expr != nullptr ? call.callee_expr->type : call.type_arg).kind);
     if (ft != nullptr && i < ft->params.size())
       return ft->params[i];

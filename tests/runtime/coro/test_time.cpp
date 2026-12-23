@@ -53,7 +53,7 @@ TestCoroutine earlier_deadline_comes_later() {
   std::array<int, 3> order{};
   Task* const longest = spawn(sleep_and_count(30 * kMilli, next, order[2]));
   Task* const middle = spawn(sleep_and_count(20 * kMilli, next, order[1]));
-  co_await yield_turn();
+  co_await YieldTurn();
   const std::int64_t start = sync::now_ns();
   Task* const shortest = spawn(sleep_and_count(10 * kMilli, next, order[0]));
   SIM_CHECK(co_await join(shortest));
@@ -110,7 +110,7 @@ TestCoroutine sleep_and_wake(sync::Signal& signal) {
 TestCoroutine timer_beside_blocked_worker() {
   sync::Signal signal;
   Task* const sleeper = spawn(sleep_and_wake(signal));
-  co_await yield_turn();
+  co_await YieldTurn();
   Task* const blocked = spawn(block_until(signal));
   SIM_CHECK(co_await join(blocked));
   SIM_CHECK(co_await join(sleeper));
@@ -152,7 +152,7 @@ TestCoroutine computing_beside_a_sleeper() {
   for (int turns = 0; next.load() == 1; ++turns) {
     SIM_CHECK(turns < 100); // no idle worker watches, so the busy one has to look
     sim::let_time_pass(kMilli / 4);
-    co_await yield_turn();
+    co_await YieldTurn();
   }
   SIM_CHECK(co_await join(sleeper));
 }
@@ -173,7 +173,7 @@ TestCoroutine main_ends_beside_a_sleeper() {
   };
   Semaphore semaphore(0);
   spawn(far_too_long())->detach();
-  co_await yield_turn();
+  co_await YieldTurn();
   Task* const other = spawn(release(semaphore));
   SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
   SIM_CHECK(co_await join(other));

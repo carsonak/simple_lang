@@ -431,6 +431,7 @@ llvm::Function* IrEmitter::emit_run_entry() {
     entry = emit_status_function(kRunEntry, "main");
   } else {
     std::vector<llvm::Function*> tests;
+    tests.reserve(opts_.tests.size());
     for (const std::string& test : opts_.tests)
       tests.push_back(emit_status_function("__slang_test." + test, test));
     entry = emit_helper_fn(kRunEntry, i64_ty_, {}, [&](llvm::Function* fn) {
@@ -550,6 +551,7 @@ void IrEmitter::declare_function(const HirFunction& fn) {
   if (!fn.intrinsic_name.empty())
     return;
   std::vector<llvm::Type*> param_tys;
+  param_tys.reserve(fn.params.size());
   for (LocalId pid : fn.params)
     param_tys.push_back(storage_type(fn.locals[pid].type));
   // Functions with `allocates = true` accept an implicit active `Region*` unless this is the `main`

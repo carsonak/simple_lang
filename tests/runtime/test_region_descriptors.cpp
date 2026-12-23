@@ -44,6 +44,7 @@ TEST_CASE("region descriptors move between threads without going stale", "[runti
   // them.
   std::atomic<int> stale{0};
   std::vector<std::thread> threads;
+  threads.reserve(4);
   for (int t = 0; t < 4; ++t)
     threads.emplace_back([&stale] { stale += churn(500); });
   for (auto& th : threads)

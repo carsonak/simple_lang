@@ -196,12 +196,14 @@ TypeId Bounds::substitute(TypeId type, TypeId self, TypeId iface,
   }
   if (const auto* i = std::get_if<InterfaceType>(&kind); i != nullptr && !i->args.empty()) {
     std::vector<TypeId> args;
+    args.reserve(i->args.size());
     for (const TypeId arg : i->args)
       args.push_back(sub(arg));
     return a_.mod_.types.intern_interface(i->iface_id, i->name, std::move(args));
   }
   if (const auto* t = std::get_if<TupleType>(&kind)) {
     std::vector<TypeId> elems;
+    elems.reserve(t->elems.size());
     for (const TypeId e : t->elems)
       elems.push_back(sub(e));
     return a_.mod_.types.intern_tuple(std::move(elems));
@@ -304,6 +306,7 @@ std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound
   const auto methods = a_.mod_.interfaces[iface_id].methods;
   for (const auto& req : methods) {
     std::vector<TypeId> want;
+    want.reserve(req.params.size());
     for (const TypeId p : req.params)
       want.push_back(substitute(p, concrete, bound.iface, env));
     const TypeId ret = substitute(req.ret, concrete, bound.iface, env);
@@ -363,10 +366,16 @@ std::vector<std::string> Bounds::dup_problems(TypeId concrete, const Bound& boun
     ModuleAnalyzer& a;
     decltype(a_.deciding_)::iterator it;
 
+    Guard(ModuleAnalyzer& analyzer, decltype(a_.deciding_)::iterator entry)
+        : a(analyzer), it(entry) {}
+
+    Guard(const Guard&) = delete;
+    Guard& operator=(const Guard&) = delete;
+
     ~Guard() {
       a.deciding_.erase(it);
     }
-  } guard{a_, entry.first};
+  } const guard(a_, entry.first);
 
   const TypeTable& types = a_.mod_.types;
   if (!handle_clone_fn(types, concrete).empty())
@@ -690,6 +699,7 @@ void Bounds::check_generic_types() {
   // One template may have instantiated another, so all of the queue belongs to them. Lowering a
   // body can grow it.
   std::set<std::string> checked;
+  // NOLINTNEXTLINE(modernize-loop-convert): it grows in the loop
   for (std::size_t i = 0; i < a_.pending_mono_funs_.size(); ++i) {
     const PendingMonoFun body = a_.pending_mono_funs_[i];
     const auto t = templates.find(body.owner_struct);

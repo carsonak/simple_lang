@@ -213,7 +213,7 @@ bool has_page_form(std::string_view page) {
   const std::size_t fix = page.find("\n## Fix\n");
   const std::size_t rule = page.rfind("\nRule: [");
   const auto has_text = [page](std::size_t from, std::size_t to) {
-    return page.substr(from, to - from).find_first_not_of("\n") != std::string_view::npos;
+    return page.substr(from, to - from).find_first_not_of('\n') != std::string_view::npos;
   };
   const bool has_rule = rule != std::string_view::npos && fix < rule;
   return cause < fix && fix != std::string_view::npos &&

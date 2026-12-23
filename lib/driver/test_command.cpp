@@ -20,7 +20,7 @@ namespace fs = std::filesystem;
 namespace {
 
 /// Most bytes kept of what a test prints on each stream.
-constexpr std::size_t kOutputLimit = 64 * 1024;
+constexpr std::size_t kOutputLimit = std::size_t{64} * 1024;
 
 /// @brief Collects the directories with test files below a directory.
 /// @param root Directory to search.
@@ -67,9 +67,9 @@ std::string_view trap_code(const support::ProcessResult& result) {
 /// @return The reason, or an empty string when it passed.
 std::string find_failure(const TestCase& test, const support::ProcessResult& result,
                          std::uintmax_t checks, std::chrono::seconds timeout) {
-  const std::string failed =
+  std::string failed =
       checks == 0 ? "" : support::format("{} check{} failed", checks, checks == 1 ? "" : "s");
-  const auto also = [&failed](std::string end) {
+  const auto also = [&failed](const std::string& end) {
     return failed.empty() ? end : support::format("{}, and it {}", failed, end);
   };
   if (result.timed_out)

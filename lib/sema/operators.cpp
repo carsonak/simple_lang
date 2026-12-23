@@ -187,10 +187,9 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
   if (const auto* sv = std::get_if<SimdType>(&mod_.types.get(lhs).kind)) {
     const bool is_float = std::holds_alternative<FloatType>(mod_.types.get(sv->elem).kind);
     if (lhs == rhs) {
-      if (op == Eq || op == Ne || op == Add || op == Sub || op == Mul || op == Div)
-        ok = true;
-      else if (is_bit && !is_float)
-        ok = true;
+      const bool is_basic =
+          op == Eq || op == Ne || op == Add || op == Sub || op == Mul || op == Div;
+      ok = is_basic || (is_bit && !is_float);
     }
   } else if (op == Order) {
     ok = lhs == rhs && methods.is_ordered(lhs);

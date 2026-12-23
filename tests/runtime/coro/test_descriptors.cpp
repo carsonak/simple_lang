@@ -171,11 +171,11 @@ TestCoroutine computing_beside_a_reader() {
   SimulatedPipe pipe;
   int read = 0;
   Task* const reader = spawn(read_bytes(pipe, 1, read));
-  co_await yield_turn();
+  co_await YieldTurn();
   pipe.write(1);
   for (int turns = 0; !reader->is_done(); ++turns) {
     SIM_CHECK(turns < 100);
-    co_await yield_turn();
+    co_await YieldTurn();
   }
   SIM_CHECK(co_await join(reader));
 }

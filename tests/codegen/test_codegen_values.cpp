@@ -420,7 +420,7 @@ fun main() -> i64 {
   CHECK(*res == 111);
 
   for (const char* body : {"const p = fun() {}; if p == p { return 1; }",
-                           "var s = \"a\"; s += \"b\";", "if \"a\" == 1 { return 1; }"}) {
+                           R"(var s = "a"; s += "b";)", "if \"a\" == 1 { return 1; }"}) {
     auto bad = jit_run_i64(std::string("fun main() -> i64 { ") + body + " return 0; }");
     REQUIRE_FALSE(bad.has_value());
     CHECK(bad.error() == "sema error");

@@ -49,6 +49,7 @@ enum class LogCategory : std::uint16_t {
 /// @param rhs Second category mask.
 /// @return Combined category mask.
 constexpr LogCategory operator|(LogCategory lhs, LogCategory rhs) noexcept {
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): several bits at once
   return static_cast<LogCategory>(static_cast<std::uint16_t>(lhs) |
                                   static_cast<std::uint16_t>(rhs));
 }

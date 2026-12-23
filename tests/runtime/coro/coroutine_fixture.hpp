@@ -5,7 +5,7 @@
 /// frames as compiled ones (both come from `llvm.coro`), so a test can say in a few lines what
 /// would take a program and a compiler otherwise:
 ///
-///     TestCoroutine child(int& out) { out = 1; co_await yield_turn(); }
+///     TestCoroutine child(int& out) { out = 1; co_await YieldTurn(); }
 ///     TestCoroutine parent(int& out) { Task* t = spawn(child(out)); co_await join(t); }
 #ifndef SLANG_TESTS_RUNTIME_CORO_COROUTINE_FIXTURE_HPP
 #define SLANG_TESTS_RUNTIME_CORO_COROUTINE_FIXTURE_HPP
@@ -28,6 +28,7 @@ namespace slang::rt::test {
 
 /// @brief What a coroutine function of a test returns: a call that has not begun.
 struct TestCoroutine {
+  // NOLINTNEXTLINE(readability-identifier-naming): the language wants this name
   struct promise_type {
     FrameHeader header;
 
@@ -151,8 +152,8 @@ auto run_operation(Result* result, Arguments... arguments) {
       .arguments = {arguments...}, .result = result, .storage = {}};
 }
 
-/// @brief `co_await yield_turn()`.
-struct yield_turn {
+/// @brief `co_await YieldTurn()`.
+struct YieldTurn {
   [[nodiscard]] bool await_ready() const noexcept {
     return false;
   }

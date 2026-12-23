@@ -178,7 +178,7 @@ std::unique_ptr<HirExpr> InterfaceValues::convert(std::unique_ptr<HirExpr> value
 }
 
 std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirExpr> recv,
-                                               std::string_view method, CallSite site) {
+                                               std::string_view method, const CallSite& site) {
   auto& types = sema_.mod_.types;
   const bool is_value = is_interface(self);
   std::vector<Bound> bounds;

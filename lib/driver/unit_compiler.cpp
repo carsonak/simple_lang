@@ -14,8 +14,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <csignal>
 #include <mutex>
-#include <signal.h>
 #include <thread>
 #include <vector>
 

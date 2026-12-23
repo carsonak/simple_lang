@@ -118,8 +118,8 @@ std::vector<YieldPoint> spread_budget(llvm::Function& fn, const std::vector<Limi
     llvm::Loop* nest = loop.getOutermostLoop();
     llvm::BasicBlock* before = nest->getLoopPreheader();
     if (started.insert(nest).second)
-      new llvm::StoreInst(llvm::ConstantInt::get(left_ty, kTurnBudget), budget,
-                          before->getTerminator()->getIterator());
+      llvm::IRBuilder<>(before->getTerminator())
+          .CreateStore(llvm::ConstantInt::get(left_ty, kTurnBudget), budget);
     points.push_back(limit_loop(loop, limit.question, limit.units, *budget));
   }
   llvm::DominatorTree dominators(fn);

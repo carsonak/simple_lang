@@ -43,7 +43,7 @@ The code is C++23 and uses it: `std::expected`, ranges, concepts, designated ini
 
 `mise install` brings the right versions of both tools; another version of clang-format formats differently.
 
-A finding that is wrong is silenced at its line, with the check and the reason: `// NOLINT(bugprone-branch-clone): the cases are kept apart on purpose`. A check that is mostly wrong here is turned off in `.clang-tidy`.
+A finding that is wrong is silenced at its line, with the check and the reason: `// NOLINT(modernize-loop-convert): the list grows in the loop`. A check that is mostly wrong here is turned off in `.clang-tidy`.
 
 `git blame` skips the commits that only changed the layout after `git config blame.ignoreRevsFile .git-blame-ignore-revs`. GitHub does so by itself.
 

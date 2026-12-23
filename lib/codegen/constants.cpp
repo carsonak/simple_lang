@@ -154,6 +154,7 @@ llvm::GlobalVariable* IrEmitter::const_array_global(const HirConst& c) {
   const auto& array = std::get<ArrayType>(hir_.types.get(c.type).kind);
   auto* type = llvm::cast<llvm::ArrayType>(lower_type(c.type));
   std::vector<llvm::Constant*> values;
+  values.reserve(c.elements.size());
   for (const ConstValue& value : c.elements) {
     // Folded by the builder, so no instruction is emitted.
     values.push_back(llvm::cast<llvm::Constant>(

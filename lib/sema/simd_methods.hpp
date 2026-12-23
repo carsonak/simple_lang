@@ -65,7 +65,7 @@ private:
   /// @brief The vector that a method is called on.
   struct Receiver {
     std::unique_ptr<HirExpr>& value; ///< The vector, or a pointer to it.
-    TypeId type;                     ///< Type of the vector.
+    TypeId type = kInvalidTypeId;    ///< Type of the vector.
     SimdType vector;                 ///< The same, unpacked.
   };
 

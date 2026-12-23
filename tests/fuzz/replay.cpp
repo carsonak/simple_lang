@@ -81,7 +81,8 @@ private:
       if (!is_large && Clock::now() - since_ < kMostTime)
         continue;
       std::cout << "FAILED " << name_ << ": took too much " << (is_large ? "memory" : "time")
-                << std::endl;
+                << '\n'
+                << std::flush;
       std::_Exit(1);
     }
   }
@@ -217,14 +218,14 @@ int main(int argc, char* argv[]) {
     }
     watchdog.start(name);
     if (print)
-      std::cout << "// " << name << ", " << resident_mb() << " MB\n" << input << std::endl;
+      std::cout << "// " << name << ", " << resident_mb() << " MB\n" << input << '\n' << std::flush;
     const std::string wrong = target == "programs"     ? check_program(input)
                               : target == "references" ? check_references(input)
                               : target == "rejected"   ? check_rejected(mistake)
                                                        : check_text(input, &tally);
     if (!wrong.empty()) {
       ++failures;
-      std::cout << "FAILED " << name << '\n' << wrong << std::endl;
+      std::cout << "FAILED " << name << '\n' << wrong << '\n' << std::flush;
     }
   }
   if (list_only)

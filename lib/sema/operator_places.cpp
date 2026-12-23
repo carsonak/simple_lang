@@ -228,8 +228,10 @@ void OperatorMethods::make_writable(HirExpr& place) {
 std::unique_ptr<HirExpr> OperatorMethods::lower_container(const ast::Expr* expr,
                                                           std::string_view brackets) {
   auto value = sema_.lower_expr(expr, kInvalidTypeId);
+  // Without a result it leaves the value where it is.
   if (auto inner = look_inside(value, brackets, expr->span))
     value = std::move(inner);
+  // NOLINTNEXTLINE(clang-analyzer-cplusplus.Move): see above
   const auto* pointer = std::get_if<PointerType>(&sema_.mod_.types.get(value->type).kind);
   if (pointer == nullptr ||
       std::holds_alternative<PointerType>(sema_.mod_.types.get(pointer->pointee).kind))

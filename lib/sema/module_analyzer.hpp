@@ -80,6 +80,7 @@ public:
   /// @param item Item reference.
   /// @return Reference to @p item.
   template <typename Item> static const Item& deref_item(const Item& item) {
+    // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter): an element of a list
     return item;
   }
 

@@ -60,6 +60,7 @@ std::vector<std::string> settings_of(const std::vector<std::string>& parts) {
   std::vector<Setting> matrix;
   REQUIRE(add_matrix_line(parts, matrix).has_value());
   std::vector<std::string> names;
+  names.reserve(matrix.size());
   for (const Setting& setting : matrix)
     names.push_back("-O" + std::to_string(setting.level) + " " + describe(setting));
   return names;

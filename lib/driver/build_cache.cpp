@@ -134,14 +134,17 @@ namespace {
 /// @param bytes The number.
 /// @return Such as `512 B`, `3.4 MiB` or `1.0 GiB`.
 std::string human_size(std::uintmax_t bytes) {
-  constexpr std::array units{"KiB", "MiB", "GiB", "TiB"};
+  constexpr std::array kUnits{"KiB", "MiB", "GiB", "TiB"};
   if (bytes < 1024)
     return support::format("{} B", bytes);
-  double value = static_cast<double>(bytes);
+  auto value = static_cast<double>(bytes);
   std::size_t unit = 0;
-  for (value /= 1024; value >= 1024 && unit + 1 < units.size(); value /= 1024)
+  value /= 1024;
+  while (value >= 1024 && unit + 1 < kUnits.size()) {
+    value /= 1024;
     ++unit;
-  return support::format("{:.1f} {}", value, units[unit]);
+  }
+  return support::format("{:.1f} {}", value, kUnits[unit]);
 }
 
 } // namespace

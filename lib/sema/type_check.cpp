@@ -519,6 +519,7 @@ void TypeChecker::check(const HirCall& e, const HirExpr& expr) {
     }
   } else if (e.callee_expr != nullptr || e.callee_name == kInterfaceCall) {
     const auto* ft = std::get_if<FunctionType>(
+        // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): the condition asks for it
         &mod_.types.get(e.callee_expr != nullptr ? e.callee_expr->type : e.type_arg).kind);
     for (std::size_t i = 0; ft != nullptr && i < e.args.size() && i < ft->params.size(); ++i)
       require(e.args[i].get(), ft->params[i], support::format("argument {}", i + 1));

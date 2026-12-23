@@ -27,10 +27,8 @@
 namespace slang::lang_test {
 
 namespace fs = std::filesystem;
-using detail::doc_comments;
 using detail::lines;
 using detail::to_number;
-using detail::trim;
 using detail::words;
 using support::ProcessRequest;
 using support::ProcessResult;
@@ -222,7 +220,7 @@ public:
   /// @brief Prepares a test.
   /// @param test Test to run.
   /// @param tools Programs it needs.
-  Run(const LangTest& test, const Tools& tools) : test_(test), tools_(tools) {
+  Run(LangTest test, const Tools& tools) : test_(std::move(test)), tools_(tools) {
     if (test_.source.empty())
       return;
     test_.entry = dir_.path() / (test_.is_test_files ? "example_test.sl" : "example.sl");
@@ -404,10 +402,10 @@ std::optional<ProcessResult> Run::completed(std::expected<ProcessResult, std::st
 std::optional<ProcessResult> Run::compile(std::vector<std::string> command) {
   // A test of another rule may declare what it does not use.
   if (command.front() == "build" && !expects_unused())
-    command.push_back("--allow-unused");
+    command.emplace_back("--allow-unused");
   command.insert(command.begin(), tools_.slangc.string());
   command.insert(command.end(), test_.flags.begin(), test_.flags.end());
-  command.push_back("--error-format=short");
+  command.emplace_back("--error-format=short");
   command.push_back(test_.entry.string());
   if (tools_.worker != nullptr && command.size() > 1 &&
       (command[1] == "check" || command[1] == "build")) {
@@ -582,7 +580,7 @@ const fs::path& Run::executable(int level) {
     command.push_back(tools_.sanitizer);
   // Arithmetic that does not fit wraps in an optimised build, unless told.
   if (test_.kind == Kind::Trap)
-    command.push_back("--overflow-checks");
+    command.emplace_back("--overflow-checks");
   const auto built = compile(std::move(command));
   if (!built)
     return at->second;

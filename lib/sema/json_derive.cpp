@@ -57,7 +57,7 @@ public:
   }
 
   /// @brief Builds `callee(args...)?`.
-  const ast::Expr* try_call(const ast::Expr* callee, std::vector<const ast::Expr*> args) {
+  const ast::Expr* try_call(const ast::Expr* callee, const std::vector<const ast::Expr*>& args) {
     return expr(ast::TryExpr{
         .target =
             expr(ast::CallExpr{.callee = callee, .options = {}, .args = arena_.alloc_span(args)})});
@@ -101,7 +101,8 @@ public:
                                   const std::vector<std::string_view>& names,
                                   const std::vector<std::vector<std::string_view>>& bindings,
                                   const std::vector<const ast::BlockStmt*>& blocks) {
-    const auto path_pattern = [this](std::string_view name, std::vector<const ast::Pattern*> subs) {
+    const auto path_pattern = [this](std::string_view name,
+                                     const std::vector<const ast::Pattern*>& subs) {
       std::vector<std::string_view> path{arena_.intern(name)};
       const bool has_parens = !subs.empty();
       return arena_.make<ast::Pattern>(
@@ -115,7 +116,7 @@ public:
       std::vector<const ast::Pattern*> subs;
       for (const std::string_view binding : bindings[i])
         subs.push_back(path_pattern(binding, {}));
-      arms.push_back(ast::MatchArm{.pattern = path_pattern(names[i], std::move(subs)),
+      arms.push_back(ast::MatchArm{.pattern = path_pattern(names[i], subs),
                                    .block_body = blocks[i],
                                    .expr_body = nullptr,
                                    .span = span_});
@@ -168,8 +169,8 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
   }
 
   std::vector<const ast::Expr*> steps;
-  const auto on_writer = [&](std::string_view method, std::vector<const ast::Expr*> args) {
-    steps.push_back(b.try_call(b.field(writer, method), std::move(args)));
+  const auto on_writer = [&](std::string_view method, const std::vector<const ast::Expr*>& args) {
+    steps.push_back(b.try_call(b.field(writer, method), args));
   };
   const auto finish = [&] {
     out.code = b.expr(ast::BlockExpr{.label = {}, .block = b.block(steps)});
@@ -256,13 +257,14 @@ JsonDerivation derive_json(ast::BumpArena& arena, const HirModule& mod,
     std::vector<const ast::BlockStmt*> arms;
     for (const auto& variant : variants) {
       std::vector<std::string_view> held;
+      held.reserve(variant.payload.size());
       for (std::size_t i = 0; i < variant.payload.size(); ++i) {
         // `$` cannot appear in source, so these hide nothing.
         held.push_back(arena.intern(support::format("$held{}", i)));
       }
       std::vector<const ast::Expr*> calls;
-      const auto call = [&](std::string_view method, std::vector<const ast::Expr*> args) {
-        calls.push_back(b.try_call(b.field(writer, method), std::move(args)));
+      const auto call = [&](std::string_view method, const std::vector<const ast::Expr*>& args) {
+        calls.push_back(b.try_call(b.field(writer, method), args));
       };
       call("begin_object", {});
       call("field", {b.text("type"), b.text(variant.name)});

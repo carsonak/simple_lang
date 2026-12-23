@@ -56,7 +56,7 @@ bool starts_with_kw(std::string_view sv, std::string_view kw) noexcept {
     return false;
   if (sv.size() == kw.size())
     return true;
-  const unsigned char next = static_cast<unsigned char>(sv[kw.size()]);
+  const auto next = static_cast<unsigned char>(sv[kw.size()]);
   return std::isalnum(next) == 0 && next != '_';
 }
 

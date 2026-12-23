@@ -49,7 +49,7 @@ llvm::Value* IrEmitter::make_slang_str(std::string_view text) {
 }
 
 llvm::FunctionCallee IrEmitter::rt_fn(std::string_view name, llvm::Type* ret,
-                                      std::vector<llvm::Type*> params) {
+                                      const std::vector<llvm::Type*>& params) {
   auto* ft = llvm::FunctionType::get(ret, params, false);
   llvm::FunctionCallee callee =
       mod_.getOrInsertFunction(llvm::StringRef(name.data(), name.size()), ft);

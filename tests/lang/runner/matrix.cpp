@@ -36,7 +36,7 @@ template <typename T, typename Read>
 bool read_values(std::string_view text, Read read, std::vector<T>& out) {
   out.clear();
   for (const auto part : std::views::split(text, ',')) {
-    const auto value = read(std::string_view(part));
+    const std::optional<T> value = read(std::string_view(part));
     if (!value)
       return false;
     out.push_back(*value);

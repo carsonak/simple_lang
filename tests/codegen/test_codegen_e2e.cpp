@@ -696,6 +696,7 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
   int64_t shared_sum = 0;
   slang_rt_wg_add(wg, 4);
   std::vector<std::thread> threads;
+  threads.reserve(4);
   for (int i = 0; i < 4; ++i) {
     threads.emplace_back([&]() {
       slang_rt_sem_acquire(sem);

@@ -234,7 +234,7 @@ void Generator::match_statement() {
       variables_.push_back({name, part, false});
     }
     if (!names.empty())
-      names = "(" + names + ")";
+      names = std::format("({})", names);
     block(std::format("{}.V{}{} =>", type.name, v, names));
     variables_.resize(known);
   }

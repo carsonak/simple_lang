@@ -1,0 +1,7 @@
+# In tests, on top of ../.clang-tidy:
+# - `CHECK(text == "")` shows the text when it fails, and `CHECK(text.empty())` does not.
+# - The check for optionals does not know that REQUIRE() ends the test.
+InheritParentConfig: true
+Checks: >-
+  -readability-container-size-empty,
+  -bugprone-unchecked-optional-access

@@ -30,7 +30,7 @@ private:
 
 TestCoroutine add_one(int& sum, int& living) {
   const Counted here(living);
-  co_await yield_turn();
+  co_await YieldTurn();
   ++sum;
 }
 

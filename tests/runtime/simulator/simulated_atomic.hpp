@@ -29,6 +29,7 @@ concept AtomicBits = std::integral<T> && !std::same_as<T, bool>;
 /// @brief A value that threads share without a lock, with the operations and signatures of
 ///        `std::atomic`.
 /// @tparam T Type of the value.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): as std::atomic
 template <AtomicValue T> class Atomic {
 public:
   /// @brief Type of the value.
@@ -36,7 +37,7 @@ public:
   /// @brief What is added to it: a number of elements for a pointer.
   using difference_type = std::conditional_t<std::is_pointer_v<T>, std::ptrdiff_t, value_type>;
   /// Like the real one for these types.
-  static constexpr bool is_always_lock_free = true;
+  static constexpr bool is_always_lock_free = true; // NOLINT(readability-identifier-naming)
 
   /// @brief Starts as zero, null or false.
   constexpr Atomic() noexcept = default;
@@ -152,9 +153,10 @@ public:
   }
 
   /// @brief load().
+  // NOLINTNEXTLINE(google-explicit-constructor): as std::atomic
   operator T() const noexcept {
     return load();
-  } // NOLINT: as std::atomic
+  }
 
   /// @brief store().
   /// @param desired New value.

@@ -86,17 +86,18 @@ SLANG_RT_UNWATCHED void on_invalid_access(int /*signal*/, siginfo_t* info, void*
   }
   slang_rt_stdout_rescue();
   // Only what is safe in a signal handler: no formatting, no allocation.
-  constexpr char message[] = "panic[RT0017]: stack overflow: calls are nested too deeply, or local "
-                             "arrays are too large\n";
+  constexpr char kMessage[] =
+      "panic[RT0017]: stack overflow: calls are nested too deeply, or local "
+      "arrays are too large\n";
 #if defined(__linux__)
   // ThreadSanitizer replaces write() and abort() with functions of its own.
-  (void)::syscall(SYS_write, STDERR_FILENO, message, sizeof message - 1);
+  (void)::syscall(SYS_write, STDERR_FILENO, kMessage, sizeof kMessage - 1);
   // It also blocks every signal while a handler runs.
   constexpr std::uint64_t kAbort = std::uint64_t{1} << (SIGABRT - 1U);
   (void)::syscall(SYS_rt_sigprocmask, SIG_UNBLOCK, &kAbort, nullptr, sizeof kAbort);
   (void)::syscall(SYS_tgkill, ::syscall(SYS_getpid), ::syscall(SYS_gettid), SIGABRT);
 #else
-  (void)!::write(STDERR_FILENO, message, sizeof message - 1);
+  (void)!::write(STDERR_FILENO, kMessage, sizeof kMessage - 1);
 #endif
   std::abort();
 }
@@ -145,7 +146,7 @@ private:
 extern "C" {
 
 void slang_rt_stack_watch(void) {
-  static thread_local const HandlerStack stack;
+  static thread_local const HandlerStack kStack;
   static std::once_flag installed;
   std::call_once(installed, [] {
     struct sigaction action{};

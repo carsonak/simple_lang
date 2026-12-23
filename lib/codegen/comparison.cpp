@@ -32,6 +32,20 @@ namespace slang::codegen {
 
 using namespace slang::hir;
 
+namespace {
+
+/// @brief The name under which the methods of a type are declared.
+/// @param type Any type.
+/// @return Name of a struct or an enum; null for the others.
+const std::string* name_of(const Type& type) {
+  if (const auto* st = std::get_if<StructType>(&type.kind))
+    return &st->name;
+  const auto* en = std::get_if<EnumType>(&type.kind);
+  return en != nullptr ? &en->name : nullptr;
+}
+
+} // namespace
+
 bool Comparison::is_compared_by_parts(TypeId type) const {
   const auto& kind = e_.hir_.types.get(type).kind;
   return std::holds_alternative<StructType>(kind) || std::holds_alternative<EnumType>(kind) ||
@@ -104,13 +118,10 @@ llvm::Value* Comparison::emit_compare_at(TypeId type, llvm::Value* a, llvm::Valu
 
 std::optional<llvm::Value*> Comparison::emit_operator(TypeId type, std::string_view name,
                                                       std::vector<llvm::Value*> args) {
-  const auto& kind = e_.hir_.types.get(type).kind;
-  const auto* st = std::get_if<StructType>(&kind);
-  const auto* en = std::get_if<EnumType>(&kind);
-  if (st == nullptr && en == nullptr)
+  const std::string* owner = name_of(e_.hir_.types.get(type));
+  if (owner == nullptr)
     return std::nullopt;
-  const auto it =
-      e_.fn_map_.find(support::format("{}.{}", st != nullptr ? st->name : en->name, name));
+  const auto it = e_.fn_map_.find(support::format("{}.{}", *owner, name));
   if (it == e_.fn_map_.end())
     return std::nullopt;
   if (e_.fn_meta_.at(it->first)->allocates)
@@ -120,14 +131,14 @@ std::optional<llvm::Value*> Comparison::emit_operator(TypeId type, std::string_v
 
 void Comparison::emit_borrowed_forms(TypeId& type, std::vector<llvm::Value*>& places) {
   const TypeId owner = type;
+  const std::string* owner_name = name_of(e_.hir_.types.get(owner));
+  if (owner_name == nullptr)
+    return;
   for (llvm::Value*& place : places) {
     const auto form = emit_operator(owner, "op borrow", {place});
     if (!form.has_value())
       return;
-    const auto* st = std::get_if<StructType>(&e_.hir_.types.get(owner).kind);
-    const auto* en = std::get_if<EnumType>(&e_.hir_.types.get(owner).kind);
-    type = e_.fn_meta_.at(support::format("{}.op borrow", st != nullptr ? st->name : en->name))
-               ->ret_type;
+    type = e_.fn_meta_.at(support::format("{}.op borrow", *owner_name))->ret_type;
     place = e_.spill(*form, "form");
   }
 }
@@ -165,6 +176,7 @@ void Comparison::emit_each_part(TypeId type, const std::vector<llvm::Value*>& pl
   llvm::Type* lowered = e_.lower_type(type);
   const auto each = [&](auto&& make) {
     std::vector<llvm::Value*> values;
+    values.reserve(places.size());
     for (llvm::Value* place : places)
       values.push_back(make(place));
     return values;
@@ -188,6 +200,7 @@ void Comparison::emit_each_part(TypeId type, const std::vector<llvm::Value*>& pl
         continue;
       }
       std::vector<llvm::Value*> copies;
+      copies.reserve(words.size());
       for (llvm::Value* word : words)
         copies.push_back(e_.spill(
             PackedEmitter(e_).field_of_word(word, packed_offset(e_.hir_, owner, i), part), "bits"));
@@ -251,6 +264,7 @@ void Comparison::emit_each_element(TypeId elem, const std::vector<llvm::Value*>&
   e_.builder_.CreateCondBr(e_.builder_.CreateICmpULT(i, count), body, done);
   e_.builder_.SetInsertPoint(body);
   std::vector<llvm::Value*> places;
+  places.reserve(data.size());
   for (llvm::Value* first : data)
     places.push_back(e_.builder_.CreateGEP(type, first, {i}));
   visit.part(elem, places, {});

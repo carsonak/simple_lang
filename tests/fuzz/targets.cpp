@@ -294,7 +294,7 @@ std::string check_text(const std::string& text, Tally* stages) {
   std::ostringstream out;
   std::ostringstream err;
   const int status = compile(driver::Command::Build, text, out, err, driver::Emit::Ir);
-  const std::string errors = err.str();
+  std::string errors = err.str();
   if (stages != nullptr)
     ++(*stages)[stage_of(errors)];
   // Codes are for mistakes in the program. Any error after sema, also one from the verifier of the

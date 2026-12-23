@@ -239,7 +239,7 @@ void Generics::unify_generic(const ast::TypeNode* pat, TypeId actual,
       unify_generic(nt->generic_args[0], chan->elem, names, out);
     } else if (const auto* simd = std::get_if<SimdType>(&kind)) {
       const SimdType sv = *simd;
-      if (nt->generic_args.size() >= 1)
+      if (!nt->generic_args.empty())
         unify_generic(nt->generic_args[0], sv.elem, names, out);
       if (nt->generic_args.size() >= 2) {
         if (const auto* lname = std::get_if<ast::NamedType>(&nt->generic_args[1]->kind);

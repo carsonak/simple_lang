@@ -3,20 +3,20 @@
 
 #include "batch_worker.hpp"
 
+#include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <csignal>
 #include <cstring>
-#include <errno.h>
 #include <fcntl.h>
 #include <format>
 #include <poll.h>
-#include <signal.h>
 #include <spawn.h>
 #include <string_view>
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char** environ;
+extern char** environ; // NOLINT(readability-redundant-declaration): glibc declares it
 
 namespace slang::lang_test {
 

@@ -106,7 +106,7 @@ TEST_CASE("A task that yields lets every other one run first", "[coro][sim]") {
         int turns = 0;
         while (!has_run) {
           SIM_CHECK(++turns < 3);
-          co_await yield_turn();
+          co_await YieldTurn();
         }
         SIM_CHECK(co_await join(task));
       }();

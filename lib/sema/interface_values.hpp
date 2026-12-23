@@ -64,7 +64,7 @@ public:
   /// @param site The call.
   /// @return The call; for a type parameter, one that never becomes code.
   std::unique_ptr<HirExpr> call(TypeId self, std::unique_ptr<HirExpr> recv, std::string_view method,
-                                CallSite site);
+                                const CallSite& site);
 
   /// @brief Turns a receiver into the pointer that a method takes.
   /// @param recv A pointer to an interface, or the place behind one.

@@ -54,7 +54,6 @@ public:
   /// @return Nothing, or a message when the IR is not valid.
   std::expected<void, std::string> emit();
 
-public:
   /// @brief Emits an internal helper function without disturbing the current one.
   /// @param name Symbol name.
   /// @param ret Return type.
@@ -315,7 +314,7 @@ public:
   /// @param params Input parameter.
   /// @return Emitted value or status.
   llvm::FunctionCallee rt_fn(std::string_view name, llvm::Type* ret,
-                             std::vector<llvm::Type*> params);
+                             const std::vector<llvm::Type*>& params);
 
   /// @brief Returns the last line of a trap's message: where the expression being emitted is, as
   ///        `file:line:column`.

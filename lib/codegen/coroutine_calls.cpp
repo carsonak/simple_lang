@@ -83,6 +83,7 @@ llvm::Value* CoroutineCalls::emit_operation(std::string_view name,
                                             llvm::function_ref<void()> on_cancel) {
   llvm::IRBuilder<>& b = e_.builder_;
   std::vector<llvm::Type*> types;
+  types.reserve(args.size());
   for (llvm::Value* arg : args)
     types.push_back(arg->getType());
   if (!e_.in_coro_) {
@@ -166,6 +167,7 @@ llvm::Value* CoroutineCalls::emit_descriptor_call(llvm::Value* descriptor,
   };
   llvm::Type* type = e_.lower_type(result);
   std::vector<llvm::Type*> params;
+  params.reserve(args.size());
   for (llvm::Value* arg : args)
     params.push_back(arg->getType());
   auto* plain_type = llvm::FunctionType::get(type, params, false);

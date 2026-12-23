@@ -175,6 +175,7 @@ TEST_CASE("each simulated thread has its own slot", "[simulator]") {
       pause.store(1);
       SIM_CHECK(First::get() == &mine);
       SIM_CHECK(Second::get() == nullptr);
+      First::set(nullptr);
     };
     sim::run_together(use_slot, use_slot);
     SIM_CHECK(First::get() == nullptr);

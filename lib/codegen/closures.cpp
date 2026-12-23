@@ -24,6 +24,7 @@ using namespace slang::hir;
 
 void IrEmitter::emit_capture_unpack(const HirFunction& fn) {
   std::vector<llvm::Type*> fields;
+  fields.reserve(fn.capture_unpack_locals.size());
   for (const LocalId id : fn.capture_unpack_locals)
     fields.push_back(storage_type(fn.locals[id].type));
   auto* env_ty = llvm::StructType::get(ctx_, fields);
@@ -74,6 +75,7 @@ llvm::Value* IrEmitter::emit_closure(const HirClosure& e) {
   if (!e.captures.empty()) {
     const auto values = emit_operands(e.captures);
     std::vector<llvm::Type*> fields;
+    fields.reserve(e.captures.size());
     for (const auto& capture : e.captures)
       fields.push_back(storage_type(capture->type));
     auto* env_ty = llvm::StructType::get(ctx_, fields);

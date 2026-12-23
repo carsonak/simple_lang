@@ -93,7 +93,7 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             members.reserve(t.generic_args.size());
             for (const ast::TypeNode* ga : t.generic_args)
               members.push_back(part(ga));
-            return whole(mod_.types.intern_union(std::move(members)));
+            return whole(mod_.types.intern_union(members));
           }
           if (name == "Simd") {
             if (t.generic_args.size() != 2) {

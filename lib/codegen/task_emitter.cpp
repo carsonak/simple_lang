@@ -159,6 +159,7 @@ llvm::Function* TaskEmitter::emit_wrapper(const HirCall& call, TypeId result,
   e_.builder_.SetInsertPoint(llvm::BasicBlock::Create(e_.ctx_, "entry", wrapper));
   e_.active_region_slot_ = e_.create_entry_alloca(e_.ptr_ty_, "__active_region");
   std::vector<llvm::AllocaInst*> slots;
+  slots.reserve(args.size());
   for (llvm::Value* arg : args)
     slots.push_back(e_.create_entry_alloca(arg->getType(), "arg"));
 
@@ -179,6 +180,7 @@ llvm::Function* TaskEmitter::emit_wrapper(const HirCall& call, TypeId result,
   // From here on the called function owns the arguments; the function value stays ours.
   e_.cleanups_.resize(is_indirect ? 1 : 0);
   std::vector<llvm::Value*> passed;
+  passed.reserve(args.size());
   for (std::size_t i = 0; i < args.size(); ++i)
     passed.push_back(e_.builder_.CreateLoad(args[i]->getType(), slots[i]));
   llvm::Value* value = nullptr;

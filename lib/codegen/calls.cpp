@@ -367,6 +367,7 @@ llvm::Value* CallEmitter::emit_indirect_call(llvm::Value* fn_val,
   std::vector<llvm::Value*> full_args{e_.builder_.CreateExtractValue(fn_val, 1)};
   full_args.insert(full_args.end(), args.begin(), args.end());
   std::vector<llvm::Type*> params;
+  params.reserve(full_args.size());
   for (llvm::Value* a : full_args)
     params.push_back(a->getType());
   return e_.builder_.CreateCall(llvm::FunctionType::get(e_.lower_type(ret), params, false),

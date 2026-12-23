@@ -66,6 +66,7 @@ private:
   void load_all(module::ModuleNode root) {
     graph_[root.name] = std::move(root);
     // Loading a module adds its imports to the queue.
+    // NOLINTNEXTLINE(modernize-loop-convert): it grows in the loop
     for (std::size_t i = 0; i < queue_.size(); ++i) {
       const Import import = queue_[i];
       if (!graph_.contains(import.to))

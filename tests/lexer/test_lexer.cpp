@@ -235,7 +235,7 @@ TEST_CASE("Lexer handles stateful f-strings with expressions, format specs, brac
           "[lexer][fstring]") {
   DiagnosticEngine diag;
   const auto toks = lex_text(
-      "f\"val={x + 1:x}, b62={n:z}, {{braces}}, nested={f\"inner={p.{ a: 1 }:>4}\"}\" f", diag);
+      R"(f"val={x + 1:x}, b62={n:z}, {{braces}}, nested={f"inner={p.{ a: 1 }:>4}"}" f)", diag);
   CHECK_FALSE(diag.has_errors());
 
   const std::vector<TokenKind> expected_kinds = {

@@ -33,7 +33,7 @@ std::string NameLookup::resolve_local_or_qualified(std::string_view name) const 
            const_decls_.contains(key) || alias_decls_.contains(key) ||
            interface_decls_.contains(key);
   };
-  const std::string own = qualify_name(cur_module_prefix_, name);
+  std::string own = qualify_name(cur_module_prefix_, name);
   if (declared(own))
     return own;
   if (ast::is_prelude_name(name)) {

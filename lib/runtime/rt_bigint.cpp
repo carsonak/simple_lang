@@ -60,6 +60,7 @@ template <class Float> int32_t parse_float(std::string_view text, Float& out) {
     text.remove_prefix(1);
   const char* const end = text.data() + text.size();
   Float value{};
+  // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): `end` is its end
   const auto res = std::from_chars(text.data(), end, value);
   if (res.ptr != end || (res.ec != std::errc{} && res.ec != std::errc::result_out_of_range))
     return -1;

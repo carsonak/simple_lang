@@ -122,7 +122,7 @@ TestCoroutine lock_both_slowly(Mutex& first, Mutex& second, sync::Atomic<int>& h
   SIM_CHECK(co_await lock(first));
   have_one.fetch_add(1);
   while (have_one.load() < 2)
-    co_await yield_turn();
+    co_await YieldTurn();
   if (co_await lock(second))
     second.release();
   else

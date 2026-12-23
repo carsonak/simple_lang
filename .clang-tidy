@@ -6,10 +6,12 @@
 # avoid-c-arrays also means `std::unique_ptr<T[]>`, macro-to-enum the C headers of the
 # runtime, use-designated-initializers every row of a table such as the keywords, and
 # use-std-print the last words of a program that has failed, which must not allocate.
+# bugprone-branch-clone finds the lists of types where neighbours are treated alike.
 # concurrency-mt-unsafe is about getenv(), and nothing here changes the environment.
 Checks: >-
   -*,
   bugprone-*,
+  -bugprone-branch-clone,
   -bugprone-easily-swappable-parameters,
   -bugprone-exception-escape,
   -bugprone-multi-level-implicit-pointer-conversion,
@@ -100,11 +102,14 @@ CheckOptions:
   readability-identifier-naming.ConstexprVariablePrefix: k
   readability-identifier-naming.GlobalConstantCase: CamelCase
   readability-identifier-naming.GlobalConstantPrefix: k
+  # `static const` in a function
+  readability-identifier-naming.StaticConstantCase: CamelCase
+  readability-identifier-naming.StaticConstantPrefix: k
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
   # Enumerators in the C headers of the runtime
   readability-identifier-naming.EnumConstantIgnoredRegexp: 'SLANG_.*'
-  # Given by the sanitizers
-  readability-identifier-naming.FunctionIgnoredRegexp: '__(asan|lsan|tsan|sanitizer)_.*'
+  # Given by the sanitizers, and by LLVM
+  readability-identifier-naming.FunctionIgnoredRegexp: '__(asan|lsan|tsan|sanitizer)_.*|isRequired'
   bugprone-reserved-identifier.AllowedIdentifiers: '__(asan|lsan|tsan|sanitizer)_.*'
   # `(void)` says that a result is left out on purpose
   bugprone-unused-return-value.AllowCastToVoid: true

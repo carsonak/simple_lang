@@ -48,19 +48,19 @@ SpecRules rules_of(const TypeTable& types, TypeId type) {
 } // namespace
 
 void FormatSpecs::check(const ast::FormatSpec& spec, TypeId type) {
-  auto& mod_ = queries_.mod_;
+  auto& mod = queries_.mod_;
   // What an instance puts there decides for a type parameter.
-  if (type == mod_.types.error_ty() || queries_.is_type_param(type))
+  if (type == mod.types.error_ty() || queries_.is_type_param(type))
     return;
-  const SpecRules rules = rules_of(mod_.types, type);
-  const std::string name = mod_.types.to_string(type);
+  const SpecRules rules = rules_of(mod.types, type);
+  const std::string name = mod.types.to_string(type);
   std::string what;
   std::string hint;
   if (spec.type != '\0' && spec.type != 'r' && !rules.kinds.contains(spec.type)) {
     what = support::format("the format '{}' is not for values of type '{}'", spec.type, name);
     hint = rules.shown.empty() ? "only a width and 'r' are possible here"
                                : support::format("it takes {}", rules.shown);
-    if (mod_.types.is_integer(type) && std::string_view("feE").contains(spec.type))
+    if (mod.types.is_integer(type) && std::string_view("feE").contains(spec.type))
       hint += "; 'x as f64' makes a number with a fraction";
   } else if (spec.precision.has_value() && !rules.has_precision) {
     what = support::format("a value of type '{}' has no digits after a point", name);
