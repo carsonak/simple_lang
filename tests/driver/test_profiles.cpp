@@ -88,7 +88,7 @@ TEST_CASE("Wrong profiles and settings are errors", "[driver][profile]") {
   auto unknown = parse({"build", "--profile=relaese", "a.sl"});
   const auto none = apply_build_settings(unknown, nullptr);
   REQUIRE_FALSE(none.has_value());
-  CHECK(none.error().find("did you mean 'release'") != std::string::npos);
+  CHECK(none.error().contains("did you mean 'release'"));
 
   const auto cycle = manifest("[profile.a]\ninherits = \"b\"\n[profile.b]\ninherits = \"a\"\n");
   auto a = parse({"build", "--profile=a", "a.sl"});
@@ -107,5 +107,5 @@ TEST_CASE("Wrong profiles and settings are errors", "[driver][profile]") {
   }
   const auto hint =
       slang::module::parse_manifest("[package]\nname = \"p\"\n[build]\nopt-levle = 2\n");
-  CHECK(hint.error().find("did you mean 'opt-level'") != std::string::npos);
+  CHECK(hint.error().contains("did you mean 'opt-level'"));
 }

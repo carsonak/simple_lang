@@ -10,6 +10,8 @@
 #   LINT_INCLUDERS=1     every source that includes a changed header, instead of one
 #   CXX=<c++>    compiler whose options are used (default clang++-21)
 #   JOBS=<n>     sources to check at once (default: all cores)
+#   LINT_CACHE=<directory>  answers about sources that have not changed, see
+#                scripts/cached_tidy.py; off to look at every source again
 # Findings go to standard output, each once although many sources include a header, and so do the
 # names of sources that clang-tidy could not compile, since it did not check those.
 # Exit status: 0 without findings, 1 with some, 2 when it could not run.
@@ -92,19 +94,10 @@ for entry in json.load(open(sys.argv[1])):
 json.dump(list(once.values()), open(sys.argv[2], "w"))
 EOF
 
-# One log for each source; a source that no target builds has no options and is only named
-# clang-tidy brings the headers of the compiler, but not those of the sanitizers
-sanitizer_headers="$("$CXX" -print-resource-dir)/include"
-export logs commands sanitizer_headers
-xargs -P "${JOBS:-$(nproc)}" -I{} bash -c '
-  file="$1"
-  grep -qF "/$file\"" "$commands/compile_commands.json" || {
-    echo "$file" >> "$logs/unbuilt"
-    exit 0
-  }
-  clang-tidy --quiet -p "$commands" --extra-arg=-idirafter "--extra-arg=$sanitizer_headers" "$file" > "$logs/${file//\//.}.txt" 2>&1 ||
-    echo "$file" >> "$logs/failed"
-' _ {} <<< "$sources"
+# One log for each source. clang-tidy brings the headers of the compiler, but not those of the
+# sanitizers.
+scripts/cached_tidy.py "$commands" "$logs" --extra-arg=-idirafter \
+  "--extra-arg=$("$CXX" -print-resource-dir)/include" <<< "$sources" || exit 2
 
 findings="$logs/findings.txt"
 # What the analyzer says about headers of the system, or of libraries fetched into the

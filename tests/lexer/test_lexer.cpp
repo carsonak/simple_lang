@@ -309,10 +309,10 @@ TEST_CASE("Lexer reports structured caret diagnostics for malformed tokens and r
 
   std::ostringstream rendered;
   render_diagnostic(diag.diagnostics().front(), buf, rendered, 0);
-  CHECK(rendered.str().find("^~~~~") != std::string::npos);
+  CHECK(rendered.str().contains("^~~~~"));
 
-  CHECK(log_sink.str().find("[debug][lexer] begin tokenize_all") != std::string::npos);
-  CHECK(log_sink.str().find("[debug][lexer] end tokenize_all") != std::string::npos);
+  CHECK(log_sink.str().contains("[debug][lexer] begin tokenize_all"));
+  CHECK(log_sink.str().contains("[debug][lexer] end tokenize_all"));
 }
 
 TEST_CASE("Names may use letters beyond ASCII, in normal form C", "[lexer][unicode]") {

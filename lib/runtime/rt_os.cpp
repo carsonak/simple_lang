@@ -37,7 +37,7 @@ std::string to_cstr(const char* p, int64_t len) {
 /// @param path Path to check.
 /// @return True when the path must be rejected with `EINVAL`.
 bool has_nul(const std::string& path) noexcept {
-  return path.find('\0') != std::string::npos;
+  return path.contains('\0');
 }
 
 /// @brief Repeats a system call for as long as a signal interrupts it.

@@ -84,12 +84,9 @@ bool is_stmt_like(std::string_view sv) noexcept {
 /// @param sv Trimmed statement snippet.
 /// @return `true` if `var`/`const` or assignment without `print` side effects.
 bool is_persistent_binding(std::string_view sv) noexcept {
-  if (sv.find("print(") != std::string_view::npos ||
-      sv.find("println(") != std::string_view::npos ||
-      sv.find("eprint(") != std::string_view::npos ||
-      sv.find("eprintln(") != std::string_view::npos) {
+  // Also those that begin with `e`
+  if (sv.contains("print(") || sv.contains("println("))
     return false;
-  }
   if (starts_with_kw(sv, "var") || starts_with_kw(sv, "const"))
     return true;
   // Also persist simple/compound assignments (`x = 5;`, `x += 1;`, `p.x = 2;`)
@@ -409,7 +406,8 @@ int ReplSession::eval_line(std::string_view input, std::ostream& out, std::ostre
     }
   }
 
-  const bool is_void = (res_ty == hir::kInvalidTypeId || res_ty == probe_hir->types.void_ty());
+  const bool is_void =
+      !probe_hir || res_ty == hir::kInvalidTypeId || res_ty == probe_hir->types.void_ty();
   std::string exec_src = build_preamble();
   if (is_void) {
     exec_src += support::format("fun {}() -> i64 {{\n", fn_name);

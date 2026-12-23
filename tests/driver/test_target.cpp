@@ -52,11 +52,11 @@ Outcome drive(Command command, Emit emit, const std::string& target, const std::
 TEST_CASE("target: IR for another 64-bit system names it", "[driver][target]") {
   const Outcome o = drive(Command::Build, Emit::Ir, "aarch64-linux-gnu");
   REQUIRE(o.status == 0);
-  CHECK(o.out.find("target triple = \"aarch64-unknown-linux-gnu\"") != std::string::npos);
+  CHECK(o.out.contains("target triple = \"aarch64-unknown-linux-gnu\""));
   // The next build without --target is for this machine again.
   const Outcome host = drive(Command::Build, Emit::Ir, "");
   REQUIRE(host.status == 0);
-  CHECK(host.out.find("aarch64") == std::string::npos);
+  CHECK(!host.out.contains("aarch64"));
 }
 
 TEST_CASE("target: sizes and alignments are those of the target", "[driver][target]") {
@@ -67,16 +67,15 @@ TEST_CASE("target: sizes and alignments are those of the target", "[driver][targ
         .out;
   };
   // IBM Z aligns nothing to more than 8 bytes, whatever this machine does.
-  CHECK(layout_for("s390x-linux-gnu").find("struct Wide: size 24, align 8") != std::string::npos);
-  CHECK(layout_for("x86_64-linux-gnu").find("struct Wide: size 32, align 16") != std::string::npos);
-  CHECK(layout_for("aarch64-linux-gnu").find("struct Wide: size 32, align 16") !=
-        std::string::npos);
+  CHECK(layout_for("s390x-linux-gnu").contains("struct Wide: size 24, align 8"));
+  CHECK(layout_for("x86_64-linux-gnu").contains("struct Wide: size 32, align 16"));
+  CHECK(layout_for("aarch64-linux-gnu").contains("struct Wide: size 32, align 16"));
 }
 
 TEST_CASE("target: unknown, 32-bit and unusable choices are refused", "[driver][target]") {
   const Outcome typo = drive(Command::Build, Emit::Ir, "arch64-linux");
   CHECK(typo.status == 2);
-  CHECK(typo.err.find("did you mean 'aarch64'") != std::string::npos);
+  CHECK(typo.err.contains("did you mean 'aarch64'"));
 
   CHECK(drive(Command::Build, Emit::Ir, "armv7-linux-gnueabihf").status == 2);
   CHECK(drive(Command::Run, Emit::Exe, "aarch64-linux-gnu").status == 2);
