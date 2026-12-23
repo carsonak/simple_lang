@@ -7,7 +7,8 @@
 /// What always holds: a FrameMemory is used by its own thread only, so it needs no lock. A block
 /// may be freed on another worker than it came from; it then stays there.
 ///
-/// With AddressSanitizer nothing is kept, or it would miss the use of a freed frame.
+/// With AddressSanitizer nothing is kept, or it would miss the use of a freed frame. Nor with
+/// ThreadSanitizer: a task that gets the frame of another would seem to race with it.
 #ifndef SLANG_RUNTIME_CORO_FRAME_MEMORY_HPP
 #define SLANG_RUNTIME_CORO_FRAME_MEMORY_HPP
 

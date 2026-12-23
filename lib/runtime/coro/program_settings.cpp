@@ -4,7 +4,6 @@
 #include "program_settings.hpp"
 
 #include "../target_constants.hpp"
-#include "race_view.hpp"
 #include "usable_cores.hpp"
 
 #include <algorithm>
@@ -38,9 +37,8 @@ SchedulerSettings read_program_settings() {
 
   SchedulerSettings settings;
   const std::int64_t workers = number_from_environment("SLANG_WORKERS").value_or(0);
-  settings.limits.cores = workers > 0
-                              ? static_cast<std::uint32_t>(std::min(workers, kMostWorkers))
-                              : std::max(usable_cores(), kHasRaceDetector ? kFewestWorkers : 1U);
+  settings.limits.cores =
+      workers > 0 ? static_cast<std::uint32_t>(std::min(workers, kMostWorkers)) : usable_cores();
   settings.limits.most_threads = static_cast<std::size_t>(std::max<std::int64_t>(
       number_from_environment("SLANG_MAX_THREADS").value_or(kHasSmallAddressSpace ? 1'000 : 10'000),
       0));

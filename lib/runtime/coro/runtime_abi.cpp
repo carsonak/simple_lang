@@ -163,10 +163,9 @@ void* slang_rt_task_result(SlangTask* task) {
 void slang_rt_task_start(SlangTask* task, SlangFrame* frame) {
   on_task_started();
   Task& started = *unwrap(task);
-  FrameHeader& first = *unwrap(frame);
-  first.task = &started;
-  started.private_.frame = &first;
-  program_scheduler().submit(started, Placement::Next);
+  Scheduler& scheduler = program_scheduler();
+  started.set_first_function(*unwrap(frame), scheduler.settings().limits.stack_bytes);
+  scheduler.submit(started, Placement::Next);
 }
 
 int32_t slang_rt_task_is_done(const SlangTask* task) {

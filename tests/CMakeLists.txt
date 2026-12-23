@@ -159,6 +159,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
+    add_subdirectory(runtime/race)
     # The concurrency runtime under simulated threads. Its sources are listed in
     # runtime/simulator/CMakeLists.txt; slang_rt must not be linked here.
     add_subdirectory(runtime/simulator)

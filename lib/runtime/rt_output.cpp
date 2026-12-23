@@ -1,6 +1,7 @@
 /// @file
 /// @brief Printing to stdout, through a buffer, and to stderr.
 
+#include "coro/race_view.hpp"
 #include "rt_format.hpp"
 #include "rt_unwatched.hpp"
 
@@ -174,6 +175,10 @@ thread_local Kept t_kept;
 extern "C" {
 
 void slang_rt_print_begin(SlangString* out) {
+  if constexpr (slang::rt::kHasRaceDetector) {
+    *out = SlangString{}; // nothing is kept: tasks in no order would share it
+    return;
+  }
   // A `fmt` method may print while its value is printed: it finds nothing.
   *out = SlangString{.data = std::exchange(t_kept.data, nullptr),
                      .length = 0,
@@ -193,7 +198,7 @@ void slang_rt_print_end(SlangString* text, int32_t newline, int32_t to_stderr) {
   } else {
     check_written(output().print(bytes));
   }
-  if (t_kept.data == nullptr && text->cap <= kMostKept) {
+  if (!slang::rt::kHasRaceDetector && t_kept.data == nullptr && text->cap <= kMostKept) {
     t_kept.data = text->data;
     t_kept.cap = text->cap;
   } else {

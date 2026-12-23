@@ -52,7 +52,7 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 - **Try first**: an operation on a descriptor, such as `slang_rt_io_try_read`, is tried at once, and tells in `seen` how often the descriptor had become ready before the try. Only when nothing was there does `slang_rt_io_wait` wait for a change since `seen`. A change in between is therefore never missed.
 - **Descriptors** are registered once, for both sides, when first waited for. Only the owner closes one, when nobody waits for it. Its `Descriptor` is used again but never freed, because an event for it may still be on its way.
 - **Another program** is a descriptor too (a `pidfd`), which is ready when the program has ended. Waiting for one needed no change in the scheduler.
-- **Another system** needs an implementation of `poller.hpp`, `system_io.hpp` and `system_process.hpp`; `epoll_poller.cpp`, `posix_io.cpp` and `posix_process.cpp` are those for Linux. No other file of `lib/runtime/coro/` includes system headers for this, which a test checks.
+- **Another system** needs an implementation of `poller.hpp`, `system_io.hpp` and `system_process.hpp`; `epoll_poller.cpp`, `posix_io.cpp` and `posix_process.cpp` are those for Linux. `task_fiber.cpp`, only for `--race`, asks the system for stacks. No other file of `lib/runtime/coro/` includes system headers for this, which a test checks.
 
 ## Waiting forever
 
@@ -76,9 +76,15 @@ Time, pipes and other programs do not come from a task, so somebody has to look 
 
 ThreadSanitizer takes two threads that use the same lock for ordered. All tasks pass through the locks of the scheduler, so without help it would miss most races between tasks. `race_view.hpp` hides the scheduler, and says where a task really goes on after another: after whoever started or woke it, and after its own last turn. Channels, locks and tasks stay visible, because their order is real.
 
+It also takes all that one thread does for ordered. So each task gets a *fiber*, a name under which a worker acts during the turns of the task (`task_fiber.hpp`), and a stack of its own, on which it does not meet variables of other tasks. Races are then found with a single worker too. Go does the same with its goroutines.
+
 - New code in the scheduler that a task calls gets a `Hidden`; new things to wait for need nothing.
-- Two tasks that ran on the same thread still seem ordered. `--race` uses at least four workers, but a race can still be missed. No report is no proof.
-- `SLANG_RACE_RUNTIME=1` hides nothing, to look for races in the runtime itself. The quick check runs the coroutine programs both ways.
+- **What belongs to a thread**, such as a `Worker` or a `thread_local` variable, is now used by many fibers in no order. Code that a task calls hides what it does with it, as `region_descriptors.hpp`, or does without it: with `--race` neither frames, nor blocks of regions, nor the buffer of `println` are kept for reuse.
+- **At most 1,000 tasks at a time** have a fiber, because a busy one takes up to half a megabyte. Any further task acts under the name of its worker, as an ordinary function would. The program says at its end when that happened.
+- **Costs**: starting a task and waiting for it takes about ten times as long with a fiber as without one, mostly to get a stack that ThreadSanitizer knows nothing about yet.
+- **The order of ready tasks** is changed at random, so that a test does not always see the usual one. `SLANG_SCHED_SEED` picks another order.
+- A race can still be missed: between accesses at the very same moment, or when much has happened in between. No report is no proof.
+- `SLANG_RACE_RUNTIME=1` hides nothing, to look for races in the runtime itself; tasks then have no fibers. The quick check runs the coroutine programs both ways.
 
 ## Compiled code
 

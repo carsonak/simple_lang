@@ -11,10 +11,10 @@
 
 // Used only below, and defined once for each kind of compiler.
 /// @cond
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define SLANG_KEEP_FRAMES 0
 #elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 #define SLANG_KEEP_FRAMES 0
 #endif
 #endif

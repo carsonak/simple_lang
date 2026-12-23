@@ -15,6 +15,7 @@
 #include <string>
 #include <system_error>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -25,9 +26,11 @@ using slang::codegen::Sanitizer;
 /// @param src The program.
 /// @param sanitizer What to check it with.
 /// @param level How much to optimise.
+/// @param environment Changes of the environment that it runs in, as `NAME=value`.
 /// @return How it ended.
 slang::support::ProcessResult run_checked(const std::string& src, Sanitizer sanitizer,
-                                          OptLevel level) {
+                                          OptLevel level,
+                                          const std::vector<std::string>& environment = {}) {
   namespace fs = std::filesystem;
   // Tests run at the same time.
   const fs::path dir =
@@ -54,8 +57,9 @@ slang::support::ProcessResult run_checked(const std::string& src, Sanitizer sani
   REQUIRE(built == 0);
   // Else addr2line may ask a server for the lines of libc.
   ::setenv("DEBUGINFOD_URLS", "", 1);
-  auto result = slang::support::run_process(
-      {.args = {opts.output_path}, .timeout = std::chrono::seconds(60)});
+  auto result = slang::support::run_process({.args = {opts.output_path},
+                                             .environment = environment,
+                                             .timeout = std::chrono::seconds(60)});
   fs::remove_all(dir, ec);
   REQUIRE(result.has_value());
   return *std::move(result);
@@ -241,6 +245,56 @@ fun main() {
     CHECK(bad.err.contains("ThreadSanitizer: data race"));
     CHECK(bad.err.contains("main.sl:"));
   }
+}
+
+TEST_CASE("build --race tells coroutines apart that take turns on one thread", "[driver][race]") {
+  // More at a time than can be told apart, and each gets memory that others have had before.
+  const auto program = [](const std::string& body) {
+    return R"(
+import std.collections;
+struct Count { at: i64; }
+@[unsafe]
+fun add(at: RawPtr) { ptr_write![i64](at, ptr_read![i64](at) + 1); }
+fun deep(n: i64) -> i64 {
+    var room = [n, n, n, n, n, n, n, n];
+    if n > 0 { room[(n % 8) as usize] = deep(n - 1); }
+    return room[0] + room[7];
+}
+@[unsafe]
+fun work(at: RawPtr, begin: Chan![i64]) {
+    _ = <-begin;
+    add(at);
+    _ = deep(20);
+    yield;
+}
+@[unsafe]
+fun main() {
+    var counts = collections.Vec![Count]();
+    for _ <- 0..1500 { counts.push(Count.{ at: 0 }); }
+    for _ <- 0..3 {
+        const begin = Chan![i64](cap: 1500);
+        var tasks = collections.Vec![Task![()]]();
+        for i <- 0..1500 { tasks.push(cor work()" +
+           body + R"(, begin.dup())); }
+        for i <- 0..1500 { begin <- i; }
+        _ = Task.all(move tasks);
+    }
+    println("end");
+}
+)";
+  };
+  const std::vector<std::string> one_worker{"SLANG_WORKERS=1"};
+  const auto own = run_checked(program("counts[i as usize].& as RawPtr"), Sanitizer::Thread,
+                               OptLevel::O0, one_worker);
+  INFO(own.err);
+  CHECK(own.succeeded());
+  CHECK(own.out == "end\n");
+  const auto shared =
+      run_checked(program("counts[0].& as RawPtr"), Sanitizer::Thread, OptLevel::O3, one_worker);
+  INFO(shared.err);
+  CHECK_FALSE(shared.succeeded());
+  CHECK(shared.err.contains("ThreadSanitizer: data race"));
+  CHECK(shared.err.contains("main.sl:"));
 }
 
 TEST_CASE("build --race knows every way in which coroutines hand on", "[driver][race]") {

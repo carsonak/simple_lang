@@ -3,6 +3,8 @@
 #ifndef SLANG_RUNTIME_REGION_DESCRIPTORS_HPP
 #define SLANG_RUNTIME_REGION_DESCRIPTORS_HPP
 
+#include "coro/race_view.hpp"
+
 #include "slang/runtime/rt_region.h"
 
 #include <algorithm>
@@ -127,13 +129,18 @@ public:
   /// @brief A descriptor for a new region.
   /// @return It, ready, or null when there is no memory.
   SlangRegionHeader* acquire() {
-    if (free_.empty())
-      descriptor_registry().take(free_, kDescriptorBatch);
-    if (free_.empty())
-      return nullptr;
-    SlangRegionHeader* hdr = free_.back();
-    free_.pop_back();
-    DescriptorRegistry::prepare(hdr);
+    SlangRegionHeader* hdr = nullptr;
+    {
+      const Hidden from_race_detector; // the list is the thread's, not the task's
+      if (free_.empty())
+        descriptor_registry().take(free_, kDescriptorBatch);
+      if (free_.empty())
+        return nullptr;
+      hdr = free_.back();
+      free_.pop_back();
+      DescriptorRegistry::prepare(hdr);
+    }
+    comes_after(hdr); // whoever had it before
     return hdr;
   }
 
@@ -142,6 +149,8 @@ public:
   void retire(SlangRegionHeader* hdr) {
     if (hdr == nullptr)
       return;
+    comes_before(hdr);
+    const Hidden from_race_detector;
     DescriptorRegistry::tombstone(hdr);
     free_.push_back(hdr);
     if (free_.size() >= 2 * kDescriptorBatch) {

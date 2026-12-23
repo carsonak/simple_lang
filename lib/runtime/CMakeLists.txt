@@ -48,6 +48,7 @@ set(sources
     coro/semaphore.cpp
     coro/sleep.cpp
     coro/task.cpp
+    coro/task_fiber.cpp
     coro/task_join.cpp
     coro/timer_heap.cpp
     coro/turn_hooks.cpp
@@ -101,5 +102,8 @@ if(TARGET slang_rt_asan)
 endif()
 slang_add_sanitized_runtime(slang_rt_tsan thread)
 if(TARGET slang_rt_tsan)
-    target_compile_definitions(slang_rt_tsan PRIVATE SLANG_RT_RACE_DETECTOR=1)
+    target_compile_definitions(
+        slang_rt_tsan
+        PRIVATE SLANG_RT_RACE_DETECTOR=1 SLANG_REGION_BLOCKS_ON_HEAP=1
+    )
 endif()
