@@ -113,7 +113,13 @@ unsigned baseline_vector_bits() {
 }
 
 bool targets_host() {
-  return chosen_triple() == llvm::sys::getDefaultTargetTriple();
+  // The vendor makes no difference: `x86_64-linux-gnu` is a machine that calls itself
+  // `x86_64-pc-linux-gnu` as well.
+  const llvm::Triple chosen_system(chosen_triple());
+  const llvm::Triple host(llvm::sys::getDefaultTargetTriple());
+  return chosen_system.getArch() == host.getArch() &&
+         chosen_system.getSubArch() == host.getSubArch() && chosen_system.getOS() == host.getOS() &&
+         chosen_system.getEnvironment() == host.getEnvironment();
 }
 
 std::expected<void, std::string> select_target_cpu(const std::string& name) {

@@ -38,21 +38,6 @@ emit_object_file(llvm::Module& module, const std::filesystem::path& obj_path,
                  OptLevel opt_level = OptLevel::O0, support::Logger* logger = nullptr,
                  const std::filesystem::path& stack_usage = {});
 
-/// @brief Links one or more `.o` object files with `libslang_rt.a` and `libslang_bigint.a` into a
-/// native executable.
-/// @param object_files Relocatable `.o` inputs.
-/// @param runtime_libs Static runtime archives (`libslang_rt.a`, `libslang_bigint.a`).
-/// @param output_exe Destination executable path.
-/// @param logger Optional logger for link invocation trace.
-/// @param sanitizer Sanitizer that the objects and libraries were built with.
-/// @param strip Leaves the symbols out of the executable (`--trace=none`).
-/// @return Empty expected on success, or linker error output.
-[[nodiscard]] std::expected<void, std::string>
-link_native_executable(std::span<const std::filesystem::path> object_files,
-                       std::span<const std::filesystem::path> runtime_libs,
-                       const std::filesystem::path& output_exe, support::Logger* logger = nullptr,
-                       Sanitizer sanitizer = Sanitizer::None, bool strip = false);
-
 /// @brief Makes an object link only with the runtime that fits the options it was made with.
 ///
 /// For objects that something else than `slangc` links. ThreadSanitizer sees nothing of the plain

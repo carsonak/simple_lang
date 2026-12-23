@@ -5,7 +5,7 @@
 #include "../support/temp_dir.hpp"
 #include "std_program.hpp"
 
-#include "slang/codegen/object_emitter.hpp"
+#include "slang/codegen/linker.hpp"
 #include "slang/driver/driver.hpp"
 #include "slang/driver/repl.hpp"
 #include "slang/support/logger.hpp"
@@ -140,10 +140,10 @@ TEST_CASE("An object linked by hand behaves like the program that build makes",
   build(tmp / "built", false);
   build(tmp / "demo.o", true);
   const fs::path libraries = fs::read_symlink("/proc/self/exe").parent_path() / "../lib";
-  const std::vector objects{tmp / "demo.o"};
-  const std::vector archives{libraries / "runtime/libslang_rt.a",
-                             libraries / "bigint/libslang_bigint.a"};
-  const auto linked = slang::codegen::link_native_executable(objects, archives, tmp / "linked");
+  const auto linked = slang::codegen::link_executable(
+      {.objects = {tmp / "demo.o"},
+       .runtime = {libraries / "runtime/libslang_rt.a", libraries / "bigint/libslang_bigint.a"},
+       .output = tmp / "linked"});
   INFO((linked ? std::string() : linked.error()));
   REQUIRE(linked.has_value());
 
@@ -203,9 +203,10 @@ TEST_CASE("An object links only with the runtime for its sanitizer", "[driver][b
     REQUIRE(Driver(opts).run(in, out, err) == 0);
     for (const Kind& runtime : kinds) {
       INFO(object.mark << " with " << runtime.mark);
-      const std::vector objects{tmp / "main.o"};
-      const auto linked = slang::codegen::link_native_executable(
-          objects, runtime.archives, tmp / "main", nullptr, object.sanitizer);
+      const auto linked = slang::codegen::link_executable({.objects = {tmp / "main.o"},
+                                                           .runtime = runtime.archives,
+                                                           .output = tmp / "main",
+                                                           .sanitizer = object.sanitizer});
       INFO((linked ? std::string() : linked.error()));
       const bool fits = object.sanitizer == runtime.sanitizer;
       CHECK(linked.has_value() == fits);

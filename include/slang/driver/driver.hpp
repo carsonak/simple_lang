@@ -90,6 +90,7 @@ struct DriverOptions {
   std::optional<TraceLevel> trace;                     ///< `--trace`; see trace_level().
   std::string target;           ///< `--target`, a triple, or empty for this machine.
   std::string target_cpu;       ///< `--target-cpu`, or empty for the default.
+  std::string linker;           ///< `--linker`, or empty to choose one.
   std::string profile;          ///< `--profile`, or empty for `dev`.
   std::set<std::string> given;  ///< Options written on the command line, by name.
   bool overflow_checks = false; ///< `--overflow-checks`; see checks_overflow().

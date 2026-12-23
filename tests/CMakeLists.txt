@@ -99,6 +99,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         SOURCES codegen/test_llvm_smoke.cpp
         LIBRARIES slang_codegen
     )
+    slang_add_test(test_linker SOURCES codegen/test_linker.cpp LIBRARIES slang_codegen)
     slang_add_test(
         test_runtime_functions
         USES_LLVM

@@ -1,12 +1,20 @@
 /// @file
 /// @brief `--target`: which system compiled code is made for.
 
+#include "../support/temp_dir.hpp"
+#include "parsed_options.hpp"
+
 #include "slang/driver/driver.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 using slang::driver::Command;
 using slang::driver::DriverOptions;
@@ -80,7 +88,75 @@ TEST_CASE("target: unknown, 32-bit and unusable choices are refused", "[driver][
 
   CHECK(drive(Command::Build, Emit::Ir, "armv7-linux-gnueabihf").status == 2);
   CHECK(drive(Command::Run, Emit::Exe, "aarch64-linux-gnu").status == 2);
-  CHECK(drive(Command::Build, Emit::Exe, "aarch64-linux-gnu").status == 2);
   CHECK(drive(Command::Build, Emit::Ir, "aarch64-linux-gnu", "native").status == 2);
   CHECK(drive(Command::Build, Emit::Ir, "aarch64-linux-gnu", "cortex-a76").status == 0);
+}
+
+TEST_CASE("target: a program for another system is linked with that system's runtime",
+          "[driver][target][link]") {
+  namespace fs = std::filesystem;
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_cross_link_test");
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  const fs::path libraries = dir / "lib";
+  fs::create_directories(libraries / "aarch64-linux-gnu");
+  std::ofstream(dir / "main.sl") << "fun main() { println(\"hi\"); }\n";
+  // Stands in for a compiler that links for ARM: it writes down what it was asked to do.
+  std::ofstream(dir / "linker") << "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"
+                                << (dir / "asked").string() << "'\n";
+  fs::permissions(dir / "linker", fs::perms::owner_all);
+  REQUIRE(::setenv("SLANG_LIB_DIR", libraries.c_str(), 1) == 0);
+
+  const auto build = [&] {
+    auto opts = slang::driver_tests::parse({"build", "--target=aarch64-linux-gnu"});
+    REQUIRE(opts.has_value());
+    opts->input_files = {(dir / "main.sl").string()};
+    opts->output_path = (dir / "program").string();
+    opts->linker = (dir / "linker").string();
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const int status = slang::driver::Driver(*opts).run(in, out, err);
+    return Outcome{.status = status, .out = out.str(), .err = err.str()};
+  };
+
+  // Archives of this machine would not do, and the message says where the right ones belong.
+  std::ofstream(libraries / "libslang_rt.a") << "";
+  std::ofstream(libraries / "libslang_bigint.a") << "";
+  const Outcome missing = build();
+  CHECK(missing.status == 1);
+  CHECK(missing.err.contains("libslang_rt.a"));
+  CHECK(missing.err.contains("aarch64-linux-gnu"));
+  CHECK_FALSE(fs::exists(dir / "asked"));
+
+  std::ofstream(libraries / "aarch64-linux-gnu/libslang_rt.a") << "";
+  std::ofstream(libraries / "aarch64-linux-gnu/libslang_bigint.a") << "";
+  const Outcome linked = build();
+  INFO(linked.err);
+  CHECK(linked.status == 0);
+  std::ifstream file(dir / "asked");
+  const std::string asked{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  CHECK(asked.contains((libraries / "aarch64-linux-gnu/libslang_rt.a").string() + "\n"));
+  CHECK(asked.contains((libraries / "aarch64-linux-gnu/libslang_bigint.a").string() + "\n"));
+  CHECK_FALSE(asked.contains((libraries / "libslang_rt.a").string() + "\n"));
+
+  ::unsetenv("SLANG_LIB_DIR");
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("target: this machine written out is still this machine", "[driver][target]") {
+#if defined(__x86_64__)
+  const std::string here = "x86_64-linux-gnu";
+#else
+  const std::string here = "aarch64-linux-gnu";
+#endif
+  CHECK(drive(Command::Build, Emit::Ir, here, "native").status == 0);
+}
+
+TEST_CASE("target: --linker names a compiler and belongs to build", "[driver][target]") {
+  const auto named = slang::driver_tests::parse({"build", "--linker=clang++", "main.sl"});
+  REQUIRE(named.has_value());
+  CHECK(named->linker == "clang++");
+  CHECK_FALSE(slang::driver_tests::parse({"build", "--linker=", "main.sl"}).has_value());
+  CHECK_FALSE(slang::driver_tests::parse({"run", "--linker=clang++", "main.sl"}).has_value());
 }

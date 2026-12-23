@@ -5,7 +5,7 @@
 #include "build_profile.hpp"
 #include "compilation.hpp"
 #include "module_loader.hpp"
-#include "module_search.hpp"
+#include "runtime_archives.hpp"
 #include "test_command.hpp"
 #include "unit_compiler.hpp"
 
@@ -13,6 +13,7 @@
 #include "slang/codegen/ir_emitter.hpp"
 #include "slang/codegen/jit_engine.hpp"
 #include "slang/codegen/layout_report.hpp"
+#include "slang/codegen/linker.hpp"
 #include "slang/codegen/llvm_context.hpp"
 #include "slang/codegen/object_emitter.hpp"
 #include "slang/codegen/target_cpu.hpp"
@@ -51,54 +52,6 @@
 #include <variant>
 
 namespace slang::driver::detail {
-
-namespace {
-
-/// @brief Names the archives that a program is linked with.
-/// @param sanitizer What the program is checked with.
-/// @return Paths below the library directory of a build.
-std::vector<std::filesystem::path> runtime_archives(codegen::Sanitizer sanitizer) {
-  switch (sanitizer) {
-  case codegen::Sanitizer::Address:
-    return {"runtime/libslang_rt_asan.a"};
-  case codegen::Sanitizer::Thread:
-    return {"runtime/libslang_rt_tsan.a"};
-  case codegen::Sanitizer::None:
-    break;
-  }
-  return {"runtime/libslang_rt.a", "bigint/libslang_bigint.a"};
-}
-
-/// @brief Finds the archives that a program is linked with: in the directory `SLANG_LIB_DIR`, in
-///        this build, or beside an installed `slangc`.
-/// @param sanitizer What the program is checked with.
-/// @return The archives; empty when no directory has all of them.
-std::vector<std::filesystem::path> find_runtime_archives(codegen::Sanitizer sanitizer) {
-  std::vector<std::filesystem::path> bases;
-  if (const char* env_lib = std::getenv("SLANG_LIB_DIR"))
-    bases.emplace_back(env_lib);
-  if (const auto exe_dir = get_self_exe_dir(); !exe_dir.empty()) {
-    bases.push_back(exe_dir / "../../lib");
-    bases.push_back(exe_dir / "../lib");
-  }
-  const auto names = runtime_archives(sanitizer);
-  for (const auto& base : bases) {
-    for (const bool is_flat : {false, true}) {
-      std::vector<std::filesystem::path> found;
-      for (const auto& name : names) {
-        auto path = base / (is_flat ? name.filename() : name);
-        std::error_code ec;
-        if (std::filesystem::exists(path, ec))
-          found.push_back(std::move(path));
-      }
-      if (found.size() == names.size())
-        return found;
-    }
-  }
-  return {};
-}
-
-} // namespace
 
 std::unique_ptr<llvm::Module> Compilation::make_ir(codegen::LlvmBackendContext& backend,
                                                    const hir::HirModule& hir,
@@ -308,16 +261,19 @@ int Compilation::write_executable(llvm::Module& module, const std::filesystem::p
 
 int Compilation::link(const std::vector<std::filesystem::path>& objects,
                       const std::filesystem::path& exe) {
-  const auto libraries = find_runtime_archives(options_.sanitizer);
-  if (libraries.empty()) {
-    std::string message = "cannot find";
-    for (const auto& name : runtime_archives(options_.sanitizer))
-      message += " " + name.filename().string();
-    return fail("link", message + " (set SLANG_LIB_DIR)");
-  }
-  const auto linked =
-      codegen::link_native_executable(objects, libraries, exe, &logger_, options_.sanitizer,
-                                      trace_level(options_) == TraceLevel::None);
+  // The target may also be this machine, written out.
+  const std::string target = codegen::targets_host() ? "" : options_.target;
+  auto runtime = find_runtime_archives(options_.sanitizer, target);
+  if (!runtime)
+    return fail("link", runtime.error());
+  const auto linked = codegen::link_executable({.objects = objects,
+                                                .runtime = *std::move(runtime),
+                                                .output = exe,
+                                                .sanitizer = options_.sanitizer,
+                                                .strip = trace_level(options_) == TraceLevel::None,
+                                                .target = target,
+                                                .linker = options_.linker},
+                                               &logger_);
   if (!linked)
     return fail("link", linked.error());
   return 0;

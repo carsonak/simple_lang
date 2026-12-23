@@ -31,6 +31,7 @@ add_library(
     jit_engine.cpp
     layout.cpp
     layout_report.cpp
+    linker.cpp
     llvm_context.cpp
     module_emitter.cpp
     object_emitter.cpp
