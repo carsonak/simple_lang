@@ -8,6 +8,10 @@ set(sources
     rt_stack.cpp
     rt_profile.cpp
     rt_os.cpp
+    rt_arguments.cpp
+    rt_cpu_features.cpp
+    rt_memory.cpp
+    rt_text.cpp
     rt_net.cpp
     rt_test.cpp
     rt_trace.cpp
