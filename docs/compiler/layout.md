@@ -59,7 +59,7 @@ Functions of the language pass what LLVM can hold in registers directly, with on
 
 `lib/codegen/wide_vectors.cpp` applies it to the finished module, to every function and every call at once. Code that makes calls does not have to know about it. Where LLVM sees both sides, as after inlining, nothing of it is left.
 
-C functions follow the rules of C instead. For structs by value those are different on every system: two `float`s share one register on x86-64 and take two on 64-bit ARM, a struct over 16 bytes is copied onto the stack or passed as an address, and a large result is written to an address that comes before the parameters. `lib/codegen/c_signatures.cpp` has the rules of System V for x86-64 and of AAPCS64, and applies them to the finished module too. An enum or a union by value counts as a struct of its tag and the words of its contents. Both steps share `lib/codegen/signature_change.cpp`, which takes values apart and puts them together again; a new system needs a new rule, not new code for calls.
+C functions follow the rules of C instead. For structs by value those are different on every system: two `float`s share one register on x86-64 and take two on 64-bit ARM, a struct over 16 bytes is copied onto the stack or passed as an address, and a large result is written to an address that comes before the parameters. `lib/codegen/c_signatures.cpp` has the rules of System V for x86-64 and of AAPCS64, and applies them to the finished module too. Both steps share `lib/codegen/signature_change.cpp`, which takes values apart and puts them together again; a new system needs a new rule, not new code for calls.
 
 ## Modularity Principles
 

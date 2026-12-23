@@ -68,7 +68,7 @@ Two words are new:
 
 The function `cook` is an ordinary one. Whether it runs now or beside the rest is decided where it is called, so there is no second kind of function to learn.
 
-**Try it:** remove the line `wait eggs;`. The compiler warns that `eggs` is never used, and the eggs are not ready before breakfast: a task that nobody keeps is [stopped](#stopping-a-task).
+**Try it:** remove the line `wait eggs;`. The compiler warns that `eggs` is never used, and the eggs are not ready before breakfast: a task that nobody keeps is [stopped](coroutines.md#stopping-a-task).
 
 ## Getting a result
 
@@ -183,7 +183,7 @@ no more eggs
 - `Chan![str]()` makes a channel for values of type `str`.
 - `basket <- value` sends. It waits until somebody takes the value.
 - `<-basket` receives one value. It waits until there is one. The loop `for egg <- basket` receives until the channel is closed.
-- `basket.close()` says that nothing more will come. Without it, the loop would wait for a third egg that [never comes](#when-everybody-waits).
+- `basket.close()` says that nothing more will come. Without it, the loop would wait for a third egg that [never comes](coroutines.md#when-everybody-waits).
 - `basket.dup()` gives the task its own handle to the same channel.
 
 Here `cor` stands without a name for the task. Such a task is **detached**: nobody waits for it, and it may run until the program ends.

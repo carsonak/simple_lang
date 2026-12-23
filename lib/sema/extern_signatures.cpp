@@ -39,51 +39,56 @@ TypeId reorderable_struct(const HirModule& mod, TypeId type) {
   return hs.keeps_order || hs.is_packed ? kInvalidTypeId : type;
 }
 
-/// @brief Tells whether a value holds a vector, itself or in its parts.
-/// @param mod The module, for its types.
-/// @param type The value's type. What a pointer in it leads to does not count.
-/// @return `true` for a vector and for what contains one.
-bool holds_vector(const HirModule& mod, TypeId type) {
-  const auto holds = [&mod](TypeId part) {
-    return holds_vector(mod, part);
+/// @brief The widest vectors that every processor has registers for, and the widest numbers of C.
+constexpr std::uint32_t kMostBitsInC = 128;
+
+/// @brief Tells whether a value means the same to a C function as to the program.
+/// @param mod The module, for its types and structs.
+/// @param type The value's type. What a pointer leads to does not count.
+/// @param is_part Whether the value is a part of a struct or an array.
+/// @return `true` for what C has too: numbers, pointers, and structs and arrays of those.
+bool is_known_to_c(const HirModule& mod, TypeId type, bool is_part = false) {
+  const auto part_is_known = [&mod](TypeId part) {
+    return is_known_to_c(mod, part, true);
   };
   const auto& kind = mod.types.get(type).kind;
-  if (std::holds_alternative<SimdType>(kind))
-    return true;
   if (const auto* array = std::get_if<ArrayType>(&kind))
-    return holds(array->elem);
-  if (const auto* tuple = std::get_if<TupleType>(&kind))
-    return std::ranges::any_of(tuple->elems, holds);
-  if (const auto* sum = std::get_if<UnionType>(&kind))
-    return std::ranges::any_of(sum->members, holds);
-  if (const auto* structure = std::get_if<StructType>(&kind))
-    return std::ranges::any_of(mod.structs[structure->struct_id].fields, holds,
-                               &HirStructField::type);
-  if (const auto* choice = std::get_if<EnumType>(&kind)) {
-    return std::ranges::any_of(
-        mod.enums[choice->enum_id].variants,
-        [&](const HirEnumVariant& variant) { return std::ranges::any_of(variant.payload, holds); });
+    return part_is_known(array->elem);
+  if (const auto* vector = std::get_if<SimdType>(&kind)) {
+    // For other vectors, and for structs that hold one, C compilers go by their own options
+    return !is_part && plain_bits(mod, vector->elem).value_or(0) * vector->lanes == kMostBitsInC;
   }
-  return false;
+  if (const auto* structure = std::get_if<StructType>(&kind)) {
+    const HirStruct& hs = mod.structs[structure->struct_id];
+    if (!hs.is_packed)
+      return std::ranges::all_of(hs.fields, part_is_known, &HirStructField::type);
+  }
+  if (const auto bits = plain_bits(mod, type))
+    return *bits <= kMostBitsInC;
+  return std::holds_alternative<PointerType>(kind) || std::holds_alternative<RawPtrType>(kind) ||
+         std::holds_alternative<CharType>(kind) || std::holds_alternative<VoidType>(kind) ||
+         std::holds_alternative<NeverType>(kind) || std::holds_alternative<ErrorType>(kind);
 }
 
-/// @brief Tells whether C compilers pass a value that holds a vector in different ways.
+/// @brief Suggests what to pass instead of a value that C does not know.
 /// @param mod The module, for its types.
-/// @param type A parameter or result type of an `extern` function.
-/// @return `false` for a value without vectors, and for a vector alone that fills a register which
-///         every processor has.
-bool is_vector_unsafe_in_c(const HirModule& mod, TypeId type) {
-  const auto* vector = std::get_if<SimdType>(&mod.types.get(type).kind);
-  if (vector == nullptr)
-    return holds_vector(mod, type);
-  constexpr std::uint32_t kRegisterBits = 128;
-  return plain_bits(mod, vector->elem).value_or(0) * vector->lanes != kRegisterBits;
+/// @param type The value's type.
+/// @return Text for a hint.
+std::string replacement_for(const HirModule& mod, TypeId type) {
+  const auto& kind = mod.types.get(type).kind;
+  if (std::holds_alternative<FunctionType>(kind))
+    return "C cannot call a function of the program";
+  if (std::holds_alternative<StrType>(kind) || std::holds_alternative<SliceType>(kind))
+    return "pass the address of the first element as 'RawPtr', and the length";
+  return support::format("pass a pointer, '*{}'", mod.types.to_string(type));
 }
 
 } // namespace
 
 void check_extern_signature(ModuleAnalyzer& sema, const FnSig& sig) {
   const HirModule& mod = sema.mod_;
+  // The runtime is made for the language: it knows a `str` and a `bigint`.
+  const bool is_for_the_runtime = sig.ast->name.starts_with("slang_rt_");
   const auto check = [&](TypeId type, source::SourceSpan span) {
     if (const TypeId reordered = reorderable_struct(mod, type); reordered != kInvalidTypeId) {
       const std::string name = mod.types.to_string(reordered);
@@ -92,11 +97,11 @@ void check_extern_signature(ModuleAnalyzer& sema, const FnSig& sig) {
                                        "its fields may be stored in any order",
                                        name),
                        span, support::format("mark '{}' with '@[layout(c)]'", name));
-    } else if (is_vector_unsafe_in_c(mod, type)) {
-      const std::string name = mod.types.to_string(type);
+    } else if (!is_for_the_runtime && !is_known_to_c(mod, type)) {
       sema.report_once(Code::S0067,
-                       support::format("'{}' cannot be passed to another language by value", name),
-                       span, support::format("pass a pointer, '*{}'", name));
+                       support::format("'{}' cannot be passed to another language by value",
+                                       mod.types.to_string(type)),
+                       span, replacement_for(mod, type));
     }
   };
   check(sig.ret_type, sig.ast->span);
