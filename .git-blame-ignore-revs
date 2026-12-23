@@ -1,0 +1,5 @@
+# Commits that only change the layout of the code, for `git blame`:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format all C++ code
+2669608ef03ac837f09a6cea38031496d221c5c1
