@@ -186,7 +186,7 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
   if (tok.kind == lexer::TokenKind::KwSelf || tok.kind == lexer::TokenKind::KwSelfType) {
     const bool is_type = (tok.kind == lexer::TokenKind::KwSelfType);
     if (default_names_ != nullptr && !is_type)
-      default_names_->push_back("self");
+      default_names_->emplace_back("self");
     advance();
     return arena.make<ast::Expr>(
         ast::Expr{.span = tok.span, .kind = ast::SelfExpr{.is_type = is_type}});

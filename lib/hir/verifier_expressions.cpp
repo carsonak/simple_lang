@@ -17,6 +17,7 @@
 #include <memory>
 #include <set>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -500,10 +501,9 @@ void Verifier::check_covered(const HirMatch& e, source::SourceSpan span) {
       return;
     for (const auto& [tag, _] : arm.fitting)
       tags.insert(tag);
-    if (arm.tag_value.has_value()) {
-      tags.insert(*arm.tag_value);
-      if (wanted != SIZE_MAX &&
-          (*arm.tag_value < 0 || static_cast<std::size_t>(*arm.tag_value) >= wanted))
+    if (const auto tag = arm.tag_value) {
+      tags.insert(*tag);
+      if (wanted != SIZE_MAX && (*tag < 0 || std::cmp_greater_equal(*tag, wanted)))
         broken("M1", "an arm for a variant that does not exist", span);
     }
   }

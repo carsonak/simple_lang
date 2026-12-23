@@ -12,6 +12,7 @@
 #include "slang/runtime/rt_string.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
@@ -20,11 +21,13 @@
 #include <fcntl.h>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <cpuid.h>
@@ -155,6 +158,45 @@ enum class CpuFeature : uint32_t {
 constexpr uint64_t bit_of(CpuFeature feature) noexcept {
   return uint64_t{1} << std::to_underlying(feature);
 }
+
+/// @brief A feature and the name that programs ask for.
+struct NamedCpuFeature {
+  std::string_view name; ///< As in `cpu_has("avx2")`.
+  CpuFeature feature;    ///< The feature.
+};
+
+/// @brief Every feature that slang_rt_cpu_has() knows.
+constexpr auto kCpuFeatures = std::to_array<NamedCpuFeature>({
+    {.name = "sse", .feature = CpuFeature::Sse},
+    {.name = "sse2", .feature = CpuFeature::Sse2},
+    {.name = "sse3", .feature = CpuFeature::Sse3},
+    {.name = "ssse3", .feature = CpuFeature::Ssse3},
+    {.name = "sse4.1", .feature = CpuFeature::Sse41},
+    {.name = "sse4.2", .feature = CpuFeature::Sse42},
+    {.name = "popcnt", .feature = CpuFeature::Popcnt},
+    {.name = "aes", .feature = CpuFeature::Aes},
+    {.name = "pclmul", .feature = CpuFeature::Pclmul},
+    {.name = "avx", .feature = CpuFeature::Avx},
+    {.name = "avx2", .feature = CpuFeature::Avx2},
+    {.name = "fma", .feature = CpuFeature::Fma},
+    {.name = "bmi1", .feature = CpuFeature::Bmi1},
+    {.name = "bmi2", .feature = CpuFeature::Bmi2},
+    {.name = "lzcnt", .feature = CpuFeature::Lzcnt},
+    {.name = "sha", .feature = CpuFeature::Sha},
+    {.name = "avx512f", .feature = CpuFeature::Avx512f},
+    {.name = "avx512bw", .feature = CpuFeature::Avx512bw},
+    {.name = "avx512vl", .feature = CpuFeature::Avx512vl},
+    {.name = "vaes", .feature = CpuFeature::Vaes},
+    {.name = "vpclmulqdq", .feature = CpuFeature::Vpclmulqdq},
+    {.name = "neon", .feature = CpuFeature::Neon},
+    {.name = "pmull", .feature = CpuFeature::Pmull},
+    {.name = "sha2", .feature = CpuFeature::Sha2},
+    {.name = "sha3", .feature = CpuFeature::Sha3},
+    {.name = "crc", .feature = CpuFeature::Crc},
+    {.name = "dotprod", .feature = CpuFeature::Dotprod},
+    {.name = "sve", .feature = CpuFeature::Sve},
+    {.name = "sve2", .feature = CpuFeature::Sve2},
+});
 
 /// @brief Probes hardware CPU feature flags once and caches them as a bitmask.
 /// @return Bitmask indexed by CpuFeature.
@@ -664,68 +706,8 @@ int32_t slang_rt_cpu_has(const char* name, int64_t len) {
     return 0;
   static const uint64_t mask = detect_cpu_features_once();
   const std::string_view feat(name, static_cast<std::size_t>(len));
-  const auto has = [&](CpuFeature feature) -> int32_t {
-    return (mask & bit_of(feature)) != 0 ? 1 : 0;
-  };
-  if (feat == "sse")
-    return has(CpuFeature::Sse);
-  if (feat == "sse2")
-    return has(CpuFeature::Sse2);
-  if (feat == "sse3")
-    return has(CpuFeature::Sse3);
-  if (feat == "ssse3")
-    return has(CpuFeature::Ssse3);
-  if (feat == "sse4.1")
-    return has(CpuFeature::Sse41);
-  if (feat == "sse4.2")
-    return has(CpuFeature::Sse42);
-  if (feat == "popcnt")
-    return has(CpuFeature::Popcnt);
-  if (feat == "aes")
-    return has(CpuFeature::Aes);
-  if (feat == "pclmul")
-    return has(CpuFeature::Pclmul);
-  if (feat == "avx")
-    return has(CpuFeature::Avx);
-  if (feat == "avx2")
-    return has(CpuFeature::Avx2);
-  if (feat == "fma")
-    return has(CpuFeature::Fma);
-  if (feat == "bmi1")
-    return has(CpuFeature::Bmi1);
-  if (feat == "bmi2")
-    return has(CpuFeature::Bmi2);
-  if (feat == "lzcnt")
-    return has(CpuFeature::Lzcnt);
-  if (feat == "sha")
-    return has(CpuFeature::Sha);
-  if (feat == "avx512f")
-    return has(CpuFeature::Avx512f);
-  if (feat == "avx512bw")
-    return has(CpuFeature::Avx512bw);
-  if (feat == "avx512vl")
-    return has(CpuFeature::Avx512vl);
-  if (feat == "vaes")
-    return has(CpuFeature::Vaes);
-  if (feat == "vpclmulqdq")
-    return has(CpuFeature::Vpclmulqdq);
-  if (feat == "neon")
-    return has(CpuFeature::Neon);
-  if (feat == "pmull")
-    return has(CpuFeature::Pmull);
-  if (feat == "sha2")
-    return has(CpuFeature::Sha2);
-  if (feat == "sha3")
-    return has(CpuFeature::Sha3);
-  if (feat == "crc")
-    return has(CpuFeature::Crc);
-  if (feat == "dotprod")
-    return has(CpuFeature::Dotprod);
-  if (feat == "sve")
-    return has(CpuFeature::Sve);
-  if (feat == "sve2")
-    return has(CpuFeature::Sve2);
-  return 0;
+  const auto* const known = std::ranges::find(kCpuFeatures, feat, &NamedCpuFeature::name);
+  return known != kCpuFeatures.end() && (mask & bit_of(known->feature)) != 0 ? 1 : 0;
 }
 
 } // extern "C"

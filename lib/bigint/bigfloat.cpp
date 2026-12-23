@@ -89,15 +89,15 @@ BigFloat ln_near_one_atanh(const BigFloat& m, std::size_t work_prec) {
 } // namespace
 
 BigFloat::BigFloat(std::size_t precision_bits) noexcept
-    : mantissa_(0), exp_(0), prec_(clamp_prec(precision_bits)) {}
+    : mantissa_(0), prec_(clamp_prec(precision_bits)) {}
 
-BigFloat::BigFloat(const BigInt& value, std::size_t precision_bits, RoundingMode mode)
-    : mantissa_(value), exp_(0), prec_(clamp_prec(precision_bits)) {
+BigFloat::BigFloat(BigInt value, std::size_t precision_bits, RoundingMode mode)
+    : mantissa_(std::move(value)), prec_(clamp_prec(precision_bits)) {
   normalize(mode);
 }
 
 BigFloat::BigFloat(std::int64_t value, std::size_t precision_bits)
-    : mantissa_(value), exp_(0), prec_(clamp_prec(precision_bits)) {
+    : mantissa_(value), prec_(clamp_prec(precision_bits)) {
   normalize(RoundingMode::NearestEven);
 }
 
@@ -106,8 +106,8 @@ BigFloat BigFloat::from_double(double value, std::size_t precision_bits) {
   if (value == 0.0 || !std::isfinite(value))
     return BigFloat(p);
   int exp2 = 0;
-  const double frac = std::frexp(value, &exp2);                           // |frac| in [0.5, 1.0)
-  const std::int64_t m = static_cast<std::int64_t>(std::ldexp(frac, 53)); // exact 53-bit integer
+  const double frac = std::frexp(value, &exp2);                   // |frac| in [0.5, 1.0)
+  const auto m = static_cast<std::int64_t>(std::ldexp(frac, 53)); // exact 53-bit integer
   return from_mantissa_exp(BigInt(m), static_cast<std::int64_t>(exp2 - 53), p);
 }
 
@@ -234,7 +234,7 @@ std::string BigFloat::to_string(std::size_t decimal_digits) const {
 
   // Estimate base-10 exponent `e10` so `|this| / 10^(e10 - sig_digits)` has ~`sig_digits` digits.
   const std::int64_t bit_exp = exp_ + static_cast<std::int64_t>(mag.bit_length()) - 1;
-  const std::int64_t approx_e10 =
+  const auto approx_e10 =
       static_cast<std::int64_t>(std::floor(static_cast<double>(bit_exp) * 0.3010299956639812));
   const std::int64_t scale_pow10 = static_cast<std::int64_t>(sig_digits) - 1 - approx_e10;
 
@@ -272,7 +272,7 @@ std::string BigFloat::to_string(std::size_t decimal_digits) const {
 
   // Use fixed decimal format for ordinary magnitudes (`-4 <= dec_exp < sig_digits`), otherwise
   // scientific notation `d.dddde+exp`.
-  if (dec_exp >= 0 && dec_exp < static_cast<std::int64_t>(sig_digits)) {
+  if (dec_exp >= 0 && std::cmp_less(dec_exp, sig_digits)) {
     const std::size_t int_len = static_cast<std::size_t>(dec_exp) + 1;
     if (int_len >= digs.size()) {
       out += digs;
@@ -327,8 +327,8 @@ BigFloat operator+(const BigFloat& lhs, const BigFloat& rhs) {
     return lhs.with_precision(p);
 
   const std::int64_t min_exp = std::min(lhs.exp_, rhs.exp_);
-  const std::size_t lshift = static_cast<std::size_t>(lhs.exp_ - min_exp);
-  const std::size_t rshift = static_cast<std::size_t>(rhs.exp_ - min_exp);
+  const auto lshift = static_cast<std::size_t>(lhs.exp_ - min_exp);
+  const auto rshift = static_cast<std::size_t>(rhs.exp_ - min_exp);
 
   // Avoid huge memory shifts when operands differ by more than `p + 4` bits.
   const std::int64_t lhs_msb = lhs.exp_ + static_cast<std::int64_t>(lhs.mantissa_.bit_length());
@@ -420,7 +420,7 @@ std::expected<BigFloat, BigIntError> BigFloat::checked_ln() const {
 
   const std::size_t work = prec_ + 32;
   // Step 1: Write `this = m * 2^k` with `m in [1, 2)`.
-  const std::int64_t bits = static_cast<std::int64_t>(mantissa_.bit_length());
+  const auto bits = static_cast<std::int64_t>(mantissa_.bit_length());
   const std::int64_t k = exp_ + bits - 1;
   BigFloat m = from_mantissa_exp(mantissa_, -(bits - 1), work);
 
@@ -478,7 +478,7 @@ BigFloat BigFloat::exp() const {
   // Step 1: Range reduction `x = k * ln(2) + r` so `|r| <= ln(2) / 2`.
   const BigFloat l2 = ln2(work);
   const BigFloat ratio = with_precision(work).checked_div(l2).value();
-  const std::int64_t k = static_cast<std::int64_t>(std::llround(ratio.to_double()));
+  const auto k = static_cast<std::int64_t>(std::llround(ratio.to_double()));
   BigFloat r = with_precision(work) - BigFloat(k, work) * l2;
 
   // Step 2: Halve `r` 6 times so `|r / 64| < 0.006`, making Taylor series converge fast.

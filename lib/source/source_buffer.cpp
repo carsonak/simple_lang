@@ -38,7 +38,7 @@ SourceLocation SourceBuffer::location_for_offset(std::size_t offset) const noexc
   const std::size_t clamped = std::min(offset, content_.size());
   // upper_bound finds the first line starting strictly after `clamped`, so subtracting 1 yields the
   // owning 0-based line index.
-  const auto it = std::upper_bound(line_starts_.begin(), line_starts_.end(), clamped);
+  const auto it = std::ranges::upper_bound(line_starts_, clamped);
   const std::size_t line_idx = static_cast<std::size_t>((it - line_starts_.begin()) - 1);
   const std::size_t line_start = line_starts_[line_idx];
   return SourceLocation{

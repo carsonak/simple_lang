@@ -10,9 +10,9 @@
 
 namespace slang::bigint {
 
-BigInt::BigInt() noexcept : inline_limb_(0U), is_inline_(true), is_negative_(false) {}
+BigInt::BigInt() noexcept = default;
 
-BigInt::BigInt(std::int64_t value) noexcept : is_inline_(true), is_negative_(value < 0) {
+BigInt::BigInt(std::int64_t value) noexcept : is_negative_(value < 0) {
   // Negate in unsigned arithmetic so INT64_MIN never triggers signed overflow UB.
   inline_limb_ = is_negative_ ? (std::uint64_t{0} - static_cast<std::uint64_t>(value))
                               : static_cast<std::uint64_t>(value);
@@ -96,8 +96,7 @@ std::vector<std::uint64_t> BigInt::to_twos_complement_words(std::size_t bit_widt
 std::expected<std::int64_t, BigIntError> BigInt::to_i64() const noexcept {
   if (!is_inline_)
     return std::unexpected(BigIntError::Overflow);
-  constexpr std::uint64_t kMaxPos =
-      static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+  constexpr auto kMaxPos = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
   if (!is_negative_) {
     if (inline_limb_ > kMaxPos)
       return std::unexpected(BigIntError::Overflow);
@@ -130,7 +129,7 @@ std::size_t BigInt::bit_length() const noexcept {
   if (is_zero())
     return 0;
   const auto sp = limbs_span();
-  const std::size_t top_bits = static_cast<std::size_t>(64 - std::countl_zero(sp.back()));
+  const auto top_bits = static_cast<std::size_t>(64 - std::countl_zero(sp.back()));
   return (sp.size() - 1U) * 64U + top_bits;
 }
 
@@ -158,7 +157,7 @@ BigInt BigInt::shift_left_limbs(std::size_t count) const {
 
   const auto sp = limbs_span();
   std::vector<std::uint64_t> shifted(count + sp.size(), 0ULL);
-  std::copy(sp.begin(), sp.end(), shifted.begin() + static_cast<std::ptrdiff_t>(count));
+  std::ranges::copy(sp, shifted.begin() + static_cast<std::ptrdiff_t>(count));
   return BigInt(std::move(shifted), is_negative_);
 }
 

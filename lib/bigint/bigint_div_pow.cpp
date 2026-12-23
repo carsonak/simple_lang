@@ -40,7 +40,7 @@ std::vector<std::uint64_t> shift_add(std::span<const std::uint64_t> a, std::size
     return std::vector<std::uint64_t>(b.begin(), b.end());
 
   std::vector<std::uint64_t> shifted(shift_limbs + a.size(), 0ULL);
-  std::copy(a.begin(), a.end(), shifted.begin() + static_cast<std::ptrdiff_t>(shift_limbs));
+  std::ranges::copy(a, shifted.begin() + static_cast<std::ptrdiff_t>(shift_limbs));
   return LimbOps::add_abs(shifted, b);
 }
 
@@ -146,7 +146,7 @@ LimbOps::divmod_knuth(std::span<const std::uint64_t> u_in, std::span<const std::
   // guaranteeing trial digit `qhat` overshoots by at most 2.
   const std::size_t n = v_in.size();
   const std::size_t m = u_in.size() - n;
-  const unsigned shift = static_cast<unsigned>(std::countl_zero(v_in.back()));
+  const auto shift = static_cast<unsigned>(std::countl_zero(v_in.back()));
 
   std::vector<std::uint64_t> u = shl_bits(u_in, shift);
   std::vector<std::uint64_t> v = shl_bits(v_in, shift);
@@ -172,11 +172,11 @@ LimbOps::divmod_knuth(std::span<const std::uint64_t> u_in, std::span<const std::
     }
 
     // Multiply and subtract `qhat * v` from `u[j .. j + n]`.
-    const std::uint64_t qd = static_cast<std::uint64_t>(qhat);
+    const auto qd = static_cast<std::uint64_t>(qhat);
     u128 borrow = 0;
     for (std::size_t i = 0; i < n; ++i) {
       const u128 p = static_cast<u128>(qd) * v[i];
-      const std::uint64_t p_lo = static_cast<std::uint64_t>(p);
+      const auto p_lo = static_cast<std::uint64_t>(p);
       const u128 p_hi = p >> 64U;
 
       const u128 sub = static_cast<u128>(p_lo) + borrow;
@@ -334,7 +334,7 @@ std::expected<BigInt, BigIntError> BigInt::checked_pow(std::int64_t exponent) co
 
   BigInt base = *this;
   BigInt acc(1);
-  std::uint64_t exp = static_cast<std::uint64_t>(exponent);
+  auto exp = static_cast<std::uint64_t>(exponent);
 
   while (exp > 0) {
     if ((exp & 1ULL) != 0ULL)

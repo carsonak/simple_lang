@@ -107,7 +107,7 @@ std::expected<void, std::string> parse_build_setting(std::string_view key, std::
       return std::unexpected(v.error());
     if (*v != "none" && *v != "names" && *v != "lines")
       return std::unexpected(
-          support::format("'trace' is \"none\", \"names\" or \"lines\", not \"{}\"", *v));
+          support::format(R"('trace' is "none", "names" or "lines", not "{}")", *v));
     out.trace = *v;
   } else if (key == "overflow-checks" || key == "frame-pointers") {
     auto v = flag();

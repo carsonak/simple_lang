@@ -98,7 +98,7 @@ Float BigInt::nearest(std::int64_t exponent, bool has_rest) const noexcept {
     return Float{0};
   // Far beyond both ends of every type, and far from overflowing below
   constexpr std::int64_t kFarAway = std::int64_t{1} << 48;
-  const Float size =
+  const auto size =
       round_head<Float>(head_of(limbs_span(), std::clamp(exponent, -kFarAway, kFarAway), has_rest));
   return is_negative_ ? -size : size;
 }

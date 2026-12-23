@@ -47,7 +47,7 @@ std::expected<void, ImportError> dfs_visit(const std::string& name,
     const auto dep_state = state.contains(dep) ? state[dep] : VisitState::Unvisited;
     if (dep_state == VisitState::Visiting) {
       std::string cycle;
-      const auto start_it = std::find(stack.begin(), stack.end(), dep);
+      const auto start_it = std::ranges::find(stack, dep);
       for (auto it = start_it; it != stack.end(); ++it) {
         cycle += *it;
         cycle += " -> ";
@@ -111,7 +111,7 @@ discover_module_files(const std::filesystem::path& dir, bool with_tests) {
         support::format("failed scanning module directory '{}': {}", dir.string(), ec.message()));
   }
 
-  std::sort(files.begin(), files.end());
+  std::ranges::sort(files);
   return files;
 }
 
@@ -220,7 +220,7 @@ resolve_import_directory(std::string_view import_path, const ModuleSearchConfig&
     rel /= s;
 
   for (const auto& root : local_roots(cfg)) {
-    const auto cand = root / rel;
+    auto cand = root / rel;
     if (has_sl_files(cand))
       return cand;
   }

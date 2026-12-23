@@ -8,6 +8,7 @@
 #include "slang/hir/items.hpp"
 #include "slang/support/format.hpp"
 
+#include <algorithm>
 #include <charconv>
 
 namespace slang::hir {
@@ -269,11 +270,11 @@ TypeId TypeTable::intern_chan(TypeId elem) {
   return push(ChanType{.elem = elem});
 }
 
-TypeId TypeTable::intern_union(std::vector<TypeId> members) {
+TypeId TypeTable::intern_union(const std::vector<TypeId>& members) {
   std::vector<TypeId> dedup;
   dedup.reserve(members.size());
   for (TypeId m : members) {
-    if (std::find(dedup.begin(), dedup.end(), m) == dedup.end())
+    if (std::ranges::find(dedup, m) == dedup.end())
       dedup.push_back(m);
   }
   for (TypeId id = 0; id < types_.size(); ++id) {
@@ -388,9 +389,7 @@ std::string TypeTable::to_string(TypeId id) const {
           if (t.ret != void_id_)
             out += " -> " + to_string(t.ret);
           return out;
-        } else if constexpr (std::is_same_v<T, StructType>)
-          return nominal_name(t.name, t.origin);
-        else if constexpr (std::is_same_v<T, EnumType>)
+        } else if constexpr (std::is_same_v<T, StructType> || std::is_same_v<T, EnumType>)
           return nominal_name(t.name, t.origin);
         else if constexpr (std::is_same_v<T, InterfaceType>)
           return t.args.empty() ? t.name : nominal_name(t.name, {t.name, t.args});

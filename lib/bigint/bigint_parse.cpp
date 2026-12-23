@@ -310,7 +310,7 @@ std::expected<std::string, BigIntError> BigInt::to_string(int radix) const {
       seg.push_back(kBase62Alphabet[static_cast<std::size_t>(top % u_radix)]);
       top /= u_radix;
     }
-    std::reverse(seg.begin(), seg.end());
+    std::ranges::reverse(seg);
     out += seg;
   }
 

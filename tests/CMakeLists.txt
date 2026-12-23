@@ -113,6 +113,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             codegen/jit_support.cpp
             codegen/test_codegen_e2e.cpp
             codegen/test_codegen_values.cpp
+            codegen/test_cpu_features.cpp
         LIBRARIES slang_test_core slang_codegen slang_module slang_rt
     )
     slang_add_test(

@@ -74,6 +74,7 @@ std::unexpected<std::string> system_error(std::string_view what) {
 /// @param limit Most bytes to keep, 0 for all. The last ones are kept, since they
 ///              tell how the program ended.
 void drain(Fd& pipe, std::string& text, std::size_t limit) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): read() fills it
   std::array<char, 65536> chunk;
   // Not until it is empty: a program that never stops printing would keep the caller from looking
   // at the time.
@@ -131,6 +132,7 @@ std::vector<std::string> make_environment(const std::vector<std::string>& change
 /// @return A pointer to each, and a null pointer at the end.
 std::vector<char*> pointers_to(std::vector<std::string>& texts) {
   std::vector<char*> out;
+  out.reserve(texts.size() + 1);
   for (std::string& text : texts)
     out.push_back(text.data());
   out.push_back(nullptr);

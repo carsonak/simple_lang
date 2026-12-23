@@ -41,7 +41,7 @@ public:
   /// @param value Integer value.
   /// @param precision_bits Target precision in bits.
   /// @param mode Rounding mode applied if `value.bit_length() > precision_bits`.
-  explicit BigFloat(const BigInt& value, std::size_t precision_bits = kDefaultPrecision,
+  explicit BigFloat(BigInt value, std::size_t precision_bits = kDefaultPrecision,
                     RoundingMode mode = RoundingMode::NearestEven);
 
   /// @brief Constructs a BigFloat from a signed 64-bit integer.

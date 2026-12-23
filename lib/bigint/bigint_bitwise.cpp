@@ -12,11 +12,11 @@ std::vector<std::uint64_t> LimbOps::shl_bits(std::span<const std::uint64_t> a, s
     return std::vector<std::uint64_t>(a.begin(), a.end());
 
   const std::size_t word_shift = bits / 64U;
-  const unsigned bit_shift = static_cast<unsigned>(bits % 64U);
+  const auto bit_shift = static_cast<unsigned>(bits % 64U);
   std::vector<std::uint64_t> out(a.size() + word_shift + 1, 0ULL);
 
   if (bit_shift == 0U) {
-    std::copy(a.begin(), a.end(), out.begin() + static_cast<std::ptrdiff_t>(word_shift));
+    std::ranges::copy(a, out.begin() + static_cast<std::ptrdiff_t>(word_shift));
   } else {
     std::uint64_t carry = 0;
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -37,7 +37,7 @@ std::vector<std::uint64_t> LimbOps::shr_bits(std::span<const std::uint64_t> a, s
   if (word_shift >= a.size())
     return {0ULL};
 
-  const unsigned bit_shift = static_cast<unsigned>(bits % 64U);
+  const auto bit_shift = static_cast<unsigned>(bits % 64U);
   const std::size_t new_len = a.size() - word_shift;
   std::vector<std::uint64_t> out(new_len, 0ULL);
 

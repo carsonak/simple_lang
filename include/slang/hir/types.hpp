@@ -410,7 +410,7 @@ public:
   /// @brief Interns a `Union![T1, T2, ...]` tagged union type.
   /// @param members Ordered member TypeIds (deduplicated).
   /// @return Interned TypeId.
-  [[nodiscard]] TypeId intern_union(std::vector<TypeId> members);
+  [[nodiscard]] TypeId intern_union(const std::vector<TypeId>& members);
 
   /// @brief Retrieves the Type descriptor for @p id.
   /// @param id Interned TypeId.
