@@ -29,6 +29,10 @@ struct TargetCpu {
 /// @return The triple.
 [[nodiscard]] std::string target_triple();
 
+/// @brief Tells how wide a vector register is that every processor of the target has.
+/// @return Its bits, or 0 when vectors are an extra there.
+[[nodiscard]] unsigned baseline_vector_bits();
+
 /// @brief Tells whether code is made for the machine that runs the compiler.
 /// @return False after select_target() named another system.
 [[nodiscard]] bool targets_host();

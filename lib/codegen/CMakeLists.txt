@@ -47,6 +47,7 @@ add_library(
     task_emitter.cpp
     thin_lto.cpp
     values.cpp
+    wide_vectors.cpp
 )
 target_link_libraries(
     slang_codegen

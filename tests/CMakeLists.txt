@@ -107,6 +107,13 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     # The table of runtime functions is internal to the code generator.
     target_include_directories(test_runtime_functions PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
     slang_add_test(
+        test_wide_vectors
+        USES_LLVM
+        SOURCES codegen/test_wide_vectors.cpp
+        LIBRARIES slang_codegen
+    )
+    target_include_directories(test_wide_vectors PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
+    slang_add_test(
         test_codegen_e2e
         USES_LLVM
         SOURCES

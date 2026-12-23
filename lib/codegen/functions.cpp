@@ -8,6 +8,7 @@
 #include "runtime_attributes.hpp"
 #include "runtime_functions.hpp"
 #include "task_emitter.hpp"
+#include "wide_vectors.hpp"
 
 #include "slang/codegen/target_cpu.hpp"
 #include "slang/support/target_features.hpp"
@@ -67,6 +68,7 @@ void IrEmitter::declare_function(const HirFunction& fn) {
   if (lfn == nullptr || lfn->getFunctionType() != ft || (!fn.is_extern && !lfn->isDeclaration()))
     lfn = llvm::Function::Create(ft, llvm::Function::ExternalLinkage, symbol_name(fn), mod_);
   if (fn.is_extern) {
+    mark_as_c_function(*lfn);
     apply_runtime_attributes(*lfn);
     add_c_extensions(*lfn, fn, [this](TypeId type) {
       return !is_unsigned_type(type) && type != hir_.types.bool_ty();

@@ -101,6 +101,17 @@ std::string target_triple() {
   return chosen_triple();
 }
 
+unsigned baseline_vector_bits() {
+  switch (llvm::Triple(chosen_triple()).getArch()) {
+  case llvm::Triple::x86_64:
+  case llvm::Triple::aarch64:
+  case llvm::Triple::ppc64le:
+    return 128;
+  default:
+    return 0;
+  }
+}
+
 bool targets_host() {
   return chosen_triple() == llvm::sys::getDefaultTargetTriple();
 }

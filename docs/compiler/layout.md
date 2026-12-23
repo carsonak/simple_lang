@@ -53,6 +53,12 @@ One compiler makes code for every system, while the runtime is compiled once for
 
 Whatever gives out memory for values of a program takes a size and an alignment: `Arena.alloc` in `std`, and `slang_rt_mem_alloc`, `slang_rt_region_alloc`, `slang_rt_shared_new`, `slang_rt_chan_new`, `slang_rt_task_new` and `slang_rt_coro_alloc` in the runtime. A new container therefore cannot forget to say what its elements need. `tests/runtime/test_aligned_memory.cpp` and `tests/lang/types/wide_vectors.run.sl` try each of them.
 
+## How values travel between functions
+
+Functions of the language pass what LLVM can hold in registers directly, with one exception: a value that holds a vector wider than the registers of every processor of the system (128 bits on x86-64) goes through memory. LLVM picks the registers for such a vector by the features of the function it compiles, so a caller without AVX2 and a function with `@[target_feature("avx2")]` would look in different places. The rule depends only on the type, since a function value or a method of an interface is called without knowing what is behind it.
+
+`lib/codegen/wide_vectors.cpp` applies it to the finished module, to every function and every call at once. Code that makes calls does not have to know about it. Where LLVM sees both sides, as after inlining, nothing of it is left.
+
 ## Modularity Principles
 
 - **One file, one subject**: keep cohesive data and behavior together; split along real subsystem boundaries rather than arbitrary line counts.

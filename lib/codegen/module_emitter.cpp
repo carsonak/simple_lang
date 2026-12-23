@@ -6,7 +6,9 @@
 #include "ir_emitter_impl.hpp"
 #include "runtime_attributes.hpp"
 #include "task_emitter.hpp"
+#include "wide_vectors.hpp"
 
+#include "slang/codegen/target_cpu.hpp"
 #include "slang/hir/module.hpp"
 
 #include <llvm/BinaryFormat/Dwarf.h>
@@ -168,6 +170,7 @@ std::expected<void, std::string> IrEmitter::emit() {
     dib_->finalize();
   if (!internal_error_.empty())
     return std::unexpected(internal_error_);
+  pass_wide_vectors_in_memory(mod_, baseline_vector_bits());
   return {};
 }
 
