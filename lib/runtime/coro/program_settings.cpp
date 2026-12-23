@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -33,7 +34,7 @@ std::optional<std::int64_t> number_from_environment(const char* name) {
 
 SchedulerSettings read_program_settings() {
   constexpr bool kSmallAddressSpace = sizeof(void*) == 4;
-  constexpr std::int64_t kMostWorkers = 1024;
+  constexpr std::int64_t kMostWorkers = std::numeric_limits<std::int32_t>::max();
 
   SchedulerSettings settings;
   const std::int64_t workers = number_from_environment("SLANG_WORKERS").value_or(0);

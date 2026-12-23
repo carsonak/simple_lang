@@ -119,6 +119,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     slang_add_test(
         test_runtime
         SOURCES
+            runtime/coro/test_program_settings.cpp
             runtime/test_trace.cpp
             runtime/test_utf8.cpp
             runtime/test_region_descriptors.cpp
