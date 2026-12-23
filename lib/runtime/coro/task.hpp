@@ -80,29 +80,40 @@ public:
     /// It comes first, because compiled code sets `frame` and `stop_reason`.
     struct Private {
         FrameHeader* frame = nullptr;     ///< innermost function, resumed next
-        StopReason stop_reason = StopReason::Ends;
+        StopReason stop_reason = StopReason::Ends; ///< why the frame has stopped
         std::uint32_t cleanup_depth = 0;  ///< above 0 in destructors, which are not cancelled
         std::uint32_t operations_left = 0; ///< until it has to yield, see WaitOperation
         bool has_result = true;           ///< false when it was cancelled before its end
         bool is_main = false;             ///< the one of Scheduler::run_main()
-        ResultDestructor destroy_result = nullptr;
+        ResultDestructor destroy_result = nullptr; ///< null when that needs nothing
         std::size_t block_bytes = 0;      ///< the task with its result
         std::uintptr_t started_at = 0;    ///< code address of the `cor`, for reports
         WaitReason wait_reason;           ///< of its last wait, see look_at_wait()
         void* call_trace = nullptr;       ///< of `--instrument-functions`
     };
-    Private private_;
+    Private private_; ///< Not guarded; see Private for who may use it when.
 
     /// @name Lifetime
     /// The task holds one reference to itself until it is done, its handle another.
     /// @{
+
+    /// @brief Keeps the task until one more drop_reference().
     void add_reference() noexcept { references_.fetch_add(1, std::memory_order_relaxed); }
     /// @brief Gives a reference back; the last one frees the frame and the result.
     void drop_reference() noexcept;
+    /// @brief add_reference() for somebody who only looks at tasks of others.
+    ///
+    /// ThreadSanitizer does not see it: looking puts nobody in an order, and the way on
+    /// which the task was found is hidden too, so this would seem to be a race.
+    void add_reference_to_look() noexcept;
+    /// @brief drop_reference() for add_reference_to_look().
+    void drop_reference_to_look() noexcept;
     /// @}
 
     /// @name For the worker that runs it
     /// @{
+
+    /// @brief Called when a worker has taken it out of a queue, before it runs.
     void begin_running() noexcept;
     /// @brief Called after the frame has stopped in a wait.
     /// @return False when the wait has ended already: go on running it.
@@ -115,6 +126,8 @@ public:
 
     /// @name For anybody with a reference
     /// @{
+
+
     /// @brief Asks the task to stop at its next wait or loop check.
     void request_cancel();
     /// @brief Lets it run on without a handle, and gives the handle's reference back.
@@ -135,6 +148,8 @@ public:
 
     /// @name Waits of this task
     /// @{
+
+
     /// @brief Makes @p record the wait that request_cancel() ends. Its nodes are linked.
     /// @param record Record in one of this task's frames.
     /// @return False when the task was cancelled meanwhile and nobody else has ended the
@@ -165,6 +180,8 @@ public:
 
     /// @name Waiting for this task
     /// @{
+
+
     /// @brief Adds the one waiter, unless the task is done.
     /// @param node Node whose record is open.
     /// @return False when the task is done and nothing was linked.
@@ -193,22 +210,32 @@ private:
     bool is_detached_ SLANG_GUARDED_BY(lock_) = false;
 };
 
-/// @brief Keeps a task from being freed.
+/// @brief Keeps a task from being freed while somebody looks at it who has no part in it.
 class TaskReference {
 public:
     TaskReference() = default; ///< to no task
     /// @brief Adds a reference.
     /// @param task Task that is alive because somebody else has one.
-    explicit TaskReference(Task& task) noexcept : task_(&task) { task.add_reference(); }
+    explicit TaskReference(Task& task) noexcept : task_(&task)
+    {
+        task.add_reference_to_look();
+    }
+    /// @brief Adds a reference to the same task.
+    /// @param other May be to no task.
     TaskReference(const TaskReference& other) noexcept : task_(other.task_)
     {
         if (task_ != nullptr)
-            task_->add_reference();
+            task_->add_reference_to_look();
     }
+    /// @brief Takes the reference over.
+    /// @param other Afterwards to no task.
     TaskReference(TaskReference&& other) noexcept
         : task_(std::exchange(other.task_, nullptr))
     {
     }
+    /// @brief Gives the present reference back.
+    /// @param other What it becomes; copied or moved.
+    /// @return This.
     TaskReference& operator=(TaskReference other) noexcept
     {
         std::swap(task_, other.task_);
@@ -217,12 +244,19 @@ public:
     ~TaskReference()
     {
         if (task_ != nullptr)
-            task_->drop_reference();
+            task_->drop_reference_to_look();
     }
 
+    /// @brief The task.
+    /// @return Null when this is to no task.
     [[nodiscard]] Task* get() const noexcept { return task_; }
+    /// @brief The task, of which there has to be one.
+    /// @return Never null.
     Task* operator->() const noexcept { return task_; }
+    /// @brief The same as a reference.
+    /// @return The task.
     Task& operator*() const noexcept { return *task_; }
+    /// @brief Whether this is to a task.
     explicit operator bool() const noexcept { return task_ != nullptr; }
 
 private:

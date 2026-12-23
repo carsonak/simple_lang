@@ -3,6 +3,8 @@
 
 #include "task.hpp"
 
+#include "race_view.hpp"
+
 #include "slang/runtime/coroutine_layout.h"
 
 #include <cassert>
@@ -31,6 +33,26 @@ void Task::drop_reference() noexcept
 {
     if (references_.fetch_sub(1, std::memory_order_acq_rel) == 1)
         destroy_task(*this);
+}
+
+void Task::add_reference_to_look() noexcept
+{
+    const Hidden from_race_detector;
+    add_reference();
+}
+
+void Task::drop_reference_to_look() noexcept
+{
+    bool is_last = false;
+    {
+        const Hidden from_race_detector;
+        is_last = references_.fetch_sub(1, std::memory_order_acq_rel) == 1;
+    }
+    if (is_last) {
+        // Now it is ours, and comes after what those did who gave theirs back.
+        (void)references_.load(std::memory_order_acquire);
+        destroy_task(*this);
+    }
 }
 
 void Task::begin_running() noexcept

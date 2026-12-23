@@ -27,7 +27,7 @@ std::int64_t count_or_error(Call call) noexcept
         const ssize_t count = call();
         if (count >= 0)
             return count;
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        if (errno == EAGAIN) // on Linux and macOS, also EWOULDBLOCK
             return SLANG_IO_NOT_NOW;
         if (errno != EINTR)
             return -errno;

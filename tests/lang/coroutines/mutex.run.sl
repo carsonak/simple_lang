@@ -31,7 +31,9 @@ fun main() {
     const a = cor pay_in(account.&, 1000); const b = cor pay_in(account.&, 1000);
     const c = cor pay_in_and_count(account.&, 1000);
     wait a; wait b; wait c;
-    println(f"{account.balance.lock().*} {account.turns.lock().*}");
+    // One after the other: both at once would be the reverse of the order above.
+    print(f"{account.balance.lock().*} ");
+    println(account.turns.lock().*);
 
     // A coroutine that is cancelled while it waits leaves the queue.
     {

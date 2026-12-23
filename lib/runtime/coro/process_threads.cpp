@@ -8,6 +8,7 @@
 #include <iterator>
 #include <system_error>
 
+/// @cond
 #if defined(__SANITIZE_THREAD__) // GCC
 #define SLANG_HAS_THREAD_SANITIZER 1
 #elif defined(__has_feature)
@@ -15,6 +16,7 @@
 #else
 #define SLANG_HAS_THREAD_SANITIZER 0
 #endif
+/// @endcond
 
 namespace slang::rt {
 
@@ -28,7 +30,8 @@ std::size_t count_process_threads()
     const auto count = static_cast<std::size_t>(
         std::distance(begin(threads), std::filesystem::directory_iterator()));
 #if SLANG_HAS_THREAD_SANITIZER
-    return std::max<std::size_t>(count, 1) - 1; // it has a thread of its own
+    // It has a thread of its own, but only once the program has started one.
+    return count > 1 ? count - 1 : count;
 #else
     return count;
 #endif
