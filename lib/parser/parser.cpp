@@ -401,8 +401,14 @@ ParseResult Parser::parse_program()
     // used: also in a generic function that nothing instantiates.
     std::vector<std::pair<std::string_view, bool>> names;
     std::ranges::sort(field_inits_);
+    lexer::TokenKind before = lexer::TokenKind::EndOfFile;
     for (const lexer::Token& tok : tokens_) {
-        if (tok.kind != lexer::TokenKind::Identifier)
+        // `wait` is a name where a method is declared or called. Keywords have no text.
+        const bool is_wait_method =
+            tok.kind == lexer::TokenKind::KwWait &&
+            (before == lexer::TokenKind::Dot || before == lexer::TokenKind::KwFun);
+        before = tok.kind;
+        if (tok.kind != lexer::TokenKind::Identifier && !is_wait_method)
             continue;
         const bool in_import = std::ranges::any_of(
             imports, [&tok](const ast::ImportDecl& import) {
@@ -411,7 +417,8 @@ ParseResult Parser::parse_program()
                            import.span.start.offset + import.span.length;
             });
         if (!in_import)
-            names.emplace_back(tok.lexeme,
+            names.emplace_back(is_wait_method ? std::string_view("wait")
+                                              : std::string_view(tok.lexeme),
                                !std::ranges::binary_search(field_inits_,
                                                            tok.span.start.offset));
     }

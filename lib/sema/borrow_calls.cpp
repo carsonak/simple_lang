@@ -230,12 +230,7 @@ bool BorrowPass::may_change(TypeId type) const
 {
     RefTypes refs;
     collect_ref_types(type, refs);
-    // Through a task one only gets at its result, which may have tasks again.
-    for (std::size_t known = 0; known != refs.tasks.size();) {
-        known = refs.tasks.size();
-        for (const TypeId task : std::vector(refs.tasks.begin(), refs.tasks.end()))
-            collect_ref_types(std::get<TaskType>(mod_.types.get(task).kind).result, refs);
-    }
+    add_results_of_tasks(refs);
     return refs.has_untyped || refs.has_param || !refs.functions.empty() ||
            std::ranges::any_of(refs.types,
                                [this](TypeId t) { return target_of(t).is_mut; });

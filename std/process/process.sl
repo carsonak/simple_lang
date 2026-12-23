@@ -2,7 +2,6 @@
 /// @brief Running other programs, and the running program itself: its number, its end,
 /// requests to stop, and how much processor time it used.
 
-import std.collections;
 import std.io;
 import std.time;
 

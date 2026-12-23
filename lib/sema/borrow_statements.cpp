@@ -129,12 +129,16 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans,
     std::string name = single_coroutine_type(type, seen);
     RefTypes refs;
     collect_ref_types(type, refs);
+    // What a task itself has was checked where it was started; its result counts.
+    add_results_of_tasks(refs);
+    const bool may_hide_values =
+        refs.has_untyped || refs.has_param || !refs.functions.empty();
     for (const Loan& l : loans) {
         if (!name.empty())
             break;
         if (l.kind == OriginKind::OneCoroutine)
             name = mod_.types.to_string(l.id);
-        else if (l.kind == OriginKind::Outside && refs.any) {
+        else if (l.kind == OriginKind::Outside && may_hide_values) {
             report(Code::S0043,
                    support::format("{} may hold a value that belongs to one "
                                    "coroutine",

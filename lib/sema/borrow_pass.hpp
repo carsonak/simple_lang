@@ -653,6 +653,12 @@ private:
 
     void collect_ref_types(TypeId id, RefTypes& out) const;
 
+    /// @brief Adds what the results of the tasks in there may hold, also of tasks in results.
+    ///
+    /// Through a task one only gets at its result.
+    /// @param refs Result of collect_ref_types().
+    void add_results_of_tasks(RefTypes& refs) const;
+
     /// @brief Collects the reference types in the cells of a value, which can
     ///        be stored there through a `*T`.
     void collect_cell_types(TypeId id, RefTypes& out) const;

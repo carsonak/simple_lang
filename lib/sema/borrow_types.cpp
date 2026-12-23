@@ -347,4 +347,13 @@ void BorrowPass::collect_ref_types(TypeId id, RefTypes& out) const
         mod_.types.get(id).kind);
 }
 
+void BorrowPass::add_results_of_tasks(RefTypes& refs) const
+{
+    for (std::size_t known = 0; known != refs.tasks.size();) {
+        known = refs.tasks.size();
+        for (const TypeId task : std::vector(refs.tasks.begin(), refs.tasks.end()))
+            collect_ref_types(std::get<TaskType>(mod_.types.get(task).kind).result, refs);
+    }
+}
+
 } // namespace slang::sema

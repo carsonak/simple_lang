@@ -4,8 +4,6 @@
 /// Both own the tasks, so nothing is left over: whenever one of them ends early, also
 /// because it was cancelled itself, the tasks that still run are cancelled and waited for.
 
-import std.core;
-
 extern "C" fun slang_rt_task_request_cancel(task: RawPtr);
 
 /// `Task.all(tasks)`: waits for every task and returns the results in the order of `tasks`.
