@@ -1,6 +1,7 @@
 add_library(
     slang_codegen
     STATIC
+    c_signatures.cpp
     calls.cpp
     channel_emitter.cpp
     cleanup.cpp
@@ -41,6 +42,7 @@ add_library(
     relocation.cpp
     runtime_attributes.cpp
     runtime_functions.cpp
+    signature_change.cpp
     simd.cpp
     statements.cpp
     target_machine.cpp

@@ -1,6 +1,7 @@
 /// @file
 /// @brief Declares functions, and emits their bodies.
 
+#include "c_signatures.hpp"
 #include "cleanup.hpp"
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
@@ -8,7 +9,6 @@
 #include "runtime_attributes.hpp"
 #include "runtime_functions.hpp"
 #include "task_emitter.hpp"
-#include "wide_vectors.hpp"
 
 #include "slang/codegen/target_cpu.hpp"
 #include "slang/support/target_features.hpp"

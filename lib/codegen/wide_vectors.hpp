@@ -20,7 +20,6 @@
 // Documented where they are defined.
 /// @cond
 namespace llvm {
-class Function;
 class Module;
 class Type;
 } // namespace llvm
@@ -36,14 +35,11 @@ namespace slang::codegen {
 /// @return `true` when it has to go through memory.
 [[nodiscard]] bool holds_wide_vector(const llvm::Type& type, unsigned baseline_bits);
 
-/// @brief Marks a C function: its signature is the business of C, not of this file.
-/// @param function The function.
-void mark_as_c_function(llvm::Function& function);
-
 /// @brief Changes every function and every call of @p module to pass such values through memory.
 ///
 /// Runs once, when the module is complete. That way it reaches direct and indirect calls, wrappers
-/// and coroutines alike, and none of the code that makes them has to know the rule.
+/// and coroutines alike, and none of the code that makes them has to know the rule. C functions are
+/// left alone, see c_signatures.hpp.
 ///
 /// An argument becomes the address of a copy that the caller keeps until the call returns. A
 /// coroutine reads it before it first waits. A result becomes one more argument, the last one: the

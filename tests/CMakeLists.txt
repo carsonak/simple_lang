@@ -114,15 +114,25 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     target_include_directories(test_wide_vectors PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
     slang_add_test(
+        test_c_signatures
+        USES_LLVM
+        SOURCES codegen/test_c_signatures.cpp
+        LIBRARIES slang_codegen
+    )
+    target_include_directories(test_c_signatures PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
+    slang_add_test(
         test_codegen_e2e
         USES_LLVM
         SOURCES
             codegen/jit_support.cpp
+            codegen/test_c_calls.cpp
             codegen/test_codegen_e2e.cpp
             codegen/test_codegen_values.cpp
             codegen/test_cpu_features.cpp
         LIBRARIES slang_test_core slang_codegen slang_module slang_rt
     )
+    # The JIT finds the C functions of test_c_calls.cpp by their names.
+    set_target_properties(test_codegen_e2e PROPERTIES ENABLE_EXPORTS ON)
     slang_add_test(
         test_runtime
         SOURCES

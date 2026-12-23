@@ -1,6 +1,7 @@
 /// @file
 /// @brief Puts a module together: its functions, the entry point, and debug information.
 
+#include "c_signatures.hpp"
 #include "cleanup.hpp"
 #include "formatting.hpp"
 #include "ir_emitter_impl.hpp"
@@ -19,6 +20,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/TargetParser/Triple.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -171,7 +173,7 @@ std::expected<void, std::string> IrEmitter::emit() {
   if (!internal_error_.empty())
     return std::unexpected(internal_error_);
   pass_wide_vectors_in_memory(mod_, baseline_vector_bits());
-  return {};
+  return pass_structs_as_c(mod_, llvm::Triple(target_triple()));
 }
 
 void IrEmitter::emit_function_bodies(bool all) {

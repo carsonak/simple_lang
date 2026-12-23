@@ -1,6 +1,7 @@
 /// @file
 /// @brief Values with wide vectors go through memory, whatever calls what.
 
+#include "c_signatures.hpp"
 #include "wide_vectors.hpp"
 
 #include <catch2/catch_test_macros.hpp>

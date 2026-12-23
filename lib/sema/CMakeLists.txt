@@ -30,6 +30,7 @@ add_library(
     direct_calls.cpp
     dup_calls.cpp
     expressions.cpp
+    extern_signatures.cpp
     fits_blocks.cpp
     format_specs.cpp
     generic_checks.cpp
