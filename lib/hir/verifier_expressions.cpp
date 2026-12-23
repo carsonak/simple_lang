@@ -292,9 +292,9 @@ void Verifier::check(const HirField& e, const HirExpr& expr) {
   if (const auto* pointer = as<PointerType>(owner); (pointer != nullptr) != e.auto_deref) {
     broken("E2", support::format("field '{}' of '{}'", e.field_name, name(owner)), expr.span);
     return;
-  } else if (pointer != nullptr) {
-    owner = pointer->pointee;
   }
+  if (const auto* pointer = as<PointerType>(owner))
+    owner = pointer->pointee;
   TypeId field = kInvalidTypeId;
   if (const auto* st = as<StructType>(owner)) {
     const auto& fields = mod_.structs[st->struct_id].fields;

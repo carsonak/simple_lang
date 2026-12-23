@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,7 +100,7 @@ TEST_CASE("Wrong matrix lines are problems", "[lang-runner]") {
        {"workers=0", "workers=", "workers", "workers=1,", "workers=two", "monitor=yes", "seed=0",
         "level=4", "threads=1", "4", "workers=1 workers=2"}) {
     CAPTURE(line);
-    const auto test = read_test(dir.write("a.run.sl", "//@ matrix: " + line + main));
+    const auto test = read_test(dir.write("a.run.sl", std::format("//@ matrix: {}{}", line, main)));
     REQUIRE_FALSE(test.has_value());
     CHECK(test.error().contains("a.run.sl:1: "));
   }

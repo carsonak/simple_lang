@@ -18,6 +18,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/Support/ErrorHandling.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -416,9 +417,13 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty) {
       default_used = true;
     } else {
       arm_bb = llvm::BasicBlock::Create(ctx_, "match.arm", cur_llvm_fn_);
-      const std::uint64_t case_val = (is_any && arm.is_type_match)
-                                         ? fnv1a64(hir_.types.to_string(arm.match_type))
-                                         : static_cast<std::uint64_t>(*arm.tag_value);
+      std::uint64_t case_val = 0;
+      if (is_any && arm.is_type_match)
+        case_val = fnv1a64(hir_.types.to_string(arm.match_type));
+      else if (arm.tag_value.has_value())
+        case_val = static_cast<std::uint64_t>(*arm.tag_value);
+      else
+        llvm_unreachable("an arm for a type that the matched value cannot have");
       if (cases.insert(case_val).second)
         sw->addCase(llvm::ConstantInt::get(llvm::cast<llvm::IntegerType>(tag_val->getType()),
                                            case_val, !is_any),
@@ -434,10 +439,10 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty) {
       const LocalId lid = arm.bound_locals[i];
       if (iface_slot != nullptr) {
         bind_matched(lid, iface_slot, false);
-      } else if (is_enum && arm.tag_value.has_value()) {
+      } else if (const auto tag = arm.tag_value; is_enum && tag.has_value()) {
         const auto eid = std::get<EnumType>(hir_.types.get(hm.scrutinee->type).kind).enum_id;
         bind_matched(lid,
-                     enum_payload_ptr(place, eid, static_cast<std::uint32_t>(*arm.tag_value),
+                     enum_payload_ptr(place, eid, static_cast<std::uint32_t>(*tag),
                                       arm.bound_payload_indices[i]),
                      owned);
       } else if (is_any && arm.is_type_match) {

@@ -190,7 +190,7 @@ void Search::print_summary() const {
               scenario_.c_str(), static_cast<unsigned long long>(exhaustive.runs),
               runs_per_second(exhaustive), coverage_.c_str(),
               static_cast<unsigned long long>(random.runs), runs_per_second(random),
-              static_cast<unsigned long long>(exhaustive.steps + random.steps));
+              static_cast<unsigned long long>(exhaustive.steps) + random.steps);
 }
 
 } // namespace

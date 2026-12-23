@@ -54,8 +54,6 @@
 
 namespace slang::driver {
 
-using diag::Code;
-
 namespace {
 
 /// @brief Finds the program of the project around the current directory.

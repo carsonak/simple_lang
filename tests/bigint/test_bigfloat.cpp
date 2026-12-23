@@ -6,7 +6,6 @@
 
 using slang::BigFloat;
 using slang::BigIntError;
-using slang::RoundingMode;
 
 TEST_CASE("BigFloat arithmetic, parsing, and high-precision sqrt", "[bigint][bigfloat]") {
   const auto a = BigFloat::parse("1.5", 128).value();

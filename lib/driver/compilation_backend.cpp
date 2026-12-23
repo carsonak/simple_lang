@@ -52,8 +52,6 @@
 
 namespace slang::driver::detail {
 
-using diag::Code;
-
 namespace {
 
 /// @brief Names the archives that a program is linked with.

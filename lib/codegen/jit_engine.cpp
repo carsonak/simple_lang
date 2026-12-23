@@ -405,6 +405,7 @@ std::expected<std::int64_t, std::string> JitEngine::run_i64(std::string_view sym
   if (!addr)
     return std::unexpected(addr.error());
   using FnPtr = std::int64_t (*)();
+  // NOLINTNEXTLINE(performance-no-int-to-ptr): LLVM gives addresses as numbers
   auto fn = reinterpret_cast<FnPtr>(*addr);
   const std::int64_t result = fn();
   slang_rt_stdout_finish();
@@ -416,6 +417,7 @@ std::expected<std::string, std::string> JitEngine::run_str(std::string_view symb
   if (!addr)
     return std::unexpected(addr.error());
   using FnPtr = void (*)(SlangString*);
+  // NOLINTNEXTLINE(performance-no-int-to-ptr): LLVM gives addresses as numbers
   auto fn = reinterpret_cast<FnPtr>(*addr);
   SlangString text{};
   fn(&text);

@@ -62,7 +62,7 @@ public:
   /// @return The finished function.
   template <typename Body>
   llvm::Function* emit_helper_fn(const std::string& name, llvm::Type* ret,
-                                 std::vector<llvm::Type*> params, Body body) {
+                                 const std::vector<llvm::Type*>& params, Body body) {
     auto* fn = llvm::Function::Create(llvm::FunctionType::get(ret, params, false),
                                       llvm::Function::InternalLinkage, name, mod_);
     const auto saved_ip = builder_.saveIP();

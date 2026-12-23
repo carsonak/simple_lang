@@ -36,9 +36,10 @@ template <typename T, typename Read>
 bool read_values(std::string_view text, Read read, std::vector<T>& out) {
   out.clear();
   for (const auto part : std::views::split(text, ',')) {
-    const std::optional<T> value = read(std::string_view(part));
+    const auto value = read(std::string_view(part));
     if (!value)
       return false;
+    // NOLINTNEXTLINE(bugprone-optional-value-conversion): T may be an optional itself
     out.push_back(*value);
   }
   return !out.empty();

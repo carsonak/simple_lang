@@ -119,10 +119,10 @@ void Thread::join() {
 }
 
 const void* this_thread() noexcept {
-  static const std::array<char, 256> addresses{};
+  static const std::array<char, 256> kAddresses{};
   const Simulation* const run = Simulation::current();
   // More threads than that are in no scenario; .at() says so if one comes.
-  return run == nullptr ? addresses.data() : &addresses.at(run->current_thread());
+  return run == nullptr ? kAddresses.data() : &kAddresses.at(run->current_thread());
 }
 
 void give_way() noexcept {

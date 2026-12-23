@@ -624,7 +624,7 @@ std::unique_ptr<HirExpr> Calls::lower_field_call(const ast::FieldExpr& fld,
     return e;
 
   if (InterfaceValues values(a_); a_.is_type_param(recv_ty) || values.is_interface(recv_ty))
-    return values.call(recv_ty, std::move(recv), fld.field, std::move(site));
+    return values.call(recv_ty, std::move(recv), fld.field, site);
 
   const auto& recv_kind = a_.mod_.types.get(recv_ty).kind;
   std::string owner;

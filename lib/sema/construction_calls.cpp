@@ -178,7 +178,8 @@ std::unique_ptr<HirExpr> Calls::lower_variant_call(TypeId ety, std::string_view 
   if (it == variants.end())
     return nullptr;
 
-  // Copy: lowering arguments can instantiate enums and move this storage.
+  // Lowering arguments can instantiate enums and move this storage.
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): so the copy is needed
   const HirEnumVariant v = *it;
   if (args.size() != v.payload.size()) {
     a_.diag_.report(Code::S0016,
