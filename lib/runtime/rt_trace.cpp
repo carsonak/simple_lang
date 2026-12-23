@@ -37,14 +37,17 @@ struct jit_code_entry {
   const char* symfile_addr;
   std::uint64_t symfile_size;
 };
+
 struct jit_descriptor {
   std::uint32_t version;
   std::uint32_t action_flag;
   jit_code_entry* relevant_entry;
   jit_code_entry* first_entry;
 };
+
 extern jit_descriptor __jit_debug_descriptor __attribute__((weak));
 }
+
 // NOLINTEND(readability-identifier-naming, bugprone-reserved-identifier)
 /// @endcond
 
@@ -414,12 +417,14 @@ void Image::line_unit(Reader& r, std::uintptr_t pc, TraceFrame& frame) const {
     return;
   }
   const std::size_t unit_end = r.pos + length;
+
   const auto version = static_cast<unsigned>(r.fixed(2));
   std::size_t address_size = 8;
   if (version >= 5) {
     address_size = r.fixed(1);
     r.fixed(1); // segment selector size
   }
+
   const std::uint64_t header_length = r.fixed(offset_size);
   const std::size_t program = r.pos + header_length;
   const auto min_length = static_cast<unsigned>(r.fixed(1));
@@ -744,10 +749,12 @@ public:
       images_.emplace_back(reinterpret_cast<const unsigned char*>(e->symfile_addr),
                            static_cast<std::size_t>(e->symfile_size), 0);
   }
+
   ~Symbols() {
     if (executable_.data != nullptr)
       ::munmap(const_cast<unsigned char*>(executable_.data), executable_.size);
   }
+
   Symbols(const Symbols&) = delete;
   Symbols& operator=(const Symbols&) = delete;
 

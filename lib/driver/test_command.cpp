@@ -139,6 +139,7 @@ int run_test_cases(const std::filesystem::path& exe, std::span<const TestCase> t
     std::string failure;
     support::ProcessResult result;
   };
+
   std::vector<Outcome> outcomes(tests.size());
   std::atomic<std::size_t> next = 0;
   std::atomic<bool> stop = false;
@@ -154,11 +155,13 @@ int run_test_cases(const std::filesystem::path& exe, std::span<const TestCase> t
       });
       std::error_code ec;
       fs::remove_all(own, ec);
+
       // The runtime adds a byte to this file for each failed check. Without one there is no file.
       const fs::path record = own.string() + ".checks";
       const std::uintmax_t size = fs::file_size(record, ec);
       const std::uintmax_t checks = ec ? 0 : size;
       fs::remove(record, ec);
+
       // It was ended because of another test, which says nothing about it.
       if (stop && !(result && result->succeeded()))
         continue;

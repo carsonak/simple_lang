@@ -63,6 +63,7 @@ private:
     std::int64_t deadline_ns;
     WaitNode* node;
   };
+
   static constexpr std::size_t kChildren = 4;
 
   void place(Entry entry, std::size_t position) SLANG_REQUIRES(lock_);

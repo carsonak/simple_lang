@@ -43,6 +43,7 @@ struct Poller::System : EventQueue {};
 Poller::Poller() : system_(std::make_unique<System>()) {
   g_queue = system_.get();
 }
+
 Poller::~Poller() {
   g_queue = nullptr;
 }
@@ -50,6 +51,7 @@ Poller::~Poller() {
 int Poller::watch(int /*fd*/, Descriptor& /*descriptor*/) {
   return 0;
 }
+
 void Poller::forget(int /*fd*/) {}
 
 std::size_t Poller::sleep(std::int64_t deadline_ns, std::span<PollEvent> events) {

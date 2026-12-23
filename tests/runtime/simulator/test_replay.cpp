@@ -29,9 +29,11 @@ public:
   explicit ReplayVariable(const std::string& value) {
     ::setenv("SLANG_SIM_REPLAY", value.c_str(), 1);
   }
+
   ~ReplayVariable() {
     ::unsetenv("SLANG_SIM_REPLAY");
   }
+
   ReplayVariable(const ReplayVariable&) = delete;
   ReplayVariable& operator=(const ReplayVariable&) = delete;
 };
@@ -55,6 +57,7 @@ void use_after_hand_over(bool has_bug) {
   struct Message {
     int size = 3;
   };
+
   sync::Atomic<Message*> handed_over{nullptr};
   sync::Signal arrived;
   sync::Atomic<int> sent_bytes{0};

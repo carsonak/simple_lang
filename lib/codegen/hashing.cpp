@@ -106,6 +106,7 @@ llvm::Value* Hashing::emit_key_call(const HirCall& call, std::string_view name,
       Comparison(e_).emit_borrowed_forms(type, places);
     return e_.builder_.CreateLoad(e_.lower_type(res_ty), places[0]);
   }
+
   // The key of a lookup; pointers are never keys themselves.
   const std::size_t last = name == "key_same" ? 1 : 0;
   TypeId wanted = pointee(call.args[last]->type);

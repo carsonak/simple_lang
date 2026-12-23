@@ -33,6 +33,7 @@ struct SlangBigRat {
 struct SlangBigFloat {
   slang::bigint::BigFloat value;
 };
+
 /// @endcond
 
 namespace {

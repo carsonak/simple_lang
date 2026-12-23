@@ -208,6 +208,7 @@ void slang_rt_trace_flush(void) {
 }
 
 } // extern "C"
+
 /// @endcond
 
 namespace slang::rt {

@@ -32,34 +32,44 @@ using namespace slang::rt;
 
 /// @brief The runtime's class behind an opaque pointer of compiled code.
 template <class Pointer> struct ClassOf;
+
 /// @cond
 template <> struct ClassOf<SlangTask*> {
   using Type = Task*;
 };
+
 template <> struct ClassOf<const SlangTask*> {
   using Type = const Task*;
 };
+
 template <> struct ClassOf<SlangFrame*> {
   using Type = FrameHeader*;
 };
+
 template <> struct ClassOf<const SlangFrame*> {
   using Type = const FrameHeader*;
 };
+
 template <> struct ClassOf<SlangChan*> {
   using Type = Channel*;
 };
+
 template <> struct ClassOf<SlangMutex*> {
   using Type = Mutex*;
 };
+
 template <> struct ClassOf<SlangRwLock*> {
   using Type = RwLock*;
 };
+
 template <> struct ClassOf<SlangSemaphore*> {
   using Type = Semaphore*;
 };
+
 template <> struct ClassOf<SlangWaitGroup*> {
   using Type = WaitGroup*;
 };
+
 /// @endcond
 
 template <class Pointer> auto unwrap(Pointer* pointer) {

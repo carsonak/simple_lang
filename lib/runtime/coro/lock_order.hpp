@@ -40,6 +40,7 @@ public:
   /// @brief The calls that led to a lock, innermost first. The lock itself is taken in the standard
   ///        library, which alone would tell nobody where.
   using Calls = std::vector<CallPlace>;
+
   /// @brief One lock taken while another was held.
   struct Step {
     const void* held = nullptr;  ///< the lock that the owner had
@@ -70,10 +71,12 @@ public:
 
 private:
   using Locks = std::vector<const void*>;
+
   struct Held {
     const void* lock;
     Calls place;
   };
+
   /// What is known about taking one lock while another one was held.
   struct Edge {
     Calls held_at;

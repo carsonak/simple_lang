@@ -18,6 +18,7 @@ namespace llvm {
 class LLVMContext;
 class Module;
 } // namespace llvm
+
 /// @endcond
 
 /// @brief LLVM 21 IR generation and verification backend utilities.

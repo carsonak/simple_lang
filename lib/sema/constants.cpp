@@ -179,6 +179,7 @@ void Constants::resolve_top_const(const std::string& name, const ast::ConstDecl*
     a_.resolved_consts_[name] = {a_.mod_.types.error_ty(), std::monostate{}};
     return;
   }
+
   // Names in the initializer are looked up in the constant's module.
   const auto dot = name.rfind('.');
   const std::string outer = std::exchange(
@@ -186,6 +187,7 @@ void Constants::resolve_top_const(const std::string& name, const ast::ConstDecl*
   const bool outer_failed = std::exchange(a_.const_failed_, false);
   define_const(name, decl);
   a_.const_failed_ = outer_failed;
+
   // The error has been reported; using the constant is not another one.
   a_.resolved_consts_.try_emplace(name, a_.mod_.types.error_ty(), std::monostate{});
   a_.cur_module_prefix_ = outer;

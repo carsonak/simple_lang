@@ -80,6 +80,7 @@ private:
     sync::Atomic<std::uint32_t> changes{0}; // changed under the lock
     WaitList waiters;
   };
+
   static constexpr std::size_t index(Side side) noexcept {
     return static_cast<std::size_t>(side);
   }
@@ -102,11 +103,13 @@ public:
   /// @param poller The program's.
   /// @param descriptor Descriptor that nobody uses any more.
   void close(Poller& poller, Descriptor& descriptor) SLANG_EXCLUDES(lock_);
+
   /// @brief Whether there are any.
   /// @return True while at least one is open.
   [[nodiscard]] bool any() const noexcept {
     return open_count_.load() > 0;
   }
+
   /// @brief Whether somebody waits for one of them.
   /// @return False when all are only open.
   [[nodiscard]] bool does_anybody_wait() SLANG_EXCLUDES(lock_);

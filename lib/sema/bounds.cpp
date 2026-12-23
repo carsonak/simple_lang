@@ -169,6 +169,7 @@ TypeId Bounds::substitute(TypeId type, TypeId self, TypeId iface,
     return Generics(a_).instantiate_generic_struct(base, a_.struct_decls_.at(base), args,
                                                    a_.struct_decls_.at(base)->span);
   }
+
   // Copied, since interning can move the storage.
   const auto kind = a_.mod_.types.get(type).kind;
   if (const auto* p = std::get_if<PointerType>(&kind))
@@ -357,9 +358,11 @@ std::vector<std::string> Bounds::dup_problems(TypeId concrete, const Bound& boun
   const auto entry = a_.deciding_.emplace(concrete, kDupDecidingTag);
   if (!entry.second)
     return {};
+
   struct Guard {
     ModuleAnalyzer& a;
     decltype(a_.deciding_)::iterator it;
+
     ~Guard() {
       a.deciding_.erase(it);
     }
@@ -426,6 +429,7 @@ bool Bounds::check_bound(TypeId type, const Bound& bound, std::optional<source::
   if (type == a_.mod_.types.error_ty())
     return true;
   const TypeTable& types = a_.mod_.types;
+
   // `*mut T` stands in for `T` where methods are asked for.
   if (const auto* ptr = std::get_if<PointerType>(&types.get(type).kind);
       ptr != nullptr && ptr->is_mut && bound.kind == Bound::Interface &&
@@ -588,6 +592,7 @@ void Bounds::check_defaults(const std::string& name, const ast::FunDecl* decl,
       a_.lower_function(computes, a_.fn_sigs_.at(computes).ast, owner, env, false);
       continue;
     }
+
     // A function without parameters, since this default uses none.
     const ast::Stmt* use = a_.derived_code_.make<ast::Stmt>(
         ast::Stmt{.span = param.span,
@@ -654,6 +659,7 @@ void Bounds::check_generic_types() {
     std::map<TypeId, std::vector<Bound>> bounds = {};
     std::vector<const ast::FunDecl*> methods = {};
   };
+
   std::map<std::string, Template> templates;
   // Methods are only queued while some function is being lowered.
   HirFunction nowhere;

@@ -63,6 +63,7 @@ void InterfaceValues::check_fits(const ast::FitsDecl& fits, const std::string& p
   }
   const auto iface_id = std::get<InterfaceType>(s.mod_.types.get(bound->iface).kind).iface_id;
   const std::string iface_name = s.mod_.types.to_string(bound->iface);
+
   // The block states which methods make the fit, so each one must be there, and nothing else may: a
   // method meant for another purpose would read as part of the interface.
   std::vector<std::string> missing;
@@ -88,6 +89,7 @@ void InterfaceValues::check_fits(const ast::FitsDecl& fits, const std::string& p
     detail += support::format("{}move {} out of the block: {} not part of '{}'",
                               detail.empty() ? "" : "; ", join(extra),
                               extra.size() == 1 ? "it is" : "they are", iface_name);
+
   // A type with parameters is checked for each instance where it is used.
   if (detail.empty() && fits.owner_generics.empty()) {
     const std::string owner = s.qualify_name(prefix, fits.owner);

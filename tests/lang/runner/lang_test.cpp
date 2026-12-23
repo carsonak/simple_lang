@@ -152,8 +152,10 @@ public:
     std::error_code ec;
     fs::create_directories(path_, ec);
   }
+
   TempDir(const TempDir&) = delete;
   TempDir& operator=(const TempDir&) = delete;
+
   ~TempDir() {
     std::error_code ec;
     fs::remove_all(path_, ec);

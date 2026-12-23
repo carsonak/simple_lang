@@ -73,9 +73,11 @@ private:
 class DropOperation : public WaitOperation {
 public:
   static constexpr WaitKind kKind = WaitKind::Task; ///< for reports
+
   /// @brief A drop in a coroutine.
   /// @param task Task that is running.
   explicit DropOperation(Task& task) noexcept : WaitOperation(protect(task)) {}
+
   /// @brief A drop on a plain thread.
   /// @param signal What the thread sleeps on.
   explicit DropOperation(sync::Signal& signal) noexcept : WaitOperation(signal) {}

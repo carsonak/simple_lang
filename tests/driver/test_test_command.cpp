@@ -32,8 +32,10 @@ public:
     fs::remove_all(path_);
     write("slang.toml", "[package]\nname = \"p\"\nentry = \"src\"\n");
   }
+
   Project(const Project&) = delete;
   Project& operator=(const Project&) = delete;
+
   ~Project() {
     std::error_code ec;
     fs::remove_all(path_, ec);

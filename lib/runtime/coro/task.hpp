@@ -90,6 +90,7 @@ public:
     WaitReason wait_reason;                    ///< of its last wait, see look_at_wait()
     void* call_trace = nullptr;                ///< of `--instrument-functions`
   };
+
   Private private_; ///< Not guarded; see Private for who may use it when.
 
   /// @name Lifetime
@@ -100,6 +101,7 @@ public:
   void add_reference() noexcept {
     references_.fetch_add(1, std::memory_order_relaxed);
   }
+
   /// @brief Gives a reference back; the last one frees the frame and the result.
   void drop_reference() noexcept;
   /// @brief add_reference() for somebody who only looks at tasks of others.
@@ -132,16 +134,19 @@ public:
   void request_cancel();
   /// @brief Lets it run on without a handle, and gives the handle's reference back.
   void detach();
+
   /// @brief Whether it was asked to stop.
   /// @return True from request_cancel() on, also inside destructors.
   [[nodiscard]] bool cancel_requested() const noexcept {
     return cancel_requested_.load(std::memory_order_relaxed);
   }
+
   /// @brief Whether its destructors have run.
   /// @return True once the result may be read.
   [[nodiscard]] bool is_done() const noexcept {
     return state_.load(std::memory_order_acquire) == TaskState::Done;
   }
+
   /// @}
 
   /// @name Waits of this task
@@ -154,6 +159,7 @@ public:
   [[nodiscard]] bool begin_wait(WaitRecord& record);
   /// @brief Forgets the current wait. Afterwards nobody reaches its record from here.
   void end_wait();
+
   /// @brief Shows what the task waits for. Any thread.
   /// @param look Called with the WaitReason while the task cannot go on, so that what is waited for
   ///        is alive. Not called when the task runs, or was woken.
@@ -169,6 +175,7 @@ public:
     // `look` has seen.
     return current_wait_->is_open();
   }
+
   /// @brief Lets it go on after its wait was claimed. For WaitRecord::wake().
   void wake_after_claim();
   /// @}
@@ -183,6 +190,7 @@ public:
   /// @brief Takes the waiter out again, after which finish() cannot reach it.
   /// @param node Node given to link_joiner().
   void unlink_joiner(WaitNode& node);
+
   /// @}
 
   /// @brief Where the first function puts its result, right behind the task.
@@ -210,20 +218,24 @@ private:
 class TaskReference {
 public:
   TaskReference() = default; ///< to no task
+
   /// @brief Adds a reference.
   /// @param task Task that is alive because somebody else has one.
   explicit TaskReference(Task& task) noexcept : task_(&task) {
     task.add_reference_to_look();
   }
+
   /// @brief Adds a reference to the same task.
   /// @param other May be to no task.
   TaskReference(const TaskReference& other) noexcept : task_(other.task_) {
     if (task_ != nullptr)
       task_->add_reference_to_look();
   }
+
   /// @brief Takes the reference over.
   /// @param other Afterwards to no task.
   TaskReference(TaskReference&& other) noexcept : task_(std::exchange(other.task_, nullptr)) {}
+
   /// @brief Gives the present reference back.
   /// @param other What it becomes; copied or moved.
   /// @return This.
@@ -231,6 +243,7 @@ public:
     std::swap(task_, other.task_);
     return *this;
   }
+
   ~TaskReference() {
     if (task_ != nullptr)
       task_->drop_reference_to_look();
@@ -241,16 +254,19 @@ public:
   [[nodiscard]] Task* get() const noexcept {
     return task_;
   }
+
   /// @brief The task, of which there has to be one.
   /// @return Never null.
   Task* operator->() const noexcept {
     return task_;
   }
+
   /// @brief The same as a reference.
   /// @return The task.
   Task& operator*() const noexcept {
     return *task_;
   }
+
   /// @brief Whether this is to a task.
   explicit operator bool() const noexcept {
     return task_ != nullptr;

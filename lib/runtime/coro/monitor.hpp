@@ -37,11 +37,13 @@ public:
     if (!is_started_.load(std::memory_order_relaxed) && !is_started_.exchange(true))
       start_thread();
   }
+
   /// @brief Whether start_once() was called.
   /// @return True also after stop().
   [[nodiscard]] bool is_started() const noexcept {
     return is_started_.load();
   }
+
   /// @brief Ends its thread, if it runs. Nobody may call start_once() any more.
   void stop();
 

@@ -36,6 +36,7 @@ std::optional<InterfaceValues::GenericParam> InterfaceValues::generic_param(cons
     const ast::Param& p = decl.params[i];
     if (p.is_self || p.name != id->name || p.type == nullptr)
       continue;
+
     // The name must still mean this parameter, not a later local.
     const ScopeLocal* local = s.lookup_local(id->name);
     if (local == nullptr || local->id != s.cur_fn_->params[i])

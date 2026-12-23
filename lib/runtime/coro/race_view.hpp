@@ -56,6 +56,7 @@ inline void hide() noexcept {
   AnnotateIgnoreReadsBegin(__FILE__, __LINE__);
   AnnotateIgnoreWritesBegin(__FILE__, __LINE__);
 }
+
 inline void show() noexcept {
   AnnotateIgnoreWritesEnd(__FILE__, __LINE__);
   AnnotateIgnoreReadsEnd(__FILE__, __LINE__);
@@ -69,6 +70,7 @@ inline void show() noexcept {
 inline void comes_before(void* address) noexcept {
   __tsan_release(address);
 }
+
 /// @brief The other half of comes_before().
 /// @param address The same address.
 inline void comes_after(void* address) noexcept {
@@ -79,15 +81,21 @@ inline void comes_after(void* address) noexcept {
 
 /// @cond
 inline constexpr bool kHasRaceDetector = false;
+
 [[nodiscard]] constexpr bool is_runtime_checked() noexcept {
   return true;
 }
+
 namespace race_view {
 inline void hide() noexcept {}
+
 inline void show() noexcept {}
 } // namespace race_view
+
 inline void comes_before(void* /*address*/) noexcept {}
+
 inline void comes_after(void* /*address*/) noexcept {}
+
 /// @endcond
 
 #endif
@@ -99,10 +107,12 @@ public:
     if (hides_)
       race_view::hide();
   }
+
   ~Hidden() {
     if (hides_)
       race_view::show();
   }
+
   Hidden(const Hidden&) = delete;
   Hidden& operator=(const Hidden&) = delete;
 
@@ -117,10 +127,12 @@ public:
     if (shows_)
       race_view::show();
   }
+
   ~Shown() {
     if (shows_)
       race_view::hide();
   }
+
   Shown(const Shown&) = delete;
   Shown& operator=(const Shown&) = delete;
 

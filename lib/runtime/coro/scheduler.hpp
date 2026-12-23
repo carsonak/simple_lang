@@ -100,16 +100,19 @@ public:
   [[nodiscard]] DetachedTasks& detached_tasks() noexcept {
     return detached_tasks_;
   }
+
   /// @brief The threads.
   /// @return See detached_tasks().
   [[nodiscard]] WorkerPool& pool() noexcept {
     return pool_;
   }
+
   /// @brief Timers and descriptors.
   /// @return See detached_tasks().
   [[nodiscard]] OutsideEvents& events() noexcept {
     return events_;
   }
+
   /// @brief What it was made with.
   /// @return See detached_tasks().
   [[nodiscard]] const SchedulerSettings& settings() const noexcept {
@@ -124,6 +127,7 @@ private:
   [[nodiscard]] ReadyQueue& lane_of(const Worker& worker) noexcept {
     return lanes_[worker.number % settings_.limits.cores];
   }
+
   [[nodiscard]] Task* steal_for(Worker& worker);
 
   const SchedulerSettings settings_;

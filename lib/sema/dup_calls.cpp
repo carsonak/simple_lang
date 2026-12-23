@@ -43,9 +43,11 @@ public:
       : a_(analyzer), fn_(fn), span_(span), outer_fn_(analyzer.cur_fn_) {
     a_.cur_fn_ = &fn_;
   }
+
   ~DerivedDup() {
     a_.cur_fn_ = outer_fn_;
   }
+
   DerivedDup(const DerivedDup&) = delete;
   DerivedDup& operator=(const DerivedDup&) = delete;
 
@@ -303,6 +305,7 @@ std::string Calls::ensure_derived_dup(TypeId type, source::SourceSpan span) {
       .is_param = true,
       .span = span,
   });
+
   // Known before its body is written: a type may contain itself
   a_.fn_sigs_[name] = std::move(sig);
   DerivedDup(a_, fn, span).write_body();

@@ -196,6 +196,7 @@ ast::FitsDecl Parser::parse_fits(ast::BumpArena& arena, std::vector<const ast::I
       advance();
       continue;
     }
+
     // A method of the block is one of the type's, reachable wherever the type is, like the
     // interface itself.
     auto fn = parse_fun_decl(arena, true, doc, true);
@@ -417,6 +418,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub, std::str
   const bool is_method = place == FunPlace::Type || !owner.empty();
   auto params = parse_param_list(arena, is_method, require_body || place == FunPlace::TopLevel);
   expect(lexer::TokenKind::RParen, "')' closing parameter list");
+
   // With one operand, `-` is another operator.
   if (name == "op -" && params.size() == 1)
     name = "op unary -";

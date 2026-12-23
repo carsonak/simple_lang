@@ -80,6 +80,7 @@ std::vector<Limit> choose_limits(llvm::Function& fn, InstructionCounts& counts,
     if (question && !loops.isLoopHeader(&block))
       needless.push_back(*question);
   }
+
   // Inner loops first: what they use up counts for the outer ones.
   const auto nest = loops.getLoopsInPreorder();
   for (const llvm::Loop* loop : llvm::reverse(nest)) {
@@ -93,6 +94,7 @@ std::vector<Limit> choose_limits(llvm::Function& fn, InstructionCounts& counts,
   }
   for (const LoopQuestion& question : needless)
     drop_question(question);
+
   // The repair of values looks at all ways into a block; dead ones confuse it.
   if (llvm::EliminateUnreachableBlocks(fn) || !needless.empty())
     functions.invalidate(fn, llvm::PreservedAnalyses::none());

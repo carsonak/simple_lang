@@ -35,14 +35,17 @@ struct TestCoroutine {
       header.handle = std::coroutine_handle<promise_type>::from_promise(*this).address();
       return {&header};
     }
+
     std::suspend_always initial_suspend() noexcept {
       return {};
     }
+
     /// Stops for good; whoever called it destroys the frame, as compiled code does.
     struct GoBackToCaller {
       [[nodiscard]] bool await_ready() const noexcept {
         return false;
       }
+
       void await_suspend(std::coroutine_handle<promise_type> ended) const noexcept {
         const FrameHeader& ended_header = ended.promise().header;
         Task::Private& task = ended_header.task->private_;
@@ -53,12 +56,16 @@ struct TestCoroutine {
         task.frame = ended_header.caller;
         task.stop_reason = StopReason::SwitchFrame;
       }
+
       void await_resume() const noexcept {}
     };
+
     GoBackToCaller final_suspend() noexcept {
       return {};
     }
+
     void return_void() noexcept {}
+
     [[noreturn]] void unhandled_exception() noexcept {
       std::terminate();
     }
@@ -71,15 +78,18 @@ struct TestCoroutine {
   [[nodiscard]] bool await_ready() const noexcept {
     return false;
   }
+
   void await_suspend(std::coroutine_handle<promise_type> caller) const noexcept {
     header->caller = &caller.promise().header;
     header->task = header->caller->task;
     header->task->private_.frame = header;
     header->task->private_.stop_reason = StopReason::SwitchFrame;
   }
+
   void await_resume() const {
     std::coroutine_handle<>::from_address(header->handle).destroy();
   }
+
   /// @}
 };
 
@@ -123,7 +133,9 @@ template <class Operation, class Result, class... Arguments> struct Await {
         },
         arguments);
   }
+
   void await_suspend(std::coroutine_handle<> /*caller*/) const noexcept {}
+
   [[nodiscard]] bool await_resume() {
     return finish_in_coroutine<Operation>(storage, result) == 0;
   }
@@ -144,9 +156,11 @@ struct yield_turn {
   [[nodiscard]] bool await_ready() const noexcept {
     return false;
   }
+
   void await_suspend(std::coroutine_handle<> /*caller*/) const noexcept {
     this_task().private_.stop_reason = StopReason::Yields;
   }
+
   void await_resume() const noexcept {}
 };
 

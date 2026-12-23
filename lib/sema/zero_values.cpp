@@ -139,6 +139,7 @@ std::unique_ptr<HirExpr> ZeroValues::build_zero(TypeId ty, source::SourceSpan sp
   }
   if (std::holds_alternative<BigIntType>(kind))
     return make(HirIntLit{.value = BigInt(0)});
+
   // 0/1, or 0 with as many bits as an f64 holds
   const bool is_ratio = std::holds_alternative<BigRatType>(kind);
   HirCall hc;

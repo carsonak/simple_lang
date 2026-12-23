@@ -378,6 +378,7 @@ ParseResult Parser::parse_program() {
   result.program.imports = result.arena.alloc_span(imports);
   result.program.items = result.arena.alloc_span(items);
   result.program.fits = result.arena.alloc_span(fits);
+
   // Every name written outside the imports, to find an import that is not used: also in a generic
   // function that nothing instantiates.
   std::vector<std::pair<std::string_view, bool>> names;
@@ -400,6 +401,7 @@ ParseResult Parser::parse_program() {
                          !std::ranges::binary_search(field_inits_, tok.span.start.offset));
   }
   std::ranges::sort(names);
+
   // How often each name is written, to find declarations that nothing uses.
   std::vector<std::uint32_t> counts;
   std::vector<std::string_view> unique;
@@ -410,6 +412,7 @@ ParseResult Parser::parse_program() {
     }
     counts.back() += counts_as_use ? 1 : 0;
   }
+
   // The tokens end with the parser; the tree keeps its own copies.
   for (auto& name : unique)
     name = result.arena.intern(name);

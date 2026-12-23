@@ -64,6 +64,7 @@ public:
   [[nodiscard]] const std::vector<const ast::Expr*>& bound() const {
     return bound_;
   }
+
   [[nodiscard]] const std::vector<std::uint32_t>& order() const {
     return order_;
   }

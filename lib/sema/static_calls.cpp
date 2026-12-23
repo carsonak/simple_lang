@@ -146,6 +146,7 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
     if (bound.kind != Bound::Interface)
       continue;
     const std::uint32_t iface_id = std::get<InterfaceType>(types.get(bound.iface).kind).iface_id;
+
     // Copied, since substituting can instantiate types.
     const auto methods = sema_.mod_.interfaces[iface_id].methods;
     const auto found = std::ranges::find(methods, method, &HirInterfaceMethod::name);
@@ -159,6 +160,7 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
       return sema_.error_expr(site.span);
     }
     const auto env = Bounds(sema_).interface_env(bound);
+
     // Each instance calls the function of its type; this call only stands for them while the
     // generic body is checked.
     HirCall made;

@@ -35,11 +35,14 @@ constexpr std::chrono::milliseconds kCheckInterval{50};
 class Fd {
 public:
   Fd() = default;
+
   /// @brief Takes over a descriptor.
   /// @param fd Descriptor, or -1.
   explicit Fd(int fd) noexcept : fd_(fd) {}
+
   Fd(const Fd&) = delete;
   Fd& operator=(const Fd&) = delete;
+
   ~Fd() {
     reset();
   }
@@ -51,6 +54,7 @@ public:
       ::close(fd_);
     fd_ = fd;
   }
+
   /// @brief Returns the descriptor.
   /// @return The descriptor, or -1.
   [[nodiscard]] int get() const noexcept {

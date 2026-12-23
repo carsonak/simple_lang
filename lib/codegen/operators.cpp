@@ -372,6 +372,7 @@ llvm::Value* IrEmitter::emit_int_power(llvm::Value* base, llvm::Value* exp, Type
                       : Overflowing{.value = builder_.CreateMul(a, b),
                                     .overflows = builder_.getFalse()};
       };
+
       // Square and multiply, one bit of the exponent at a time.
       auto* entry = builder_.GetInsertBlock();
       auto* loop = llvm::BasicBlock::Create(ctx_, "pow.loop", fn);
@@ -389,6 +390,7 @@ llvm::Value* IrEmitter::emit_int_power(llvm::Value* base, llvm::Value* exp, Type
       const Overflowing product = times(result, square);
       const Overflowing squared = times(square, square);
       llvm::Value* rest = builder_.CreateLShr(left, one);
+
       // A square that does not fit matters only if it is used later.
       llvm::Value* lost_now = builder_.CreateOr(
           builder_.CreateAnd(odd, product.overflows),
@@ -504,6 +506,7 @@ std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call,
     return emit_option(
         res_ty, is_unsigned ? builder_.CreateUDiv(a, safe) : builder_.CreateSDiv(a, safe), bad);
   }
+
   // `-a` is `0 - a`.
   llvm::Value* lhs = op == "neg" ? llvm::Constant::getNullValue(a->getType()) : a;
   llvm::Value* rhs = op == "neg" ? a : operands[1];
@@ -646,6 +649,7 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty) {
       return builder_.CreateIntrinsic(
           is_u ? llvm::Intrinsic::fptoui_sat : llvm::Intrinsic::fptosi_sat, {ldst, lsrc}, {src});
     }
+
     // LLVM 21's SelectionDAG lacks fptosi.sat/fptoui.sat libcalls above 128 bits. Saturate NaN and
     // out-of-range values explicitly, then convert finite in-range doubles through bigint.
     llvm::Value* f64v = lsrc->isDoubleTy() ? src : builder_.CreateFPExt(src, f64_ty_);

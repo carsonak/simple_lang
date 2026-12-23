@@ -160,6 +160,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e,
   if (e.is_fits)
     return InterfaceValues(*this).fits(e, span);
   const TypeId dst = resolve_type(e.target_type, *cur_type_env_, cur_owner_struct_);
+
   // Fold integer literal casts to fixed-width integers at compile time (wrapping mod 2^N) so wide
   // literals like `big as u256` never allocate a runtime bigint.
   if (const auto* il = std::get_if<ast::IntLitExpr>(&e.operand->kind)) {
@@ -190,6 +191,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e,
   const bool is_exact = is_number_literal(e.operand) &&
                         (dst == mod_.types.bigint_ty() || dst == mod_.types.bigrat_ty() ||
                          dst == mod_.types.bigfloat_ty());
+
   // So does a list that is written where a slice is needed.
   const bool is_list = std::holds_alternative<SliceType>(mod_.types.get(dst).kind) &&
                        std::holds_alternative<ast::ArrayLitExpr>(e.operand->kind);
@@ -205,6 +207,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e,
   }
   if (InterfaceValues values(*this); values.behind(dst) != kInvalidTypeId)
     return values.convert(std::move(op), dst, span);
+
   // The address without the table, or as another type, would be of no use.
   const bool from_interface = InterfaceValues(*this).behind(op->type) != kInvalidTypeId;
   if (from_interface || !is_castable(op->type, dst)) {
@@ -471,6 +474,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_if_expr(const ast::IfExpr& e, Typ
       report_once(Code::W0004, "this condition is always the same", br.condition->span,
                   "remove the test; or give the value a name with "
                   "'const' if it is a switch");
+
     // `if T fits I`: in generic code, the branch may use the methods of `I`; in an instance, only
     // the branch that applies is made.
     const auto* test = std::get_if<ast::CastExpr>(&br.condition->kind);

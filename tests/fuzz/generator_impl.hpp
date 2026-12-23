@@ -113,6 +113,7 @@ private:
   static std::string most(const Type& type) {
     return decimal(most_of(type), false);
   }
+
   static std::string least(const Type& type) {
     return decimal(most_of(type) + 1, true);
   }

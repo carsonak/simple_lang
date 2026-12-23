@@ -212,6 +212,7 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
       continue;
     }
     const std::uint32_t iface_id = std::get<InterfaceType>(types.get(bound.iface).kind).iface_id;
+
     // Copied, since substituting can instantiate types.
     const auto methods = sema_.mod_.interfaces[iface_id].methods;
     const auto found = std::ranges::find(methods, method, &HirInterfaceMethod::name);
@@ -219,6 +220,7 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
       continue;
     const auto& declared = sema_.interface_decls_.at(sema_.mod_.interfaces[iface_id].name)->methods;
     const ast::FunDecl& decl = **std::ranges::find(declared, method, &ast::FunDecl::name);
+
     // By place: each type may have its own names for the parameters.
     if (site.args.size() != found->params.size()) {
       sema_.report_once(Code::S0016,

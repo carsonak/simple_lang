@@ -30,6 +30,7 @@ struct Entry {
   std::string_view word; ///< Spelling.
   TokenKind kind;        ///< Token it makes.
 };
+
 // Sorted strictly in ASCII lexicographic order for O(log K) binary search.
 constexpr std::array<Entry, 35> kKeywords = {{
     {"Self", TokenKind::KwSelfType},

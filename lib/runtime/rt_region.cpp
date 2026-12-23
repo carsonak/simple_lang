@@ -131,6 +131,7 @@ struct ThreadSlabPool {
   ThreadSlabPool() = default;
   ThreadSlabPool(const ThreadSlabPool&) = delete;
   ThreadSlabPool& operator=(const ThreadSlabPool&) = delete;
+
   ~ThreadSlabPool() {
     for (size_t cls = 0; cls < kNumSizeClasses; ++cls) {
       Slab* cur = heads[cls];
@@ -188,6 +189,7 @@ public:
   DescriptorRegistry() = default;
   DescriptorRegistry(const DescriptorRegistry&) = delete;
   DescriptorRegistry& operator=(const DescriptorRegistry&) = delete;
+
   ~DescriptorRegistry() {
     std::scoped_lock lock(mu_);
     for (SlangRegionHeader* page : pages_)
@@ -278,6 +280,7 @@ public:
   ThreadDescriptors() = default;
   ThreadDescriptors(const ThreadDescriptors&) = delete;
   ThreadDescriptors& operator=(const ThreadDescriptors&) = delete;
+
   ~ThreadDescriptors() {
     if (!free_.empty())
       descriptor_registry().give(free_);
@@ -382,10 +385,12 @@ void* heap_block_alloc(SlangRegion* region, size_t size, size_t align) noexcept 
   auto* base = static_cast<unsigned char*>(std::calloc(1, before + size));
   if (base == nullptr)
     return nullptr;
+
   auto at = reinterpret_cast<uintptr_t>(base) + sizeof(HeapBlock);
   at = (at + align - 1U) & ~(uintptr_t{align} - 1U);
   auto* payload = base + (at - reinterpret_cast<uintptr_t>(base));
   auto* block = reinterpret_cast<HeapBlock*>(payload - sizeof(HeapBlock));
+
   auto* newest = static_cast<HeapBlock*>(region->slab_head);
   *block = HeapBlock{.next = newest, .prev = nullptr, .base = base};
   if (newest != nullptr)
@@ -520,11 +525,13 @@ void* slang_rt_region_alloc(SlangRegion* region, size_t size, size_t align) {
     slang_rt_panic("RT0003", "out of memory growing Region slab");
     return nullptr;
   }
+
   fresh->next = static_cast<Slab*>(region->slab_head);
   region->slab_head = fresh;
   region->active_slab = fresh;
   region->bump_used = size;
   region->bump_cap = fresh->cap;
+
   std::memset(fresh->payload, 0, size);
   slang_rt_profile_record_alloc(size);
   return fresh->payload;
@@ -578,6 +585,7 @@ void slang_rt_region_reset(SlangRegion* region) {
   slang_rt_profile_record_region_drop(region->bump_used);
   if (kBlocksOnHeap)
     heap_blocks_free(region);
+
   // Keep the newest slab, which is the largest, as the active one and the others as spares, so the
   // next use allocates nothing from the system.
   auto* head = static_cast<Slab*>(region->slab_head);
@@ -595,6 +603,7 @@ void slang_rt_region_reset(SlangRegion* region) {
   region->active_slab = head;
   region->bump_used = 0;
   std::ranges::fill(region->free_lists, nullptr);
+
   // Containers made in the last use now trap instead of reading reused memory.
   const uint64_t gen = (region->gen_flags >> kGenShift) + 1ULL;
   std::atomic_ref<uint64_t>(region->gen_flags)

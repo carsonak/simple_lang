@@ -352,6 +352,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
       hc.region_override = a_.lower_region_option(opt.value);
     }
   }
+
   // A constructor or `.dup()` uses the region its call is written in.
   if (hc.region_override == nullptr && !site.is_coro_spawn &&
       ((recv == nullptr && is_constructor(sig, a_.mod_.types)) ||

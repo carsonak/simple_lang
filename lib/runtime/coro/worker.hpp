@@ -55,6 +55,7 @@ public:
   [[nodiscard]] Task* running_task() const noexcept {
     return running_task_.load(std::memory_order_relaxed);
   }
+
   /// @brief Whether the task should let others run now.
   /// @return True when the monitor asked, or by the clock when there is no monitor.
   [[nodiscard]] bool should_yield() noexcept;
@@ -73,6 +74,7 @@ public:
   /// stuck. For the monitor's thread only.
   /// @return True when it was found stuck just now, so that a place has to be added.
   [[nodiscard]] bool look_at_turn() noexcept;
+
   /// @}
 
   /// @brief The system's number of its thread. Any thread.

@@ -386,6 +386,7 @@ private:
     std::string name;
     std::size_t kind = 0;
   };
+
   struct Function {
     std::string name;
     std::vector<std::size_t> params;

@@ -92,6 +92,7 @@ bool ModuleAnalyzer::lend_as(std::unique_ptr<HirExpr>& value, TypeId to, source:
                 .kind = HirSlice{.target = std::move(value), .start = nullptr, .end = nullptr}});
     return true;
   }
+
   // A container gives all of itself, as 'v[..]' does.
   const bool is_mut = wanted->is_mut;
   OperatorMethods operators(*this);
@@ -134,6 +135,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::wrap_implicit_conversion(std::unique_pt
     res->type = expected;
     return res;
   }
+
   // A list is a slice from the start where a slice is needed.
   const auto* arr = std::holds_alternative<HirArrayLit>(res->kind)
                         ? std::get_if<ArrayType>(&mod_.types.get(res->type).kind)

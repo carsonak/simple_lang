@@ -101,6 +101,7 @@ TestCoroutine block_until(sync::Signal& signal) {
   signal.sleep();
   co_return;
 }
+
 TestCoroutine sleep_and_wake(sync::Signal& signal) {
   SIM_CHECK(co_await sleep_for(kMilli));
   signal.wake();
@@ -199,6 +200,7 @@ TestCoroutine waits_with_a_limit(Task* target, bool& was_cancelled) {
   std::int32_t is_done = 0;
   was_cancelled = !co_await run_operation<DoneWithinOperation>(&is_done, target, kMilli);
 }
+
 TestCoroutine cancelled_timed_wait() {
   sync::Atomic<int> next{0};
   int mine = 7;

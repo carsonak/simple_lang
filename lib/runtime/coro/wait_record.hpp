@@ -46,13 +46,16 @@ struct WaitNode {
     WaitNode* previous = nullptr; ///< in a list
     TimerPlace timer_place;       ///< in a heap
   };
+
   WaitNode* next = nullptr;     ///< in a list, or in a chain of those to wake
   WaitRecord* record = nullptr; ///< the wait that it is part of
+
   union {
     void* value = nullptr;    ///< where a value comes from or goes to, in the waiter's frame
     const void* lock_owner;   ///< for locks instead: who will hold it, see lock_owner.hpp
     std::int64_t deadline_ns; ///< for timers instead: time by sync::now_ns()
   };
+
   std::uint32_t index = 0; ///< which of the record's things this is, for `select`
   bool is_linked = false;  ///< guarded by the lock of the list
   bool succeeded = false;  ///< a value was passed; false: the thing has ended
@@ -66,11 +69,13 @@ public:
   /// @param cancellable Whether cancelling @p task may end the wait.
   WaitRecord(Task& task, Cancellable cancellable) noexcept
       : task_(&task), cancellable_(cancellable) {}
+
   /// @brief A wait of a plain thread, which cannot be cancelled.
   /// @param signal Signal that this thread sleeps on. Not a member, since it is large and nearly
   ///        every record belongs to a coroutine.
   explicit WaitRecord(sync::Signal& signal) noexcept
       : signal_(&signal), cancellable_(Cancellable::No) {}
+
   WaitRecord(const WaitRecord&) = delete;
   WaitRecord& operator=(const WaitRecord&) = delete;
   ~WaitRecord() = default;
@@ -140,6 +145,7 @@ public:
   WaitList() = default;
   WaitList(const WaitList&) = delete;
   WaitList& operator=(const WaitList&) = delete;
+
   ~WaitList() {
     assert(first_ == nullptr && "somebody still waits for this");
   }

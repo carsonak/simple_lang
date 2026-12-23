@@ -17,6 +17,7 @@ using namespace slang::rt;
 IoHandle* unwrap(SlangIo* io) {
   return reinterpret_cast<IoHandle*>(io);
 }
+
 SlangIo* wrap(IoHandle* handle) {
   return reinterpret_cast<SlangIo*>(handle);
 }

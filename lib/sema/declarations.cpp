@@ -480,6 +480,7 @@ ModuleAnalyzer::register_methods(const std::string& owner, const std::string& mo
       OperatorMethods(*this).check_signature(sig);
     fn_sigs_[mname] = std::move(sig);
     method_type_envs_[mname] = std::move(env);
+
     // The language calls `fmt` and `repr` by itself when a value is printed, so an instance that
     // meets their bounds gets them now.
     if ((m->name == "fmt" || m->name == "repr") && m->generics.empty() &&

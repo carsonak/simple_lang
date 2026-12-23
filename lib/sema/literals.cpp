@@ -135,6 +135,7 @@ std::unique_ptr<HirExpr> Literals::lower_array_lit(const ast::ArrayLitExpr& e, T
   }
   HirArrayLit hal;
   TypeId elem_ty = elem_expected != kInvalidTypeId ? elem_expected : a_.mod_.types.i64_ty();
+
   // Without a type from outside, the first element that is no number literal says what the numbers
   // around it are.
   std::size_t leader = 0;

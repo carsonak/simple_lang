@@ -160,6 +160,7 @@ bool Scheduler::stop_if_tasks_are_left(std::int64_t deadline_ns) {
   main_has_ended_.store(true);
   sync::Signal all_sleep;
   waits_until_all_sleep_.store(&all_sleep);
+
   // Announced first, looked second; whoever goes to sleep last does the reverse.
   const bool was_woken = !pool_.do_all_sleep() && all_sleep.sleep_until(deadline_ns);
   if (waits_until_all_sleep_.exchange(nullptr) == nullptr && !was_woken)

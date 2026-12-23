@@ -19,4 +19,5 @@ void std::default_delete<slang::hir::HirBlock>::operator()(
     const slang::hir::HirBlock* p) const noexcept {
   delete p;
 }
+
 /// @endcond

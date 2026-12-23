@@ -29,19 +29,24 @@ namespace {
 class OwnDescriptor {
 public:
   explicit OwnDescriptor(int fd = -1) noexcept : fd_(fd) {}
+
   ~OwnDescriptor() {
     reset(-1);
   }
+
   OwnDescriptor(const OwnDescriptor&) = delete;
   OwnDescriptor& operator=(const OwnDescriptor&) = delete;
+
   [[nodiscard]] int get() const noexcept {
     return fd_;
   }
+
   void reset(int fd) noexcept {
     if (fd_ >= 0)
       close_descriptor(fd_);
     fd_ = fd;
   }
+
   [[nodiscard]] int take() noexcept {
     return std::exchange(fd_, -1);
   }
@@ -64,16 +69,19 @@ public:
     (void)::posix_spawnattr_setsigdefault(&attributes_, &signals);
     (void)::posix_spawnattr_setflags(&attributes_, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
   }
+
   ~Preparation() {
     (void)::posix_spawnattr_destroy(&attributes_);
     (void)::posix_spawn_file_actions_destroy(&actions_);
   }
+
   Preparation(const Preparation&) = delete;
   Preparation& operator=(const Preparation&) = delete;
 
   posix_spawn_file_actions_t* actions() noexcept {
     return &actions_;
   }
+
   const posix_spawnattr_t* attributes() const noexcept {
     return &attributes_;
   }
@@ -191,6 +199,7 @@ std::int32_t start_program(const ProgramToStart& program, StartedProgram& starte
     is_not_found = error == ENOENT;
     return -error;
   }
+
   // Nobody else collects it, so the number still means this program.
   const int descriptor = static_cast<int>(::syscall(SYS_pidfd_open, id, 0));
   if (descriptor < 0) {
@@ -227,12 +236,14 @@ std::int32_t watch_stop_requests(int& descriptor) noexcept {
   std::array<int, 2> ends{};
   if (const std::int32_t error = make_pipe(ends); error != 0)
     return error;
+
   int nobody = -1;
   if (!g_stop_pipe.compare_exchange_strong(nobody, ends[1])) {
     close_descriptor(ends[0]);
     close_descriptor(ends[1]);
     return -EEXIST;
   }
+
   struct sigaction action{};
   action.sa_handler = on_stop_signal;
   action.sa_flags = SA_RESTART;
@@ -240,6 +251,7 @@ std::int32_t watch_stop_requests(int& descriptor) noexcept {
   for (std::size_t i = 0; i < kStopSignals.size(); ++i)
     if (::sigaction(kStopSignals[i], &action, &g_before_watching[i]) != 0)
       return -errno;
+
   g_watches_stops.store(true);
   descriptor = ends[0];
   return 0;

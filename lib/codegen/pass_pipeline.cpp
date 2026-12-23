@@ -123,12 +123,14 @@ std::expected<void, std::string> run_optimization_pipeline(llvm::Module& module,
                                                   SLANG_VERIFY_EACH_PASS);
   if (SLANG_VERIFY_EACH_PASS)
     instrumentations.registerCallbacks(callbacks, &mam);
+
   // LLVM's defaults leave both vectorizers off; Clang and the LTO backend turn them on from -O2,
   // and so must a build of the whole program, or it would be slower than one linked by ThinLTO.
   llvm::PipelineTuningOptions tuning;
   const bool vectorize = level == OptLevel::O2 || level == OptLevel::O3;
   tuning.LoopVectorization = vectorize;
   tuning.SLPVectorization = vectorize;
+
   // The target's costs and registers guide inlining, unrolling and vectorizing; the module gets its
   // layout so that they agree.
   auto made = make_target_machine(level);

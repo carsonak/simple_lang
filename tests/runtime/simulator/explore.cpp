@@ -35,6 +35,7 @@ public:
 
   Report run();
   void print_summary() const;
+
   void print_stacks() {
     simulation_.print_stacks();
   }
@@ -46,6 +47,7 @@ private:
   void search_randomly();
   void replay(std::string_view text);
   void add_finding(Finding finding, const std::string& replay_text);
+
   [[nodiscard]] std::string replay_value(const std::string& replay_text) const {
     return scenario_ + "/" + replay_text;
   }
@@ -98,10 +100,12 @@ bool Search::run_once(Strategy& strategy, SearchResult& result) {
 class Stopwatch {
 public:
   explicit Stopwatch(SearchResult& result) : result_(result) {}
+
   ~Stopwatch() {
     const std::chrono::duration<double> passed = std::chrono::steady_clock::now() - begin_;
     result_.seconds += passed.count();
   }
+
   Stopwatch(const Stopwatch&) = delete;
   Stopwatch& operator=(const Stopwatch&) = delete;
 

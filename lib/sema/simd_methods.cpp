@@ -148,6 +148,7 @@ std::unique_ptr<HirExpr> SimdMethods::lower_static(const ast::FieldExpr& fld,
     }
     const TypeId ro_slice = sema_.mod_.types.intern_slice(sv.elem, false);
     const TypeId rw_slice = sema_.mod_.types.intern_slice(sv.elem, true);
+
     auto slice = sema_.lower_expr(call.args[0], ro_slice);
     if (slice->type != ro_slice && slice->type != rw_slice &&
         slice->type != sema_.mod_.types.error_ty()) {
@@ -159,6 +160,7 @@ std::unique_ptr<HirExpr> SimdMethods::lower_static(const ast::FieldExpr& fld,
                          slice->span);
       return sema_.error_expr(span);
     }
+
     auto idx = sema_.lower_expr(call.args[1], sema_.mod_.types.usize_ty());
     if (idx->type != sema_.mod_.types.usize_ty() && idx->type != sema_.mod_.types.error_ty()) {
       sema_.diag_.report(Code::S0010,

@@ -21,9 +21,11 @@ public:
     int error = 0;
     descriptor_ = Scheduler::current()->events().open(0, error);
   }
+
   ~SimulatedPipe() {
     Scheduler::current()->events().close(*descriptor_);
   }
+
   SimulatedPipe(const SimulatedPipe&) = delete;
   SimulatedPipe& operator=(const SimulatedPipe&) = delete;
 
@@ -39,6 +41,7 @@ public:
     if (was_empty)
       descriptor_changes(*descriptor_, true, false);
   }
+
   /// @brief Takes one byte if there is one.
   /// @return Whether there was.
   bool try_read() {
@@ -48,6 +51,7 @@ public:
     --bytes_;
     return true;
   }
+
   [[nodiscard]] Descriptor& descriptor() const {
     return *descriptor_;
   }
@@ -134,6 +138,7 @@ TEST_CASE("Cancelling a reader loses nothing", "[coro][sim]") {
 /// Writes when the time has come, from a thread that is no worker.
 struct Outside {
   SimulatedPipe* pipe;
+
   static void write_later(void* self) {
     sim::let_time_pass(1000);
     static_cast<Outside*>(self)->pipe->write(1);

@@ -129,6 +129,7 @@ void BorrowPass::visit_function(const HirFunction& fn) {
                .temps = {},
                .reachable = true};
   is_region_.assign(flow_.loans.size(), 0);
+
   // What the caller passes in lives longer than this call.
   const auto outside = [&](LocalId id) {
     if (id < fn.locals.size() && holds_ref_[id] != 0)

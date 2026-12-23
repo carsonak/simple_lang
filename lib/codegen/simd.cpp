@@ -52,6 +52,7 @@ std::optional<llvm::Value*> SimdEmitter::emit_builtin(const HirCall& call, TypeI
     llvm::Type* elem_ty = e_.lower_type(sv.elem);
     llvm::Type* vec_ty = e_.lower_type(res_ty);
     llvm::Value* addr = e_.builder_.CreateGEP(elem_ty, ptr, at);
+
     // Slice storage is only guaranteed element-aligned, never vector-aligned.
     return e_.builder_.CreateAlignedLoad(vec_ty, addr,
                                          e_.mod_.getDataLayout().getABITypeAlign(elem_ty));

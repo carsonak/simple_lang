@@ -90,6 +90,7 @@ void BorrowPass::visit_stmt_kind(const HirAssign& s) {
       flow_.loans[id] = holds_ref_local(id) ? std::move(value) : Loans{};
     return;
   }
+
   // A field or element: the place keeps its other references too.
   pending_.push_back(&value);
   const Place place = eval_place(target, true);
@@ -238,6 +239,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   else if (f.init != nullptr)
     visit_stmt(*f.init);
   Place items;
+
   // What a slice or pointer refers to must last from round to round.
   std::optional<std::uint32_t> items_held;
   const bool in_place = f.item_local.has_value() && !f.iterable_is_channel &&
@@ -294,6 +296,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
       bind_in_place(*f.item_local, std::nullopt, {});
     visit_block(f.body.get());
     flow_.merge(frames_.back().continues);
+
     // The next iteration puts another item in the variable.
     if (f.item_local.has_value())
       end_loans(OriginKind::Local, *f.item_local, true, Ended::Gone,

@@ -85,6 +85,7 @@ bool SelectOperation::start(SelectArm* arms, std::uint32_t count, std::int32_t h
     SLANG_UNCHECKED_LOCKING {
   if (was_cancelled_before())
     return false;
+
   arms_ = arms;
   count_ = count;
   for (std::uint32_t i = 0; i < count; ++i) {
@@ -94,6 +95,7 @@ bool SelectOperation::start(SelectArm* arms, std::uint32_t count, std::int32_t h
     node.index = i;
     arms[i].node = node;
   }
+
   sort_by_channel(arms, count);
   lock_all();
   const Channel::Attempt attempt = try_arms();
@@ -103,6 +105,7 @@ bool SelectOperation::start(SelectArm* arms, std::uint32_t count, std::int32_t h
       attempt.to_wake->record->wake();
     return false;
   }
+
   for (std::uint32_t i = 0; i < count; ++i) {
     if (arms[i].is_send != 0)
       arms[i].channel->link_sender(arms[i].node);

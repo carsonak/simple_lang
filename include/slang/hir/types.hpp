@@ -25,39 +25,51 @@ inline constexpr TypeId kInvalidTypeId = UINT32_MAX;
 
 /// @brief Error recovery type.
 struct ErrorType {};
+
 /// @brief Unit `void` type.
 struct VoidType {};
+
 /// @brief Diverging bottom type (`return`, `break`, `continue`).
 struct NeverType {};
+
 /// @brief Boolean `bool` type (`i1` in LLVM).
 struct BoolType {};
+
 /// @brief Unicode scalar `char` type (`i32` in LLVM).
 struct CharType {};
+
 /// @brief Signed arbitrary bit-width integer `i1..i65535` (or pointer-sized `isize`).
 struct SignedIntType {
   std::uint32_t bits = 64; ///< Bit width in `[1, 65535]`.
   bool is_size = false;    ///< `true` for pointer-sized `isize`.
 };
+
 /// @brief Unsigned arbitrary bit-width integer `u1..u65535` (or pointer-sized `usize`).
 struct UnsignedIntType {
   std::uint32_t bits = 64; ///< Bit width in `[1, 65535]`.
   bool is_size = false;    ///< `true` for pointer-sized `usize`.
 };
+
 /// @brief IEEE-754 floating-point type (`f32` or `f64`).
 struct FloatType {
   std::uint32_t bits = 64; ///< `32` or `64`.
 };
+
 /// @brief UTF-8 string slice `str` (`{ ptr, i64 }`).
 struct StrType {};
+
 /// @brief Arbitrary-precision integer `bigint`.
 struct BigIntType {};
+
 /// @brief Exact arbitrary-precision rational `bigrat`.
 struct BigRatType {};
+
 /// @brief Configurable-precision arbitrary floating-point `bigfloat`.
 struct BigFloatType {};
 
 /// @brief Untyped compile-time arbitrary-precision integer literal type.
 struct UntypedIntType {};
+
 /// @brief Untyped compile-time floating-point literal type.
 struct UntypedFloatType {};
 
@@ -196,101 +208,121 @@ public:
   [[nodiscard]] TypeId error_ty() const noexcept {
     return error_id_;
   }
+
   /// @brief Returns the built-in `void` TypeId.
   /// @return Interned `void` TypeId.
   [[nodiscard]] TypeId void_ty() const noexcept {
     return void_id_;
   }
+
   /// @brief Returns the built-in `never` TypeId.
   /// @return Interned `never` TypeId.
   [[nodiscard]] TypeId never_ty() const noexcept {
     return never_id_;
   }
+
   /// @brief Returns the built-in `bool` TypeId.
   /// @return Interned `bool` TypeId.
   [[nodiscard]] TypeId bool_ty() const noexcept {
     return bool_id_;
   }
+
   /// @brief Returns the built-in `char` TypeId.
   /// @return Interned `char` TypeId.
   [[nodiscard]] TypeId char_ty() const noexcept {
     return char_id_;
   }
+
   /// @brief Returns the built-in `i64` TypeId.
   /// @return Interned `i64` TypeId.
   [[nodiscard]] TypeId i64_ty() const noexcept {
     return i64_id_;
   }
+
   /// @brief Returns the built-in `u64` TypeId.
   /// @return Interned `u64` TypeId.
   [[nodiscard]] TypeId u64_ty() const noexcept {
     return u64_id_;
   }
+
   /// @brief Returns the built-in `isize` TypeId.
   /// @return Interned `isize` TypeId.
   [[nodiscard]] TypeId isize_ty() const noexcept {
     return isize_id_;
   }
+
   /// @brief Returns the built-in `usize` TypeId.
   /// @return Interned `usize` TypeId.
   [[nodiscard]] TypeId usize_ty() const noexcept {
     return usize_id_;
   }
+
   /// @brief Returns the built-in `f32` TypeId.
   /// @return Interned `f32` TypeId.
   [[nodiscard]] TypeId f32_ty() const noexcept {
     return f32_id_;
   }
+
   /// @brief Returns the built-in `f64` TypeId.
   /// @return Interned `f64` TypeId.
   [[nodiscard]] TypeId f64_ty() const noexcept {
     return f64_id_;
   }
+
   /// @brief Returns the built-in `str` TypeId.
   /// @return Interned `str` TypeId.
   [[nodiscard]] TypeId str_ty() const noexcept {
     return str_id_;
   }
+
   /// @brief Returns the built-in `bigint` TypeId.
   /// @return Interned `bigint` TypeId.
   [[nodiscard]] TypeId bigint_ty() const noexcept {
     return bigint_id_;
   }
+
   /// @brief Returns the built-in `bigrat` TypeId.
   /// @return Interned `bigrat` TypeId.
   [[nodiscard]] TypeId bigrat_ty() const noexcept {
     return bigrat_id_;
   }
+
   /// @brief Returns the built-in `bigfloat` TypeId.
   /// @return Interned `bigfloat` TypeId.
   [[nodiscard]] TypeId bigfloat_ty() const noexcept {
     return bigfloat_id_;
   }
+
   /// @brief Returns the built-in owned `String` TypeId.
   /// @return Interned `String` TypeId.
   [[nodiscard]] TypeId string_ty() const noexcept {
     return string_id_;
   }
+
   /// @brief Returns the built-in `UntypedInt` TypeId.
   /// @return Interned `UntypedInt` TypeId.
   [[nodiscard]] TypeId untyped_int_ty() const noexcept {
     return untyped_int_id_;
   }
+
   /// @brief Returns the built-in `UntypedFloat` TypeId.
   /// @return Interned `UntypedFloat` TypeId.
   [[nodiscard]] TypeId untyped_float_ty() const noexcept {
     return untyped_float_id_;
   }
+
   /// @brief Returns the built-in `Region` TypeId.
   /// @return Interned `Region` TypeId.
   [[nodiscard]] TypeId region_ty() const noexcept {
     return region_id_;
   }
+
   /// @brief Returns the built-in `RawPtr` TypeId.
   /// @return Interned `RawPtr` TypeId.
   [[nodiscard]] TypeId raw_ptr_ty() const noexcept {
     return raw_ptr_id_;
   }
+
   /// @brief Returns the built-in `Any` TypeId.
   /// @return Interned `Any` TypeId.
   [[nodiscard]] TypeId any_ty() const noexcept {

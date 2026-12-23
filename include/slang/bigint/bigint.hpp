@@ -346,6 +346,7 @@ private:
 
   BigInt(std::vector<std::uint64_t> limbs, bool negative) noexcept;
   void set_limbs(std::vector<std::uint64_t> limbs, bool negative) noexcept;
+
   [[nodiscard]] std::span<const std::uint64_t> limbs_span() const noexcept SLANG_LIFETIMEBOUND {
     return is_inline_ ? std::span<const std::uint64_t>(&inline_limb_, 1)
                       : std::span<const std::uint64_t>(heap_limbs_);

@@ -114,6 +114,7 @@ std::optional<ConstValue> ConstantTypes::cast(const ConstValue& value, TypeId to
       return std::nullopt;
     return ConstValue{static_cast<std::uint32_t>(std::stoul(number.to_string()))};
   }
+
   // Keeps the low bits; the highest of them is the sign of a signed type.
   const auto& kind = types.get(to).kind;
   const auto* with_sign = std::get_if<SignedIntType>(&kind);

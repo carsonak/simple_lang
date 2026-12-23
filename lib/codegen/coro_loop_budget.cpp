@@ -179,6 +179,7 @@ llvm::Value* limit_at_entry(const Cut& cut, const CountedTest& counted, llvm::Va
   llvm::Value* left = at_entry.CreateLoad(cut.budget.getAllocatedType(), &cut.budget, "left");
   llvm::Value* turns = at_entry.CreateZExtOrTrunc(
       at_entry.CreateLShr(left, llvm::Log2_64_Ceil(cut.units)), start.getType());
+
   // If this overflows, the exact computation below gets it right.
   llvm::Value* reached =
       counted.is_up ? at_entry.CreateAdd(&start, turns) : at_entry.CreateSub(&start, turns);

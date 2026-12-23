@@ -48,6 +48,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     return {};
   }
   const std::uint32_t start = stamp_;
+
   // The arguments, and last the function value that is called.
   std::vector<PassedValue> values(call.args.size() + 1);
   for (PassedValue& v : values)
@@ -58,6 +59,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     callee.type = call.callee_expr->type;
     callee.loans = eval(call.callee_expr.get());
   };
+
   // A function value in a variable is read after the arguments.
   const bool in_place = call.callee_expr != nullptr && is_borrowed_value(*call.callee_expr);
   if (call.callee_expr != nullptr && !in_place)
@@ -87,6 +89,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     eval_callee();
   pending_.resize(pending_.size() - values.size());
   allow_earlier_reads(values, start);
+
   // Allocating in a region leaves what it already holds in place.
   if (call.callee_name != "__slang_region_alloc")
     hand_on_mut(values);
@@ -132,6 +135,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
   collect_ref_types(expr.type, returned);
   if (returned.any)
     add_loans(out, hidden_values(call));
+
   // A function value among the arguments may return a view into another one.
   const bool is_held =
       call.returns_held && std::ranges::none_of(values, [this](const PassedValue& v) {
@@ -166,6 +170,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
         add_loan(out, l);
     }
   }
+
   // Those that have ended were reported with the argument.
   std::erase_if(out, [](const Loan& l) { return l.ended != Ended::No; });
   return out;
@@ -274,6 +279,7 @@ void BorrowPass::end_replaced(const HirExpr& target, const Loans& behind, Loans&
         !may_hold(content_of(type), target.type))
       keep.push_back(static_cast<LocalId>(slot));
   }
+
   // A loop goes on when one element is exchanged, but not without the rest.
   for (const auto& [id, temp] : flow_.temps) {
     if (temp.elements != kInvalidTypeId && !replaced.is_open &&

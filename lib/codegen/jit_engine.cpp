@@ -337,9 +337,11 @@ struct JitEngine::Impl {
   support::Logger* logger = nullptr;
   std::unique_ptr<llvm::orc::LLJIT> jit;
 };
+
 /// @endcond
 
 JitEngine::JitEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
 JitEngine::~JitEngine() {
   // Coroutines run code that is about to be unmapped. When some do not stop in time, it stays: the
   // process ends soon.

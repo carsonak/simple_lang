@@ -156,6 +156,7 @@ struct Kept {
   Kept() = default;
   Kept(const Kept&) = delete;
   Kept& operator=(const Kept&) = delete;
+
   ~Kept() {
     std::free(data);
   }

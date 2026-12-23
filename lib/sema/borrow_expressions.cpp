@@ -110,6 +110,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e) {
   pending_.resize(pending_.size() - captured.size());
   for (PassedValue& c : captured)
     check_use(c.loans, "this capture", c.expr->span);
+
   // Its body may store one captured reference behind another.
   check_call_conflicts(captured, expr.span);
   store_passed(captured, false);
@@ -223,6 +224,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirRegionExpr& e) {
   (void)eval(e.cap.get());
   Loans pool = eval(e.from.get());
   push_frame(e.label);
+
   // A block without a name has a number after the locals and their places.
   const bool is_named = e.region_local.has_value();
   const LocalId r = is_named ? *e.region_local : unnamed_regions_.at(&e);

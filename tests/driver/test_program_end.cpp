@@ -43,10 +43,12 @@ public:
     INFO(err.str());
     REQUIRE(built == 0);
   }
+
   ~Program() {
     std::error_code ec;
     fs::remove_all(directory_, ec);
   }
+
   Program(const Program&) = delete;
   Program& operator=(const Program&) = delete;
 

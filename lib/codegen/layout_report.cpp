@@ -67,6 +67,7 @@ std::map<std::string, std::uint64_t> read_stack_usage(std::string_view text) {
     const auto end = std::min(text.find('\n'), text.size());
     const std::string_view line = text.substr(0, end);
     text.remove_prefix(std::min(text.size(), end + 1));
+
     // The symbol follows the last ':' before the first tab.
     const auto tab = line.find('\t');
     if (tab == std::string_view::npos)
@@ -100,6 +101,7 @@ void print_layout(const hir::HirModule& hir, const llvm::Module& module,
       out << (hs.is_packed ? ", packed\n" : "\n");
       continue;
     }
+
     // Unused bytes lie between the end of a field and the next offset. Fields are listed where they
     // are stored, which the emitter records when it stored them in another order than declared.
     const auto declared = stored_order(module, hs);

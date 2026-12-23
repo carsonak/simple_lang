@@ -52,9 +52,11 @@ public:
   /// @param task Task that is running.
   explicit WaitOperation(Task& task) noexcept
       : record_(task, task.private_.cleanup_depth > 0 ? Cancellable::No : Cancellable::Yes) {}
+
   /// @brief An operation of a plain thread, which cannot be cancelled.
   /// @param signal What the thread sleeps on.
   explicit WaitOperation(sync::Signal& signal) noexcept : record_(signal) {}
+
   WaitOperation(const WaitOperation&) = delete;
   WaitOperation& operator=(const WaitOperation&) = delete;
 

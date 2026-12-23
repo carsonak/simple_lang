@@ -40,6 +40,7 @@ public:
   /// @param node Node in no heap, with record and deadline.
   /// @param heap Any number; the same one from the same thread keeps threads apart.
   void add(WaitNode& node, std::size_t heap);
+
   /// @brief Takes a deadline out, if it is still in. Any thread.
   /// @param node Node given to add().
   void remove(WaitNode& node) {
@@ -59,6 +60,7 @@ public:
   [[nodiscard]] Descriptor* open(int fd, int& error) {
     return descriptors_.open(poller_, fd, error);
   }
+
   /// @brief Stops watching. Any thread.
   /// @param descriptor What open() gave; nobody may use it any more.
   void close(Descriptor& descriptor) {
@@ -73,6 +75,7 @@ public:
     // Whoever claims waiters first counts, then takes them out, then wakes them.
     return earliest() != kNever || descriptors_.does_anybody_wait() || claims_under_way_.load() > 0;
   }
+
   /// @brief Ends the waits for what has happened. Does not sleep. Any thread.
   /// @return The waiters, for wake(), which has to follow; or null.
   [[nodiscard]] WaitNode* claim_due();
@@ -80,12 +83,14 @@ public:
   /// @brief Sleeps until something has happened or call_watcher(). For the watcher.
   /// @return As claim_due(); null when it was only called.
   [[nodiscard]] WaitNode* sleep();
+
   /// @brief Wakes those whose waits were ended.
   /// @param chain What claim_due() or sleep() gave, also if that is null.
   void wake(WaitNode* chain) {
     wake_all(chain);
     claims_under_way_.fetch_sub(1);
   }
+
   /// @brief Ends the current or the next sleep(). Any thread.
   void call_watcher() {
     poller_.wake();

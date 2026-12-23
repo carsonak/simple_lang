@@ -154,6 +154,7 @@ Compilation::library_objects(const hir::HirModule& hir, const codegen::EmitOptio
       modules_, hir,
       support::format("{} coroutines={}", code_options(), codegen::uses_coroutines(hir)));
   std::vector<std::filesystem::path> objects;
+
   // What is missing is compiled on all cores, each module in its own LLVM context; the HIR is only
   // read.
   struct Missing {
@@ -162,6 +163,7 @@ Compilation::library_objects(const hir::HirModule& hir, const codegen::EmitOptio
     std::filesystem::path partial;
     std::string error;
   };
+
   std::vector<Missing> missing;
   for (const std::string& name : libraries_of(hir)) {
     const auto object = cached_object(directory, keys.key(name), thin);
@@ -247,6 +249,7 @@ int Compilation::run_built(const hir::HirModule& hir, const codegen::EmitOptions
   const auto exe = cached_executable(directory, buffer_.name(), "run");
   std::error_code ec;
   std::filesystem::create_directories(exe.parent_path(), ec);
+
   // Built under a name of its own, so that another run of the same program never starts half an
   // executable.
   auto partial = exe;
@@ -338,6 +341,7 @@ int Compilation::write_layout(const hir::HirModule& hir, llvm::Module& module) {
   std::filesystem::remove_all(dir, ec);
   if (!made)
     return fail("obj", made.error());
+
   // What the standard library declares, and what the compiler makes itself, would bury the
   // program's own types.
   const auto shown = [](std::string_view name) {

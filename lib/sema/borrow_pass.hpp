@@ -67,6 +67,7 @@ struct Loan {
   [[nodiscard]] bool same_target(const Loan& o) const {
     return kind == o.kind && id == o.id && is_mut == o.is_mut && deep == o.deep;
   }
+
   /// @brief Returns whether the target belongs to this function.
   /// @return `false` for what a parameter refers to.
   [[nodiscard]] bool is_local() const {

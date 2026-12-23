@@ -16,8 +16,10 @@ struct Counted {
   explicit Counted(int& living) : living_(living) {
     ++living_;
   }
+
   Counted(const Counted&) = delete;
   Counted& operator=(const Counted&) = delete;
+
   ~Counted() {
     --living_;
   }

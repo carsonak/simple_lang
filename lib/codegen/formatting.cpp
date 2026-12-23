@@ -332,6 +332,7 @@ void Formatting::emit_place_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
       value_ty->isVoidTy()
           ? nullptr
           : e_.builder_.CreateAlignedLoad(value_ty, place, e_.payload_align(value_ty));
+
   // Only text looks different when it is shown as code.
   if (ty != e_.hir_.types.str_ty() && ty != e_.hir_.types.string_ty() &&
       ty != e_.hir_.types.char_ty()) {

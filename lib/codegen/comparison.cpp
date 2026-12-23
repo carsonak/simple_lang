@@ -58,6 +58,7 @@ llvm::Value* Comparison::emit_comparison(const HirBinary& b, TypeId res_ty) {
   }
   if (b.op != ast::BinaryOp::Order)
     return e_.emit_ordering(b.op, order);
+
   // The variants of `Ordering` are Less, Equal and Greater.
   llvm::Value* sign = e_.builder_.CreateIntrinsic(e_.i32_ty_, llvm::Intrinsic::scmp,
                                                   {order, llvm::ConstantInt::get(e_.i32_ty_, 0)});

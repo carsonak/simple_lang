@@ -137,6 +137,7 @@ public:
   [[nodiscard]] bool is_stopping() const noexcept {
     return stopping_.load();
   }
+
   /// @brief Ends and joins every started worker. They must not be in a blocking call.
   void stop();
 
@@ -145,10 +146,13 @@ private:
   void start_searching_worker() SLANG_REQUIRES(lock_);
   [[nodiscard]] bool take_out_of_sleepers(Worker& worker) SLANG_REQUIRES(lock_);
   void watch(Worker& worker);
+
   [[nodiscard]] bool can_call_watcher() const SLANG_REQUIRES(lock_) {
     return watcher_.load() != nullptr && !watcher_is_called_;
   }
+
   void call_watcher() SLANG_REQUIRES(lock_);
+
   [[nodiscard]] std::size_t count_awake() const SLANG_REQUIRES(lock_) {
     const std::size_t asleep = sleepers_.size() + (can_call_watcher() ? 1U : 0U);
     return workers_.size() - asleep - away_;

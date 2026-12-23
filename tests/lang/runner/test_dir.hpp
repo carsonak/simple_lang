@@ -25,8 +25,10 @@ public:
     std::filesystem::remove_all(path_, ec);
     std::filesystem::create_directories(path_);
   }
+
   TestDir(const TestDir&) = delete;
   TestDir& operator=(const TestDir&) = delete;
+
   ~TestDir() {
     std::error_code ec;
     std::filesystem::remove_all(path_, ec);

@@ -217,6 +217,7 @@ IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod, const HirModule&
   f32_ty_ = llvm::Type::getFloatTy(ctx_);
   f64_ty_ = llvm::Type::getDoubleTy(ctx_);
   void_ty_ = llvm::Type::getVoidTy(ctx_);
+
   // Literal types, not named ones: LLVM makes all literal types of one shape the same type, so when
   // ThinLTO copies a function into another module its parameters keep the types of the calls, and
   // it can be inlined. A named type could be taken for another of the same shape.
@@ -559,6 +560,7 @@ void IrEmitter::declare_function(const HirFunction& fn) {
 
   llvm::Type* ret_ty = lower_type(fn.ret_type);
   auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
+
   // A C function may be declared already, by a call the compiler made itself (`rt_fn`) before the
   // program named it.
   llvm::Function* lfn = mod_.getFunction(symbol_name(fn));

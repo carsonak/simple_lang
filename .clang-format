@@ -20,6 +20,17 @@ AllowShortEnumsOnASingleLine: false
 PointerAlignment: Left
 DerivePointerAlignment: false
 
+# Blank lines between definitions and before `private:`, none at the start of a block. The
+# ones between the steps of a function are up to whoever writes it.
+SeparateDefinitionBlocks: Always
+EmptyLineBeforeAccessModifier: LogicalBlock
+EmptyLineAfterAccessModifier: Never
+MaxEmptyLinesToKeep: 1
+KeepEmptyLines:
+  AtStartOfFile: false
+  AtStartOfBlock: false
+  AtEndOfFile: false
+
 # The file's own header, then from the nearest to the farthest, as LLVM does: a header
 # that misses an include of its own then shows
 IncludeBlocks: Regroup

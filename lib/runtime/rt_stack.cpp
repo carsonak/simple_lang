@@ -117,6 +117,7 @@ public:
     own.ss_size = kHandlerStackBytes;
     ::sigaltstack(&own, nullptr);
   }
+
   ~HandlerStack() {
     if (memory_ == nullptr)
       return;
@@ -124,6 +125,7 @@ public:
     none.ss_flags = SS_DISABLE;
     ::sigaltstack(&none, nullptr);
   }
+
   HandlerStack(const HandlerStack&) = delete;
   HandlerStack& operator=(const HandlerStack&) = delete;
 
@@ -133,6 +135,7 @@ private:
       std::free(p);
     }
   };
+
   std::unique_ptr<unsigned char, Free> memory_;
 };
 

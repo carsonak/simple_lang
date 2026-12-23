@@ -23,8 +23,10 @@ class OwnedChannel {
 public:
   explicit OwnedChannel(std::size_t capacity)
       : channel_(&Channel::make(capacity, sizeof(int), nullptr)) {}
+
   OwnedChannel(const OwnedChannel&) = delete;
   OwnedChannel& operator=(const OwnedChannel&) = delete;
+
   ~OwnedChannel() {
     channel_->drop_reference();
   }
@@ -39,6 +41,7 @@ public:
     node.value = &value;
     return attempt(node, &Channel::try_receive) && node.succeeded;
   }
+
   /// @return Whether there was room without waiting.
   bool try_send(int value) {
     WaitNode node;
@@ -72,9 +75,11 @@ struct ReceiveSource {
   auto arguments() {
     return std::tuple(channel.get(), static_cast<void*>(&received));
   }
+
   void make_ready() {
     SIM_CHECK(channel.try_send(7));
   }
+
   bool is_ready() {
     int value = 0;
     const bool was_there = channel.try_receive(value);
@@ -93,14 +98,17 @@ struct SendSource {
   SendSource() {
     SIM_CHECK(channel.try_send(1));
   }
+
   auto arguments() {
     return std::tuple(channel.get(), static_cast<void*>(&sent));
   }
+
   void make_ready() {
     int value = 0;
     SIM_CHECK(channel.try_receive(value));
     SIM_CHECK(value == 1);
   }
+
   bool is_ready() {
     return channel.try_send(3);
   }
@@ -111,11 +119,13 @@ struct SelectSource {
   using Operation = SelectOperation;
   using Result = std::int32_t;
   static constexpr bool kTakesIt = true;
+
   // In one object, so that the order of their locks is the same in every run.
   struct Channels {
     OwnedChannel quiet{1};
     OwnedChannel used{1};
   } channels;
+
   int values[2] = {};
   SelectArm arms[2];
 
@@ -126,9 +136,11 @@ struct SelectSource {
     }
     return std::tuple(&arms[0], std::uint32_t{2}, std::int32_t{0});
   }
+
   void make_ready() {
     SIM_CHECK(channels.used.try_send(7));
   }
+
   bool is_ready() {
     int value = 0;
     SIM_CHECK(channels.quiet.try_send(1)); // no arm is left behind to take it
@@ -146,12 +158,15 @@ struct MutexSource {
   MutexSource() {
     SIM_CHECK(mutex.try_acquire());
   }
+
   auto arguments() {
     return std::tuple(&mutex);
   }
+
   void make_ready() {
     mutex.release();
   }
+
   bool is_ready() {
     return mutex.try_acquire();
   }
@@ -167,12 +182,15 @@ template <Access kWanted, Access kHeld> struct RwLockSource {
   RwLockSource() {
     SIM_CHECK(lock.try_acquire(kHeld));
   }
+
   auto arguments() {
     return std::tuple(&lock);
   }
+
   void make_ready() {
     lock.release(kHeld);
   }
+
   bool is_ready() {
     return lock.try_acquire(Access::Write);
   }
@@ -187,9 +205,11 @@ struct SemaphoreSource {
   auto arguments() {
     return std::tuple(&semaphore);
   }
+
   void make_ready() {
     semaphore.release();
   }
+
   bool is_ready() {
     return semaphore.try_acquire();
   }
@@ -204,12 +224,15 @@ struct WaitGroupSource {
   WaitGroupSource() {
     group.add(1);
   }
+
   auto arguments() {
     return std::tuple(&group);
   }
+
   void make_ready() {
     group.add(-1);
   }
+
   bool is_ready() {
     WaitNode node;
     const bool is_zero = group.is_zero_or_link(node);
@@ -222,15 +245,19 @@ struct WaitGroupSource {
 TEST_CASE("Receiving is a correct wait", "[coro][sim]") {
   check_wait_source<ReceiveSource>("receive");
 }
+
 TEST_CASE("Sending is a correct wait", "[coro][sim]") {
   check_wait_source<SendSource>("send");
 }
+
 TEST_CASE("Selecting is a correct wait", "[coro][sim]") {
   check_wait_source<SelectSource>("select");
 }
+
 TEST_CASE("Locking a mutex is a correct wait", "[coro][sim]") {
   check_wait_source<MutexSource>("mutex");
 }
+
 TEST_CASE("Taking a RwLock is a correct wait", "[coro][sim]") {
   check_wait_source<RwLockSource<Access::Read, Access::Write>>("read a RwLock");
   check_wait_source<RwLockSource<Access::Write, Access::Write>>("write after a writer");
@@ -322,6 +349,7 @@ TEST_CASE("Waiting readers are let in together", "[coro][sim]") {
 TEST_CASE("Taking a permit is a correct wait", "[coro][sim]") {
   check_wait_source<SemaphoreSource>("semaphore");
 }
+
 TEST_CASE("Waiting for a group is a correct wait", "[coro][sim]") {
   check_wait_source<WaitGroupSource>("wait group");
 }
@@ -348,6 +376,7 @@ struct ClosedSource {
   auto arguments() {
     return std::tuple(channel.get(), static_cast<void*>(&received));
   }
+
   void make_ready() {
     channel.get()->close();
   }

@@ -33,11 +33,14 @@ public:
       texts_.push_back(text);
     };
   }
+
   ~Reports() {
     g_on_message = nullptr;
   }
+
   Reports(const Reports&) = delete;
   Reports& operator=(const Reports&) = delete;
+
   [[nodiscard]] const std::vector<std::string>& texts() const {
     return texts_;
   }
@@ -125,6 +128,7 @@ TestCoroutine blocks_thread(Semaphore& has_begun, sync::Signal& let_go) {
   let_go.sleep();
   co_return;
 }
+
 TestCoroutine leaves_blocker_behind(Semaphore& has_begun, sync::Signal& let_go) {
   spawn(blocks_thread(has_begun, let_go))->detach();
   SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &has_begun));
@@ -168,6 +172,7 @@ namespace {
 TestCoroutine acquire_inside(Mutex& mutex) {
   (void)co_await run_operation<LockOperation>(static_cast<Nothing*>(nullptr), &mutex);
 }
+
 /// Waits for a lock in a function that it calls, and cannot be cancelled.
 TestCoroutine wants_lock(Mutex& mutex, Semaphore& has_begun) {
   ++this_task().private_.cleanup_depth;
@@ -176,6 +181,7 @@ TestCoroutine wants_lock(Mutex& mutex, Semaphore& has_begun) {
   mutex.release();
   --this_task().private_.cleanup_depth;
 }
+
 TestCoroutine keeps_lock(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>& let_go) {
   ++this_task().private_.cleanup_depth;
   co_await acquire_inside(mutex);
@@ -185,6 +191,7 @@ TestCoroutine keeps_lock(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>&
   mutex.release();
   --this_task().private_.cleanup_depth;
 }
+
 TestCoroutine leaves_two_behind(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>& let_go) {
   const auto begun = [&] {
     return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &has_begun);

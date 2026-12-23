@@ -32,6 +32,7 @@ public:
   void unlink(WaitNode& node) SLANG_EXCLUDES(lock_);
   /// @brief Hands it to the next one, or leaves it free.
   void release() SLANG_EXCLUDES(lock_);
+
   /// @brief The coroutine that has it, for reports.
   /// @return A reference to no task when it is free, or a thread has it.
   [[nodiscard]] TaskReference holding_task() const SLANG_EXCLUDES(lock_) {

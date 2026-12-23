@@ -189,10 +189,12 @@ void IrEmitter::emit_text_cut(llvm::Value* text, llvm::Value* length, llvm::Valu
   llvm::BasicBlock* look = block("cut.look");
   llvm::BasicBlock* wrong = block("cut.wrong");
   llvm::BasicBlock* fine = block("cut.fine");
+
   // Every text may be cut at its end, where there is no byte to look at.
   builder_.CreateCondBr(builder_.CreateICmpULT(at, length), look, fine);
   builder_.SetInsertPoint(look);
   llvm::Value* byte = builder_.CreateLoad(i8_ty_, builder_.CreateInBoundsGEP(i8_ty_, text, {at}));
+
   // Only the bytes of a character after its first are 0b10xxxxxx.
   builder_.CreateCondBr(
       builder_.CreateICmpEQ(builder_.CreateAnd(byte, llvm::ConstantInt::get(i8_ty_, 0xC0)),
@@ -227,6 +229,7 @@ llvm::Value* IrEmitter::emit_slice(const HirSlice& e) {
     base_ptr = builder_.CreateExtractValue(sv, 0);
     total_len = builder_.CreateExtractValue(sv, 1);
   }
+
   // Both bounds must lie in `0..=len`, in order.
   const auto value_of = [&](const HirExpr* at) -> llvm::Value* {
     return at != nullptr ? widen_index(emit_expr(at), at->type) : nullptr;
@@ -397,6 +400,7 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
   operands_.pop_back();
   for (llvm::AllocaInst* flag : held)
     CleanupEmitter(*this).set_flag(flag, false);
+
   // A default may have changed a value with a mark such as `Cell`.
   for (std::size_t i = 0; i < exprs.size(); ++i) {
     if (all.is_lent[i])

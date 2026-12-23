@@ -51,8 +51,10 @@ public:
       write(std::format("docs/errors/{}.md", code.name), kPage);
     write_error_lists(root_);
   }
+
   Book(const Book&) = delete;
   Book& operator=(const Book&) = delete;
+
   ~Book() {
     fs::remove_all(root_);
   }

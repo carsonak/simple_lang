@@ -40,9 +40,11 @@ public:
 
   /// @brief Starts as zero, null or false.
   constexpr Atomic() noexcept = default;
+
   /// @brief Starts with @p desired. Not an operation: nobody else knows it yet.
   /// @param desired First value.
   constexpr Atomic(T desired) noexcept : value_(desired) {} // NOLINT: as std::atomic
+
   Atomic(const Atomic&) = delete;
   Atomic& operator=(const Atomic&) = delete;
 
@@ -76,6 +78,7 @@ public:
                                std::memory_order = std::memory_order_seq_cst) noexcept {
     return replace_if(expected, desired, false);
   }
+
   /// @brief The same with an order for each outcome.
   /// @param expected Receives the value when it is another.
   /// @param desired New value.
@@ -93,6 +96,7 @@ public:
                              std::memory_order = std::memory_order_seq_cst) noexcept {
     return replace_if(expected, desired, true);
   }
+
   /// @brief The same with an order for each outcome.
   /// @param expected Receives the value.
   /// @param desired New value.
@@ -110,6 +114,7 @@ public:
   {
     return replace(sum(value_, amount));
   }
+
   /// @brief Subtracts from the value; numbers wrap around.
   /// @param amount What to subtract.
   /// @return The old value.
@@ -118,6 +123,7 @@ public:
   {
     return replace(difference(value_, amount));
   }
+
   /// @brief Keeps only the bits in @p bits.
   /// @param bits Mask.
   /// @return The old value.
@@ -126,6 +132,7 @@ public:
   {
     return replace(static_cast<T>(value_ & bits));
   }
+
   /// @brief Sets the bits in @p bits.
   /// @param bits Mask.
   /// @return The old value.
@@ -134,6 +141,7 @@ public:
   {
     return replace(static_cast<T>(value_ | bits));
   }
+
   /// @brief Turns over the bits in @p bits.
   /// @param bits Mask.
   /// @return The old value.
@@ -147,6 +155,7 @@ public:
   operator T() const noexcept {
     return load();
   } // NOLINT: as std::atomic
+
   /// @brief store().
   /// @param desired New value.
   /// @return @p desired.
@@ -155,6 +164,7 @@ public:
     store(desired);
     return desired;
   }
+
   /// @brief fetch_add() of one.
   /// @return The new value.
   T operator++() noexcept
@@ -162,6 +172,7 @@ public:
   {
     return sum(fetch_add(1), 1);
   }
+
   /// @brief fetch_add() of one.
   /// @return The old value.
   T operator++(int) noexcept
@@ -169,6 +180,7 @@ public:
   {
     return fetch_add(1);
   }
+
   /// @brief fetch_sub() of one.
   /// @return The new value.
   T operator--() noexcept
@@ -176,6 +188,7 @@ public:
   {
     return difference(fetch_sub(1), 1);
   }
+
   /// @brief fetch_sub() of one.
   /// @return The old value.
   T operator--(int) noexcept
@@ -183,6 +196,7 @@ public:
   {
     return fetch_sub(1);
   }
+
   /// @brief fetch_add().
   /// @param amount What to add.
   /// @return The new value.
@@ -191,6 +205,7 @@ public:
   {
     return sum(fetch_add(amount), amount);
   }
+
   /// @brief fetch_sub().
   /// @param amount What to subtract.
   /// @return The new value.
@@ -210,6 +225,7 @@ private:
       return result;
     }
   }
+
   static T difference(T value, difference_type amount) noexcept {
     if constexpr (std::is_pointer_v<T>) {
       return value - amount;

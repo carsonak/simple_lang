@@ -52,6 +52,7 @@ void IrEmitter::define_struct(std::size_t idx) {
   }
   if (fields.empty())
     fields.push_back(i8_ty_);
+
   // Unless the order is kept, the fields with the largest alignment come first, which leaves no
   // padding between fields of sizes that are multiples of their alignment. A stable sort keeps the
   // declared order among equals, so a struct whose fields align alike is unchanged.

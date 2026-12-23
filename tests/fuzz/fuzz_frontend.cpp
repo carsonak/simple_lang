@@ -56,6 +56,7 @@ extern "C" std::size_t LLVMFuzzerCustomCrossOver(const std::uint8_t* data1, std:
                                                  unsigned seed) {
   return change(as_text(data1, size1), as_text(data2, size2), out, max_out, seed);
 }
+
 /// @endcond
 
 /// @brief Compiles @p data.

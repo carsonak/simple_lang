@@ -31,11 +31,14 @@ public:
       end_it();
     };
   }
+
   ~ExpectTrap() {
     g_on_trap = nullptr;
   }
+
   ExpectTrap(const ExpectTrap&) = delete;
   ExpectTrap& operator=(const ExpectTrap&) = delete;
+
   [[nodiscard]] int count() const {
     return count_;
   }
@@ -47,6 +50,7 @@ private:
 auto acquire(Semaphore& semaphore) {
   return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
 }
+
 auto lock(Mutex& mutex) {
   return run_operation<LockOperation>(static_cast<Nothing*>(nullptr), &mutex);
 }
@@ -68,12 +72,14 @@ TestCoroutine release_later(Semaphore& semaphore) {
   (void)co_await run_operation<SleepOperation>(static_cast<Nothing*>(nullptr), std::int64_t{1000});
   semaphore.release();
 }
+
 TestCoroutine waits_for_a_sleeper() {
   Semaphore semaphore(0);
   Task* const sleeper = spawn(release_later(semaphore));
   SIM_CHECK(co_await acquire(semaphore));
   SIM_CHECK(co_await join(sleeper));
 }
+
 TestCoroutine waits_for_nobody_after_a_sleep() {
   Semaphore semaphore(0);
   const ExpectTrap trap("RT0026", [&] { semaphore.release(); });
@@ -109,6 +115,7 @@ TestCoroutine lock_both(Mutex& first, Mutex& second, int& cancelled) {
     ++cancelled;
   first.release();
 }
+
 /// The first two only meet after both have one lock each.
 TestCoroutine lock_both_slowly(Mutex& first, Mutex& second, sync::Atomic<int>& have_one,
                                int& cancelled) {
@@ -122,6 +129,7 @@ TestCoroutine lock_both_slowly(Mutex& first, Mutex& second, sync::Atomic<int>& h
     ++cancelled;
   first.release();
 }
+
 TestCoroutine opposite_locks(bool always_meet) {
   Mutex a;
   Mutex b;
@@ -153,6 +161,7 @@ TestCoroutine lock_once(Mutex& mutex, bool& has_it) {
   if (has_it)
     mutex.release();
 }
+
 TestCoroutine join_while_locked() {
   Mutex mutex;
   bool has_it = true;

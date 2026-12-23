@@ -72,6 +72,7 @@ llvm::Value* CoroutineFrame::emit_ramp(std::string_view name) {
   block->addIncoming(memory, alloc_bb);
   llvm::Value* handle = b.CreateCall(e_.rt_fn("llvm.coro.begin", e_.ptr_ty_, {token, e_.ptr_ty_}),
                                      {e_.coro_id_, block}, "coro.handle");
+
   // Not before this: what is stored earlier does not reach the frame.
   b.CreateStore(handle, header_field(SLANG_FRAME_HANDLE));
   b.CreateStore(none, header_field(SLANG_FRAME_CALLER));

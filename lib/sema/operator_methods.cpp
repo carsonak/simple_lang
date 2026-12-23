@@ -266,6 +266,7 @@ bool OperatorMethods::meets(TypeId type, Need need) {
       !std::holds_alternative<TupleType>(kind) && !std::holds_alternative<ArrayType>(kind) &&
       !std::holds_alternative<SliceType>(kind))
     return false;
+
   // A type inside itself is as comparable as the rest of it.
   const auto entry = sema_.deciding_.emplace(type, static_cast<int>(need));
   if (!entry.second)
@@ -549,6 +550,7 @@ std::unique_ptr<HirStmt> OperatorMethods::lower_assign(const ast::AssignStmt& s,
                                                lend(std::move(value), false))},
     });
   }
+
   // A target that calls something is found once, and kept as a pointer.
   HirBlock block;
   block.is_scope = false;

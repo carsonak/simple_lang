@@ -50,6 +50,7 @@ template <> struct std::default_delete<slang::hir::HirStmt> {
 template <> struct std::default_delete<slang::hir::HirBlock> {
   void operator()(const slang::hir::HirBlock* p) const noexcept;
 };
+
 /// @endcond
 
 #endif // SLANG_HIR_FWD_HPP

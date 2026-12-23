@@ -383,6 +383,7 @@ llvm::Value* CallEmitter::emit_atomic(std::string_view name, const std::vector<l
   constexpr auto kOrder = llvm::AtomicOrdering::SequentiallyConsistent;
   const bool is_load = name == "atomic_load";
   llvm::Type* type = is_load ? e_.lower_type(res_ty) : args[1]->getType();
+
   // Processors change whole bytes, so a `bool` is handled as the byte it is in.
   const bool is_bit = type->isIntegerTy(1);
   llvm::Type* stored = is_bit ? e_.i8_ty_ : type;

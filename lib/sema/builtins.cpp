@@ -582,6 +582,7 @@ std::unique_ptr<HirExpr> Builtins::lower_derive_to_json(const ast::CallExpr& cal
   TypeId pointee = type;
   while (const auto* ptr = std::get_if<PointerType>(&a_.mod_.types.get(pointee).kind))
     pointee = ptr->pointee;
+
   // Errors were reported where they came from, and an unknown type is derived in each instance.
   if (pointee == a_.mod_.types.error_ty() || Bounds(a_).mentions_param(pointee))
     return a_.error_expr(span);

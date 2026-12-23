@@ -108,6 +108,7 @@ public:
   static T* get() noexcept {
     return static_cast<T*>(value());
   }
+
   /// @brief Changes the calling thread's pointer.
   /// @param pointer New value; the slot does not own it.
   static void set(T* pointer) noexcept {

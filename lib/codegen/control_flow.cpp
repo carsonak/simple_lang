@@ -390,6 +390,7 @@ llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty) {
                                            !is_any),
                     case_bb);
         builder_.SetInsertPoint(case_bb);
+
         // The value stays where it is: in the box, or in the word of the `Any` itself, or in the
         // union's payload.
         llvm::Value* at = !is_any ? builder_.CreateStructGEP(scrut->getType(), place, 1)

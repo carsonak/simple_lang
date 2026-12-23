@@ -90,6 +90,7 @@ std::uint64_t InstructionCounts::of_function(const llvm::Function& fn) {
   const auto [at, is_new] = known_.try_emplace(&fn, kUnbounded);
   if (!is_new)
     return at->second;
+
   // The call of a coroutine only makes its frame.
   if (fn.isPresplitCoroutine())
     return known_[&fn] = kRuntimeCallInstructions;

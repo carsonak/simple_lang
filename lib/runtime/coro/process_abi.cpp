@@ -22,6 +22,7 @@ using namespace slang::rt;
 IoHandle* unwrap(SlangIo* io) {
   return reinterpret_cast<IoHandle*>(io);
 }
+
 SlangIo* adopt(int fd) {
   return slang_rt_io_adopt(fd);
 }
@@ -54,6 +55,7 @@ int32_t slang_rt_process_start(const uint8_t* words, int64_t words_len, const ui
                          .streams = {}};
   for (std::size_t i = 0; i < program.streams.size(); ++i)
     program.streams[i] = static_cast<StreamTarget>(streams[i]);
+
   // What this program has printed comes before what the other one prints.
   (void)slang_rt_stdout_flush();
   StartedProgram started;

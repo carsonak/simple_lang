@@ -111,6 +111,7 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub, std::s
     const std::string_view vdoc = take_doc_comments(arena);
     if (check(lexer::TokenKind::RBrace) || at_eof())
       break;
+
     // Methods follow the variants, each ended by its own body.
     if (check(lexer::TokenKind::KwPub) || check(lexer::TokenKind::KwFun) ||
         check(lexer::TokenKind::KwOp) || check(lexer::TokenKind::At)) {
@@ -160,6 +161,7 @@ ast::EnumDecl Parser::parse_enum_decl(ast::BumpArena& arena, bool is_pub, std::s
         .fields = arena.alloc_span(payload),
         .span = merge_span(vstart, previous().span),
     });
+
     // The comma after the last variant is optional, also before a method.
     if (!match(lexer::TokenKind::Comma) && !check(lexer::TokenKind::KwPub) &&
         !check(lexer::TokenKind::KwFun) && !check(lexer::TokenKind::KwOp) &&

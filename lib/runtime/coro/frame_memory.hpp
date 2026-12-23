@@ -46,10 +46,12 @@ private:
   struct FreeBlock {
     FreeBlock* next;
   };
+
   struct SizeClass {
     FreeBlock* first = nullptr;
     std::size_t count = 0;
   };
+
   static constexpr std::size_t kSmallest = 128;
   static constexpr std::size_t kClasses = 6; // 128 to 4096 bytes, doubling
   static constexpr std::size_t kMostKept = 64;

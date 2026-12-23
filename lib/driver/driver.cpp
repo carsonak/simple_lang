@@ -134,6 +134,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err, std::ost
           return 2;
         arg_storage.push_back(std::move(a));
       }
+
       // Consume trailing newline if present before next REQ.
       if (in.peek() == '\n')
         in.get();
@@ -190,6 +191,7 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err, std::ost
     err << "error: " << target.error() << '\n';
     return 2;
   }
+
   // Read once, before anything is compiled, so that a wrong limit is reported even when the cache
   // is not needed.
   const std::filesystem::path first_dir =

@@ -226,6 +226,7 @@ const std::string& ModuleKeys::interface_key(const std::string& module) {
       feed(hash, interface_text(buffer.content(), modules_.parsed.at(id - 1)->program));
     }
   }
+
   // What only a body shows, but a call from another module depends on.
   for (const auto& fn : hir_.functions) {
     if (fn.module == module && !fn.is_instance)
@@ -256,6 +257,7 @@ const std::string& ModuleKeys::key(const std::string& module) {
       feed(hash, buffer.content());
     }
   }
+
   // An object depends on what its imports show, not on their bodies.
   if (const auto imports = modules_.direct_imports.find(module);
       imports != modules_.direct_imports.end()) {
@@ -329,6 +331,7 @@ void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit) {
     std::uintmax_t size;
     std::filesystem::path path;
   };
+
   std::vector<Entry> entries;
   std::uintmax_t total = 0;
   std::error_code ec;

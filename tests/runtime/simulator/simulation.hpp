@@ -92,6 +92,7 @@ public:
   /// @brief After a finding, prints the stack of each thread to standard error. Does nothing
   ///        without AddressSanitizer, which knows how to.
   void print_stacks();
+
   /// @}
 
   /// @name For the primitives, called by simulated threads
@@ -102,6 +103,7 @@ public:
   [[nodiscard]] ThreadIndex current_thread() const {
     return current_;
   }
+
   /// @brief Ends an operation: another thread may go on here.
   void point();
   /// @brief Counts an operation after which a change of thread makes no difference.
@@ -137,6 +139,7 @@ public:
   [[nodiscard]] std::int64_t now_ns() const {
     return now_ns_;
   }
+
   /// @brief The calling thread's pointer in a ThreadSlot.
   /// @param slot Address that tells slots apart.
   /// @return The pointer, null at first. Valid until the next point.
@@ -146,6 +149,7 @@ public:
   /// @param alternatives How many there are.
   /// @return A number below @p alternatives, or 0.
   std::uint32_t choose(std::uint32_t alternatives);
+
   /// @brief Decides whether a weak compare-exchange fails without a reason.
   /// @return Whether it fails.
   bool fail_weakly() {

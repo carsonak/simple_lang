@@ -61,6 +61,7 @@ template <std::floating_point Float> Float round_head(const Head& head) noexcept
   constexpr std::int64_t kSmallestUnit = Limits::min_exponent - Limits::digits;
   if (head.exponent >= Limits::max_exponent)
     return Limits::infinity();
+
   // What the last digit of the result is worth. Subnormal numbers have fewer digits.
   const std::int64_t unit =
       std::max<std::int64_t>(head.exponent + kHeadBits - Limits::digits, kSmallestUnit);

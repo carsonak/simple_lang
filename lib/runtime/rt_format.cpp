@@ -140,6 +140,7 @@ void pad(SlangString& out, std::size_t start, const SlangFmtSpec& spec, char ali
     align = spec.align;
   const std::size_t missing = spec.width - shown;
   const std::size_t before = align == '<' ? 0 : (align == '^' ? missing / 2 : missing);
+
   // All of it goes behind the value, and then a part changes places with it.
   const std::size_t end = out.length;
   append_char(out, spec.fill);
@@ -247,6 +248,7 @@ void slang_rt_fmt_f64(SlangString* out, double value, const SlangFmtSpec* spec) 
   const std::chars_format format = kind == 'e' || kind == 'E'     ? std::chars_format::scientific
                                    : kind == 'f' || has_precision ? std::chars_format::fixed
                                                                   : std::chars_format::general;
+
   // The sign of a NaN depends on how the program was optimized.
   const bool is_negative = !std::isnan(value) && std::signbit(value);
   // The largest number has 309 digits before the point.

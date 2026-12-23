@@ -71,6 +71,7 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s) {
     CleanupEmitter(*this).own_local(s.local_id);
     return;
   }
+
   // Filled in place; a large array is not built as a value first.
   if (const auto* lit = std::get_if<HirArrayLit>(&s.init->kind);
       lit != nullptr && lit->repeat != 0) {
@@ -86,12 +87,14 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s) {
     CleanupEmitter(*this).own_local(s.local_id);
     return;
   }
+
   // `var p = make().&;` keeps the pointee alive as long as `p`.
   const HirExpr* const saved = block_lived_;
   if (const auto* ao = std::get_if<HirAddrOf>(&s.init->kind))
     block_lived_ = ao->target.get();
   else if (const auto* sl = std::get_if<HirSlice>(&s.init->kind))
     block_lived_ = sl->target.get();
+
   // `const s: str = make();` keeps the String as long as `s`.
   if (const HirExpr* owner = Formatting(*this).viewed_string(*s.init))
     block_lived_ = owner;

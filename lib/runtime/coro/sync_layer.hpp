@@ -41,6 +41,7 @@ public:
   explicit LockScope(Lock& lock) SLANG_ACQUIRE(lock) : lock_(lock) {
     lock_.acquire();
   }
+
   ~LockScope() SLANG_RELEASE() {
     lock_.release();
   }

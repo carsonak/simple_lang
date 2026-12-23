@@ -20,6 +20,7 @@ namespace llvm {
 class LLVMContext;
 class Module;
 } // namespace llvm
+
 /// @endcond
 
 namespace slang::codegen {
