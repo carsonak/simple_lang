@@ -71,6 +71,7 @@ public:
   using AcquireOperation::AcquireOperation;
 
   /// @copydoc AcquireOperation::start
+  // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the one that is called here
   [[nodiscard]] bool start(Semaphore* semaphore) {
     const bool has_to_stop = AcquireOperation::start(semaphore);
     while (has_to_stop && record().is_open())
