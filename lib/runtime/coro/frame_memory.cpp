@@ -5,7 +5,6 @@
 
 #include "slang/runtime/rt_panic.h"
 
-#include <bit>
 #include <cstddef>
 #include <cstdlib>
 
@@ -25,11 +24,6 @@
 
 namespace slang::rt {
 
-std::size_t FrameMemory::class_of(std::size_t bytes) noexcept {
-  const std::size_t rounded = std::bit_ceil(bytes < kSmallest ? kSmallest : bytes);
-  return static_cast<std::size_t>(std::countr_zero(rounded) - std::countr_zero(kSmallest));
-}
-
 FrameMemory::~FrameMemory() {
   for (SizeClass& size_class : classes_) {
     while (size_class.first != nullptr) {
@@ -42,8 +36,8 @@ FrameMemory::~FrameMemory() {
 
 void* FrameMemory::allocate_unpooled(std::size_t bytes, std::size_t align) {
   // Rounded up like the pooled ones, so that any FrameMemory can keep it later.
-  const std::size_t index = class_of(bytes);
-  const std::size_t room = index < kClasses ? kSmallest << index : bytes;
+  const std::size_t room =
+      bytes <= kLargestKept ? frame_block_bytes(frame_size_class(bytes)) : bytes;
   void* const block = allocate_aligned(room, align);
   if (block == nullptr)
     slang_rt_panic("RT0003", "out of memory for a coroutine");
@@ -55,7 +49,7 @@ void FrameMemory::free_unpooled(void* block) noexcept {
 }
 
 void* FrameMemory::allocate(std::size_t bytes, std::size_t align) {
-  const std::size_t index = class_of(bytes);
+  const std::size_t index = frame_size_class(bytes);
   if (align <= kMallocAlign && index < kClasses && classes_[index].first != nullptr) {
     SizeClass& size_class = classes_[index];
     FreeBlock* const block = size_class.first;
@@ -68,8 +62,8 @@ void* FrameMemory::allocate(std::size_t bytes, std::size_t align) {
 
 void FrameMemory::free(void* block, [[maybe_unused]] std::size_t bytes) noexcept {
 #if SLANG_KEEP_FRAMES
-  const std::size_t index = class_of(bytes);
-  if (index < kClasses && classes_[index].count < kMostKept) {
+  const std::size_t index = frame_size_class(bytes);
+  if (index < kClasses && classes_[index].count < kMostKeptBytes / frame_block_bytes(index)) {
     SizeClass& size_class = classes_[index];
     size_class.first = new (block) FreeBlock{.next = size_class.first};
     ++size_class.count;
