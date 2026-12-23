@@ -262,10 +262,11 @@ SlangMutex* slang_rt_mutex_new(void) {
   return reinterpret_cast<SlangMutex*>(new Mutex);
 }
 
-void slang_rt_mutex_lock(SlangMutex* m) {
-  run_in_thread<LockOperation, Nothing>(unwrap(m));
+int64_t slang_rt_mutex_lock(SlangMutex* m, int64_t waits_since) {
+  return run_in_thread<LockOperation, int64_t>(unwrap(m), waits_since);
 }
-SLANG_DEFINE_IN_COROUTINE(slang_rt_mutex_lock, LockOperation, Nothing, (SlangMutex * m), unwrap(m))
+SLANG_DEFINE_IN_COROUTINE(slang_rt_mutex_lock, LockOperation, int64_t,
+                          (SlangMutex * m, int64_t waits_since), unwrap(m), waits_since)
 
 int32_t slang_rt_mutex_try_lock(SlangMutex* m) {
   return unwrap(m)->try_acquire() ? 1 : 0;
