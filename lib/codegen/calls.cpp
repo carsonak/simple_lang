@@ -345,11 +345,11 @@ std::optional<llvm::Value*> CallEmitter::emit_big_builtin(const HirCall& call) {
   }
   if ((call.callee_name == "slang_rt_bigrat_num" || call.callee_name == "slang_rt_bigrat_den") &&
       call.args.size() == 1) {
-    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigint_bit_len"),
+    return e_.builder_.CreateCall(e_.rt_fn_named(call.callee_name),
                                   {e_.emit_borrow(call.args[0].get())});
   }
   if (call.callee_name == "slang_rt_bigint_bit_len" && call.args.size() == 1) {
-    return e_.builder_.CreateCall(e_.rt_fn_named(call.callee_name),
+    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigint_bit_len"),
                                   {e_.emit_borrow(call.args[0].get())});
   }
   if (call.callee_name == "slang_rt_bigfloat_sqrt" && call.args.size() == 1) {
