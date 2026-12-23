@@ -137,6 +137,8 @@ void Task::end_wait() {
 
 void Task::wake_after_claim() {
   comes_before(this); // also when it has not stopped yet and is in no queue
+  // This change comes later than what was just said, but still before the task goes on.
+  const Hidden from_race_detector;
   TaskState state = state_.load(std::memory_order_acquire);
   for (;;) {
     assert(state == TaskState::Running || state == TaskState::Suspended);
