@@ -374,6 +374,29 @@ TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]") {
   fs::remove(file, ec);
 }
 
+TEST_CASE("Text that cannot be written is an error", "[driver][cli]") {
+  const auto print_to = [](Emit emit, const std::string& path) {
+    DriverOptions opts;
+    opts.command = Command::Build;
+    opts.emit = emit;
+    opts.input_files = {"-"};
+    opts.output_path = path;
+    std::istringstream in("fun main() { println(1); }");
+    std::ostringstream out;
+    std::ostringstream err;
+    const int status = Driver(opts).run(in, out, err);
+    return Outcome{.status = status, .out = out.str(), .err = err.str()};
+  };
+  for (const Emit emit : {Emit::Tokens, Emit::Ast, Emit::Hir, Emit::Ir, Emit::Layout}) {
+    // The first cannot be opened, and the second has no room for a single byte.
+    for (const std::string path : {"/nonexistent/text", "/dev/full"}) {
+      const Outcome result = print_to(emit, path);
+      CHECK(result.status == 1);
+      CHECK(result.err.contains(path));
+    }
+  }
+}
+
 TEST_CASE("build stops at names that are never used, unless told to go on", "[driver]") {
   const std::string src = "fun spare() {}\nfun main() { println(1); }\n";
   const auto with = [&src](Command command, bool allow) {

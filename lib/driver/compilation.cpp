@@ -164,6 +164,11 @@ std::optional<int> Compilation::refuse_output_over_source() {
 }
 
 int Compilation::run() {
+  const int status = run_stages();
+  return status != 0 ? status : finish_text();
+}
+
+int Compilation::run_stages() {
   if (const auto status = refuse_output_over_source())
     return *status;
   if (emits(Emit::Tokens))
@@ -208,6 +213,17 @@ std::ostream& Compilation::text() {
   if (!file_out_.is_open())
     file_out_.open(options_.output_path);
   return file_out_;
+}
+
+int Compilation::finish_text() {
+  const bool writes_text = emits(Emit::Tokens) || emits(Emit::Ast) || emits(Emit::Hir) ||
+                           emits(Emit::Ir) || emits(Emit::Layout);
+  if (!writes_text || text().flush())
+    return 0;
+  const bool is_file = !options_.output_path.empty() && options_.output_path != "-";
+  return fail("output", support::format("cannot write {}",
+                                        is_file ? support::format("'{}'", options_.output_path)
+                                                : std::string("the output")));
 }
 
 int Compilation::fail(std::string_view stage, std::string_view message) {

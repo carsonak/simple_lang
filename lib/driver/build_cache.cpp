@@ -24,7 +24,9 @@
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <fstream>
+#include <llvm-c/Core.h>
 #include <set>
 #include <sys/stat.h>
 #include <variant>
@@ -46,13 +48,20 @@ void feed(llvm::SHA256& hash, std::string_view text) {
 
 std::string compiler_identity() {
   std::string id = SLANG_VERSION;
-  struct stat info{};
-  if (::stat("/proc/self/exe", &info) == 0) {
-    std::error_code ec;
-    id += support::format(" {} {} {}.{}",
-                          std::filesystem::read_symlink("/proc/self/exe", ec).string(),
-                          info.st_size, info.st_mtim.tv_sec, info.st_mtim.tv_nsec);
-  }
+  const auto add = [&id](const std::string& file) {
+    struct stat info{};
+    if (::stat(file.c_str(), &info) == 0)
+      id += support::format(" {} {} {}.{}", file, info.st_size, info.st_mtim.tv_sec,
+                            info.st_mtim.tv_nsec);
+  };
+  std::error_code ec;
+  add(std::filesystem::read_symlink("/proc/self/exe", ec).string());
+
+  // LLVM is usually a library of the system, which is updated on its own.
+  Dl_info library{};
+  if (::dladdr(reinterpret_cast<const void*>(&LLVMGetVersion), &library) != 0 &&
+      library.dli_fname != nullptr)
+    add(library.dli_fname);
   return id;
 }
 
