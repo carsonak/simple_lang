@@ -14,12 +14,16 @@ namespace slang::rt {
 
 using sync::LockScope;
 
-static_assert(offsetof(SelectArm, node) + offsetof(WaitNode, value) == SLANG_SELECT_ARM_VALUE);
+/// For the places in coroutine_layout.h.
+constexpr std::size_t kPointerBytes = sizeof(void*);
+
+static_assert(offsetof(SelectArm, node) + offsetof(WaitNode, value) ==
+              SLANG_SELECT_ARM_VALUE(kPointerBytes));
 static_assert(offsetof(SelectArm, node) + offsetof(WaitNode, succeeded) ==
-              SLANG_SELECT_ARM_SUCCEEDED);
-static_assert(offsetof(SelectArm, channel) == SLANG_SELECT_ARM_CHANNEL);
-static_assert(offsetof(SelectArm, is_send) == SLANG_SELECT_ARM_IS_SEND);
-static_assert(sizeof(SelectArm) == SLANG_SELECT_ARM_BYTES);
+              SLANG_SELECT_ARM_SUCCEEDED(kPointerBytes));
+static_assert(offsetof(SelectArm, channel) == SLANG_SELECT_ARM_CHANNEL(kPointerBytes));
+static_assert(offsetof(SelectArm, is_send) == SLANG_SELECT_ARM_IS_SEND(kPointerBytes));
+static_assert(sizeof(SelectArm) == SLANG_SELECT_ARM_BYTES(kPointerBytes));
 
 namespace {
 

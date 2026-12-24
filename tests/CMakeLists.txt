@@ -28,6 +28,11 @@ function(slang_add_test name)
             slang_sanitizer_options
             ${arg_LIBRARIES}
     )
+    # The macros that LLVM's headers need would not fit the other precompiled header. Clang lets that
+    # pass, GCC does not.
+    if("slang_codegen" IN_LIST arg_LIBRARIES AND NOT arg_USES_LLVM)
+        message(FATAL_ERROR "${name} links slang_codegen, so it needs USES_LLVM")
+    endif()
     if(arg_USES_LLVM)
         slang_use_pch(slang_pch_tests_llvm ${name})
     else()
@@ -74,6 +79,11 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         SOURCES support/test_logger_and_diag.cpp
         LIBRARIES slang_support slang_diag slang_source
     )
+    slang_add_test(test_portability SOURCES portability/test_sources.cpp)
+    target_compile_definitions(
+        test_portability
+        PRIVATE SLANG_PROJECT_FOLDER="${PROJECT_SOURCE_DIR}"
+    )
     slang_add_test(
         test_driver
         USES_LLVM
@@ -104,6 +114,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         SOURCES codegen/test_llvm_smoke.cpp
         LIBRARIES slang_codegen
     )
+    slang_add_test(test_linker USES_LLVM SOURCES codegen/test_linker.cpp LIBRARIES slang_codegen)
     slang_add_test(
         test_runtime_functions
         USES_LLVM
@@ -112,6 +123,30 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     # The table of runtime functions is internal to the code generator.
     target_include_directories(test_runtime_functions PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen)
+    slang_add_test(
+        test_targets
+        USES_LLVM
+        SOURCES
+            codegen/test_clang_signatures.cpp
+            codegen/test_target_programs.cpp
+            codegen/test_targets.cpp
+        LIBRARIES slang_test_core slang_codegen
+    )
+    # Only a test needs Clang, so a build with GCC alone works; the test then says that it is skipped.
+    find_program(SLANG_CLANG NAMES clang-21 clang)
+    target_compile_definitions(
+        test_targets
+        PRIVATE
+            SLANG_LANGUAGE_TESTS="${PROJECT_SOURCE_DIR}/tests/lang"
+            SLANG_INCLUDE_FOLDER="${PROJECT_SOURCE_DIR}/include"
+            SLANG_SYSTEMS_PAGE="${PROJECT_SOURCE_DIR}/docs/reference/systems.md"
+            SLANG_CLANG="$<$<BOOL:${SLANG_CLANG}>:${SLANG_CLANG}>"
+    )
+    # The table of architectures is internal to the code generator, and its twin to the runtime.
+    target_include_directories(
+        test_targets
+        PRIVATE ${PROJECT_SOURCE_DIR}/lib/codegen ${PROJECT_SOURCE_DIR}/lib/runtime
+    )
     slang_add_test(
         test_wide_vectors
         USES_LLVM
@@ -164,6 +199,23 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     # The trace's helpers are internal to the runtime.
     target_include_directories(test_runtime PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
+    # The same for a malloc that aligns to 8 bytes. Built and run by scripts/verify.sh only, since it
+    # compiles the whole runtime again.
+    add_executable(
+        test_runtime_malloc8
+        EXCLUDE_FROM_ALL
+        runtime/test_aligned_memory.cpp
+        runtime/test_region_descriptors.cpp
+    )
+    target_include_directories(test_runtime_malloc8 PRIVATE ${PROJECT_SOURCE_DIR}/lib/runtime)
+    target_link_libraries(
+        test_runtime_malloc8
+        PRIVATE
+            Catch2::Catch2WithMain
+            slang_compiler_options
+            slang_sanitizer_options
+            slang_rt_malloc8
+    )
     add_subdirectory(runtime/race)
     # The concurrency runtime under simulated threads. Its sources are listed in
     # runtime/simulator/CMakeLists.txt; slang_rt must not be linked here.

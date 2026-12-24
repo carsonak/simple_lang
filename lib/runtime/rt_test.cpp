@@ -31,8 +31,9 @@ std::atomic<bool> g_is_running{false};
 /// @param index Its place.
 /// @return Its text, empty when there are fewer.
 std::string_view argument(int64_t index) {
-  const SlangStr text = slang_rt_arg_at(index);
-  return {text.ptr, static_cast<std::size_t>(text.len)};
+  SlangStr text;
+  slang_rt_arg_at(index, &text);
+  return {text.ptr, text.len};
 }
 
 /// @brief Adds a byte to the file that counts the failed checks.
@@ -92,13 +93,10 @@ int64_t slang_rt_test_status(int64_t status) {
   return g_has_failed.load() ? 1 : status;
 }
 
-SlangStr slang_rt_test_directory(void) {
-  const SlangStr path = slang_rt_arg_at(2);
-  if (path.len == 0)
-    return path;
-  if (::mkdir(path.ptr, 0700) != 0 && errno != EEXIST)
-    return SlangStr{.ptr = "", .len = 0};
-  return path;
+void slang_rt_test_directory(SlangStr* out) {
+  slang_rt_arg_at(2, out);
+  if (out->len != 0 && ::mkdir(out->ptr, 0700) != 0 && errno != EEXIST)
+    *out = {.ptr = "", .len = 0};
 }
 
 } // extern "C"

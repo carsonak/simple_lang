@@ -217,6 +217,10 @@ std::expected<void, std::string> apply(std::string_view name, int argc, const ch
     if (val->empty())
       return std::unexpected("--target-cpu needs a name, such as native");
     opts.target_cpu = std::string(*val);
+  } else if (name == "--linker") {
+    if (val->empty())
+      return std::unexpected("--linker needs a C++ compiler, such as aarch64-linux-gnu-g++");
+    opts.linker = *std::move(val);
   } else if (name == "--trace") {
     if (*val == "none")
       opts.trace = TraceLevel::None;

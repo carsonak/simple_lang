@@ -1,4 +1,5 @@
 //@ rule: unsafe.intrinsic
+//@ processor: x86_64
 @[intrinsic("llvm.x86.aesni.aesenc")]
 fun aesenc(state: Simd![u64, 2], key: Simd![u64, 2]) -> Simd![u64, 2];
 

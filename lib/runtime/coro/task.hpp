@@ -225,8 +225,14 @@ public:
   Task* next_detached = nullptr;     ///< the same
 
 private:
+  /// Hands the frame from one worker to the next: whoever stops the task releases, and whoever
+  /// takes it acquires. A waker releases what it wrote for a task that had not stopped yet.
   sync::Atomic<TaskState> state_{TaskState::Queued};
+  /// Adding needs no order, since a reference is there already. Giving back releases, and the last
+  /// one acquires, so that all others are done with the task before it is destroyed.
   sync::Atomic<std::uint32_t> references_{2};
+  /// Hands nothing over: a loop that sees it a little later stops a little later. Waits look at it
+  /// under the lock.
   sync::Atomic<bool> cancel_requested_{false};
   sync::Lock lock_;
   WaitRecord* current_wait_ SLANG_GUARDED_BY(lock_) = nullptr;

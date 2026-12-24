@@ -74,6 +74,19 @@ set_target_properties(slang_rt PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 set_target_properties(slang_rt PROPERTIES INTERFACE_SLANG_SYNC_LAYER real)
 set_target_properties(slang_rt PROPERTIES COMPATIBLE_INTERFACE_STRING SLANG_SYNC_LAYER)
 
+# slang_add_runtime_variant(<target>)
+#
+# Declares the runtime and its big numbers once more, in one archive. What makes it different is up
+# to the caller.
+function(slang_add_runtime_variant name)
+    get_target_property(bigint_sources slang_bigint SOURCES)
+    list(TRANSFORM bigint_sources PREPEND ${PROJECT_SOURCE_DIR}/lib/bigint/)
+    list(TRANSFORM sources PREPEND ${PROJECT_SOURCE_DIR}/lib/runtime/)
+    add_library(${name} STATIC EXCLUDE_FROM_ALL ${sources} ${bigint_sources})
+    target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
+    set_target_properties(${name} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+endfunction()
+
 # slang_add_sanitized_runtime(<target> <sanitizer>)
 #
 # Builds the runtime and its big numbers once more, in one archive, for programs made with `slangc
@@ -85,15 +98,11 @@ function(slang_add_sanitized_runtime name sanitizer)
         message(STATUS "No ${name}: -fsanitize=${sanitizer} does not work here")
         return()
     endif()
-    get_target_property(bigint_sources slang_bigint SOURCES)
-    list(TRANSFORM bigint_sources PREPEND ${PROJECT_SOURCE_DIR}/lib/bigint/)
-    add_library(${name} STATIC ${sources} ${bigint_sources})
-    target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
+    slang_add_runtime_variant(${name})
     target_link_libraries(${name} PRIVATE slang_base_options)
     target_compile_definitions(${name} PRIVATE SLANG_SANITIZED_RUNTIME)
     # Line numbers and frame pointers make the reports readable
     target_compile_options(${name} PRIVATE -fsanitize=${sanitizer} -g1 -O1 -fno-omit-frame-pointer)
-    set_target_properties(${name} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
     add_dependencies(slang_rt ${name})
 endfunction()
 
@@ -114,3 +123,8 @@ if(TARGET slang_rt_tsan)
             SLANG_RT_BUILT_WITH=slang_rt_built_with_race
     )
 endif()
+
+# As on systems whose malloc aligns to 8 bytes, such as 32-bit ARM. Only a test uses it.
+slang_add_runtime_variant(slang_rt_malloc8)
+target_link_libraries(slang_rt_malloc8 PRIVATE slang_compiler_options)
+target_compile_definitions(slang_rt_malloc8 PUBLIC SLANG_MALLOC_ALIGN=8)

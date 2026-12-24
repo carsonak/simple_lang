@@ -71,16 +71,16 @@ slang::support::ProcessResult run_checked(const std::string& src, Sanitizer sani
 std::string region_program(const std::string& before_read) {
   return R"(
 extern "C" fun slang_rt_region_new() -> RawPtr;
-extern "C" fun slang_rt_region_alloc(r: RawPtr, size: usize, align: usize) -> RawPtr;
-extern "C" fun slang_rt_region_free(r: RawPtr, ptr: RawPtr, size: usize);
+extern "C" fun slang_rt_region_alloc(r: RawPtr, size: u64, align: u64) -> RawPtr;
+extern "C" fun slang_rt_region_free(r: RawPtr, ptr: RawPtr, size: u64);
 extern "C" fun slang_rt_region_reset(r: RawPtr);
 extern "C" fun slang_rt_region_drop(r: RawPtr);
 
 @[unsafe]
 fun use_block() -> i64 {
     const r = slang_rt_region_new();
-    const size: usize = 24;
-    const align: usize = 8;
+    const size: u64 = 24;
+    const align: u64 = 8;
     const block = slang_rt_region_alloc(r, size, align);
     const last = ptr_offset(block, 16);
     ptr_write![i64](last, 41);

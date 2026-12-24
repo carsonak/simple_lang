@@ -22,9 +22,9 @@ namespace slang::codegen {
 
 namespace {
 
-/// @brief What a call into the runtime counts for: 256 of them use up a budget.
+/// @brief What a call into the runtime counts for: 1024 of them use up a budget.
 constexpr std::uint64_t kRuntimeCallInstructions = hir::kRuntimeCallWork;
-static_assert(kRuntimeCallInstructions * 256 == kTurnBudget * kInstructionsPerUnit);
+static_assert(kRuntimeCallInstructions * 1024 == kTurnBudget * kInstructionsPerUnit);
 
 /// @brief Attribute of a function that holds its bound.
 constexpr const char* kWorkBound = "slang-work-bound";
@@ -81,7 +81,7 @@ std::uint64_t InstructionCounts::of_call(const llvm::CallBase& call) {
   if (callee->isIntrinsic() || callee->getName() == llvm::StringRef(kShouldYieldFn.text()))
     return 1;
   if (callee->getName().starts_with("slang_rt_"))
-    return kRuntimeCallInstructions;
+    return hir::work_of_runtime_call(callee->getName());
   return of_function(*callee);
 }
 

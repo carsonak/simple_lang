@@ -225,7 +225,24 @@ The settings are `opt-level` (0 to 3), `target-cpu`, `trace` (`"none"`, `"names"
 
 `slangc build` makes a program that runs on every processor of the kind you have, for example on any x86-64 processor. Newer ones can do more, such as computing with more numbers at a time. `--target-cpu=native` uses all that your own processor can do, but the program may then not run on an older one. Names such as `--target-cpu=x86-64-v3` pick a level in between. `run` and `test` use the processor that they run on, unless the command line or `slang.toml` names another one.
 
-`--target=<triple>` makes code for another 64-bit system, such as `aarch64-linux-gnu`, `aarch64-apple-macos` or `x86_64-pc-windows-msvc`. Only `build --emit=obj` and the text outputs can do that. The object file is linked with that system's own tools, and the processor names are those of its architecture.
+`--target=<triple>` makes code for another 64-bit system, such as `aarch64-linux-gnu` for Linux on 64-bit ARM. [Systems and processors](../reference/systems.md) lists them and how well each is tested; a warning says when nobody has tried one. Only `build` can do that, and the processor names are those of the other architecture.
+
+### Programs for other systems
+
+`slangc` can make a program for 64-bit ARM on an ordinary PC, or the other way round. Such a program needs two things from the other system besides its own code:
+
+1. **The runtime**, a library that every simple_lang program contains. Build simple_lang on the other system and copy `libslang_rt.a` and `libslang_bigint.a` into a directory with the name of that system.
+2. **A linker and that system's C library**, which Linux distributions offer as a cross compiler. On Ubuntu, the package `g++-aarch64-linux-gnu` has both for ARM.
+
+```console
+$ ls runtimes/aarch64-linux-gnu
+libslang_bigint.a  libslang_rt.a
+$ SLANG_LIB_DIR=runtimes slangc build hello.sl --target=aarch64-linux-gnu --linker=aarch64-linux-gnu-g++ -o hello
+```
+
+`SLANG_LIB_DIR` names the directory above. Without `--linker`, `slangc` uses `clang++`, which links for every system whose C library is installed. When something is missing, the error says what it is and where it belongs.
+
+To link the program yourself, on the other system for example, write `--emit=obj` and pass `module.o` and the two libraries to a C++ compiler.
 
 ## What to use
 

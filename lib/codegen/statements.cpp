@@ -238,7 +238,7 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr) {
       // Extended by its own type; GEP would read a `u8` as signed.
       llvm::Value* i_val = widen_index(emit_expr(idx->index.get()), idx->index->type);
       emit_trap_if(emit_past(i_val, length, false), diag::Code::RT0010, "index out of bounds");
-      return builder_.CreateTrunc(i_val, i64_ty_);
+      return builder_.CreateTrunc(i_val, size_ty_);
     };
     const auto& tk = hir_.types.get(idx->target->type).kind;
     if (const auto* ar = std::get_if<ArrayType>(&tk)) {
@@ -247,8 +247,8 @@ llvm::Value* IrEmitter::emit_lvalue_ptr(const HirExpr* expr) {
         arr_ptr = spill(emit_borrow(idx->target.get()), "idx.arr");
       llvm::Type* arr_ty = lower_type(idx->target->type);
       return builder_.CreateGEP(arr_ty, arr_ptr,
-                                {llvm::ConstantInt::get(i64_ty_, 0),
-                                 checked(llvm::ConstantInt::get(i64_ty_, ar->length))});
+                                {llvm::ConstantInt::get(size_ty_, 0),
+                                 checked(llvm::ConstantInt::get(size_ty_, ar->length))});
     }
     if (const auto* sl = std::get_if<SliceType>(&tk)) {
       llvm::Value* slice_val = emit_borrow(idx->target.get());
@@ -321,14 +321,14 @@ void IrEmitter::fill_array(llvm::Value* slot, const HirExpr& value, std::uint64_
   auto* done = llvm::BasicBlock::Create(ctx_, "fill.end", cur_llvm_fn_);
   builder_.CreateBr(loop);
   builder_.SetInsertPoint(loop);
-  llvm::PHINode* at = builder_.CreatePHI(i64_ty_, 2);
-  at->addIncoming(llvm::ConstantInt::get(i64_ty_, 0), entry);
+  llvm::PHINode* at = builder_.CreatePHI(size_ty_, 2);
+  at->addIncoming(llvm::ConstantInt::get(size_ty_, 0), entry);
   if (each_anew)
     item = emit_expr(&value);
   builder_.CreateStore(item, builder_.CreateGEP(item->getType(), slot, {at}));
-  llvm::Value* next = builder_.CreateAdd(at, llvm::ConstantInt::get(i64_ty_, 1));
+  llvm::Value* next = builder_.CreateAdd(at, llvm::ConstantInt::get(size_ty_, 1));
   at->addIncoming(next, builder_.GetInsertBlock());
-  builder_.CreateCondBr(builder_.CreateICmpULT(next, llvm::ConstantInt::get(i64_ty_, count)), loop,
+  builder_.CreateCondBr(builder_.CreateICmpULT(next, llvm::ConstantInt::get(size_ty_, count)), loop,
                         done);
   builder_.SetInsertPoint(done);
 }

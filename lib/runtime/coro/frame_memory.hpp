@@ -2,7 +2,7 @@
 /// @brief Memory of coroutine frames, reused by the worker that freed it.
 ///
 /// Purpose: a coroutine is often started and ended within a microsecond, and `malloc` would be a
-/// good part of that. Each worker keeps a few blocks of each size.
+/// good part of that. Each worker keeps a few blocks of each size (frame_sizes.hpp).
 ///
 /// What always holds: a FrameMemory is used by its own thread only, so it needs no lock. A block
 /// may be freed on another worker than it came from; it then stays there.
@@ -13,6 +13,7 @@
 #define SLANG_RUNTIME_CORO_FRAME_MEMORY_HPP
 
 #include "../aligned_memory.hpp"
+#include "frame_sizes.hpp"
 
 #include <array>
 #include <cstddef>
@@ -59,11 +60,10 @@ private:
     std::size_t count = 0;
   };
 
-  static constexpr std::size_t kSmallest = 128;
-  static constexpr std::size_t kClasses = 6; // 128 to 4096 bytes, doubling
-  static constexpr std::size_t kMostKept = 64;
-
-  static std::size_t class_of(std::size_t bytes) noexcept;
+  static constexpr std::size_t kLargestKept = 4096;
+  static constexpr std::size_t kClasses = frame_size_class(kLargestKept) + 1;
+  /// Most memory that waits in each class to be used again.
+  static constexpr std::size_t kMostKeptBytes = std::size_t{16} * 1024;
 
   std::array<SizeClass, kClasses> classes_{};
 };

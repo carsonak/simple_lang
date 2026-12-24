@@ -1,5 +1,5 @@
 /// @file
-/// @brief Native `.o` object emission via LLVM 21 TargetMachine and AOT executable linking.
+/// @brief Native `.o` object emission via LLVM 21 TargetMachine.
 
 #include "slang/codegen/object_emitter.hpp"
 
@@ -7,7 +7,6 @@
 
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
-#include "slang/support/process.hpp"
 
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -35,58 +34,6 @@
 #include <vector>
 
 namespace slang::codegen {
-
-namespace {
-
-/// @brief Names the compiler that links executables.
-/// @return The one that built the runtime, because sanitizer libraries differ between compilers;
-///         `c++` when it is not on this machine.
-std::string native_linker_driver() {
-  const std::string built_with = SLANG_HOST_CXX;
-  return ::access(built_with.c_str(), X_OK) == 0 ? built_with : "c++";
-}
-
-/// @brief Chooses the fastest linker that is installed.
-/// @return `-fuse-ld=mold` or `-fuse-ld=lld` when `ld.mold` or `ld.lld` is in `PATH`, else empty
-///         for the compiler's own. mold links a small program in about half the time of `ld.bfd`,
-///         which is most of an unoptimised build.
-std::string fast_linker_flag() {
-  static const std::string kChosen = [] {
-    const char* path = std::getenv("PATH");
-    if (path == nullptr)
-      return std::string();
-    for (const std::string_view linker : {"mold", "lld"}) {
-      std::string_view dirs = path;
-      while (!dirs.empty()) {
-        const auto end = std::min(dirs.find(':'), dirs.size());
-        const std::filesystem::path candidate =
-            std::filesystem::path(dirs.substr(0, end)) / ("ld." + std::string(linker));
-        if (::access(candidate.c_str(), X_OK) == 0)
-          return "-fuse-ld=" + std::string(linker);
-        dirs.remove_prefix(std::min(dirs.size(), end + 1));
-      }
-    }
-    return std::string();
-  }();
-  return kChosen;
-}
-
-/// @brief Runs a program that should print nothing and succeed.
-/// @param args Program, searched in `PATH`, and its arguments.
-/// @return Empty expected when it exits with status 0, or what went wrong.
-std::expected<void, std::string> run_program(std::vector<std::string> args) {
-  const std::string name = args.front();
-  const auto result = support::run_process(support::ProcessRequest{.args = std::move(args)});
-  if (!result)
-    return std::unexpected(result.error());
-  if (!result->succeeded()) {
-    return std::unexpected(support::format("'{}' failed: {}\n{}", name, result->describe(),
-                                           result->out + result->err));
-  }
-  return {};
-}
-
-} // namespace
 
 std::expected<void, std::string> emit_object_file(llvm::Module& module,
                                                   const std::filesystem::path& obj_path,
@@ -117,46 +64,6 @@ std::expected<void, std::string> emit_object_file(llvm::Module& module,
   pm.run(module);
   dest.flush();
   return {};
-}
-
-std::expected<void, std::string>
-link_native_executable(std::span<const std::filesystem::path> object_files,
-                       std::span<const std::filesystem::path> runtime_libs,
-                       const std::filesystem::path& output_exe, support::Logger* logger,
-                       Sanitizer sanitizer, bool strip) {
-  support::ScopedPhaseTimer timer(logger, support::LogCategory::Codegen, "link_native_executable");
-  std::vector<std::string> args{native_linker_driver()};
-  for (const auto& obj : object_files)
-    args.push_back(obj.string());
-  for (const auto& lib : runtime_libs)
-    args.push_back(lib.string());
-  args.insert(args.end(), {"-o", output_exe.string()});
-  switch (sanitizer) {
-  case Sanitizer::Address:
-    args.emplace_back("-fsanitize=address");
-    break;
-  case Sanitizer::Thread:
-    args.emplace_back("-fsanitize=thread");
-    break;
-  case Sanitizer::None:
-    // The runtime calls into the sanitizers when it was built with them.
-    if (const std::string flags = SLANG_RUNTIME_LINK_FLAGS; !flags.empty())
-      args.push_back(flags);
-    break;
-  }
-  args.insert(args.end(), {"-pthread", "-lm", "-ldl", "-Wl,--gc-sections"});
-  if (strip)
-    args.emplace_back("-s");
-  if (const std::string linker = fast_linker_flag(); !linker.empty())
-    args.push_back(linker);
-
-  if (logger != nullptr) {
-    std::string trace;
-    for (const std::string& arg : args)
-      trace += arg + ' ';
-    logger->debug(support::LogCategory::Codegen, trace);
-  }
-  return run_program(std::move(args));
 }
 
 void require_fitting_runtime(llvm::Module& module, Sanitizer sanitizer) {

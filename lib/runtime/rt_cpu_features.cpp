@@ -8,11 +8,13 @@
 #include <cstdint>
 #include <string_view>
 #include <utility>
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
 #elif defined(__aarch64__) && defined(__linux__)
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
+#else
+// Other processors are not asked.
 #endif
 
 namespace {
@@ -100,10 +102,10 @@ constexpr auto kCpuFeatures = std::to_array<NamedCpuFeature>({
 /// @return Bitmask indexed by CpuFeature.
 uint64_t detect_cpu_features_once() noexcept {
   uint64_t mask = 0;
-  const auto set = [&](CpuFeature feature) {
+  [[maybe_unused]] const auto set = [&](CpuFeature feature) {
     mask |= bit_of(feature);
   };
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__) || defined(__i386__)
   unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
   const unsigned int max_leaf = __get_cpuid_max(0, nullptr);
   bool os_avx = false;
@@ -206,6 +208,8 @@ uint64_t detect_cpu_features_once() noexcept {
   if ((hwcap2 & HWCAP2_SVE2) != 0)
     set(CpuFeature::Sve2);
 #endif
+#else
+  // Programs can ask only for features of the two above.
 #endif
   return mask;
 }

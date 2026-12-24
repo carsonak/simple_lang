@@ -295,9 +295,9 @@ start order_and_key
 
 failures() {
   fresh
-  stages 1 "a build that fails" '"cmake --build --preset debug"'
+  stages 1 "a build that fails" '"cmake --build --preset debug"*'
   called "a build that fails hides no other, and no test runs" bbb
-  stages 1 "a build that fails, and KEEP_GOING" '"cmake --build --preset debug"' KEEP_GOING=1
+  stages 1 "a build that fails, and KEEP_GOING" '"cmake --build --preset debug"*' KEEP_GOING=1
   called "tests of the build that failed do not run" bbbtt
   stages 1 "a test that fails" '"ctest --preset debug"*'
   called "no other tests after a failure" bbbt

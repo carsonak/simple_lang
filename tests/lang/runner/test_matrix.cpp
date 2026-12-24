@@ -158,6 +158,21 @@ TEST_CASE("A setting that hangs is run once and ends the test", "[lang-runner]")
                    "") == "built with -O0, workers=2: ran for more than 10 s\n");
 }
 
+TEST_CASE("Further rounds find what goes wrong only now and then", "[lang-runner]") {
+  // It fails when its setting comes for the third time.
+  const TestDir dir("slang_runner_rounds");
+  const std::string count = dir.write("count", "").string();
+  const std::string program = "//@ matrix: workers=2 level=3\n"
+                              "[ -n \"$SLANG_WORKERS\" ] || exit 0\n"
+                              "echo x >> " +
+                              count + "\n[ $(wc -l < " + count + ") != 3 ]\n";
+  CHECK(run_script(program, "") == "");
+  std::filesystem::resize_file(count, 0);
+  CHECK(run_script(program, "", {.rounds = 5}) == "built with -O3, workers=2: "
+                                                  "ended with exit status 1, not 0\n");
+  CHECK(std::filesystem::file_size(count) == 6); // three lines: it stops with the first report
+}
+
 TEST_CASE("A matrix also applies to programs built with a sanitizer", "[lang-runner]") {
   // They are all built at one level, so the two levels are the same setting.
   const std::string report =

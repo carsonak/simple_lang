@@ -57,6 +57,7 @@ struct LangTest {
   int exit_status = 0;                 ///< `exit:` status.
   std::chrono::seconds timeout{30};    ///< `timeout:` of each process.
   std::vector<Setting> matrix = {};    ///< `matrix:` settings of further runs.
+  std::string processor = {};          ///< `processor:` that it is about; empty for any.
   bool is_test_files = false;          ///< Compiled and run with `slangc test`.
   std::vector<Finding> expected = {};  ///< Codes marked with `//~`.
   std::string source = {};             ///< Program of an example.
@@ -81,6 +82,7 @@ struct Tools {
   std::filesystem::path filecheck = {}; ///< LLVM's FileCheck, for `x.ir.sl`.
   std::string sanitizer = {};           ///< `--asan` or `--race`: run programs built with it.
   bool bless = false;                   ///< Rewrite `x.out` files instead of comparing.
+  int rounds = 1;                       ///< How often a program runs with each setting.
   BatchWorker* worker = nullptr;        ///< Optional persistent `slangc --batch` worker.
 };
 

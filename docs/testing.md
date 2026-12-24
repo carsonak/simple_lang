@@ -51,12 +51,16 @@ The name says what must happen:
 
 - `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same. The executable of a `.trap` is built with `--overflow-checks`; that of a `.run` is not, so a `.run` that relies on either way shows it.
 - Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
-- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, `timeout` (30 seconds without it), and `matrix` (below).
+- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, `timeout` (30 seconds without it), `matrix`, and `processor` (both below).
 - A process that reaches the time limit fails the test at once. It is never started again to see whether it passes then.
 - `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
 - One mistake should give one error. An error that is not marked fails the test.
 
 To run some of them, name a file or a directory: `mise run test:lang tests/lang/types`.
+
+### Programs for one processor
+
+A program about the instructions of one processor says so with `//@ processor: x86_64` or `//@ processor: aarch64`. On a machine with another one it is compiled for its own with `--target`, but not run. Any other program has to do the same everywhere.
 
 ### Programs with coroutines
 
@@ -81,7 +85,7 @@ Each line stands for every combination of its values, and lines add up. This pro
 - A coroutine that computes without ever waiting keeps its worker until the monitor steps in. A program that needs another task to run meanwhile has `workers=1` only with the monitor on, as above.
 - The output must not depend on timing. Wait until something has happened, never for a time that should be enough.
 
-`mise run test:concurrency` is the quick check while working on coroutines: `tests/lang/coroutines` with its matrix, with `--asan` and with `--race`, and the simulator of the scheduler. It takes paths as `test:lang` does.
+`mise run test:concurrency` is the quick check while working on coroutines: `tests/lang/coroutines` with its matrix, with `--asan` and with `--race`, and the simulator of the scheduler. It takes paths as `test:lang` does. `slang_lang_tests --rounds=20 tests/lang/coroutines` runs each setting 20 times, for what goes wrong only now and then; the full checks do so with the optimised build and more threads than cores.
 
 ## Codes, rules, and pages
 
@@ -124,6 +128,14 @@ What to keep in mind for a new test:
 ## Freed memory and data races
 
 Ordinary code cannot use freed memory or race, because the compiler rejects it. Mistakes are possible in `@[unsafe]` functions, in `std`, in the runtime, and in the compiler's own checks. `slangc build` and `slangc test` therefore take `--asan` (freed memory and bounds) and `--race` (data races). `slang_lang_tests` takes the same flags, and `mise run verify` uses both on the language tests, the examples, and `std`.
+
+## Other systems
+
+The tests run on one machine, but some mistakes only show on others. These find a part of them:
+
+- `test_portability` reads the sources. Code may only ask for the architecture in a few files, and the functions that compiled programs call have the same types on every system.
+- `test_targets` compiles programs of `tests/lang` for ARM, RISC-V, s390x and 32-bit systems and lets LLVM verify them. With Clang it also compares how the runtime's C functions are declared with what Clang makes of their headers, for every architecture that is planned for. A new architecture is added to the list in `test_clang_signatures.cpp`.
+- The part `portable` of `mise run verify` tests the runtime's memory with a `malloc` that aligns to 8 bytes only, and type-checks the runtime as 32-bit code. The second needs `libc6-dev-i386` and `lib32stdc++-15-dev` and is skipped without them.
 
 ## LLVM with assertions enabled
 

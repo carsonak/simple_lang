@@ -91,7 +91,8 @@ std::vector<ChannelEmitter::Arm> ChannelEmitter::emit_arms(const HirSelect& sele
     if (arm.kind != HirSelectArmKind::Default)
       made.push_back({.hir = &arm, .value = value_slot(arm.elem_type)});
   }
-  auto* bytes = llvm::ArrayType::get(e_.i8_ty_, made.size() * SLANG_SELECT_ARM_BYTES);
+  auto* bytes =
+      llvm::ArrayType::get(e_.i8_ty_, made.size() * SLANG_SELECT_ARM_BYTES(e_.pointer_bytes()));
   llvm::AllocaInst* all = e_.create_entry_alloca(bytes, "select.arms");
   all->setAlignment(llvm::Align(SLANG_SELECT_ARM_ALIGN));
   arms = all;
@@ -99,13 +100,15 @@ std::vector<ChannelEmitter::Arm> ChannelEmitter::emit_arms(const HirSelect& sele
     Arm& arm = made[i];
     const bool is_send = arm.hir->kind == HirSelectArmKind::Send;
     const auto store = [&](llvm::Value* value, std::uint64_t field) {
-      b.CreateStore(
-          value, b.CreateConstInBoundsGEP1_64(e_.i8_ty_, all, i * SLANG_SELECT_ARM_BYTES + field));
+      b.CreateStore(value,
+                    b.CreateConstInBoundsGEP1_64(
+                        e_.i8_ty_, all, i * SLANG_SELECT_ARM_BYTES(e_.pointer_bytes()) + field));
     };
-    store(e_.emit_borrow(arm.hir->chan.get()), SLANG_SELECT_ARM_CHANNEL);
-    store(address_of(arm.value, e_.ptr_ty_), SLANG_SELECT_ARM_VALUE);
-    store(b.getInt32(is_send ? 1 : 0), SLANG_SELECT_ARM_IS_SEND);
-    arm.fields = b.CreateConstInBoundsGEP1_64(e_.i8_ty_, all, i * SLANG_SELECT_ARM_BYTES);
+    store(e_.emit_borrow(arm.hir->chan.get()), SLANG_SELECT_ARM_CHANNEL(e_.pointer_bytes()));
+    store(address_of(arm.value, e_.ptr_ty_), SLANG_SELECT_ARM_VALUE(e_.pointer_bytes()));
+    store(b.getInt32(is_send ? 1 : 0), SLANG_SELECT_ARM_IS_SEND(e_.pointer_bytes()));
+    arm.fields = b.CreateConstInBoundsGEP1_64(e_.i8_ty_, all,
+                                              i * SLANG_SELECT_ARM_BYTES(e_.pointer_bytes()));
     llvm::Value* value = nullptr;
     if (is_send)
       value = e_.emit_expr(arm.hir->send_val.get());
@@ -127,7 +130,8 @@ void ChannelEmitter::drop_unsent(const std::vector<Arm>& arms, const Arm* sent) 
 void ChannelEmitter::bind_received(const Arm& arm) {
   llvm::IRBuilder<>& b = e_.builder_;
   llvm::Value* has_value = b.CreateIsNotNull(b.CreateLoad(
-      e_.i8_ty_, b.CreateConstInBoundsGEP1_64(e_.i8_ty_, arm.fields, SLANG_SELECT_ARM_SUCCEEDED)));
+      e_.i8_ty_, b.CreateConstInBoundsGEP1_64(e_.i8_ty_, arm.fields,
+                                              SLANG_SELECT_ARM_SUCCEEDED(e_.pointer_bytes()))));
   if (arm.hir->ok_local == kInvalidLocalId)
     e_.emit_trap_if(b.CreateNot(has_value), diag::Code::RT0009, "received from a closed channel");
   if (arm.hir->recv_local == kInvalidLocalId) {

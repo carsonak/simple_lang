@@ -55,7 +55,7 @@ llvm::Constant* IrEmitter::interface_table(TypeId type, TypeId iface) {
                              });
   }
   const auto number = [&](std::uint64_t value) {
-    return llvm::ConstantExpr::getIntToPtr(llvm::ConstantInt::get(i64_ty_, value), ptr_ty_);
+    return llvm::ConstantExpr::getIntToPtr(llvm::ConstantInt::get(size_ty_, value), ptr_ty_);
   };
   const auto [size, align] = size_and_align(lower_type(type));
   std::vector<llvm::Constant*> entries{

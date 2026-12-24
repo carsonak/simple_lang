@@ -1,4 +1,5 @@
 //@ rule: unsafe.intrinsic
+//@ processor: x86_64
 @[intrinsic("not_an_intrinsic")]
 fun bad_name(x: u32) -> u32; //~ S0052
 

@@ -41,6 +41,8 @@ void print_failure(const std::string& name, const std::vector<std::string>& repo
 ///             workers, and `--examples` takes the examples in documents and
 ///             in the comments of std from the paths after it. With `--asan` or
 ///             `--race` only the tests that run are taken, built with that flag.
+///             `--rounds=<n>` runs each program <n> times with each setting of
+///             its matrix, to find what goes wrong only now and then.
 /// @return `0` when there are tests and all of them passed, otherwise `1`.
 int main(int argc, char* argv[]) {
   using namespace slang::lang_test;
@@ -94,6 +96,12 @@ int main(int argc, char* argv[]) {
       shard_total = std::strtoull(std::string(spec.substr(slash + 1)).c_str(), nullptr, 10);
       if (shard_total == 0 || shard_index >= shard_total) {
         std::cerr << "invalid --shard (need 0 <= K < N): " << spec << '\n';
+        return 1;
+      }
+    } else if (arg.starts_with("--rounds=")) {
+      tools.rounds = static_cast<int>(std::strtol(argv[i] + 9, nullptr, 10));
+      if (tools.rounds < 1) {
+        std::cerr << "invalid --rounds (need a number above 0): " << arg.substr(9) << '\n';
         return 1;
       }
     } else if (arg == "--no-batch") {

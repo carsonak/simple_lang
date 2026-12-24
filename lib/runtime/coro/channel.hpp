@@ -129,7 +129,7 @@ private:
   const std::size_t value_bytes_;
   std::byte* const slots_; // the queue, behind the channel in the same block
   const ValueDestructor destroy_value_;
-  sync::Atomic<std::size_t> references_{1};
+  sync::Atomic<std::size_t> references_{1}; // orders as in Task::references_
   sync::Lock lock_;
   bool is_closed_ SLANG_GUARDED_BY(lock_) = false;
   std::size_t oldest_ SLANG_GUARDED_BY(lock_) = 0; // index of a slot

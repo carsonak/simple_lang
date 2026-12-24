@@ -1,4 +1,5 @@
 //@ rule: target.feature
+//@ processor: x86_64
 //@ flags: --target-cpu=x86-64
 // A function built for wider registers has to find its vectors where a caller without them
 // leaves them, whichever way it is called.

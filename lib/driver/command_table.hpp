@@ -104,10 +104,13 @@ inline constexpr std::array kOptions{
     OptionInfo{"-g", "", kGenerating, "Add debug information"},
     OptionInfo{"--target", "triple", kGenerating,
                "System to make code for, such as aarch64-linux-gnu (default: this "
-               "one); only build --emit=obj and text links nothing"},
+               "one); a program for another one needs its runtime and a linker"},
     OptionInfo{"--target-cpu", "name|native", kGenerating,
                "Processor to make code for (default x86-64 on x86-64; native "
                "for this machine's, which may not run elsewhere)"},
+    OptionInfo{"--linker", "compiler", bit(Command::Build),
+               "C++ compiler that links the program (default: the one that built "
+               "slangc, or clang++ for another system)"},
     OptionInfo{"--trace", "none|names|lines", kGenerating,
                "What a trap prints of the calls that led to it (default lines "
                "for run, test, and -O0, names otherwise)"},

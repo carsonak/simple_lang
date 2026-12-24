@@ -5,7 +5,6 @@
 
 #include "slang/support/compiler.h"
 
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <pthread.h>
@@ -16,38 +15,6 @@
 #include <sanitizer/common_interface_defs.h>
 #endif
 
-#if !defined(SLANG_SIM_USE_UCONTEXT)
-/// @brief Saves the registers that a call keeps, changes the stack, restores them.
-/// @param saved Receives the stack pointer of the fiber that is left.
-/// @param next Stack pointer that an earlier call saved, or Fiber() prepared.
-extern "C" void slang_sim_switch_stack(void** saved, void* next);
-
-// NOLINTNEXTLINE(portability-no-assembler): nothing else can change the stack
-asm(R"(
-    .pushsection .text
-    .globl slang_sim_switch_stack
-    .type slang_sim_switch_stack, @function
-slang_sim_switch_stack:
-    pushq %rbp
-    pushq %rbx
-    pushq %r12
-    pushq %r13
-    pushq %r14
-    pushq %r15
-    movq %rsp, (%rdi)
-    movq %rsi, %rsp
-    popq %r15
-    popq %r14
-    popq %r13
-    popq %r12
-    popq %rbx
-    popq %rbp
-    ret
-    .size slang_sim_switch_stack, .-slang_sim_switch_stack
-    .popsection
-)");
-#endif
-
 namespace slang::rt::sim {
 
 namespace {
@@ -55,7 +22,8 @@ namespace {
 /// Enough for deep calls without optimization and with a sanitizer.
 constexpr std::size_t kStackBytes = std::size_t{256} * 1024;
 /// Never accessible, so that a stack that overflows crashes instead of overwriting its neighbour.
-constexpr std::size_t kGuardBytes = 4096;
+/// As large as a page of memory gets on any system.
+constexpr std::size_t kGuardBytes = std::size_t{64} * 1024;
 
 /// The fiber that is being entered, for first_entry(), which takes no argument.
 Fiber* entered_fiber = nullptr;
@@ -87,13 +55,7 @@ Fiber::Fiber(Entry entry) : stack_bytes_(kStackBytes), entry_(entry) {
   context_.uc_stack.ss_size = stack_bytes_;
   ::makecontext(&context_, &Fiber::first_entry, 0);
 #else
-  // What slang_sim_switch_stack() pops: six registers and where to return to. Above it a null
-  // return address, where a printed stack ends. It also puts the stack where a function expects it:
-  // 8 bytes past a multiple of 16.
-  auto* const top =
-      reinterpret_cast<std::uintptr_t*>(static_cast<char*>(stack_bottom_) + stack_bytes_);
-  top[-2] = reinterpret_cast<std::uintptr_t>(&Fiber::first_entry);
-  stack_pointer_ = top - 8;
+  stack_pointer_ = prepare_stack(static_cast<char*>(stack_bottom_) + stack_bytes_, &first_entry);
 #endif
 }
 

@@ -21,6 +21,7 @@ function(slang_add_simulated_runtime)
         simulated_sync.cpp
         simulation.cpp
         simulation_findings.cpp
+        stack_switch.cpp
     )
     target_include_directories(
         slang_rt_simulated

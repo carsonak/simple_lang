@@ -5,6 +5,7 @@
 // aligned by luck.
 import std.collections;
 import std.core;
+import std.sync;
 
 type Wide = Simd![u64, 8];
 
@@ -44,7 +45,7 @@ fun main() {
     var maybe: collections.Vec![Option![Wide]];
     var owned: collections.Vec![core.Owned![Wide]];
     var objects: collections.Vec![core.Owned![Total]];
-    var shared: collections.Vec![core.Arc![Wide]];
+    var shared: collections.Vec![sync.Arc![Wide]];
     var anys: collections.Vec![Any];
     for i <- 0..9 {
         vec.push(wide(i));
@@ -54,7 +55,7 @@ fun main() {
         maybe.push(Option.Some(wide(i)));
         owned.push(core.Owned(wide(i)));
         objects.push(core.Owned(pair(i)) as core.Owned![Total]);
-        shared.push(core.Arc(wide(i)));
+        shared.push(sync.Arc(wide(i)));
         anys.push(wide(i));
     }
     var totals: [8]u64;
@@ -93,7 +94,7 @@ fun main() {
     // An `i128` needs more than the counter of an `Rc` or `Arc` and the tag of an enum or union.
     const counted = core.Rc(wide(1));
     const number = core.Rc(41 as i128);
-    const number_shared = core.Arc(42 as i128);
+    const number_shared = sync.Arc(42 as i128);
     println(f"{sum(counted.*.&)} {next(number.*.&)} {next(number_shared.*.&)}");
     println(f"{size_of![Large]()} {align_of![Large]()} {size_of![Option![i64]]()} {align_of![Option![i64]]()}");
     const larges = [Large.Two(1, 50), Large.Small(2), Large.Two(3, 60)];

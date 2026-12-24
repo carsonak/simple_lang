@@ -16,7 +16,7 @@ extern "C" {
 /// @param align Alignment that the payload needs, a power of two.
 /// @param destroy Destructor of the payload, or `NULL`.
 /// @return Payload address.
-void* slang_rt_shared_new(int64_t size, size_t align, void (*destroy)(void*)) SLANG_ALLOC_SIZE(1);
+void* slang_rt_shared_new(int64_t size, uint64_t align, void (*destroy)(void*)) SLANG_ALLOC_SIZE(1);
 
 /// @brief Adds an owner to a box.
 /// @param payload Address from slang_rt_shared_new() (`NULL`-safe).

@@ -14,7 +14,7 @@ permissions:
 jobs:
   check:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.machine || 'ubuntu-26.04' }}
     timeout-minutes: 180
     strategy:
       # One failure should not hide the others
@@ -30,8 +30,10 @@ jobs:
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev
           - name: Clang, with sanitizers
-            parts: debug programs
-            packages: *compilers
+            parts: debug programs portable
+            packages: >-
+              clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
+              zlib1g-dev libxml2-dev libc6-dev-i386 lib32stdc++-15-dev
           - name: GCC
             parts: gcc
             packages: *compilers
@@ -39,7 +41,15 @@ jobs:
             parts: gcc-sanitizers
             packages: *compilers
           - name: Release
-            parts: release
+            parts: release stress
+            packages: *compilers
+          - name: ARM, Clang with sanitizers
+            machine: ubuntu-26.04-arm
+            parts: debug programs
+            packages: *compilers
+          - name: ARM, release
+            machine: ubuntu-26.04-arm
+            parts: release stress
             packages: *compilers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

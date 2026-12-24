@@ -7,7 +7,7 @@ extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
 extern "C" fun slang_rt_os_error_kind(error: i32) -> i32;
 extern "C" fun slang_rt_stdout_flush() -> i32;
 extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
-extern "C" fun slang_rt_mem_alloc(size: i64, align: usize) -> RawPtr;
+extern "C" fun slang_rt_mem_alloc(size: i64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_move(dst: RawPtr, src: RawPtr, n: i64);

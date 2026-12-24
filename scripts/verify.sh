@@ -14,8 +14,12 @@
 #     debug     build with sanitizers, and its tests; then twice more those that may end in
 #               another way although nothing has changed
 #     programs  compiled programs with --asan and --race, by the debug build
+#     portable  the runtime as other systems need it: with a malloc that aligns to 8 bytes, and
+#               type-checked as 32-bit code
 #     gcc       a build with the second compiler, without sanitizers, and its tests
 #     release   the optimised build and its tests
+#     stress    the coroutine programs again and again, with more threads than cores, for what
+#               goes wrong only now and then; by the release build
 #     lint      mistakes in the changed C++ sources, with clang-tidy
 #     counts    instructions that the kernels take, by the release build
 #     short     a build with AddressSanitizer only, and the tests of the C++ code that the changes
@@ -43,7 +47,7 @@ logs="$PWD/build/verify"
 mkdir -p "$logs"
 export CXX="${CXX:-clang++-21}"
 failed=0
-full_parts="style files docs debug programs gcc release lint counts"
+full_parts="style files docs debug programs portable gcc release stress lint counts"
 short_parts="style files docs short short-language short-gcc lint"
 if [[ "${SHORT:-0}" == 1 ]]; then
   parts="${PARTS:-$short_parts}"
@@ -72,6 +76,8 @@ check() {
     sed -n 's/^skipped /skipped   /p' "$log"
   else
     say FAILED "$name, see $log"
+    # The errors of a build that went on after them are not at its end
+    grep -E '(^|[ :])error: ' "$log" | sort -u | head -n 25 || true
     tail -n 25 "$log"
     failed=1
     return 1
@@ -87,7 +93,8 @@ build() {
   # A build directory remembers this option, and older versions of this script set it
   check "configure $name" "configure-$name" \
     cmake --preset "$name" -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF || return
-  check "build $name" "build-$name" cmake --build --preset "$name" || return
+  # -k 0 goes on after an error, so that one run names all of them
+  check "build $name" "build-$name" cmake --build --preset "$name" -- -k 0 || return
   built[$name]=yes
 }
 
@@ -160,6 +167,19 @@ test_programs() {
   sanitized --race
 }
 
+build_portable() {
+  build debug
+  if [[ "${built[debug]}" == yes ]]; then
+    check "build the runtime for a malloc of 8 bytes" build-malloc8 \
+      cmake --build --preset debug --target test_runtime_malloc8
+  fi
+  check "the runtime as 32-bit code" 32bit scripts/check_32bit.sh
+}
+
+test_portable() {
+  check "memory of the runtime, with a malloc of 8 bytes" malloc8 debug/tests/test_runtime_malloc8
+}
+
 # The other builds get keys of their own, far enough apart for the thousands of numbers that the
 # simulator takes, and so they try other programs. Its exhaustive search finds the same in each.
 
@@ -183,6 +203,14 @@ test_gcc-sanitizers() {
 build_release() { build release; }
 
 test_release() { SLANG_SIM_RANDOM_ONLY=1 run_tests release "$((key + 200000))" release release; }
+
+build_stress() { build release; }
+
+# Without a sanitizer, whose checks put the threads in an order of their own
+test_stress() {
+  check "coroutine programs, 20 rounds" stress release/tests/lang/slang_lang_tests \
+    -j$((2 * $(nproc))) --rounds=20 tests/lang/coroutines
+}
 
 # clang-tidy compiles each source as well, and comes last because it takes longest. What did not
 # compile above does not here either.

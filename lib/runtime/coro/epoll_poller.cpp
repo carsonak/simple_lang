@@ -11,7 +11,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdlib>
-#include <ctime>
+#include <linux/time_types.h>
 #include <string>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
@@ -43,8 +43,9 @@ int wait_for_events(int epoll, std::span<epoll_event> events, std::int64_t timeo
 #ifdef SYS_epoll_pwait2
   static sync::Atomic<bool> is_missing{false};
   if (timeout_ns > 0 && !is_missing.load(std::memory_order_relaxed)) {
-    const timespec timeout{.tv_sec = timeout_ns / kNanosPerSecond,
-                           .tv_nsec = timeout_ns % kNanosPerSecond};
+    // The kernel's own type: that of the C library is narrower on some 32-bit systems.
+    const __kernel_timespec timeout{.tv_sec = timeout_ns / kNanosPerSecond,
+                                    .tv_nsec = timeout_ns % kNanosPerSecond};
     const long result =
         ::syscall(SYS_epoll_pwait2, epoll, events.data(), count, &timeout, nullptr, std::size_t{0});
     if (result >= 0 || (errno != ENOSYS && errno != EPERM))

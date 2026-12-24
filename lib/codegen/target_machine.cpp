@@ -3,9 +3,17 @@
 
 #include "target_machine.hpp"
 
+#include "architectures.hpp"
+
 #include "slang/support/format.hpp"
 #include "slang/support/spelling.hpp"
 
+#include <llvm/Analysis/TargetTransformInfo.h>
+#include <llvm/IR/DataLayout.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
 #include <llvm/MC/MCSubtargetInfo.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Support/CodeGen.h>
@@ -41,7 +49,8 @@ std::string& chosen_triple() {
 /// @return Its name and no extra features.
 TargetCpu default_cpu() {
   const llvm::Triple triple(chosen_triple());
-  return {triple.getArch() == llvm::Triple::x86_64 ? "x86-64" : "generic", ""};
+  const Architecture& known = architecture_of(triple);
+  return {known.baseline_cpu, known.baseline_features};
 }
 
 /// @brief Registers every target LLVM was built with, once per process.
@@ -60,6 +69,66 @@ void init_all_targets_once() {
 TargetCpu& chosen() {
   static TargetCpu cpu = default_cpu();
   return cpu;
+}
+
+/// @brief Makes the TargetMachine of the chosen target for a processor.
+/// @param cpu The processor.
+/// @param level Optimisation level, which sets how hard code generation tries.
+/// @param options Options such as where stack sizes are written.
+/// @return The machine, or why LLVM could not make one.
+std::expected<std::unique_ptr<llvm::TargetMachine>, std::string>
+make_machine_for(const TargetCpu& cpu, OptLevel level, const llvm::TargetOptions& options = {}) {
+  init_target_once();
+  const llvm::Triple triple(chosen_triple());
+  std::string err;
+  const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
+  if (target == nullptr)
+    return std::unexpected(support::format("LLVM target lookup failed: {}", err));
+
+  auto cg_opt = llvm::CodeGenOptLevel::None;
+  switch (level) {
+  case OptLevel::O0:
+    cg_opt = llvm::CodeGenOptLevel::None;
+    break;
+  case OptLevel::O1:
+    cg_opt = llvm::CodeGenOptLevel::Less;
+    break;
+  case OptLevel::O2:
+    cg_opt = llvm::CodeGenOptLevel::Default;
+    break;
+  case OptLevel::O3:
+    cg_opt = llvm::CodeGenOptLevel::Aggressive;
+    break;
+  }
+  // One section per function and per global, so that the linker can drop what nothing calls, such
+  // as the unused part of std.
+  llvm::TargetOptions sections = options;
+  sections.FunctionSections = true;
+  sections.DataSections = true;
+  sections.MCOptions.ABIName = architecture_of(triple).abi;
+  std::unique_ptr<llvm::TargetMachine> tm(target->createTargetMachine(
+      triple, cpu.name, cpu.features, sections, llvm::Reloc::PIC_, std::nullopt, cg_opt));
+  if (tm == nullptr)
+    return std::unexpected(std::string("failed to create LLVM TargetMachine"));
+  return tm;
+}
+
+/// @brief Asks LLVM for the widest vector that is worth using on the processor. That can be less
+///        than the widest it has, where wider ones slow the whole processor down.
+/// @param machine The target with its processor.
+/// @return Bytes; 0 without vectors.
+std::uint32_t widest_vector_bytes(const llvm::TargetMachine& machine) {
+  // LLVM answers for a function, since each may have features of its own.
+  llvm::LLVMContext context;
+  llvm::Module module("", context);
+  module.setDataLayout(machine.createDataLayout());
+  module.setTargetTriple(machine.getTargetTriple());
+  auto* const type = llvm::FunctionType::get(llvm::Type::getVoidTy(context), false);
+  const llvm::Function* const function =
+      llvm::Function::Create(type, llvm::GlobalValue::ExternalLinkage, "", module);
+  const llvm::TypeSize bits = machine.getTargetTransformInfo(*function).getRegisterBitWidth(
+      llvm::TargetTransformInfo::RGK_FixedWidthVector);
+  return static_cast<std::uint32_t>(bits.getFixedValue() / 8);
 }
 
 /// @brief The features of this machine's processor, as LLVM spells them.
@@ -89,10 +158,6 @@ std::expected<void, std::string> select_target(const std::string& triple_name) {
     return std::unexpected(
         support::format("unknown target '{}'{}{}", triple_name, hint.empty() ? "" : "; ", hint));
   }
-  if (!triple.isArch64Bit())
-    return std::unexpected(support::format(
-        "'{}' is a 32-bit system; simple_lang makes code for 64-bit systems only so far",
-        triple_name));
   chosen_triple() = triple.str();
   return {};
 }
@@ -101,19 +166,29 @@ std::string target_triple() {
   return chosen_triple();
 }
 
+SupportLevel support_level() {
+  const llvm::Triple triple(chosen_triple());
+  // The runtime is for Linux only, and so is every test.
+  return triple.isOSLinux() ? architecture_of(triple).support : SupportLevel::Untried;
+}
+
+std::uint32_t pointer_bits() {
+  return llvm::Triple(chosen_triple()).getArchPointerBitWidth();
+}
+
 unsigned baseline_vector_bits() {
-  switch (llvm::Triple(chosen_triple()).getArch()) {
-  case llvm::Triple::x86_64:
-  case llvm::Triple::aarch64:
-  case llvm::Triple::ppc64le:
-    return 128;
-  default:
-    return 0;
-  }
+  const auto machine = make_machine_for(default_cpu(), OptLevel::O0);
+  return machine ? widest_vector_bytes(**machine) * 8 : 0;
 }
 
 bool targets_host() {
-  return chosen_triple() == llvm::sys::getDefaultTargetTriple();
+  // The vendor makes no difference: `x86_64-linux-gnu` is a machine that calls itself
+  // `x86_64-pc-linux-gnu` as well.
+  const llvm::Triple chosen_system(chosen_triple());
+  const llvm::Triple host(llvm::sys::getDefaultTargetTriple());
+  return chosen_system.getArch() == host.getArch() &&
+         chosen_system.getSubArch() == host.getSubArch() && chosen_system.getOS() == host.getOS() &&
+         chosen_system.getEnvironment() == host.getEnvironment();
 }
 
 std::expected<void, std::string> select_target_cpu(const std::string& name) {
@@ -158,13 +233,16 @@ TargetCpu target_cpu() {
 support::TargetInfo current_target_info() {
   init_target_once();
   const llvm::Triple triple(chosen_triple());
+  const Architecture& known = architecture_of(triple);
   support::TargetInfo out;
-  if (triple.getArch() == llvm::Triple::x86_64)
-    out.arch = "x86_64";
-  else if (triple.getArch() == llvm::Triple::aarch64)
-    out.arch = "aarch64";
-  else
-    out.arch = std::string(triple.getArchName());
+  out.arch = known.name != nullptr ? known.name : std::string(triple.getArchName());
+  out.cache_line_bytes = known.cache_line_bytes;
+  if (const auto machine = make_target_machine(OptLevel::O0)) {
+    const llvm::DataLayout layout = (*machine)->createDataLayout();
+    out.pointer_bits = layout.getPointerSizeInBits();
+    out.is_little_endian = layout.isLittleEndian();
+    out.vector_bytes = widest_vector_bytes(**machine);
+  }
 
   std::string err;
   const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
@@ -194,39 +272,7 @@ support::TargetInfo current_target_info() {
 
 std::expected<std::unique_ptr<llvm::TargetMachine>, std::string>
 make_target_machine(OptLevel level, const llvm::TargetOptions& options) {
-  init_target_once();
-  const llvm::Triple triple(chosen_triple());
-  std::string err;
-  const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, err);
-  if (target == nullptr)
-    return std::unexpected(support::format("LLVM target lookup failed: {}", err));
-
-  auto cg_opt = llvm::CodeGenOptLevel::None;
-  switch (level) {
-  case OptLevel::O0:
-    cg_opt = llvm::CodeGenOptLevel::None;
-    break;
-  case OptLevel::O1:
-    cg_opt = llvm::CodeGenOptLevel::Less;
-    break;
-  case OptLevel::O2:
-    cg_opt = llvm::CodeGenOptLevel::Default;
-    break;
-  case OptLevel::O3:
-    cg_opt = llvm::CodeGenOptLevel::Aggressive;
-    break;
-  }
-  // One section per function and per global, so that the linker can drop what nothing calls, such
-  // as the unused part of std.
-  llvm::TargetOptions sections = options;
-  sections.FunctionSections = true;
-  sections.DataSections = true;
-  const TargetCpu cpu = target_cpu();
-  std::unique_ptr<llvm::TargetMachine> tm(target->createTargetMachine(
-      triple, cpu.name, cpu.features, sections, llvm::Reloc::PIC_, std::nullopt, cg_opt));
-  if (tm == nullptr)
-    return std::unexpected(std::string("failed to create LLVM TargetMachine"));
-  return tm;
+  return make_machine_for(target_cpu(), level, options);
 }
 
 } // namespace slang::codegen

@@ -21,7 +21,9 @@ namespace {
 /// A payload with a large alignment starts further behind the start of the block than the header is
 /// long. Who drops the box may not know its type, so the header tells how far.
 struct alignas(slang::rt::kMallocAlign) SharedHeader {
-  /// `[log2 of the payload's offset:8 | owners:56]`
+  /// `[log2 of the payload's offset:8 | owners:56]`. A new owner needs no order, since there is one
+  /// already. Giving up releases, and the last one acquires: all others are done with the payload
+  /// before it is destroyed.
   std::atomic<std::uint64_t> state;
   void (*destroy)(void*); ///< Destructor of the payload, or null.
 };
@@ -42,10 +44,11 @@ SharedHeader* header_of(void* payload) {
 /// @cond
 extern "C" {
 
-void* slang_rt_shared_new(int64_t size, size_t align, void (*destroy)(void*)) {
-  const std::size_t offset = std::max(std::bit_ceil(sizeof(SharedHeader)), align);
+void* slang_rt_shared_new(int64_t size, uint64_t align, void (*destroy)(void*)) {
+  const auto value_align = static_cast<std::size_t>(align);
+  const std::size_t offset = std::max(std::bit_ceil(sizeof(SharedHeader)), value_align);
   void* const block = slang::rt::allocate_aligned(offset + static_cast<std::size_t>(size),
-                                                  std::max(align, alignof(SharedHeader)));
+                                                  std::max(value_align, alignof(SharedHeader)));
   if (block == nullptr) {
     slang_rt_panic("RT0003", "out of memory allocating a shared value");
     std::abort();

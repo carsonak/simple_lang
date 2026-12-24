@@ -2,8 +2,6 @@
 /// @brief Atomic primitives, and Mutex, RwLock, Semaphore, and WaitGroup, which let other
 ///        coroutines run while one waits.
 
-import std.core;
-
 @[intrinsic("atomic_load")]
 fun __sync_load![T: Word](p: *T) -> T;
 @[intrinsic("atomic_store")]

@@ -1,6 +1,6 @@
 /// Text that grows (`String`) and the buffer that formatting writes to (`FmtBuf`).
 
-extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: usize);
+extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: u64);
 
 /// Text that owns its bytes and can grow. They are always valid UTF-8.
 ///
@@ -85,7 +85,7 @@ pub struct String {
 
     @[unsafe]
     fun grow(self: *mut Self, min_cap: usize) {
-        slang_rt_string_grow(self, min_cap);
+        slang_rt_string_grow(self, min_cap as u64);
     }
 
     /// Returns the place for `count` more bytes, and counts them in. The caller

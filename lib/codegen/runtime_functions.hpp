@@ -29,12 +29,12 @@ namespace slang::codegen {
 /// @brief How a parameter or result travels between compiled code and the runtime.
 enum class AbiType : std::uint8_t {
   Nothing, ///< `void`
-  Int32,   ///< a 32-bit integer, signed or not
+  Int32,   ///< a 32-bit integer with a sign
+  UInt32,  ///< a 32-bit integer without a sign, which some systems widen differently
   Int64,   ///< a 64-bit integer, signed or not
   Float32, ///< `float`
   Float64, ///< `double`
   Pointer, ///< any pointer
-  Text,    ///< `SlangStr`: address and length, in two registers
 };
 
 /// @brief One function of the runtime.

@@ -243,6 +243,14 @@ std::optional<ConstValue> Constants::eval_const_expr(const ast::Expr* expr, Type
             if (feat != nullptr && support::is_known_target_feature(*feat))
               return ConstValue{a_.cur_target_features_.contains(*feat)};
           }
+          // Only `std.target` asks this way.
+          if (id != nullptr && id->name == "__target_value" && e.args.size() == 1) {
+            const auto arg = eval_const_expr(e.args[0], a_.mod_.types.str_ty());
+            const auto* name = arg ? std::get_if<std::string>(&*arg) : nullptr;
+            if (name != nullptr)
+              if (const auto value = support::target_value(a_.target_info_, *name))
+                return ConstValue{BigInt(static_cast<std::int64_t>(*value))};
+          }
           return std::nullopt;
         } else {
           return std::nullopt;

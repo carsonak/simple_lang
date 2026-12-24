@@ -45,13 +45,14 @@ int64_t slang_rt_args_count(void) {
   return static_cast<int64_t>(store.args.size());
 }
 
-SlangStr slang_rt_arg_at(int64_t index) {
+void slang_rt_arg_at(int64_t index, SlangStr* out) {
   auto& store = process_args_store();
   std::scoped_lock lock(store.mu);
-  if (index < 0 || static_cast<std::size_t>(index) >= store.args.size())
-    return SlangStr{.ptr = "", .len = 0};
+  *out = {.ptr = "", .len = 0};
+  if (index < 0 || static_cast<std::uint64_t>(index) >= store.args.size())
+    return;
   const auto& s = store.args[static_cast<std::size_t>(index)];
-  return SlangStr{.ptr = s.c_str(), .len = static_cast<int64_t>(s.size())};
+  *out = {.ptr = s.c_str(), .len = s.size()};
 }
 
 } // extern "C"

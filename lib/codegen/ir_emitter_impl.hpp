@@ -194,7 +194,7 @@ public:
   /// @brief Puts the CPU features that a function asks for on an LLVM function.
   /// @param lfn Plain function or coroutine copy.
   /// @param fn HIR function.
-  static void add_target_features(llvm::Function& lfn, const HirFunction& fn);
+  void add_target_features(llvm::Function& lfn, const HirFunction& fn);
 
   /// @brief `emit_function_body`.
   /// @param fn Input parameter.
@@ -389,16 +389,20 @@ public:
   /// @return Emitted value or status.
   llvm::Value* emit_past(llvm::Value* index, llvm::Value* limit, bool inclusive);
 
-  /// @brief `coerce_to_i64`.
-  /// @param v Input parameter.
-  /// @param ty Input parameter.
-  /// @return Emitted value or status.
+  /// @brief Puts a value of up to 64 bits into a word, as the runtime takes numbers.
+  /// @param v Value, or null for one without a size.
+  /// @param ty Its type, which tells how to widen it.
+  /// @return An `i64`.
   llvm::Value* coerce_to_i64(llvm::Value* v, TypeId ty);
-  /// @brief `coerce_from_i64`.
-  /// @param word Input parameter.
-  /// @param ty Input parameter.
-  /// @return Emitted value or status.
-  llvm::Value* coerce_from_i64(llvm::Value* word, TypeId ty);
+  /// @brief Makes a position or a number of bytes out of an integer.
+  /// @param v An integer of any width.
+  /// @param ty Its type, which tells how to widen it.
+  /// @return A `usize`.
+  llvm::Value* coerce_to_size(llvm::Value* v, TypeId ty);
+  /// @brief Widens a length for a function of the runtime, which takes 64 bits on every target.
+  /// @param length A `usize`.
+  /// @return An `i64`.
+  llvm::Value* for_runtime(llvm::Value* length);
   /// @brief `emit_checked_fat_ptr`.
   /// @param fat_ptr Input parameter.
   /// @param check_gen_required Input parameter.

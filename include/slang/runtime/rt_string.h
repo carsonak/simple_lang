@@ -17,13 +17,13 @@ extern "C" {
 /// @param out String to grow.
 /// @param min_cap Bytes that must fit; more memory than that is taken, so that appending little by
 ///   little copies each byte only a few times.
-void slang_rt_string_grow(SlangString* out, size_t min_cap);
+void slang_rt_string_grow(SlangString* out, uint64_t min_cap);
 
 /// @brief Fills up what was written last to the width of @p spec.
 /// @param out Text.
 /// @param start Length of the text before the value was written.
 /// @param spec Width, alignment, and fill character.
-void slang_rt_fmt_pad(SlangString* out, size_t start, const SlangFmtSpec* spec);
+void slang_rt_fmt_pad(SlangString* out, uint64_t start, const SlangFmtSpec* spec);
 
 /// @brief Appends a signed integer.
 /// @param out Receives the text.

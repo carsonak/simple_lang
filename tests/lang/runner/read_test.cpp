@@ -87,6 +87,10 @@ std::expected<void, std::string> read_header(std::string_view text, LangTest& te
     if (test.kind != Kind::Run && test.kind != Kind::Trap)
       return std::unexpected("'matrix' is for x.run.sl and x.trap.sl");
     return add_matrix_line(values, test.matrix);
+  } else if (key[0] == "processor") {
+    if (values[0] != "x86_64" && values[0] != "aarch64")
+      return std::unexpected(std::format("'processor' is x86_64 or aarch64, not '{}'", values[0]));
+    test.processor = values[0];
   } else {
     return std::unexpected(std::format("unknown key '{}'", key[0]));
   }

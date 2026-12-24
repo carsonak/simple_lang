@@ -1,4 +1,5 @@
 //@ rule: target.feature
+//@ processor: x86_64
 @[target_feature("aes,pclmul")]
 fun aes_fn() -> i64 { return 1; }
 

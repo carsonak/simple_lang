@@ -22,7 +22,7 @@ permissions:
 jobs:
   check:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.machine || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.minutes || 20 }}
     strategy:
       # One failure should not hide the others
@@ -47,6 +47,15 @@ jobs:
             packages: *compilers
           - name: GCC
             parts: short-gcc
+            packages: *compilers
+          # x86-64 keeps nearly all memory accesses in order, and ARM does not
+          - name: ARM, tests of the C++ code
+            machine: ubuntu-26.04-arm
+            parts: short
+            packages: *compilers
+          - name: ARM, programs in the language
+            machine: ubuntu-26.04-arm
+            parts: short-language
             packages: *compilers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
