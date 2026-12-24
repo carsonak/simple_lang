@@ -16,9 +16,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 using namespace slang::driver;
@@ -494,6 +498,48 @@ TEST_CASE("What is known of the standard library is kept for each target", "[dri
   CHECK(check_for(kWideProcessor) == 2 * for_one);
   CHECK(check_for(kPlainProcessor) == 2 * for_one);
   (void)slang::codegen::select_target_cpu("");
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("A damaged summary of a module is replaced", "[driver][check]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_damaged_summary");
+  std::error_code ec;
+  fs::create_directories(dir / "std", ec);
+  fs::copy(fs::path(SLANG_SOURCE_STD_DIR) / "core", dir / "std/core", ec);
+  REQUIRE_FALSE(ec);
+  write(dir / "main.sl", "fun main() { println(\"hi\"); }\n");
+  const auto check = [&] {
+    DriverOptions opts;
+    opts.command = Command::Check;
+    opts.std_path = (dir / "std").string();
+    opts.cache_dir = (dir / "cache").string();
+    opts.input_files = {(dir / "main.sl").string()};
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    return Driver(opts).run(in, out, err);
+  };
+  // Another process writes the files, since this one would remember what they say.
+  const pid_t child = ::fork();
+  REQUIRE(child >= 0);
+  if (child == 0)
+    ::_exit(check());
+  int status = -1;
+  REQUIRE(::waitpid(child, &status, 0) == child);
+  REQUIRE(status == 0);
+
+  std::map<fs::path, std::string> before;
+  for (const auto& entry : fs::directory_iterator(dir / "cache/objects")) {
+    if (!entry.path().filename().string().starts_with("sema_"))
+      continue;
+    const std::string bytes = contents(entry.path());
+    before[entry.path()] = bytes;
+    write(entry.path(), bytes.substr(0, bytes.size() / 2));
+  }
+  REQUIRE_FALSE(before.empty());
+  CHECK(check() == 0);
+  for (const auto& [path, bytes] : before)
+    CHECK(contents(path) == bytes);
   fs::remove_all(dir, ec);
 }
 

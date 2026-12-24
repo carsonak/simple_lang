@@ -461,12 +461,11 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
         std::error_code ec;
         const auto final_path = slmod_cache_path(cache_.directory, h);
         std::filesystem::create_directories(final_path.parent_path(), ec);
-        if (!std::filesystem::exists(final_path, ec)) {
-          auto tmp_path = final_path;
-          tmp_path += support::format(".{}.tmp", ::getpid());
-          if (module::write_slmod_file(art, tmp_path))
-            std::filesystem::rename(tmp_path, final_path, ec);
-        }
+        // A file that was there could not be read, or the module would not have been analysed.
+        auto tmp_path = final_path;
+        tmp_path += support::format(".{}.tmp", ::getpid());
+        if (module::write_slmod_file(art, tmp_path))
+          std::filesystem::rename(tmp_path, final_path, ec);
       }
     }
   }
