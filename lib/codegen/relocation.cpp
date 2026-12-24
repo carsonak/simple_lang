@@ -108,37 +108,48 @@ llvm::Value* Relocation::relocate_for_other_task(llvm::Value* val, TypeId type) 
   return b.CreateLoad(val->getType(), slot);
 }
 
-void Relocation::relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
-                                    std::vector<llvm::Value*>& vals) {
-  const std::size_t open = open_region_count();
-  if (open == 0)
-    return;
-  // Outermost region depth among the places the callee may write to.
-  std::optional<std::size_t> dest = open;
-  bool any_place = false;
-  for (const auto& e : exprs) {
-    if (e == nullptr)
+std::optional<std::size_t> Relocation::outermost_place(const HirCall& call,
+                                                       std::size_t open) const {
+  const auto& types = e_.hir_.types;
+  // What a closure captured is not known here.
+  if (call.callee_expr != nullptr)
+    return std::nullopt;
+  std::size_t outermost = open;
+  for (const auto& arg : call.args) {
+    if (arg == nullptr)
       continue;
-    const auto* ptr = std::get_if<PointerType>(&e_.hir_.types.get(e->type).kind);
     // A RawPtr may lead anywhere.
-    if (e->type != e_.hir_.types.raw_ptr_ty() && (ptr == nullptr || !ptr->is_mut))
+    if (arg->type == types.raw_ptr_ty())
+      return std::nullopt;
+    if (!type_leads_to_places(e_.hir_, arg->type))
       continue;
-    any_place = true;
-    const auto* addr = std::get_if<HirAddrOf>(&e->kind);
-    const std::optional<std::size_t> d = addr != nullptr && addr->target != nullptr
-                                             ? place_region_depth(*addr->target)
-                                             : std::nullopt;
-    if (!d.has_value() || !dest.has_value())
-      dest = std::nullopt;
-    else
-      dest = std::min(*dest, *d);
+    // Only `x.&mut` says which place it is, and only if nothing in `x` leads on to others.
+    const auto* pointer = std::get_if<PointerType>(&types.get(arg->type).kind);
+    const auto* address = std::get_if<HirAddrOf>(&arg->kind);
+    if (pointer == nullptr || address == nullptr || address->target == nullptr ||
+        type_leads_to_places(e_.hir_, pointer->pointee))
+      return std::nullopt;
+    const std::optional<std::size_t> depth = place_region_depth(*address->target);
+    if (!depth.has_value())
+      return std::nullopt;
+    outermost = std::min(outermost, *depth);
   }
-  if (!any_place || dest == open)
+  return outermost;
+}
+
+void Relocation::relocate_call_args(const HirCall& call, std::vector<llvm::Value*>& vals) {
+  const std::size_t open = open_region_count();
+  const auto may_move = [this](const std::unique_ptr<HirExpr>& arg) {
+    return arg != nullptr && type_needs_relocate(e_.hir_, arg->type);
+  };
+  if (open == 0 || std::ranges::none_of(call.args, may_move))
     return;
-  for (std::size_t i = 0; i < exprs.size() && i < vals.size(); ++i) {
-    if (exprs[i] == nullptr || vals[i] == nullptr || !type_needs_relocate(e_.hir_, exprs[i]->type))
-      continue;
-    vals[i] = relocate_out_of_open(vals[i], exprs[i]->type, dest);
+  const std::optional<std::size_t> dest = outermost_place(call, open);
+  if (dest == open)
+    return;
+  for (std::size_t i = 0; i < call.args.size() && i < vals.size(); ++i) {
+    if (vals[i] != nullptr && may_move(call.args[i]))
+      vals[i] = relocate_out_of_open(vals[i], call.args[i]->type, dest);
   }
 }
 

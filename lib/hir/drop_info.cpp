@@ -110,6 +110,31 @@ bool type_holds_reference(const HirModule& mod, TypeId id) {
   });
 }
 
+bool type_leads_to_places(const HirModule& mod, TypeId id) {
+  return any_part(mod, id, [&](TypeId part, std::vector<TypeId>& open) {
+    return std::visit(
+        [&](const auto& k) {
+          using T = std::decay_t<decltype(k)>;
+          if constexpr (std::is_same_v<T, PointerType>) {
+            open.push_back(k.pointee);
+            return k.is_mut;
+          } else if constexpr (std::is_same_v<T, SliceType>) {
+            open.push_back(k.elem);
+            return k.is_mut;
+          } else if constexpr (std::is_same_v<T, StructType>) {
+            // What a container or a counted owner holds shows only in its type arguments.
+            const HirStruct& type = mod.structs[k.struct_id];
+            open.insert(open.end(), type.type_args.begin(), type.type_args.end());
+            return type.is_cell;
+          } else {
+            return std::is_same_v<T, FunctionType> || std::is_same_v<T, AnyType> ||
+                   std::is_same_v<T, InterfaceType>;
+          }
+        },
+        mod.types.get(part).kind);
+  });
+}
+
 bool type_needs_relocate(const HirModule& mod, TypeId id) {
   return any_part(mod, id, [&](TypeId part, auto&) {
     const auto* st = std::get_if<StructType>(&mod.types.get(part).kind);

@@ -65,6 +65,17 @@ using FunctionMayWait = std::function<bool(const std::string& name)>;
 /// @return `true` when a copy would give a value a second writer.
 [[nodiscard]] bool type_holds_mut(const HirModule& mod, TypeId id);
 
+/// @brief Reports whether a function that is given a value of type @p id may store something with
+/// it
+///        that outlives the call.
+///
+/// That takes a way to change what the value does not own: a `*mut T`, a `*T` or a counted owner of
+/// a cell, or a value that may hide such a thing, like a closure or an interface.
+/// @param mod Module that owns the types.
+/// @param id Type to query.
+/// @return `false` for a `RawPtr` too, which says nothing about its memory.
+[[nodiscard]] bool type_leads_to_places(const HirModule& mod, TypeId id);
+
 /// @brief Reports whether a value of type @p id may refer to memory it does not own, so the borrow
 ///        checker has to follow it.
 ///

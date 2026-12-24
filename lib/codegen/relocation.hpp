@@ -72,16 +72,23 @@ public:
   /// @return The value, with all its memory on the heap.
   llvm::Value* relocate_for_other_task(llvm::Value* val, TypeId type);
 
+  /// @brief Finds the outermost place where a callee may store its arguments.
+  /// @param call The call.
+  /// @param open How many region blocks are open.
+  /// @return How many of them were open where that place was declared, @p open if there is no such
+  ///         place, or nothing if the place is not known.
+  [[nodiscard]] std::optional<std::size_t> outermost_place(const HirCall& call,
+                                                           std::size_t open) const;
+
   /// @brief Copies owned arguments out of this function's region blocks when the callee may store
-  ///        them through a `*mut` argument.
+  ///        them in a place that outlives a block.
   ///
-  /// The callee's body is not looked at: any value it takes may end up in any place it can
-  /// change. A place lent with `x.&mut` keeps the region of `x`; one behind another pointer gets
-  /// the heap.
-  /// @param exprs Argument expressions.
-  /// @param vals Their values, replaced where memory moves.
-  void relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
-                          std::vector<llvm::Value*>& vals);
+  /// The callee's body is not looked at: any value it takes may end up in any place that it can
+  /// reach through its arguments or, if it is a closure, through what it captured. A place lent
+  /// with `x.&mut` keeps the region of `x`; any other gets the heap.
+  /// @param call The call.
+  /// @param vals Values of its arguments, replaced where memory moves.
+  void relocate_call_args(const HirCall& call, std::vector<llvm::Value*>& vals);
 
   /// @brief Returns the number of region blocks open where the place's storage was declared, or
   ///        nothing when it is behind a pointer.
@@ -119,7 +126,7 @@ public:
 
   /// @brief Emits `r.alloc(value)`: moves the value into the active region and has the region
   ///        destroy it when it ends.
-  /// @param call Call of `__slang_region_alloc` with `r` and the value.
+  /// @param call Call of `$slang_region_alloc` with `r` and the value.
   /// @return Pointer to the value in the region.
   llvm::Value* emit_region_alloc(const HirCall& call);
 

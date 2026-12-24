@@ -93,7 +93,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
       args[i] = e_.emit_borrow(call.args[i].get());
   } else {
     args = e_.emit_operands(call.args, call.order);
-    Relocation(e_).relocate_call_args(call.args, args);
+    Relocation(e_).relocate_call_args(call, args);
   }
   if (in_place)
     clo = e_.emit_borrow(call.callee_expr.get());
