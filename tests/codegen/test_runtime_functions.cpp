@@ -4,6 +4,7 @@
 /// The code generator takes the signatures from the C headers, so only what is declared a second
 /// time, with `extern "C"`, can be wrong.
 
+#include "chosen_target.hpp"
 #include "runtime_functions.hpp"
 
 #include "slang/driver/driver.hpp"
@@ -25,13 +26,16 @@ namespace {
 /// @brief Compiles a program to LLVM IR, with the standard library of this source tree.
 /// @param text The program.
 /// @param errors Receives what the compiler reports.
+/// @param target `--target`, or empty for this machine.
 /// @return Its exit status.
-int compile(const std::string& text, std::string& errors) {
+int compile(const std::string& text, std::string& errors, const std::string& target = "") {
+  const ChosenTarget chosen(target);
   driver::DriverOptions options;
   options.command = driver::Command::Build;
   options.emit = driver::Emit::Ir;
   options.std_path = SLANG_SOURCE_STD_DIR;
   options.allow_unused = true;
+  options.target = target;
   options.input_files = {"-"};
   std::istringstream in(text);
   std::ostringstream out;
@@ -98,9 +102,12 @@ TEST_CASE("The standard library declares runtime functions as they are", "[codeg
   CHECK(count > 5);
   program += "fun main() {}\n";
   std::string errors;
-  const int status = compile(program, errors);
-  INFO(errors);
-  CHECK(status == 0);
+  // Code for certain processors must not get in the way of the others.
+  for (const char* target : {"x86_64-linux-gnu", "aarch64-linux-gnu"}) {
+    const int status = compile(program, errors, target);
+    INFO(target << '\n' << errors);
+    CHECK(status == 0);
+  }
 
   // The same look finds a wrong declaration that nothing uses. Take a function that `std` does not
   // declare: only the first declaration of a C function counts, wherever it is.

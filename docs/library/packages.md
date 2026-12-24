@@ -70,7 +70,7 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 
 ### 3.4 `std.sync`
 
-A coroutine that waits for one of these gives its thread to others. Whoever waits longest is served first.
+A coroutine that waits for one of these gives its thread to others. Whoever waits longest is served first. Only a `Mutex` lets a running coroutine go before the waiting ones, for up to about a millisecond, because that saves many switches between coroutines.
 Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
 
 - `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.

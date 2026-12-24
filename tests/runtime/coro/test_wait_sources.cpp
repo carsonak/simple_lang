@@ -151,7 +151,7 @@ struct SelectSource {
 
 struct MutexSource {
   using Operation = LockOperation;
-  using Result = Nothing;
+  using Result = std::int64_t; // always 0 here: nobody else takes the mutex
   static constexpr bool kTakesIt = true;
   Mutex mutex;
 
@@ -160,7 +160,7 @@ struct MutexSource {
   }
 
   auto arguments() {
-    return std::tuple(&mutex);
+    return std::tuple(&mutex, std::int64_t{0});
   }
 
   void make_ready() {

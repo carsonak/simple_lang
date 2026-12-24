@@ -1,4 +1,5 @@
 //@ rule: fun.directive
+//@ processor: x86_64
 // C code expects integers below 32 bits widened: unsigned ones and `bool` by zeros, signed ones by
 // their sign.
 extern "C" fun takes(a: u8, b: i16, c: bool, d: u32, e: i64) -> i8;

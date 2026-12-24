@@ -3,6 +3,7 @@
 
 #include "../support/temp_dir.hpp"
 #include "build_cache.hpp"
+#include "processors.hpp"
 
 #include "slang/codegen/target_cpu.hpp"
 #include "slang/driver/driver.hpp"
@@ -20,6 +21,8 @@
 #include <vector>
 
 using namespace slang::driver;
+using slang::driver_tests::kPlainProcessor;
+using slang::driver_tests::kWideProcessor;
 
 namespace {
 
@@ -437,11 +440,11 @@ TEST_CASE("What is known of the standard library is kept for each target", "[dri
       summaries += entry.path().filename().string().starts_with("sema_") ? 1 : 0;
     return summaries;
   };
-  const std::size_t for_one = check_for("x86-64");
+  const std::size_t for_one = check_for(kPlainProcessor);
   CHECK(for_one > 0);
-  CHECK(check_for("x86-64") == for_one);
-  CHECK(check_for("x86-64-v3") == 2 * for_one);
-  CHECK(check_for("x86-64") == 2 * for_one);
+  CHECK(check_for(kPlainProcessor) == for_one);
+  CHECK(check_for(kWideProcessor) == 2 * for_one);
+  CHECK(check_for(kPlainProcessor) == 2 * for_one);
   (void)slang::codegen::select_target_cpu("");
   fs::remove_all(dir, ec);
 }

@@ -32,44 +32,47 @@ fun gf128_mul_sw(x: u128, y: u128) -> u128 {
 @[unsafe]
 @[target_feature("pclmul")]
 fun gf128_mul_pclmul(x_in: u128, y_in: u128) -> u128 {
-    const a = Simd![u64, 2].from_array([x_in as u64, (x_in >> 64) as u64]);
-    const b = Simd![u64, 2].from_array([y_in as u64, (y_in >> 64) as u64]);
+    if target_has("sse2") {
+        const a = Simd![u64, 2].from_array([x_in as u64, (x_in >> 64) as u64]);
+        const b = Simd![u64, 2].from_array([y_in as u64, (y_in >> 64) as u64]);
 
-    const t3 = __pclmulqdq(a, b, 0x00);
-    const t4 = __pclmulqdq(a, b, 0x10);
-    const t5 = __pclmulqdq(a, b, 0x01);
-    const t6 = __pclmulqdq(a, b, 0x11);
+        const t3 = __pclmulqdq(a, b, 0x00);
+        const t4 = __pclmulqdq(a, b, 0x10);
+        const t5 = __pclmulqdq(a, b, 0x01);
+        const t6 = __pclmulqdq(a, b, 0x11);
 
-    const mid = t4 ^ t5;
-    const zero = Simd![u64, 2]();
-    const mid_lo = zero.shuffle(mid, [0, 2]); // [0, mid[0]]
-    const mid_r = mid.shuffle(zero, [1, 2]);  // [mid[1], 0]
+        const mid = t4 ^ t5;
+        const zero = Simd![u64, 2]();
+        const mid_lo = zero.shuffle(mid, [0, 2]); // [0, mid[0]]
+        const mid_r = mid.shuffle(zero, [1, 2]);  // [mid[1], 0]
 
-    var lo = t3 ^ mid_lo;
-    var hi = t6 ^ mid_r;
+        var lo = t3 ^ mid_lo;
+        var hi = t6 ^ mid_r;
 
-    // Shift 256-bit (hi, lo) left by 1 bit for reflected GF(2^128)
-    const lo63 = lo.get(1) >> 63;
-    const lo_l = (lo.get(0) << 1);
-    const lo_h = (lo.get(1) << 1) | (lo.get(0) >> 63);
-    const hi_l = (hi.get(0) << 1) | lo63;
-    const hi_h = (hi.get(1) << 1) | (hi.get(0) >> 63);
+        // Shift 256-bit (hi, lo) left by 1 bit for reflected GF(2^128)
+        const lo63 = lo.get(1) >> 63;
+        const lo_l = (lo.get(0) << 1);
+        const lo_h = (lo.get(1) << 1) | (lo.get(0) >> 63);
+        const hi_l = (hi.get(0) << 1) | lo63;
+        const hi_h = (hi.get(1) << 1) | (hi.get(0) >> 63);
 
-    lo = Simd![u64, 2].from_array([lo_l, lo_h]);
-    hi = Simd![u64, 2].from_array([hi_l, hi_h]);
+        lo = Simd![u64, 2].from_array([lo_l, lo_h]);
+        hi = Simd![u64, 2].from_array([hi_l, hi_h]);
 
-    // First reduction phase on lo
-    const poly_hi: u64 = 0xc200000000000000;
-    const poly = Simd![u64, 2].from_array([0, poly_hi]);
-    const r1 = __pclmulqdq(lo, poly, 0x10);
-    const r1_hi = zero.shuffle(r1, [0, 2]); // [0, r1[0]]
-    const r1_lo = r1.shuffle(zero, [1, 2]); // [r1[1], 0]
-    const s1 = lo ^ r1_hi;
+        // First reduction phase on lo
+        const poly_hi: u64 = 0xc200000000000000;
+        const poly = Simd![u64, 2].from_array([0, poly_hi]);
+        const r1 = __pclmulqdq(lo, poly, 0x10);
+        const r1_hi = zero.shuffle(r1, [0, 2]); // [0, r1[0]]
+        const r1_lo = r1.shuffle(zero, [1, 2]); // [r1[1], 0]
+        const s1 = lo ^ r1_hi;
 
-    // Second reduction phase
-    const r2 = __pclmulqdq(s1, poly, 0x11);
-    const res = hi ^ s1 ^ r1_lo ^ r2;
-    return (res.get(0) as u128) | ((res.get(1) as u128) << 64);
+        // Second reduction phase
+        const r2 = __pclmulqdq(s1, poly, 0x11);
+        const res = hi ^ s1 ^ r1_lo ^ r2;
+        return (res.get(0) as u128) | ((res.get(1) as u128) << 64);
+    }
+    panic("PCLMULQDQ on another processor");
 }
 
 @[unsafe]

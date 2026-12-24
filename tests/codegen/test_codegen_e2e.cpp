@@ -700,7 +700,8 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
   for (int i = 0; i < 4; ++i) {
     threads.emplace_back([&]() {
       slang_rt_sem_acquire(sem);
-      slang_rt_mutex_lock(mu);
+      for (int64_t waits_since = slang_rt_mutex_lock(mu, 0); waits_since != 0;)
+        waits_since = slang_rt_mutex_lock(mu, waits_since);
       shared_sum += 10;
       slang_rt_mutex_unlock(mu);
       slang_rt_sem_release(sem);

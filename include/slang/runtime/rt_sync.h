@@ -24,14 +24,19 @@ typedef struct SlangWaitGroup SlangWaitGroup;
 /// @brief Makes a free mutex.
 /// @return The mutex.
 SlangMutex* slang_rt_mutex_new(void);
-/// @brief Takes the mutex. Traps when the coroutine has it already.
+/// @brief Tries to take the mutex, waiting for it if need be. Traps when the coroutine has it
+///        already.
+///
+/// Somebody else may be faster when it gets free. So call it until it gives 0.
 /// @param m Mutex.
-SLANG_WAIT_OPERATION(void, slang_rt_mutex_lock, SlangMutex* m);
+/// @param waits_since 0 the first time, then what the last call gave.
+/// @return 0 when the caller has it now.
+SLANG_WAIT_OPERATION(int64_t, slang_rt_mutex_lock, SlangMutex* m, int64_t waits_since);
 /// @brief Takes the mutex if it is free.
 /// @param m Mutex.
 /// @return 1 when the caller has it now.
 int32_t slang_rt_mutex_try_lock(SlangMutex* m);
-/// @brief Gives the mutex to whoever waits longest.
+/// @brief Gives the mutex back, and wakes whoever waits longest.
 /// @param m Mutex that the caller has.
 void slang_rt_mutex_unlock(SlangMutex* m);
 /// @brief Frees a mutex that nobody uses.

@@ -17,7 +17,7 @@ fun __sync_sub![T: Word](p: *mut T, v: T) -> T;
 
 extern "C" fun slang_rt_mutex_new() -> RawPtr;
 @[suspends]
-extern "C" fun slang_rt_mutex_lock(m: RawPtr);
+extern "C" fun slang_rt_mutex_lock(m: RawPtr, waits_since: i64) -> i64;
 extern "C" fun slang_rt_mutex_try_lock(m: RawPtr) -> i32;
 extern "C" fun slang_rt_mutex_unlock(m: RawPtr);
 extern "C" fun slang_rt_mutex_drop(m: RawPtr);
@@ -162,7 +162,9 @@ pub struct Mutex![T] {
     /// the guard is the only way to the value until it is destroyed.
     @[unsafe]
     pub fun lock(self: *Self) -> MutexGuard![T] {
-        slang_rt_mutex_lock(self.handle);
+        // A coroutine that is running already may take it first; then wait again
+        var waits_since = slang_rt_mutex_lock(self.handle, 0);
+        for waits_since != 0 { waits_since = slang_rt_mutex_lock(self.handle, waits_since); }
         return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T };
     }
 

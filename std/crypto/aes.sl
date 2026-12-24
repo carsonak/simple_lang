@@ -317,12 +317,16 @@ fun store_simd_block(v: Simd![u64, 2]) -> [16]u8 {
 @[unsafe]
 @[target_feature("aes")]
 fun aesni_encrypt_block(aes: *Aes128, block: []u8) -> [16]u8 {
-    var s = load_simd_block(block) ^ load_simd_block(aes.round_keys[0][..]);
-    for r <- 1..10 {
-        s = __aesni_aesenc(s, load_simd_block(aes.round_keys[r][..]));
+    // ARM has a feature of this name too, with other instructions
+    if target_has("sse2") {
+        var s = load_simd_block(block) ^ load_simd_block(aes.round_keys[0][..]);
+        for r <- 1..10 {
+            s = __aesni_aesenc(s, load_simd_block(aes.round_keys[r][..]));
+        }
+        s = __aesni_aesenclast(s, load_simd_block(aes.round_keys[10][..]));
+        return store_simd_block(s);
     }
-    s = __aesni_aesenclast(s, load_simd_block(aes.round_keys[10][..]));
-    return store_simd_block(s);
+    panic("AES-NI on another processor");
 }
 
 /// Constant-time bitsliced single-block encryption (no lookup tables).
@@ -351,7 +355,7 @@ pub fun Aes128.encrypt_block(self: *Self, block: []u8) -> Result![[16]u8, Crypto
     if block.len() != 16 {
         return Result.Err(CryptoError.InvalidLength);
     }
-    if cpu_has("aes") {
+    if target_has("sse2") and cpu_has("aes") {
         return Result.Ok(aesni_encrypt_block(self, block));
     }
     return self.encrypt_block_bitsliced(block);
