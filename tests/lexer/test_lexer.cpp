@@ -6,8 +6,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace slang::lexer;
@@ -402,4 +405,14 @@ TEST_CASE("A file that is not UTF-8 is reported once, wherever its first wrong b
   DiagnosticEngine diag;
   CHECK(lex_text("'\xED\x9F\xBF' '\xF4\x8F\xBF\xBF'", diag).size() == 3);
   CHECK(diag.diagnostics().empty());
+}
+
+TEST_CASE("The grammar has every keyword", "[lexer][keywords][docs]") {
+  std::ifstream file(SLANG_GRAMMAR);
+  const std::string grammar((std::istreambuf_iterator<char>(file)), {});
+  REQUIRE(grammar.contains("grammar"));
+  for (const std::string_view word : keywords()) {
+    CAPTURE(word);
+    CHECK(grammar.contains("'" + std::string(word) + "'"));
+  }
 }

@@ -63,6 +63,10 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     )
     slang_add_test(test_source_reader SOURCES source/test_source_reader.cpp LIBRARIES slang_source)
     slang_add_test(test_lexer SOURCES lexer/test_lexer.cpp LIBRARIES slang_lexer)
+    target_compile_definitions(
+        test_lexer
+        PRIVATE SLANG_GRAMMAR="${PROJECT_SOURCE_DIR}/docs/simple_lang.g4"
+    )
     slang_add_test(test_parser SOURCES parser/test_parser.cpp LIBRARIES slang_parser slang_module)
     slang_add_test(
         test_sema_hir

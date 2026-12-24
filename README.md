@@ -43,7 +43,7 @@ mise run verify       # everything a change must pass before it is merged, about
 | `test:lang [path]` | The programs in `tests/lang`, or those in a directory or file of it |
 | `test:concurrency [path]` | The quick check for coroutines: worker counts, `--asan`, `--race`, and the simulator of the scheduler |
 | `test:gcc`, `test:release` | The same tests with GCC, and optimised |
-| `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs` or `frontend` |
+| `fuzz <target> [seconds]` | Searches for programs that the compiler handles wrongly; `target` is `programs`, `references`, `rejected` or `frontend` |
 | `bench:count` | Fails when the kernels run more instructions than the stored counts |
 | `bench:compare [kernels]` | Time and memory of the kernels beside Go and Rust |
 | `format`, `format:check` | Formats code, scripts and settings, or tells what is not formatted |
@@ -54,7 +54,7 @@ mise run verify       # everything a change must pass before it is merged, about
 | `bench` | Catch2 micro-benchmarks |
 | `docs` | API documentation; fails on undocumented symbols |
 
-The compiler is `clang++-21` unless `CXX` names another one. Without `mise`, use the CMake presets directly:
+`slangc` is then in `debug/tools/slangc/`. It is built with `clang++-21` unless `CXX` names another compiler. Without `mise`, use the CMake presets directly:
 
 ```bash
 CXX=clang++-21 cmake --preset debug

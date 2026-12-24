@@ -6,7 +6,7 @@ grammar SimpleLang;
 // ============================================================================
 
 program
-    : importDecl* topItem* EOF
+    : importDecl* (topItem | fitsDecl)* EOF
     ;
 
 importDecl
@@ -106,6 +106,11 @@ interfaceDecl
 
 interfaceMethod
     : 'fun' IDENT '(' methodParams? ')' ('->' typeRef)? ';'
+    ;
+
+// Says that a type fits an interface, and holds the methods that make it fit
+fitsDecl
+    : 'fits' typeRef 'for' IDENT genericParams? '{' (directive* funDecl)* '}'
     ;
 
 typeAlias
@@ -223,7 +228,7 @@ andExpr
     ;
 
 cmpExpr
-    : bitOrExpr (('==' | '!=' | '<' | '<=' | '>' | '>=' | '<=>') bitOrExpr)*
+    : bitOrExpr (('==' | '!=' | '<' | '<=' | '>' | '>=' | '<=>') bitOrExpr | 'fits' typeRef)*
     ;
 
 bitOrExpr
@@ -272,6 +277,7 @@ postfixOp
     : '(' argList? ')'
     | '@(' callOption (',' callOption)* ','? ')' '(' argList? ')'
     | '[' expr ']'
+    | '[' expr? '..' expr? ']'
     | '.' '*'
     | '.' '&' 'mut'?
     | '.' (IDENT | INT_LITERAL) genericArgs?
