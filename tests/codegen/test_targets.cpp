@@ -32,7 +32,7 @@ TEST_CASE("Each target is described as it is", "[codegen][target]") {
   const Expected expected = GENERATE(values<Expected>({
       {"x86_64-linux-gnu", "", "x86_64", 64, 16, 64, true, SupportLevel::Tested},
       {"x86_64-linux-gnu", "x86-64-v3", "x86_64", 64, 32, 64, true, SupportLevel::Tested},
-      {"aarch64-linux-gnu", "", "aarch64", 64, 16, 128, true, SupportLevel::Checked},
+      {"aarch64-linux-gnu", "", "aarch64", 64, 16, 128, true, SupportLevel::Tested},
       {"i686-linux-gnu", "", "i686", 32, 16, 64, true, SupportLevel::Checked},
       {"armv7-linux-gnueabihf", "", "armv7", 32, 16, 32, true, SupportLevel::Checked},
       {"riscv64-linux-gnu", "", "riscv64", 64, 0, 64, true, SupportLevel::Untried},

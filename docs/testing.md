@@ -2,7 +2,7 @@
 
 Far more programs are invalid than valid. Every bug, unclear rule, or construct that has to be rejected gets a test in the same change, so it cannot come back. A fix starts from a test that fails without it, and a rule is tested with a program that it accepts and the nearest one that it rejects.
 
-`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working, and `mise run ci` runs the [short checks](compiler/building_and_checks.md#compilers-and-checks), which GitHub runs too.
+`mise run verify` runs every check on this page except long fuzzing, and must pass before a change is merged. `QUICK=1 mise run verify` is for use while working, and `mise run ci` runs the [short checks](compiler/building_and_checks.md#compilers-and-checks), which GitHub runs too. GitHub runs the tests on 64-bit ARM as well. x86-64 keeps nearly all memory accesses of a thread in order, so a wrong memory order in the runtime can only show on ARM. `gh workflow run full.yml` starts the full checks there, on both.
 
 ## Where a test goes
 
