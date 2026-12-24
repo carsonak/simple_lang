@@ -237,3 +237,18 @@ fun split_off_past_the_end_stops() {
     v.push(1);
     _ = v.split_off(2);
 }
+
+@[test]
+fun keys_that_share_most_bits_are_spread_over_a_map() {
+    // Of 128 groups, 1024 keys by chance leave none empty; 100 allows for bad luck.
+    for shift <- 0..54 {
+        var groups = HashSet![u64]();
+        var tags = HashSet![u64]();
+        for i <- 0..1024 as u64 {
+            const hash = core.hash_of_key((i << shift as u64).&, 0x1234567);
+            _ = groups.insert(hash & 127);
+            _ = tags.insert(hash >> 57);
+        }
+        assert(groups.len() > 100 and tags.len() > 100);
+    }
+}

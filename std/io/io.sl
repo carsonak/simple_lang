@@ -350,6 +350,9 @@ pub struct BufWriter![W: Writer] {
     inner: W;
     buf: RawPtr;
     cap: usize;
+    /// Where the bytes start that were not passed on yet. It is only above 0 in `drain`, and
+    /// after a task was cancelled there: the destructor then goes on from that point.
+    start: usize;
     used: usize;
 
     @[unsafe]
@@ -359,6 +362,7 @@ pub struct BufWriter![W: Writer] {
             inner: move inner,
             buf: slang_rt_mem_alloc(c as i64, 1),
             cap: c,
+            start: 0,
             used: 0,
         };
     }
@@ -367,20 +371,20 @@ pub struct BufWriter![W: Writer] {
     /// are not written a second time by a later flush.
     @[unsafe]
     fun drain(self: *mut Self) -> Result![(), IoError] {
-        var off: usize = 0;
         var failed: Option![IoError] = Option.None;
-        for off < self.used {
-            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, off), self.used - off)[..]) {
+        for self.start < self.used {
+            const left = self.used - self.start;
+            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, self.start), left)[..]) {
                 Result.Ok(n) => {
                     if n == 0 {
                         failed = Option.Some(IoError.UnexpectedEof);
                         break;
                     }
-                    if n > self.used - off {
+                    if n > left {
                         failed = Option.Some(IoError.InvalidInput);
                         break;
                     }
-                    off += n;
+                    self.start += n;
                 }
                 Result.Err(e) => {
                     failed = Option.Some(e);
@@ -388,8 +392,9 @@ pub struct BufWriter![W: Writer] {
                 }
             }
         }
-        slang_rt_mem_move(self.buf, ptr_offset(self.buf, off), (self.used - off) as i64);
-        self.used -= off;
+        self.used -= self.start;
+        slang_rt_mem_move(self.buf, ptr_offset(self.buf, self.start), self.used as i64);
+        self.start = 0;
         return match failed {
             Option.Some(e) => Result![(), IoError].Err(e),
             Option.None => Result![(), IoError].Ok(()),

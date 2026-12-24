@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -47,6 +48,18 @@ void append_decimal(SlangString& out, std::string_view text, const SlangFmtSpec*
   if (is_negative)
     text.remove_prefix(1);
   slang::runtime::append_number(out, is_negative, text, 10, spec);
+}
+
+/// @brief Returns the bits that a number needs to be exact to some decimal digits.
+/// @param digits Decimal digits; the default precision below 1.
+std::size_t bits_for(std::int64_t digits) {
+  if (digits <= 0)
+    return slang::bigint::BigFloat::kDefaultPrecision;
+  constexpr double kBitsPerDigit = std::numbers::ln10 / std::numbers::ln2;
+  // More would not fit in memory, and the product must fit in the result.
+  constexpr std::int64_t kMostDigits = std::int64_t{1} << 40;
+  const auto exact = static_cast<double>(std::min(digits, kMostDigits)) * kBitsPerDigit;
+  return static_cast<std::size_t>(std::ceil(exact)) + 1;
 }
 
 /// @brief Reads a floating-point number, rounding once.
@@ -371,22 +384,16 @@ void slang_rt_fmt_bigrat(SlangString* out, const SlangBigRat* value, const Slang
   append_decimal(*out, value->value.to_string(), spec);
 }
 
-SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t prec_bits) {
-  const std::size_t p = prec_bits > 0 ? static_cast<std::size_t>(prec_bits)
-                                      : slang::bigint::BigFloat::kDefaultPrecision;
-  return new SlangBigFloat{.value = slang::bigint::BigFloat(value, p)};
+SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t digits) {
+  return new SlangBigFloat{.value = slang::bigint::BigFloat(value, bits_for(digits))};
 }
 
-SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits) {
-  const std::size_t p = prec_bits > 0 ? static_cast<std::size_t>(prec_bits)
-                                      : slang::bigint::BigFloat::kDefaultPrecision;
-  return new SlangBigFloat{.value = slang::bigint::BigFloat::from_double(value, p)};
+SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t digits) {
+  return new SlangBigFloat{.value = slang::bigint::BigFloat::from_double(value, bits_for(digits))};
 }
 
-SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t prec_bits) {
-  const std::size_t p = prec_bits > 0 ? static_cast<std::size_t>(prec_bits)
-                                      : slang::bigint::BigFloat::kDefaultPrecision;
-  return new SlangBigFloat{.value = slang::bigint::BigFloat(value->value, p)};
+SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t digits) {
+  return new SlangBigFloat{.value = slang::bigint::BigFloat(value->value, bits_for(digits))};
 }
 
 SlangBigFloat* slang_rt_bigfloat_clone(const SlangBigFloat* src) {

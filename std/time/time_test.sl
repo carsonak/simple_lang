@@ -131,17 +131,18 @@ fun texts_that_are_no_moment_are_errors() {
 
 /// A zone file with the changes of 2021 in central Europe, and the rule for
 /// later years.
+const BERLIN: [165]u8 = [
+    84, 90, 105, 102, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 14, 16, 0, 0, 67, 69, 84, 0,
+    84, 90, 105, 102, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 9, 0, 0, 0, 0, 96, 95, 213, 16, 0, 0,
+    0, 0, 97, 125, 234, 144, 1, 0, 0, 0, 14, 16, 0, 0, 0, 0, 28, 32, 1, 4, 67, 69, 84, 0,
+    67, 69, 83, 84, 0, 10, 67, 69, 84, 45, 49, 67, 69, 83, 84, 44, 77, 51, 46, 53, 46, 48,
+    44, 77, 49, 48, 46, 53, 46, 48, 47, 51, 10,
+];
+
 fun berlin() -> Zone {
-    const bytes: [165]u8 = [
-        84, 90, 105, 102, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 14, 16, 0, 0, 67, 69, 84, 0,
-        84, 90, 105, 102, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 9, 0, 0, 0, 0, 96, 95, 213, 16, 0, 0,
-        0, 0, 97, 125, 234, 144, 1, 0, 0, 0, 14, 16, 0, 0, 0, 0, 28, 32, 1, 4, 67, 69, 84, 0,
-        67, 69, 83, 84, 0, 10, 67, 69, 84, 45, 49, 67, 69, 83, 84, 44, 77, 51, 46, 53, 46, 48,
-        44, 77, 49, 48, 46, 53, 46, 48, 47, 51, 10,
-    ];
-    return match Zone.from_bytes("Berlin", bytes[..]) {
+    return match Zone.from_bytes("Berlin", BERLIN[..]) {
         Result.Ok(z) => z,
         Result.Err(e) => panic(f"{e}"),
     };
@@ -152,6 +153,22 @@ fun at(zone: *Zone, y: i64, mo: i64, d: i64, h: i64, mi: i64) -> Local {
     const date = Date.of(y, mo, d).unwrap_or(Date.from_days(0));
     const dt = DateTime.of(date, h, mi, 0).unwrap_or(DateTime.from_seconds(0, 0));
     return zone.resolve(dt);
+}
+
+@[test]
+fun a_zone_file_with_impossible_counts_is_broken() {
+    // Six counts of four bytes in each of the two headers.
+    for header <- [20, 74] {
+        for i <- 0..24 {
+            for wrong <- [0x7F as u8, 0x80, 0xFF] {
+                var bytes = BERLIN;
+                bytes[header + i] = wrong;
+                // The last byte of a count may still give a zone; that it returns is enough.
+                const result = Zone.from_bytes("Berlin", bytes[..]);
+                check(i % 4 == 3 or result.is_err());
+            }
+        }
+    }
 }
 
 @[test]

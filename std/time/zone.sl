@@ -373,6 +373,14 @@ fun block_size(b: []u8, at: usize, time_size: usize) -> usize {
     if at + 44 > b.len() {
         return 0;
     }
+    // Each count stands for at least a byte, so none can be larger than the file. The sum
+    // of what they stand for then fits in a number.
+    for i <- 0..6 as usize {
+        const n = read_be(b, at + 20 + i * 4, 4);
+        if n < 0 or n as usize > b.len() {
+            return 0;
+        }
+    }
     const isut = read_be(b, at + 20, 4) as usize;
     const isstd = read_be(b, at + 24, 4) as usize;
     const leaps = read_be(b, at + 28, 4) as usize;

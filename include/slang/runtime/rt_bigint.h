@@ -297,23 +297,23 @@ SlangBigRat* slang_rt_bigrat_neg(const SlangBigRat* a);
 /// @return Comparison sign.
 int32_t slang_rt_bigrat_cmp(const SlangBigRat* a, const SlangBigRat* b);
 
-/// @brief Creates a SlangBigFloat from a signed 64-bit integer with @p prec_bits precision.
+/// @brief Creates a SlangBigFloat from a signed 64-bit integer.
 /// @param value Integer value.
-/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @param digits Decimal digits of the precision (`<= 0` uses the default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t digits);
 
-/// @brief Creates a SlangBigFloat from an IEEE-754 double with @p prec_bits precision.
+/// @brief Creates a SlangBigFloat from an IEEE-754 double.
 /// @param value Double value.
-/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @param digits Decimal digits of the precision (`<= 0` uses the default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t digits);
 
-/// @brief Creates a SlangBigFloat from a SlangBigInt with @p prec_bits precision.
+/// @brief Creates a SlangBigFloat from a SlangBigInt.
 /// @param value Non-null SlangBigInt handle.
-/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @param digits Decimal digits of the precision (`<= 0` uses the default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t digits);
 
 /// @brief Clones an existing SlangBigFloat handle.
 /// @param src Source handle (`NULL` clones as zero).
