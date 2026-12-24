@@ -131,7 +131,7 @@ Ordinary code cannot use freed memory or race, because the compiler rejects it. 
 
 ## Other systems
 
-The tests run on one machine, but some mistakes only show on others. These find a part of them:
+Whoever runs the tests has one kind of machine, but some mistakes only show on others. These find a part of them:
 
 - `test_portability` reads the sources. Code may only ask for the architecture in a few files, and the functions that compiled programs call have the same types on every system.
 - `test_targets` compiles programs of `tests/lang` for ARM, RISC-V, s390x and 32-bit systems and lets LLVM verify them. With Clang it also compares how the runtime's C functions are declared with what Clang makes of their headers, for every architecture that is planned for. A new architecture is added to the list in `test_clang_signatures.cpp`.

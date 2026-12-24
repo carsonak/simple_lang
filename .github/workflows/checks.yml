@@ -11,13 +11,16 @@ on:
     branches: [main]
   pull_request:
 
-# A newer commit stops the checks of the one before it
+# A newer commit of a pull request stops the checks of the one before it. On main each push is
+# checked, since each is compared with what came before.
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.ref }}
+  group: checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
   contents: read
+  # To find the last run that passed
+  actions: read
 
 jobs:
   check:
@@ -87,9 +90,17 @@ jobs:
       - name: Check
         env:
           PARTS: ${{ matrix.parts }}
-          # What a pull request or a push changes
+          # What a pull request changes. On main, all that no passed run has seen yet, or a push
+          # that breaks nothing would hide the one before it, which did
           CHANGED_SINCE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
+          IS_PUSH: ${{ github.event_name == 'push' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ $IS_PUSH == true ]]; then
+            passed=$(gh run list --workflow checks.yml --branch main --event push \
+              --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+            [[ -z $passed ]] || export CHANGED_SINCE=$passed
+          fi
           # The first push of a branch and a forced one have no commit to compare with
           git cat-file -e "$CHANGED_SINCE^{commit}" 2> /dev/null || export CHANGED_SINCE=HEAD~1
           mise run ci
