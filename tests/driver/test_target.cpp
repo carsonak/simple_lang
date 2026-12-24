@@ -3,6 +3,7 @@
 
 #include "../support/temp_dir.hpp"
 #include "parsed_options.hpp"
+#include "processors.hpp"
 
 #include "slang/driver/driver.hpp"
 
@@ -19,6 +20,10 @@
 using slang::driver::Command;
 using slang::driver::DriverOptions;
 using slang::driver::Emit;
+using slang::driver_tests::kOtherArchitecture;
+using slang::driver_tests::kOtherProcessor;
+using slang::driver_tests::kOtherSystem;
+using slang::driver_tests::kThisSystem;
 
 namespace {
 
@@ -62,13 +67,14 @@ Outcome drive(Command command, Emit emit, const std::string& target, const std::
 } // namespace
 
 TEST_CASE("target: IR for another 64-bit system names it", "[driver][target]") {
-  const Outcome o = drive(Command::Build, Emit::Ir, "aarch64-linux-gnu");
+  const Outcome o = drive(Command::Build, Emit::Ir, kOtherSystem);
   REQUIRE(o.status == 0);
-  CHECK(o.out.contains("target triple = \"aarch64-unknown-linux-gnu\""));
+  CHECK(o.out.contains(std::string("target triple = \"") + kOtherArchitecture +
+                       "-unknown-linux-gnu\""));
   // The next build without --target is for this machine again.
   const Outcome host = drive(Command::Build, Emit::Ir, "");
   REQUIRE(host.status == 0);
-  CHECK(!host.out.contains("aarch64"));
+  CHECK(!host.out.contains(kOtherArchitecture));
 }
 
 TEST_CASE("target: sizes and alignments are those of the target", "[driver][target]") {
@@ -90,9 +96,9 @@ TEST_CASE("target: unknown, 32-bit and unusable choices are refused", "[driver][
   CHECK(typo.err.contains("did you mean 'aarch64'"));
 
   CHECK(drive(Command::Build, Emit::Ir, "armv7-linux-gnueabihf").status == 2);
-  CHECK(drive(Command::Run, Emit::Exe, "aarch64-linux-gnu").status == 2);
-  CHECK(drive(Command::Build, Emit::Ir, "aarch64-linux-gnu", "native").status == 2);
-  CHECK(drive(Command::Build, Emit::Ir, "aarch64-linux-gnu", "cortex-a76").status == 0);
+  CHECK(drive(Command::Run, Emit::Exe, kOtherSystem).status == 2);
+  CHECK(drive(Command::Build, Emit::Ir, kOtherSystem, "native").status == 2);
+  CHECK(drive(Command::Build, Emit::Ir, kOtherSystem, kOtherProcessor).status == 0);
 }
 
 TEST_CASE("target: a program for another system is linked with that system's runtime",
@@ -102,16 +108,19 @@ TEST_CASE("target: a program for another system is linked with that system's run
   std::error_code ec;
   fs::remove_all(dir, ec);
   const fs::path libraries = dir / "lib";
-  fs::create_directories(libraries / "aarch64-linux-gnu");
+  const fs::path for_other = libraries / kOtherSystem;
+  fs::create_directories(for_other);
   std::ofstream(dir / "main.sl") << "fun main() { println(\"hi\"); }\n";
-  // Stands in for a compiler that links for ARM: it writes down what it was asked to do.
+  // Stands in for a compiler that links for the other system: it writes down what it was asked to
+  // do.
   std::ofstream(dir / "linker") << "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"
                                 << (dir / "asked").string() << "'\n";
   fs::permissions(dir / "linker", fs::perms::owner_all);
   REQUIRE(::setenv("SLANG_LIB_DIR", libraries.c_str(), 1) == 0);
 
+  const std::string target_option = std::string("--target=") + kOtherSystem;
   const auto build = [&] {
-    auto opts = slang::driver_tests::parse({"build", "--target=aarch64-linux-gnu"});
+    auto opts = slang::driver_tests::parse({"build", target_option.c_str()});
     REQUIRE(opts.has_value());
     opts->input_files = {(dir / "main.sl").string()};
     opts->output_path = (dir / "program").string();
@@ -129,18 +138,18 @@ TEST_CASE("target: a program for another system is linked with that system's run
   const Outcome missing = build();
   CHECK(missing.status == 1);
   CHECK(missing.err.contains("libslang_rt.a"));
-  CHECK(missing.err.contains("aarch64-linux-gnu"));
+  CHECK(missing.err.contains(kOtherSystem));
   CHECK_FALSE(fs::exists(dir / "asked"));
 
-  std::ofstream(libraries / "aarch64-linux-gnu/libslang_rt.a") << "";
-  std::ofstream(libraries / "aarch64-linux-gnu/libslang_bigint.a") << "";
+  std::ofstream(for_other / "libslang_rt.a") << "";
+  std::ofstream(for_other / "libslang_bigint.a") << "";
   const Outcome linked = build();
   INFO(linked.err);
   CHECK(linked.status == 0);
   std::ifstream file(dir / "asked");
   const std::string asked{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-  CHECK(asked.contains((libraries / "aarch64-linux-gnu/libslang_rt.a").string() + "\n"));
-  CHECK(asked.contains((libraries / "aarch64-linux-gnu/libslang_bigint.a").string() + "\n"));
+  CHECK(asked.contains((for_other / "libslang_rt.a").string() + "\n"));
+  CHECK(asked.contains((for_other / "libslang_bigint.a").string() + "\n"));
   CHECK_FALSE(asked.contains((libraries / "libslang_rt.a").string() + "\n"));
 
   ::unsetenv("SLANG_LIB_DIR");
@@ -148,12 +157,7 @@ TEST_CASE("target: a program for another system is linked with that system's run
 }
 
 TEST_CASE("target: this machine written out is still this machine", "[driver][target]") {
-#if defined(__x86_64__)
-  const std::string here = "x86_64-linux-gnu";
-#else
-  const std::string here = "aarch64-linux-gnu";
-#endif
-  CHECK(drive(Command::Build, Emit::Ir, here, "native").status == 0);
+  CHECK(drive(Command::Build, Emit::Ir, kThisSystem, "native").status == 0);
 }
 
 TEST_CASE("target: --linker names a compiler and belongs to build", "[driver][target]") {

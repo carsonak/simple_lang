@@ -10,8 +10,8 @@ fun with_sse2() -> i64 {
 
 @[unsafe]
 fun main() {
-    if target_has("avx512f") {
-        // Dead branch pruned before type checking on baseline targets.
+    if target_has("neon") {
+        // Never on this processor, so the branch is dropped before its types are checked.
         _ = this_identifier_does_not_exist;
     }
     const ok = cpu_has("sse2") or cpu_has("neon");

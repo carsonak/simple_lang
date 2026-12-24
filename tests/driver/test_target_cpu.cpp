@@ -1,6 +1,7 @@
 /// @file
 /// @brief `--target-cpu`: which processor compiled code is made for.
 
+#include "processors.hpp"
 #include "std_program.hpp"
 
 #include "slang/codegen/target_cpu.hpp"
@@ -14,6 +15,9 @@
 using slang::driver::Command;
 using slang::driver::DriverOptions;
 using slang::driver::Emit;
+using slang::driver_tests::kMisspelledProcessor;
+using slang::driver_tests::kWideAddition;
+using slang::driver_tests::kWideProcessor;
 
 namespace {
 
@@ -73,16 +77,18 @@ int built_for(const std::string& name, const std::string& cpu, const std::string
 } // namespace
 
 TEST_CASE("The target CPU chooses the registers code may use", "[driver][target]") {
-  // x86-64 without extensions has 16-byte vectors only; x86-64-v3 has AVX2.
-  const std::string ymm = "objdump -d --no-show-raw-insn program | grep -q 'vpaddq.*%ymm'";
-  CHECK(built_for("slang_target_base", "", "! " + ymm) == 0);
-  CHECK(built_for("slang_target_v3", "x86-64-v3", ymm) == 0);
+  // Prints where it finds them. The runtime and what else is linked must have none either.
+  const std::string has_wide =
+      std::string("objdump -d --no-show-raw-insn program | awk '/>:$/ { name = $2 } /") +
+      kWideAddition + "/ { print name, $0; found = 1 } END { exit !found }'";
+  CHECK(built_for("slang_target_base", "", "! " + has_wide) == 0);
+  CHECK(built_for("slang_target_wide", kWideProcessor, has_wide) == 0);
 }
 
 TEST_CASE("A target CPU that LLVM does not know is rejected", "[driver][target]") {
   std::string err;
-  CHECK(check_cpu("x86-64-v9", err) != 0);
-  CHECK(err.contains("unknown CPU 'x86-64-v9'"));
+  CHECK(check_cpu(kMisspelledProcessor, err) != 0);
+  CHECK(err.contains(std::string("unknown CPU '") + kMisspelledProcessor + "'"));
   CHECK(err.contains("did you mean"));
   REQUIRE(slang::codegen::select_target_cpu("").has_value());
 }
