@@ -239,7 +239,7 @@ std::string Generics::instantiate_generic_fun(const std::string& base_name,
   if (!Bounds(a_).check_generic_bounds(tmpl.ast->generics, gargs, tmpl.module_prefix, span))
     return {};
 
-  const std::string mangled = a_.mod_.types.mangle(base_name, gargs);
+  std::string mangled = a_.mod_.types.mangle(base_name, gargs);
   if (a_.fn_sigs_.contains(mangled))
     return mangled;
   if (is_endless(base_name, gargs, span))

@@ -42,7 +42,7 @@ void ModuleAnalyzer::declare_parts_of(TypeId type) {
     return;
   std::set<TypeId> seen;
   std::vector<TypeId> open{type};
-  const auto declare = [this](std::string name) {
+  const auto declare = [this](const std::string& name) {
     if (struct_name_to_id_.contains(name) ? struct_decls_.contains(name)
                                           : enum_decls_.contains(name))
       declare_contents(name);
@@ -55,11 +55,12 @@ void ModuleAnalyzer::declare_parts_of(TypeId type) {
     // By value, since declaring something adds types.
     const auto kind = mod_.types.get(next).kind;
     if (const auto* st = std::get_if<StructType>(&kind)) {
-      declare(mod_.structs[st->struct_id].name);
+      // A copy of the name, since declaring fills in the very struct that has it.
+      declare(std::string(mod_.structs[st->struct_id].name));
       for (const HirStructField& field : mod_.structs[st->struct_id].fields)
         open.push_back(field.type);
     } else if (const auto* et = std::get_if<EnumType>(&kind)) {
-      declare(mod_.enums[et->enum_id].name);
+      declare(std::string(mod_.enums[et->enum_id].name));
       for (const HirEnumVariant& variant : mod_.enums[et->enum_id].variants)
         open.insert(open.end(), variant.payload.begin(), variant.payload.end());
     } else if (const auto* array = std::get_if<ArrayType>(&kind)) {

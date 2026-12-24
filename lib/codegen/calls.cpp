@@ -349,6 +349,7 @@ std::optional<llvm::Value*> CallEmitter::emit_big_builtin(const HirCall& call) {
   }
   if (hir::is_bigfloat_method(call.callee_name)) {
     std::vector<llvm::Value*> numbers;
+    numbers.reserve(call.args.size());
     for (const auto& arg : call.args)
       numbers.push_back(e_.emit_borrow(arg.get()));
     return e_.builder_.CreateCall(e_.rt_fn_named(call.callee_name), numbers);

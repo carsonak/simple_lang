@@ -120,7 +120,7 @@ BigInt to_whole(double value, std::optional<std::uint32_t> bits, bool is_signed)
     if (!bits)
       return number;
     const BigInt end = BigInt(1) << (is_signed ? *bits - 1 : *bits);
-    const BigInt least = is_signed ? -end : BigInt(0);
+    BigInt least = is_signed ? -end : BigInt(0);
     if (number < least)
       return least;
     return number >= end ? end - BigInt(1) : number;
