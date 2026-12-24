@@ -42,8 +42,16 @@ enum class Use {
 
 /// @brief Set of bindings that may have been moved at a program point.
 struct Flow {
-  std::vector<bool> moved; ///< Indexed by LocalId.
+  std::vector<bool> moved; ///< Indexed by LocalId; empty when no path ever got here.
   bool reachable = false;  ///< `false` when no path gets here.
+
+  /// @brief Notes whether a variable was moved. Without a path there is nothing to note.
+  /// @param id The variable.
+  /// @param is_moved `false` when it gets a value.
+  void set_moved(LocalId id, bool is_moved) {
+    if (id < moved.size())
+      moved[id] = is_moved;
+  }
 
   /// @brief Joins the state of another path into this one.
   /// @param other State at the end of the other path.
@@ -299,8 +307,7 @@ void OwnershipPass::bind_local(LocalId id, bool owned) {
     return;
   auto& loc = fn_->locals[id];
   loc.needs_drop = type_needs_drop(mod_, loc.type) && (owned || is_clonable(loc.type));
-  if (id < flow_.moved.size())
-    flow_.moved[id] = false;
+  flow_.set_moved(id, false);
 }
 
 bool OwnershipPass::is_clonable(TypeId type) const {
@@ -385,7 +392,7 @@ void OwnershipPass::visit_stmt_kind(HirAssign& s) {
   } else if (lref != nullptr) {
     visit(s.value, Use::Consume);
     if (lref->local_id < flow_.moved.size())
-      flow_.moved[lref->local_id] = false;
+      flow_.set_moved(lref->local_id, false);
   } else {
     visit(s.value, Use::Consume);
     visit(s.target, Use::Borrow);
@@ -443,7 +450,7 @@ void OwnershipPass::visit_stmt_kind(HirFor& f) {
         (f.condition != nullptr || f.mode == HirFor::Mode::Range))
       normal_exit.merge(flow_);
     if (f.item_local.has_value())
-      flow_.moved[*f.item_local] = false;
+      flow_.set_moved(*f.item_local, false);
     visit_block(f.body.get());
     flow_.merge(frames_.back().continues);
     if (f.post != nullptr)
@@ -457,7 +464,7 @@ void OwnershipPass::visit_stmt_kind(HirFor& f) {
   const auto retire_item = [&](Flow& state) {
     if (state.reachable && f.item_local.has_value() &&
         type_needs_drop(mod_, fn_->locals[*f.item_local].type))
-      state.moved[*f.item_local] = true;
+      state.set_moved(*f.item_local, true);
   };
 
   flow_ = std::move(normal_exit);
@@ -523,7 +530,7 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>& expr, HirLocalRef& ref,
       ref.is_move = false;
       return;
     }
-    flow_.moved[id] = true;
+    flow_.set_moved(id, true);
     return;
   }
   if (use == Use::Borrow)
@@ -533,7 +540,7 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>& expr, HirLocalRef& ref,
     return;
   if (use == Use::Exit && loc.needs_drop) {
     ref.is_move = true;
-    flow_.moved[id] = true;
+    flow_.set_moved(id, true);
   } else if (is_clonable(loc.type)) {
     wrap_clone(expr);
   } else if (!loc.needs_drop) {
