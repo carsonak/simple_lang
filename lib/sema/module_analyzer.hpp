@@ -214,6 +214,7 @@ public:
 
   /// @brief Declares all that @p type is made of, for questions about its values that come up while
   ///        the declarations are still gone through, such as whether it has a destructor.
+  /// @param type Any type.
   void declare_parts_of(TypeId type);
 
   /// @brief `populate_concrete_struct`.

@@ -11,7 +11,7 @@ A loan **ends** when its target is changed, moved, destroyed, or lent as `*mut` 
 A loan points into one of these:
 
 | Kind | Target | It ends |
-|---|---|---|
+| --- | --- | --- |
 | `Local` | A variable | With its block |
 | `Temp` | A temporary with a destructor | With its statement, or with the variable that was made to point at it |
 | `Frame` | A temporary without one | With the function, or with the round of the loop |
@@ -25,7 +25,7 @@ A loan points into one of these:
 A new kind of expression or statement needs a row here, and a program for each cell in `tests/lang/references/`. An empty cell is a promise that nothing happens.
 
 | Construct | Uses | Ends or stores |
-|---|---|---|
+| --- | --- | --- |
 | Reading a variable or part | The loans of the value | `*mut` loans on that part |
 | `x = v` | `v`; what the destructor of the old value uses | Every loan on `x`; `x` then holds the loans of `v` |
 | `p.f = v`, `x[i] = v` | `v` | Loans on what was in that place; the place holds those of `v` as well as its old ones |

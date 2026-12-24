@@ -73,6 +73,7 @@ struct Loan {
 
   /// @brief Returns whether the loan is on a place that can be followed: not on the memory of a
   ///        region, which many values share, and not on something that is no reference.
+  /// @return `true` when uses of the place can be compared with it.
   [[nodiscard]] bool is_place() const {
     return kind == OriginKind::Local || kind == OriginKind::Outside || kind == OriginKind::Temp ||
            kind == OriginKind::Frame;

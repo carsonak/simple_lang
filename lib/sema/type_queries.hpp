@@ -7,8 +7,8 @@
 #include "name_lookup.hpp"
 
 #include <optional>
-#include <string_view>
 #include <set>
+#include <string_view>
 
 namespace slang::sema {
 
@@ -34,6 +34,7 @@ struct TypeQueries : NameLookup {
   ///        variants of other enums are called.
   /// @param type Any type.
   /// @param name `Option` or `Result`.
+  /// @return `true` for that enum with any type arguments.
   [[nodiscard]] bool is_core_enum(TypeId type, std::string_view name) const;
 
   /// @brief Returns the error type when @p type is a `std.core.Result`.

@@ -61,8 +61,9 @@ public:
     return is_exact_ && length_ < other.length_ && overlaps(other);
   }
 
-  /// @brief Returns whether both name the same part.
+  /// @brief Tests whether both name the same part.
   /// @param other The other path.
+  /// @return `true` when neither names more or less than the other.
   [[nodiscard]] bool same_part(const FieldPath& other) const {
     return length_ == other.length_ && overlaps(other);
   }

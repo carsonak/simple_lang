@@ -13,6 +13,8 @@
 namespace slang::sema {
 
 /// @brief Tests whether an operator compares, so that its result is a `bool` whatever it is given.
+/// @param op The operator.
+/// @return `true` for `==`, `<` and the others like them.
 [[nodiscard]] bool is_comparison(ast::BinaryOp op);
 
 /// @brief Keeps what a type with @p bits bits can hold, as `as` and `<<` do in a program.

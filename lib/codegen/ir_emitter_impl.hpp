@@ -798,6 +798,7 @@ public:
   /// @param src The integer.
   /// @param type The float type.
   /// @param is_unsigned Whether its highest bit is no sign.
+  /// @return The float.
   llvm::Value* emit_wide_to_float(llvm::Value* src, llvm::Type* type, bool is_unsigned);
 
   /// @brief `emit_cast`.
