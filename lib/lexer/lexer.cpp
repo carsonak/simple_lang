@@ -9,10 +9,12 @@
 #include "slang/diag/codes.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/logger.hpp"
+#include "slang/support/utf8.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -100,7 +102,7 @@ std::span<const std::string_view> keywords() noexcept {
 
 Lexer::Lexer(const source::SourceBuffer& buffer, diag::DiagnosticEngine& diag,
              support::Logger* logger, LexerOptions options) noexcept
-    : reader_(buffer), diag_(diag), logger_(logger), options_(options) {}
+    : text_(buffer.content()), reader_(buffer), diag_(diag), logger_(logger), options_(options) {}
 
 void Lexer::skip_whitespace() {
   while (auto ch = reader_.peek()) {
@@ -362,10 +364,17 @@ Token Lexer::lex_operator_or_punct(source::SourceLocation start, char first) {
   default: {
     // A character beyond ASCII is shown whole, and all its bytes go.
     std::string text(1, first);
-    if (const auto size = decode_after(first, reader_, 0).size; size > 1)
-      take(text, size - 1);
-    diag_.report(Code::L0006, support::format("unexpected character '{}'", text),
-                 source::SourceSpan{start, text.size()});
+    char32_t character = static_cast<unsigned char>(first);
+    if (const CodePoint whole = decode_after(first, reader_, 0); whole.size > 1) {
+      take(text, whole.size - 1);
+      character = whole.value;
+    }
+    const LookAlike like = look_alike(character);
+    diag_.report(Code::L0006,
+                 like.is_visible ? support::format("unexpected character '{}'", text)
+                                 : support::format("unexpected invisible character U+{:04X}",
+                                                   static_cast<std::uint32_t>(character)),
+                 source::SourceSpan{start, text.size()}, std::string(like.hint));
     return make_token(TokenKind::Invalid, start, std::move(text));
   }
   }
@@ -454,6 +463,18 @@ Token Lexer::next_token() {
 std::vector<Token> Lexer::tokenize_all() {
   support::ScopedPhaseTimer timer(logger_, support::LogCategory::Lexer, "tokenize_all");
   std::vector<Token> tokens;
+
+  // One error for the whole file: nothing after the wrong byte would make sense.
+  if (const auto wrong = support::find_invalid_utf8(text_)) {
+    while (reader_.location().offset < *wrong)
+      reader_.advance();
+    diag_.report(Code::L0006,
+                 support::format("this file is not UTF-8: it has the byte 0x{:02X}",
+                                 static_cast<unsigned char>(text_[*wrong])),
+                 source::SourceSpan{reader_.location(), 1}, "save it as UTF-8 in your editor");
+    tokens.push_back(make_token(TokenKind::EndOfFile, reader_.location()));
+    return tokens;
+  }
 
   while (true) {
     Token tok = next_token();

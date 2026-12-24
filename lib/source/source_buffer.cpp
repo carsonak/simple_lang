@@ -9,6 +9,9 @@ namespace slang::source {
 
 SourceBuffer::SourceBuffer(std::string name, std::string content, std::uint32_t file_id)
     : name_(std::move(name)), content_(std::move(content)), file_id_(file_id) {
+  // Some editors put a byte order mark in front. It is no part of the text.
+  if (content_.starts_with("\xEF\xBB\xBF"))
+    content_.erase(0, 3);
   // Line 1 always starts at byte offset 0; each '\n' begins the next line.
   line_starts_.push_back(0);
   for (std::size_t i = 0; i < content_.size(); ++i) {

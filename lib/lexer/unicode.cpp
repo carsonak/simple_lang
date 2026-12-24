@@ -181,6 +181,45 @@ std::string mixed_scripts(std::string_view name) {
   return {};
 }
 
+LookAlike look_alike(char32_t c) noexcept {
+  switch (c) {
+  case U'\u201C':
+  case U'\u201D':
+  case U'\u201E':
+  case U'\u00AB':
+  case U'\u00BB':
+    return {.hint = "write '\"' around a text"};
+  case U'\u2018':
+  case U'\u2019':
+    return {.hint = "write '\\'' around a character"};
+  case U'\u2212':
+  case U'\u2013':
+  case U'\u2014':
+    return {.hint = "write '-' for minus"};
+  case U'\u00D7':
+    return {.hint = "write '*' to multiply"};
+  case U'\u2260':
+    return {.hint = "write '!='"};
+  case U'\u2264':
+    return {.hint = "write '<='"};
+  case U'\u2265':
+    return {.hint = "write '>='"};
+  case U'\u00A0':
+  case U'\u202F':
+  case U'\u3000':
+    return {.is_visible = false, .hint = "it looks like a space; write one instead"};
+  default:
+    break;
+  }
+  const bool is_control = c < 0x20 || (c >= 0x7F && c < 0xA0);
+  const bool is_hidden = c == 0xAD || (c >= 0x2000 && c <= 0x200F) ||
+                         (c >= 0x2028 && c <= 0x202E) || (c >= 0x205F && c <= 0x206F) ||
+                         c == 0xFEFF;
+  if (is_control || is_hidden)
+    return {.is_visible = false, .hint = "delete it; if you cannot find it, write the line again"};
+  return {};
+}
+
 std::string_view unicode_version() noexcept {
   return kUnicodeVersion;
 }

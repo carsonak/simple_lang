@@ -43,7 +43,7 @@ class SourceBuffer {
 public:
   /// @brief Constructs a source buffer and builds its line-start offset index.
   /// @param name Display filename or virtual buffer name (e.g., `"<stdin>"`).
-  /// @param content Full UTF-8 / byte content of the source unit.
+  /// @param content Everything in the file; a byte order mark in front is left out.
   /// @param file_id Number that tells this file from others of one compilation.
   SourceBuffer(std::string name, std::string content, std::uint32_t file_id = 0);
 

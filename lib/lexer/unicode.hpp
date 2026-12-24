@@ -50,6 +50,17 @@ struct CodePoint {
 /// @note Only Cyrillic beside Latin or Greek counts; see the definition.
 [[nodiscard]] std::string mixed_scripts(std::string_view name);
 
+/// @brief How to report a character that starts no token.
+struct LookAlike {
+  bool is_visible = true;     ///< Whether it can be seen in an editor.
+  std::string_view hint = {}; ///< What was meant, for the characters that copied text brings.
+};
+
+/// @brief Describes a character that programs get from copied text.
+/// @param c The character.
+/// @return What a report on it needs.
+[[nodiscard]] LookAlike look_alike(char32_t c) noexcept;
+
 /// @brief The version of Unicode the tables come from.
 /// @return For example "17.0.0".
 [[nodiscard]] std::string_view unicode_version() noexcept;

@@ -356,3 +356,50 @@ TEST_CASE("A character that starts no token is shown whole", "[lexer][unicode]")
   CHECK(toks[1].lexeme == "\xE2\x82\xAC");
   CHECK(toks[2].kind == TokenKind::Integer);
 }
+
+TEST_CASE("An invisible character is reported by its number", "[lexer][unicode]") {
+  // A zero-width space, a no-break space, and the bell.
+  for (const std::string text : {"a\xE2\x80\x8B b", "a\xC2\xA0 b", "a\x07 b"}) {
+    DiagnosticEngine diag;
+    const auto toks = lex_text(text, diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    CHECK(diag.diagnostics()[0].code == Code::L0006);
+    CHECK(diag.diagnostics()[0].message.contains("U+"));
+    CHECK_FALSE(diag.diagnostics()[0].message.contains(text.substr(1, text.size() - 3)));
+    CHECK(toks.size() == 4);
+  }
+}
+
+TEST_CASE("A byte order mark in front of a program is left out", "[lexer][unicode]") {
+  DiagnosticEngine diag;
+  const auto toks = lex_text("\xEF\xBB\xBF"
+                             "a",
+                             diag);
+  CHECK(diag.diagnostics().empty());
+  REQUIRE(toks.size() == 2);
+  CHECK(toks[0].span.start.column == 1);
+  // Anywhere else it is a character like others.
+  (void)lex_text("a \xEF\xBB\xBF b", diag);
+  CHECK(diag.error_count() == 1);
+}
+
+TEST_CASE("A file that is not UTF-8 is reported once, wherever its first wrong byte is",
+          "[lexer][unicode]") {
+  // Latin-1 in a character, a text, a comment and a name; a surrogate, an overlong form, a number
+  // past the last character, and a character that is cut off.
+  for (const std::string text :
+       {"match c { '\xE9' => 1 }", "\"\xE9t\xE9\"", "// caf\xE9\n1", "caf\xE9 = 1",
+        "'\xED\xA0\x80'", "'\xC0\xAF'", "'\xF4\x90\x80\x80'", "'\xE2\x82"}) {
+    CAPTURE(text);
+    DiagnosticEngine diag;
+    const auto toks = lex_text(text, diag);
+    REQUIRE(diag.diagnostics().size() == 1);
+    CHECK(diag.diagnostics()[0].code == Code::L0006);
+    CHECK(static_cast<unsigned char>(text[diag.diagnostics()[0].span.start.offset]) >= 0x80);
+    REQUIRE(toks.size() == 1);
+    CHECK(toks[0].kind == TokenKind::EndOfFile);
+  }
+  DiagnosticEngine diag;
+  CHECK(lex_text("'\xED\x9F\xBF' '\xF4\x8F\xBF\xBF'", diag).size() == 3);
+  CHECK(diag.diagnostics().empty());
+}
