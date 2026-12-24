@@ -111,7 +111,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0062](S0062.md) | interface used as the type of a value |
 | [S0063](S0063.md) | interface that cannot be a value |
 | [S0064](S0064.md) | range with a step of zero |
-| [S0065](S0065.md) | struct in an extern signature without '@[layout(c)]' |
+| [S0065](S0065.md) | struct in an extern signature without '@[layout(C)]' |
 | [S0066](S0066.md) | pointer that only reads made into one that writes |
 | [S0067](S0067.md) | value that cannot be passed to another language |
 

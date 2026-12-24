@@ -423,7 +423,7 @@ You can skip this section and the next until you care about memory or talk to ot
 ```slang run
 struct Mixed { flag: bool; count: i64; small: u8; }
 
-@[layout(c)]
+@[layout(C)]
 struct AsWritten { flag: bool; count: i64; small: u8; }
 
 fun main() {
@@ -435,7 +435,7 @@ fun main() {
 16 24 8
 ```
 
-The program does not notice: fields are still printed, compared and destroyed as they are written. `@[layout(c)]` keeps the written order in memory too, as the language C does. A struct that is passed to a C function needs it.
+The program does not notice: fields are still printed, compared and destroyed as they are written. `@[layout(C)]` keeps the written order in memory too, as the language C does. A struct that is passed to a C function needs it.
 
 `slangc build --emit=layout` prints where each field is stored, for every struct and enum of a program, and how many bytes each function needs on the stack:
 

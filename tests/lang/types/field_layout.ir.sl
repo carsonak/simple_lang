@@ -1,8 +1,8 @@
 //@ rule: type.field_order
 // Fields are stored largest alignment first, so `Mixed` needs 24 bytes, not
-// 32; `@[layout(c)]` keeps the written order.
+// 32; `@[layout(C)]` keeps the written order.
 struct Mixed { a: u8; b: i64; c: u8; d: i64; }
-@[layout(c)]
+@[layout(C)]
 struct Kept { a: u8; b: i64; c: u8; }
 // CHECK-DAG: %Mixed = type { i64, i64, i8, i8 }
 // CHECK-DAG: %Kept = type { i8, i64, i8 }

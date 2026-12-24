@@ -120,7 +120,7 @@ Compiler directives use `@[...]` (leaving bare `@` and `@(...)` free for call op
 - `@[intrinsic("name")]` — binds a `std` declaration to a compiler/LLVM intrinsic (e.g., `region_alloc_bytes`, `atomic_load`, `atomic_swap`).
 - `@[unsafe]` — marks a function permitted to use the raw memory builtins, use a `RawPtr`, cast to pointers, or call `extern "C"` functions (`S0038`). Its author guarantees that it is correct; any code may call it.
 - `@[no_profile]` — excludes a hot runtime/helper function from `--instrument-functions` entry/exit tracing.
-- `@[layout(c)]` — keeps the written field order, as C does, for structs that cross to C.
+- `@[layout(C)]` — keeps the written field order, as C does, for structs that cross to C.
 
 ---
 

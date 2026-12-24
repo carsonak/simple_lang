@@ -1,8 +1,8 @@
 //@ rule: fun.c_values
-@[layout(c)]
+@[layout(C)]
 struct Lanes { all: Simd![f32, 4]; }
 
-@[layout(c)]
+@[layout(C)]
 struct Named { id: i32; name: RawPtr; small: [3]u8; next: *i32; }
 
 packed struct Flags { on: bool; mode: u7; }

@@ -7,7 +7,7 @@ extern "C" fun slang_rt_string_grow(text: *mut String, min_cap: u64);
 /// `String(text)` copies `text`, `f"..."` makes one, and `s as str` or `s[..]`
 /// lends either. It takes no memory while it is empty.
 @[coroutines(any)]
-@[layout(c)]
+@[layout(C)]
 pub struct String {
     data: RawPtr;
     length: usize;

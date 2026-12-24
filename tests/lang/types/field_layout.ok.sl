@@ -1,5 +1,5 @@
 //@ rule: type.layout_c
-@[layout(c)]
+@[layout(C)]
 struct Point { x: i32; flag: u8; y: i32; }
 extern "C" fun slang_rt_mem_set(dst: *mut Point, val: i32, n: i64);
 @[unsafe]

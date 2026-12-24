@@ -56,7 +56,7 @@ struct HirStruct {
   std::string name = {};  ///< Canonical (or mangled monomorphic) name.
   bool is_pub = false;    ///< Public visibility flag.
   bool is_packed = false; ///< Bit-packed layout flag.
-  /// Marked `@[layout(c)]`: its fields are stored in the declared order.
+  /// Marked `@[layout(C)]`: its fields are stored in the declared order.
   bool keeps_order = false;
   /// Marked `@[cell]`: a `*T` is enough to change it.
   bool is_cell = false;

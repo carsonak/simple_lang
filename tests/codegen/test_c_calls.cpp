@@ -106,12 +106,12 @@ CBig test_c_make_big(std::int64_t a, double b) {
 namespace {
 
 constexpr const char* kDeclarations = R"(
-@[layout(c)] struct Pair { x: f32; y: f32; }
-@[layout(c)] struct Mixed { count: i32; ratio: f32; scale: f64; }
-@[layout(c)] struct ThreeFloats { x: f32; y: f32; z: f32; }
-@[layout(c)] struct Bytes { bytes: [5]u8; }
-@[layout(c)] struct TwoWords { low: i64; high: i64; }
-@[layout(c)] struct Big { a: i64; b: f64; c: Pair; }
+@[layout(C)] struct Pair { x: f32; y: f32; }
+@[layout(C)] struct Mixed { count: i32; ratio: f32; scale: f64; }
+@[layout(C)] struct ThreeFloats { x: f32; y: f32; z: f32; }
+@[layout(C)] struct Bytes { bytes: [5]u8; }
+@[layout(C)] struct TwoWords { low: i64; high: i64; }
+@[layout(C)] struct Big { a: i64; b: f64; c: Pair; }
 extern "C" fun test_c_pair(p: Pair, after: f32) -> i64;
 extern "C" fun test_c_mixed(m: Mixed) -> i64;
 extern "C" fun test_c_bytes(b: Bytes, after: i64) -> i64;

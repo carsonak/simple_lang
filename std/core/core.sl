@@ -50,6 +50,7 @@ pub fun out_of_regions![T](value: T) -> T {
 /// Region memory goes away with its region. The region's generation is recorded
 /// so that using a container afterwards traps instead of reading freed memory.
 @[coroutines(any)]
+@[layout(C)]
 pub struct Arena {
     reg: RawPtr;
     gen: u64;
