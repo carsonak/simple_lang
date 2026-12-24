@@ -1,6 +1,6 @@
 //@ rule: type.c_types
-//@ flags: --target=i686-linux-gnu
+//@ flags: --target=aarch64-linux-gnu
 import std.c;
-// Here a long has 32 bits.
-fun long(number: i64) -> c.Long { return number; } //~ S0010
-fun main() { _ = long(1); }
+// On Linux for ARM a plain char has no sign.
+fun letter(number: i8) -> c.Char { return number; } //~ S0010
+fun main() { _ = letter(1); }

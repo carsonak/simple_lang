@@ -2,7 +2,7 @@
 
 ## 9. Systems & Processors
 
-`slangc` makes programs for the system that it runs on, and for one of the systems below with `--target=<triple>`.
+`slangc` makes programs for the system that it runs on, and for one of the systems below with `--target=<triple>`. `slangc check --target=<triple>` looks for errors as on that system, without its runtime or a linker.
 
 - **Levels.** The tests run on a *tested* system with every change. For a *checked* one, tests look at the code that is made for it, but its programs are not run. For an *untried* one, LLVM can make code, and nobody has looked: `slangc` says so with a warning, or an error with `--deny-warnings`. Every system that is not in the table is untried, among them macOS and Windows.
 

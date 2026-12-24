@@ -102,10 +102,10 @@ inline constexpr std::array kOptions{
                "Report data races (much slower)"},
     OptionInfo{"-O", "0|1|2|3", kGenerating, "How much to optimise (default -O0)"},
     OptionInfo{"-g", "", kGenerating, "Add debug information"},
-    OptionInfo{"--target", "triple", kGenerating,
+    OptionInfo{"--target", "triple", kCompiling,
                "System to make code for, such as aarch64-linux-gnu (default: this "
                "one); a program for another one needs its runtime and a linker"},
-    OptionInfo{"--target-cpu", "name|native", kGenerating,
+    OptionInfo{"--target-cpu", "name|native", kCompiling,
                "Processor to make code for (default x86-64 on x86-64; native "
                "for this machine's, which may not run elsewhere)"},
     OptionInfo{"--linker", "compiler", bit(Command::Build),

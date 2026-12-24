@@ -71,6 +71,8 @@ TEST_CASE("target: IR for another 64-bit system names it", "[driver][target]") {
   REQUIRE(o.status == 0);
   CHECK(o.out.contains(std::string("target triple = \"") + kOtherArchitecture +
                        "-unknown-linux-gnu\""));
+  // Looking for errors needs neither a runtime nor a linker of that system.
+  CHECK(drive(Command::Check, Emit::Exe, kOtherSystem).status == 0);
   // The next build without --target is for this machine again.
   const Outcome host = drive(Command::Build, Emit::Ir, "");
   REQUIRE(host.status == 0);

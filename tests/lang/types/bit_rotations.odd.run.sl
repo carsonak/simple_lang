@@ -1,5 +1,5 @@
 //@ rule: number.bits
-//@ matrix: level=O0,O3
+//@ matrix: level=0,3
 // Widths that are no power of two, also above 128 bits, and counts below zero.
 fun main() {
     const small: i6 = 1;
