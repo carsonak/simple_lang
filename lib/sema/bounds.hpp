@@ -59,9 +59,10 @@ public:
   [[nodiscard]] std::map<TypeId, TypeId> interface_env(const Bound& bound);
 
   /// @brief Spells a method signature for a diagnostic.
-  /// @param params Input parameter.
-  /// @param ret Input parameter.
-  /// @return Computed result.
+  /// @param params Types of the parameters.
+  /// @param ret Type of the result.
+  /// @param is_variadic Whether it ends in `...`, as a C function can.
+  /// @return Such as `(i64, str) -> bool`.
   [[nodiscard]] std::string signature_text(std::span<const TypeId> params, TypeId ret,
                                            bool is_variadic = false) const;
 

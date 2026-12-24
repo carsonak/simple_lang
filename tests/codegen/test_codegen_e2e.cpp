@@ -25,6 +25,8 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -261,6 +263,20 @@ pub fun sum_pair(p: Pair) -> i64 {
   const auto v1_path = tmp_dir / "slang_test_v1.slmod";
   REQUIRE(write_slmod_file(v1, v1_path).has_value());
   CHECK_FALSE(read_slmod_file(v1_path).has_value());
+
+  // A damaged file that promises billions of functions is refused, without memory for them.
+  std::fstream damaged(v2_path, std::ios::in | std::ios::out | std::ios::binary);
+  const std::string name = "std.demo.make";
+  const std::string bytes((std::istreambuf_iterator<char>(damaged)), {});
+  const std::size_t name_at = bytes.find(name);
+  REQUIRE(name_at != std::string::npos);
+  // The number of functions stands before the length of the first name.
+  damaged.clear();
+  damaged.seekp(static_cast<std::streamoff>(name_at - (2 * sizeof(std::uint32_t))));
+  damaged.write("\xFF\xFF\xFF\xFF", 4);
+  damaged.close();
+  CHECK_FALSE(read_slmod_file(v2_path).has_value());
+
   std::filesystem::remove(v2_path);
   std::filesystem::remove(v1_path);
 

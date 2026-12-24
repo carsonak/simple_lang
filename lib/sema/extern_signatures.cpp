@@ -157,7 +157,8 @@ void check_extern_signature(ModuleAnalyzer& sema, const FnSig& sig) {
     (void)check_value(sema, sig.param_types[i], sig.ast->params[i].span, false, is_for_the_runtime);
 }
 
-std::unique_ptr<HirExpr> as_variadic_argument(ModuleAnalyzer& sema, std::unique_ptr<HirExpr> arg) {
+std::unique_ptr<hir::HirExpr> as_variadic_argument(ModuleAnalyzer& sema,
+                                                   std::unique_ptr<hir::HirExpr> arg) {
   const auto& kind = sema.mod_.types.get(arg->type).kind;
   if (std::holds_alternative<ErrorType>(kind))
     return arg;

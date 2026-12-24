@@ -227,8 +227,10 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     return e_.builder_.CreateICmpNE(r, llvm::ConstantInt::get(e_.i32_ty_, 0));
   }
   if (call.callee_name == "slang_rt_task_done_within") {
-    return TaskEmitter(e_).emit_done_within(e_.emit_borrow(call.args[0].get()),
-                                            e_.emit_expr(call.args[1].get()));
+    // One after the other: C++ does not say which argument of a call it computes first.
+    llvm::Value* task = e_.emit_borrow(call.args[0].get());
+    llvm::Value* limit = e_.emit_expr(call.args[1].get());
+    return TaskEmitter(e_).emit_done_within(task, limit);
   }
   if (call.callee_name == "slang_rt_task_cancel" && !call.args.empty()) {
     TaskEmitter(e_).emit_cancel(e_.emit_expr(call.args[0].get()));

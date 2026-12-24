@@ -60,7 +60,9 @@ void slang_rt_text_cut(const uint8_t* ptr, int64_t len, int64_t at, const char* 
 uint64_t slang_rt_hash_seed(void) {
   static const uint64_t kSeed = [] {
     uint64_t value = 0;
-    slang_rt_os_getrandom(reinterpret_cast<uint8_t*>(&value), sizeof value);
+    // Without random numbers, the time still differs from run to run, though it can be guessed.
+    if (slang_rt_os_getrandom(reinterpret_cast<uint8_t*>(&value), sizeof value) != sizeof value)
+      value = static_cast<uint64_t>(slang_rt_os_clock_ns());
     return value;
   }();
   return kSeed;

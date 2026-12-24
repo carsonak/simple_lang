@@ -70,6 +70,7 @@ public:
   void end_watch();
 
   /// @brief Whether the monitor has found the present turn stuck. For any thread.
+  /// @return True until the turn ends.
   [[nodiscard]] bool is_stuck() const noexcept {
     return (turn_.load(std::memory_order_relaxed) & kStuck) != 0;
   }
