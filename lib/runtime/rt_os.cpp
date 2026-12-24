@@ -3,6 +3,8 @@
 
 #include "slang/runtime/rt_os.h"
 
+#include "coro/descriptor.hpp"
+#include "coro/system_io.hpp"
 #include "coro/worker.hpp"
 
 #include "slang/runtime/rt_string.h"
@@ -50,6 +52,22 @@ template <typename Call> int64_t retry_eintr(Call call) noexcept {
       return static_cast<int64_t>(rc);
     if (errno != EINTR)
       return -errno;
+  }
+}
+
+/// @brief Like retry_eintr(), but waits where the call would have if another program had not told
+///        the open file, such as a terminal, not to block.
+/// @param fd Descriptor that @p call uses.
+/// @param side Whether it reads or writes.
+/// @param call As for retry_eintr().
+/// @return Non-negative result of @p call, or `-errno`.
+template <typename Call>
+int64_t retry_until_ready(int fd, slang::rt::Side side, Call call) noexcept {
+  for (;;) {
+    const int64_t result = retry_eintr(call);
+    if (result != -EAGAIN) // on Linux and macOS, also EWOULDBLOCK
+      return result;
+    slang::rt::wait_until_ready(fd, side);
   }
 }
 
@@ -144,11 +162,9 @@ int32_t slang_rt_os_error_kind(int32_t error) {
 int64_t slang_rt_os_read(int32_t fd, uint8_t* buf, int64_t len) {
   if (len <= 0)
     return 0;
-  // A question is seen before the answer is awaited.
-  if (fd == STDIN_FILENO)
-    (void)slang_rt_stdout_flush();
   const slang::rt::BlockingScope makes_up_for_this_worker;
-  return retry_eintr([&] { return ::read(fd, buf, static_cast<size_t>(len)); });
+  return retry_until_ready(fd, slang::rt::Side::Read,
+                           [&] { return ::read(fd, buf, static_cast<size_t>(len)); });
 }
 
 int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len) {
@@ -160,7 +176,8 @@ int64_t slang_rt_os_write(int32_t fd, const uint8_t* buf, int64_t len) {
       return error;
   }
   const slang::rt::BlockingScope makes_up_for_this_worker;
-  return retry_eintr([&] { return ::write(fd, buf, static_cast<size_t>(len)); });
+  return retry_until_ready(fd, slang::rt::Side::Write,
+                           [&] { return ::write(fd, buf, static_cast<size_t>(len)); });
 }
 
 int64_t slang_rt_os_pread(int32_t fd, uint8_t* buf, int64_t len, int64_t offset) {
@@ -260,6 +277,8 @@ int32_t slang_rt_os_fstat(int32_t fd, int64_t* out_size, uint32_t* out_mode, int
 
 int64_t slang_rt_os_getenv_buf(const char* name, int64_t name_len, uint8_t* buf, int64_t cap) {
   const std::string key = to_cstr(name, name_len);
+  if (has_nul(key))
+    return -1; // no variable has such a name, and the part in front of the zero may be one
   const char* val = std::getenv(key.c_str());
   if (val == nullptr)
     return -1;

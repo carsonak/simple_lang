@@ -85,6 +85,25 @@ public:
     return lock.owns_lock() ? write_out() : 0;
   }
 
+  /// @brief Like flush(), but gives up when another thread holds the lock and has waited for a
+  ///        reader for a while.
+  /// @return 0, or the `errno` of the failure; ETIMEDOUT for giving up.
+  int flush_at_end() {
+    constexpr int kLongestMs = 500;
+    std::unique_lock lock(mutex_, std::try_to_lock);
+    for (int waited_ms = 0; !lock.owns_lock(); ++waited_ms) {
+      if (waited_ms == kLongestMs)
+        return ETIMEDOUT;
+      // Somebody reads, so the other thread gets on, however slowly.
+      pollfd room{.fd = STDOUT_FILENO, .events = POLLOUT, .revents = 0};
+      if (::poll(&room, 1, 0) > 0)
+        waited_ms = 0;
+      (void)::poll(nullptr, 0, 1);
+      (void)lock.try_lock();
+    }
+    return write_out();
+  }
+
   /// @brief Writes what has been collected, without a lock.
   ///
   /// It reads the members directly: the functions of std::atomic and std::array note their calls
@@ -218,7 +237,16 @@ void slang_rt_stdout_flush_if_free(void) {
 }
 
 void slang_rt_stdout_finish(void) {
-  check_written(-slang_rt_stdout_flush());
+  Output* const out = __atomic_load_n(&g_stdout, __ATOMIC_ACQUIRE);
+  if (out == nullptr)
+    return;
+  const int error = out->flush_at_end();
+  if (error == ETIMEDOUT)
+    (void)write_all(STDERR_FILENO,
+                    "the program ends, but nobody reads its output: the rest of what "
+                    "it printed is lost\n");
+  else
+    check_written(error);
 }
 
 SLANG_RT_UNWATCHED void slang_rt_stdout_rescue(void) {

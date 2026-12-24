@@ -28,7 +28,8 @@ extern "C" {
 /// @brief Starts a program, searched for in `PATH`. No shell is involved.
 ///
 /// It gets the three standard streams and no other open descriptor, no blocked signals, and the
-/// usual reaction to all signals.
+/// usual reaction to signals; one that this program was started to ignore stays ignored, as `nohup`
+/// needs it, except for SIGPIPE.
 /// @param words The program and its arguments, each with a 0 byte behind it.
 /// @param words_len Bytes of @p words.
 /// @param dir Where it runs, or empty for here.

@@ -31,6 +31,22 @@ template <class Call> std::int64_t count_or_error(Call call) noexcept {
   }
 }
 
+/// @brief Asks the system about one side of a descriptor.
+/// @param fd The descriptor.
+/// @param side Reading or writing.
+/// @param timeout_ms Longest wait; -1 for no limit.
+/// @return As poll(): 0 when nothing has happened.
+int poll_one(int fd, Side side, int timeout_ms) noexcept {
+  pollfd wanted{};
+  wanted.fd = fd;
+  wanted.events = side == Side::Read ? POLLIN : POLLOUT;
+  for (;;) {
+    const int count = ::poll(&wanted, 1, timeout_ms);
+    if (count >= 0 || errno != EINTR)
+      return count;
+  }
+}
+
 } // namespace
 
 void make_non_blocking(int fd) noexcept {
@@ -71,11 +87,17 @@ std::int64_t write_now(int fd, std::span<const std::uint8_t> from) noexcept {
   return count_or_error([=] { return ::write(fd, from.data(), from.size()); });
 }
 
+std::int32_t copy_descriptor(int fd) noexcept {
+  const int copy = ::fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  return copy >= 0 ? copy : -errno;
+}
+
+bool is_ready(int fd, Side side) noexcept {
+  return poll_one(fd, side, 0) != 0; // an error is for the call that follows
+}
+
 void wait_until_ready(int fd, Side side) noexcept {
-  pollfd wanted{};
-  wanted.fd = fd;
-  wanted.events = side == Side::Read ? POLLIN : POLLOUT;
-  while (::poll(&wanted, 1, -1) < 0 && errno == EINTR) {}
+  (void)poll_one(fd, side, -1);
 }
 
 } // namespace slang::rt

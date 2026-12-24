@@ -68,6 +68,12 @@ public:
   void begin_watch() noexcept;
   /// @brief Ends the present turn, and gives back the place that it had caused by being stuck.
   void end_watch();
+
+  /// @brief Whether the monitor has found the present turn stuck. For any thread.
+  [[nodiscard]] bool is_stuck() const noexcept {
+    return (turn_.load(std::memory_order_relaxed) & kStuck) != 0;
+  }
+
   /// @brief One look of the monitor.
   ///
   /// The first look at a turn remembers it, the second asks it to yield, the third finds the worker

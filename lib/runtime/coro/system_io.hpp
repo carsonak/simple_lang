@@ -39,6 +39,16 @@ void close_descriptor(int fd) noexcept;
 /// @param from Bytes; not empty.
 /// @return Bytes written, SLANG_IO_NOT_NOW, or the error negated.
 [[nodiscard]] std::int64_t write_now(int fd, std::span<const std::uint8_t> from) noexcept;
+/// @brief Gives an open file another descriptor, above those of the standard streams, which is not
+///        given to other programs.
+/// @param fd Descriptor.
+/// @return The new one, or the error negated.
+[[nodiscard]] std::int32_t copy_descriptor(int fd) noexcept;
+/// @brief Asks whether reading or writing would find something to do.
+/// @param fd Descriptor, which may be one that blocks.
+/// @param side Reading or writing.
+/// @return True also when it has ended or failed.
+[[nodiscard]] bool is_ready(int fd, Side side) noexcept;
 /// @brief Blocks the thread until a descriptor is ready, has ended, or has failed.
 /// @param fd Descriptor.
 /// @param side What to be ready for.

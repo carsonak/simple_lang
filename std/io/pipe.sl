@@ -2,6 +2,7 @@
 /// a pipe lets others run.
 
 extern "C" fun slang_rt_io_pipe(read_end: *mut RawPtr, write_end: *mut RawPtr) -> i32;
+extern "C" fun slang_rt_io_share(fd: i32, io: *mut RawPtr) -> i32;
 extern "C" fun slang_rt_io_close(io: RawPtr);
 extern "C" fun slang_rt_io_try_read(io: RawPtr, buf: RawPtr, len: i64, seen: *mut u32) -> i64;
 extern "C" fun slang_rt_io_try_write(io: RawPtr, buf: RawPtr, len: i64, seen: *mut u32) -> i64;
@@ -22,6 +23,15 @@ pub struct PipeReader {
     /// Takes over a handle of the runtime. For `std.process`.
     @[unsafe(call)]
     pub fun of_handle(handle: RawPtr) -> Self { return PipeReader.{ handle: handle }; }
+
+    /// Reads from a stream that this program was started with, and shares with others.
+    @[unsafe]
+    fun of_stream(fd: i32) -> Result![PipeReader, IoError] {
+        var handle = 0 as RawPtr;
+        const error = slang_rt_io_share(fd, handle.&mut);
+        if error != 0 { return Result![PipeReader, IoError].Err(io_error_from_errno(error)); }
+        return Result![PipeReader, IoError].Ok(PipeReader.{ handle: handle });
+    }
 
     /// Waits until there is something, and reads as much of it as fits.
     @[unsafe]

@@ -27,7 +27,7 @@ The language has no exceptions, so a declared type is a promise that every way o
 - `break` and `continue` belong to a loop around them, and a label to a construct around it (`S0011`). <!-- rule: flow.jump -->
 - `yield` outside such a block is an error (`S0011`). <!-- rule: flow.yield_outside -->
 - A function without a return type returns no value: `return;` is allowed and optional at the end, `return expression;` is an error, and so is using a call to it as a value (`S0010`). <!-- rule: flow.no_value -->
-- `main` takes no parameters and returns nothing, `i32`, `i64`, or `Result![(), E]`; anything else is an error (`S0036`). An `Err` is printed to `stderr` and ends the program with status 1. <!-- rule: fun.main -->
+- `main` takes no parameters and returns nothing, `i32`, `i64`, or `Result![(), E]`; anything else is an error (`S0036`). An `Err` is printed to `stderr` and ends the program with status 1. The system passes on only the lowest 8 bits of a status, so 256 arrives as 0. <!-- rule: fun.main -->
 - An error that a function can meet belongs in its type: `Result![T, E]` or `Option![T]`.
 - **Parameters** are declared in this order: those without a default, then those with one (`P0014`).
 - A call passes an argument for every parameter that has no default value (`S0016`), and only functions can be called (`S0013`). <!-- rule: fun.call -->

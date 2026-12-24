@@ -3,7 +3,6 @@
 
 import std.collections;
 
-extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
 extern "C" fun slang_rt_os_error_kind(error: i32) -> i32;
 extern "C" fun slang_rt_stdout_flush() -> i32;
 extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
@@ -70,13 +69,13 @@ pub struct StdIn {
         return StdIn.{ fd: 0 };
     }
 
+    /// Waits until there is something, and reads as much of it as fits. What was
+    /// printed is shown first, so that a question is seen before its answer is awaited.
     @[unsafe]
     pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError] {
-        const n = slang_rt_os_read(self.fd, slice_ptr(buf), buf.len() as i64);
-        if n < 0 {
-            return Result![usize, IoError].Err(io_error_from_errno(n as i32));
-        }
-        return Result![usize, IoError].Ok(n as usize);
+        _ = slang_rt_stdout_flush();
+        var stream = PipeReader.of_stream(self.fd)?;
+        return stream.read(buf);
     }
 }
 

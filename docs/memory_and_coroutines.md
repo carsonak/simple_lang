@@ -112,13 +112,13 @@ A function does not say whether it may wait. Every function is declared with `fu
 - `Task.all(tasks)` and `Task.race(tasks)` wait for a `Vec` of tasks: `all` gives every result, in the order of the tasks, and `race` the one that comes first, after cancelling the others.
 - `yield;` lets every other ready coroutine go first.
 
-A coroutine that waits, for a task, a channel or a lock of `std.sync`, gives its thread to others. A cancelled task notices it at its next wait or in a loop, runs its destructors, and ends. Destructors themselves are never cut short.
+A coroutine that waits, for a task, a channel or a lock of `std.sync`, gives its thread to others. A cancelled task notices it at its next wait or in a loop, runs its destructors, and ends. It does not notice it in the loop of a function that it calls and that never waits: that function runs to its end first. Destructors themselves are never cut short.
 
 ### How they run
 
 - **Workers**: by default one thread for each processor core that the program may use. They start when there is work for them, so a program without coroutines starts none. When `main` waits for something, its thread is one of them.
 - **Sharing time**: a coroutine that runs for long is asked to yield after 10 to 20 ms. Code that cannot yield, such as a C function, keeps its thread, and the scheduler starts another one in its place.
-- **Blocking calls** in `std` announce themselves, so another thread takes over at once.
+- **Blocking calls** in `std` that may take long, such as reading a file or waiting for a program, announce themselves, so another thread takes over at once.
 - **Memory**: a waiting coroutine keeps only a frame with the variables that it needs afterwards, not a stack.
 
 How this works inside, and what a change must keep, is in [The Concurrency Runtime](compiler/concurrency_runtime.md).
@@ -130,7 +130,7 @@ A running program reads these from its environment:
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `SLANG_WORKERS` | threads that run coroutines at the same time | usable cores |
-| `SLANG_MAX_THREADS` | most threads, with those that are blocked; `0` for no limit | 10,000 (1,000 on 32 bits) |
+| `SLANG_MAX_THREADS` | most threads, with those that are blocked; `0` for no limit. At the limit, new tasks wait for a thread that computes; if every thread is blocked, the program stops with `RT0003` | 10,000 (1,000 on 32 bits) |
 | `SLANG_WORKER_STACK_KB` | stack of each worker thread; `0` for what the system gives | 0 (1,024 on 32 bits) |
 | `SLANG_NO_MONITOR` | `1` runs without the monitor thread; coroutines then watch the time themselves, and stuck ones are not replaced | 0 |
 | `SLANG_SCHED_SEED` | any other number than 0 makes coroutines yield at random places, to find mistakes in their order | 0 |

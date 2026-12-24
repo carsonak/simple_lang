@@ -144,6 +144,8 @@ public:
 private:
   void take_place();
   void start_searching_worker() SLANG_REQUIRES(lock_);
+  /// @brief Whether there are as many threads as the limits allow.
+  [[nodiscard]] bool has_all_threads() const SLANG_REQUIRES(lock_);
   [[nodiscard]] bool take_out_of_sleepers(Worker& worker) SLANG_REQUIRES(lock_);
   void watch(Worker& worker);
 

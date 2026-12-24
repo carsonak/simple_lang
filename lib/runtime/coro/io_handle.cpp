@@ -8,6 +8,7 @@
 #include "system_io.hpp"
 #include "worker.hpp"
 
+#include "slang/runtime/rt_io.h"
 #include "slang/runtime/rt_panic.h"
 
 #include <string>
@@ -15,8 +16,17 @@
 
 namespace slang::rt {
 
-IoHandle::IoHandle(int fd) noexcept : fd_(fd) {
-  make_non_blocking(fd);
+IoHandle::IoHandle(int fd, Use use) noexcept : fd_(fd), use_(use) {
+  if (use == Use::Own)
+    make_non_blocking(fd);
+}
+
+std::int64_t IoHandle::try_read(std::span<std::uint8_t> into) const noexcept {
+  // Another program may be faster and take it in between. Then this read waits, as it would have
+  // without coroutines.
+  if (use_ == Use::Shared && !is_ready(fd_, Side::Read))
+    return SLANG_IO_NOT_NOW;
+  return read_now(fd_, into);
 }
 
 IoHandle::~IoHandle() {

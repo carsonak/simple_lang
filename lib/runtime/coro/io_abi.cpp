@@ -32,6 +32,14 @@ SlangIo* slang_rt_io_adopt(int32_t fd) {
   return wrap(new IoHandle(fd));
 }
 
+int32_t slang_rt_io_share(int32_t fd, SlangIo** io) {
+  const std::int32_t copy = copy_descriptor(fd); // two tasks may wait for the same one
+  if (copy < 0)
+    return copy;
+  *io = wrap(new IoHandle(copy, IoHandle::Use::Shared));
+  return 0;
+}
+
 int32_t slang_rt_io_pipe(SlangIo** read_end, SlangIo** write_end) {
   std::array<int, 2> ends{};
   if (const std::int32_t error = make_pipe(ends); error != 0)
@@ -49,7 +57,7 @@ int64_t slang_rt_io_try_read(SlangIo* io, uint8_t* buf, int64_t len, uint32_t* s
   if (len <= 0)
     return 0;
   *seen = unwrap(io)->changes(Side::Read);
-  return read_now(unwrap(io)->fd(), {buf, static_cast<std::size_t>(len)});
+  return unwrap(io)->try_read({buf, static_cast<std::size_t>(len)});
 }
 
 int64_t slang_rt_io_try_write(SlangIo* io, const uint8_t* buf, int64_t len, uint32_t* seen) {

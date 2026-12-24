@@ -98,6 +98,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_json.cpp
             driver/test_language.cpp
             driver/test_output.cpp
+            driver/test_program_streams.cpp
             driver/test_sanitizers.cpp
             driver/test_std.cpp
             driver/test_test_command.cpp

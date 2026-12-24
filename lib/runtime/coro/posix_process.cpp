@@ -22,6 +22,11 @@
 /// @brief The environment, which POSIX does not declare anywhere.
 extern char** environ; // NOLINT(readability-redundant-declaration): glibc declares it
 
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 39)
+/// @brief Whose descriptor it is. <sys/pidfd.h> declares it as a C++ function, which does not link.
+extern "C" pid_t pidfd_getpid(int descriptor) noexcept;
+#endif
+
 namespace slang::rt {
 
 namespace {
@@ -134,6 +139,45 @@ void keep_ended_programs() {
   }
 }
 
+/// @brief Starts a program and opens a descriptor for it.
+/// @param words Its name and arguments, with a null pointer at the end.
+/// @param preparation What the new process does first.
+/// @param started Receives the descriptor and the number of the process.
+/// @return 0, or the error; then nothing runs.
+int spawn(std::vector<char*>& words, Preparation& preparation, StartedProgram& started) {
+  pid_t id = 0;
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 39)
+  // One step, so that no descriptor can be missing for a program that runs already
+  int descriptor = -1;
+  if (const int error = ::pidfd_spawnp(&descriptor, words.front(), preparation.actions(),
+                                       preparation.attributes(), words.data(), environ);
+      error != 0)
+    return error;
+  id = ::pidfd_getpid(descriptor);
+#else
+  // Kept until the program runs, whose own descriptor then takes its place
+  OwnDescriptor reserve(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+  if (reserve.get() < 0)
+    return errno;
+  if (const int error = ::posix_spawnp(&id, words.front(), preparation.actions(),
+                                       preparation.attributes(), words.data(), environ);
+      error != 0)
+    return error;
+  reserve.reset(-1);
+  // Nobody else collects it, so the number still means this program.
+  const int descriptor = static_cast<int>(::syscall(SYS_pidfd_open, id, 0));
+  if (descriptor < 0) {
+    const int error = errno; // another thread was faster
+    (void)::kill(id, SIGKILL);
+    (void)::waitpid(id, nullptr, 0);
+    return error;
+  }
+#endif
+  started.descriptor = descriptor;
+  started.id = id;
+  return 0;
+}
+
 constexpr std::array<int, 2> kStopSignals{SIGINT, SIGTERM};
 /// Where the signal handler writes; -1 until somebody watches.
 sync::Atomic<int> g_stop_pipe{-1};
@@ -192,24 +236,10 @@ std::int32_t start_program(const ProgramToStart& program, StartedProgram& starte
   for (const std::string& word : program.words)
     words.push_back(const_cast<char*>(word.c_str())); // spawn does not change them
   words.push_back(nullptr);
-  pid_t id = 0;
-  if (const int error = ::posix_spawnp(&id, words.front(), preparation.actions(),
-                                       preparation.attributes(), words.data(), environ);
-      error != 0) {
+  if (const int error = spawn(words, preparation, started); error != 0) {
     is_not_found = error == ENOENT;
     return -error;
   }
-
-  // Nobody else collects it, so the number still means this program.
-  const int descriptor = static_cast<int>(::syscall(SYS_pidfd_open, id, 0));
-  if (descriptor < 0) {
-    const std::int32_t error = -errno;
-    (void)::kill(id, SIGKILL);
-    (void)::waitpid(id, nullptr, 0);
-    return error;
-  }
-  started.descriptor = descriptor;
-  started.id = id;
   std::ranges::transform(own, started.pipes.begin(), &OwnDescriptor::take);
   return 0;
 }

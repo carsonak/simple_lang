@@ -10,15 +10,24 @@
 #include "sync_layer.hpp"
 
 #include <cstdint>
+#include <span>
 
 namespace slang::rt {
 
 /// @brief An open descriptor that it owns. See the head of this file.
 class IoHandle {
 public:
+  /// @brief Who uses an open file.
+  enum class Use : std::uint8_t {
+    Own,    ///< Only this program.
+    Shared, ///< Others too, who may count on calls that block.
+  };
+
   /// @brief Takes over a descriptor and makes it not block.
   /// @param fd Descriptor of the system.
-  explicit IoHandle(int fd) noexcept;
+  /// @param use Whether other programs use the same open file, such as a terminal. Then it stays as
+  ///        it is, and try_read() asks first whether there is anything.
+  explicit IoHandle(int fd, Use use = Use::Own) noexcept;
   ~IoHandle();
   IoHandle(const IoHandle&) = delete;
   IoHandle& operator=(const IoHandle&) = delete;
@@ -39,6 +48,11 @@ public:
     return watched == nullptr ? 0 : watched->changes(side);
   }
 
+  /// @brief Reads what is there, without waiting for more.
+  /// @param into Where to.
+  /// @return Bytes read, 0 at the end, SLANG_IO_NOT_NOW, or the error negated.
+  [[nodiscard]] std::int64_t try_read(std::span<std::uint8_t> into) const noexcept;
+
   /// @brief The descriptor that the poller watches. Stops the program when the system cannot watch
   ///        any more of them.
   /// @return It stays valid until this handle is destroyed.
@@ -50,6 +64,7 @@ public:
 
 private:
   const int fd_;
+  const Use use_;
   sync::Lock opening_;
   sync::Atomic<Descriptor*> watched_{nullptr}; // set once, under the lock
 };

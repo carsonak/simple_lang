@@ -120,6 +120,7 @@ SLANG_RUNTIME_FUNCTION(slang_rt_time_sleep_finish)
 
 // rt_io.h
 SLANG_RUNTIME_FUNCTION(slang_rt_io_adopt)
+SLANG_RUNTIME_FUNCTION(slang_rt_io_share)
 SLANG_RUNTIME_FUNCTION(slang_rt_io_pipe)
 SLANG_RUNTIME_FUNCTION(slang_rt_io_close)
 SLANG_RUNTIME_FUNCTION(slang_rt_io_try_read)
