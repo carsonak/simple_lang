@@ -52,7 +52,8 @@ methodDecl
     : 'fun' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
     ;
 
-// `!=` follows from `==`, and `<` from `<=>`
+// What a type can define with `op`, not every operator there is: those are in `cmpExpr` and
+// the rules after it. `!=` works for a type with `==`, and `<`, `<=`, `>`, `>=` for one with `<=>`.
 operatorSymbol
     : 'hash' | 'borrow' | 'deref' | 'deref_mut' | 'iter' | 'iter_move'    // Ordinary names elsewhere
     | '[' ']' 'mut'? | '[' '..' ']' 'mut'?
