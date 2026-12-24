@@ -3,6 +3,7 @@
 
 #include "constant_types.hpp"
 
+#include "constant_operators.hpp"
 #include "constants.hpp"
 #include "lengths.hpp"
 
@@ -97,6 +98,13 @@ std::optional<ConstValue> ConstantTypes::cast(const ConstValue& value, TypeId to
       return value;
     if (to == types.f32_ty())
       return ConstValue{static_cast<double>(static_cast<float>(*real))};
+    const auto& kind = types.get(to).kind;
+    if (const auto* s = std::get_if<SignedIntType>(&kind))
+      return ConstValue{to_whole(*real, s->bits, true)};
+    if (const auto* u = std::get_if<UnsignedIntType>(&kind))
+      return ConstValue{to_whole(*real, u->bits, false)};
+    if (to == types.bigint_ty() && std::isfinite(*real))
+      return ConstValue{to_whole(*real, std::nullopt, true)};
     return std::nullopt;
   } else {
     return std::nullopt;
@@ -123,11 +131,7 @@ std::optional<ConstValue> ConstantTypes::cast(const ConstValue& value, TypeId to
   if (with_sign == nullptr && without == nullptr)
     return std::nullopt;
   const std::uint32_t bits = with_sign != nullptr ? with_sign->bits : without->bits;
-  const BigInt range = BigInt(1) << bits;
-  BigInt low = number & (range - BigInt(1));
-  if (with_sign != nullptr && low >= (BigInt(1) << (bits - 1)))
-    low = low - range;
-  return ConstValue{std::move(low)};
+  return ConstValue{keep_low_bits(number, bits, with_sign != nullptr)};
 }
 
 } // namespace slang::sema

@@ -17,6 +17,9 @@
 
 namespace slang::ast {
 struct ArrayLitExpr;
+struct BinaryExpr;
+struct CallExpr;
+struct UnaryExpr;
 } // namespace slang::ast
 
 namespace slang::sema {
@@ -93,7 +96,14 @@ public:
   /// @param val Input parameter.
   /// @param target Input parameter.
   /// @param span Input parameter.
-  void validate_int_fits_type(const BigInt& val, TypeId target, source::SourceSpan span);
+  /// @return Whether it fits.
+  bool validate_int_fits_type(const BigInt& val, TypeId target, source::SourceSpan span);
+  /// @brief Reports a number with a fraction or an exponent that its type cannot hold (`S0004`).
+  /// @param value The number as its type rounds it; infinite when it is too large.
+  /// @param target Its type.
+  /// @param span Where it stands.
+  /// @return Whether it can.
+  bool validate_float_fits_type(double value, TypeId target, source::SourceSpan span);
 
   /// @brief Reports text that is not UTF-8 (`S0040`).
   /// @param text Input parameter.
@@ -101,6 +111,37 @@ public:
   void require_text(std::string_view text, source::SourceSpan span);
 
 private:
+  /// @brief A value, and the type that a name or a cast in its expression gives it.
+  struct Folded {
+    ConstValue value;
+    TypeId type = hir::kInvalidTypeId; ///< Invalid when only literals are in it.
+  };
+
+  /// @brief Computes an expression step by step, each one in the type that a program would use.
+  /// @param expr Any expression; may be null.
+  /// @param expected Type for what has none of its own.
+  /// @return The value, or nothing when a program must compute it or it was reported.
+  std::optional<Folded> fold(const ast::Expr* expr, TypeId expected);
+
+  /// @brief Gives the result of a step its type: a whole number becomes a float where one is
+  ///        wanted, and one that does not fit is reported (`S0004`).
+  std::optional<Folded> settle(std::optional<ConstValue> value, TypeId own, TypeId expected,
+                               source::SourceSpan span);
+
+  /// @brief Looks up a constant of a module by its full name.
+  std::optional<Folded> named_constant(const std::string& name);
+
+  /// @brief Computes `-`, `+`, `~` and `not`.
+  std::optional<Folded> fold_operator(const ast::UnaryExpr& e, TypeId expected,
+                                      source::SourceSpan span);
+
+  /// @brief Computes an operator between two values.
+  std::optional<Folded> fold_operator(const ast::BinaryExpr& e, TypeId expected,
+                                      source::SourceSpan span);
+
+  /// @brief Answers `target_has(...)`, and what `std.target` asks.
+  std::optional<ConstValue> target_question(const ast::CallExpr& e);
+
   ModuleAnalyzer& a_;
 };
 
