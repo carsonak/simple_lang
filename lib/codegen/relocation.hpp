@@ -63,6 +63,15 @@ public:
   /// @return The value, safe to keep in @p target.
   llvm::Value* relocate_for_store(llvm::Value* val, TypeId type, const HirExpr& target);
 
+  /// @brief Prepares a value that goes to another task, or to where another task may find it.
+  ///
+  /// Regions are not made for several threads, and nobody knows whether the task ends before them.
+  /// So nothing of the value stays in any region, whichever function opened it.
+  /// @param val Value being handed over.
+  /// @param type Its type.
+  /// @return The value, with all its memory on the heap.
+  llvm::Value* relocate_for_other_task(llvm::Value* val, TypeId type);
+
   /// @brief Copies owned arguments out of this function's region blocks when the callee may store
   ///        them through a `*mut` argument.
   ///

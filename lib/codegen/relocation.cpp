@@ -88,6 +88,26 @@ llvm::Value* Relocation::relocate_for_store(llvm::Value* val, TypeId type, const
   return relocate_value(val, type, leaving, to);
 }
 
+llvm::Value* Relocation::relocate_for_other_task(llvm::Value* val, TypeId type) {
+  if (val == nullptr || !type_needs_relocate(e_.hir_, type))
+    return val;
+  llvm::IRBuilder<>& b = e_.builder_;
+  llvm::AllocaInst* slot = e_.spill(val, "shared");
+  llvm::Function* fn = b.GetInsertBlock()->getParent();
+  auto* search = llvm::BasicBlock::Create(e_.ctx_, "regions.leave", fn);
+  auto* done = llvm::BasicBlock::Create(e_.ctx_, "regions.left", fn);
+  b.CreateCondBr(b.CreateIsNotNull(b.CreateCall(e_.rt_fn("slang_rt_region_was_used"), {})), search,
+                 done);
+  b.SetInsertPoint(search);
+  // The same number as `every_region()` in std.core.
+  auto* every_region =
+      llvm::ConstantExpr::getIntToPtr(llvm::Constant::getAllOnesValue(e_.size_ty_), e_.ptr_ty_);
+  emit_relocate_at(slot, type, every_region, llvm::ConstantPointerNull::get(e_.ptr_ty_));
+  b.CreateBr(done);
+  b.SetInsertPoint(done);
+  return b.CreateLoad(val->getType(), slot);
+}
+
 void Relocation::relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
                                     std::vector<llvm::Value*>& vals) {
   const std::size_t open = open_region_count();

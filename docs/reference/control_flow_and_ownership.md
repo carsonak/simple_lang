@@ -71,7 +71,7 @@ There is **no `defer` keyword**. Any type implementing the compiler-recognized `
 
 - **Python `with`-style scoping**: Freestanding `{ ... }` or `:lbl { ... }` blocks isolate resources tightly so file handles, locks, and `Region` arenas drop cleanly before continuing. <!-- rule: drop.scope accept-only -->
 - **Prelude `drop`**: Early destruction uses the stdlib prelude inline function `fun drop![T: Drop](val: move T) {}`. Trivial value types (integers, raw `*T` pointers) fail at compile time if passed to `drop(...)`, while user-defined move-only resources run their destructor immediately without needing a keyword. <!-- rule: drop.call -->
-- **Ad-hoc cleanup**: Raw C FFI handles and one-off rollbacks use stdlib `ScopeGuard` (`const _guard = guard(fun[...]() { ... });`).
+- **Ad-hoc cleanup**: Raw C FFI handles and one-off rollbacks use stdlib `ScopeGuard` (`const _guard = core.guard(fun[...]() { ... });`).
 - **Destruction is structural**: a struct's own `drop` runs first, then its fields are destroyed in declaration order. Enums, tuples, arrays, and unions destroy the members they hold. A `drop` method must not forward to its fields, and calling `x.drop()` directly is rejected (`S0026`). <!-- rule: drop.structural -->
 - **Temporaries**: a value that nothing takes over is destroyed when its statement ends (a condition's temporaries: once the condition is evaluated). `var p = make().&;` keeps the pointee alive until `p`'s block ends. <!-- rule: drop.temporary accept-only -->
 
@@ -93,6 +93,7 @@ A value whose type needs destruction has exactly one owner. Ownership moves as f
 - Copies of a function value share one environment, destroyed with the last copy, so a closure may outlive the function that created it. One that captures a reference follows the rules below. <!-- rule: fun.environment accept-only -->
 - Copies of an `Any` share its content in the same way. Values that can only be moved do not fit in it (`S0025`); use `Union![...]`. <!-- rule: any.copy -->
 - Moving an owned value out of a `region` block copies what it owns into the destination's memory (`yield`, `return`, `?`, and assignment to an outer variable). `str` never owns its bytes. `f"..."` gives a `String`, which takes its memory from the active region or else the heap and is destroyed with its owner. Formatting straight into `print`, `println`, or `buf.write_str` builds no string. <!-- rule: region.move_out accept-only -->
+- A value that goes to another task leaves every region the same way, its memory then comes from the heap: arguments of `cor`, values sent over a channel, and what is put into an `Rc`, an `Arc` or a `Cell`. A region belongs to one task and may end before the other one does. <!-- rule: region.share accept-only -->
 - `cor` starts a call of a function, a method, or a function value. Calls that the compiler provides itself, such as `println(...)` and `String(...)`, run in place and cannot be started (`S0013`). <!-- rule: coro.spawn -->
 - A bare `cor f(...);` statement runs the task detached. A `Task![T]` that is kept and then dropped un-awaited is cancelled.
 

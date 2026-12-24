@@ -7,6 +7,7 @@ extern "C" fun slang_rt_mem_free(ptr: RawPtr);
 extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_region_alloc(reg: RawPtr, size: u64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_region_gen(reg: RawPtr) -> u64;
+extern "C" fun slang_rt_region_was_used() -> i32;
 extern "C" fun slang_rt_region_free(reg: RawPtr, ptr: RawPtr, size: u64);
 extern "C" fun slang_rt_region_realloc(reg: RawPtr, ptr: RawPtr, old_size: u64, new_size: u64, align: u64) -> RawPtr;
 extern "C" fun slang_rt_mem_realloc(ptr: RawPtr, old_size: u64, new_size: i64, align: u64) -> RawPtr;
@@ -23,6 +24,24 @@ pub fun bytes_of![T](count: usize) -> usize {
 /// the larger of their alignments.
 pub fun larger(a: usize, b: usize) -> usize {
     return if a > b { yield a; } else { yield b; };
+}
+
+/// Stands for all regions at once in `relocate`, see `Arena.uses`. The compiler has the same number.
+@[inline]
+@[unsafe]
+fun every_region() -> RawPtr {
+    return -1 as usize as RawPtr;
+}
+
+/// `value` with all its memory on the heap, for a place that may outlive every region and that
+/// another task may read.
+@[unsafe]
+pub fun out_of_regions![T](value: T) -> T {
+    var kept = move value;
+    if slang_rt_region_was_used() != 0 {
+        relocate_in_place![T](kept.&mut as RawPtr, every_region(), 0 as RawPtr);
+    }
+    return kept;
 }
 
 /// Where a container keeps its memory: the region that was active when the
@@ -60,10 +79,11 @@ pub struct Arena {
         return (self.reg as usize) != 0;
     }
 
-    /// Whether its memory comes from the region `r`; never when `r` is null.
+    /// Whether its memory comes from the region `r`, or from any when `r` is `every_region()`;
+    /// never when `r` is null.
     @[unsafe]
     pub fun uses(self: *Self, r: RawPtr) -> bool {
-        return self.is_region() and self.reg == r;
+        return self.is_region() and (self.reg == r or r == every_region());
     }
 
     /// False once the region is gone, along with everything allocated from it.

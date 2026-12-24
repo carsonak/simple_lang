@@ -26,6 +26,13 @@ SlangRegion* slang_rt_region_with_cap(uint64_t cap);
 /// @return Zeroed payload pointer inside @p region's slabs.
 void* slang_rt_region_alloc(SlangRegion* region, uint64_t size, uint64_t align) SLANG_ALLOC_SIZE(2);
 
+/// @brief Tells whether this program has made a region yet, in any thread.
+///
+/// Values that go to another task are searched for memory of a region. A program without regions
+/// saves that.
+/// @return 1 when it has, otherwise 0.
+int32_t slang_rt_region_was_used(void);
+
 /// @brief Extracts the current 56-bit generation tag from @p region.
 /// @param region Active arena handle.
 /// @return Packed generation word matching `SlangRegionHeader::gen_flags >> 8`.

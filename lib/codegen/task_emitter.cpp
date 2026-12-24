@@ -8,6 +8,7 @@
 #include "coroutine_calls.hpp"
 #include "coroutine_frame.hpp"
 #include "ir_emitter_impl.hpp"
+#include "relocation.hpp"
 
 #include "slang/diag/codes.hpp"
 #include "slang/hir/drop_info.hpp"
@@ -104,6 +105,8 @@ llvm::Value* TaskEmitter::emit_start(const HirCall& call, TypeId result) {
   if (is_indirect && !is_variable)
     copy_function_value();
   std::vector<llvm::Value*> args = e_.emit_operands(call.args, call.order);
+  for (std::size_t i = 0; i < call.args.size() && i < args.size(); ++i)
+    args[i] = Relocation(e_).relocate_for_other_task(args[i], call.args[i]->type);
   if (is_variable)
     copy_function_value();
   if (callee == nullptr || (callee->allocates && callee->name != "main"))

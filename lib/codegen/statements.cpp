@@ -115,7 +115,8 @@ void IrEmitter::emit_stmt_kind(const HirChanSend& s) {
   llvm::Value* channel = emit_borrow(s.channel.get());
   llvm::Value* value = emit_expr(s.value.get());
   if (!is_terminated())
-    ChannelEmitter(*this).emit_send(channel, value, s.value->type);
+    ChannelEmitter(*this).emit_send(
+        channel, Relocation(*this).relocate_for_other_task(value, s.value->type), s.value->type);
 }
 
 void IrEmitter::emit_stmt_kind(const HirFor& s) {
