@@ -130,6 +130,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
       if (v.expr != nullptr)
         check_one_coroutine(v.expr->type, v.loans, v.expr->span);
     }
+    // The result leaves the task as well. A lock's guard, for one, belongs to the task that locked.
+    if (const auto* task = std::get_if<TaskType>(&mod_.types.get(expr.type).kind))
+      check_one_coroutine(task->result, {}, expr.span);
   }
   Loans out;
   if (!holds_reference(expr.type))
