@@ -117,6 +117,7 @@ SlmodArtifact extract_slmod_summary(const hir::HirModule& mod, std::string_view 
         .has_loop = fn.has_loop,
         .hides_region = fn.hides_region,
         .hides_one_coroutine = fn.hides_one_coroutine,
+        .hides_destructor = fn.hides_destructor,
     };
     art.functions.push_back(std::move(sf));
   }
@@ -158,6 +159,7 @@ std::expected<void, std::string> write_slmod_file(const SlmodArtifact& artifact,
     write_scalar<std::uint8_t>(os, f.has_loop ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_region ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_one_coroutine ? 1U : 0U);
+    write_scalar<std::uint8_t>(os, f.hides_destructor ? 1U : 0U);
   }
 
   if (!os.good()) {
@@ -182,7 +184,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
       !read_scalar(is, art.source_hash)) {
     return std::unexpected(support::format("truncated .slmod header in '{}'", path.string()));
   }
-  if (art.format_version != 3) {
+  if (art.format_version != 4) {
     return std::unexpected(support::format("unsupported .slmod version {} in '{}'",
                                            art.format_version, path.string()));
   }
@@ -224,6 +226,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
     std::uint8_t has_loop = 0;
     std::uint8_t hides_reg = 0;
     std::uint8_t hides_coro = 0;
+    std::uint8_t hides_drop = 0;
     if (!read_string(is, f.name) || !read_scalar(is, n_params))
       return std::unexpected(std::string("truncated .slmod function"));
     f.params.resize(n_params);
@@ -232,7 +235,8 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
         return std::unexpected(std::string("truncated .slmod param"));
     }
     if (!read_string(is, f.ret_type) || !read_scalar(is, allocs) || !read_scalar(is, susp) ||
-        !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) || !read_scalar(is, hides_coro)) {
+        !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) || !read_scalar(is, hides_coro) ||
+        !read_scalar(is, hides_drop)) {
       return std::unexpected(std::string("truncated .slmod metadata"));
     }
     f.allocates = allocs != 0;
@@ -240,6 +244,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
     f.has_loop = has_loop != 0;
     f.hides_region = hides_reg != 0;
     f.hides_one_coroutine = hides_coro != 0;
+    f.hides_destructor = hides_drop != 0;
     art.functions.push_back(std::move(f));
   }
 

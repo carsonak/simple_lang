@@ -336,9 +336,11 @@ fun run() -> core.Result![i64, io.IoError] {
 
     {
         var f = fs.File.create("buf.txt")?;
-        var w = io.BufWriter(f.&mut);
-        w.write_str("via pointer")?;
-        w.flush()?;
+        {
+            var w = io.BufWriter(f.&mut);
+            w.write_str("via pointer")?;
+            w.flush()?;
+        }
         _ = f.seek(io.SeekFrom.Start(0))?;
         var back = io.BufReader(move f);
         line.clear();

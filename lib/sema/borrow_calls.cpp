@@ -83,6 +83,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
       }
     } else {
       loans = eval(arg);
+      // The callee may read all that a pointer leads to.
+      if (!std::holds_alternative<HirAddrOf>(arg->kind))
+        check_tasks(loans, arg->span);
     }
   }
   if (in_place)
@@ -171,9 +174,15 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     }
   }
 
-  // Those that have ended were reported with the argument.
+  // Those that have ended were reported with the argument. A result may point to any part of what
+  // an argument leads to.
   std::erase_if(out, [](const Loan& l) { return l.ended != Ended::No; });
-  return out;
+  Loans results;
+  for (Loan& l : out) {
+    l.path.enter_somewhere();
+    add_loan(results, l);
+  }
+  return results;
 }
 
 void BorrowPass::allow_earlier_reads(std::vector<PassedValue>& values, std::uint32_t start) {
@@ -209,12 +218,22 @@ Loans BorrowPass::eval_together(std::span<const std::unique_ptr<HirExpr>> exprs,
   return out;
 }
 
+BorrowPass::Power BorrowPass::power_of(TypeId type) const {
+  const auto [known, is_new] = powers_.try_emplace(type);
+  if (is_new) {
+    RefTypes refs;
+    collect_ref_types(type, refs);
+    known->second.has_task = !refs.tasks.empty();
+    add_results_of_tasks(refs);
+    known->second.may_change =
+        refs.has_untyped || refs.has_param || !refs.functions.empty() ||
+        std::ranges::any_of(refs.types, [this](TypeId t) { return target_of(t).is_mut; });
+  }
+  return known->second;
+}
+
 bool BorrowPass::may_change(TypeId type) const {
-  RefTypes refs;
-  collect_ref_types(type, refs);
-  add_results_of_tasks(refs);
-  return refs.has_untyped || refs.has_param || !refs.functions.empty() ||
-         std::ranges::any_of(refs.types, [this](TypeId t) { return target_of(t).is_mut; });
+  return power_of(type).may_change;
 }
 
 void BorrowPass::hand_on_mut(std::vector<PassedValue>& values) {
@@ -232,10 +251,16 @@ void BorrowPass::hand_on_mut(std::vector<PassedValue>& values) {
         pending_.push_back(&values[j].loans);
     }
     const std::vector<LocalId> owners = ways_to_change(*value.expr, value.loans);
+    const bool reaches_on = !is_pointer || may_change(target_of(value.type).type);
     for (const Loan& l : value.loans) {
-      if ((l.kind == OriginKind::Local || l.kind == OriginKind::Outside) &&
-          (is_pointer || l.is_mut))
-        end_loans(l.kind, l.id, true, Ended::Changed, value.expr->span, owners, l.deep);
+      if (l.is_place() && (is_pointer || l.is_mut))
+        end_loans({.kind = l.kind,
+                   .id = l.id,
+                   .path = l.path,
+                   .span = value.expr->span,
+                   .keep = owners,
+                   .only_deep = l.deep,
+                   .only_direct = !l.deep && !reaches_on});
     }
     pending_.resize(pending_.size() - (values.size() - 1));
   }
@@ -292,8 +317,14 @@ void BorrowPass::end_replaced(const HirExpr& target, const Loans& behind, Loans&
     pending_.push_back(&value);
   for (const Loan& l : behind) {
     // What a guard changes through a `*RefCell` is checked while running.
-    if (l.is_mut && (l.kind == OriginKind::Local || l.kind == OriginKind::Outside))
-      end_loans(l.kind, l.id, true, Ended::Changed, target.span, keep, l.deep, !l.deep);
+    if (l.is_mut && l.is_place())
+      end_loans({.kind = l.kind,
+                 .id = l.id,
+                 .path = l.path,
+                 .span = target.span,
+                 .keep = keep,
+                 .only_deep = l.deep,
+                 .only_direct = !l.deep});
   }
   if (may_refer)
     pending_.pop_back();

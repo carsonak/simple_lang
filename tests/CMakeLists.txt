@@ -68,12 +68,14 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         test_sema_hir
         SOURCES
             sema/test_borrow.cpp
+            sema/test_borrow_path.cpp
             sema/test_hir_verifier.cpp
             sema/test_names.cpp
             sema/test_sema_hir.cpp
             sema/test_work_bounds.cpp
         LIBRARIES slang_test_core
     )
+    target_include_directories(test_sema_hir PRIVATE ${PROJECT_SOURCE_DIR}/lib/sema)
     slang_add_test(
         test_logger_and_diag
         SOURCES support/test_logger_and_diag.cpp

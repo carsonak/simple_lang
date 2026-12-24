@@ -129,6 +129,7 @@ void ModuleAnalyzer::pass2_lower_bodies() {
       fn.has_loop = sum_it->second.has_loop;
       fn.hides_region = sum_it->second.hides_region;
       fn.hides_one_coroutine = sum_it->second.hides_one_coroutine;
+      fn.hides_destructor = sum_it->second.hides_destructor;
       fn.ret_type = sig.ret_type;
       fn.span = sig.ast->span;
       for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {

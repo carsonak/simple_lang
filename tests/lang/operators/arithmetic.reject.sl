@@ -38,7 +38,7 @@ fun main() {
     _ = -o; //~ S0013
     a += Vec2.{ x: 1 }; //~ S0005
     var c = a;
-    c += c; //~ S0042 S0042
+    c += c; //~ S0042
     var b = o;
     b += o; //~ S0028
     _ = Wrap![bool].{ v: true } + Wrap![bool].{ v: true }; //~ S0028

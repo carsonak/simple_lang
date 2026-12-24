@@ -110,8 +110,8 @@ void LoopItems::allow_changes_through(HirExpr& items) {
   if (slice == nullptr || call == nullptr || !type_holds_mut(sema_.mod_, slice->elem))
     return;
   const auto* lent = std::get_if<HirAddrOf>(&call->args[0]->kind);
-  if (lent == nullptr || !find_read_only(sema_.mod_.types, *sema_.cur_fn_, lent->target.get())
-                              .writable())
+  if (lent == nullptr ||
+      !find_read_only(sema_.mod_.types, *sema_.cur_fn_, lent->target.get()).writable())
     return;
   // Behind an operator, such as that of an `Rc`, there may be no way to change anything.
   const HirExpr* root = lent->target.get();

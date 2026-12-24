@@ -178,8 +178,10 @@ BorrowPass::Content BorrowPass::content_of(TypeId type) const {
       const auto& hs = mod_.structs[st->struct_id];
       if (hs.implements_drop && std::ranges::any_of(hs.fields, [&](const HirStructField& f) {
             return holds_reference(f.type);
-          }))
+          })) {
         out.is_guard = true;
+        out.drop_uses = true;
+      }
       for (const auto& field : hs.fields) {
         parts.push_back(field.type);
         // Only type arguments tell what is behind a raw pointer.
@@ -206,6 +208,7 @@ BorrowPass::Content BorrowPass::content_of(TypeId type) const {
                part != mod_.types.char_ty() && part != mod_.types.void_ty() &&
                part != mod_.types.raw_ptr_ty()) {
       out.is_open = true;
+      out.drop_uses = out.drop_uses || std::holds_alternative<TaskType>(kind);
     }
   }
   return out;

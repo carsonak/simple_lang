@@ -29,6 +29,7 @@ struct ForeignFnSummary {
   bool has_loop = false;            ///< The body has a `for`.
   bool hides_region = false;        ///< Return value may hide a region allocation.
   bool hides_one_coroutine = false; ///< Return value may hide a single-coroutine value.
+  bool hides_destructor = false;    ///< Return value may hide a destructor that uses references.
 };
 
 /// @brief Parsed AST files of an imported module.

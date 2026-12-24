@@ -230,8 +230,9 @@ const std::string& ModuleKeys::interface_key(const std::string& module) {
   // What only a body shows, but a call from another module depends on.
   for (const auto& fn : hir_.functions) {
     if (fn.module == module && !fn.is_instance)
-      feed(hash, support::format("{} {} {} {} {}", fn.name, fn.allocates, fn.is_suspending,
-                                 fn.has_loop, fn.work_bound));
+      feed(hash, support::format("{} {} {} {} {} {} {} {}", fn.name, fn.allocates, fn.is_suspending,
+                                 fn.has_loop, fn.work_bound, fn.hides_region,
+                                 fn.hides_one_coroutine, fn.hides_destructor));
   }
   if (const auto imports = modules_.direct_imports.find(module);
       imports != modules_.direct_imports.end()) {

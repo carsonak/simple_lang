@@ -307,11 +307,12 @@ void TypeChecker::require_mutable(const HirExpr* place, source::SourceSpan span)
         support::format("what is in a '{}' can only be read", mod_.types.to_string(self->pointee)),
         span, support::format("the type has no '{}'", OperatorMethods::writing_operator(reads)));
   } else if (why.shared_part != nullptr) {
-    report(Code::S0005,
-           support::format("cannot change what '{}' leads to: it is part of a value that was reached "
-                           "through a '*T' or '[]T'",
-                           *why.shared_part),
-           span, "take a '*mut' pointer or a '[]mut' slice");
+    report(
+        Code::S0005,
+        support::format("cannot change what '{}' leads to: it is part of a value that was reached "
+                        "through a '*T' or '[]T'",
+                        *why.shared_part),
+        span, "take a '*mut' pointer or a '[]mut' slice");
   } else if (why.through != nullptr) {
     report(Code::S0005,
            support::format("cannot change a value through a '{}'",

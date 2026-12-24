@@ -568,12 +568,17 @@ TEST_CASE("An array is lent as a slice", "[codegen][e2e]") {
 TEST_CASE("Closures own their environment and may outlive their creator",
           "[codegen][e2e][closures][ownership]") {
   const auto res = jit_run_i64(R"SLANG(
-        struct D { count: *mut i64; fun drop(self: *mut Self) { self.count.* += 1; } }
+        struct D { dropped: Chan![i64]; fun drop(self: *mut Self) { self.dropped <- 1; } }
+        fun drops(dropped: Chan![i64]) -> i64 {
+            var count = 0;
+            for { match dropped.try_recv() { Some(n) => { count += n; }, None => { break; }, } }
+            return count;
+        }
         fun add(k: i64) -> fun(i64) -> i64 { return fun[k](x: i64) -> i64 { return x + k; }; }
         fun comp(f: fun(i64) -> i64, g: fun(i64) -> i64) -> fun(i64) -> i64 {
             return fun[f, g](x: i64) -> i64 { return g(f(x)); };
         }
-        fun hold(d: D) -> fun() -> i64 { return fun[move d]() -> i64 { return 1; }; }
+        fun hold(d: D) -> fun() -> i64 { return fun[move d]() -> i64 { _ = d.dropped; return 1; }; }
         fun text(k: bigint) -> fun() -> String { return fun[k]() -> String { return f"{k}"; }; }
         fun main() -> i64 {
             const f = add(5);
@@ -585,13 +590,13 @@ TEST_CASE("Closures own their environment and may outlive their creator",
             if h(0) != 112 { return 2; }
 
             // The environment goes with its last copy.
-            var drops = 0;
+            const dropped = Chan![i64](cap: 4);
             {
-                const a = hold(D.{ count: drops.&mut });
+                const a = hold(D.{ dropped: dropped });
                 { const b = a; if b() != 1 { return 3; } }
-                if drops != 0 { return 4; }
+                if drops(dropped) != 0 { return 4; }
             }
-            if drops != 1 { return 5; }
+            if drops(dropped) != 1 { return 5; }
 
             // A closure builds strings in the caller's region, or outside any.
             const s = text(100000000000000000000);

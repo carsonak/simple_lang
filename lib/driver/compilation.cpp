@@ -370,6 +370,7 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
                 .has_loop = fn.has_loop,
                 .hides_region = fn.hides_region,
                 .hides_one_coroutine = fn.hides_one_coroutine,
+                .hides_destructor = fn.hides_destructor,
             };
           }
           found = true;
@@ -411,6 +412,7 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
             .has_loop = fn.has_loop,
             .hides_region = fn.hides_region,
             .hides_one_coroutine = fn.hides_one_coroutine,
+            .hides_destructor = fn.hides_destructor,
         };
       }
       {

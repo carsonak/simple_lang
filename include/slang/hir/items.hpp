@@ -136,6 +136,9 @@ struct HirFunction {
   bool hides_region = false;      ///< `true` when return value may hide a region allocation.
   /// `true` when the return value may hide one that belongs to a coroutine, such as an `Rc`.
   bool hides_one_coroutine = false;
+  /// Whether a function value or `Any` that it returns may hold something whose destructor uses
+  /// references.
+  bool hides_destructor = false;
   bool is_no_profile = false; ///< `true` when marked `@[no_profile]`.
   bool is_test = false;       ///< `true` when marked `@[test]`.
   std::string traps;          ///< Code in `@[traps("...")]` that the test must stop with, or empty.

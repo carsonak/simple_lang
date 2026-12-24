@@ -222,7 +222,7 @@ pub fun sum_pair(p: Pair) -> i64 {
 
   auto loaded = read_slmod_file(slmod_path);
   REQUIRE(loaded.has_value());
-  CHECK(loaded->format_version == 3);
+  CHECK(loaded->format_version == 4);
   CHECK(loaded->module_name == "demo.math");
   CHECK(loaded->source_hash == hash);
   REQUIRE(loaded->structs.size() == 1);
@@ -242,6 +242,7 @@ pub fun sum_pair(p: Pair) -> i64 {
       .has_loop = true,
       .hides_region = true,
       .hides_one_coroutine = true,
+      .hides_destructor = true,
   });
   const auto v2_path = tmp_dir / "slang_test_v2.slmod";
   REQUIRE(write_slmod_file(v2, v2_path).has_value());
@@ -253,6 +254,7 @@ pub fun sum_pair(p: Pair) -> i64 {
   CHECK(loaded_v2->functions[0].has_loop);
   CHECK(loaded_v2->functions[0].hides_region);
   CHECK(loaded_v2->functions[0].hides_one_coroutine);
+  CHECK(loaded_v2->functions[0].hides_destructor);
 
   SlmodArtifact v1 = v2;
   v1.format_version = 1;

@@ -25,8 +25,8 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref) {
   check_named_place(id, expr.span);
   if (ref.is_move) {
     write_local(id, expr.span);
-    // A task goes on using its references, but from its new place.
-    if (id < has_task_.size() && has_task_[id] != 0)
+    // A task goes on using its references, but from its new place, and so does a destructor.
+    if (id < fn_->locals.size() && (has_task_[id] != 0 || fn_->locals[id].needs_drop))
       return std::exchange(flow_.loans[id], {});
   } else {
     read_local(id, expr.span);
@@ -34,21 +34,40 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirLocalRef& ref) {
   return flow_.loans[id];
 }
 
-Loans BorrowPass::eval_kind(const HirExpr&, const HirIndex& e) {
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirIndex& e) {
+  if (e.target != nullptr && (is_borrowed_value(*e.target) || !is_array(e.target->type)))
+    return read_place(expr);
   Loans target = eval(e.target.get());
   (void)eval_beside(target, e.target.get(), e.index.get());
-  if (e.target != nullptr && !is_array(e.target->type))
-    return through(target);
   return target;
 }
 
-Loans BorrowPass::eval_kind(const HirExpr&, const HirField& e) {
-  Loans target = eval(e.target.get());
-  return e.auto_deref ? through(target) : target;
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirField& e) {
+  if (e.target != nullptr && (e.auto_deref || is_borrowed_value(*e.target)))
+    return read_place(expr);
+  return eval(e.target.get());
 }
 
-Loans BorrowPass::eval_kind(const HirExpr&, const HirDeref& e) {
-  return through(eval(e.target.get()));
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirDeref&) {
+  return read_place(expr);
+}
+
+Loans BorrowPass::read_place(const HirExpr& expr) {
+  const Place place = eval_place(expr, false);
+  check_tasks(place.behind, expr.span);
+  return place_value(place);
+}
+
+void BorrowPass::check_tasks(const Loans& loans, source::SourceSpan span) {
+  for (const Loan& l : loans)
+    end_loans({.kind = l.kind,
+               .id = l.id,
+               .path = l.path,
+               .write = false,
+               .why = Ended::Used,
+               .span = span,
+               .only_deep = l.deep,
+               .only_in_tasks = true});
 }
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirSlice& e) {
@@ -96,7 +115,12 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write) {
       Loans place = flow_.loans[slot];
       if (write) {
         for (const Loan& l : place)
-          end_loans(l.kind, l.id, true, Ended::Changed, expr.span, std::array{slot}, l.deep);
+          end_loans({.kind = l.kind,
+                     .id = l.id,
+                     .path = l.path,
+                     .span = expr.span,
+                     .keep = std::array{slot},
+                     .only_deep = l.deep});
       }
       return behind(std::move(place));
     }
@@ -108,15 +132,17 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write) {
   }
   if (const auto* field = std::get_if<HirField>(&expr.kind);
       field != nullptr && field->target != nullptr) {
-    if (field->auto_deref)
-      return behind(eval(field->target.get()));
-    return eval_place(*field->target, write);
+    Place place =
+        field->auto_deref ? behind(eval(field->target.get())) : eval_place(*field->target, write);
+    place.enter([&](FieldPath& p) { p.enter_field(field->field_index); });
+    return place;
   }
   if (const auto* index = std::get_if<HirIndex>(&expr.kind);
       index != nullptr && index->target != nullptr) {
     Place place = is_array(index->target->type) ? eval_place(*index->target, write)
                                                 : behind(eval(index->target.get()));
     (void)eval_beside(place.behind, index->target.get(), index->index.get());
+    place.enter_somewhere();
     return place;
   }
   if (const auto* deref = std::get_if<HirDeref>(&expr.kind))
@@ -133,16 +159,26 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write) {
 }
 
 Loans BorrowPass::place_value(const Place& place) const {
-  if (place.local.has_value())
-    return flow_.loans[*place.local];
+  if (place.local.has_value()) {
+    Loans held = flow_.loans[*place.local];
+    // What a field of a parameter refers to is known by the field.
+    for (Loan& l : held) {
+      if (l.kind == OriginKind::Outside && l.id == *place.local && !l.deep)
+        l.path = place.path;
+    }
+    return held;
+  }
   if (place.is_temp)
     return through(place.temp);
   return through(place.behind);
 }
 
 Loans BorrowPass::place_as_loans(const Place& place) {
-  if (place.local.has_value())
-    return {new_loan(OriginKind::Local, *place.local, false)};
+  if (place.local.has_value()) {
+    Loan loan = new_loan(OriginKind::Local, *place.local, false);
+    loan.path = place.path;
+    return {loan};
+  }
   if (place.is_temp)
     return place.temp;
   return place.behind;
@@ -153,12 +189,36 @@ Place BorrowPass::behind(Loans ptr) {
 }
 
 Loans BorrowPass::place_loans(const HirExpr& expr, bool is_mut) {
-  Place place = eval_place(expr, is_mut);
-  if (place.local.has_value())
-    return {new_loan(OriginKind::Local, *place.local, is_mut)};
-  if (place.is_temp)
-    return place.temp;
-  return place.behind;
+  const Place place = eval_place(expr, is_mut);
+  Loans loans = place_as_loans(place);
+  if (place.local.has_value()) {
+    loans.front().is_mut = is_mut;
+  } else if (!is_mut) {
+    check_tasks(loans, expr.span);
+    for (Loan& l : loans)
+      l.is_mut = false;
+  } else if (!place.is_temp) {
+    end_lent(expr, loans);
+  }
+  return loans;
+}
+
+void BorrowPass::end_lent(const HirExpr& expr, const Loans& loans) {
+  const HirExpr* pointer = pointer_to(expr);
+  if (pointer == nullptr)
+    return; // A name for a place; eval_place() did it.
+  const std::vector<LocalId> keep = ways_to_change(*pointer, loans);
+  const bool reaches_on = may_change(expr.type);
+  for (const Loan& l : loans) {
+    if (l.is_mut && l.is_place())
+      end_loans({.kind = l.kind,
+                 .id = l.id,
+                 .path = l.path,
+                 .span = expr.span,
+                 .keep = keep,
+                 .only_deep = l.deep,
+                 .only_direct = !l.deep && !reaches_on});
+  }
 }
 
 } // namespace slang::sema

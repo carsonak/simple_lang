@@ -54,14 +54,14 @@ struct ReadOnly {
 /// @param types Type table of the module.
 /// @param fn Function that declares the locals the place names.
 /// @param place Expression naming the place; a temporary is writable.
-/// @param is_behind_mut Whether the question is about what a `*mut` in the place leads to, not about
-/// the place itself. Then a `const` is not in the way, only a shared reference is.
+/// @param is_behind_mut Whether the question is about what a `*mut` in the place leads to, not
+/// about the place itself. Then a `const` is not in the way, only a shared reference is.
 /// @return The `const` variable or read-only reference in the way.
 /// @note A `*mut T` or `[]mut T` allows writing also when a `const` holds it, but not when it is
 /// itself reached through a `*T` or `[]T`: others may read there at the same time.
-[[nodiscard]] inline ReadOnly
-find_read_only(const hir::TypeTable& types, const hir::HirFunction& fn, const hir::HirExpr* place,
-               bool is_behind_mut = false) {
+[[nodiscard]] inline ReadOnly find_read_only(const hir::TypeTable& types,
+                                             const hir::HirFunction& fn, const hir::HirExpr* place,
+                                             bool is_behind_mut = false) {
   while (place != nullptr) {
     const hir::HirExpr* owner = nullptr;
     const hir::HirExpr* pointer = nullptr;
