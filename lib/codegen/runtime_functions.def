@@ -65,6 +65,11 @@ SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_mul)
 SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_div)
 SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_neg)
 SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_sqrt)
+SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_exp)
+SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_ln)
+SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_log2)
+SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_log10)
+SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_log)
 SLANG_RUNTIME_FUNCTION(slang_rt_bigfloat_cmp)
 
 // rt_coro.h

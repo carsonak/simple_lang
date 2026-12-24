@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <numbers>
 #include <utility>
 
 namespace slang::bigint {
@@ -58,6 +60,22 @@ BigInt round_shift_right(const BigInt& val, std::size_t shift, RoundingMode mode
   return neg ? -q : q;
 }
 
+/// @brief Raises ten to a power, rounded.
+/// @param power The exponent, not negative.
+/// @param work_prec Precision in bits.
+/// @return `10^power`, wrong by at most `2 * power` units of its last bit.
+BigFloat power_of_ten(std::int64_t power, std::size_t work_prec) {
+  BigFloat result(1, work_prec);
+  BigFloat square(10, work_prec);
+  for (; power > 0; power >>= 1U) {
+    if (power % 2 != 0)
+      result = result * square;
+    if (power > 1)
+      square = square * square;
+  }
+  return result;
+}
+
 /// @brief Computes `ln(m)` for `m` close to `1` using the textbook `atanh` series: `ln(m) = 2 * (y
 ///        + y^3/3 + y^5/5 + ...)`, where `y = (m - 1) / (m + 1)`.
 /// @param m Positive BigFloat near 1.
@@ -77,8 +95,7 @@ BigFloat ln_near_one_atanh(const BigFloat& m, std::size_t work_prec) {
     const BigFloat contrib = term.checked_div(BigFloat(k, work_prec)).value();
     if (contrib.is_zero())
       break;
-    const std::int64_t msb_exp =
-        contrib.exponent() + static_cast<std::int64_t>(contrib.mantissa().bit_length());
+    const std::int64_t msb_exp = contrib.magnitude();
     sum = sum + contrib;
     if (msb_exp < stop_exp)
       break;
@@ -198,6 +215,11 @@ std::expected<BigFloat, BigIntError> BigFloat::parse(std::string_view text,
 }
 
 std::string BigFloat::to_fixed(std::size_t decimals) const {
+  // Below half of the last digit: without this, the divisor could have billions of bits.
+  if (magnitude() < -4 * static_cast<std::int64_t>(decimals) - 1) {
+    const std::string zero = decimals > 0 ? "0." + std::string(decimals, '0') : "0";
+    return is_negative() ? "-" + zero : zero;
+  }
   BigInt num =
       mantissa_.abs() * BigInt(10).checked_pow(static_cast<std::int64_t>(decimals)).value();
   BigInt den(1);
@@ -219,6 +241,38 @@ std::string BigFloat::to_fixed(std::size_t decimals) const {
   return is_negative() ? "-" + out : out;
 }
 
+BigInt BigFloat::scaled_by_ten(std::int64_t power) const {
+  // Exact numbers of this size are cheap; beyond it, a rounded power of ten is enough.
+  constexpr std::int64_t kExactBits = 1 << 14;
+  const std::int64_t size = std::abs(power);
+  const std::int64_t bits = std::max(std::abs(exp_), 4 * size);
+  if (bits > std::max(kExactBits, 8 * static_cast<std::int64_t>(prec_))) {
+    constexpr double kBitsPerDigit = std::numbers::ln10 / std::numbers::ln2;
+    const std::int64_t result_bits =
+        magnitude() + static_cast<std::int64_t>(static_cast<double>(power) * kBitsPerDigit);
+    // The power is wrong by fewer than 2^40 units, which leaves many correct bits to round by.
+    const std::size_t work =
+        static_cast<std::size_t>(std::max(static_cast<std::int64_t>(prec_), result_bits)) + 96;
+    const BigFloat ten = power_of_ten(size, work);
+    const BigFloat exact = abs().with_precision(work);
+    const BigFloat scaled = power >= 0 ? exact * ten : exact.checked_div(ten).value();
+    return scaled.exp_ >= 0
+               ? scaled.mantissa_ << static_cast<std::size_t>(scaled.exp_)
+               : round_shift_right(scaled.mantissa_, static_cast<std::size_t>(-scaled.exp_),
+                                   RoundingMode::NearestEven);
+  }
+
+  BigInt num = mantissa_.abs();
+  BigInt den(1);
+  BigInt& shifted = exp_ >= 0 ? num : den;
+  shifted = shifted << static_cast<std::size_t>(std::abs(exp_));
+  (power >= 0 ? num : den) *= BigInt(10).checked_pow(size).value();
+  auto divided = num.checked_divmod(den).value();
+  if ((divided.remainder << 1U) >= den)
+    divided.quotient += BigInt(1);
+  return std::move(divided.quotient);
+}
+
 std::string BigFloat::to_string(std::size_t decimal_digits) const {
   if (is_zero())
     return "0";
@@ -236,33 +290,16 @@ std::string BigFloat::to_string(std::size_t decimal_digits) const {
   const std::int64_t bit_exp = exp_ + static_cast<std::int64_t>(mag.bit_length()) - 1;
   const auto approx_e10 =
       static_cast<std::int64_t>(std::floor(static_cast<double>(bit_exp) * 0.3010299956639812));
-  const std::int64_t scale_pow10 = static_cast<std::int64_t>(sig_digits) - 1 - approx_e10;
+  std::int64_t scale_pow10 = static_cast<std::int64_t>(sig_digits) - 1 - approx_e10;
 
-  // Compute scaled integer `round(|this| * 10^scale_pow10)`.
-  BigInt num = mag;
-  BigInt den(1);
-  if (exp_ >= 0)
-    num = num << static_cast<std::size_t>(exp_);
-  else
-    den = den << static_cast<std::size_t>(-exp_);
-
-  if (scale_pow10 >= 0) {
-    num *= BigInt(10).checked_pow(scale_pow10).value();
-  } else {
-    den *= BigInt(10).checked_pow(-scale_pow10).value();
+  std::string digs = scaled_by_ten(scale_pow10).to_string();
+  while (digs.size() > sig_digits) {
+    // The estimate was too low. Rounding again from the number itself, not from its digits,
+    // rounds only once.
+    --scale_pow10;
+    digs = scaled_by_ten(scale_pow10).to_string();
   }
-
-  auto dm = num.checked_divmod(den).value();
-  BigInt scaled = std::move(dm.quotient);
-  if ((dm.remainder << 1U) >= den)
-    scaled += BigInt(1);
-
-  std::string digs = scaled.to_string();
-  std::int64_t dec_exp = static_cast<std::int64_t>(digs.size()) - 1 - scale_pow10;
-
-  // Trim extra digits if rounding carried an extra decimal place.
-  while (digs.size() > sig_digits)
-    digs.pop_back();
+  const std::int64_t dec_exp = static_cast<std::int64_t>(digs.size()) - 1 - scale_pow10;
   while (digs.size() > 1 && digs.back() == '0')
     digs.pop_back();
 
@@ -317,6 +354,10 @@ BigFloat BigFloat::with_precision(std::size_t new_prec, RoundingMode mode) const
   copy.prec_ = clamp_prec(new_prec);
   copy.normalize(mode);
   return copy;
+}
+
+std::int64_t BigFloat::magnitude() const noexcept {
+  return is_zero() ? 0 : exp_ + static_cast<std::int64_t>(mantissa_.bit_length());
 }
 
 BigFloat operator+(const BigFloat& lhs, const BigFloat& rhs) {
@@ -402,9 +443,11 @@ std::expected<BigFloat, BigIntError> BigFloat::checked_sqrt() const {
     ++shift;
 
   const BigInt scaled = mantissa_ << static_cast<std::size_t>(shift);
-  const BigInt root = scaled.checked_isqrt().value();
-  const std::int64_t new_exp = (exp_ - shift) / 2;
-  return from_mantissa_exp(root, new_exp, prec_);
+  BigInt root = scaled.checked_isqrt().value();
+  // One more bit says whether the root goes on, so that rounding sees all of it.
+  const bool is_exact = root * root == scaled;
+  root = (root << 1U) + BigInt(is_exact ? 0 : 1);
+  return from_mantissa_exp(std::move(root), (exp_ - shift) / 2 - 1, prec_);
 }
 
 BigFloat BigFloat::ln2(std::size_t precision_bits) {
@@ -418,11 +461,23 @@ std::expected<BigFloat, BigIntError> BigFloat::checked_ln() const {
   if (is_zero() || is_negative())
     return std::unexpected(BigIntError::DomainError);
 
-  const std::size_t work = prec_ + 32;
-  // Step 1: Write `this = m * 2^k` with `m in [1, 2)`.
+  // Step 1: Write `this = m * 2^k` with `m in [0.75, 1.5)`. Just below 1 `k` has to be 0: `-ln(2)`
+  // and a number close to `ln(2)` would cancel out.
   const auto bits = static_cast<std::int64_t>(mantissa_.bit_length());
-  const std::int64_t k = exp_ + bits - 1;
-  BigFloat m = from_mantissa_exp(mantissa_, -(bits - 1), work);
+  std::int64_t k = exp_ + bits - 1;
+  BigFloat m = from_mantissa_exp(mantissa_, 1 - bits, prec_ + 32);
+  if (m >= from_mantissa_exp(BigInt(3), -1, prec_)) {
+    ++k;
+    m.exp_ -= 1;
+  }
+
+  // Close to 1, only the bits behind the ones or zeros at the front count.
+  const BigFloat from_one = m - BigFloat(1, m.prec_);
+  if (from_one.is_zero())
+    return (BigFloat(k, prec_ + 32) * ln2(prec_ + 32)).with_precision(prec_);
+  const std::size_t work =
+      prec_ + 32 + static_cast<std::size_t>(std::max<std::int64_t>(0, -from_one.magnitude()));
+  m = m.with_precision(work);
 
   // Step 2: Take 4 square roots so `m^(1/16)` is within ~0.04 of 1, making `atanh` converge rapidly
   // in very few iterations while staying completely textbook-simple.
@@ -470,10 +525,17 @@ std::expected<BigFloat, BigIntError> BigFloat::checked_log(const BigFloat& base)
   return num->checked_div(*den)->with_precision(prec_);
 }
 
-BigFloat BigFloat::exp() const {
-  const std::size_t work = prec_ + 32;
+std::expected<BigFloat, BigIntError> BigFloat::checked_exp() const {
   if (is_zero())
     return BigFloat(1, prec_);
+  // Far beyond kLargestExponent; the largest result has `x < 2^31`.
+  constexpr std::int64_t kTooLarge = 40;
+  if (magnitude() > kTooLarge)
+    return is_negative() ? std::expected<BigFloat, BigIntError>(BigFloat(prec_))
+                         : std::unexpected(BigIntError::Overflow);
+  // The bits before the point do not count for the rest `r`.
+  const std::size_t work =
+      prec_ + 32 + static_cast<std::size_t>(std::max<std::int64_t>(0, magnitude()));
 
   // Step 1: Range reduction `x = k * ln(2) + r` so `|r| <= ln(2) / 2`.
   const BigFloat l2 = ln2(work);

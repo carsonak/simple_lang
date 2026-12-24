@@ -358,6 +358,32 @@ SlangBigFloat* slang_rt_bigfloat_neg(const SlangBigFloat* a);
 /// @return Square root handle.
 SlangBigFloat* slang_rt_bigfloat_sqrt(const SlangBigFloat* a);
 
+/// @brief Computes `e` raised to a SlangBigFloat (traps if the result is out of range).
+/// @param a Exponent.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_exp(const SlangBigFloat* a);
+
+/// @brief Computes the natural logarithm of a SlangBigFloat (traps if not positive).
+/// @param a Positive operand.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_ln(const SlangBigFloat* a);
+
+/// @brief Computes the logarithm to base 2 of a SlangBigFloat (traps if not positive).
+/// @param a Positive operand.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_log2(const SlangBigFloat* a);
+
+/// @brief Computes the logarithm to base 10 of a SlangBigFloat (traps if not positive).
+/// @param a Positive operand.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_log10(const SlangBigFloat* a);
+
+/// @brief Computes the logarithm of a SlangBigFloat to any base (traps if there is none).
+/// @param a Positive operand.
+/// @param base Positive base other than 1.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_log(const SlangBigFloat* a, const SlangBigFloat* base);
+
 /// @brief Three-way compares two SlangBigFloat handles (`-1`, `0`, `+1`).
 /// @param a Left operand.
 /// @param b Right operand.

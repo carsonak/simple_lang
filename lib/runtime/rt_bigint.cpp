@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -60,6 +61,32 @@ std::size_t bits_for(std::int64_t digits) {
   constexpr std::int64_t kMostDigits = std::int64_t{1} << 40;
   const auto exact = static_cast<double>(std::min(digits, kMostDigits)) * kBitsPerDigit;
   return static_cast<std::size_t>(std::ceil(exact)) + 1;
+}
+
+/// @brief Gives a program a number, unless its exponent is out of range.
+/// @param value The number.
+/// @return A handle that the program owns; 0 for a number that is too close to 0.
+SlangBigFloat* handle_of(slang::bigint::BigFloat value) {
+  // As in Go's math/big. Without a limit, exponents would wrap around at some point.
+  constexpr std::int64_t kLargestMagnitude = std::int64_t{1} << 31;
+  if (value.magnitude() > kLargestMagnitude)
+    slang_rt_panic("RT0006", "bigfloat out of range: it is above 2 ** (2 ** 31)");
+  if (value.magnitude() < -kLargestMagnitude)
+    value = slang::bigint::BigFloat(value.precision());
+  return new SlangBigFloat{.value = std::move(value)};
+}
+
+/// @brief Gives a program the result of a function, or stops it when there is none.
+/// @param result The result.
+/// @param problem What to say when there is none.
+/// @return A handle that the program owns.
+SlangBigFloat* handle_of(std::expected<slang::bigint::BigFloat, slang::bigint::BigIntError> result,
+                         const char* problem) {
+  if (!result) {
+    slang_rt_panic("RT0006", problem);
+    return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
+  }
+  return handle_of(std::move(*result));
 }
 
 /// @brief Reads a floating-point number, rounding once.
@@ -389,11 +416,13 @@ SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t digits) {
 }
 
 SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t digits) {
+  if (!std::isfinite(value))
+    slang_rt_panic("RT0006", "cannot convert NaN or infinity to bigfloat");
   return new SlangBigFloat{.value = slang::bigint::BigFloat::from_double(value, bits_for(digits))};
 }
 
 SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t digits) {
-  return new SlangBigFloat{.value = slang::bigint::BigFloat(value->value, bits_for(digits))};
+  return handle_of(slang::bigint::BigFloat(value->value, bits_for(digits)));
 }
 
 SlangBigFloat* slang_rt_bigfloat_clone(const SlangBigFloat* src) {
@@ -405,15 +434,15 @@ void slang_rt_bigfloat_drop(SlangBigFloat* val) {
 }
 
 SlangBigFloat* slang_rt_bigfloat_add(const SlangBigFloat* a, const SlangBigFloat* b) {
-  return new SlangBigFloat{.value = a->value + b->value};
+  return handle_of(a->value + b->value);
 }
 
 SlangBigFloat* slang_rt_bigfloat_sub(const SlangBigFloat* a, const SlangBigFloat* b) {
-  return new SlangBigFloat{.value = a->value - b->value};
+  return handle_of(a->value - b->value);
 }
 
 SlangBigFloat* slang_rt_bigfloat_mul(const SlangBigFloat* a, const SlangBigFloat* b) {
-  return new SlangBigFloat{.value = a->value * b->value};
+  return handle_of(a->value * b->value);
 }
 
 SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a, const SlangBigFloat* b) {
@@ -422,7 +451,7 @@ SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a, const SlangBigFloat
     slang_rt_panic("RT0001", "bigfloat division by zero");
     return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
   }
-  return new SlangBigFloat{.value = std::move(*res)};
+  return handle_of(std::move(*res));
 }
 
 SlangBigFloat* slang_rt_bigfloat_neg(const SlangBigFloat* a) {
@@ -430,12 +459,29 @@ SlangBigFloat* slang_rt_bigfloat_neg(const SlangBigFloat* a) {
 }
 
 SlangBigFloat* slang_rt_bigfloat_sqrt(const SlangBigFloat* a) {
-  auto res = a->value.checked_sqrt();
-  if (!res) {
-    slang_rt_panic("RT0006", "bigfloat sqrt domain error");
-    return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
-  }
-  return new SlangBigFloat{.value = std::move(*res)};
+  return handle_of(a->value.checked_sqrt(), "square root of a negative bigfloat");
+}
+
+SlangBigFloat* slang_rt_bigfloat_exp(const SlangBigFloat* a) {
+  return handle_of(a->value.checked_exp(), "bigfloat out of range: it is above 2 ** (2 ** 31)");
+}
+
+SlangBigFloat* slang_rt_bigfloat_ln(const SlangBigFloat* a) {
+  return handle_of(a->value.checked_ln(), "logarithm of a bigfloat that is not above 0");
+}
+
+SlangBigFloat* slang_rt_bigfloat_log2(const SlangBigFloat* a) {
+  return handle_of(a->value.checked_log2(), "logarithm of a bigfloat that is not above 0");
+}
+
+SlangBigFloat* slang_rt_bigfloat_log10(const SlangBigFloat* a) {
+  return handle_of(a->value.checked_log10(), "logarithm of a bigfloat that is not above 0");
+}
+
+SlangBigFloat* slang_rt_bigfloat_log(const SlangBigFloat* a, const SlangBigFloat* base) {
+  return handle_of(a->value.checked_log(base->value),
+                   "logarithm of a bigfloat that is not above 0, or to a base that is 1 or not "
+                   "above 0");
 }
 
 int32_t slang_rt_bigfloat_cmp(const SlangBigFloat* a, const SlangBigFloat* b) {

@@ -344,9 +344,11 @@ std::optional<llvm::Value*> CallEmitter::emit_big_builtin(const HirCall& call) {
     return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigint_bit_len"),
                                   {e_.emit_borrow(call.args[0].get())});
   }
-  if (call.callee_name == "slang_rt_bigfloat_sqrt" && call.args.size() == 1) {
-    return e_.builder_.CreateCall(e_.rt_fn("slang_rt_bigfloat_sqrt"),
-                                  {e_.emit_borrow(call.args[0].get())});
+  if (hir::is_bigfloat_method(call.callee_name)) {
+    std::vector<llvm::Value*> numbers;
+    for (const auto& arg : call.args)
+      numbers.push_back(e_.emit_borrow(arg.get()));
+    return e_.builder_.CreateCall(e_.rt_fn_named(call.callee_name), numbers);
   }
   return std::nullopt;
 }

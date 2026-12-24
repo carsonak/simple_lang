@@ -91,6 +91,10 @@ public:
     return exp_;
   }
 
+  /// @brief Returns the power of two just above this number.
+  /// @return The smallest `m` with `|*this| < 2^m`, or 0 for zero.
+  [[nodiscard]] std::int64_t magnitude() const noexcept;
+
   /// @brief Reports whether this value equals zero.
   /// @return `true` if zero.
   [[nodiscard]] bool is_zero() const noexcept {
@@ -168,8 +172,10 @@ public:
   [[nodiscard]] std::expected<BigFloat, BigIntError> checked_sqrt() const;
 
   /// @brief Computes `e^(*this)` via range reduction and Taylor series.
-  /// @return Rounded exponential value.
-  [[nodiscard]] BigFloat exp() const;
+  /// @return Rounded exponential value, 0 when it is far too small, or BigIntError::Overflow when
+  /// it
+  ///         is far too large; near the end of the range, magnitude() tells.
+  [[nodiscard]] std::expected<BigFloat, BigIntError> checked_exp() const;
 
   /// @brief Computes natural logarithm `ln(*this)` via binary reduction and `atanh` series.
   /// @return Rounded natural logarithm, or BigIntError::DomainError if `<= 0`.
@@ -208,6 +214,11 @@ public:
 
 private:
   void normalize(RoundingMode mode);
+
+  /// @brief Multiplies by a power of ten and rounds to a whole number, without the sign.
+  /// @param power The exponent of the ten; below zero it divides.
+  /// @return `round(|*this| * 10^power)`.
+  [[nodiscard]] BigInt scaled_by_ten(std::int64_t power) const;
 
   BigInt mantissa_;
   std::int64_t exp_ = 0;

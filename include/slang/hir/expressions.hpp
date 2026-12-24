@@ -104,6 +104,18 @@ struct HirCast {
 /// The first argument is a pointer to the interface, such as a `*Shape`.
 inline constexpr std::string_view kInterfaceCall = "__slang_interface_call";
 
+/// @brief Whether a call is a method of `bigfloat`, which has the name of its runtime function.
+/// @param callee_name HirCall::callee_name.
+/// @return `true` for `sqrt`, `exp`, and the logarithms.
+[[nodiscard]] constexpr bool is_bigfloat_method(std::string_view callee_name) noexcept {
+  constexpr std::string_view kPrefix = "slang_rt_bigfloat_";
+  if (!callee_name.starts_with(kPrefix))
+    return false;
+  const std::string_view method = callee_name.substr(kPrefix.size());
+  return method == "sqrt" || method == "exp" || method == "ln" || method == "log2" ||
+         method == "log10" || method == "log";
+}
+
 /// @brief Typed function, method, or coroutine call expression.
 struct HirCall {
   std::string callee_name; ///< Resolved canonical function/method name (empty for indirect calls).
