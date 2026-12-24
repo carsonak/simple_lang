@@ -248,10 +248,19 @@ public:
   /// @return Both, in bytes.
   [[nodiscard]] SizeAndAlign size_and_align(llvm::Type* type) const;
 
-  /// @brief Lowers a type for use as a member; unit becomes a placeholder byte.
-  /// @param id Input parameter.
-  /// @return Emitted value or status.
+  /// @brief Lowers a type for a place in memory or a parameter, where `void` cannot stand.
+  ///
+  /// `()` becomes an empty struct: it takes no bytes, as `size_of` says. Containers of `std` ask
+  /// for as much memory as `size_of` gives, so writing even one byte for it would pass the end.
+  /// @param id The type.
+  /// @return The LLVM type; never `void`.
   llvm::Type* storage_type(TypeId id);
+
+  /// @brief Loads a value from a place.
+  /// @param id Its type.
+  /// @param place Address of the place.
+  /// @return The value; null for a `()`, as emit_expr() gives for one.
+  llvm::Value* load_value(TypeId id, llvm::Value* place);
 
   /// @brief Returns the struct type describing the payload of variant @p v.
   /// @param v Input parameter.

@@ -103,9 +103,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
           return CallEmitter(*this).emit_call(e, expr->type);
         } else if constexpr (std::is_same_v<T, HirIndex>) {
           llvm::Value* ptr = emit_lvalue_ptr(expr);
-          // An element of `()` holds nothing to load; the bounds are still checked above.
-          llvm::Type* type = lower_type(expr->type);
-          return type->isVoidTy() ? nullptr : builder_.CreateLoad(type, ptr);
+          return load_value(expr->type, ptr); // the bounds were checked, also for a `()`
         } else if constexpr (std::is_same_v<T, HirSlice>) {
           return emit_slice(e);
         } else if constexpr (std::is_same_v<T, HirField>) {
@@ -113,7 +111,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
             return PackedEmitter(*this).emit_packed_field(e, *owner, expr->type);
           if (e.auto_deref) {
             llvm::Value* ptr = emit_lvalue_ptr(expr);
-            return builder_.CreateLoad(lower_type(expr->type), ptr);
+            return load_value(expr->type, ptr);
           }
           llvm::Value* agg = emit_borrow(e.target.get());
           return builder_.CreateExtractValue(agg, member_slot(e.target->type, e.field_index));
@@ -123,7 +121,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
             if (pt->is_region_fat)
               pval = emit_checked_fat_ptr(pval, e.check_gen_required);
           }
-          return builder_.CreateLoad(lower_type(expr->type), pval);
+          return load_value(expr->type, pval);
         } else if constexpr (std::is_same_v<T, HirAddrOf>) {
           return emit_addr_of(e, expr->type);
         } else if constexpr (std::is_same_v<T, HirTry>) {
@@ -386,9 +384,9 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
   for (std::size_t step = 0; step < steps.size(); ++step) {
     const HirExpr* expr = exprs[steps[step]].get();
     llvm::Value* val = emit_expr(expr);
-    // A unit value produces nothing but still takes a place.
+    // A unit value produces nothing but is still an operand.
     if ((val == nullptr || val->getType()->isVoidTy()) && lower_type(expr->type)->isVoidTy())
-      val = llvm::ConstantInt::get(i8_ty_, 0);
+      val = llvm::Constant::getNullValue(storage_type(expr->type));
     if (step < last_complex && val != nullptr && type_needs_drop(hir_, expr->type)) {
       const auto [slot, flag] = CleanupEmitter(*this).hold_temporary(val, expr->type);
       all.slots[steps[step]] = slot;

@@ -37,8 +37,7 @@ void TaskEmitter::emit_coroutine_copy(const HirFunction& fn) {
   e_.begin_debug_info(fn, *copy);
 
   for (const HirLocal& local : fn.locals) {
-    llvm::Type* type = e_.lower_type(local.type);
-    e_.local_types_[local.id] = type->isVoidTy() ? e_.i8_ty_ : type;
+    e_.local_types_[local.id] = e_.storage_type(local.type);
     e_.local_slots_[local.id] =
         e_.builder_.CreateAlloca(e_.local_types_[local.id], nullptr, local.name);
   }

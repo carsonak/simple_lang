@@ -1,6 +1,6 @@
 //@ rule: generic.arity
 // Each list of type arguments makes a type of its own, however alike the
-// arguments are spelt.
+// arguments are spelt. A `()` takes no bytes, unlike an empty slice.
 struct G![A, B] { a: A; b: B; }
 struct Box![T] { item: T; }
 struct Two { n: i64; }

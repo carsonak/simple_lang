@@ -284,9 +284,7 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
   }
   if (call.callee_name == "__slang_ptr_read" && call.args.size() == 1) {
     llvm::Value* p = e_.emit_borrow(call.args[0].get());
-    if (e_.lower_type(res_ty)->isVoidTy())
-      return nullptr;
-    return e_.builder_.CreateLoad(e_.lower_type(res_ty), p);
+    return e_.load_value(res_ty, p);
   }
   if (call.callee_name == "__slang_ptr_write" && call.args.size() == 2) {
     llvm::Value* p = e_.emit_borrow(call.args[0].get());

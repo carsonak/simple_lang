@@ -143,7 +143,12 @@ llvm::Type* IrEmitter::word_aligned_to(llvm::Align align) {
 
 llvm::Type* IrEmitter::storage_type(TypeId id) {
   llvm::Type* ty = lower_type(id);
-  return ty->isVoidTy() ? i8_ty_ : ty;
+  return ty->isVoidTy() ? llvm::StructType::get(ctx_) : ty;
+}
+
+llvm::Value* IrEmitter::load_value(TypeId id, llvm::Value* place) {
+  llvm::Type* type = lower_type(id);
+  return type->isVoidTy() ? nullptr : builder_.CreateLoad(type, place);
 }
 
 llvm::StructType* IrEmitter::variant_type(const HirEnumVariant& v) {
@@ -162,10 +167,8 @@ llvm::Value* IrEmitter::enum_payload_ptr(llvm::Value* slot, std::uint32_t enum_i
 
 llvm::Value* IrEmitter::load_enum_payload(llvm::Value* slot, std::uint32_t enum_id,
                                           std::uint32_t variant, std::uint32_t field) {
-  llvm::Type* ty = lower_type(hir_.enums[enum_id].variants[variant].payload[field]);
-  if (ty->isVoidTy())
-    return nullptr;
-  return builder_.CreateLoad(ty, enum_payload_ptr(slot, enum_id, variant, field));
+  return load_value(hir_.enums[enum_id].variants[variant].payload[field],
+                    enum_payload_ptr(slot, enum_id, variant, field));
 }
 
 void IrEmitter::store_enum_payload(llvm::Value* slot, std::uint32_t enum_id, std::uint32_t variant,

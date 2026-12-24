@@ -164,9 +164,7 @@ void IrEmitter::emit_function_body(const HirFunction& fn) {
 
   // Allocate entry-block slots for all locals so LLVM `mem2reg` promotes them to SSA.
   for (const auto& loc : fn.locals) {
-    llvm::Type* lty = lower_type(loc.type);
-    if (lty->isVoidTy())
-      lty = i8_ty_;
+    llvm::Type* lty = storage_type(loc.type);
     local_types_[loc.id] = lty;
     local_slots_[loc.id] = create_entry_alloca(lty, loc.name);
   }

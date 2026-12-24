@@ -233,9 +233,7 @@ llvm::Value* Relocation::emit_region_alloc(const HirCall& call) {
   // `r` points at the slot that holds the region's handle.
   llvm::Value* region = e_.builder_.CreateLoad(e_.ptr_ty_, vals[0]);
   const TypeId type = call.args[1]->type;
-  llvm::Type* ty = e_.lower_type(type);
-  if (ty->isVoidTy())
-    ty = e_.i8_ty_;
+  llvm::Type* ty = e_.storage_type(type);
   const auto [size, align] = e_.size_and_align(ty);
   llvm::Value* mem = e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_alloc"),
                                             {region, llvm::ConstantInt::get(e_.i64_ty_, size),
