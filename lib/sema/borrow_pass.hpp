@@ -131,11 +131,51 @@ private:
   void end_frames(std::uint32_t mark, source::SourceSpan span);
 
   /// @brief Ends the temporaries created since @p mark.
+  ///
+  /// Those in `Flow::kept_temps` stay until their variable ends.
   void end_temps(std::uint32_t mark, source::SourceSpan span);
+
+  /// @brief Ends one temporary, whose destructor may use what it refers to.
+  void end_temp(std::uint32_t id, source::SourceSpan span);
 
   void declare(LocalId id);
 
   [[nodiscard]] std::size_t find_frame(std::string_view label, bool must_be_loop) const;
+
+  /// @brief What leave_loops_above() took away and return_inside() puts back.
+  struct LeftConstructs {
+    std::vector<Frame> frames;         ///< Innermost first.
+    std::vector<LocalId> declared;     ///< All variables declared before.
+    std::vector<LocalId> open_regions; ///< All region blocks open before.
+  };
+
+  /// @brief Follows a way out through the `finally` blocks of the loops it leaves, as the generated
+  ///        code does: what is inside a loop ends, then its block runs.
+  ///
+  /// The caller keeps the state of the path in `pending_` or copies it, and calls return_inside()
+  /// before it goes on with the code after the jump.
+  /// @param target Number of constructs that are not left.
+  /// @param span Where the jump is.
+  /// @return What was left, for return_inside().
+  [[nodiscard]] LeftConstructs leave_loops_above(std::size_t target, source::SourceSpan span);
+
+  /// @brief Goes back to the constructs that a jump left, to check the code after it.
+  void return_inside(LeftConstructs left);
+
+  /// @brief Checks what leaves the function with @p value: the `finally` blocks run, then every
+  ///        variable ends. The state afterwards is the one before.
+  /// @param value Loans of what is returned.
+  /// @param what Names it in messages.
+  /// @param span Where it leaves.
+  void leave_function(Loans value, std::string_view what, source::SourceSpan span);
+
+  /// @brief Checks a value that goes to another coroutine through a channel.
+  /// @param value The value; may be null.
+  /// @param loans What it refers to.
+  void check_sent(const HirExpr* value, const Loans& loans);
+
+  /// @brief Evaluates a condition, whose temporaries end before anything else runs.
+  void eval_condition(const HirExpr* condition);
 
   /// @brief Ends the current path with a jump out of @p label's construct.
   /// @param value Loans of the carried value, for `yield`.
@@ -275,6 +315,11 @@ private:
   /// @param write `true` when it is changed or lent `*mut`.
   Place eval_place(const HirExpr& expr, bool write);
 
+  /// @brief Finds the place without using it yet, when it is in a variable of this function.
+  /// @param expr The place.
+  /// @param write As for eval_place().
+  Place find_place(const HirExpr& expr, bool write);
+
   /// @brief Binds a name to a value found in a place, without moving it.
   ///
   /// A value with a destructor stays where it is, and the name leads there. Any other is copied
@@ -390,9 +435,10 @@ private:
   ///
   /// It may keep whatever has the type of a reference that fits there.
   /// @param values Arguments and called function value.
+  /// @param hidden What the callee may put into a closure or an `Any` that it makes.
   /// @param is_interface Whether it is called through an interface, whose methods keep nothing in
   ///        `self`; see check_kept_arguments().
-  void store_passed(const std::vector<PassedValue>& values, bool is_interface);
+  void store_passed(const std::vector<PassedValue>& values, const Loans& hidden, bool is_interface);
 
   /// @brief Rejects a value of an interface whose methods could keep an argument, since calls
   ///        through the interface do not show that.
@@ -529,6 +575,11 @@ private:
   ///        a `*T`.
   void collect_cell_types(TypeId id, RefTypes& out) const;
 
+  /// @brief Lists the cells that a value of a type contains, also behind its type arguments.
+  /// @param id The type.
+  /// @return Their types; kept for the next time.
+  const std::vector<TypeId>& cells_in(TypeId id) const;
+
   /// @brief Loans for what a called function may put in a function value or `Any` that it returns,
   ///        which its signature does not show.
   [[nodiscard]] Loans hidden_values(const HirCall& call);
@@ -562,6 +613,10 @@ private:
   std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.
   std::vector<Loans*> pending_;   ///< Loans not yet stored in a variable.
   std::uint32_t next_temp_ = 0;
+  mutable std::map<TypeId, std::vector<TypeId>> cells_in_; ///< Answers of cells_in().
+  /// The value that a variable is made to point at, before it is evaluated.
+  const HirExpr* block_lived_ = nullptr;
+  LocalId kept_for_ = 0; ///< The variable.
   std::uint32_t stamp_ = 0;
 };
 

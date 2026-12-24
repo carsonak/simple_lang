@@ -127,6 +127,7 @@ void BorrowPass::visit_function(const HirFunction& fn) {
   });
   flow_ = Flow{.loans = std::vector<Loans>(fn.locals.size() * 2 + unnamed_regions_.size()),
                .temps = {},
+               .kept_temps = {},
                .reachable = true};
   is_region_.assign(flow_.loans.size(), 0);
 
@@ -328,6 +329,8 @@ void BorrowPass::end_scope(std::size_t mark, source::SourceSpan span) {
     end_loans({.id = id, .why = Ended::Gone, .span = span});
     if (is_region_[id] != 0)
       end_loans({.kind = OriginKind::Region, .id = id, .why = Ended::Gone, .span = span});
+    if (const auto kept = flow_.kept_temps.extract(id); !kept.empty())
+      end_temp(kept.mapped(), span);
   }
 }
 
@@ -338,7 +341,7 @@ void BorrowPass::end_function(source::SourceSpan span) {
   const bool has_uses = std::ranges::any_of(declared_, [this](LocalId id) {
     return id < fn_->locals.size() && fn_->locals[id].needs_drop && !flow_.loans[id].empty();
   });
-  if (!has_uses)
+  if (!has_uses && flow_.kept_temps.empty())
     return;
   Flow saved = flow_;
   end_scope(0, span);
@@ -382,13 +385,20 @@ void BorrowPass::end_frames(std::uint32_t mark, source::SourceSpan span) {
 
 void BorrowPass::end_temps(std::uint32_t mark, source::SourceSpan span) {
   for (std::uint32_t t = next_temp_; t > mark; --t) {
-    if (const auto temp = flow_.temps.find(t - 1);
-        temp != flow_.temps.end() && temp->second.drop_uses)
-      check_use(temp->second.loans, "the destructor of a temporary value", span);
-    end_loans({.kind = OriginKind::Temp, .id = t - 1, .why = Ended::Gone, .span = span});
+    const bool is_kept = std::ranges::any_of(
+        flow_.kept_temps, [t](const auto& kept) { return kept.second == t - 1; });
+    if (!is_kept)
+      end_temp(t - 1, span);
   }
-  std::erase_if(flow_.temps,
-                [mark](const auto& temp) { return temp.first >= mark && temp.second.ends; });
+}
+
+void BorrowPass::end_temp(std::uint32_t id, source::SourceSpan span) {
+  const auto temp = flow_.temps.find(id);
+  if (temp != flow_.temps.end() && temp->second.drop_uses)
+    check_use(temp->second.loans, "the destructor of a temporary value", span);
+  end_loans({.kind = OriginKind::Temp, .id = id, .why = Ended::Gone, .span = span});
+  if (temp != flow_.temps.end() && temp->second.ends)
+    flow_.temps.erase(temp);
 }
 
 void BorrowPass::declare(LocalId id) {
@@ -408,23 +418,67 @@ void BorrowPass::jump(std::string_view label, bool must_be_loop, bool is_continu
                       source::SourceSpan span) {
   const std::size_t target = find_frame(label, must_be_loop);
   if (target < frames_.size() && flow_.reachable) {
-    Frame& f = frames_[target];
     // Locals of the blocks being left end on this path.
-    const Flow saved = flow_;
     pending_.push_back(&value);
-    end_scope(f.declared_mark, span);
+    LeftConstructs left = leave_loops_above(target + 1, span);
+    if (flow_.reachable)
+      end_scope(frames_[target].declared_mark, span);
     pending_.pop_back();
+    return_inside(std::move(left));
+    Frame& f = frames_[target];
     (is_continue ? f.continues : f.exits).merge(flow_);
     add_loans(f.result, value);
-    flow_ = saved;
   }
   flow_.reachable = false;
+}
+
+BorrowPass::LeftConstructs BorrowPass::leave_loops_above(std::size_t target,
+                                                         source::SourceSpan span) {
+  LeftConstructs left{.frames = {}, .declared = declared_, .open_regions = open_regions_};
+  while (frames_.size() > target) {
+    Frame frame = std::move(frames_.back());
+    frames_.pop_back();
+    if (frame.finally_block != nullptr && flow_.reachable) {
+      end_scope(frame.declared_mark, span);
+      declared_.resize(frame.declared_mark);
+      open_regions_.resize(frame.region_mark);
+      visit_block(frame.finally_block);
+    }
+    left.frames.push_back(std::move(frame));
+  }
+  return left;
+}
+
+void BorrowPass::return_inside(LeftConstructs left) {
+  while (!left.frames.empty()) {
+    frames_.push_back(std::move(left.frames.back()));
+    left.frames.pop_back();
+  }
+  declared_ = std::move(left.declared);
+  open_regions_ = std::move(left.open_regions);
+}
+
+void BorrowPass::leave_function(Loans value, std::string_view what, source::SourceSpan span) {
+  if (!flow_.reachable)
+    return;
+  Flow saved = flow_;
+  pending_.push_back(&value);
+  LeftConstructs left = leave_loops_above(0, span);
+  pending_.pop_back();
+  if (flow_.reachable) {
+    check_use(value, what, span);
+    end_function(span);
+  }
+  return_inside(std::move(left));
+  flow_ = std::move(saved);
 }
 
 void BorrowPass::push_frame(std::string_view label, bool is_loop) {
   frames_.push_back(Frame{.label = std::string(label),
                           .is_loop = is_loop,
                           .declared_mark = declared_.size(),
+                          .region_mark = open_regions_.size(),
+                          .finally_block = nullptr,
                           .exits = {},
                           .continues = {},
                           .result = {}});

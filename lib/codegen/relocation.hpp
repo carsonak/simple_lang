@@ -75,7 +75,7 @@ public:
   /// @brief Copies owned arguments out of this function's region blocks when the callee may store
   ///        them through a `*mut` argument.
   ///
-  /// The callee's body is not looked at (rule 9): any value it takes may end up in any place it can
+  /// The callee's body is not looked at: any value it takes may end up in any place it can
   /// change. A place lent with `x.&mut` keeps the region of `x`; one behind another pointer gets
   /// the heap.
   /// @param exprs Argument expressions.

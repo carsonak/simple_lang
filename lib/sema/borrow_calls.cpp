@@ -110,7 +110,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     flow_.reachable = false;
     return {};
   }
-  store_passed(values, call.callee_name == kInterfaceCall);
+  store_passed(values, hidden_values(call), call.callee_name == kInterfaceCall);
 
   if (call.callee_name == "slang_rt_task_detach" && !values.empty() && values[0].expr != nullptr) {
     check_sendable(values[0].loans, values[0].expr->span, "a detached coroutine");
@@ -209,12 +209,14 @@ Loans BorrowPass::eval_together(std::span<const std::unique_ptr<HirExpr>> exprs,
     if (v.expr != nullptr)
       check_use(v.loans, "this value", v.expr->span);
   }
+  const auto first = std::ranges::find_if(
+      values, [](const PassedValue& v) { return v.expr != nullptr && !v.loans.empty(); });
+  if (first == values.end())
+    return {};
+  check_call_conflicts(values, first->expr->span);
   Loans out;
-  for (const PassedValue& v : values) {
-    if (out.empty() && v.expr != nullptr)
-      check_call_conflicts(values, v.expr->span);
+  for (const PassedValue& v : values)
     add_loans(out, v.loans);
-  }
   return out;
 }
 
@@ -434,7 +436,8 @@ void BorrowPass::check_kept_arguments(const HirExpr& expr, const HirInterfaceVal
   }
 }
 
-void BorrowPass::store_passed(const std::vector<PassedValue>& values, bool is_interface) {
+void BorrowPass::store_passed(const std::vector<PassedValue>& values, const Loans& hidden,
+                              bool is_interface) {
   for (std::size_t i = is_interface ? 1 : 0; i < values.size(); ++i) {
     const PassedValue& into = values[i];
     if (into.expr == nullptr)
@@ -443,7 +446,7 @@ void BorrowPass::store_passed(const std::vector<PassedValue>& values, bool is_in
       const RefTypes storable = storable_types(level.refs);
       if (storable.types.empty() && !storable.any)
         continue;
-      Loans others;
+      Loans others = storable.any ? hidden : Loans{};
       for (std::size_t j = 0; j < values.size(); ++j) {
         if (j != i && values[j].expr != nullptr)
           add_loans(others,

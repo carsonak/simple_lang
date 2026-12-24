@@ -134,7 +134,9 @@ struct Flow {
   /// Indexed by LocalId; after those, by `BorrowPass::place_slot`.
   std::vector<Loans> loans;
   std::map<std::uint32_t, TempValue> temps; ///< By temporary number.
-  bool reachable = false;                   ///< `false` when no path gets here.
+  /// Temporaries that live as long as the variable that was made to point at them.
+  std::map<LocalId, std::uint32_t> kept_temps;
+  bool reachable = false; ///< `false` when no path gets here.
 
   /// @brief Joins the state of another path into this one.
   /// @param other State at the end of the other path.
@@ -153,6 +155,8 @@ struct Flow {
       const auto [own, is_new] = temps.try_emplace(id, temp);
       more = is_new || add_loans(own->second.loans, temp.loans) || more;
     }
+    for (const auto& kept : other.kept_temps)
+      more = kept_temps.insert(kept).second || more;
     return more;
   }
 };
@@ -162,9 +166,12 @@ struct Frame {
   std::string label;             ///< Label, or empty.
   bool is_loop = false;          ///< `break` and `continue` may target it.
   std::size_t declared_mark = 0; ///< Locals declared inside start here.
-  Flow exits;                    ///< Joined states of `yield`/`break` paths.
-  Flow continues;                ///< Joined states of `continue` paths.
-  Loans result;                  ///< Loans of the yielded values.
+  std::size_t region_mark = 0;   ///< Region blocks opened inside start here.
+  /// Runs on every way out of the loop, after what is inside has ended.
+  const HirBlock* finally_block = nullptr;
+  Flow exits;     ///< Joined states of `yield`/`break` paths.
+  Flow continues; ///< Joined states of `continue` paths.
+  Loans result;   ///< Loans of the yielded values.
 };
 
 /// @brief Where a place lives: in a variable of this function, or behind the given pointer loans.

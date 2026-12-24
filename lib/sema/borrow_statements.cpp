@@ -41,6 +41,9 @@ void BorrowPass::visit_block(const HirBlock* blk) {
 }
 
 void BorrowPass::visit_stmt(const HirStmt& stmt) {
+  // Nothing is known about the variables where no path gets to, such as after an endless loop.
+  if (!flow_.reachable)
+    return;
   const std::uint32_t temps = next_temp_;
   std::visit([this](const auto& s) { visit_stmt_kind(s); }, stmt.kind);
   if (flow_.reachable)
@@ -66,7 +69,18 @@ source::SourceSpan BorrowPass::stmt_span(const HirStmt& stmt) {
 }
 
 void BorrowPass::visit_stmt_kind(const HirLocalInit& s) {
+  // `var p = make().&;` keeps what `p` points at for as long as `p`, as the generated code does.
+  const HirExpr* const outer = std::exchange(block_lived_, nullptr);
+  const auto* pointer = s.init != nullptr ? std::get_if<HirAddrOf>(&s.init->kind) : nullptr;
+  const auto* slice = s.init != nullptr ? std::get_if<HirSlice>(&s.init->kind) : nullptr;
+  if (pointer != nullptr)
+    block_lived_ = pointer->target.get();
+  else if (slice != nullptr)
+    block_lived_ = slice->target.get();
+  flow_.kept_temps.erase(s.local_id);
+  kept_for_ = s.local_id;
   Loans value = eval(s.init.get());
+  block_lived_ = outer;
   if (s.local_id >= flow_.loans.size())
     return;
   const source::SourceSpan span = s.init != nullptr ? s.init->span : source::SourceSpan{};
@@ -107,10 +121,14 @@ void BorrowPass::visit_stmt_kind(const HirAssign& s) {
 void BorrowPass::visit_stmt_kind(const HirChanSend& s) {
   (void)eval(s.channel.get());
   const Loans value = eval(s.value.get());
-  if (s.value != nullptr) {
-    check_sendable(value, s.value->span, "a value sent on a channel");
-    check_one_coroutine(s.value->type, value, s.value->span);
-  }
+  check_sent(s.value.get(), value);
+}
+
+void BorrowPass::check_sent(const HirExpr* value, const Loans& loans) {
+  if (value == nullptr)
+    return;
+  check_sendable(loans, value->span, "a value sent on a channel");
+  check_one_coroutine(value->type, loans, value->span);
 }
 
 void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::SourceSpan span) {
@@ -187,7 +205,8 @@ void BorrowPass::visit_stmt_kind(const HirReturn& s) {
     check_escape(value, s.value->span, "the returned value");
     check_returned_tasks(value, s.value->type, s.value->span);
   }
-  end_function(s.value != nullptr ? s.value->span : source::SourceSpan{});
+  leave_function(value, "the returned value",
+                 s.value != nullptr ? s.value->span : source::SourceSpan{});
   flow_.reachable = false;
 }
 
@@ -281,6 +300,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   }
 
   push_frame(f.label, true);
+  frames_.back().finally_block = f.finally_block.get();
   // Each round starts with what any earlier one may have left behind, until a round adds nothing: a
   // reference may take several to get somewhere.
   Flow head = flow_;
@@ -291,7 +311,7 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   for (bool more = true; more;) {
     flow_ = head;
     next_temp_ = first_temp;
-    (void)eval(f.condition.get());
+    eval_condition(f.condition.get());
     if (f.mode != HirFor::Mode::Infinite &&
         (f.condition != nullptr || f.mode == HirFor::Mode::Range))
       normal_exit.merge(flow_);

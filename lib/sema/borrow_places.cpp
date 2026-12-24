@@ -102,6 +102,18 @@ void BorrowPass::check_named_place(LocalId id, source::SourceSpan span) {
 }
 
 Place BorrowPass::eval_place(const HirExpr& expr, bool write) {
+  Place place = find_place(expr, write);
+  // Only this part of the variable is used: what refers to the fields beside it stays.
+  if (place.local.has_value())
+    end_loans({.id = *place.local,
+               .path = place.path,
+               .write = write,
+               .why = write ? Ended::Changed : Ended::Used,
+               .span = expr.span});
+  return place;
+}
+
+Place BorrowPass::find_place(const HirExpr& expr, bool write) {
   // What is moved out is a temporary, and the variable has ended.
   if (const auto* lref = std::get_if<HirLocalRef>(&expr.kind); lref != nullptr && !lref->is_move) {
     const LocalId id = lref->local_id;
@@ -124,22 +136,18 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write) {
       }
       return behind(std::move(place));
     }
-    if (write)
-      write_local(id, expr.span);
-    else
-      read_local(id, expr.span);
     return Place{.local = id, .behind = {}, .is_temp = false, .temp = {}};
   }
   if (const auto* field = std::get_if<HirField>(&expr.kind);
       field != nullptr && field->target != nullptr) {
     Place place =
-        field->auto_deref ? behind(eval(field->target.get())) : eval_place(*field->target, write);
+        field->auto_deref ? behind(eval(field->target.get())) : find_place(*field->target, write);
     place.enter([&](FieldPath& p) { p.enter_field(field->field_index); });
     return place;
   }
   if (const auto* index = std::get_if<HirIndex>(&expr.kind);
       index != nullptr && index->target != nullptr) {
-    Place place = is_array(index->target->type) ? eval_place(*index->target, write)
+    Place place = is_array(index->target->type) ? find_place(*index->target, write)
                                                 : behind(eval(index->target.get()));
     (void)eval_beside(place.behind, index->target.get(), index->index.get());
     place.enter_somewhere();
@@ -151,11 +159,13 @@ Place BorrowPass::eval_place(const HirExpr& expr, bool write) {
   if (std::holds_alternative<HirGlobalRef>(expr.kind) ||
       std::holds_alternative<HirStringLit>(expr.kind))
     return behind({});
+  const bool is_kept = &expr == block_lived_;
+  const LocalId keeper = kept_for_;
   Loans held = eval(&expr);
-  return Place{.local = std::nullopt,
-               .behind = {},
-               .is_temp = true,
-               .temp = {new_temp(expr.type, std::move(held))}};
+  const Loan made = new_temp(expr.type, std::move(held));
+  if (is_kept)
+    flow_.kept_temps[keeper] = made.id;
+  return Place{.local = std::nullopt, .behind = {}, .is_temp = true, .temp = {made}};
 }
 
 Loans BorrowPass::place_value(const Place& place) const {

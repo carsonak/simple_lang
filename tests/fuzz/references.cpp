@@ -50,6 +50,7 @@ fun stir(m: *mut collections.HashMap![String, String]) {
     for i <- 0..20 { println(m.remove(f"more {i}" as str).is_some()); }
 }
 fun link(c: *core.Cell![str], s: str) { c.set(s); }
+fun hold(into: *mut str, s: str) -> bool { into.* = s; return true; }
 )";
 
 /// @brief Values of one kind, and how to write them.
@@ -243,7 +244,7 @@ constexpr std::array kKinds{
 };
 
 /// Statements.
-constexpr std::array<std::string_view, 102> kActions{
+constexpr std::array<std::string_view, 106> kActions{
     "println({v:text}[0]);",
     "for i, c <- {v:str} { println(f\"{i}{c}\"); }",
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
@@ -345,7 +346,12 @@ constexpr std::array<std::string_view, 102> kActions{
     "{v:mtexts}.push({e:text});",
     "{v:mtexts}.clear();",
     "{v:mtexts}[0].push_str({e:str});",
-    "{v:mtexts}.* = {e:texts};"};
+    "{v:mtexts}.* = {e:texts};",
+    ":out for { for { {v:str} = {e:str}; break :out; } finally { {v:text} = {e:text}; } }",
+    ":out for i{#} <- 0..2 { for { {v:str} = {e:str}; continue :out; } finally { "
+    "{v:text}.push_str(\" and more of it, so that it has to grow\"); } }",
+    "if hold({v:str}.&mut, {e:str}) { println({v:str}); }",
+    "for hold({v:str}.&mut, {e:str}) { println({v:str}); break; }"};
 
 /// What `main` does last with each variable that the compiler still allows.
 constexpr std::array<std::string_view, 29> kUses{
