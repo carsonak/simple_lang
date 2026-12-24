@@ -5,10 +5,17 @@
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/statements.hpp"
+#include "slang/hir/drop_info.hpp"
+#include "slang/hir/items.hpp"
 #include "slang/hir/module.hpp"
 #include "slang/support/format.hpp"
 
 #include <llvm/ADT/StringRef.h>
+#include <llvm/BinaryFormat/Magic.h>
+#include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/Object/ObjectFile.h>
+#include <llvm/Support/Error.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/SHA256.h>
 
 #include <algorithm>
@@ -18,6 +25,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <set>
 #include <sys/stat.h>
 #include <variant>
 #include <vector>
@@ -171,6 +179,53 @@ int cache_command(const CacheSettings& cache, bool clean, bool trim, std::ostrea
   return 0;
 }
 
+namespace {
+
+/// @brief Writes what a call of a function from another module depends on, but only its body shows.
+std::string call_text(const hir::HirFunction& fn) {
+  return support::format("{} {} {} {} {} {} {} {}", fn.name, fn.allocates, fn.is_suspending,
+                         fn.has_loop, fn.work_bound, fn.hides_region, fn.hides_one_coroutine,
+                         fn.hides_destructor);
+}
+
+/// @brief Writes everything about a type that code depends on which keeps, destroys, or calls it.
+/// @param hir The program.
+/// @param type Type to describe, with all that it holds by value.
+std::string shape_text(const hir::HirModule& hir, hir::TypeId type) {
+  std::string out;
+  std::set<std::string_view> methods;
+  for (const hir::TypeId part : hir::parts_by_value(hir, type)) {
+    out += support::format("{};", hir.types.to_string(part));
+    const auto& kind = hir.types.get(part).kind;
+    if (const auto* st = std::get_if<hir::StructType>(&kind)) {
+      const hir::HirStruct& decl = hir.structs[st->struct_id];
+      out += support::format("{} {} {} {} {{", decl.is_packed, decl.keeps_order, decl.drop_fn_name,
+                             decl.relocate_fn_name);
+      for (const auto& field : decl.fields)
+        out += support::format("{}: {};", field.name, hir.types.to_string(field.type));
+      methods.insert(decl.methods.begin(), decl.methods.end());
+    } else if (const auto* et = std::get_if<hir::EnumType>(&kind)) {
+      out += '{';
+      for (const auto& variant : hir.enums[et->enum_id].variants) {
+        out += support::format("{} {}(", variant.name, variant.tag);
+        for (const hir::TypeId payload : variant.payload)
+          out += hir.types.to_string(payload) + ",";
+        out += ");";
+      }
+    }
+    out += "}\n";
+  }
+  // The methods that an interface calls, and destructors.
+  const std::string prefix = hir.types.to_string(type) + ".";
+  for (const auto& fn : hir.functions) {
+    if (methods.contains(fn.name) || fn.name.starts_with(prefix))
+      out += call_text(fn) + "\n";
+  }
+  return out;
+}
+
+} // namespace
+
 ModuleKeys::ModuleKeys(const LoadedModules& modules, const hir::HirModule& hir, std::string options)
     : modules_(modules), hir_(hir), options_(compiler_identity() + "\n" + std::move(options)) {}
 
@@ -230,9 +285,7 @@ const std::string& ModuleKeys::interface_key(const std::string& module) {
   // What only a body shows, but a call from another module depends on.
   for (const auto& fn : hir_.functions) {
     if (fn.module == module && !fn.is_instance)
-      feed(hash, support::format("{} {} {} {} {} {} {} {}", fn.name, fn.allocates, fn.is_suspending,
-                                 fn.has_loop, fn.work_bound, fn.hides_region,
-                                 fn.hides_one_coroutine, fn.hides_destructor));
+      feed(hash, call_text(fn));
   }
   if (const auto imports = modules_.direct_imports.find(module);
       imports != modules_.direct_imports.end()) {
@@ -265,8 +318,8 @@ const std::string& ModuleKeys::key(const std::string& module) {
     for (const std::string& name : imports->second)
       feed(hash, interface_key(name));
   }
-  // Codegen for `*I` patterns on `Any` reads the whole-program `any_fits` table; hash it by
-  // canonical type names so adding a boxed type invalidates cached objects that may match on it.
+  // A match of an `Any` with an interface has a case for each type in the program that fits it. Its
+  // code depends on what those types look like, wherever they are declared.
   if (!hir_.any_fits.empty()) {
     std::vector<std::pair<std::string, std::vector<std::string>>> entries;
     entries.reserve(hir_.any_fits.size());
@@ -274,7 +327,7 @@ const std::string& ModuleKeys::key(const std::string& module) {
       std::vector<std::string> names;
       names.reserve(types.size());
       for (const hir::TypeId t : types)
-        names.push_back(hir_.types.to_string(t));
+        names.push_back(shape_text(hir_, t));
       std::ranges::sort(names);
       entries.emplace_back(hir_.types.to_string(iface), std::move(names));
     }
@@ -314,11 +367,22 @@ std::filesystem::path thin_cache(const std::filesystem::path& directory) {
 }
 
 bool usable_object(const std::filesystem::path& object) {
-  std::ifstream file(object, std::ios::binary);
-  std::array<char, 4> magic{};
-  return file.read(magic.data(), magic.size()) &&
-         (magic == std::array<char, 4>{'\x7f', 'E', 'L', 'F'} ||
-          magic == std::array<char, 4>{'B', 'C', '\xc0', '\xde'});
+  const auto file = llvm::MemoryBuffer::getFile(object.string(), /*IsText=*/false,
+                                                /*RequiresNullTerminator=*/false);
+  if (!file)
+    return false;
+  // Both readers go through the list of parts, which for object files stands at the end.
+  const llvm::MemoryBufferRef bytes = **file;
+  if (llvm::identify_magic(bytes.getBuffer()) == llvm::file_magic::bitcode) {
+    auto parts = llvm::getBitcodeFileContents(bytes);
+    if (!parts)
+      llvm::consumeError(parts.takeError());
+    return static_cast<bool>(parts) && !parts->Mods.empty();
+  }
+  auto parts = llvm::object::ObjectFile::createObjectFile(bytes);
+  if (!parts)
+    llvm::consumeError(parts.takeError());
+  return static_cast<bool>(parts);
 }
 
 void touch_object(const std::filesystem::path& object) {
@@ -326,7 +390,8 @@ void touch_object(const std::filesystem::path& object) {
   std::filesystem::last_write_time(object, std::filesystem::file_time_type::clock::now(), ec);
 }
 
-void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit) {
+void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit,
+                std::span<const std::filesystem::path> in_use) {
   struct Entry {
     std::filesystem::file_time_type used;
     std::uintmax_t size;
@@ -350,6 +415,8 @@ void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit) {
   for (const Entry& entry : entries) {
     if (total <= limit)
       break;
+    if (std::ranges::contains(in_use, entry.path))
+      continue;
     if (std::filesystem::remove(entry.path, ec))
       total -= entry.size;
   }

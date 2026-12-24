@@ -135,7 +135,8 @@ compute_foreign_module_hash(const LoadedModules& modules, const std::string& mod
 }
 
 std::filesystem::path slmod_cache_path(const std::filesystem::path& dir, std::uint64_t hash) {
-  return dir / support::format("sema_{:016x}.slmod", hash);
+  // Among the objects, so that trimming and cleaning see it.
+  return dir / "objects" / support::format("sema_{:016x}.slmod", hash);
 }
 
 } // namespace
@@ -146,7 +147,25 @@ Compilation::Compilation(const DriverOptions& options, const source::SourceBuffe
     : options_(options), buffer_(buffer), out_(out), err_(err), logger_(logger),
       cache_(std::move(cache)) {}
 
+std::optional<int> Compilation::refuse_output_over_source() {
+  if (options_.command != Command::Build || options_.output_path.empty())
+    return std::nullopt;
+  const auto is_output = [this](const source::SourceBuffer& source) {
+    std::error_code ec;
+    return std::filesystem::equivalent(options_.output_path, source.name(), ec);
+  };
+  if (!is_output(buffer_) && std::ranges::none_of(modules_.buffers, [&](const auto& source) {
+        return source != nullptr && is_output(*source);
+      }))
+    return std::nullopt;
+  return fail("driver", support::format("'{}' is a source file of this program; choose another "
+                                        "name for the output",
+                                        options_.output_path));
+}
+
 int Compilation::run() {
+  if (const auto status = refuse_output_over_source())
+    return *status;
   if (emits(Emit::Tokens))
     return dump_tokens();
   if (options_.command == Command::Test)
@@ -165,6 +184,8 @@ int Compilation::run() {
   load_imported_modules(parsed.program, entry_dir, options_.std_path, &logger_, diags_, modules_);
   if (diags_.has_errors())
     return report();
+  if (const auto status = refuse_output_over_source())
+    return *status;
 
   const auto hir = analyze(parsed.program);
   // Before the program runs, so that warnings come first.
@@ -422,11 +443,11 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
       }
       if (!cache_.directory.empty()) {
         std::error_code ec;
-        std::filesystem::create_directories(cache_.directory, ec);
         const auto final_path = slmod_cache_path(cache_.directory, h);
+        std::filesystem::create_directories(final_path.parent_path(), ec);
         if (!std::filesystem::exists(final_path, ec)) {
-          const auto tmp_path =
-              cache_.directory / support::format("sema_{:016x}.{}.tmp", h, ::getpid());
+          auto tmp_path = final_path;
+          tmp_path += support::format(".{}.tmp", ::getpid());
           if (module::write_slmod_file(art, tmp_path))
             std::filesystem::rename(tmp_path, final_path, ec);
         }

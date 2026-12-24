@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <set>
 #include <span>
@@ -54,6 +55,10 @@ private:
   /// @param e What to make.
   /// @return `true` when it is.
   [[nodiscard]] bool emits(Emit e) const;
+
+  /// @brief Reports a build whose output would replace one of the sources read so far.
+  /// @return The exit status, or nothing when the output may be written.
+  std::optional<int> refuse_output_over_source();
 
   /// @brief Gives the stream for text that `--emit` names.
   /// @return The file of `-o`, or standard output; `-o -` also names it.

@@ -36,6 +36,7 @@
 #include <llvm/IR/Module.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
@@ -117,11 +118,12 @@ Compilation::library_objects(const hir::HirModule& hir, const codegen::EmitOptio
 
   std::vector<Missing> missing;
   for (const std::string& name : libraries_of(hir)) {
+    // In the order of the names, whatever the cache has: the order in the program follows it.
     const auto object = cached_object(directory, keys.key(name), thin);
+    objects.push_back(object);
     if (usable_object(object)) {
       logger_.info(support::LogCategory::Driver, "reused " + name);
       touch_object(object);
-      objects.push_back(object);
       continue;
     }
     logger_.info(support::LogCategory::Driver, "compiled " + name);
@@ -143,7 +145,8 @@ Compilation::library_objects(const hir::HirModule& hir, const codegen::EmitOptio
       return std::unexpected(fail("codegen", m.error));
     std::error_code ec;
     std::filesystem::rename(m.partial, m.object, ec);
-    objects.push_back(ec ? m.partial : m.object);
+    if (ec)
+      std::ranges::replace(objects, m.object, m.partial);
   }
   return objects;
 }
@@ -154,7 +157,7 @@ int Compilation::build_incrementally(const hir::HirModule& hir, codegen::EmitOpt
   // Optimised modules stay bitcode until ThinLTO links them.
   const bool thin = options_.opt_level != codegen::OptLevel::O0;
   std::filesystem::path own = exe;
-  own += thin ? ".slang.tmp.bc" : ".slang.tmp.o";
+  own += support::format(".{}.slang.tmp.{}", ::getpid(), thin ? "bc" : "o");
   emit_opts.unit = std::string();
   if (const int status = compile_unit(hir, emit_opts, own, thin); status != 0)
     return status;
@@ -177,7 +180,7 @@ int Compilation::build_incrementally(const hir::HirModule& hir, codegen::EmitOpt
     status = link(*objects, exe);
   }
   std::filesystem::remove(own, ec);
-  trim_cache(directory, cache_.limit);
+  trim_cache(directory, cache_.limit, std::array{exe});
   return status;
 }
 
@@ -187,7 +190,7 @@ int Compilation::run_with_objects(const hir::HirModule& hir, codegen::EmitOption
   auto objects = library_objects(hir, emit_opts, directory, false);
   if (!objects)
     return objects.error();
-  trim_cache(directory, cache_.limit);
+  trim_cache(directory, cache_.limit, *objects);
   codegen::LlvmBackendContext backend(&logger_);
   auto module = make_ir(backend, hir, emit_opts);
   if (module == nullptr)
@@ -250,7 +253,7 @@ int Compilation::write_object(const hir::HirModule& hir, llvm::Module& module) {
 
 int Compilation::write_executable(llvm::Module& module, const std::filesystem::path& exe) {
   std::filesystem::path object = exe;
-  object += ".slang.tmp.o";
+  object += support::format(".{}.slang.tmp.o", ::getpid());
   if (auto res = codegen::emit_object_file(module, object, options_.opt_level, &logger_); !res)
     return fail("obj", res.error());
   const int status = link({object}, exe);
@@ -266,16 +269,36 @@ int Compilation::link(const std::vector<std::filesystem::path>& objects,
   auto runtime = find_runtime_archives(options_.sanitizer, target);
   if (!runtime)
     return fail("link", runtime.error());
+
+  // Written under a name of its own and renamed, so that builds at the same time never leave a
+  // mixture. A link or a device is written to instead.
+  std::error_code ec;
+  const auto place = std::filesystem::symlink_status(exe, ec);
+  const bool replaces = !std::filesystem::exists(place) || std::filesystem::is_regular_file(place);
+  auto made = exe;
+  if (replaces)
+    made += support::format(".{}.slang.tmp", ::getpid());
   const auto linked = codegen::link_executable({.objects = objects,
                                                 .runtime = *std::move(runtime),
-                                                .output = exe,
+                                                .output = made,
                                                 .sanitizer = options_.sanitizer,
                                                 .strip = trace_level(options_) == TraceLevel::None,
                                                 .target = target,
                                                 .linker = options_.linker},
                                                &logger_);
-  if (!linked)
+  if (!linked) {
+    if (replaces)
+      std::filesystem::remove(made, ec);
     return fail("link", linked.error());
+  }
+  if (replaces) {
+    std::filesystem::rename(made, exe, ec);
+    if (ec) {
+      const std::string why = ec.message();
+      std::filesystem::remove(made, ec);
+      return fail("link", support::format("cannot write {}: {}", exe.string(), why));
+    }
+  }
   return 0;
 }
 

@@ -116,6 +116,45 @@ TEST_CASE("A directory named as the file is an error, not a crash", "[driver]") 
   CHECK(err.str().contains("is a directory"));
 }
 
+TEST_CASE("A build never replaces its own sources", "[driver]") {
+  const std::filesystem::path dir =
+      slang::test_support::unique_temp_dir("slang_output_over_source");
+  std::filesystem::create_directories(dir / "helper");
+  const auto read = [](const std::string& path) {
+    std::ifstream file(path);
+    return std::string(std::istreambuf_iterator<char>(file), {});
+  };
+  const auto write = [&](const char* name, const std::string& text) {
+    std::ofstream(dir / name) << text;
+    return (dir / name).string();
+  };
+  const std::string helper_text = "pub fun one() -> i64 { return 1; }\n";
+  const std::string main_text = "import helper;\nfun main() { println(helper.one()); }\n";
+  write("slang.toml", "[package]\nname = \"demo\"\n");
+  const std::string helper = write("helper/helper.sl", helper_text);
+  const std::string main = write("main.sl", main_text);
+  for (const std::string& output : {main, helper}) {
+    for (const Emit emit : {Emit::Exe, Emit::Obj, Emit::Ir, Emit::Ast, Emit::Tokens}) {
+      // The syntax alone names no imported file.
+      if (output == helper && (emit == Emit::Ast || emit == Emit::Tokens))
+        continue;
+      DriverOptions opts;
+      opts.command = Command::Build;
+      opts.emit = emit;
+      opts.input_files = {main};
+      opts.output_path = output;
+      std::istringstream in;
+      std::ostringstream out;
+      std::ostringstream err;
+      CHECK(Driver(opts).run(in, out, err) == 1);
+      CHECK(err.str().contains("is a source file"));
+      CHECK(read(main) == main_text);
+      CHECK(read(helper) == helper_text);
+    }
+  }
+  std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("explain prints the page of a code", "[driver][diag]") {
   const auto explain = [](std::vector<std::string> codes) {
     DriverOptions opts;
