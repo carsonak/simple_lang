@@ -151,6 +151,33 @@ void Parser::fail(diag::Code code, std::string message, source::SourceSpan span,
   failed_ = true;
 }
 
+Parser::Nesting::Nesting(Parser& parser)
+    : parser_(parser), beside_(std::exchange(parser.height_, 0)) {
+  ++parser_.depth_;
+  parser_.check_nesting();
+}
+
+Parser::Nesting::~Nesting() {
+  --parser_.depth_;
+  parser_.height_ = std::max(beside_, parser_.height_ + 1);
+}
+
+void Parser::grow_tree() {
+  ++height_;
+  check_nesting();
+}
+
+void Parser::check_nesting() {
+  // A stack of 8 MB is enough for about three times as many calls inside each other.
+  constexpr std::size_t kMostLevels = 1000;
+  if (depth_ + height_ <= kMostLevels || at_eof())
+    return;
+  fail(Code::P0019, support::format("this is nested more than {} levels deep", kMostLevels),
+       peek().span, "give parts of it names of their own");
+  // What follows would be just as deep.
+  pos_ = tokens_.size() - 1;
+}
+
 std::string Parser::keyword_hint(const lexer::Token& word) {
   if (word.kind != lexer::TokenKind::Identifier)
     return {};

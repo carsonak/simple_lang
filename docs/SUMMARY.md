@@ -60,6 +60,7 @@
     - [P0016: default of a function that gets every argument](errors/P0016.md)
     - [P0017: '...' before a parameter or an argument](errors/P0017.md)
     - [P0018: operator that a type cannot define](errors/P0018.md)
+    - [P0019: program nested too deeply](errors/P0019.md)
     - [M0001: imported module not found](errors/M0001.md)
     - [M0002: modules that import each other](errors/M0002.md)
     - [S0001: name declared twice](errors/S0001.md)

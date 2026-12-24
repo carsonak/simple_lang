@@ -37,6 +37,7 @@ SLANG_CODE(P0015, Error, "capture that is not a variable")
 SLANG_CODE(P0016, Error, "default of a function that gets every argument")
 SLANG_CODE(P0017, Error, "'...' before a parameter or an argument")
 SLANG_CODE(P0018, Error, "operator that a type cannot define")
+SLANG_CODE(P0019, Error, "program nested too deeply")
 
 // Modules
 SLANG_CODE(M0001, Error, "imported module not found")

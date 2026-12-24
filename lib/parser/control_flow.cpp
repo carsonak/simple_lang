@@ -214,6 +214,7 @@ const ast::Expr* Parser::parse_select_expr(ast::BumpArena& arena) {
 }
 
 const ast::Pattern* Parser::parse_pattern(ast::BumpArena& arena) {
+  const Nesting level(*this);
   const auto& tok = peek();
   // `_: T` tests the type without a name for the value.
   if (tok.kind == lexer::TokenKind::Identifier && tok.lexeme == "_" &&
