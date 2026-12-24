@@ -6,11 +6,13 @@
 #include "constants.hpp"
 #include "interface_values.hpp"
 #include "module_analyzer.hpp"
+#include "place.hpp"
 
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/patterns.hpp"
 #include "slang/ast/types.hpp"
 #include "slang/diag/codes.hpp"
+#include "slang/hir/drop_info.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/items.hpp"
 #include "slang/support/format.hpp"
@@ -266,6 +268,9 @@ std::unique_ptr<HirExpr> Patterns::lower_pattern_if_expr(const ast::IfExpr& ie, 
     then_arm.pattern_span = br.pattern->span;
     a_.push_scope(ie.label, false, false, std::nullopt, &yields);
     bind_match_pattern(br.pattern, !br.is_mut, hm.scrutinee->type, then_arm, br.span);
+    mark_shared_parts(a_.mod_, *a_.cur_fn_, *hm.scrutinee, then_arm.bound_locals);
+    if (br.is_mut)
+      check_changeable(*hm.scrutinee, then_arm);
     then_arm.body = a_.lower_block(br.body, ie.label, false, false, std::nullopt, &yields);
     a_.pop_scope();
     hm.arms.push_back(std::move(then_arm));
@@ -351,6 +356,25 @@ void Patterns::check_match_arms(const HirMatch& hm, source::SourceSpan span) {
   }
 }
 
+void Patterns::check_changeable(const HirExpr& whole, const HirMatchArm& arm) {
+  const ReadOnly why = find_read_only(a_.mod_.types, *a_.cur_fn_, &whole);
+  if (why.writable())
+    return;
+  for (const LocalId id : arm.bound_locals) {
+    const HirLocal& local = a_.cur_fn_->locals[id];
+    // Any other value was copied, and the copy may change.
+    if (!type_needs_drop(a_.mod_, local.type))
+      continue;
+    a_.diag_.report(
+        Code::S0005,
+        support::format("'{}' stands for a part of a value that cannot change", local.name),
+        local.span,
+        why.constant != nullptr
+            ? support::format("write 'if const', or declare '{}' with 'var'", *why.constant)
+            : std::string("write 'if const', or take a '*mut' pointer"));
+  }
+}
+
 std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, TypeId expected,
                                                     source::SourceSpan span, bool discarded) {
   // On a parameter whose type is a type parameter, each instance keeps one arm.
@@ -366,6 +390,7 @@ std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, Ty
     ha.pattern_span = arm.pattern->span;
     a_.push_scope(me.label, false, false, std::nullopt, &yields);
     bind_match_pattern(arm.pattern, true, hm.scrutinee->type, ha, arm.span);
+    mark_shared_parts(a_.mod_, *a_.cur_fn_, *hm.scrutinee, ha.bound_locals);
 
     if (arm.block_body != nullptr) {
       ha.body = a_.lower_block(arm.block_body, me.label, false, false, std::nullopt, &yields);

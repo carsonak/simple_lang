@@ -52,6 +52,13 @@ private:
   /// @return Whether @p value is now an iterator, as a place or a value.
   bool find_iterator(std::unique_ptr<HirExpr>& value, bool is_given, bool has_index);
 
+  /// @brief Makes a loop over a collection of `*mut` lend the collection `*mut`, where it can.
+  ///
+  /// The rounds may then change what the elements lead to, and nothing else reaches it meanwhile.
+  /// Through a `[]T`, an element would only allow reading.
+  /// @param items The slice that the loop goes through, from `op [..]`.
+  void allow_changes_through(hir::HirExpr& items);
+
   /// @brief Makes the iterator that hands out the elements of an array.
   /// @param array The array, moved.
   /// @param elem Type of its elements, which have destructors.

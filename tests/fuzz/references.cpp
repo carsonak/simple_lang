@@ -28,7 +28,7 @@ import std.collections;
 import std.sync;
 struct Num { n: i64; fun drop(self: *mut Self) { self.n = -999; } fun get(self: *Self) -> *i64 { return self.n.&; } }
 struct View { s: str; fun get(self: *Self) -> str { return self.s; } }
-struct Hold { to: *mut collections.Vec![str]; seen: str; fun add(self: *Self, s: str) { self.to.push(s); } }
+struct Hold { to: *mut collections.Vec![str]; seen: str; fun add(self: *mut Self, s: str) { self.to.push(s); } }
 struct Both { text: String; more: Option![String]; }
 fun view_of(s: *String) -> View { return View.{ s: s[..] }; }
 fun first(all: *collections.Vec![str]) -> str { return match all.get(0) { Option.Some(s) => s.*, Option.None => "none" }; }

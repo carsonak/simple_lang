@@ -245,8 +245,11 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   const bool in_place = f.item_local.has_value() && !f.iterable_is_channel &&
                         f.range_end == nullptr && f.iterable != nullptr;
   if (in_place) {
-    // Items of an array or slice are named where they are.
-    items = is_array(f.iterable->type) ? eval_place(*f.iterable, false)
+    // Items of an array or slice are named where they are. The rounds can change what a `*mut`
+    // among them leads to, so nothing else may reach it meanwhile.
+    const HirLocal& item = fn_->locals[*f.item_local];
+    const bool may_change_items = !item.is_shared_part && type_holds_mut(mod_, item.type);
+    items = is_array(f.iterable->type) ? eval_place(*f.iterable, may_change_items)
                                        : behind(eval(f.iterable.get()));
     if (!items.behind.empty()) {
       items_held = next_temp_++;

@@ -38,6 +38,11 @@ public:
   void bind_match_pattern(const ast::Pattern* pat, bool is_const, hir::TypeId scrut_ty,
                           hir::HirMatchArm& ha, source::SourceSpan span);
 
+  /// @brief Reports names of an `if var` for parts of a value that cannot change (`S0005`).
+  /// @param whole Value that the pattern takes apart.
+  /// @param arm Arm with the names. One whose value was copied is a variable of its own.
+  void check_changeable(const hir::HirExpr& whole, const hir::HirMatchArm& arm);
+
   /// @brief Lowers an `if` chain with at least one `if const pattern = value`.
   /// @param ie Whole chain.
   /// @param idx First branch to lower; the ones before it did not match.

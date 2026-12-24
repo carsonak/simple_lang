@@ -375,6 +375,8 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
           }
           hf.item_local = declare_local(cl.item_var, elem_ty, true, false, cl.item_span,
                                         std::nullopt, std::nullopt, std::nullopt);
+          if (cl.end == nullptr && !hf.iterable_is_channel)
+            mark_shared_parts(mod_, *cur_fn_, *hf.iterable, {&*hf.item_local, 1});
         } else if constexpr (std::is_same_v<C, ast::ForThreeClause>) {
           hf.mode = HirFor::Mode::ThreeClause;
           if (cl.init != nullptr)

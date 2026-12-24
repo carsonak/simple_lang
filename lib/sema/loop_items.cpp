@@ -4,6 +4,7 @@
 #include "loop_items.hpp"
 
 #include "generics.hpp"
+#include "place.hpp"
 #include "syntax_queries.hpp"
 
 #include "slang/ast/expressions.hpp"
@@ -90,6 +91,7 @@ bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value, bool is_given, bo
     }
     if (auto slice = operators_.lower_slice(value, ast::SliceExpr{}, span)) {
       value = std::move(slice);
+      allow_changes_through(*value);
       return false;
     }
     if (operators_.item_of(value->type, false) != kInvalidTypeId)
@@ -100,6 +102,30 @@ bool LoopItems::find_iterator(std::unique_ptr<HirExpr>& value, bool is_given, bo
     value = std::move(inside);
   }
   return false;
+}
+
+void LoopItems::allow_changes_through(HirExpr& items) {
+  const auto* slice = std::get_if<SliceType>(&sema_.mod_.types.get(items.type).kind);
+  const auto* call = std::get_if<HirCall>(&items.kind);
+  if (slice == nullptr || call == nullptr || !type_holds_mut(sema_.mod_, slice->elem))
+    return;
+  const auto* lent = std::get_if<HirAddrOf>(&call->args[0]->kind);
+  if (lent == nullptr || !find_read_only(sema_.mod_.types, *sema_.cur_fn_, lent->target.get())
+                              .writable())
+    return;
+  // Behind an operator, such as that of an `Rc`, there may be no way to change anything.
+  const HirExpr* root = lent->target.get();
+  while (root != nullptr && !std::holds_alternative<HirLocalRef>(root->kind)) {
+    if (const auto* field = std::get_if<HirField>(&root->kind))
+      root = field->target.get();
+    else if (const auto* index = std::get_if<HirIndex>(&root->kind))
+      root = index->target.get();
+    else if (const auto* deref = std::get_if<HirDeref>(&root->kind))
+      root = deref->target.get();
+    else
+      return;
+  }
+  operators_.make_writable(items);
 }
 
 std::unique_ptr<HirExpr> LoopItems::hidden(std::string_view name, TypeId type,

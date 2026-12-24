@@ -232,6 +232,11 @@ private:
   /// @brief Applies the by-value rules to a field, element, or pointee.
   void visit_place_use(std::unique_ptr<HirExpr>& expr, Use use);
 
+  /// @brief Reports a value with a `*mut` in it that is copied or moved out of a place which was
+  /// reached through a `*T` or `[]T` (`S0005`): the copy would allow the changes that these forbid.
+  /// @param place The variable, field, element, or pointee.
+  void check_mut_stays(const HirExpr& place);
+
   /// @brief Reports that a value cannot leave the place where it is.
   /// @param place The field, element, or pointee.
   void report_place_move(const HirExpr& place);
@@ -521,7 +526,10 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>& expr, HirLocalRef& ref,
     flow_.moved[id] = true;
     return;
   }
-  if (use == Use::Borrow || !owning)
+  if (use == Use::Borrow)
+    return;
+  check_mut_stays(*expr);
+  if (!owning)
     return;
   if (use == Use::Exit && loc.needs_drop) {
     ref.is_move = true;
@@ -791,12 +799,26 @@ void OwnershipPass::check_not_moved(LocalId id, std::string_view name, source::S
 }
 
 void OwnershipPass::visit_place_use(std::unique_ptr<HirExpr>& expr, Use use) {
-  if (use == Use::Borrow || !type_needs_drop(mod_, expr->type))
+  if (use == Use::Borrow)
+    return;
+  check_mut_stays(*expr);
+  if (!type_needs_drop(mod_, expr->type))
     return;
   if (is_clonable(expr->type))
     wrap_clone(expr);
   else
     report_place_move(*expr);
+}
+
+void OwnershipPass::check_mut_stays(const HirExpr& place) {
+  if (!type_holds_mut(mod_, place.type) ||
+      find_read_only(mod_.types, *fn_, &place, true).writable())
+    return;
+  report(Code::S0005,
+         support::format("cannot take a '{}' out of a value that was reached through a '*T' or "
+                         "'[]T': it would allow changes",
+                         mod_.types.to_string(place.type)),
+         place.span, "take a '*mut' pointer to that value, or lend this one with 'as *T'");
 }
 
 void OwnershipPass::report_place_move(const HirExpr& place) {

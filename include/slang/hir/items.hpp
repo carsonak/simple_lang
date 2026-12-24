@@ -29,6 +29,8 @@ struct HirLocal {
   bool needs_drop = false;      ///< `true` when this binding owns a value that must be destroyed.
   bool gives_parts = false;     ///< Hands its elements out and destroys none, as in `const (a, b) =
                                 ///< f();` or `for x <- move a`.
+  bool is_shared_part = false;  ///< Names a part of a value reached through a `*T` or `[]T`, and
+                                ///< its type can hold a `*mut`, which then only allows reading.
   source::SourceSpan span;      ///< Declaration span.
 };
 
