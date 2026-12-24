@@ -9,7 +9,7 @@ const Architecture& architecture_of(const llvm::Triple& triple) {
   using enum SupportLevel;
   using llvm::Triple;
   static constexpr Architecture kX8664{"x86_64", "x86-64", "", "", 64, Tested};
-  static constexpr Architecture kAarch64{"aarch64", "generic", "", "", 128, Checked};
+  static constexpr Architecture kAarch64{"aarch64", "generic", "", "", 128, Tested};
   // The x87 unit of older processors rounds differently from one optimization level to the next.
   static constexpr Architecture kX86{nullptr, "pentium4", "", "", 64, Checked};
   static constexpr Architecture kArm{nullptr, "generic", "+vfp3,+neon", "", 32, Checked};

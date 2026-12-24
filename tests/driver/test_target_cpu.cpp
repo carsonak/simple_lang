@@ -77,9 +77,11 @@ int built_for(const std::string& name, const std::string& cpu, const std::string
 } // namespace
 
 TEST_CASE("The target CPU chooses the registers code may use", "[driver][target]") {
-  // Prints where it finds them. The runtime and what else is linked must have none either.
+  // Prints where it finds them. The runtime must have none either. The sanitizers of a system may
+  // be made for newer processors (`amd64v3` packages of Ubuntu), and say nothing about our code.
   const std::string has_wide =
-      std::string("objdump -d --no-show-raw-insn program | awk '/>:$/ { name = $2 } /") +
+      std::string("objdump -d --no-show-raw-insn program | awk '/>:$/ { name = tolower($2) } "
+                  "name !~ /asan|sanitizer|ubsan|lsan|intercept/ && /") +
       kWideAddition + "/ { print name, $0; found = 1 } END { exit !found }'";
   CHECK(built_for("slang_target_base", "", "! " + has_wide) == 0);
   CHECK(built_for("slang_target_wide", kWideProcessor, has_wide) == 0);

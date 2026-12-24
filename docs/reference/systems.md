@@ -4,12 +4,12 @@
 
 `slangc` makes programs for the system that it runs on, and for one of the systems below with `--target=<triple>`.
 
-- **Levels.** All tests run on a *tested* system, before every change. For a *checked* one, tests look at the code that is made for it, but its programs are not run. For an *untried* one, LLVM can make code, and nobody has looked: `slangc` says so with a warning, or an error with `--deny-warnings`. Every system that is not in the table is untried, among them macOS and Windows.
+- **Levels.** The tests run on a *tested* system with every change. For a *checked* one, tests look at the code that is made for it, but its programs are not run. For an *untried* one, LLVM can make code, and nobody has looked: `slangc` says so with a warning, or an error with `--deny-warnings`. Every system that is not in the table is untried, among them macOS and Windows.
 
 | System | Level | Address |
 | --- | --- | --- |
 | `x86_64-linux-gnu` | tested | 64 bits |
-| `aarch64-linux-gnu` | checked | 64 bits |
+| `aarch64-linux-gnu` | tested | 64 bits |
 | `riscv64-linux-gnu` | untried | 64 bits |
 | `powerpc64le-linux-gnu` | untried | 64 bits |
 | `s390x-linux-gnu` | untried | 64 bits |
