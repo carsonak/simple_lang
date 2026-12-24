@@ -21,7 +21,10 @@ class BatchWorker {
 public:
   /// @brief Constructs a worker targeting @p slangc.
   /// @param slangc Path to the `slangc` executable.
-  explicit BatchWorker(std::filesystem::path slangc);
+  /// @param most_memory Bytes of memory after which the next request gets a new child. It grows
+  /// with
+  ///        each program, above all with a sanitizer, and several run side by side.
+  explicit BatchWorker(std::filesystem::path slangc, std::size_t most_memory = kMostMemory);
   BatchWorker(const BatchWorker&) = delete;
   BatchWorker& operator=(const BatchWorker&) = delete;
   ~BatchWorker();
@@ -35,6 +38,14 @@ public:
   run(std::span<const std::string> args, const std::filesystem::path& cwd,
       std::chrono::seconds timeout);
 
+  /// @brief The process id of the active child, or -1 without one.
+  [[nodiscard]] int process() const noexcept {
+    return pid_;
+  }
+
+  /// Enough for `std` and some programs with a compiler built with AddressSanitizer
+  static constexpr std::size_t kMostMemory = std::size_t{450} << 20U;
+
 private:
   /// @brief Spawns a fresh `slangc --batch` child if none is active.
   [[nodiscard]] std::expected<void, std::string> ensure_started();
@@ -43,6 +54,7 @@ private:
   void reset(bool force_kill) noexcept;
 
   std::filesystem::path slangc_;
+  std::size_t most_memory_;
   int pid_ = -1;
   int in_fd_ = -1;
   int out_fd_ = -1;

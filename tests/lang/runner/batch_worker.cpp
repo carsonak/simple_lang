@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <format>
+#include <fstream>
 #include <poll.h>
 #include <spawn.h>
 #include <string_view>
@@ -85,9 +86,20 @@ bool read_line_with_timeout(int fd, std::string& buf, std::string& line,
   }
 }
 
+/// @brief The memory that a process uses now, in bytes; 0 where the system has no `/proc`.
+std::size_t memory_of(int pid) {
+  std::ifstream statm(std::format("/proc/{}/statm", pid));
+  std::size_t reserved = 0;
+  std::size_t resident = 0;
+  if (!(statm >> reserved >> resident))
+    return 0;
+  return resident * static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+}
+
 } // namespace
 
-BatchWorker::BatchWorker(std::filesystem::path slangc) : slangc_(std::move(slangc)) {}
+BatchWorker::BatchWorker(std::filesystem::path slangc, std::size_t most_memory)
+    : slangc_(std::move(slangc)), most_memory_(most_memory) {}
 
 BatchWorker::~BatchWorker() {
   reset(false);
@@ -113,7 +125,7 @@ void BatchWorker::reset(bool force_kill) noexcept {
 }
 
 std::expected<void, std::string> BatchWorker::ensure_started() {
-  if (pid_ > 0 && requests_ >= kMaxBatchRequests)
+  if (pid_ > 0 && (requests_ >= kMaxBatchRequests || memory_of(pid_) > most_memory_))
     reset(false);
   if (pid_ > 0)
     return {};

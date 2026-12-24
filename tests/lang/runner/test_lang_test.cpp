@@ -241,7 +241,24 @@ TEST_CASE("BatchWorker compiles multiple requests and recovers from failures", "
   CHECK(r2->err.contains("S0010"));
 
   // Subsequent valid request on the same worker continues working cleanly.
+  const int process = worker.process();
   auto r3 = worker.run(ok_args, dir.path(), std::chrono::seconds(10));
   REQUIRE(r3.has_value());
   CHECK(r3->status == 0);
+  CHECK(worker.process() == process);
+}
+
+TEST_CASE("A BatchWorker that has grown too large is replaced", "[lang]") {
+  const TestDir dir("slang_batch_worker_memory");
+  const fs::path file = dir.write("ok.sl", "fun f() -> i64 { return 1; }\n");
+  const std::vector<std::string> args{SLANG_TEST_SLANGC, "check", file.string()};
+
+  // Every process is larger than one byte.
+  BatchWorker worker(SLANG_TEST_SLANGC, 1);
+  REQUIRE(worker.run(args, dir.path(), std::chrono::seconds(10)).has_value());
+  const int first = worker.process();
+  const auto second = worker.run(args, dir.path(), std::chrono::seconds(10));
+  REQUIRE(second.has_value());
+  CHECK(second->status == 0);
+  CHECK(worker.process() != first);
 }
