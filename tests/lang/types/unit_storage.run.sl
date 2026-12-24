@@ -45,5 +45,7 @@ fun main() {
     const channel = Chan![()](cap: 3);
     for _ <- 0..3 { channel <- (); }
     <-channel;
+    const repeated = [(); 4];
+    println(repeated.len());
     println("end");
 }

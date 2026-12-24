@@ -575,6 +575,19 @@ public:
   /// @return Emitted value or status.
   llvm::Value* emit_enum_lit(const HirEnumLit& e);
 
+  /// @brief Makes one constant of an array whose elements are all constants, which takes time in
+  ///        proportion to its length; inserting them one by one takes the square of that.
+  /// @param elements Value of each element.
+  /// @param type Type of the array.
+  /// @return The array, or null if an element is known only when the program runs.
+  static llvm::Constant* constant_array(std::span<llvm::Value* const> elements, llvm::Type* type);
+
+  /// @brief Writes `[a, b]` to memory without building the whole array as a value first.
+  /// @param slot Memory for the array.
+  /// @param e The literal; not of the form `[value; length]`.
+  /// @param type Type of the array.
+  void store_array_lit(llvm::Value* slot, const HirArrayLit& e, TypeId type);
+
   /// @brief Emits `[a, b]` and `[value; length]`.
   /// @param e Input parameter.
   /// @param type Input parameter.
@@ -779,6 +792,13 @@ public:
   /// @param dst_ty Target type; sema allowed the combination.
   /// @return New value of type @p dst_ty.
   llvm::Value* emit_big_cast(llvm::Value* src, TypeId src_ty, TypeId dst_ty);
+
+  /// @brief Converts an integer of more than 128 bits to the nearest `f32` or `f64`, or an
+  /// infinity.
+  /// @param src The integer.
+  /// @param type The float type.
+  /// @param is_unsigned Whether its highest bit is no sign.
+  llvm::Value* emit_wide_to_float(llvm::Value* src, llvm::Type* type, bool is_unsigned);
 
   /// @brief `emit_cast`.
   /// @param c Input parameter.
