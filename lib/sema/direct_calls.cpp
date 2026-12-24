@@ -133,6 +133,13 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
       !bind_arguments(site, decl->params, recv != nullptr, shown_name(target, decl->name),
                       a_.derived_code_, a_.diag_))
     return a_.error_expr(site.span);
+  if (const FnSig& sig = a_.fn_sigs_.at(target); !sig.is_generic && !site.generic_args.empty() &&
+                                                 sig.owner_struct.empty() &&
+                                                 sig.ast->generics.empty()) {
+    a_.report_once(Code::S0009, support::format("'{}' takes no type arguments", sig.ast->name),
+                   site.span);
+    return a_.error_expr(site.span);
+  }
   if (const FnSig& tmpl = a_.fn_sigs_.at(target); tmpl.is_generic) {
     std::vector<TypeId> gargs;
     if (!site.generic_args.empty()) {

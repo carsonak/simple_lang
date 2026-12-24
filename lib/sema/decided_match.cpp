@@ -15,8 +15,10 @@
 #include "slang/hir/statements.hpp"
 #include "slang/support/format.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -56,6 +58,18 @@ std::optional<InterfaceValues::GenericParam> InterfaceValues::generic_param(cons
     return GenericParam{.type = local->type, .base = param->second, .is_pointer = is_pointer};
   }
   return std::nullopt;
+}
+
+bool InterfaceValues::is_for_other_instances(const ast::Expr* scrutinee, const ast::MatchArm& arm,
+                                             TypeId type) {
+  ModuleAnalyzer& s = sema_;
+  const auto* members = std::get_if<UnionType>(&s.mod_.types.get(type).kind);
+  const auto* typed = std::get_if<ast::TypePattern>(&arm.pattern->kind);
+  if (members == nullptr || typed == nullptr || !generic_param(scrutinee))
+    return false;
+  const TypeId wanted = s.resolve_type(typed->type, *s.cur_type_env_, s.cur_owner_struct_);
+  return wanted != s.mod_.types.error_ty() && behind(wanted) == kInvalidTypeId &&
+         !std::ranges::contains(members->members, wanted);
 }
 
 std::unique_ptr<HirExpr> InterfaceValues::decided_match(const ast::MatchExpr& me, TypeId expected,
@@ -122,6 +136,7 @@ std::unique_ptr<HirExpr> InterfaceValues::decided_match(const ast::MatchExpr& me
   hi.label = std::string(me.label);
   bool catch_all = false;
   bool kept = false;
+  std::set<TypeId> matched;
   for (const auto& arm : me.arms) {
     const ast::Pattern& pat = *arm.pattern;
     if (catch_all) {
@@ -143,6 +158,11 @@ std::unique_ptr<HirExpr> InterfaceValues::decided_match(const ast::MatchExpr& me
       bound_type = s.resolve_type(typed->type, *s.cur_type_env_, s.cur_owner_struct_);
       if (bound_type == types.error_ty())
         return s.error_expr(span);
+      // Two type parameters may well be the same type in one instance.
+      if (!matched.insert(bound_type).second && generic) {
+        s.report_once(Code::S0033, "an earlier arm already matches this", pat.span);
+        continue;
+      }
       if (const TypeId iface = behind(bound_type); iface != kInvalidTypeId) {
         const auto* pointer = std::get_if<PointerType>(&types.get(bound_type).kind);
         if (pointer == nullptr || pointer->is_mut) {

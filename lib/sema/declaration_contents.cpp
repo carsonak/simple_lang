@@ -28,6 +28,50 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
+void ModuleAnalyzer::declare_contents(const std::string& name) {
+  if (!declared_contents_.insert(name).second)
+    return;
+  if (const auto decl = struct_decls_.find(name); decl != struct_decls_.end())
+    populate_concrete_struct(name, decl->second, {});
+  else
+    populate_concrete_enum(name, enum_decls_.at(name), {});
+}
+
+void ModuleAnalyzer::declare_parts_of(TypeId type) {
+  if (contents_are_declared_)
+    return;
+  std::set<TypeId> seen;
+  std::vector<TypeId> open{type};
+  const auto declare = [this](std::string name) {
+    if (struct_name_to_id_.contains(name) ? struct_decls_.contains(name)
+                                          : enum_decls_.contains(name))
+      declare_contents(name);
+  };
+  while (!open.empty()) {
+    const TypeId next = open.back();
+    open.pop_back();
+    if (next == kInvalidTypeId || !seen.insert(next).second)
+      continue;
+    // By value, since declaring something adds types.
+    const auto kind = mod_.types.get(next).kind;
+    if (const auto* st = std::get_if<StructType>(&kind)) {
+      declare(mod_.structs[st->struct_id].name);
+      for (const HirStructField& field : mod_.structs[st->struct_id].fields)
+        open.push_back(field.type);
+    } else if (const auto* et = std::get_if<EnumType>(&kind)) {
+      declare(mod_.enums[et->enum_id].name);
+      for (const HirEnumVariant& variant : mod_.enums[et->enum_id].variants)
+        open.insert(open.end(), variant.payload.begin(), variant.payload.end());
+    } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
+      open.push_back(array->elem);
+    } else if (const auto* tuple = std::get_if<TupleType>(&kind)) {
+      open.insert(open.end(), tuple->elems.begin(), tuple->elems.end());
+    } else if (const auto* one_of = std::get_if<UnionType>(&kind)) {
+      open.insert(open.end(), one_of->members.begin(), one_of->members.end());
+    }
+  }
+}
+
 void ModuleAnalyzer::populate_concrete_struct(const std::string& canonical_name,
                                               const ast::StructDecl* decl,
                                               const std::map<std::string, TypeId>& type_env) {

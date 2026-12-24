@@ -10,6 +10,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace slang::hir {
 
@@ -74,6 +75,13 @@ using FunctionMayWait = std::function<bool(const std::string& name)>;
 /// @return `true` for pointers, slices, `str`, function values, tasks, `Any`, interfaces, and
 ///         aggregates or instances holding one.
 [[nodiscard]] bool type_holds_reference(const HirModule& mod, TypeId id);
+
+/// @brief Lists what a value of a type consists of: the type itself, and that of each part it holds
+///        by value, however deep.
+/// @param mod Module that owns the types.
+/// @param id Type to take apart.
+/// @return Each type once.
+[[nodiscard]] std::vector<TypeId> parts_by_value(const HirModule& mod, TypeId id);
 
 /// @brief Names the destructor of @p id for diagnostics and HIR dumps.
 /// @param mod Module that owns the type table and nominal declarations.

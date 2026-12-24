@@ -95,6 +95,8 @@ TypeId Generics::instantiate_generic_struct(const std::string& base_name,
   const std::string mangled = a_.mod_.types.mangle(base_name, args);
   if (a_.struct_name_to_type_.contains(mangled))
     return a_.struct_name_to_type_.at(mangled);
+  if (is_endless(base_name, args, span))
+    return a_.mod_.types.error_ty();
 
   const auto sid = static_cast<std::uint32_t>(a_.mod_.structs.size());
   a_.mod_.structs.push_back(HirStruct{
@@ -119,6 +121,7 @@ TypeId Generics::instantiate_generic_struct(const std::string& base_name,
   std::map<std::string, TypeId> sub_env;
   for (std::size_t i = 0; i < decl->generics.size(); ++i)
     sub_env[std::string(decl->generics[i].name)] = args[i];
+  a_.instance_depths_[tid] = 1 + nesting_of(args);
   a_.populate_concrete_struct(mangled, decl, sub_env);
   a_.queue_method_bodies(mangled, std::vector(a_.mod_.structs[sid].methods));
   return tid;
@@ -151,6 +154,8 @@ TypeId Generics::instantiate_generic_enum(const std::string& base_name, const as
   const std::string mangled = a_.mod_.types.mangle(base_name, args);
   if (a_.enum_name_to_type_.contains(mangled))
     return a_.enum_name_to_type_.at(mangled);
+  if (is_endless(base_name, args, span))
+    return a_.mod_.types.error_ty();
 
   const auto eid = static_cast<std::uint32_t>(a_.mod_.enums.size());
   a_.mod_.enums.push_back(HirEnum{.id = eid,
@@ -167,8 +172,53 @@ TypeId Generics::instantiate_generic_enum(const std::string& base_name, const as
   std::map<std::string, TypeId> sub_env;
   for (std::size_t i = 0; i < decl->generics.size(); ++i)
     sub_env[std::string(decl->generics[i].name)] = args[i];
+  a_.instance_depths_[tid] = 1 + nesting_of(args);
   a_.populate_concrete_enum(mangled, decl, sub_env);
   return tid;
+}
+
+std::uint32_t Generics::nesting_of(std::span<const TypeId> types) const {
+  std::uint32_t deepest = 0;
+  for (const TypeId type : types) {
+    if (const auto known = a_.instance_depths_.find(type); known != a_.instance_depths_.end()) {
+      deepest = std::max(deepest, known->second);
+      continue;
+    }
+    const std::uint32_t inside = std::visit(
+        [this](const auto& k) -> std::uint32_t {
+          using T = std::decay_t<decltype(k)>;
+          if constexpr (std::is_same_v<T, PointerType>)
+            return 1 + nesting_of(std::array{k.pointee});
+          else if constexpr (std::is_same_v<T, SliceType> || std::is_same_v<T, ArrayType> ||
+                             std::is_same_v<T, ChanType>)
+            return 1 + nesting_of(std::array{k.elem});
+          else if constexpr (std::is_same_v<T, TaskType>)
+            return 1 + nesting_of(std::array{k.result});
+          else if constexpr (std::is_same_v<T, TupleType>)
+            return 1 + nesting_of(k.elems);
+          else if constexpr (std::is_same_v<T, UnionType>)
+            return 1 + nesting_of(k.members);
+          else
+            return 0;
+        },
+        a_.mod_.types.get(type).kind);
+    deepest = std::max(deepest, inside);
+  }
+  return deepest;
+}
+
+bool Generics::is_endless(const std::string& name, std::span<const TypeId> args,
+                          source::SourceSpan span) {
+  if (nesting_of(args) < kMaxInstanceNesting)
+    return false;
+  // Once: every type on the way there would say the same.
+  if (!std::exchange(a_.has_endless_instances_, true))
+    a_.report_once(Code::S0021,
+                   support::format("the type arguments of '{}' are nested over {} deep here, so "
+                                   "some instance probably needs another one without end",
+                                   name, kMaxInstanceNesting),
+                   span, "use the same type arguments where a type or function uses itself");
+  return true;
 }
 
 std::string Generics::instantiate_generic_fun(const std::string& base_name,
@@ -192,6 +242,8 @@ std::string Generics::instantiate_generic_fun(const std::string& base_name,
   const std::string mangled = a_.mod_.types.mangle(base_name, gargs);
   if (a_.fn_sigs_.contains(mangled))
     return mangled;
+  if (is_endless(base_name, gargs, span))
+    return {};
 
   // Methods of generic structs also see the struct's own type arguments.
   std::map<std::string, TypeId> sub_env;
@@ -306,8 +358,7 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
     if (!mentions_generic(formals[i]->type, names))
       continue;
     const auto& ak = site.args[i]->kind;
-    if (std::holds_alternative<ast::IntLitExpr>(ak) ||
-        std::holds_alternative<ast::FloatLitExpr>(ak)) {
+    if (is_number_literal(site.args[i])) {
       literals.push_back(i);
       continue;
     }
@@ -328,8 +379,11 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
     unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
   }
   for (const std::size_t i : literals) {
-    if (const auto* il = std::get_if<ast::IntLitExpr>(&site.args[i]->kind)) {
-      unify_generic(formals[i]->type, Constants(a_).default_int_type_for_literal(il->value), names,
+    const auto* negated = std::get_if<ast::UnaryExpr>(&site.args[i]->kind);
+    const ast::Expr& literal = negated != nullptr ? *negated->operand : *site.args[i];
+    if (const auto* il = std::get_if<ast::IntLitExpr>(&literal.kind)) {
+      const BigInt value = negated != nullptr ? -il->value : il->value;
+      unify_generic(formals[i]->type, Constants(a_).default_int_type_for_literal(value), names,
                     found);
     } else {
       unify_generic(formals[i]->type, a_.mod_.types.f64_ty(), names, found);

@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -93,6 +94,11 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             members.reserve(t.generic_args.size());
             for (const ast::TypeNode* ga : t.generic_args)
               members.push_back(part(ga));
+            // An instance of a generic function may well name one type twice.
+            const std::set<TypeId> distinct(members.begin(), members.end());
+            if (type_env.empty() && !has_error && distinct.size() != members.size())
+              report_once(Code::S0001, "a 'Union' names one type twice", node->span,
+                          "name each type once");
             return whole(mod_.types.intern_union(members));
           }
           if (name == "Simd") {
@@ -135,23 +141,36 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             return mod_.types.error_ty();
           }
 
-          if (auto bi = mod_.types.resolve_builtin(name))
-            return *bi;
+          if (auto bi = mod_.types.resolve_builtin(name)) {
+            if (t.generic_args.empty())
+              return *bi;
+            report_once(Code::S0009, support::format("'{}' takes no type arguments", name),
+                        node->span);
+            return mod_.types.error_ty();
+          }
 
           if (name == "std.core.Lent" && t.generic_args.size() == 1)
             return OperatorMethods(*this).lent_type(part(t.generic_args[0]));
 
           if (alias_decls_.contains(name)) {
+            const auto* adecl = alias_decls_.at(name);
+            if (adecl->generics.size() != t.generic_args.size()) {
+              report_once(Code::S0009,
+                          support::format("type alias '{}' expects {} generic arguments, got {}",
+                                          name, adecl->generics.size(), t.generic_args.size()),
+                          node->span);
+              return mod_.types.error_ty();
+            }
+            // Before the alias is marked: `A![A![T]]` uses it twice, but not in itself.
+            std::map<std::string, TypeId> sub_env;
+            for (std::size_t i = 0; i < adecl->generics.size(); ++i) {
+              sub_env[std::string(adecl->generics[i].name)] =
+                  Lengths(*this).argument(t.generic_args[i], type_env, self_struct);
+            }
             if (!resolving_aliases_.insert(name).second) {
               diag_.report(Code::S0002, support::format("cyclic type alias '{}'", name),
                            node->span);
               return mod_.types.error_ty();
-            }
-            const auto* adecl = alias_decls_.at(name);
-            std::map<std::string, TypeId> sub_env = type_env;
-            for (std::size_t i = 0; i < adecl->generics.size() && i < t.generic_args.size(); ++i) {
-              sub_env[std::string(adecl->generics[i].name)] =
-                  Lengths(*this).argument(t.generic_args[i], type_env, self_struct);
             }
             // The names in it are those of the alias's own module.
             const ScopedModulePrefix in_module(cur_module_prefix_, module_prefix_of(name));
@@ -160,13 +179,20 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             return res;
           }
 
+          const auto takes_none = [&] {
+            if (t.generic_args.empty())
+              return true;
+            report_once(Code::S0009, support::format("'{}' takes no type arguments", name),
+                        node->span);
+            return false;
+          };
           if (struct_decls_.contains(name)) {
             const auto* sdecl = struct_decls_.at(name);
             if (!sdecl->generics.empty()) {
               return Generics(*this).instantiate_generic_struct(name, sdecl, t.generic_args,
                                                                 type_env, self_struct, node->span);
             }
-            return struct_name_to_type_.at(name);
+            return takes_none() ? struct_name_to_type_.at(name) : mod_.types.error_ty();
           }
 
           if (enum_decls_.contains(name)) {
@@ -175,7 +201,7 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
               return Generics(*this).instantiate_generic_enum(name, edecl, t.generic_args, type_env,
                                                               self_struct, node->span);
             }
-            return enum_name_to_type_.at(name);
+            return takes_none() ? enum_name_to_type_.at(name) : mod_.types.error_ty();
           }
 
           if (interface_name_to_type_.contains(name)) {

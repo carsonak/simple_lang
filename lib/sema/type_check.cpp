@@ -434,6 +434,7 @@ void TypeChecker::check(const HirFor& f, source::SourceSpan) {
     if (!is_error(f.iterable.get()) && !mod_.types.is_fixed_int(f.iterable->type))
       reject(f.iterable.get(), "count from");
     require(f.range_end.get(), f.iterable->type, "the end of a range");
+    require(f.range_step.get(), f.iterable->type, "the step of a range");
   } else if (f.iterable != nullptr && type_as<ArrayType>(f.iterable.get()) == nullptr &&
              type_as<SliceType>(f.iterable.get()) == nullptr &&
              type_as<ChanType>(f.iterable.get()) == nullptr) {

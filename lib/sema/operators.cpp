@@ -160,6 +160,9 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
   const auto is_pointer = [this](TypeId ty) {
     return std::holds_alternative<PointerType>(mod_.types.get(ty).kind);
   };
+  const auto pointee = [this](TypeId ty) {
+    return std::get<PointerType>(mod_.types.get(ty).kind).pointee;
+  };
   const bool is_bit = op == BitAnd || op == BitOr || op == BitXor || op == Shl || op == Shr;
   const bool is_big = lhs == mod_.types.bigint_ty() || lhs == mod_.types.bigrat_ty() ||
                       lhs == mod_.types.bigfloat_ty();
@@ -194,7 +197,7 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
   } else if (op == Order) {
     ok = lhs == rhs && methods.is_ordered(lhs);
   } else if (op == Eq || op == Ne || is_order) {
-    ok = lhs != rhs          ? is_pointer(lhs) && is_pointer(rhs)
+    ok = lhs != rhs          ? is_pointer(lhs) && is_pointer(rhs) && pointee(lhs) == pointee(rhs)
          : !is_compound(lhs) ? true
          : is_order          ? methods.is_ordered(lhs)
                              : methods.is_equatable(lhs);

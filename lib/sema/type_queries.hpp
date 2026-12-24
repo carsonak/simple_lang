@@ -7,6 +7,7 @@
 #include "name_lookup.hpp"
 
 #include <optional>
+#include <string_view>
 #include <set>
 
 namespace slang::sema {
@@ -29,8 +30,13 @@ struct TypeQueries : NameLookup {
   /// @return `true` when it is.
   [[nodiscard]] bool is_castable(TypeId src, TypeId dst) const;
 
-  /// @brief Returns the error type when @p type is a `Result`-like enum, that is one with `Ok` and
-  ///        `Err` variants.
+  /// @brief Tests whether a type is made of one of the generic enums of `std.core`, whatever the
+  ///        variants of other enums are called.
+  /// @param type Any type.
+  /// @param name `Option` or `Result`.
+  [[nodiscard]] bool is_core_enum(TypeId type, std::string_view name) const;
+
+  /// @brief Returns the error type when @p type is a `std.core.Result`.
   /// @param type Any type.
   /// @return The payload of `Err`.
   [[nodiscard]] std::optional<TypeId> result_error_type(TypeId type) const;

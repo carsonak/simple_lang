@@ -486,30 +486,25 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
   CHECK(*clo_res == 57);
 
   const std::string try_slice_anon_src = R"SLANG(
-        enum Res {
-            Ok(i64),
-            Err(i64),
+        fun step(ok: bool, v: i64) -> Result![i64, i64] {
+            if ok { return Result.Ok(v); }
+            return Result.Err(-99);
         }
 
-        fun step(ok: bool, v: i64) -> Res {
-            if ok { return Res.Ok(v); }
-            return Res.Err(-99);
-        }
-
-        fun run_try(fail: bool) -> Res {
+        fun run_try(fail: bool) -> Result![i64, i64] {
             const a = step(true, 10)?;
             const b = step(not fail, 32)?;
-            return Res.Ok(a + b);
+            return Result.Ok(a + b);
         }
 
         fun main() -> String {
             const r_ok = match run_try(false) {
-                Res.Ok(v) => v,
-                Res.Err(e) => e,
+                Result.Ok(v) => v,
+                Result.Err(e) => e,
             };
             const r_err = match run_try(true) {
-                Res.Ok(v) => v,
-                Res.Err(e) => e,
+                Result.Ok(v) => v,
+                Result.Err(e) => e,
             };
             const s = "abcdef";
             const sub = s[1..4];

@@ -198,9 +198,7 @@ void ModuleAnalyzer::check_try_propagation(TypeId source, bool is_option, source
   const auto from = result_error_type(source);
   const auto into = result_error_type(ret);
   if (is_option) {
-    const auto* et = std::get_if<EnumType>(&mod_.types.get(ret).kind);
-    if (et != nullptr && std::ranges::any_of(mod_.enums[et->enum_id].variants,
-                                             [](const auto& v) { return v.name == "None"; }))
+    if (is_core_enum(ret, "Option"))
       return;
     report_once(Code::S0018,
                 "'?' on an Option needs a function that returns an "

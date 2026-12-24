@@ -24,6 +24,8 @@ struct DeclState {
   std::map<std::string, const ast::StructDecl*> struct_decls_;
   /// Enums as written, by qualified name.
   std::map<std::string, const ast::EnumDecl*> enum_decls_;
+  std::set<std::string> declared_contents_; ///< Those whose fields and methods are known.
+  bool contents_are_declared_ = false;      ///< All of them are.
   /// Interfaces as written, by qualified name.
   std::map<std::string, const ast::InterfaceDecl*> interface_decls_;
   /// `type` aliases as written, by qualified name; resolved at each use.

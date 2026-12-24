@@ -117,18 +117,15 @@ void ModuleAnalyzer::pass1_index_symbols(std::span<const ast::Program* const> pr
   for (const auto& [name, decl] : struct_decls_) {
     if (!decl->generics.empty())
       continue;
-    cur_module_prefix_ = prefix_of(name);
-    populate_concrete_struct(name, decl, {});
-    cur_module_prefix_.clear();
+    declare_contents(name);
   }
 
   for (const auto& [name, decl] : enum_decls_) {
     if (!decl->generics.empty())
       continue;
-    cur_module_prefix_ = prefix_of(name);
-    populate_concrete_enum(name, decl, {});
-    cur_module_prefix_.clear();
+    declare_contents(name);
   }
+  contents_are_declared_ = true;
 
   for (const auto& [name, decl] : interface_decls_) {
     cur_module_prefix_ = prefix_of(name);

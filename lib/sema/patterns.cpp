@@ -7,6 +7,7 @@
 #include "interface_values.hpp"
 #include "module_analyzer.hpp"
 #include "place.hpp"
+#include "syntax_queries.hpp"
 
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/patterns.hpp"
@@ -134,6 +135,10 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const, TypeId
             if (const auto* nt = std::get_if<ast::NamedType>(&p.type->kind);
                 nt != nullptr && !nt->path.empty()) {
               vname = nt->path.back();
+              if (!names_enum(nt->path, scrut_ty, pat->span)) {
+                reject_type(support::format("a variant of '{}'", nt->path[nt->path.size() - 2]));
+                return;
+              }
             }
             for (const auto& v : he.variants) {
               if (v.name == vname) {
@@ -180,6 +185,10 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const, TypeId
           if (const auto* et = std::get_if<EnumType>(&a_.mod_.types.get(scrut_ty).kind)) {
             const auto& he = a_.mod_.enums[et->enum_id];
             const std::string_view vname = p.path.back();
+            if (!names_enum(p.path, scrut_ty, pat->span)) {
+              reject_type(support::format("a variant of '{}'", p.path[p.path.size() - 2]));
+              return;
+            }
             const bool is_variant =
                 std::ranges::any_of(he.variants, [&](const auto& v) { return v.name == vname; });
             if (!is_variant) {
@@ -303,18 +312,65 @@ std::unique_ptr<HirExpr> Patterns::lower_pattern_if_expr(const ast::IfExpr& ie, 
   });
 }
 
+bool Patterns::names_enum(std::span<const std::string_view> path, TypeId type,
+                          source::SourceSpan span) {
+  if (path.size() < 2)
+    return true;
+  std::string name;
+  if (path.size() == 2) {
+    name = a_.resolve_local_or_qualified(path[0]);
+  } else {
+    const std::string* imported = path.size() == 3 ? a_.find_import(path[0], span) : nullptr;
+    if (imported == nullptr)
+      return false;
+    name = a_.imported_item(*imported, path[1], span);
+  }
+  if (const auto alias = a_.alias_decls_.find(name); alias != a_.alias_decls_.end()) {
+    // An alias with parameters does not say which instance is meant.
+    if (!alias->second->generics.empty())
+      return true;
+    const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(name));
+    return a_.resolve_type(alias->second->target, {}, {}) == type;
+  }
+  const auto origin = a_.generic_origins_.find(type);
+  const std::string& wanted =
+      origin != a_.generic_origins_.end()
+          ? origin->second.base
+          : a_.mod_.enums[std::get<EnumType>(a_.mod_.types.get(type).kind).enum_id].name;
+  return name == wanted;
+}
+
 void Patterns::check_match_arms(const HirMatch& hm, source::SourceSpan span) {
   const TypeId type = hm.scrutinee->type;
   if (type == a_.mod_.types.error_ty())
     return;
   std::set<std::int64_t> seen;
   std::set<std::string> seen_literals;
+  std::set<TypeId> seen_types; // of an `Any`
+  // In an instance of a generic function, an arm may be there for the other instances.
+  const bool is_instance = a_.cur_type_env_ != nullptr && !a_.cur_type_env_->empty();
+  const auto case_count = [&]() -> std::size_t {
+    const auto& kind = a_.mod_.types.get(type).kind;
+    if (const auto* et = std::get_if<EnumType>(&kind))
+      return a_.mod_.enums[et->enum_id].variants.size();
+    if (const auto* ut = std::get_if<UnionType>(&kind))
+      return ut->members.size();
+    return type == a_.mod_.types.bool_ty() ? 2 : 0;
+  }();
+  const bool is_union = std::holds_alternative<UnionType>(a_.mod_.types.get(type).kind);
   const auto is_repeated = [&](const HirMatchArm& arm) {
     // An interface arm takes the members that fit and are still left.
+    bool takes_one = false;
     for (const auto& [tag, _] : arm.fitting)
-      seen.insert(tag);
+      takes_one = seen.insert(tag).second || takes_one;
+    if (is_union && arm.by_interface != kInvalidTypeId)
+      return !takes_one && !is_instance;
     if (arm.tag_value)
-      return !seen.insert(*arm.tag_value).second;
+      return !seen.insert(*arm.tag_value).second && !is_instance;
+    if (arm.is_type_match)
+      return !seen_types.insert(arm.match_type).second && !is_instance;
+    if (arm.is_wildcard)
+      return !is_instance && case_count != 0 && seen.size() == case_count;
     if (arm.literal == nullptr)
       return false;
     if (const auto* text = std::get_if<HirStringLit>(&arm.literal->kind))
@@ -324,8 +380,12 @@ void Patterns::check_match_arms(const HirMatch& hm, source::SourceSpan span) {
   };
   bool catch_all = false;
   for (const auto& arm : hm.arms) {
+    const bool fits_none = is_union && arm.by_interface != kInvalidTypeId && arm.fitting.empty();
     if (catch_all || is_repeated(arm)) {
-      a_.diag_.report(Code::S0033, "an earlier arm already matches this", arm.pattern_span);
+      a_.diag_.report(Code::S0033,
+                      fits_none && !catch_all ? "no member of the union fits this"
+                                              : "an earlier arm already matches this",
+                      arm.pattern_span);
     }
     catch_all = catch_all || arm.is_wildcard;
   }
@@ -386,6 +446,10 @@ std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, Ty
   YieldInfo yields{.type = expected};
 
   for (const auto& arm : me.arms) {
+    if (InterfaceValues(a_).is_for_other_instances(me.scrutinee, arm, hm.scrutinee->type)) {
+      a_.left_out_branch_ = true;
+      continue;
+    }
     HirMatchArm ha;
     ha.pattern_span = arm.pattern->span;
     a_.push_scope(me.label, false, false, std::nullopt, &yields);

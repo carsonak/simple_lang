@@ -106,6 +106,17 @@ public:
   /// @return The type and the bound, or nothing for a test of a value or after an error.
   std::optional<std::pair<TypeId, Bound>> type_test(const ast::CastExpr& e);
 
+  /// @brief Tells whether an arm names a type that this instance of a generic function never meets.
+  ///
+  /// An instance for a `Union` matches while the program runs, but has no case for an arm whose
+  /// type is no member.
+  /// @param scrutinee What is matched.
+  /// @param arm The arm.
+  /// @param type Type of the matched value in this instance.
+  /// @return `true` when the instance leaves the arm out.
+  [[nodiscard]] bool is_for_other_instances(const ast::Expr* scrutinee, const ast::MatchArm& arm,
+                                            TypeId type);
+
   /// @brief Lowers a `match` on a parameter whose type is a type parameter, such as `x: T` or `x:
   ///        *T`, when an arm has a type pattern.
   ///
