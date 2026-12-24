@@ -17,5 +17,6 @@
 - **32-bit systems** are refused so far.
 - **The runtime exists for Linux only.** For other systems there are the text outputs and `--emit=obj`.
 - **Processors.** A program runs on every processor of its architecture, unless `--target-cpu=<name>` asks for more. The names are LLVM's, and `native` is the processor of this machine. `run` and `test` use `native` unless `slang.toml` or the command line names another.
+- **`std.c`** has C's integer types with the widths of the system, such as `c.Long`, for the declarations of C functions.
 - **`std.target`** tells a program what it is compiled for: `POINTER_BITS`, `VECTOR_BYTES`, `CACHE_LINE_BYTES`, `IS_LITTLE_ENDIAN`. They are constants, so the branch of an `if` that does not apply costs nothing.
 - **`target_has("...")`** asks for a feature of the processor, see [`@[target_feature]`](types_and_structs.md).

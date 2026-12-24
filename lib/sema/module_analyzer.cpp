@@ -123,6 +123,7 @@ void ModuleAnalyzer::pass2_lower_bodies() {
       fn.module = sig.module_prefix;
       fn.is_pub = sig.ast->is_pub;
       fn.is_extern = sig.ast->is_extern;
+      fn.is_variadic = sig.ast->is_variadic;
       fn.is_cached_foreign = true;
       fn.allocates = sum_it->second.allocates;
       fn.is_suspending = sum_it->second.is_suspending;
@@ -198,6 +199,7 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name) {
   fn.module = sig.module_prefix;
   fn.is_pub = sig.ast->is_pub;
   fn.is_extern = sig.ast->is_extern;
+  fn.is_variadic = sig.ast->is_variadic;
   if (mark != sig.ast->attrs.end()) {
     fn.intrinsic_name = std::string(mark->arg);
     validate_intrinsic_signature(*this, sig, fn.intrinsic_name,

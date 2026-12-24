@@ -97,34 +97,86 @@ std::string replacement_for(const HirModule& mod, TypeId type) {
   return support::format("pass a pointer, '*{}'", mod.types.to_string(type));
 }
 
+/// @brief Reports a value that does not mean the same to a C function as to the program.
+/// @param sema Owning semantic analyzer.
+/// @param type The value's type.
+/// @param span Where to report it.
+/// @param may_be_nothing Whether there may be no value.
+/// @param is_for_the_runtime Whether the function is made for the language: the runtime knows a
+/// `str`
+///        and a `bigint`.
+/// @return Whether the value is right.
+bool check_value(ModuleAnalyzer& sema, TypeId type, source::SourceSpan span, bool may_be_nothing,
+                 bool is_for_the_runtime = false) {
+  const HirModule& mod = sema.mod_;
+  std::set<TypeId> seen;
+  if (const TypeId reordered = reorderable_struct(mod, type, seen); reordered != kInvalidTypeId) {
+    const std::string name = mod.types.to_string(reordered);
+    sema.report_once(Code::S0065,
+                     support::format("'{}' is passed to another language, but "
+                                     "its fields may be stored in any order",
+                                     name),
+                     span, support::format("mark '{}' with '@[layout(C)]'", name));
+    return false;
+  }
+  const bool is_nothing = std::holds_alternative<VoidType>(mod.types.get(type).kind);
+  if (is_for_the_runtime || (is_nothing ? may_be_nothing : is_known_to_c(mod, type)))
+    return true;
+  sema.report_once(Code::S0067,
+                   support::format("'{}' cannot be passed to another language by value",
+                                   mod.types.to_string(type)),
+                   span, replacement_for(mod, type));
+  return false;
+}
+
+/// @brief Finds the type that a value gets before it goes to the `...` of a C function.
+/// @param sema Owning semantic analyzer.
+/// @param type The value's type, which C knows.
+/// @return The type of C's rules, which can be the same.
+TypeId promoted_type(ModuleAnalyzer& sema, TypeId type) {
+  TypeTable& types = sema.mod_.types;
+  if (type == types.f32_ty())
+    return types.f64_ty();
+  const std::uint32_t int_bits = sema.target_info_.c_int_bits;
+  const auto& kind = types.get(type).kind;
+  const auto* with_sign = std::get_if<SignedIntType>(&kind);
+  const auto* without = std::get_if<UnsignedIntType>(&kind);
+  // An int holds every value of a narrower type, with or without a sign
+  if (type == types.bool_ty() || (with_sign != nullptr && with_sign->bits < int_bits) ||
+      (without != nullptr && without->bits < int_bits))
+    return types.intern_signed(int_bits);
+  return type;
+}
+
 } // namespace
 
 void check_extern_signature(ModuleAnalyzer& sema, const FnSig& sig) {
-  const HirModule& mod = sema.mod_;
-  // The runtime is made for the language: it knows a `str` and a `bigint`.
   const bool is_for_the_runtime = sig.ast->name.starts_with("slang_rt_");
-  const auto is_nothing = [&mod](TypeId type) {
-    return std::holds_alternative<VoidType>(mod.types.get(type).kind);
-  };
-  const auto check = [&](TypeId type, source::SourceSpan span, bool is_result) {
-    std::set<TypeId> seen;
-    if (const TypeId reordered = reorderable_struct(mod, type, seen); reordered != kInvalidTypeId) {
-      const std::string name = mod.types.to_string(reordered);
-      sema.report_once(Code::S0065,
-                       support::format("'{}' is passed to another language, but "
-                                       "its fields may be stored in any order",
-                                       name),
-                       span, support::format("mark '{}' with '@[layout(C)]'", name));
-    } else if (!is_for_the_runtime && !is_known_to_c(mod, type, !is_result && is_nothing(type))) {
-      sema.report_once(Code::S0067,
-                       support::format("'{}' cannot be passed to another language by value",
-                                       mod.types.to_string(type)),
-                       span, replacement_for(mod, type));
-    }
-  };
-  check(sig.ret_type, sig.ast->span, true);
+  (void)check_value(sema, sig.ret_type, sig.ast->span, true, is_for_the_runtime);
   for (std::size_t i = 0; i < sig.ast->params.size(); ++i)
-    check(sig.param_types[i], sig.ast->params[i].span, false);
+    (void)check_value(sema, sig.param_types[i], sig.ast->params[i].span, false, is_for_the_runtime);
+}
+
+std::unique_ptr<HirExpr> as_variadic_argument(ModuleAnalyzer& sema, std::unique_ptr<HirExpr> arg) {
+  const auto& kind = sema.mod_.types.get(arg->type).kind;
+  if (std::holds_alternative<ErrorType>(kind))
+    return arg;
+  if (std::holds_alternative<ArrayType>(kind)) {
+    sema.report_once(Code::S0067,
+                     support::format("'{}' cannot be passed to another language by value",
+                                     sema.mod_.types.to_string(arg->type)),
+                     arg->span,
+                     "pass the address of the first element as 'RawPtr', and the length");
+    return arg;
+  }
+  if (!check_value(sema, arg->type, arg->span, false))
+    return arg;
+  const TypeId type = promoted_type(sema, arg->type);
+  if (type == arg->type)
+    return arg;
+  const source::SourceSpan span = arg->span;
+  return std::make_unique<HirExpr>(
+      HirExpr{.type = type, .span = span, .kind = HirCast{.operand = std::move(arg)}});
 }
 
 } // namespace slang::sema

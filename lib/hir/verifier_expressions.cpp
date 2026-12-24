@@ -193,6 +193,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
   std::vector<TypeId> params;
   TypeId result = kInvalidTypeId;
   bool takes_args = true;
+  bool is_variadic = false;
   if (e.callee_expr != nullptr) {
     const auto* type = as<FunctionType>(e.callee_expr->type);
     if (type == nullptr) {
@@ -207,6 +208,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
       params.push_back(callee.locals[id].type);
     result = callee.ret_type;
     takes_args = !callee.is_extern && callee.intrinsic_name.empty();
+    is_variadic = callee.is_variadic;
   } else if (e.callee_name == kInterfaceCall) {
     const auto* type = as<FunctionType>(e.type_arg);
     const auto* self =
@@ -224,7 +226,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
       broken("F2", support::format("'{}' does not exist", e.callee_name), expr.span);
     return;
   }
-  if (params.size() != e.args.size()) {
+  if (is_variadic ? e.args.size() < params.size() : e.args.size() != params.size()) {
     broken("F3", support::format("{} arguments for {} parameters", e.args.size(), params.size()),
            expr.span);
     return;

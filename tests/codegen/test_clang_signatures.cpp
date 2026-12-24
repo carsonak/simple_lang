@@ -11,12 +11,17 @@
 #include "runtime_attributes.hpp"
 #include "runtime_functions.hpp"
 
+#include "slang/codegen/target_cpu.hpp"
+#include "slang/support/target_features.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <llvm/AsmParser/Parser.h>
 #include <llvm/IR/Attributes.h>
+#include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/SourceMgr.h>
@@ -97,6 +102,15 @@ const char* any_planned_system() {
                   "powerpc64le-linux-gnu", "s390x-linux-gnu");
 }
 
+/// @brief Names the systems whose C types are known, which are more than those planned for.
+/// @return One of them for each run of a test.
+const char* any_system_with_c() {
+  return GENERATE("x86_64-linux-gnu", "aarch64-linux-gnu", "i686-linux-gnu",
+                  "armv7-linux-gnueabihf", "riscv64-linux-gnu", "loongarch64-linux-gnu",
+                  "powerpc64le-linux-gnu", "s390x-linux-gnu", "x86_64-w64-windows-gnu",
+                  "arm64-apple-macos");
+}
+
 } // namespace
 
 TEST_CASE("The runtime's functions are declared as in C on every architecture",
@@ -167,6 +181,45 @@ TEST_CASE("Small integers are widened as in C on every architecture", "[codegen]
     };
     CHECK(agrees(function->getAttributes().getRetAttrs()));
     CHECK(agrees(function->getAttributes().getParamAttrs(0)));
+  }
+}
+
+TEST_CASE("C's integer types are those of Clang on every system", "[codegen][target]") {
+  if (std::string_view(SLANG_CLANG).empty())
+    SKIP("Clang was not found when the build was configured");
+
+  /// A type of C and its name in `std.c`.
+  struct Named {
+    const char* in_c;
+    const char* name;
+  };
+
+  constexpr std::array kTypes{Named{"char", "__c_char"}, Named{"int", "__c_int"},
+                              Named{"unsigned int", "__c_uint"}, Named{"long", "__c_long"},
+                              Named{"unsigned long", "__c_ulong"}};
+  const std::string triple = any_system_with_c();
+  INFO(triple);
+  std::string code;
+  for (const Named& type : kTypes) {
+    code += "int bits_of" + std::string(type.name) + " = 8 * sizeof(" + type.in_c + ");\n";
+    code += "int sign_of" + std::string(type.name) + " = (" + type.in_c + ")-1 < 0;\n";
+  }
+
+  llvm::LLVMContext context;
+  const auto of_clang = compile_with_clang(context, triple, code);
+  const auto value = [&of_clang](const std::string& name) {
+    const llvm::GlobalVariable* const variable = of_clang->getGlobalVariable(name);
+    REQUIRE(variable != nullptr);
+    return llvm::cast<llvm::ConstantInt>(variable->getInitializer())->getZExtValue();
+  };
+  const ChosenTarget chosen(triple);
+  const support::TargetInfo target = current_target_info();
+  for (const Named& type : kTypes) {
+    INFO(type.in_c);
+    const auto ours = support::c_integer(target, type.name);
+    REQUIRE(ours.has_value());
+    CHECK(ours->bits == value("bits_of" + std::string(type.name)));
+    CHECK(ours->is_signed == (value("sign_of" + std::string(type.name)) != 0));
   }
 }
 

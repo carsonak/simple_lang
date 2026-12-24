@@ -213,13 +213,39 @@ ast::FitsDecl Parser::parse_fits(ast::BumpArena& arena, std::vector<const ast::I
   return fits;
 }
 
-void Parser::reject_dots(source::SourceSpan span, std::string_view hint) {
-  diag_.report(Code::P0017, "'...' means nothing here", span, std::string(hint));
+bool Parser::parse_lone_dots(source::SourceSpan dots, ParamList& list, bool is_extern) {
+  const bool has_comma = check(lexer::TokenKind::Comma);
+  if (!has_comma && !check(lexer::TokenKind::RParen))
+    return false;
+  const bool is_last = !has_comma || peek(1).kind == lexer::TokenKind::RParen;
+  if (!is_extern)
+    diag_.report(Code::P0017, "only an 'extern' function takes arguments that it does not name",
+                 dots, "take a slice, 'items: []T', which a call gives as a list: 'f([a, b])'");
+  else if (!is_last)
+    diag_.report(Code::P0017, "'...' stands for all arguments that are left, so it comes last",
+                 dots);
+  else if (list.params.empty())
+    diag_.report(Code::P0017, "'...' needs a parameter before it", dots,
+                 "a C function finds the other arguments with the help of the first");
+  else
+    list.is_variadic = true;
+  match(lexer::TokenKind::Comma);
+  return true;
 }
 
-std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena, bool is_method,
-                                               bool is_called_by_name) {
-  std::vector<ast::Param> params;
+void Parser::reject_named_dots(source::SourceSpan dots, bool is_extern) {
+  if (is_extern)
+    diag_.report(Code::P0017, "'...' has no name and no type in an 'extern' function", dots,
+                 "write only '...'");
+  else
+    diag_.report(Code::P0017, "a parameter with '...' is not supported yet", dots,
+                 "take a slice, 'items: []T', which a call gives as a list: 'f([a, b])'");
+}
+
+Parser::ParamList Parser::parse_param_list(ast::BumpArena& arena, bool is_method,
+                                           bool is_called_by_name, bool is_extern) {
+  ParamList list;
+  std::vector<ast::Param>& params = list.params;
   while (!at_eof() && !check(lexer::TokenKind::RParen)) {
     const auto pstart = peek().span.start;
     if (match(lexer::TokenKind::KwSelf)) {
@@ -253,9 +279,12 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena, bool is_me
           .span = merge_span(pstart, previous().span),
       });
     } else {
-      if (match(lexer::TokenKind::DotDotDot))
-        reject_dots(previous().span, "take a slice, 'items: []T', which a call gives as a "
-                                     "list: 'f([a, b])'");
+      if (match(lexer::TokenKind::DotDotDot)) {
+        const source::SourceSpan dots = previous().span;
+        if (parse_lone_dots(dots, list, is_extern))
+          continue;
+        reject_named_dots(dots, is_extern);
+      }
       const bool is_move = match(lexer::TokenKind::KwMove);
       std::string_view name;
       source::SourceSpan name_span{};
@@ -304,7 +333,7 @@ std::span<ast::Param> Parser::parse_param_list(ast::BumpArena& arena, bool is_me
     if (!match(lexer::TokenKind::Comma))
       break;
   }
-  return arena.alloc_span(params);
+  return list;
 }
 
 std::string_view Parser::parse_operator() {
@@ -417,7 +446,9 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub, std::str
   }
   expect(lexer::TokenKind::LParen, "'(' for parameter list");
   const bool is_method = place == FunPlace::Type || !owner.empty();
-  auto params = parse_param_list(arena, is_method, require_body || place == FunPlace::TopLevel);
+  const ParamList list = parse_param_list(
+      arena, is_method, require_body || place == FunPlace::TopLevel, place == FunPlace::Extern);
+  const std::span<ast::Param> params = arena.alloc_span(list.params);
   expect(lexer::TokenKind::RParen, "')' closing parameter list");
 
   // With one operand, `-` is another operator.
@@ -448,6 +479,7 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub, std::str
       .name_span = name_span,
       .generics = generics,
       .params = params,
+      .is_variadic = list.is_variadic,
       .ret_type = ret_type,
       .body = body,
       .span = merge_span(start, previous().span),

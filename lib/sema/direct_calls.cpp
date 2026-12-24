@@ -6,6 +6,7 @@
 #include "builtins.hpp"
 #include "calls.hpp"
 #include "constants.hpp"
+#include "extern_signatures.hpp"
 #include "generics.hpp"
 #include "intrinsics.hpp"
 #include "lengths.hpp"
@@ -131,7 +132,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
   if (const auto* decl = a_.fn_sigs_.at(target).ast;
       decl != nullptr &&
       !bind_arguments(site, decl->params, recv != nullptr, shown_name(target, decl->name),
-                      a_.derived_code_, a_.diag_))
+                      a_.derived_code_, a_.diag_, decl->is_variadic))
     return a_.error_expr(site.span);
   if (const FnSig& sig = a_.fn_sigs_.at(target); !sig.is_generic && !site.generic_args.empty() &&
                                                  sig.owner_struct.empty() &&
@@ -240,6 +241,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
     hc.args.push_back(pass_receiver(std::move(recv), sig));
 
   const std::size_t formal_count = sig.param_types.size();
+  const bool is_variadic = sig.ast != nullptr && sig.ast->is_variadic;
   std::optional<std::size_t> imm_idx;
   std::string_view intrinsic_name;
   if (sig.ast != nullptr) {
@@ -281,8 +283,10 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
     hc.args.push_back(site.lowered[i] != nullptr
                           ? a_.wrap_implicit_conversion(std::move(site.lowered[i]), pty)
                           : a_.lower_expr(site.args[i], pty));
+    if (is_variadic && pi >= formal_count)
+      hc.args.back() = as_variadic_argument(a_, std::move(hc.args.back()));
   }
-  if (hc.args.size() != formal_count) {
+  if (hc.args.size() != formal_count && !is_variadic) {
     // Only without a declaration; bind_arguments() has counted others.
     a_.diag_.report(Code::S0016,
                     support::format("'{}' expects {} argument(s), got {}", target,

@@ -35,7 +35,7 @@ SLANG_CODE(P0013, Error, "misplaced 'self'")
 SLANG_CODE(P0014, Error, "parameter without a default after one that has one")
 SLANG_CODE(P0015, Error, "capture that is not a variable")
 SLANG_CODE(P0016, Error, "default of a function that gets every argument")
-SLANG_CODE(P0017, Error, "'...' before a parameter or an argument")
+SLANG_CODE(P0017, Error, "'...' that cannot stand here")
 SLANG_CODE(P0018, Error, "operator that a type cannot define")
 SLANG_CODE(P0019, Error, "program nested too deeply")
 

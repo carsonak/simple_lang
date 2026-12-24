@@ -62,7 +62,8 @@ public:
   /// @param params Input parameter.
   /// @param ret Input parameter.
   /// @return Computed result.
-  [[nodiscard]] std::string signature_text(std::span<const TypeId> params, TypeId ret) const;
+  [[nodiscard]] std::string signature_text(std::span<const TypeId> params, TypeId ret,
+                                           bool is_variadic = false) const;
 
   /// @brief Gives the type parameters of a method the names and bounds that an interface declares
   ///        for them, so that signatures compare. Replaces those bounds in `param_bounds_`.

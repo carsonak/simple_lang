@@ -3,6 +3,7 @@
 
 #include "calls.hpp"
 
+#include "c_integers.hpp"
 #include "channel_emitter.hpp"
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
@@ -130,6 +131,7 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
                  : CoroutineCalls(e_).emit_call(call.callee_name, args, res_ty);
     }
     llvm::CallInst* ci = e_.builder_.CreateCall(callee, args);
+    add_c_extensions(*ci, call, [this](TypeId type) { return !e_.is_unsigned_type(type); });
     if (!meta->target_features.empty()) {
       // Never inline a `@[target_feature]` callee into a caller that does not statically guarantee
       // all of its required features.

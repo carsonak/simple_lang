@@ -229,7 +229,7 @@ void AstPrinter::write_type(const TypeNode* ty, int indent) {
       ty->kind);
 }
 
-void AstPrinter::write_params(std::span<const Param> params, int indent) {
+void AstPrinter::write_params(std::span<const Param> params, bool is_variadic, int indent) {
   out_ << '(';
   for (std::size_t i = 0; i < params.size(); ++i) {
     if (i > 0)
@@ -247,6 +247,8 @@ void AstPrinter::write_params(std::span<const Param> params, int indent) {
       write_type(p.type, indent);
     }
   }
+  if (is_variadic)
+    out_ << ", ...";
   out_ << ')';
 }
 
@@ -263,7 +265,7 @@ void AstPrinter::write_fun(const FunDecl& fn, int indent) {
   out_ << fn.name;
   write_generic_params(fn.generics, indent);
   out_ << ' ';
-  write_params(fn.params, indent);
+  write_params(fn.params, fn.is_variadic, indent);
   if (fn.ret_type != nullptr) {
     out_ << " -> ";
     write_type(fn.ret_type, indent);

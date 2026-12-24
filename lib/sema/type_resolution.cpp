@@ -141,6 +141,12 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
             return mod_.types.error_ty();
           }
 
+          if (cur_module_prefix_ == "std.c") {
+            if (const auto c = support::c_integer(target_info_, t.path.back()))
+              return c->is_signed ? mod_.types.intern_signed(c->bits)
+                                  : mod_.types.intern_unsigned(c->bits);
+          }
+
           if (auto bi = mod_.types.resolve_builtin(name)) {
             if (t.generic_args.empty())
               return *bi;

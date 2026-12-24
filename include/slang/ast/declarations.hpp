@@ -50,7 +50,8 @@ struct FunDecl {
   source::SourceSpan name_span{};         ///< Where the name is written.
   std::span<GenericParam> generics;       ///< Optional `![...]` generic parameters.
   std::span<Param> params;                ///< Formal parameter list.
-  const TypeNode* ret_type = nullptr;     ///< Optional return type (`nullptr` = `void`).
+  bool is_variadic = false;           ///< `true` for a C function whose parameters end in `...`.
+  const TypeNode* ret_type = nullptr; ///< Optional return type (`nullptr` = `void`).
   const BlockStmt* body = nullptr; ///< Function body (`nullptr` for interface/extern signatures).
   source::SourceSpan span;         ///< Source span.
 };

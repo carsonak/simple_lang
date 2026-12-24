@@ -323,7 +323,8 @@ const ast::Expr* Parser::parse_closure(ast::BumpArena& arena, source::SourceLoca
   // The body sees only what is captured.
   auto* outer_names = std::exchange(default_names_, nullptr);
   expect(lexer::TokenKind::LParen, "'(' for closure parameter list");
-  auto params = parse_param_list(arena, false, false);
+  const std::span<ast::Param> params =
+      arena.alloc_span(parse_param_list(arena, false, false).params);
   expect(lexer::TokenKind::RParen, "')' closing closure parameter list");
 
   const ast::TypeNode* ret = nullptr;

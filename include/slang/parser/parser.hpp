@@ -160,16 +160,30 @@ private:
   std::span<ast::Attribute> parse_attributes(ast::BumpArena& arena);
   std::span<ast::GenericParam> parse_generic_params(ast::BumpArena& arena);
   std::span<const ast::TypeNode*> parse_generic_args(ast::BumpArena& arena);
+
+  /// @brief What stands between the parentheses of a function.
+  struct ParamList {
+    std::vector<ast::Param> params; ///< The parameters.
+    bool is_variadic = false;       ///< Whether `...` follows them.
+  };
+
   /// @brief Parses what stands between the parentheses of a function.
   /// @param is_method Whether the first parameter may be `self`.
   /// @param is_called_by_name Whether calls see the declaration, so that parameters may have
   ///        defaults.
-  std::span<ast::Param> parse_param_list(ast::BumpArena& arena, bool is_method,
-                                         bool is_called_by_name);
-  /// @brief Reports a `...` before a parameter or an argument.
-  /// @param span The `...`.
-  /// @param hint What to write instead.
-  void reject_dots(source::SourceSpan span, std::string_view hint);
+  /// @param is_extern Whether a C function is declared, whose parameters may end in `...`.
+  ParamList parse_param_list(ast::BumpArena& arena, bool is_method, bool is_called_by_name,
+                             bool is_extern = false);
+  /// @brief Reads a `...` that stands alone at the end of the parameters.
+  /// @param dots The `...`, which was read.
+  /// @param list The parameters before it. Notes that a C function takes more arguments.
+  /// @param is_extern Whether a C function is declared.
+  /// @return `false` when a name follows, so that the `...` belongs to a parameter.
+  bool parse_lone_dots(source::SourceSpan dots, ParamList& list, bool is_extern);
+  /// @brief Reports a `...` with a parameter.
+  /// @param dots The `...`.
+  /// @param is_extern Whether a C function is declared.
+  void reject_named_dots(source::SourceSpan dots, bool is_extern);
   const ast::TypeNode* parse_type(ast::BumpArena& arena);
 
   const ast::BlockStmt* parse_block(ast::BumpArena& arena, std::string_view label = {});

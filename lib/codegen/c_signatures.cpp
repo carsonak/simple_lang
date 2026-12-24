@@ -12,6 +12,7 @@
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/Casting.h>
 #include <llvm/TargetParser/Triple.h>
@@ -182,7 +183,7 @@ private:
   /// @brief Counts the registers of a number or a pointer.
   /// @param type Its type.
   void take_registers(llvm::Type* type) {
-    if (type->isFloatingPointTy()) {
+    if (type->isFloatingPointTy() || type->isVectorTy()) {
       floats_left_ = std::max(floats_left_ - 1, 0);
       return;
     }
@@ -273,6 +274,36 @@ bool has_struct(const llvm::Function& function) {
                       [](const llvm::Type* param) { return param->isAggregateType(); });
 }
 
+/// @brief Looks for a struct by value behind the parameters of a C function, for its `...`.
+/// @param module The complete module.
+/// @return The function that gets one, or null.
+const llvm::Function* function_with_extra_struct(const llvm::Module& module) {
+  for (const llvm::Function& function : module) {
+    if (!function.isVarArg() || !is_c_function(&function))
+      continue;
+    for (const llvm::User* user : function.users()) {
+      const auto* call = llvm::dyn_cast<llvm::CallInst>(user);
+      if (call != nullptr && llvm::any_of(call->args(), [](const llvm::Use& arg) {
+            return arg->getType()->isAggregateType();
+          }))
+        return &function;
+    }
+  }
+  return nullptr;
+}
+
+/// @brief Says that a program needs what is not known about a system.
+/// @param function The C function.
+/// @param triple The system.
+/// @return The message.
+std::unexpected<std::string> unknown_rule(const llvm::Function& function,
+                                          const llvm::Triple& triple) {
+  return std::unexpected(support::format(
+      "the C function '{}' takes or gives a struct by value, and how '{}' does that is not "
+      "known; pass a pointer to it instead",
+      function.getName().str(), triple.str()));
+}
+
 } // namespace
 
 void mark_as_c_function(llvm::Function& function) {
@@ -290,17 +321,17 @@ std::expected<void, std::string> pass_structs_as_c(llvm::Module& module,
     change_signatures(module, is_c_function, SystemV(layout));
     return {};
   }
+  // Apple has a rule of its own for `...`, which nobody has tried
+  if (const llvm::Function* function = function_with_extra_struct(module))
+    if (triple.getArch() != llvm::Triple::aarch64 || triple.isOSDarwin() || triple.isOSWindows())
+      return unknown_rule(*function, triple);
   if (triple.getArch() == llvm::Triple::aarch64 && !triple.isOSWindows()) {
     change_signatures(module, is_c_function, Aapcs64(layout, triple.isOSDarwin()));
     return {};
   }
   for (const llvm::Function& function : module) {
-    if (is_c_function(&function) && has_struct(function)) {
-      return std::unexpected(support::format(
-          "the C function '{}' takes or gives a struct by value, and how '{}' does that is not "
-          "known; pass a pointer to it instead",
-          function.getName().str(), triple.str()));
-    }
+    if (is_c_function(&function) && has_struct(function))
+      return unknown_rule(function, triple);
   }
   return {};
 }

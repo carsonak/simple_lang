@@ -55,7 +55,7 @@ void IrEmitter::declare_function(const HirFunction& fn) {
     param_tys.push_back(ptr_ty_);
 
   llvm::Type* ret_ty = lower_type(fn.ret_type);
-  auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
+  auto* ft = llvm::FunctionType::get(ret_ty, param_tys, fn.is_variadic);
 
   if (fn.is_extern) {
     if (std::string mismatch = describe_mismatch(symbol_name(fn), ft); !mismatch.empty())

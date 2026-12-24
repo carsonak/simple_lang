@@ -170,6 +170,20 @@ void change_function(llvm::Function& old, const ChangedSignature& changed) {
   old.eraseFromParent();
 }
 
+/// @brief Returns the type of a function that names every argument of a call as a parameter, also
+///        those for a `...`.
+/// @param call The call.
+/// @return The type, from which the way of each argument follows.
+llvm::FunctionType& type_of_arguments(const llvm::CallInst& call) {
+  llvm::FunctionType& type = *call.getFunctionType();
+  if (!type.isVarArg())
+    return type;
+  llvm::SmallVector<llvm::Type*, 8> types;
+  for (const llvm::Use& arg : call.args())
+    types.push_back(arg->getType());
+  return *llvm::FunctionType::get(type.getReturnType(), types, false);
+}
+
 /// @brief Makes the arguments and takes the result of one call.
 class CallChange {
 public:
@@ -189,17 +203,21 @@ public:
     if (result != nullptr && changed_.is_result_first)
       args_.push_back(result);
     for (const auto [index, value] : llvm::enumerate(old_.args())) {
-      if (index < changed_.params.size())
-        add_argument(value, changed_.params[index]);
-      else
-        args_.push_back(value); // for `...`
+      add_argument(value, changed_.params[index]);
     }
     if (result != nullptr && !changed_.is_result_first)
       args_.push_back(result);
 
     llvm::SmallVector<llvm::OperandBundleDef, 1> bundles;
     old_.getOperandBundlesAsDefs(bundles);
-    auto* type = llvm::FunctionType::get(new_result_type(changed_.result), made.types,
+    // The type of a function with `...` ends before the first argument for that
+    const unsigned declared = old_.getFunctionType()->getNumParams();
+    llvm::ArrayRef<llvm::Type*> types = made.types;
+    if (declared < made.first.size()) {
+      assert((result == nullptr || changed_.is_result_first) && "no result behind the '...'");
+      types = types.take_front(made.first[declared]);
+    }
+    auto* type = llvm::FunctionType::get(new_result_type(changed_.result), types,
                                          old_.getFunctionType()->isVarArg());
     llvm::CallInst* call = builder_.CreateCall(type, old_.getCalledOperand(), args_, bundles);
     call->setCallingConv(old_.getCallingConv());
@@ -305,7 +323,7 @@ void change_signatures(llvm::Module& module, CoveredFunctions is_covered, Signat
     }
   }
   for (llvm::CallInst* call : calls) {
-    const ChangedSignature changed = rule(*call->getFunctionType());
+    const ChangedSignature changed = rule(type_of_arguments(*call));
     if (changed.changes_anything())
       CallChange(*call, changed).run();
   }

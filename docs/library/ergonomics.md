@@ -183,6 +183,7 @@ deps = []
 | `std.sync` | `Arc![T]`, `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `RwLock![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `Mapping`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.target` | What the program is compiled for: `POINTER_BITS`, `VECTOR_BYTES`, `CACHE_LINE_BYTES`, `IS_LITTLE_ENDIAN` |
+| `std.c` | C's integer types for `extern "C"` declarations: `Char`, `Short`, `Int`, `Long`, `LongLong` and `UShort`, `UInt`, `ULong`, `ULongLong` |
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.time` | `Duration` and its units (`nanos` … `hours`), `Instant` for measuring, `Timestamp` in UTC, `Date`, `DateTime`, `Weekday`, `Zone` (`utc`, `fixed`, `local`, `load`, `posix`), `Local`, `Format`, `ParseError` |
 | `std.random` | `Random`: ChaCha8, from the system (`Random()`) or a seed (`Random.seeded(42)`); `u64`, `below`, `between`, `fraction`, `chance`, `fill`, `shuffle`, `pick`, `numbers` |

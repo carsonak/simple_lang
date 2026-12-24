@@ -27,7 +27,7 @@ directive
     ;
 
 externFunDecl
-    : 'extern' STRING_LITERAL 'fun' IDENT '(' paramList? ')' ('->' typeRef)? ';'
+    : 'extern' STRING_LITERAL 'fun' IDENT '(' (paramList | param (',' param)* ',' '...' ','?)? ')' ('->' typeRef)? ';'
     ;
 
 genericParams

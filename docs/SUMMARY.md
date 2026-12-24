@@ -58,7 +58,7 @@
     - [P0014: parameter without a default after one that has one](errors/P0014.md)
     - [P0015: capture that is not a variable](errors/P0015.md)
     - [P0016: default of a function that gets every argument](errors/P0016.md)
-    - [P0017: '...' before a parameter or an argument](errors/P0017.md)
+    - [P0017: '...' that cannot stand here](errors/P0017.md)
     - [P0018: operator that a type cannot define](errors/P0018.md)
     - [P0019: program nested too deeply](errors/P0019.md)
     - [M0001: imported module not found](errors/M0001.md)

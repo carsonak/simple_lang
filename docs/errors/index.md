@@ -36,7 +36,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0014](P0014.md) | parameter without a default after one that has one |
 | [P0015](P0015.md) | capture that is not a variable |
 | [P0016](P0016.md) | default of a function that gets every argument |
-| [P0017](P0017.md) | '...' before a parameter or an argument |
+| [P0017](P0017.md) | '...' that cannot stand here |
 | [P0018](P0018.md) | operator that a type cannot define |
 | [P0019](P0019.md) | program nested too deeply |
 

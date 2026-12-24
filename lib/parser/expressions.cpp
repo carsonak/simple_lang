@@ -297,7 +297,8 @@ std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena) {
           ast::Expr{.span = merge_span(start, previous().span), .kind = std::move(kind)}));
     };
     if (match(lexer::TokenKind::DotDotDot))
-      reject_dots(previous().span, "give the slice itself, without '...'");
+      diag_.report(Code::P0017, "spreading a list with '...' is not supported yet", previous().span,
+                   "give the list itself, without '...'");
     if (check(lexer::TokenKind::Identifier) && peek(1).kind == lexer::TokenKind::Colon) {
       const std::string_view name = arena.intern(advance().lexeme);
       advance(); // ':'

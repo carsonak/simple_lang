@@ -3,6 +3,7 @@
 
 #include "task_emitter.hpp"
 
+#include "c_integers.hpp"
 #include "calls.hpp"
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
@@ -189,7 +190,9 @@ llvm::Function* TaskEmitter::emit_wrapper(const HirCall& call, TypeId result,
   } else if (is_interface) {
     value = e_.emit_interface_call(call, passed, /*starts_task=*/true);
   } else {
-    value = e_.builder_.CreateCall(e_.fn_map_.at(call.callee_name), passed);
+    llvm::CallInst* made = e_.builder_.CreateCall(e_.fn_map_.at(call.callee_name), passed);
+    add_c_extensions(*made, call, [this](TypeId type) { return !e_.is_unsigned_type(type); });
+    value = made;
   }
   cleanup.emit_cleanups_for_jump(0);
   if (!e_.is_terminated())

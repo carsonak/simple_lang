@@ -130,6 +130,7 @@ struct HirFunction {
   std::string module;
   bool is_pub = false;            ///< Public visibility flag.
   bool is_extern = false;         ///< `true` when declared `extern "C" fun ...;`.
+  bool is_variadic = false;       ///< `true` for a C function that takes more arguments (`...`).
   bool is_inline = false;         ///< `true` when marked `@[inline]`.
   bool is_noinline = false;       ///< `true` when marked `@[noinline]`.
   bool is_cached_foreign = false; ///< `true` when body was skipped via cached foreign summary.
