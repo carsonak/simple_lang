@@ -7,6 +7,7 @@ struct Changes { side: i64; fun area(self: *mut Self) -> i64 { self.side += 1; r
 struct Takes { name: String; fun area(self: Self) -> i64 { return 1; } fun make(self: *Self) -> i64 { return 1; } }
 struct NoSelf { side: i64; fun area() -> i64 { return 3; } fun take(self: *Self) -> i64 { return 1; } }
 struct Unsafe { side: i64; @[unsafe(call)] fun area(self: *Self) -> i64 { return 1; } }
+struct Wide { side: i64; @[target_feature("avx2")] fun area(self: *Self) -> i64 { return 1; } }
 fun show(s: *Shape) {}
 fun of![T: Shape](x: *T) {}
 fun made![T: Maker](x: *T) {}
@@ -23,4 +24,6 @@ fun main() {
     taken(c.&); //~ S0008
     const d = Unsafe.{ side: 1 };
     show(d.& as *Shape); //~ S0008
+    const e = Wide.{ side: 1 };
+    show(e.& as *Shape); //~ S0008
 }

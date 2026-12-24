@@ -13,6 +13,7 @@
 #include "slang/hir/drop_info.hpp"
 #include "slang/hir/items.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -99,16 +100,29 @@ static std::string_view receiver_of(const ast::FunDecl& method) {
 /// @brief Compares what a call through an interface relies on besides the types.
 /// @param method Method of the type.
 /// @param declared What the interface promises.
+/// @param features Processor features that every processor of the target has.
 /// @return What is wrong, or empty. Asking for less, `*Self` for `*mut Self`, is fine.
-static std::string receiver_problem(const ast::FunDecl& method, const ast::FunDecl& declared) {
+static std::string receiver_problem(const ast::FunDecl& method, const ast::FunDecl& declared,
+                                    const std::set<std::string>& features) {
   const std::string_view have = receiver_of(method);
   const std::string_view want = receiver_of(declared);
   const bool asks_less = want == "'self: *mut Self'" && have == "'self: *Self'";
   if (have != want && !asks_less)
     return support::format("'{}' has {}, not {}", declared.name, have, want);
-  if (is_unsafe_to_call(&method) && !is_unsafe_to_call(&declared))
+  if (is_unsafe_to_call(&method))
     return support::format("'{}' is marked '@[unsafe(call)]', which the interface does not say",
                            declared.name);
+  for (const ast::Attribute& mark : method.attrs) {
+    if (mark.name != "target_feature")
+      continue;
+    std::string unknown;
+    for (const std::string& feature :
+         support::parse_target_feature_list(mark.arg, unknown).value_or(std::vector<std::string>{}))
+      if (!features.contains(feature))
+        return support::format("'{}' needs the processor feature '{}', which the interface does "
+                               "not say",
+                               declared.name, feature);
+  }
   return {};
 }
 
@@ -171,7 +185,8 @@ std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound
     const auto& declared = a_.interface_decls_.at(iface_name)->methods;
     std::string problem = receiver_problem(
         *found->second.ast,
-        **std::ranges::find(declared, std::string_view(req.name), &ast::FunDecl::name));
+        **std::ranges::find(declared, std::string_view(req.name), &ast::FunDecl::name),
+        a_.target_info_.features);
     if (!problem.empty()) {
       problems.push_back(std::move(problem));
       continue;
