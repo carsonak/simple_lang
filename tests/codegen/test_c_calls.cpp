@@ -21,6 +21,9 @@
 /// @cond
 extern "C" {
 
+// ISO C++ has no such type.
+__extension__ using WideInteger = __int128;
+
 struct CPair {
   float x, y;
 };
@@ -109,7 +112,7 @@ std::int64_t test_c_variadic(const char* letters, ...) {
     } else if (*letters == 'd') {
       add(va_arg(rest, double));
     } else if (*letters == 'w') {
-      add(va_arg(rest, __int128) >> 100);
+      add(va_arg(rest, WideInteger) >> 100);
     } else if (*letters == 'p') {
       const auto p = va_arg(rest, CPair);
       add(p.x);
