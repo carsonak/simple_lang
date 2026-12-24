@@ -23,7 +23,7 @@ namespace slang::sema {
 ///
 /// On return, `HirLocal::needs_drop` is set on exactly the bindings that own their value,
 /// `HirLocalRef::is_move` marks every implicit move, and implicit duplicates are wrapped in
-/// `__slang_clone` calls.
+/// `$slang_clone` calls.
 /// @param mod Lowered module to check and annotate in place.
 /// @param diag Sink for ownership errors; each one is reported once.
 void check_ownership(hir::HirModule& mod, diag::DiagnosticEngine& diag);

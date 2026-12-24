@@ -27,15 +27,15 @@ using namespace slang::hir;
 
 bool BorrowPass::lends_args(const HirCall& call) const {
   const std::string& name = call.callee_name;
-  if (name.empty() || name == "__slang_drop" || name == "dbg" || name == "__slang_region_alloc")
+  if (name.empty() || name == "$slang_drop" || name == "dbg" || name == "$slang_region_alloc")
     return false;
   const auto it = functions_.find(name);
   return it == functions_.end() || it->second->is_extern || !it->second->intrinsic_name.empty();
 }
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
-  const bool goes_on = call.callee_name == "__slang_check";
-  if (goes_on || call.callee_name == "__slang_assert") {
+  const bool goes_on = call.callee_name == "$slang_check";
+  if (goes_on || call.callee_name == "$slang_assert") {
     (void)eval(call.args[0].get());
     // The message is made only when the condition does not hold.
     const Flow holds = flow_;
@@ -75,7 +75,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     Loans& loans = values[i].loans;
     // A builtin may hand back a view of an owned value it was lent.
     if (lends && type_needs_drop(mod_, arg->type) && !holds_reference(arg->type)) {
-      const bool changes = i == 0 && call.callee_name == "__slang_drop";
+      const bool changes = i == 0 && call.callee_name == "$slang_drop";
       loans = place_loans(*arg, changes);
       if (changes) {
         for (Loan& l : loans)
@@ -94,7 +94,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
   allow_earlier_reads(values, start);
 
   // Allocating in a region leaves what it already holds in place.
-  if (call.callee_name != "__slang_region_alloc")
+  if (call.callee_name != "$slang_region_alloc")
     hand_on_mut(values);
   check_call_conflicts(values, expr.span);
   for (PassedValue& v : values) {
@@ -106,7 +106,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     Loans held = held_behind(v.type, v.loans);
     check_use(held, "what this leads to", v.expr->span);
   }
-  if (call.callee_name == "__slang_panic") {
+  if (call.callee_name == "$slang_panic") {
     flow_.reachable = false;
     return {};
   }

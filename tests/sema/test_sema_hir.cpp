@@ -104,7 +104,7 @@ fun call_metric![T: Metric](val: T) -> i64 {
   CHECK_FALSE(diag.has_errors());
 
   const std::string hir_text = format_hir(mod);
-  CHECK(hir_text.contains("fun call_metric__Vec2("));
+  CHECK(hir_text.contains("fun call_metric!Vec2("));
   CHECK(hir_text.contains("[mono]"));
 }
 

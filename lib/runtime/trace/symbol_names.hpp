@@ -10,7 +10,7 @@ namespace slang::rt {
 
 /// @brief Turns a symbol name into the spelling of the source.
 ///
-/// `_.area` is `area` of the program's own module; `Pair__i64__str.fmt` is `Pair![i64, str].fmt`;
+/// `_.area` is `area` of the program's own module; `Pair!i64!str.fmt` is `Pair![i64, str].fmt`;
 /// `_xx` in a type argument is the character with hex code `xx`.
 /// @param symbol Name as linked.
 /// @return Name as written in the program.

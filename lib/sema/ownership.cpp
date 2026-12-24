@@ -504,7 +504,7 @@ void OwnershipPass::wrap_clone(std::unique_ptr<HirExpr>& expr) {
   const TypeId type = expr->type;
   const auto span = expr->span;
   HirCall call;
-  call.callee_name = "__slang_clone";
+  call.callee_name = "$slang_clone";
   call.args.push_back(std::move(expr));
   expr = std::make_unique<HirExpr>(HirExpr{.type = type, .span = span, .kind = std::move(call)});
 }
@@ -606,13 +606,13 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use) {
     visit(call.callee_expr, Use::Borrow);
   visit(call.region_override, Use::Borrow);
   const std::string& name = call.callee_name;
-  if (name == "__slang_ptr_write" && call.args.size() == 2) {
+  if (name == "$slang_ptr_write" && call.args.size() == 2) {
     visit(call.args[0], Use::Borrow);
     visit(call.args[1], Use::Consume);
     return;
   }
-  const bool goes_on = name == "__slang_check";
-  if (goes_on || name == "__slang_assert") {
+  const bool goes_on = name == "$slang_check";
+  if (goes_on || name == "$slang_assert") {
     visit(call.args[0], Use::Borrow);
     // The message is made only when the condition does not hold.
     const Flow holds = flow_;
@@ -632,13 +632,13 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use) {
   }
   const auto it = functions_.find(name);
   const bool takes_ownership =
-      name.empty() || name == kInterfaceCall || name == "__slang_drop" || name == "dbg" ||
-      name == "__slang_region_alloc" ||
+      name.empty() || name == kInterfaceCall || name == "$slang_drop" || name == "dbg" ||
+      name == "$slang_region_alloc" ||
       (it != functions_.end() && !it->second->is_extern && it->second->intrinsic_name.empty());
   visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow, call.order);
   if (in_place)
     visit(call.callee_expr, Use::Borrow);
-  if (name == "__slang_panic")
+  if (name == "$slang_panic")
     flow_.reachable = false;
 }
 

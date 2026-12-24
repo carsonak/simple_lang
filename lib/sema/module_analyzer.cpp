@@ -432,9 +432,9 @@ void ModuleAnalyzer::propagate_call_graph_effects() {
       const auto* call = std::get_if<HirCall>(&expr.kind);
       if (found || call == nullptr || call->args.empty())
         return;
-      if (call->callee_name == "__slang_drop_in_place")
+      if (call->callee_name == "$slang_drop_in_place")
         found = dropping_may_wait(mod_, call->type_arg, may_wait);
-      else if (call->callee_name == "__slang_drop")
+      else if (call->callee_name == "$slang_drop")
         found = dropping_may_wait(mod_, call->args[0]->type, may_wait);
     });
     return found;

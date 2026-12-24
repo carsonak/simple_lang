@@ -102,7 +102,7 @@ struct HirCast {
 /// @brief `HirCall::callee_name` of a call through an interface.
 ///
 /// The first argument is a pointer to the interface, such as a `*Shape`.
-inline constexpr std::string_view kInterfaceCall = "__slang_interface_call";
+inline constexpr std::string_view kInterfaceCall = "$slang_interface_call";
 
 /// @brief Whether a call is a method of `bigfloat`, which has the name of its runtime function.
 /// @param callee_name HirCall::callee_name.
@@ -124,9 +124,9 @@ struct HirCall {
   std::vector<std::unique_ptr<HirExpr>> args; ///< Arguments, as the parameters are declared.
   /// Order in which they are evaluated, as they are written; see in_order().
   std::vector<std::uint32_t> order = {};
-  /// Type that an operation such as `__slang_size_of` is about.
+  /// Type that an operation such as `$slang_size_of` is about.
   TypeId type_arg = kInvalidTypeId;
-  /// For `__slang_interface_call`: the method's place in its interface, whose type, with the
+  /// For `$slang_interface_call`: the method's place in its interface, whose type, with the
   /// pointer `self` first, is then `type_arg`.
   std::uint32_t interface_method = 0;
   std::unique_ptr<HirExpr> region_override; ///< Optional `@(region: r)` arena override expression.

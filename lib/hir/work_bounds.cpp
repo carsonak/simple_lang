@@ -30,21 +30,19 @@ constexpr std::uint64_t kLargestBound = std::uint64_t{1} << 16;
 
 /// @brief Operations of the compiler that run a few instructions.
 constexpr std::array<std::string_view, 22> kShortOperations = {
-    "__slang_active_region",  "__slang_align_of",      "__slang_assert",
-    "__slang_check",          "__slang_count_ones",    "__slang_cpu_has",
-    "__slang_forget",         "__slang_leading_zeros", "__slang_panic",
-    "__slang_ptr_offset",     "__slang_ptr_read",      "__slang_ptr_write",
-    "__slang_rotl",           "__slang_rotr",          "__slang_size_of",
-    "__slang_slice_from_raw", "__slang_slice_len",     "__slang_slice_ptr",
-    "__slang_str_as_bytes",   "__slang_string_view",   "__slang_trailing_zeros",
-    "__slang_zero",
+    "$slang_active_region",  "$slang_align_of",   "$slang_assert",       "$slang_check",
+    "$slang_count_ones",     "$slang_cpu_has",    "$slang_forget",       "$slang_leading_zeros",
+    "$slang_panic",          "$slang_ptr_offset", "$slang_ptr_read",     "$slang_ptr_write",
+    "$slang_rotl",           "$slang_rotr",       "$slang_size_of",      "$slang_slice_from_raw",
+    "$slang_slice_len",      "$slang_slice_ptr",  "$slang_str_as_bytes", "$slang_string_view",
+    "$slang_trailing_zeros", "$slang_zero",
 };
 
 /// @brief Beginnings of the names of whole families of them.
 constexpr std::array<std::string_view, 3> kShortFamilies = {
-    "__slang_checked_",
-    "__slang_simd_",
-    "__slang_wrapping_",
+    "$slang_checked_",
+    "$slang_simd_",
+    "$slang_wrapping_",
 };
 
 /// @brief Tells whether an operation of the compiler runs only a few instructions.

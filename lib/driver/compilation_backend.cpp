@@ -323,7 +323,8 @@ int Compilation::write_layout(const hir::HirModule& hir, llvm::Module& module) {
   // What the standard library declares, and what the compiler makes itself, would bury the
   // program's own types.
   const auto shown = [](std::string_view name) {
-    return !name.starts_with("std.") && !name.contains('$') && !name.starts_with("__");
+    return !name.starts_with("std.") && !name.contains('$') &&
+           !name.starts_with(hir::kInstanceMark);
   };
   codegen::print_layout(hir, module, codegen::read_stack_usage(usage), shown, text());
   return 0;

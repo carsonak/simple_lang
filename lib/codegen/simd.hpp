@@ -17,7 +17,7 @@ public:
   /// @param emitter Owning IR emitter.
   explicit SimdEmitter(IrEmitter& emitter) : e_(emitter) {}
 
-  /// @brief Lowers `__slang_simd_*` built-in calls (`splat`, `load`, `store`, `get`, `set`,
+  /// @brief Lowers `$slang_simd_*` built-in calls (`splat`, `load`, `store`, `get`, `set`,
   ///        `shuffle`, `wrapping_*`, `reduce_*`, `any`, `all`).
   /// @param call HIR call expression.
   /// @param res_ty Resolved result TypeId.

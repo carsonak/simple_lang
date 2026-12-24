@@ -70,9 +70,9 @@ static llvm::Value* emit_odd_rotation(llvm::IRBuilder<>& builder, llvm::Value* v
 
 std::optional<llvm::Value*> IrEmitter::emit_integer_builtin(const HirCall& call, TypeId res_ty) {
   std::string_view name = call.callee_name;
-  if (!name.starts_with("__slang_"))
+  if (!name.starts_with("$slang_"))
     return std::nullopt;
-  name.remove_prefix(std::string_view("__slang_").size());
+  name.remove_prefix(std::string_view("$slang_").size());
   if (name == "trailing_zeros" || name == "leading_zeros" || name == "count_ones") {
     // Of all bits, so a zero has as many trailing zeros as its width.
     llvm::Value* a = emit_operands(call.args)[0];

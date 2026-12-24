@@ -40,17 +40,17 @@ using namespace slang::hir;
 llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
   if (const auto done = Formatting(e_).emit_print_call(call))
     return *done;
-  if (call.callee_name == "__slang_panic") {
+  if (call.callee_name == "$slang_panic") {
     Formatting(e_).emit_panic_call(call);
     // Never read, but the code around it may expect a value.
     llvm::Type* type = e_.lower_type(res_ty);
     return type->isVoidTy() ? nullptr : llvm::PoisonValue::get(type);
   }
-  if (call.callee_name == "__slang_assert" || call.callee_name == "__slang_check") {
+  if (call.callee_name == "$slang_assert" || call.callee_name == "$slang_check") {
     Formatting(e_).emit_assert_call(call);
     return nullptr;
   }
-  if (call.callee_name == "__slang_cpu_has" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_cpu_has" && call.args.size() == 1) {
     llvm::Value* s = e_.emit_borrow(call.args[0].get());
     llvm::Value* res = e_.builder_.CreateCall(
         e_.rt_fn("slang_rt_cpu_has"), {e_.builder_.CreateExtractValue(s, 0),
@@ -165,9 +165,9 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
 
 std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& call,
                                                                 TypeId res_ty) {
-  if (call.callee_name == "__slang_clone" && call.args.size() == 1)
+  if (call.callee_name == "$slang_clone" && call.args.size() == 1)
     return CleanupEmitter(e_).emit_clone(e_.emit_borrow(call.args[0].get()), res_ty);
-  if (call.callee_name == "__slang_forget" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_forget" && call.args.size() == 1) {
     // Nothing reads the value, so a moved variable only loses its flag.
     const auto* moved = std::get_if<HirLocalRef>(&call.args[0]->kind);
     if (moved != nullptr && moved->is_move)
@@ -176,7 +176,7 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
       (void)e_.emit_expr(call.args[0].get());
     return nullptr;
   }
-  if (call.callee_name == "__slang_drop" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_drop" && call.args.size() == 1) {
     const TypeId type = call.args[0]->type;
     if (llvm::Value* v = e_.emit_expr(call.args[0].get())) {
       CleanupEmitter(e_).emit_drop_at(e_.spill(v, "drop.arg"), type,
@@ -184,7 +184,7 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     }
     return nullptr;
   }
-  if (call.callee_name == "__slang_relocate_in_place" && call.args.size() == 3) {
+  if (call.callee_name == "$slang_relocate_in_place" && call.args.size() == 3) {
     llvm::Value* ptr = e_.emit_borrow(call.args[0].get());
     llvm::Value* from = e_.emit_borrow(call.args[1].get());
     llvm::Value* to = e_.emit_borrow(call.args[2].get());
@@ -193,13 +193,13 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
       Relocation(e_).emit_relocate_at(ptr, type, from, to);
     return nullptr;
   }
-  if (call.callee_name == "__slang_drop_in_place" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_drop_in_place" && call.args.size() == 1) {
     CleanupEmitter(e_).emit_drop_at(e_.emit_borrow(call.args[0].get()), call.type_arg,
                                     e_.builder_.CreateLoad(e_.ptr_ty_, e_.active_region_slot_));
     return nullptr;
   }
 
-  if (call.callee_name == "__slang_region_alloc" && call.args.size() == 2)
+  if (call.callee_name == "$slang_region_alloc" && call.args.size() == 2)
     return Relocation(e_).emit_region_alloc(call);
 
   // Runtime Region / Task helpers
@@ -260,44 +260,43 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
 }
 
 std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call, TypeId res_ty) {
-  if (call.callee_name == "__slang_slice_len" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_slice_len" && call.args.size() == 1) {
     const auto& tk = e_.hir_.types.get(call.args[0]->type).kind;
     if (const auto* ar = std::get_if<ArrayType>(&tk))
       return llvm::ConstantInt::get(e_.size_ty_, ar->length);
     llvm::Value* sv = e_.emit_borrow(call.args[0].get());
     return e_.builder_.CreateExtractValue(sv, 1);
   }
-  if (call.callee_name == "__slang_str_as_bytes" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_str_as_bytes" && call.args.size() == 1) {
     return e_.emit_borrow(call.args[0].get());
   }
-  if (call.callee_name == "__slang_zero") {
+  if (call.callee_name == "$slang_zero") {
     llvm::Type* type = e_.lower_type(res_ty);
     return type->isVoidTy() ? nullptr : llvm::Constant::getNullValue(type);
   }
-  if (call.callee_name == "__slang_active_region")
+  if (call.callee_name == "$slang_active_region")
     return e_.builder_.CreateLoad(e_.ptr_ty_, e_.active_region_slot_);
-  if (call.callee_name == "__slang_size_of" || call.callee_name == "__slang_align_of") {
+  if (call.callee_name == "$slang_size_of" || call.callee_name == "$slang_align_of") {
     const auto [size, align] = e_.size_and_align(e_.lower_type(call.type_arg));
-    return llvm::ConstantInt::get(e_.size_ty_,
-                                  call.callee_name == "__slang_size_of" ? size : align);
+    return llvm::ConstantInt::get(e_.size_ty_, call.callee_name == "$slang_size_of" ? size : align);
   }
-  if (call.callee_name == "__slang_ptr_offset" && call.args.size() == 2) {
+  if (call.callee_name == "$slang_ptr_offset" && call.args.size() == 2) {
     llvm::Value* base = e_.emit_borrow(call.args[0].get());
     llvm::Value* off = e_.coerce_to_size(e_.emit_borrow(call.args[1].get()), call.args[1]->type);
     return e_.builder_.CreateGEP(e_.i8_ty_, base, off);
   }
-  if (call.callee_name == "__slang_ptr_read" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_ptr_read" && call.args.size() == 1) {
     llvm::Value* p = e_.emit_borrow(call.args[0].get());
     return e_.load_value(res_ty, p);
   }
-  if (call.callee_name == "__slang_ptr_write" && call.args.size() == 2) {
+  if (call.callee_name == "$slang_ptr_write" && call.args.size() == 2) {
     llvm::Value* p = e_.emit_borrow(call.args[0].get());
     llvm::Value* v = e_.emit_expr(call.args[1].get());
     if (v != nullptr)
       e_.builder_.CreateStore(v, p);
     return nullptr;
   }
-  if (call.callee_name == "__slang_slice_from_raw" && call.args.size() == 2) {
+  if (call.callee_name == "$slang_slice_from_raw" && call.args.size() == 2) {
     llvm::Value* p = e_.emit_borrow(call.args[0].get());
     llvm::Value* len = e_.coerce_to_size(e_.emit_borrow(call.args[1].get()), call.args[1]->type);
     llvm::Value* agg = llvm::UndefValue::get(e_.str_ty_);
@@ -305,9 +304,9 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
     agg = e_.builder_.CreateInsertValue(agg, len, 1);
     return agg;
   }
-  if (call.callee_name == "__slang_string_view")
+  if (call.callee_name == "$slang_string_view")
     return Formatting(e_).emit_string_lend(*call.args[0]);
-  if (call.callee_name == "__slang_slice_ptr" && call.args.size() == 1) {
+  if (call.callee_name == "$slang_slice_ptr" && call.args.size() == 1) {
     llvm::Value* s = e_.emit_borrow(call.args[0].get());
     return e_.builder_.CreateExtractValue(s, 0);
   }

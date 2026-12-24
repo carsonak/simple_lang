@@ -457,18 +457,18 @@ std::string written_name(const HirFunction& fn, const TypeTable& types) {
   const std::string_view name = fn.name;
   const auto member = name.rfind('.');
   // A method of an instance: its owner is the type of `self`.
-  if (member != std::string_view::npos && name.substr(0, member).contains("__") &&
+  if (member != std::string_view::npos && name.substr(0, member).contains(kInstanceMark) &&
       !fn.params.empty() && fn.locals[fn.params[0]].name == "self") {
     TypeId owner = fn.locals[fn.params[0]].type;
     if (const auto* ptr = std::get_if<PointerType>(&types.get(owner).kind))
       owner = ptr->pointee;
     return types.to_string(owner) + std::string(name.substr(member));
   }
-  // An instance of a generic function: the part after `__` names its arguments, which the source
-  // does not write at the call.
+  // An instance of a generic function: the part after the mark names its arguments, which the
+  // source does not write at the call.
   std::string out;
   for (std::size_t i = 0; i < name.size();) {
-    const auto mark = name.find("__", i);
+    const auto mark = name.find(kInstanceMark, i);
     if (mark == std::string_view::npos) {
       out += name.substr(i);
       break;
@@ -481,13 +481,13 @@ std::string written_name(const HirFunction& fn, const TypeTable& types) {
 }
 
 std::string TypeTable::mangle(std::string_view base, const std::vector<TypeId>& args) const {
-  // Every other ASCII character becomes '_' and two hex digits, so a bare "__" only separates
+  // Every other ASCII character becomes '_' and two hex digits, so the mark only separates
   // arguments, and two lists of types never share a name: `G![[](), []i64]` and `G![(), [][]i64]`
   // would otherwise. Letters beyond ASCII keep their UTF-8 bytes, which no escape starts with.
   static constexpr std::string_view kHex = "0123456789abcdef";
   std::string out(base);
   for (TypeId a : args) {
-    out += "__";
+    out += kInstanceMark;
     for (const char c : to_string(a)) {
       if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
           static_cast<unsigned char>(c) >= 0x80U) {

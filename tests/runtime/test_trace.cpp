@@ -14,10 +14,10 @@ TEST_CASE("Symbols are shown as the source spells them", "[runtime][trace]") {
   CHECK(source_name("_.area") == "area");
   CHECK(source_name("__slang_main") == "main");
   CHECK(source_name("std.core.String.len") == "std.core.String.len");
-  CHECK(source_name("Pair__i64__str.fmt") == "Pair![i64, str].fmt");
-  CHECK(source_name("std.core.Option___28usize_2c_20char_29.take") ==
+  CHECK(source_name("Pair!i64!str.fmt") == "Pair![i64, str].fmt");
+  CHECK(source_name("std.core.Option!_28usize_2c_20char_29.take") ==
         "std.core.Option![(usize, char)].take");
-  CHECK(source_name("Box__std_2ecore_2eString") == "Box![std.core.String]");
+  CHECK(source_name("Box!std_2ecore_2eString") == "Box![std.core.String]");
   // A name of the program that holds `_` stays as it is.
   CHECK(source_name("_.read_all") == "read_all");
 }

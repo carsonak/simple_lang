@@ -26,7 +26,7 @@ namespace slang::hir {
 namespace {
 
 /// Operations with a name of their own that code generation makes. Those whose names start with
-/// `__slang_` are too many to list.
+/// `$slang_` are too many to list.
 constexpr std::array<std::string_view, 23> kOperations{"print",
                                                        "println",
                                                        "eprint",
@@ -221,7 +221,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
     params = type->params;
     result = type->ret;
   } else {
-    if (!e.callee_name.starts_with("__slang_") &&
+    if (!e.callee_name.starts_with("$slang_") &&
         !std::ranges::contains(kOperations, e.callee_name) && !is_bigfloat_method(e.callee_name))
       broken("F2", support::format("'{}' does not exist", e.callee_name), expr.span);
     return;

@@ -20,7 +20,7 @@ namespace {
 
 /// @brief Names a struct or enum as the source writes it.
 /// @param types Type table of the program.
-/// @param name Canonical name, perhaps of an instance (`a.Box__i64`).
+/// @param name Canonical name, perhaps of an instance (`a.Box!i64`).
 /// @param args Type arguments of an instance.
 /// @return Such as `a.Box![i64]`.
 std::string written(const hir::TypeTable& types, const std::string& name,
@@ -28,7 +28,7 @@ std::string written(const hir::TypeTable& types, const std::string& name,
   if (args.empty())
     return name;
   const auto dot = name.rfind('.');
-  const auto mark = name.find("__", dot == std::string::npos ? 0 : dot);
+  const auto mark = name.find(hir::kInstanceMark, dot == std::string::npos ? 0 : dot);
   return types.nominal_name(name, hir::Origin{.base = name.substr(0, mark), .args = args});
 }
 

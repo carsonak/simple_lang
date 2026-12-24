@@ -506,3 +506,27 @@ TEST_CASE("slangc --batch and --check-deps match standalone driver output", "[dr
   std::error_code ec;
   fs::remove_all(tmp, ec);
 }
+
+TEST_CASE("Names that the compiler makes never meet those of a program", "[driver][lang]") {
+  // Not a language test: names like these get a style warning, which such a test may not have.
+  const Outcome o = run_command(Command::Run, R"SL(
+    fun same![T](x: T) -> T { return x; }
+    fun same__i64(x: str) -> str { return x; }
+    struct Box![T] { item: T; }
+    struct Box__i64 { item: str; }
+    fun main__closure_0(x: i64) -> i64 { return x * 100; }
+    fun __slang_align_of() -> usize { return 7; }
+    fun __slang_zero() -> i64 { return 7; }
+    fun __slang_str_as_bytes(x: i64) -> i64 { return x; }
+    fun main() {
+        assert(same![i64](1) == 1 and same__i64("text") == "text");
+        assert(Box![i64].{ item: 5 }.item == 5 and Box__i64.{ item: "own" }.item == "own");
+        const add = fun(x: i64) -> i64 { return x + 1; };
+        assert(add(1) == 2 and main__closure_0(1) == 100);
+        assert(__slang_align_of() == 7 and __slang_zero() == 7 and __slang_str_as_bytes(3) == 3);
+        assert(align_of![i64]() == 8 and "text".len() == 4);
+    }
+  )SL");
+  CHECK(o.status == 0);
+  CHECK_FALSE(o.err.contains("error"));
+}

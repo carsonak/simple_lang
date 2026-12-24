@@ -34,7 +34,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& 
     const bool is_function =
         hc != nullptr && hc->is_coro_spawn &&
         (hc->callee_expr != nullptr || fn_sigs_.contains(hc->callee_name) ||
-         hc->callee_name == kInterfaceCall || hc->callee_name == "__slang_bound_method");
+         hc->callee_name == kInterfaceCall || hc->callee_name == "$slang_bound_method");
     if (is_function || started->type == mod_.types.error_ty())
       return started;
     report_once(Code::S0013, "'cor' needs a call of a function; this runs in place", span,

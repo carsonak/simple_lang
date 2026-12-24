@@ -87,9 +87,9 @@ bool TypeQueries::is_castable(TypeId src, TypeId dst) const {
 
 bool TypeQueries::is_core_enum(TypeId type, std::string_view name) const {
   const auto* et = std::get_if<EnumType>(&mod_.types.get(type).kind);
-  // Instances are named after their template: 'std.core.Option__i64'.
-  return et != nullptr &&
-         mod_.enums[et->enum_id].name.starts_with(support::format("std.core.{}__", name));
+  // Instances are named after their template: 'std.core.Option!i64'.
+  return et != nullptr && mod_.enums[et->enum_id].name.starts_with(
+                              support::format("std.core.{}{}", name, kInstanceMark));
 }
 
 std::optional<TypeId> TypeQueries::result_error_type(TypeId type) const {

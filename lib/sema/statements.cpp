@@ -85,7 +85,7 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_var_decl(const ast::VarDeclStmt& 
     init = ZeroValues(*this).zero_value(expected, span);
     // Zero bytes are written in place.
     if (const auto* zero = std::get_if<HirCall>(&init->kind);
-        zero != nullptr && zero->callee_name == "__slang_zero")
+        zero != nullptr && zero->callee_name == "$slang_zero")
       init = nullptr;
   }
   if (final_ty == mod_.types.untyped_float_ty())

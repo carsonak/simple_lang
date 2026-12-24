@@ -46,7 +46,7 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_method(std::unique_ptr<HirExpr>
        std::holds_alternative<ArrayType>(a_.mod_.types.get(recv_ty).kind) ||
        std::holds_alternative<StrType>(a_.mod_.types.get(recv_ty).kind))) {
     HirCall hc;
-    hc.callee_name = "__slang_slice_len";
+    hc.callee_name = "$slang_slice_len";
     hc.args.push_back(value_of(std::move(recv)));
     return std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.usize_ty(),
@@ -218,7 +218,7 @@ std::unique_ptr<HirExpr> Builtins::view_string(std::unique_ptr<HirExpr> target, 
   if (!as_bytes)
     return view;
   HirCall hc;
-  hc.callee_name = "__slang_str_as_bytes";
+  hc.callee_name = "$slang_str_as_bytes";
   hc.args.push_back(std::move(view));
   return std::make_unique<HirExpr>(HirExpr{
       .type = a_.mod_.types.intern_slice(a_.mod_.types.intern_unsigned(8)),
@@ -250,7 +250,7 @@ std::unique_ptr<HirExpr> Builtins::lower_region_alloc(std::unique_ptr<HirExpr> r
                    "a destructor could reach a value the region already "
                    "destroyed");
   HirCall hc;
-  hc.callee_name = "__slang_region_alloc";
+  hc.callee_name = "$slang_region_alloc";
   hc.args.push_back(std::move(recv));
   hc.args.push_back(std::move(value));
   return std::make_unique<HirExpr>(HirExpr{

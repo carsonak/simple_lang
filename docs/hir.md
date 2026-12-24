@@ -33,7 +33,7 @@ The nodes are declared and described across `include/slang/hir/` (`fwd.hpp`, `ty
 ### Functions and calls
 
 - **F1**: A function has a body, unless it is `extern "C"` or an intrinsic, which have none.
-- **F2**: A call names a function of the module or an operation that code generation makes itself (`println`, names that start with `__slang_`), or calls a value with a function type. A call through an interface (`__slang_interface_call`) names a method of the interface that its first argument points to. A closure names its lifted function.
+- **F2**: A call names a function of the module or an operation that code generation makes itself (`println`, names that start with `$slang_`), or calls a value with a function type. A call through an interface (`$slang_interface_call`) names a method of the interface that its first argument points to. A closure names its lifted function.
 - **F3**: The number of arguments, their types, and the type of the result are those of the function. The lifted function of a closure takes the environment first, then the parameters, and has one local for each captured value.
 - **F4**: A reference to an argument (`HirArgumentRef`) is an argument of a call that is itself an argument, and names an argument of the outer call that is computed before. It is a copy of a value without a destructor, or a read-only pointer to the argument.
 
@@ -50,7 +50,7 @@ The nodes are declared and described across `include/slang/hir/` (`fwd.hpp`, `ty
 
 ### Ownership
 
-- **O1**: When a value with a destructor is handed over (to a variable, an argument, a part of a literal, a result, a channel, a closure), the expression is a fresh value or a move, never just the place where the value is. Otherwise two owners would destroy it. Numbers of any size, channels, function values and `Any` are copied with an explicit `__slang_clone`. A tuple marked `gives_parts` hands over each element once, so there a field is enough.
+- **O1**: When a value with a destructor is handed over (to a variable, an argument, a part of a literal, a result, a channel, a closure), the expression is a fresh value or a move, never just the place where the value is. Otherwise two owners would destroy it. Numbers of any size, channels, function values and `Any` are copied with an explicit `$slang_clone`. A tuple marked `gives_parts` hands over each element once, so there a field is enough.
 
 Moves leave the local without a value. Code generation keeps a flag for a local that is moved on some paths only, so each owned local is destroyed once on every path. The order is in [the specification](specification.md).
 

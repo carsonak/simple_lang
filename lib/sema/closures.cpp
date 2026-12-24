@@ -29,8 +29,8 @@ using namespace slang::hir;
 std::unique_ptr<HirExpr> ModuleAnalyzer::lower_closure(const ast::ClosureExpr& cl,
                                                        source::SourceSpan span) {
   HirClosure hc;
-  hc.lifted_fn_name =
-      support::format("{}__closure_{}", cur_fn_->name, closure_counts_[cur_fn_->name]++);
+  hc.lifted_fn_name = support::format("{}{}closure_{}", cur_fn_->name, kInstanceMark,
+                                      closure_counts_[cur_fn_->name]++);
   std::vector<std::string> cap_names;
   for (const auto& cap : cl.captures) {
     if (lookup_local(cap.name) == nullptr) {
@@ -62,6 +62,8 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_closure(const ast::ClosureExpr& c
   auto saved_locals = std::move(local_states_);
   const std::size_t saved_reg_depth = cur_region_depth_;
   const bool saved_declares_return = cur_declares_return_;
+  // Its parameters are not those of the function around it.
+  const ast::FunDecl* saved_decl = std::exchange(cur_decl_, nullptr);
 
   auto saved_active_regions = std::exchange(active_regions_, {});
   cur_fn_ = &lifted;
@@ -102,6 +104,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_closure(const ast::ClosureExpr& c
   cur_region_depth_ = saved_reg_depth;
   active_regions_ = std::move(saved_active_regions);
   cur_declares_return_ = saved_declares_return;
+  cur_decl_ = saved_decl;
 
   lifted.module = cur_module_prefix_;
   mod_.functions.push_back(std::move(lifted));

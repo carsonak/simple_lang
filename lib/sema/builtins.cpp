@@ -38,7 +38,7 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_call(const ast::IdentExpr& id,
     const TypeId target_ty =
         a_.resolve_type(id.generic_args[0], *a_.cur_type_env_, a_.cur_owner_struct_);
     HirCall hc;
-    hc.callee_name = id.name == "size_of" ? "__slang_size_of" : "__slang_align_of";
+    hc.callee_name = id.name == "size_of" ? "$slang_size_of" : "$slang_align_of";
     hc.type_arg = target_ty;
     return std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.usize_ty(),
@@ -57,7 +57,7 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_call(const ast::IdentExpr& id,
   if (id.name == "active_region" && call.args.empty()) {
     a_.cur_fn_->allocates = true;
     HirCall hc;
-    hc.callee_name = "__slang_active_region";
+    hc.callee_name = "$slang_active_region";
     return std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.raw_ptr_ty(),
         .span = span,
@@ -101,7 +101,7 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_call(const ast::IdentExpr& id,
       });
     }
     HirCall hc;
-    hc.callee_name = "__slang_cpu_has";
+    hc.callee_name = "$slang_cpu_has";
     hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.str_ty(),
         .span = call.args[0]->span,
@@ -135,7 +135,7 @@ std::unique_ptr<HirExpr> Builtins::lower_stop_call(std::string_view name, const 
           : !bind_builtin_arguments(site, {"condition"}, {"msg"}, name, a_.derived_code_, a_.diag_))
     return a_.error_expr(span);
   HirCall hc;
-  hc.callee_name = support::format("__slang_{}", name);
+  hc.callee_name = support::format("$slang_{}", name);
   hc.returns_nothing = !is_panic;
   for (const ast::Expr* arg : site.args) {
     if (arg == nullptr)

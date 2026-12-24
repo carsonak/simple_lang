@@ -50,7 +50,7 @@ std::string_view shown_name(std::string_view target, std::string_view name) {
     return name;
   target.remove_suffix(name.size() + 1);
   // An instance is named after its type arguments too.
-  target = target.substr(0, target.find("__"));
+  target = target.substr(0, target.find(kInstanceMark));
   return target.substr(target.rfind('.') + 1);
 }
 
@@ -91,7 +91,7 @@ std::unique_ptr<HirExpr> Calls::region_of_construction(const std::string& ctor,
                                                        source::SourceSpan span) {
   a_.ctor_edges_[a_.cur_fn_->name].insert(ctor);
   HirCall region;
-  region.callee_name = "__slang_active_region";
+  region.callee_name = "$slang_active_region";
   return std::make_unique<HirExpr>(HirExpr{
       .type = a_.mod_.types.raw_ptr_ty(),
       .span = span,
@@ -114,7 +114,7 @@ bool Calls::returns_held(const FnSig& sig) const {
   };
   if (!std::ranges::all_of(sig.ast->generics, is_plain))
     return false;
-  const std::string owner = sig.owner_struct.substr(0, sig.owner_struct.find("__"));
+  const std::string owner = sig.owner_struct.substr(0, sig.owner_struct.find(kInstanceMark));
   if (const auto st = a_.struct_decls_.find(owner); st != a_.struct_decls_.end())
     return std::ranges::all_of(st->second->generics, is_plain);
   const auto en = a_.enum_decls_.find(owner);

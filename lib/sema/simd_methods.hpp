@@ -57,7 +57,7 @@ private:
   /// @param sv Unpacked `SimdType` descriptor.
   /// @param call Call expression as written.
   /// @param span Span of the call.
-  /// @return Lowered `__slang_simd_shuffle` call or error expression.
+  /// @return Lowered `$slang_simd_shuffle` call or error expression.
   std::unique_ptr<HirExpr> lower_shuffle(std::unique_ptr<HirExpr> recv, TypeId recv_ty,
                                          const SimdType& sv, const ast::CallExpr& call,
                                          source::SourceSpan span);
