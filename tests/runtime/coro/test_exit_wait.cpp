@@ -5,10 +5,10 @@
 #include "coroutine_fixture.hpp"
 #include "exit_wait.hpp"
 #include "explore.hpp"
-#include "mutex.hpp"
 #include "scheduler_alone.hpp"
 #include "semaphore.hpp"
 #include "sleep.hpp"
+#include "take_mutex.hpp"
 #include "wait_source_check.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -169,22 +169,20 @@ TEST_CASE("The end of main is seen although the first thread is stuck", "[coro][
 
 namespace {
 
-TestCoroutine acquire_inside(Mutex& mutex) {
-  (void)co_await run_operation<LockOperation>(static_cast<Nothing*>(nullptr), &mutex);
-}
-
 /// Waits for a lock in a function that it calls, and cannot be cancelled.
 TestCoroutine wants_lock(Mutex& mutex, Semaphore& has_begun) {
+  bool has_it = false;
   ++this_task().private_.cleanup_depth;
   has_begun.release();
-  co_await acquire_inside(mutex);
+  co_await take_mutex(mutex, has_it);
   mutex.release();
   --this_task().private_.cleanup_depth;
 }
 
 TestCoroutine keeps_lock(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>& let_go) {
+  bool has_it = false;
   ++this_task().private_.cleanup_depth;
-  co_await acquire_inside(mutex);
+  co_await take_mutex(mutex, has_it);
   has_begun.release();
   while (!let_go.load())
     co_await YieldTurn();

@@ -42,6 +42,8 @@ An operation that may wait is a class derived from `WaitOperation`. It lies in t
 5. Whoever makes the thing ready claims the first waiter under the lock, passes the value, gives the lock back, and wakes the task.
 6. `finish` unlinks what a cancel left behind and tells whether the wait was cancelled.
 
+Only a `Mutex` does step 5 differently. Handing it over each time would need a switch between tasks for every turn, so it is left free, and a task that is running already may take it before the woken one. That one then waits again, at the front, and is handed the mutex after a millisecond of waiting. `mutex.hpp` says why no waiter is forgotten.
+
 When a value and a cancel arrive together, the value wins. The task then notices the cancel at its next wait or loop check, so no value is ever lost.
 
 ## Waiting for the world outside
@@ -120,6 +122,7 @@ The simulator does not model weak memory orders, so use sequentially consistent 
 
 - **Taking the queue away from a thread that runs too long**, as the first version did: the thread may touch it at any moment. Another worker steals from the queue instead.
 - **A private slot for the next task**: other workers do not see it. The front of the locked queue does the same job.
+- **Handing a `Mutex` to the next one each time**: 8 tasks on one worker then needed about 350 ns a turn.
 - **Lock-free queues**: many more states to get right. They need a measurement that asks for them.
 - **Following pointers from task to task when cancelling**: each of these tasks could end meanwhile.
 - **Fields in thread-local storage without the layer**: simulated threads share one OS thread.

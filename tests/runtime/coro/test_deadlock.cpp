@@ -5,10 +5,10 @@
 
 #include "coroutine_fixture.hpp"
 #include "explore.hpp"
-#include "mutex.hpp"
 #include "scheduler_alone.hpp"
 #include "semaphore.hpp"
 #include "sleep.hpp"
+#include "take_mutex.hpp"
 #include "wait_source_check.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -49,10 +49,6 @@ private:
 
 auto acquire(Semaphore& semaphore) {
   return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
-}
-
-auto lock(Mutex& mutex) {
-  return run_operation<LockOperation>(static_cast<Nothing*>(nullptr), &mutex);
 }
 
 TestCoroutine take(Semaphore& semaphore) {
@@ -108,8 +104,11 @@ TestCoroutine waits_beside_an_open_descriptor() {
 
 /// Holds one, wants the other. Meets its opposite only in some orderings.
 TestCoroutine lock_both(Mutex& first, Mutex& second, int& cancelled) {
-  SIM_CHECK(co_await lock(first));
-  if (co_await lock(second))
+  bool has_it = false;
+  co_await take_mutex(first, has_it);
+  SIM_CHECK(has_it);
+  co_await take_mutex(second, has_it);
+  if (has_it)
     second.release();
   else
     ++cancelled;
@@ -119,11 +118,14 @@ TestCoroutine lock_both(Mutex& first, Mutex& second, int& cancelled) {
 /// The first two only meet after both have one lock each.
 TestCoroutine lock_both_slowly(Mutex& first, Mutex& second, sync::Atomic<int>& have_one,
                                int& cancelled) {
-  SIM_CHECK(co_await lock(first));
+  bool has_it = false;
+  co_await take_mutex(first, has_it);
+  SIM_CHECK(has_it);
   have_one.fetch_add(1);
   while (have_one.load() < 2)
     co_await YieldTurn();
-  if (co_await lock(second))
+  co_await take_mutex(second, has_it);
+  if (has_it)
     second.release();
   else
     ++cancelled;
@@ -157,7 +159,7 @@ TestCoroutine opposite_locks(bool always_meet) {
 
 /// Waits for a task that wants the lock which the waiting one has.
 TestCoroutine lock_once(Mutex& mutex, bool& has_it) {
-  has_it = co_await lock(mutex);
+  co_await take_mutex(mutex, has_it);
   if (has_it)
     mutex.release();
 }
@@ -165,7 +167,7 @@ TestCoroutine lock_once(Mutex& mutex, bool& has_it) {
 TestCoroutine join_while_locked() {
   Mutex mutex;
   bool has_it = true;
-  SIM_CHECK(co_await lock(mutex));
+  SIM_CHECK(mutex.try_acquire());
   Task* const child = spawn(lock_once(mutex, has_it));
   {
     const ExpectTrap trap("RT0026", [&] { child->request_cancel(); });

@@ -56,9 +56,10 @@ struct WaitNode {
     std::int64_t deadline_ns; ///< for timers instead: time by sync::now_ns()
   };
 
-  std::uint32_t index = 0; ///< which of the record's things this is, for `select`
-  bool is_linked = false;  ///< guarded by the lock of the list
-  bool succeeded = false;  ///< a value was passed; false: the thing has ended
+  std::uint32_t index = 0;   ///< which of the record's things this is, for `select`
+  bool is_linked = false;    ///< guarded by the lock of the list
+  bool succeeded = false;    ///< a value was passed; false: the thing has ended
+  bool is_impatient = false; ///< for a Mutex: hand it over instead of letting others go first
 };
 
 /// @brief One wait. See the head of this file.
@@ -159,6 +160,17 @@ public:
     node.next = nullptr;
     (last_ != nullptr ? last_->next : first_) = &node;
     last_ = &node;
+    node.is_linked = true;
+  }
+
+  /// @brief Puts @p node at the front, for one that has waited before.
+  /// @param node Node in no list.
+  void prepend(WaitNode& node) noexcept {
+    assert(!node.is_linked);
+    node.previous = nullptr;
+    node.next = first_;
+    (first_ != nullptr ? first_->previous : last_) = &node;
+    first_ = &node;
     node.is_linked = true;
   }
 
