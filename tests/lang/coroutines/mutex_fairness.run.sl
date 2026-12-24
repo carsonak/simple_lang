@@ -8,7 +8,7 @@ import std.time;
 struct Shared { lock: sync.Mutex![i64]; is_done: sync.Atomic![bool]; }
 
 fun hog(shared: *Shared) {
-    for !shared.is_done.load() {
+    for not shared.is_done.load() {
         var turns = shared.lock.lock();
         turns.* += 1;
         time.sleep(time.millis(1));
@@ -16,7 +16,7 @@ fun hog(shared: *Shared) {
 }
 
 fun main() {
-    const shared = Shared.{ lock: sync.Mutex(0), is_done: sync.Atomic(false) };
+    const shared = Shared.{ lock: sync.Mutex(0), is_done: sync.Atomic(initial: false) };
     const greedy = cor hog(shared.&);
     for _ <- 0..5 {
         time.sleep(time.millis(2));
