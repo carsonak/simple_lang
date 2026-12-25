@@ -56,7 +56,7 @@ enum class Emit : std::uint8_t {
 
 /// @brief What a trap prints of the calls that led to it (`--trace`).
 enum class TraceLevel : std::uint8_t {
-  None,  ///< Nothing: no line tables, and the symbols are stripped.
+  None,  ///< Nothing: no line tables, no more unwind data than LLVM needs, and no symbols.
   Names, ///< The name of each function.
   Lines, ///< Names, and the file and line of each call.
 };

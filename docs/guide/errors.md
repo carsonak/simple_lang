@@ -276,7 +276,9 @@ Below the message stand the calls that led there, the most recent one first. In 
 
 - `--trace=lines` shows the functions with their files and lines. This is usual for `slangc run`, `slangc test` and builds without `-O`.
 - `--trace=names` shows only the names, so that the program does not have to contain tables of lines. This is usual for optimised builds.
-- `--trace=none` shows no calls, and leaves the names out of the program.
+- `--trace=none` shows no calls, and leaves the names and most of the data about calls out of the program, which makes it smaller.
+
+A project can also set this for all its builds, see [profiles](modules.md#profiles-and-build-settings).
 
 Code written in C appears with its address and `(no name)`. In an optimised build, the compiler may merge a small function into its caller, and then it does not appear on its own. If a [coroutine](coroutines.md) stops the program, the last line shows the call that started it.
 

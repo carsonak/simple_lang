@@ -197,7 +197,8 @@ std::expected<void, std::string> IrEmitter::emit() {
   if (!internal_error_.empty())
     return std::unexpected(internal_error_);
   pass_wide_vectors_in_memory(mod_, baseline_vector_bits());
-  request_unwind_tables(mod_);
+  if (opts_.unwind_tables)
+    request_unwind_tables(mod_);
   return pass_structs_as_c(mod_, llvm::Triple(target_triple()));
 }
 
