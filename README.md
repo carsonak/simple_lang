@@ -68,9 +68,9 @@ See [Compilers and checks](docs/compiler/building_and_checks.md#compilers-and-ch
 
 | Command | Does |
 | --- | --- |
-| `slangc run f.sl [-- args]` | Runs a program and exits with the status of its `main` |
-| `slangc build [f.sl] [-o out]` | Makes an executable; `--emit=obj\|ir\|hir\|ast\|tokens\|layout` makes an object file, prints what one stage of the compiler made, or the size of each type and stack frame. Without a file, builds `main.sl` in the entry directory that `slang.toml` names |
-| `slangc check f.sl ...` | Reports errors without making anything |
+| `slangc run [f.sl] [-- args]` | Runs a program, which is a file with `fun main` and the files beside it that have none, and exits with the status of its `main`. Without a file, runs the one that `entry` in `slang.toml` names; a directory works too |
+| `slangc build [f.sl] [-o out]` | Makes an executable; `--emit=obj\|ir\|hir\|ast\|tokens\|layout` makes an object file, prints what one stage of the compiler made, or the size of each type and stack frame. Takes the same as `run` |
+| `slangc check [f.sl ...]` | Reports errors without making anything |
 | `slangc test [paths]` | Runs the functions marked `@[test]` in files named `*_test.sl`; `--filter=text` picks some by name, `--fail-fast` stops at the first failure |
 | `slangc build --asan`, `--race` | Makes a program that reports uses of freed memory, or data races, caused by mistakes in `@[unsafe]` functions; also for `test` |
 | `slangc explain S0041` | Shows what an error means, with a wrong and a right example |

@@ -31,11 +31,11 @@ hir::HirModule SemanticAnalyzer::analyze_module(std::string_view module_name,
   return analyze_with_imports(module_name, programs, {});
 }
 
-hir::HirModule SemanticAnalyzer::analyze_with_imports(std::string_view module_name,
-                                                      std::span<const ast::Program* const> programs,
-                                                      std::span<const ImportedModule> imports) {
+hir::HirModule SemanticAnalyzer::analyze_with_imports(
+    std::string_view module_name, std::span<const ast::Program* const> programs,
+    std::span<const ImportedModule> imports, std::span<const std::string> names_elsewhere) {
   ModuleAnalyzer analyzer(module_name, diag_, logger_, target_);
-  hir::HirModule module = analyzer.run(programs, imports);
+  hir::HirModule module = analyzer.run(programs, imports, names_elsewhere);
 
   diag::DiagnosticEngine generic_diag;
   ModuleAnalyzer(module_name, generic_diag, nullptr, target_).check_generics(programs, imports);

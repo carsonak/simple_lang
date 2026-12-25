@@ -143,7 +143,7 @@ std::optional<hir::HirModule> compile_to_hir(std::string_view name, std::string_
   parser::Parser p(buf, diags, logger);
   const auto parsed = p.parse_program();
   if (!diags.has_errors())
-    load_imported_modules(parsed.program, {}, {}, logger, diags, modules);
+    load_imported_modules(parsed.program, {}, {}, {}, logger, diags, modules);
   if (diags.has_errors()) {
     (void)failed();
     return std::nullopt;

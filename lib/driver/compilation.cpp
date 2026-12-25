@@ -186,7 +186,10 @@ int Compilation::run_stages() {
   }
 
   const std::filesystem::path entry_dir = std::filesystem::path(buffer_.name()).parent_path();
-  load_imported_modules(parsed.program, entry_dir, options_.std_path, &logger_, diags_, modules_);
+  const bool is_alone = options_.alone || buffer_.name() == "<stdin>";
+  load_imported_modules(parsed.program,
+                        is_alone ? ProgramFiles{} : files_beside(std::string(buffer_.name())),
+                        entry_dir, options_.std_path, &logger_, diags_, modules_);
   if (diags_.has_errors())
     return report();
   if (const auto status = refuse_output_over_source())
@@ -425,12 +428,10 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
   }
 
   sema::SemanticAnalyzer analyzer(diags_, &logger_, codegen::current_target_info());
-  const ast::Program* entry = &program;
-  auto hir = modules_.imports.empty()
-                 ? analyzer.analyze(buffer_.name(), program)
-                 : analyzer.analyze_with_imports(buffer_.name(),
-                                                 std::span<const ast::Program* const>(&entry, 1),
-                                                 modules_.imports);
+  std::vector<const ast::Program*> files{&program};
+  files.insert(files.end(), modules_.own.begin(), modules_.own.end());
+  auto hir = analyzer.analyze_with_imports(buffer_.name(), files, modules_.imports,
+                                           modules_.names_elsewhere);
 
   if (!diags_.has_errors() && !modules_.imports.empty()) {
     for (const auto& imp : modules_.imports) {

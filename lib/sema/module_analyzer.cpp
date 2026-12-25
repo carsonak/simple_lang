@@ -56,7 +56,8 @@ ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEng
 }
 
 HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
-                              std::span<const ImportedModule> imports) {
+                              std::span<const ImportedModule> imports,
+                              std::span<const std::string> names_elsewhere) {
   support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema, "analyze_module");
   cached_foreign_summaries_.clear();
   for (const auto& imp : imports) {
@@ -71,7 +72,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
   operators.check_declared(struct_decls_, struct_name_to_type_);
   operators.check_declared(enum_decls_, enum_name_to_type_);
   pass2_lower_bodies();
-  UnusedNames(*this).report(programs, imports);
+  UnusedNames(*this).report(programs, imports, names_elsewhere);
   check_finite_layouts();
   check_packed_structs();
   check_types(

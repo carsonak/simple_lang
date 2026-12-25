@@ -9,6 +9,7 @@
 #include "module_loader.hpp"
 #include "module_search.hpp"
 #include "parsed_files.hpp"
+#include "program_files.hpp"
 #include "test_command.hpp"
 #include "unit_compiler.hpp"
 
@@ -25,6 +26,7 @@
 #include "slang/driver/repl.hpp"
 #include "slang/hir/hir_printer.hpp"
 #include "slang/lexer/lexer.hpp"
+#include "slang/module/module_graph.hpp"
 #include "slang/module/slmod_io.hpp"
 #include "slang/parser/parser.hpp"
 #include "slang/runtime/runtime_abi.h"
@@ -56,18 +58,52 @@ namespace slang::driver {
 
 namespace {
 
-/// @brief Finds the program of the project around the current directory.
-/// @return `main.sl` in the entry directory that `slang.toml` names, or why there is none.
-std::expected<std::string, std::string> project_entry_file() {
-  const auto cfg = build_search_config({}, {});
+/// @brief Finds what a command works on.
+/// @param options Command line. Without a file, the project's program is taken.
+/// @return The entry file of each program, `-` for standard input; a file without a `main` stands
+///         for its folder as a module. Or why there is none.
+std::expected<std::vector<std::string>, std::string> find_programs(const DriverOptions& options) {
+  if (options.input_files.empty()) {
+    return program_of_project(build_search_config({}, {}))
+        .transform([](const std::filesystem::path& file) {
+          return std::vector<std::string>{file.string()};
+        });
+  }
+  std::vector<std::string> found;
+  std::set<std::filesystem::path> modules; // Folders of the files without a `main`.
   std::error_code ec;
-  if (!std::filesystem::exists(cfg.project_root / "slang.toml", ec))
-    return std::unexpected("no input file, and no slang.toml here or in a directory above");
-  const auto file = cfg.project_root / cfg.manifest.entry / "main.sl";
-  if (!std::filesystem::exists(file, ec))
-    return std::unexpected(
-        support::format("no input file, and '{}' does not exist", file.string()));
-  return file.string();
+  for (const std::string& name : options.input_files) {
+    if (name == "-" || options.alone || !std::filesystem::exists(name, ec)) {
+      found.push_back(name);
+      continue;
+    }
+    if (!std::filesystem::is_directory(name, ec)) {
+      const auto text = read_file_contents(name);
+      const auto folder = std::filesystem::canonical(name, ec).parent_path();
+      // The files of a module are checked together, once.
+      if (!text || declares_main(*text) || modules.insert(folder).second)
+        found.push_back(name);
+      continue;
+    }
+    if (options.command != Command::Check) {
+      const auto program = only_program_in(name);
+      if (!program)
+        return std::unexpected(program.error());
+      found.push_back(program->string());
+      continue;
+    }
+    auto programs = programs_in(name);
+    auto files = module::discover_module_files(name, false);
+    if (!programs || !files)
+      return std::unexpected(programs ? files.error() : programs.error());
+    if (files->empty())
+      return std::unexpected(support::format("'{}' has no '.sl' files", name));
+    if (programs->empty() && modules.insert(std::filesystem::canonical(name, ec)).second)
+      programs->push_back(files->front());
+    for (const auto& program : *programs)
+      found.push_back(program.string());
+  }
+  return found;
 }
 
 } // namespace
@@ -220,18 +256,14 @@ int Driver::run(std::istream& in, std::ostream& out, std::ostream& err, std::ost
     return Compilation(options_, none, out, err, logger, *cache).run();
   }
 
-  std::vector<std::string> files = options_.input_files;
-  if (files.empty()) {
-    auto entry = project_entry_file();
-    if (!entry) {
-      err << "error: " << entry.error() << '\n';
-      return 1;
-    }
-    files.push_back(*std::move(entry));
+  const auto files = find_programs(options_);
+  if (!files) {
+    err << "error: " << files.error() << '\n';
+    return 1;
   }
 
   int status = 0;
-  for (const auto& path : files) {
+  for (const auto& path : *files) {
     logger.info(support::LogCategory::Driver, support::format("processing '{}'", path));
     std::expected<std::string, std::string> content;
     if (path == "-") {

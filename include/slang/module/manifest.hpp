@@ -27,9 +27,10 @@ struct BuildSettings {
 
 /// @brief Parsed contents of a `slang.toml` workspace/package manifest.
 struct Manifest {
-  std::string package_name;                ///< `[package] name` identifier.
-  std::string edition = "2026";            ///< Toolchain language edition.
-  std::string entry = "src";               ///< Entry module directory relative to manifest.
+  std::string package_name;     ///< `[package] name` identifier.
+  std::string edition = "2026"; ///< Toolchain language edition.
+  /// `[package] entry`: the program or its directory, relative to the manifest; empty for none.
+  std::string entry;
   std::vector<std::string> search_paths;   ///< `[paths] roots = [...]` module search roots.
   std::map<std::string, std::string> deps; ///< `[dependencies] name = "path_or_ver"`.
   std::string cache_dir;   ///< `[cache] dir`, relative to the manifest; empty for none.

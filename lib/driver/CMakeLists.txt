@@ -11,6 +11,7 @@ add_library(
     module_loader.cpp
     module_search.cpp
     parsed_files.cpp
+    program_files.cpp
     repl.cpp
     repl_input.cpp
     runtime_archives.cpp

@@ -30,10 +30,12 @@ public:
   /// @brief Reports what nothing uses, once every body is lowered.
   /// @param programs The files of the program itself.
   /// @param imports The modules it imports, each with its files.
+  /// @param names_elsewhere Names, in order, that other files beside the program write.
   /// @note A name counts as used when it is written more often than it is declared, also by a test
   ///       file of the module.
   void report(std::span<const ast::Program* const> programs,
-              std::span<const ImportedModule> imports);
+              std::span<const ImportedModule> imports,
+              std::span<const std::string> names_elsewhere);
 
 private:
   ModuleAnalyzer& sema_; ///< The analysis, whose state is read.

@@ -43,9 +43,11 @@ public:
   /// @brief Analyzes the module and lowers it to HIR.
   /// @param programs Parsed files of the module.
   /// @param imports Modules it can refer to.
+  /// @param names_elsewhere Names, in order, that count as used.
   /// @return The lowered module; only usable when no error was reported.
   HirModule run(std::span<const ast::Program* const> programs,
-                std::span<const ImportedModule> imports = {});
+                std::span<const ImportedModule> imports = {},
+                std::span<const std::string> names_elsewhere = {});
 
   /// @brief Checks the body of every generic function where it is written, with its type parameters
   ///        standing for unknown types.

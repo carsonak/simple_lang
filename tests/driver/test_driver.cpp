@@ -104,9 +104,10 @@ TEST_CASE("check reports errors and prints nothing else", "[driver]") {
   CHECK_FALSE(syntax.err.contains("slangc explain"));
 }
 
-TEST_CASE("A directory named as the file is an error, not a crash", "[driver]") {
+TEST_CASE("A directory left alone is an error, not a crash", "[driver]") {
   DriverOptions opts;
   opts.command = Command::Check;
+  opts.alone = true; // Otherwise its programs are checked.
   opts.input_files = {std::filesystem::temp_directory_path().string()};
   Driver driver(opts);
   std::istringstream in;
@@ -465,10 +466,10 @@ TEST_CASE("in-memory std AST cache reuses unchanged files and invalidates on edi
 TEST_CASE("slangc --batch and --check-deps match standalone driver output", "[driver]") {
   namespace fs = std::filesystem;
   const fs::path tmp = slang::test_support::unique_temp_dir("slang_batch_test");
-  fs::create_directories(tmp);
+  fs::create_directories(tmp / "bad"); // Beside ok.sl, bad.sl would belong to it.
   const fs::path cache_dir = tmp / "cache";
   const fs::path ok_sl = tmp / "ok.sl";
-  const fs::path bad_sl = tmp / "bad.sl";
+  const fs::path bad_sl = tmp / "bad/bad.sl";
   {
     std::ofstream out(ok_sl);
     out << "fun main() { const x = 1; _ = x; }\n";
