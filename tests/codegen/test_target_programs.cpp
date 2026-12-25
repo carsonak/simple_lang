@@ -17,6 +17,7 @@
 #include "slang/source/source_buffer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <llvm/IR/Function.h>
 #include <llvm/IR/Module.h>
 
 #include <algorithm>
@@ -68,6 +69,11 @@ std::string compile(const std::filesystem::path& path) {
   auto module = emit_llvm_ir(backend, program); // LLVM's verifier looks at it
   if (!module)
     return module.error();
+  // Without this, traces break on systems that keep the return address in a register.
+  for (const llvm::Function& function : **module) {
+    if (!function.isDeclaration() && !function.hasUWTable())
+      return "no unwind table for " + function.getName().str();
+  }
   if (const auto done = run_optimization_pipeline(**module, OptLevel::O0); !done)
     return done.error();
   const std::filesystem::path object =

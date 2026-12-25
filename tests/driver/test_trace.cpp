@@ -72,6 +72,25 @@ TEST_CASE("A trap shows only names with --trace=names", "[driver][trace]") {
                has_lines("  at c\n  at b\n  at a\n  at main")) == 0);
 }
 
+TEST_CASE("A trap shows every call of an optimised program", "[driver][trace]") {
+  // None of these functions can unwind, which must not make LLVM leave out how to walk past them.
+  CHECK(run_std_program_with(
+            "slang_trace_optimised", R"SL(@[noinline]
+fun c(v: []i64, i: usize) -> i64 { return v[i]; }
+@[noinline]
+fun b(v: []i64, i: usize) -> i64 { return c(v, i) + 1; }
+@[noinline]
+fun a(v: []i64) -> i64 { return b(v, 9) * 3; }
+fun main() {
+    const arr = [1, 2, 3];
+    println(a(arr[..]));
+}
+)SL",
+            [](DriverOptions& o) { o.opt_level = slang::codegen::OptLevel::O2; },
+            "(./program 2> err; " + has_lines("  at c\n  at b\n  at a\n  at main") +
+                " || { cat err; exit 1; })") == 0);
+}
+
 TEST_CASE("A trap shows no calls with --trace=none", "[driver][trace]") {
   CHECK(traced("slang_trace_none", kDeep, TraceLevel::None,
                "grep -q 'panic\\[RT0010\\]' err && ! grep -q '  at c' err") == 0);
