@@ -80,6 +80,13 @@ public:
   [[nodiscard]] std::optional<std::size_t> outermost_place(const HirCall& call,
                                                            std::size_t open) const;
 
+  /// @brief Finds the outermost place that values lead to.
+  /// @param values The arguments of a call, or what a closure captures.
+  /// @param open How many region blocks are open.
+  /// @return As for the call.
+  [[nodiscard]] std::optional<std::size_t>
+  outermost_place(std::span<const std::unique_ptr<HirExpr>> values, std::size_t open) const;
+
   /// @brief Copies owned arguments out of this function's region blocks when the callee may store
   ///        them in a place that outlives a block.
   ///

@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -110,13 +111,31 @@ llvm::Value* Relocation::relocate_for_other_task(llvm::Value* val, TypeId type) 
 
 std::optional<std::size_t> Relocation::outermost_place(const HirCall& call,
                                                        std::size_t open) const {
-  const auto& types = e_.hir_.types;
   // What a closure captured is not known here.
   if (call.callee_expr != nullptr)
     return std::nullopt;
+  return outermost_place(call.args, open);
+}
+
+std::optional<std::size_t>
+Relocation::outermost_place(std::span<const std::unique_ptr<HirExpr>> values,
+                            std::size_t open) const {
+  const auto& types = e_.hir_.types;
   std::size_t outermost = open;
-  for (const auto& arg : call.args) {
+  for (const auto& arg : values) {
     if (arg == nullptr)
+      continue;
+    // A closure written here leads where its captures lead, and a named function nowhere.
+    if (const auto* closure = std::get_if<HirClosure>(&arg->kind)) {
+      const std::optional<std::size_t> depth = outermost_place(closure->captures, outermost);
+      if (!depth.has_value())
+        return std::nullopt;
+      outermost = *depth;
+      continue;
+    }
+    const auto& kind = types.get(arg->type).kind;
+    if (const auto* global = std::get_if<HirGlobalRef>(&arg->kind);
+        global != nullptr && !global->is_const)
       continue;
     // A RawPtr may lead anywhere.
     if (arg->type == types.raw_ptr_ty())
@@ -124,7 +143,7 @@ std::optional<std::size_t> Relocation::outermost_place(const HirCall& call,
     if (!type_leads_to_places(e_.hir_, arg->type))
       continue;
     // Only `x.&mut` says which place it is, and only if nothing in `x` leads on to others.
-    const auto* pointer = std::get_if<PointerType>(&types.get(arg->type).kind);
+    const auto* pointer = std::get_if<PointerType>(&kind);
     const auto* address = std::get_if<HirAddrOf>(&arg->kind);
     if (pointer == nullptr || address == nullptr || address->target == nullptr ||
         type_leads_to_places(e_.hir_, pointer->pointee))

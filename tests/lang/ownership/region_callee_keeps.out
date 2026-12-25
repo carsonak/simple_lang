@@ -1,6 +1,7 @@
 directly, with a text that needs memory 42
 by a field, with a text that needs memory 42
 by a field of a place, a text that needs memory 42
+by a closure as an argument, with a text that needs memory 42
 in a cell, with a text that needs memory 42
 by a method, with a text that needs memory 42
 by an interface, with a text that needs memory 42

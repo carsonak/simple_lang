@@ -14,6 +14,7 @@ fun through_cell(list: *core.RefCell![Texts], value: String) { list.borrow_mut()
 fun through_lock(list: *sync.Mutex![Texts], value: String) { list.lock().push(move value); }
 fun through_interface(shelf: *Keeper, value: String) { shelf.keep(move value); }
 fun directly(list: *mut Texts, value: String) { list.push(move value); }
+fun hand_over(value: String, take: fun(String) -> ()) { take(move value); }
 fun main() {
     var kept = Texts();
     const cell = core.RefCell(Texts());
@@ -33,6 +34,8 @@ fun main() {
         through_lock(locked.&, f"under a lock, with a text that needs memory {n}");
         const keep = fun[cell.&](value: String) { cell.borrow_mut().push(move value); };
         keep(f"by a closure, with a text that needs memory {n}");
+        hand_over(f"by a closure as an argument, with a text that needs memory {n}",
+            fun[kept.&mut](value: String) { kept.push(move value); });
     }
     for text <- kept[..] { println(text); }
     for text <- cell.borrow()[..] { println(text); }
