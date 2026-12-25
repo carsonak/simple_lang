@@ -6,6 +6,7 @@
 #include "calls.hpp"
 #include "outside_methods.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
@@ -181,11 +182,15 @@ OperatorMethods::Method OperatorMethods::find(TypeId type, std::string_view name
   const auto sig = sema_.fn_sigs_.find(method);
   if (sig == sema_.fn_sigs_.end())
     return {};
-  if (OutsideMethods::has_owner_bounds(*sig->second.ast)) {
+  if (OutsideMethods(sema_).is_bounded(*sig->second.ast)) {
     if (!OutsideMethods(sema_).meets_owner_bounds(method, std::nullopt))
       return {.is_declared = true};
     OutsideMethods(sema_).make_bounded_method(method, sig->second.ast->span);
   }
+  // Which operator a body uses decides the need; where it does so is not known here.
+  if (const auto& user = sema_.zero_search_.user)
+    ZeroNeedCheck(sema_).note_use(ZeroUser{.function = sig->second.ast},
+                                  sema_.method_type_envs_.at(method), user->function->span);
   return {.is_declared = true, .name = std::move(method)};
 }
 
@@ -397,8 +402,15 @@ std::string OperatorMethods::hint(ast::BinaryOp op, TypeId type) {
   const auto& kind = types.get(type).kind;
   const bool is_own =
       std::holds_alternative<StructType>(kind) || std::holds_alternative<EnumType>(kind);
-  return is_own ? support::format("'{}' has no 'op {}'", types.to_string(type), ast::to_string(op))
-                : "";
+  if (!is_own)
+    return "";
+  const std::string name = support::format("op {}", ast::to_string(op));
+  const std::string shown = types.to_string(type);
+  if (!find(type, name).is_declared)
+    return support::format("'{}' has no '{}'", shown, name);
+  return support::format("'{}' of '{}' asks for more of the type parameters, by a bound or because "
+                         "it starts with a zero value",
+                         name, shown);
 }
 
 std::string OperatorMethods::hash_hint(TypeId type) {

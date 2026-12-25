@@ -9,6 +9,9 @@
 #include "slang/hir/module.hpp"
 #include "slang/support/logger.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <map>
 #include <set>
 #include <span>
 #include <string_view>
@@ -34,17 +37,34 @@ hir::HirModule SemanticAnalyzer::analyze_module(std::string_view module_name,
 hir::HirModule SemanticAnalyzer::analyze_with_imports(
     std::string_view module_name, std::span<const ast::Program* const> programs,
     std::span<const ImportedModule> imports, std::span<const std::string> names_elsewhere) {
-  ModuleAnalyzer analyzer(module_name, diag_, logger_, target_);
-  hir::HirModule module = analyzer.run(programs, imports, names_elsewhere);
-
   diag::DiagnosticEngine generic_diag;
-  ModuleAnalyzer(module_name, generic_diag, nullptr, target_).check_generics(programs, imports);
-  // An instance may already have reported the same place.
-  std::set<std::pair<std::uint32_t, std::size_t>> seen;
+  ZeroNeeds zero_needs =
+      ModuleAnalyzer(module_name, generic_diag, nullptr, target_).check_generics(programs, imports);
+  diag::DiagnosticEngine found;
   for (const auto& d : diag_.diagnostics())
-    seen.emplace(d.span.start.file, d.span.start.offset);
+    found.report(d);
+  const std::size_t known = found.diagnostics().size();
+  hir::HirModule module = ModuleAnalyzer(module_name, found, logger_, target_)
+                              .run(programs, imports, names_elsewhere, std::move(zero_needs));
+
+  // An instance may report the same mistake. The report from the generic code itself speaks of `T`,
+  // which its author wrote, so it is the one to show.
+  using Place = std::pair<std::uint32_t, std::size_t>;
+  const auto place_of = [](const diag::Diagnostic& d) {
+    return Place{d.span.start.file, d.span.start.offset};
+  };
+  std::map<Place, const diag::Diagnostic*> in_generics;
+  for (const auto& d : generic_diag.diagnostics())
+    in_generics.emplace(place_of(d), &d);
+  std::set<Place> seen;
+  for (const auto& d : std::span(found.diagnostics()).subspan(known)) {
+    const auto same = in_generics.find(place_of(d));
+    diag_.report(same != in_generics.end() && same->second->code == d.code ? *same->second : d);
+  }
+  for (const auto& d : diag_.diagnostics())
+    seen.insert(place_of(d));
   for (const auto& d : generic_diag.diagnostics()) {
-    if (seen.emplace(d.span.start.file, d.span.start.offset).second)
+    if (seen.insert(place_of(d)).second)
       diag_.report(d);
   }
   return module;

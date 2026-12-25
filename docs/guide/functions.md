@@ -221,6 +221,27 @@ A function is checked once, where it is written, and may only do what its bounds
 | `Hash` | being the key of a [hash map](collections.md#looking-things-up-hashmap) |
 | `Copy` | [being copied](ownership.md#values-that-are-copied-copy) by every use |
 | `Word` | being the value of an [`Atomic`](coroutines.md#counting-without-a-lock-atomic), which several coroutines change |
+| `Zero` | `T()`, a value to start with, such as `0`; may be left out |
+
+`Zero` is the one bound that you need not write. `T()` can only mean that the function starts with a zero value, so the compiler notes it by itself. Whoever passes a type without one, such as a pointer, is told so at the call ([`S0020`](../errors/S0020.md)):
+
+```slang run
+fun total![T: Numeric + Copy](items: []T) -> T {
+    var sum = T(); // 0 for an i64, 0.0 for an f64
+    for item <- items { sum += item; }
+    return sum;
+}
+
+fun main() {
+    println(total([1, 2, 3]));
+    println(total([0.5, 0.25]));
+}
+```
+
+```text output
+6
+0.75
+```
 
 Which types have an order is told in the chapter on [operators](operators.md#less-and-greater-deriveord), and an [interface](structs_and_enums.md#interfaces) of your own can be a bound too.
 

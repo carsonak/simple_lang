@@ -172,6 +172,7 @@ bool TypeQueries::has_bound(TypeId type, Bound::Kind kind) const {
            // Not every number is Copy: a `bigint` has a destructor.
            (kind == Bound::Ord && b.kind == Bound::Numeric) ||
            (kind == Bound::Copy && b.kind == Bound::Word) ||
+           (kind == Bound::Zero && (b.kind == Bound::Numeric || b.kind == Bound::Word)) ||
            (kind == Bound::Eq &&
             (b.kind == Bound::Numeric || b.kind == Bound::Ord || b.kind == Bound::Word));
   });

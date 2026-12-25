@@ -9,6 +9,8 @@
 #include "operator_methods.hpp"
 #include "outside_methods.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
+#include "zero_values.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/operators.hpp"
@@ -204,6 +206,11 @@ bool Bounds::check_bound(TypeId type, const Bound& bound, std::optional<source::
              "'bool', and 'char' in one step; use a 'Mutex' for others";
     break;
   }
+  case Bound::Zero:
+    name = "Zero";
+    detail = ZeroValues(a_).missing_zero(type);
+    ok = detail.empty();
+    break;
   case Bound::Length:
     name = "usize";
     ok = std::holds_alternative<LengthType>(kind);
@@ -230,8 +237,12 @@ bool Bounds::check_bound(TypeId type, const Bound& bound, std::optional<source::
       has_iface = a_.has_bound(type, Bound::Copy);
     }
     ok = bound.kind != Bound::Interface ? a_.has_bound(type, bound.kind) : has_iface;
+    // A body needs no written `Zero`: what it passes on becomes a need of its own.
+    ok |= bound.kind == Bound::Zero && span && ZeroNeedCheck(a_).is_noting();
     detail = support::format("declare '{}: {}'", types.to_string(type), name);
   }
+  if (ok && span && bound.kind == Bound::Zero)
+    ZeroNeedCheck(a_).note_value(type, *span);
   if (!ok && span) {
     a_.report_once(
         Code::S0008,

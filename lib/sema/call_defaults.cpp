@@ -9,6 +9,7 @@
 #include "module_analyzer.hpp"
 #include "outside_methods.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
@@ -35,24 +36,33 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-std::unique_ptr<HirExpr> Calls::lower_default(const FnSig& callee, std::size_t index) {
+std::unique_ptr<HirExpr> Calls::lower_default(const FnSig& callee, std::size_t index,
+                                              source::SourceSpan call) {
   const ast::Param& param = callee.ast->params[index];
   const TypeId type = callee.param_types[index];
   if (default_reads_params(*callee.ast, index)) {
-    HirCall call;
-    call.callee_name = declare_default(callee.name, index);
-    const FnSig& computes = a_.fn_sigs_.at(call.callee_name);
+    if (const auto args = a_.method_type_envs_.find(callee.name);
+        args != a_.method_type_envs_.end()) {
+      const ZeroUser used{.function = callee.ast, .default_of = index};
+      ZeroNeedCheck needs(a_);
+      needs.note_use(used, args->second, call);
+      if (!needs.are_met(used, args->second, call))
+        return a_.error_expr(call);
+    }
+    HirCall made;
+    made.callee_name = declare_default(callee.name, index);
+    const FnSig& computes = a_.fn_sigs_.at(made.callee_name);
     for (std::size_t i = 0; i < index; ++i) {
-      call.args.push_back(std::make_unique<HirExpr>(HirExpr{
+      made.args.push_back(std::make_unique<HirExpr>(HirExpr{
           .type = computes.param_types[i],
           .span = param.default_value->span,
           .kind = HirArgumentRef{.index = static_cast<std::uint32_t>(i),
                                  .is_lent = computes.lent_params[i]},
       }));
     }
-    a_.call_edges_[a_.cur_fn_->name].insert(call.callee_name);
+    a_.call_edges_[a_.cur_fn_->name].insert(made.callee_name);
     return std::make_unique<HirExpr>(
-        HirExpr{.type = type, .span = param.default_value->span, .kind = std::move(call)});
+        HirExpr{.type = type, .span = param.default_value->span, .kind = std::move(made)});
   }
   const ScopedModulePrefix in_module(a_.cur_module_prefix_, callee.module_prefix);
   static const std::map<std::string, TypeId> kNoParams;
@@ -65,7 +75,11 @@ std::unique_ptr<HirExpr> Calls::lower_default(const FnSig& callee, std::size_t i
       std::exchange(a_.cur_unsafe_, std::ranges::any_of(callee.ast->attrs, [](const auto& attr) {
                       return attr.name == "unsafe";
                     }));
+  // The outermost call is the one that the program wrote.
+  const auto outer_use = a_.default_used_at_;
+  a_.default_used_at_ = outer_use.value_or(call);
   auto lowered = a_.lower_expr(param.default_value, type);
+  a_.default_used_at_ = outer_use;
   a_.cur_unsafe_ = outer_unsafe;
   a_.scopes_ = std::move(outer_scopes);
   a_.cur_owner_struct_ = std::move(outer_owner);

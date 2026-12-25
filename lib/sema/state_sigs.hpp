@@ -5,6 +5,7 @@
 #define SLANG_LIB_SEMA_STATE_SIGS_HPP
 
 #include "analyzer_types.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/sema/sema.hpp"
 #include "slang/source/source_buffer.hpp"
@@ -35,6 +36,12 @@ struct SigState {
   std::vector<PendingMonoFun> pending_mono_funs_;
   /// Where the program asked for the instance being lowered.
   std::optional<source::SourceSpan> requested_at_;
+  /// Call that left out the argument whose default is being lowered.
+  std::optional<source::SourceSpan> default_used_at_;
+  /// Zero values that generic functions need, known before any instance is made.
+  ZeroNeeds zero_needs_;
+  /// Notes for `zero_needs_` while generic bodies are checked.
+  ZeroSearch zero_search_;
   /// Who calls whom, by name, through which the need to suspend spreads.
   std::unordered_map<std::string, std::set<std::string>> call_edges_;
   /// Constructor calls, through which the need for a region spreads.

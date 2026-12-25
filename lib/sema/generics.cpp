@@ -10,6 +10,7 @@
 #include "module_analyzer.hpp"
 #include "outside_methods.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
@@ -239,12 +240,6 @@ std::string Generics::instantiate_generic_fun(const std::string& base_name,
   if (!Bounds(a_).check_generic_bounds(tmpl.ast->generics, gargs, tmpl.module_prefix, span))
     return {};
 
-  std::string mangled = a_.mod_.types.mangle(base_name, gargs);
-  if (a_.fn_sigs_.contains(mangled))
-    return mangled;
-  if (is_endless(base_name, gargs, span))
-    return {};
-
   // Methods of generic structs also see the struct's own type arguments.
   std::map<std::string, TypeId> sub_env;
   if (auto it = a_.method_type_envs_.find(base_name); it != a_.method_type_envs_.end()) {
@@ -252,6 +247,16 @@ std::string Generics::instantiate_generic_fun(const std::string& base_name,
   }
   for (std::size_t i = 0; i < tmpl.ast->generics.size(); ++i)
     sub_env[std::string(tmpl.ast->generics[i].name)] = gargs[i];
+  ZeroNeedCheck needs(a_);
+  needs.note_use(ZeroUser{.function = tmpl.ast}, sub_env, span);
+  if (!needs.are_met(ZeroUser{.function = tmpl.ast}, sub_env, span))
+    return {};
+
+  std::string mangled = a_.mod_.types.mangle(base_name, gargs);
+  if (a_.fn_sigs_.contains(mangled))
+    return mangled;
+  if (is_endless(base_name, gargs, span))
+    return {};
 
   FnSig spec{
       .name = mangled,

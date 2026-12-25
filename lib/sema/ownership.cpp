@@ -31,6 +31,19 @@ using diag::Code;
 
 namespace {
 
+/// @brief Suggests the bound that lets generic code copy a value.
+/// @param types Table with the type in it.
+/// @param type Type of the value.
+/// @param before Text in front of the suggestion.
+/// @return The suggestion, or empty when @p type is no type parameter.
+std::string copy_hint(const hir::TypeTable& types, hir::TypeId type, std::string_view before = "") {
+  if (!std::holds_alternative<hir::TypeParamType>(types.get(type).kind))
+    return {};
+  const std::string name = types.to_string(type);
+  return support::format("{}write '{}: Copy' if only types that can be copied are meant", before,
+                         name);
+}
+
 using namespace slang::hir;
 
 /// @brief What the surrounding code does with an expression's value.
@@ -807,7 +820,8 @@ bool OwnershipPass::is_tuple_temp(LocalId id) const {
 
 void OwnershipPass::check_not_moved(LocalId id, std::string_view name, source::SourceSpan span) {
   if (flow_.reachable && flow_.moved[id])
-    report(Code::S0012, support::format("use of moved value '{}'", name), span);
+    report(Code::S0012, support::format("use of moved value '{}'", name), span,
+           copy_hint(mod_.types, fn_->locals[id].type));
 }
 
 void OwnershipPass::visit_place_use(std::unique_ptr<HirExpr>& expr, Use use) {
@@ -849,7 +863,8 @@ void OwnershipPass::report_place_move(const HirExpr& place) {
          support::format("cannot move a value of type '{}' out of a field, "
                          "element, or pointer",
                          mod_.types.to_string(type)),
-         span, "borrow it with '.&', or replace the whole value");
+         span,
+         "borrow it with '.&', or replace the whole value" + copy_hint(mod_.types, type, ", or "));
 }
 
 void OwnershipPass::report_borrowed_move(LocalId id, std::string_view name,

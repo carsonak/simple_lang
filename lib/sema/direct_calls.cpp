@@ -14,6 +14,7 @@
 #include "operator_methods.hpp"
 #include "outside_methods.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
@@ -126,7 +127,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
   if (!site.is_chosen)
     a_.require_visible_method(a_.fn_sigs_.at(target), site.span);
   if (const auto* decl = a_.fn_sigs_.at(target).ast;
-      decl != nullptr && OutsideMethods::has_owner_bounds(*decl) &&
+      decl != nullptr && OutsideMethods(a_).is_bounded(*decl) &&
       !OutsideMethods(a_).meets_owner_bounds(target, site.span))
     return a_.error_expr(site.span);
   if (const auto* decl = a_.fn_sigs_.at(target).ast;
@@ -164,6 +165,9 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
   }
 
   const FnSig& sig = a_.fn_sigs_.at(target); // std::map: stable reference
+  if (const auto args = a_.method_type_envs_.find(target);
+      sig.ast != nullptr && sig.ast->generics.empty() && args != a_.method_type_envs_.end())
+    ZeroNeedCheck(a_).note_use(ZeroUser{.function = sig.ast}, args->second, site.span);
   if (is_unsafe_to_call(sig.ast))
     (void)a_.require_unsafe(
         sig.ast->is_extern
@@ -256,7 +260,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
     const std::size_t pi = i + self_count;
     const TypeId pty = pi < formal_count ? sig.param_types[pi] : kInvalidTypeId;
     if (site.args[i] == nullptr) {
-      hc.args.push_back(lower_default(sig, pi));
+      hc.args.push_back(lower_default(sig, pi, site.span));
       continue;
     }
     if (imm_idx && pi == *imm_idx) {

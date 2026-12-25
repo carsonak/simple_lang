@@ -9,6 +9,7 @@
 #include "slang/source/source_buffer.hpp"
 
 #include <memory>
+#include <set>
 #include <string>
 
 namespace slang::sema {
@@ -24,8 +25,11 @@ public:
 
   /// @brief Returns why @p ty has no zero value, or empty if it has one.
   /// @param ty Resolved type to inspect.
-  /// @return Human-readable reason, or empty string when a zero value exists.
-  [[nodiscard]] std::string missing_zero(hir::TypeId ty) const;
+  /// @param open Receives the type parameters in @p ty whose zero value it takes, if given.
+  /// @return Human-readable reason, or empty string when a zero value exists. Type parameters are
+  ///         taken to have one.
+  [[nodiscard]] std::string missing_zero(hir::TypeId ty,
+                                         std::set<hir::TypeId>* open = nullptr) const;
 
   /// @brief Returns whether @p ty's zero value needs runtime construction code.
   /// @param ty Resolved type to inspect.
@@ -45,6 +49,14 @@ public:
   std::unique_ptr<hir::HirExpr> zero_value(hir::TypeId ty, source::SourceSpan span);
 
 private:
+  /// @brief Returns why `new` of a struct cannot run without arguments.
+  /// @param ctor Its canonical name.
+  /// @param type_name Name of the struct, for the reason.
+  /// @param open As in `missing_zero`.
+  /// @return The reason, or empty.
+  [[nodiscard]] std::string missing_for_new(const std::string& ctor, const std::string& type_name,
+                                            std::set<hir::TypeId>* open) const;
+
   ModuleAnalyzer& a_;
 };
 
