@@ -95,7 +95,7 @@ Every operation takes `*Self`, so tasks share these as `*T`.
 - Anything can be written as JSON when it is a number of at most 64 bits, `bigint`, `bool`, `str`, `()`, `JsonValue`, `Option![T]`, `Vec![T]`, `HashMap![str, V]`, `HashMap![String, V]`, `String`, slice, array, tuple, `Union![...]`, or a (named or anonymous) struct of these. The compiler derives this per type. A type with its own `fun to_json![W: io.Writer](self: *Self, w: *mut JsonWriter![W]) -> Result![(), IoError]` uses that instead; other types, such as `Result`, are rejected (`S0031`). An enum of your own is written as an object with its variant and what it holds: `{"type":"Circle","value":2.5}`; `value` is left out for a variant that holds nothing and is an array for several values. <!-- rule: json.derive -->
 - `JsonValue` enum (`Null`, `Bool(bool)`, `Int(i64)`, `BigInt(bigint)`, `Float(f64)`, `Str(String)`, `Array(Vec![JsonValue])`, `Object(JsonObject)`) owns everything it holds; parsed inside a region block, it lives in that region. A parsed array or object takes exactly the memory of its elements. A `JsonObject` keeps its `JsonMember`s (`key`, `value`) sorted by key, so `get(key)` searches by halves and writing gives the same text for the same members; the last of duplicate keys wins, and the order of the document is not kept. Accessors (`as_i64`, `as_str`, `as_object`, `get`, `at`, ...) return an `Option`.
 - DOM API: `parse(src: str)`, `parse_reader![R: Reader](r: *mut R)`, `encode![T](val: T) -> Result![String, JsonError]`, `encode_pretty![T](val: T)`, `encode_writer![W: Writer, T](w: *mut W, val: T, indent: usize = 0)`. Pass `x.&` to keep `x`. NaN and infinity have no JSON form and fail too.
-- Per-request pool: a server keeps one `Region` per connection and activates it for each request, so parsing reuses the same memory instead of calling `malloc`:
+- Per-request pool: a server that answers the requests of a connection one after the other keeps one `Region` per connection and activates it for each request, so parsing reuses the same memory instead of calling `malloc`:
 
   ```slang
   import std.json;
@@ -109,7 +109,7 @@ Every operation takes `*Self`, so tasks share these as `*T`.
   }
   ```
 
-  `std.net` and `std.http` will take the pool the same way.
+  A server that answers several requests of one connection at the same time needs a region for each of them; section 3.8 says how `std.http` will do that.
 - Streaming API: `JsonReader![R: Reader]` (`next_token() -> Result![JsonToken, JsonError]`; nesting is limited to `max_depth`, 512 by default, and a token's text points into the reader, so it is used up before the next call: the compiler rejects keeping it across one) and `JsonWriter![W: Writer]` (`write![T](val: T)`, `field![T](k: str, val: T)`, `begin_object()`, `key(k: str)`, `end_object()`, `begin_array()`, `end_array()`, `write_str()`, `write_i64()`, `write_u64()`, `write_f64()`, `write_bigint()`, `write_bool()`, `write_null()`, `flush()`). Calls that would produce invalid JSON fail with `InvalidInput`. The writer does not buffer: wrap files and sockets in `io.BufWriter`.
 
 ### 3.7 `std.time`, `std.random`, `std.process`
@@ -163,13 +163,18 @@ fun main() {
 
 ### 3.8 `std.net`, `std.crypto`, `std.tls`, `std.quic`, `std.http`
 
-None of these packages exists yet; this is their planned shape.
+`std.crypto` exists: hashes (`Sha256`, `Sha384`, `Sha512`), HMAC with each of them, HKDF with SHA-256 and SHA-384, `Aes128Gcm`, `ChaCha20Poly1305`, `x25519`, `ed25519_sign`, `ed25519_verify` and `random_bytes`. Secrets are compared with `ct_eq` and wiped with `ct_zero`.
 
-- `std.net`: `SocketAddr.parse("127.0.0.1:8443")`, `TcpListener.bind(addr)`, `TcpStream.connect(addr)`, `UdpSocket.bind(addr)`.
-- `std.tls`: `TlsConfig` (self-signed/pinned Ed25519 cert + ALPN `["h2"]`), `TlsStream.connect(tcp, cfg)`, `TlsListener.accept(tcp, cfg)`.
-- `std.quic`: `QuicConfig` (ALPN `["h3"]`), `QuicEndpoint.bind(addr, cfg)`, `QuicConn`, `QuicStream` (`Reader`/`Writer`/`Closer`).
-- `std.http`:
-  - `Context![S]` (`state: *S`, `deadline_ns: i64`, `done: Chan![bool]`, `is_cancelled() -> bool`) and `Handler` interface (`fun serve(self: *Self, req: *Request) -> Response`).
-  - `Version` (`Http2`, `Http3`), `Status`, `Headers`, `Body`, `Request`, `Response`.
-  - `Server.listen_h2![S](addr, tls_cfg, state: move S, handler: fun(*Context![S], *Request) -> Response, stop: Chan![bool])`, `Server.listen_h2c![S](...)`, `Server.listen_h3![S](...)`.
-  - `Client.new(tls_cfg)` -> `get(url)`, `post(url, headers, body)`, `request(req, version: Version)`.
+The other packages do not exist yet. This is their planned shape, and names may still change:
+
+- `std.net`: `SocketAddr.from_str("127.0.0.1:8443")`, `TcpListener.bind(addr)`, `TcpStream.connect(addr)`, `UdpSocket.bind(addr)`.
+- `std.tls`: `TlsClientConfig` (whom to trust) and `TlsServerConfig` (certificate and key), `TlsStream.connect(tcp, config, name)`, `TlsStream.accept(tcp, config)`, `TlsListener`.
+- `std.quic`: `QuicEndpoint.bind(addr, config)`, `QuicConn`, `QuicStream` (`Reader`, `Writer`, `Closer`).
+- `std.http`: `Client` and `Server` with the same `Request`, `Response`, `Headers` and `Body` for every version of HTTP. A server calls the `serve(self: *Self, ctx: *mut Context, req: *Request) -> Response` of a `Handler`; what all requests share is in the handler's own fields, and `Context` holds the deadline, the cancellation and the values of one request.
+
+**Why each request has a region of its own.** What a request allocates should cost little and be gone when the response is written, which is what a region does. HTTP/2 and HTTP/3 answer many requests of one connection at the same time, each in a coroutine of its own, so one region per connection is not enough:
+
+- A region belongs to one coroutine, and lending it to another is refused (`S0043`). A lock would allow it, and every allocation in every program would pay for that lock.
+- Requests end in any order. The first one to end would empty the region while the others still read from it.
+
+So a connection keeps a list of idle regions. A request takes one, or a new one when the list is empty; the region is moved into the coroutine of the request, and moved back when the response is written. It has one owner at any time, needs no lock, and keeps its memory for the next request, so a connection does not ask the system for memory again and again. A handler sees nothing of this: it runs in the region of its request.
