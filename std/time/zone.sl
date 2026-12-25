@@ -257,15 +257,15 @@ pub struct Zone {
             if second_ok {
                 first = second;
             }
-            return Local.One(Timestamp.from_unix_nanos(first * NANOS_PER_SECOND + nanos));
+            return Local.One(Timestamp.at(first, nanos));
         }
         if second < first {
             const earlier = second;
             second = first;
             first = earlier;
         }
-        return Local.Two(Timestamp.from_unix_nanos(first * NANOS_PER_SECOND + nanos),
-                         Timestamp.from_unix_nanos(second * NANOS_PER_SECOND + nanos));
+        return Local.Two(Timestamp.at(first, nanos),
+                         Timestamp.at(second, nanos));
     }
 }
 

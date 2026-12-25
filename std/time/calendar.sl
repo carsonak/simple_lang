@@ -98,7 +98,11 @@ fun days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     return era * 146097 + day_of_era - 719468;
 }
 
-/// A day of the calendar, from 9999 years before 1 AD up to the year 9999.
+/// -9999-01-01 and 9999-12-31, in days after 1970-01-01.
+const FIRST_DAY: i64 = -4371587;
+const LAST_DAY: i64 = 2932896;
+
+/// A day of the calendar, from the year -9999 up to 9999.
 @[derive(Ord)]
 pub struct Date {
     y: i32;
@@ -114,8 +118,21 @@ pub struct Date {
         return Option.Some(Date.{ y: year as i32, m: month as u8, d: day as u8 });
     }
 
-    /// The date `days` after 1970-01-01.
+    /// The date `days` after 1970-01-01. Beyond the years -9999 to 9999 it is
+    /// the first or the last date.
     pub fun from_days(days: i64) -> Date {
+        if days < FIRST_DAY {
+            return Date.of_day(FIRST_DAY);
+        }
+        if days > LAST_DAY {
+            return Date.of_day(LAST_DAY);
+        }
+        return Date.of_day(days);
+    }
+
+    /// The date of a day near the years of a `Date`. A clock in a zone may show
+    /// a day more than UTC does.
+    fun of_day(days: i64) -> Date {
         const z = days + 719468;
         var era = z / 146097;
         if z < 0 and z % 146097 != 0 {
@@ -163,12 +180,14 @@ pub struct Date {
     }
 
     /// The date `n` days later; earlier for a negative `n`.
-    pub fun add_days(self: *Self, n: i64) -> Date { return Date.from_days(self.days() + n); }
+    pub fun add_days(self: *Self, n: i64) -> Date {
+        return Date.from_days(limited_add(self.days(), n));
+    }
 
     /// The same day `n` months later. A day that the month lacks becomes its
     /// last day: one month after 31 January is the end of February.
     pub fun add_months(self: *Self, n: i64) -> Date {
-        const months = self.y as i64 * 12 + (self.m as i64 - 1) + n;
+        const months = limited_add(self.y as i64 * 12 + (self.m as i64 - 1), n);
         var year = months / 12;
         var month = months % 12;
         if month < 0 {
@@ -176,6 +195,12 @@ pub struct Date {
             year -= 1;
         }
         month += 1;
+        if year < -9999 {
+            return Date.from_days(FIRST_DAY);
+        }
+        if year > 9999 {
+            return Date.from_days(LAST_DAY);
+        }
         var day = self.d as i64;
         const last = days_in_month(year, month);
         if day > last {
@@ -228,7 +253,7 @@ pub struct DateTime {
             rest += 86400;
             days -= 1;
         }
-        return DateTime.{ date: Date.from_days(days), secs: rest as i32, nanos: nanos as i32 };
+        return DateTime.{ date: Date.of_day(days), secs: rest as i32, nanos: nanos as i32 };
     }
 
     /// Seconds after 1970-01-01 00:00:00 on the same clock.
@@ -236,7 +261,7 @@ pub struct DateTime {
 
     /// The moment at which a clock in UTC shows this.
     pub fun at_utc(self: *Self) -> Timestamp {
-        return Timestamp.from_unix_nanos(self.seconds() * NANOS_PER_SECOND + self.nanos as i64);
+        return Timestamp.at(self.seconds(), self.nanos as i64);
     }
 
     pub fun hour(self: *Self) -> i64 { return self.secs as i64 / 3600; }

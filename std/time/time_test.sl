@@ -18,12 +18,6 @@ fun units_make_and_read_durations() {
 }
 
 @[test]
-@[traps("RT0016")]
-fun a_duration_too_long_stops_the_program() {
-    _ = hours(9223372036854775807);
-}
-
-@[test]
 fun an_instant_never_goes_back() {
     const start = Instant.now();
     const later = Instant.now();
@@ -47,16 +41,13 @@ fun moments_match_python() {
     ];
     for v <- vectors {
         const seconds = v.0;
-        // Years before 1677 do not fit a Timestamp; the calendar has them.
         const dt = DateTime.from_seconds(seconds, 0);
         check(f"{dt}Z" == v.1, msg: v.1);
-        if seconds > -9223372036 {
-            const t = Timestamp.from_unix(seconds);
-            check(t.text() == v.1, msg: v.1);
-            check(t.text(format: Format.Http) == v.2, msg: v.2);
-            check(Timestamp.parse(v.1) == Result![Timestamp, ParseError].Ok(t), msg: v.1);
-            check(Timestamp.parse(v.2, format: Format.Http) == Result![Timestamp, ParseError].Ok(t));
-        }
+        const t = Timestamp.from_unix(seconds);
+        check(t.text() == v.1, msg: v.1);
+        check(t.text(format: Format.Http) == v.2, msg: v.2);
+        check(Timestamp.parse(v.1) == Result![Timestamp, ParseError].Ok(t), msg: v.1);
+        check(Timestamp.parse(v.2, format: Format.Http) == Result![Timestamp, ParseError].Ok(t));
     }
 }
 
@@ -121,7 +112,6 @@ fun texts_that_are_no_moment_are_errors() {
     check(Timestamp.parse("2026-02-30T00:00:00Z").is_err());
     check(Timestamp.parse("2026-12-19T24:00:00Z").is_err());
     check(Timestamp.parse("2026-12-19T10:15:00").is_err());
-    check(Timestamp.parse("9999-01-01T00:00:00Z").is_err());
     check(Timestamp.parse("2026-12-19T10:15:00Z ").is_err());
     check(Timestamp.parse("Sat, 19 Dec 2026 10:15:00 UTC", format: Format.Http).is_err());
     check(Timestamp.parse("99999999999999", format: Format.Unix).is_err());
@@ -219,4 +209,66 @@ fun a_posix_rule_works_without_a_file() {
     const fixed = Zone.fixed(minutes(-330));
     check(fixed.name() == "-05:30");
     check(fixed.offset_at(Timestamp.from_unix(0)) == minutes(-330));
+}
+
+@[test]
+fun moments_far_away_are_right() {
+    const far = DateTime.of(Date.of(2500, 1, 1).unwrap_or(Date.from_days(0)), 0, 0, 0);
+    check(far.is_some());
+    if const Some(dt) = far {
+        check(dt.at_utc().text() == "2500-01-01T00:00:00Z");
+        check(dt.at_utc().unix_nanos() == 16725225600000000000 as i128);
+        check(Zone.utc().resolve(dt) == Local.One(dt.at_utc()));
+    }
+    check(Timestamp.from_unix(10000000000).text() == "2286-11-20T17:46:40Z");
+    check(Timestamp.parse("9999-01-01T00:00:00Z").is_ok());
+    check(Timestamp.parse("9999-12-31T23:59:59.999999999Z") ==
+          Result![Timestamp, ParseError].Ok(Timestamp.from_unix(9223372036854775807)));
+    const before = Timestamp.from_unix_nanos(-1);
+    check(before.unix() == -1);
+    check(before.unix_nanos() == -1);
+    check(before.text() == "1969-12-31T23:59:59.999999999Z");
+    check(before < Timestamp.from_unix(0));
+}
+
+@[test]
+fun moments_and_dates_stop_at_their_limits() {
+    const last = Timestamp.from_unix(9223372036854775807);
+    const first = Timestamp.from_unix(-9223372036854775807);
+    check(last.text() == "9999-12-31T23:59:59.999999999Z");
+    check(last.add(nanos(1)) == last);
+    check(last.add(-nanos(1)) < last);
+    check(first.unix() == -377705116800);
+    check(first.add(-hours(1)) == first);
+    check(Timestamp.from_unix_nanos(-first.unix_nanos() * 1000) == last);
+    check(first.text() == "-9999-01-01T00:00:00Z");
+    // A clock ahead of UTC shows the next year already.
+    check(f"{last.in_zone(Zone.fixed(hours(1)).&)}" == "10000-01-01T00:59:59.999999999");
+
+    const day = Date.of(9999, 12, 31).unwrap_or(Date.from_days(0));
+    check(day.add_days(1) == day);
+    check(day.add_months(1) == day);
+    check(day.add_days(9223372036854775807) == day);
+    check(f"{day.add_days(-9223372036854775807)}" == "-9999-01-01");
+    check(f"{day.add_months(-9223372036854775807)}" == "-9999-01-01");
+    check(Date.of(-9999, 1, 1) == Option.Some(Date.from_days(FIRST_DAY)));
+    check(Date.of(9999, 12, 31) == Option.Some(Date.from_days(LAST_DAY)));
+}
+
+@[test]
+fun durations_stop_at_their_limits() {
+    const longest = nanos(9223372036854775807);
+    const shortest = nanos(-9223372036854775807 - 1);
+    check(hours(3000000) == longest);
+    check(hours(-3000000) == shortest);
+    check(longest + nanos(1) == longest);
+    check(shortest - nanos(1) == shortest);
+    check(-shortest == longest);
+    check(shortest.abs() == longest);
+    check(seconds(10).times(9223372036854775807) == longest);
+    const late = Timestamp.from_unix(253402300799);
+    check(late.since(Timestamp.from_unix(0)) == longest);
+    check(Timestamp.from_unix(0).since(late) == shortest);
+    check(Timestamp.from_unix_nanos(1500000000).since(Timestamp.from_unix_nanos(700000000)) ==
+          millis(800));
 }

@@ -137,7 +137,8 @@ fun main() {
 - `Instant` and `Timestamp` cannot be mixed, so a clock that someone sets never spoils a measurement.
 - A day is not always 24 hours, so there is no `days` duration: `date.add_days(1)` counts days of the calendar, `t.add(d)` lengths of time. One month after 31 January is the last day of February.
 - `zone.resolve(dt)` gives `Local.One`, `Local.Two` (the hour that happens twice when clocks go back) or `Local.Never` (the hour that is skipped), so `match` asks for all three.
-- `Timestamp` reaches from 1677 to 2262; `Date` from 9999 years before 1 AD to 9999. Leap seconds are not counted.
+- `Timestamp` and `Date` reach from the year -9999 to 9999, a `Duration` 292 years in both directions. What would lie outside becomes the first or last value, so a date that is far away never turns into one in the past. Leap seconds are not counted.
+- `unix_nanos()` is an `i128`: an `i64` would only reach from 1677 to 2262.
 - `process.run(args)` runs another program to its end and gives what it has printed. An exit status other than 0 is an error, so `?` hides no failure:
 
   ```slang
