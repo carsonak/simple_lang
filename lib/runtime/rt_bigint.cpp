@@ -12,8 +12,10 @@
 #include "slang/runtime/rt_string.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <expected>
@@ -159,14 +161,19 @@ int32_t slang_rt_parse_f32(const char* text, int64_t len, float* out) {
 }
 
 int64_t slang_rt_format_f64(double value, uint8_t* buf) {
-  char* const text = reinterpret_cast<char*>(buf);
-  char* end = std::to_chars(text, text + 30, value).ptr;
-  if (std::string_view(text, static_cast<std::size_t>(end - text)).find_first_of(".e") ==
-      std::string_view::npos) {
+  std::array<char, slang::runtime::kShortestRoom> digits{};
+  const std::string_view text(digits.data(),
+                              slang::runtime::write_shortest(std::fabs(value), digits));
+  char* const first = reinterpret_cast<char*>(buf);
+  char* end = first;
+  if (std::signbit(value))
+    *end++ = '-';
+  end = std::ranges::copy(text, end).out;
+  if (text.find_first_of(".e") == std::string_view::npos) {
     *end++ = '.';
     *end++ = '0';
   }
-  return end - text;
+  return end - first;
 }
 
 SlangBigInt* slang_rt_bigint_clone(const SlangBigInt* src) {

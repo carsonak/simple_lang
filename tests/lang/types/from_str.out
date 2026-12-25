@@ -5,7 +5,7 @@ Result![u8, core.ParseError].Ok(0) Result![u8, core.ParseError].Err(core.ParseEr
 Result![u128, core.ParseError].Ok(340282366920938463463374607431768211455) Result![u128, core.ParseError].Err(core.ParseError.OutOfRange)
 Result![i128, core.ParseError].Ok(-170141183460469231731687303715884105728)
 Result![i64, core.ParseError].Err(core.ParseError.Empty) Result![i64, core.ParseError].Err(core.ParseError.Empty) Result![i64, core.ParseError].Err(core.ParseError.InvalidDigit) Result![i64, core.ParseError].Err(core.ParseError.InvalidDigit)
-Result![f64, core.ParseError].Ok(-1500) Result![f64, core.ParseError].Ok(0.25) Result![f64, core.ParseError].Err(core.ParseError.OutOfRange) Result![f64, core.ParseError].Err(core.ParseError.InvalidDigit) Result![f64, core.ParseError].Err(core.ParseError.Empty)
+Result![f64, core.ParseError].Ok(-1500.0) Result![f64, core.ParseError].Ok(0.25) Result![f64, core.ParseError].Err(core.ParseError.OutOfRange) Result![f64, core.ParseError].Err(core.ParseError.InvalidDigit) Result![f64, core.ParseError].Err(core.ParseError.Empty)
 Result![f32, core.ParseError].Err(core.ParseError.OutOfRange) Result![f32, core.ParseError].Ok(2.5)
 Result![bigint, core.ParseError].Ok(-123456789012345678901234567890) Result![bigint, core.ParseError].Err(core.ParseError.InvalidDigit)
 Result![bigrat, core.ParseError].Ok(-3/4) Result![bigrat, core.ParseError].Ok(-5) Result![bigrat, core.ParseError].Err(core.ParseError.ZeroDenominator) Result![bigrat, core.ParseError].Err(core.ParseError.Empty)

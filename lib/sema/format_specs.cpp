@@ -37,7 +37,7 @@ SpecRules rules_of(const TypeTable& types, TypeId type) {
   if (type == types.bigfloat_ty())
     return {.kinds = "f", .is_number = true, .has_precision = true, .shown = "f"};
   if (types.is_float(type))
-    return {.kinds = "feE", .is_number = true, .has_precision = true, .shown = "f, e, or E"};
+    return {.kinds = "feEg", .is_number = true, .has_precision = true, .shown = "f, e, E, or g"};
   if (type == types.bigrat_ty())
     return {.kinds = "", .is_number = true};
   if (type == types.str_ty() || type == types.string_ty())
@@ -60,7 +60,7 @@ void FormatSpecs::check(const ast::FormatSpec& spec, TypeId type) {
     what = support::format("the format '{}' is not for values of type '{}'", spec.type, name);
     hint = rules.shown.empty() ? "only a width and 'r' are possible here"
                                : support::format("it takes {}", rules.shown);
-    if (mod.types.is_integer(type) && std::string_view("feE").contains(spec.type))
+    if (mod.types.is_integer(type) && std::string_view("feEg").contains(spec.type))
       hint += "; 'x as f64' makes a number with a fraction";
   } else if (spec.precision.has_value() && !rules.has_precision) {
     what = support::format("a value of type '{}' has no digits after a point", name);

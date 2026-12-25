@@ -16,12 +16,15 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <system_error>
 
 namespace {
 
 using slang::runtime::append;
+
+using slang::runtime::kShortestRoom;
 
 /// Smallest block that a String takes.
 constexpr std::size_t kSmallest = 16;
@@ -154,6 +157,94 @@ void pad(SlangString& out, std::size_t start, const SlangFmtSpec& spec, char ali
   std::rotate(out.data + start, out.data + end, out.data + end + before * step);
 }
 
+/// @brief Does what write_shortest() says, for both widths.
+/// @param value Number from zero up.
+/// @param out Receives the text.
+/// @return Number of bytes written.
+template <typename Float> std::size_t shortest(Float value, std::span<char, kShortestRoom> out) {
+  char* const first = out.data();
+  const char* const last =
+      std::to_chars(first, first + out.size(), value, std::chars_format::scientific).ptr;
+  const std::string_view text(first, static_cast<std::size_t>(last - first));
+  const std::size_t mark = text.find('e');
+  if (!std::isfinite(value) || mark == std::string_view::npos)
+    return text.size();
+  int exponent = 0; // of the first digit
+  const std::size_t number = text[mark + 1] == '+' ? mark + 2 : mark + 1;
+  std::from_chars(first + number, last, exponent);
+  if (exponent < -4 || exponent > 15)
+    return text.size();
+
+  std::array<char, 20> digits{};
+  std::size_t count = 0;
+  for (const char c : text.substr(0, mark)) {
+    if (c != '.')
+      digits[count++] = c;
+  }
+  char* at = first;
+  if (exponent < 0) {
+    *at++ = '0';
+    *at++ = '.';
+    at = std::fill_n(at, -exponent - 1, '0');
+  }
+  // Digits before the point; all of them stand behind it when the number is below 1.
+  const std::size_t whole = exponent < 0 ? 0 : static_cast<std::size_t>(exponent) + 1;
+  for (std::size_t i = 0; i < std::max(count, whole); ++i) {
+    if (i == whole && whole > 0)
+      *at++ = '.';
+    *at++ = i < count ? digits[i] : '0';
+  }
+  return static_cast<std::size_t>(at - first);
+}
+
+/// @brief Appends a floating-point number.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it, or null for the shortest text.
+template <typename Float>
+void append_float(SlangString& out, Float value, const SlangFmtSpec* spec) {
+  const char kind = spec != nullptr ? spec->kind : '\0';
+  const bool has_precision = spec != nullptr && spec->precision >= 0;
+  // The sign of a NaN depends on how the program was optimized.
+  const bool is_negative = !std::isnan(value) && std::signbit(value);
+  if (!has_precision && (kind == '\0' || kind == 'r')) {
+    std::array<char, kShortestRoom + 2> text{};
+    std::size_t size = shortest(std::fabs(value), std::span(text).template first<kShortestRoom>());
+    // Without a point it would be an integer in a program.
+    if (kind == 'r' && std::isfinite(value) &&
+        std::string_view(text.data(), size).find_first_of(".e") == std::string_view::npos) {
+      text[size++] = '.';
+      text[size++] = '0';
+    }
+    slang::runtime::append_number(out, is_negative, {text.data(), size}, 10, spec,
+                                  std::isfinite(value));
+    return;
+  }
+
+  const int precision = has_precision ? spec->precision : 6;
+  const std::chars_format format = kind == 'e' || kind == 'E' ? std::chars_format::scientific
+                                   : kind == 'g'              ? std::chars_format::general
+                                                              : std::chars_format::fixed;
+  // The largest number has 309 digits before the point.
+  std::array<char, 512> small; // NOLINT(cppcoreguidelines-pro-type-member-init): written below
+  SlangString large{};
+  char* first = small.data();
+  std::size_t size = small.size();
+  if (precision > 128) {
+    size = 400 + static_cast<std::size_t>(precision);
+    first = tail(large, size);
+  }
+  const auto wide = static_cast<double>(std::fabs(value));
+  char* last = std::to_chars(first, first + size, wide, format, precision).ptr;
+  if (kind == 'E')
+    std::transform(first, last, first,
+                   [](char c) { return c >= 'a' ? static_cast<char>(c - 'a' + 'A') : c; });
+  slang::runtime::append_number(out, is_negative,
+                                std::string_view(first, static_cast<std::size_t>(last - first)), 10,
+                                spec, std::isfinite(value));
+  std::free(large.data);
+}
+
 } // namespace
 
 namespace slang::runtime {
@@ -203,6 +294,14 @@ void append_number(SlangString& out, bool is_negative, std::string_view digits, 
   pad(out, start, *spec, '>');
 }
 
+std::size_t write_shortest(double value, std::span<char, kShortestRoom> out) {
+  return shortest(value, out);
+}
+
+std::size_t write_shortest(float value, std::span<char, kShortestRoom> out) {
+  return shortest(value, out);
+}
+
 } // namespace slang::runtime
 
 // Documented in rt_format.h.
@@ -245,32 +344,11 @@ void slang_rt_fmt_u64(SlangString* out, uint64_t value, const SlangFmtSpec* spec
 }
 
 void slang_rt_fmt_f64(SlangString* out, double value, const SlangFmtSpec* spec) {
-  const char kind = spec != nullptr ? spec->kind : '\0';
-  const bool has_precision = spec != nullptr && spec->precision >= 0;
-  const int precision = has_precision ? spec->precision : 6;
-  const std::chars_format format = kind == 'e' || kind == 'E'     ? std::chars_format::scientific
-                                   : kind == 'f' || has_precision ? std::chars_format::fixed
-                                                                  : std::chars_format::general;
+  append_float(*out, value, spec);
+}
 
-  // The sign of a NaN depends on how the program was optimized.
-  const bool is_negative = !std::isnan(value) && std::signbit(value);
-  // The largest number has 309 digits before the point.
-  std::array<char, 512> small; // NOLINT(cppcoreguidelines-pro-type-member-init): written below
-  SlangString large{};
-  char* first = small.data();
-  std::size_t size = small.size();
-  if (precision > 128) {
-    size = 400 + static_cast<std::size_t>(precision);
-    first = tail(large, size);
-  }
-  char* last = std::to_chars(first, first + size, std::fabs(value), format, precision).ptr;
-  if (kind == 'E')
-    std::transform(first, last, first,
-                   [](char c) { return c >= 'a' ? static_cast<char>(c - 'a' + 'A') : c; });
-  slang::runtime::append_number(*out, is_negative,
-                                std::string_view(first, static_cast<std::size_t>(last - first)), 10,
-                                spec, std::isfinite(value));
-  std::free(large.data);
+void slang_rt_fmt_f32(SlangString* out, float value, const SlangFmtSpec* spec) {
+  append_float(*out, value, spec);
 }
 
 void slang_rt_fmt_str_repr(SlangString* out, const char* ptr, int64_t len) {

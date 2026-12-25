@@ -260,11 +260,11 @@ std::optional<ast::FormatSpec> Parser::parse_format_spec(ast::BumpArena& arena,
   if (i < raw.size()) {
     const char t = raw[i++];
     if (t == 'd' || t == 'x' || t == 'X' || t == 'b' || t == 'o' || t == 'z' || t == 'f' ||
-        t == 'e' || t == 'E' || t == 's' || t == 'r') {
+        t == 'e' || t == 'E' || t == 'g' || t == 's' || t == 'r') {
       out.type = t;
     } else {
       diag_.report(Code::P0012, support::format("unknown format type '{}' in ':{}'", t, raw),
-                   spec_tok.span, "supported format types: d, x, X, b, o, z, f, e, E, s, r");
+                   spec_tok.span, "supported format types: d, x, X, b, o, z, f, e, E, g, s, r");
       return out;
     }
   }

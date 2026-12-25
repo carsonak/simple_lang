@@ -69,8 +69,7 @@ bool Formatting::emit_number_fmt(llvm::Value* buf, llvm::Value* val, TypeId ty,
     e_.builder_.CreateCall(e_.rt_fn_named(name), {buf, number, format_spec(spec)});
   };
   if (std::holds_alternative<FloatType>(kind)) {
-    call("slang_rt_fmt_f64",
-         val->getType()->isFloatTy() ? e_.builder_.CreateFPExt(val, e_.f64_ty_) : val);
+    call(val->getType()->isFloatTy() ? "slang_rt_fmt_f32" : "slang_rt_fmt_f64", val);
   } else if (std::holds_alternative<BigIntType>(kind)) {
     call("slang_rt_fmt_bigint", val);
   } else if (std::holds_alternative<BigRatType>(kind)) {
@@ -112,7 +111,10 @@ void Formatting::emit_format_part(llvm::Value* buf, llvm::Value* val, TypeId ty,
 
 void Formatting::emit_value_to_fmt_buf(llvm::Value* buf, llvm::Value* val, TypeId ty,
                                        bool as_code) {
-  if (emit_number_fmt(buf, val, ty, nullptr))
+  // As code, a float has a point: `3.0`.
+  static constexpr ast::FormatSpec kAsCode{.raw = {}, .span = {}, .type = 'r'};
+  const bool is_float = std::holds_alternative<FloatType>(e_.hir_.types.get(ty).kind);
+  if (emit_number_fmt(buf, val, ty, as_code && is_float ? &kAsCode : nullptr))
     return;
   if (ty == e_.hir_.types.string_ty()) {
     val = emit_string_view(e_.spill(val, "text"));
@@ -319,9 +321,10 @@ void Formatting::emit_place_fmt(llvm::Value* buf, llvm::Value* place, TypeId ty,
   llvm::Type* value_ty = e_.lower_type(ty);
   llvm::Value* value = value_ty->isVoidTy() ? nullptr : e_.builder_.CreateLoad(value_ty, place);
 
-  // Only text looks different when it is shown as code.
+  // Only text and floats look different when they are shown as code.
   if (ty != e_.hir_.types.str_ty() && ty != e_.hir_.types.string_ty() &&
-      ty != e_.hir_.types.char_ty()) {
+      ty != e_.hir_.types.char_ty() &&
+      !std::holds_alternative<FloatType>(e_.hir_.types.get(ty).kind)) {
     emit_value_to_fmt_buf(buf, value, ty, false);
     return;
   }
