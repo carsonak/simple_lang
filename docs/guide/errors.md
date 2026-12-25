@@ -81,6 +81,28 @@ on shelf 2
 0
 ```
 
+To change what is inside, look at it through a pointer: write `.&mut` after the value. The name then points to the part, as a `*mut` parameter does:
+
+```slang run
+fun main() {
+    var found: Option![String] = Option.Some(String("teddy"));
+    if const Option.Some(thing) = found.&mut { // `thing` is a `*mut String`
+        thing.push_str(" with one ear");
+    }
+    println((move found).unwrap_or(String("nothing")));
+
+    var count: Option![i64] = Option.Some(3);
+    if var Option.Some(n) = count { n += 1; println(n); } // `if var` changes a copy
+    println(count.unwrap_or(0));
+}
+```
+
+```text output
+teddy with one ear
+4
+3
+```
+
 | Method | Gives |
 | --- | --- |
 | `unwrap_or(x)` | the value, or `x` if there is none |

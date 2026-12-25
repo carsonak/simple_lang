@@ -2,10 +2,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 using slang::BigFloat;
+using slang::BigInt;
 using slang::BigIntError;
 
 TEST_CASE("BigFloat arithmetic, parsing, and high-precision sqrt", "[bigint][bigfloat]") {
@@ -119,4 +122,26 @@ TEST_CASE("BigFloat shows very large and very small numbers quickly", "[bigint][
   CHECK(text_of(1, -1073741824) == "2.3825649048879510732161697817326745204e-323228497");
   CHECK(text_of(3, 60000) == "1.8917384610053470071780078473770922849e+18062");
   CHECK(BigFloat::from_mantissa_exp(slang::BigInt(1), -1073741824, 128).to_fixed(3) == "0.000");
+}
+
+TEST_CASE("BigFloat remainder is exact", "[bigint][bigfloat]") {
+  const auto whole = [](std::int64_t value) {
+    return BigFloat(value);
+  };
+
+  // The same as fmod(), which is exact too.
+  const std::vector<double> numbers{7.5, -7.5, 2.0, 0.1, 1e300, 1e-300, 3.0, 1.0 / 3.0, 5e-324};
+  for (const double a : numbers) {
+    for (const double b : numbers) {
+      INFO(a << " % " << b);
+      const auto rest = BigFloat::from_double(a).checked_mod(BigFloat::from_double(b)).value();
+      CHECK(rest == BigFloat::from_double(std::fmod(a, b)));
+    }
+  }
+  CHECK(whole(0).checked_mod(whole(3)).value().is_zero());
+  CHECK(whole(3).checked_mod(whole(0)).error() == BigIntError::DivisionByZero);
+  // Far apart: 2 ** 1000000000 leaves 2 of 7, since 2 ** 3 leaves 1.
+  const auto huge = BigFloat::from_mantissa_exp(BigInt(1), 1'000'000'000);
+  CHECK(huge.checked_mod(whole(7)).value() == whole(2));
+  CHECK(whole(7).checked_mod(huge).value() == whole(7));
 }

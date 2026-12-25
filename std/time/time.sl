@@ -70,6 +70,10 @@ pub struct Duration {
     op -(self: *Self, other: *Self) -> Self { return Duration.{ ns: limited_sub(self.ns, other.ns) }; }
     op -(self: *Self) -> Self { return Duration.{ ns: limited_sub(0, self.ns) }; }
 
+    pub fun repr(self: *Self, buf: *mut core.FmtBuf) {
+        buf.write_str(f"time.nanos({self.ns})" as str);
+    }
+
     /// Writes the length as `1.5s`, `250ms`, `3us`, `12ns`, or `1h30m0s`.
     pub fun fmt(self: *Self, buf: *mut core.FmtBuf) {
         var ns = self.ns;

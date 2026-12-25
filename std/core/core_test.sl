@@ -158,9 +158,10 @@ fun a_string_grows_and_keeps_its_memory() {
     s.push_char('a'); s.push_char('é'); s.push_char('€'); s.push_char('😀');
     assert(s == "aé€😀" and (s as []u8).len() == 10);
     var sized = String(cap: 100);
-    sized.reserve(50);
+    sized.push_str("0123456789");
+    sized.reserve(90);
     assert(sized.cap() == 100);
-    sized.reserve(101);
-    assert(sized.cap() >= 200 and sized.is_empty());
+    sized.reserve(91);
+    assert(sized.cap() >= 200 and sized.len() == 10);
     assert(String("same") == String("same") and String("") == String());
 }

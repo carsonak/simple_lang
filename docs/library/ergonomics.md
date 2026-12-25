@@ -138,16 +138,39 @@ pub interface Repr {
 }
 ```
 
-- **Compiler-Synthesized Default `Repr`**: Every concrete `struct` and `enum` that does not manually implement `Repr` receives a synthesized `<Type>.repr(self: *Self, buf: *mut FmtBuf)`:
-  - Structs emit valid, parseable `simple_lang` literal syntax with current field values: `Point.{ x: 10, y: 20 }`.
-  - Enums emit `Option.Some(42)` or `IoError.NotFound`.
-  - Primitives, `str`, `char`, `bigint`, `bigrat`, and `bigfloat` emit valid literal tokens (`"hello\n"`, `'a'`, `12345`).
-  - Dynamic collections (`Vec![T]`, `List`, `HashMap![K, V]`, `HashSet![T]`, `Deque![T]`, `BinaryHeap![T]`) implement `Repr` manually to emit **valid empty constructor code** without dumping element data (e.g., `collections.Vec![i64](cap: 1024)`). `repr` names types as a program does that imports their module. Containers of your own get that name with `type_name![T]()`. <!-- rule: fmt.repr accept-only -->
+- **Without either method**, a value has two forms of its own:
+  - `{x}` is short and for people: `Point.{ x: 10, y: 20 }`, `Option.Some(42)`, `[1, 2]`, `{"a": 1}`. An `Rc`, an `Owned`, a guard, and a pointer show the value that they refer to.
+  - `{x:r}` is code that makes an equal value: `app.Point.{ x: 10, y: 20 }`, `Option![i64].Some(42)`, `collections.Vec![i64].from([1, 2])`, `collections.HashMap![str, i64].from([("a", 1)])`, `core.Rc![i64](5)`, `String("a")`. It names types as a program does that imports their module. <!-- rule: fmt.repr accept-only -->
+- **With them**, `{x}` calls `fmt`, also where the value is part of another one, and `{x:r}` calls `repr`. A type with only `repr` shows that in both.
+- **Containers of your own** write their elements with `buf.write_part(element.&)` in `fmt`, and with `buf.write_code(element.&)` in `repr`. `type_name![T]()` is the name of a type in code. <!-- rule: fmt.container accept-only -->
+
+```slang run
+struct Pair![T] {
+    left: T;
+    right: T;
+
+    fun fmt(self: *Self, buf: *mut FmtBuf) {
+        buf.write_part(self.left.&);
+        buf.write_str(" & ");
+        buf.write_part(self.right.&);
+    }
+}
+
+fun main() {
+    const pair = Pair![str].{ left: "salt", right: "pepper" };
+    println(f"{pair} or {pair:r}");
+}
+```
+
+```text output
+"salt" & "pepper" or Pair![str].{ left: "salt", right: "pepper" }
+```
+
 - **Printing & Format Strings**:
-  - Builtins: `print(val)`, `println(val)`, `eprint(val)`, `eprintln(val)`, and `dbg(expr)` (prints `[file:line] expr = <repr>` to `stderr` and returns `expr`).
-  - Format strings `f"..."`: `{x}` uses `Display` (falling back to `Repr`); `{x:r}` forces `Repr`; `{x:x}` / `{x:.2f}` / `{n:z}` are [specifiers](../reference/lexical.md#2-lexical-structure-implemented-today). `f"..."` gives an owned `String`, allocated in the active `Region` or else on the heap.
-  - `FmtBuf` is what `fmt` and `repr` write into, with `write_str` and `write_char`. `f"..."`, `print`, and `fmt` methods that call each other all append to one buffer, so no text is made to be copied.
-- **`String`** is a struct of `std.core`, known everywhere without an import. It holds an address, a length, a capacity, and the region it belongs to, and takes no memory while it is empty. `String(text)` copies a text and `String(cap: n)` takes memory in advance. Its methods are `len`, `cap`, `is_empty`, `push_str`, `push_char`, `reserve`, and `clear`; `s[..]` or `s as str` lends its text, and `s as []u8` its bytes.
+  - Builtins: `print(val)`, `println(val)`, `eprint(val)`, `eprintln(val)`, and `dbg(expr)`, which prints `[dbg]` and the value to `stderr` and returns it.
+  - Format strings `f"..."`: `{x}`, `{x:r}`, `{x:p}` for an address and the value there, and [specifiers](../reference/lexical.md#2-lexical-structure-implemented-today) such as `{x:x}`, `{x:.2f}`, and `{n:z}`. `f"..."` gives an owned `String`, allocated in the active `Region` or else on the heap.
+  - `FmtBuf` is what `fmt` and `repr` write into, with `write_str`, `write_char`, `write_part`, and `write_code`. `f"..."`, `print`, and `fmt` methods that call each other all append to one buffer, so no text is made to be copied.
+- **`String`** is a struct of `std.core`, known everywhere without an import. It holds an address, a length, a capacity, and the region it belongs to, and takes no memory while it is empty. `String(text)` copies a text and `String(cap: n)` takes memory in advance. Its methods are `len`, `cap`, `is_empty`, `push_str`, `push_char`, `reserve` (room for so many more bytes), and `clear`; `s[..]` or `s as str` lends its text, and `s as []u8` its bytes.
 
 ---
 
@@ -155,7 +178,7 @@ pub interface Repr {
 
 Import paths resolve in three deterministic stages:
 
-1. **`std.*`** — resolved from `--std-path` / `SLANG_STD_PATH` / toolchain `std/`.
+1. **`std.*`** — resolved from `--std-path`, `SLANG_STD_PATH`, or the `std` that belongs to `slangc`: `lib/slang/std` beside the `bin` of an installed one.
 2. **Project-local modules** — resolved relative to `slang.toml` `[package] entry` and `[paths] roots`.
 3. **Third-party packages** — matched by top-level package name in `slang.lock` (TOML) after verifying presence in `slang.toml` `[dependencies]`:
 

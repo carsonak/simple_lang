@@ -127,6 +127,22 @@ fun bytebuf_with_half_a_character_is_no_text() {
 }
 
 @[test]
+fun reserve_makes_room_for_more() {
+    var list = Vec.from([1, 2, 3]);
+    list.reserve(10);
+    const room = list.cap();
+    assert(room >= 13 and list.len() == 3);
+    list.reserve(10);
+    assert(list.cap() == room);
+    for i <- 0..10 { list.push(i); }
+    assert(list.cap() == room);
+    var bytes = ByteBuf.from(b"abc");
+    bytes.reserve(100);
+    bytes.push_str("de");
+    assert(bytes.as_str() == "abcde");
+}
+
+@[test]
 fun is_empty_follows_len() {
     var list = List();
     var deque = Deque![i64]();

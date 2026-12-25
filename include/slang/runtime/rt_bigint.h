@@ -286,6 +286,12 @@ SlangBigRat* slang_rt_bigrat_mul(const SlangBigRat* a, const SlangBigRat* b);
 /// @return Quotient handle.
 SlangBigRat* slang_rt_bigrat_div(const SlangBigRat* a, const SlangBigRat* b);
 
+/// @brief Computes what is left of `a / b` when the quotient is cut to a whole number.
+/// @param a Dividend, which gives the result its sign.
+/// @param b Non-zero divisor.
+/// @return Handle of the exact remainder.
+SlangBigRat* slang_rt_bigrat_mod(const SlangBigRat* a, const SlangBigRat* b);
+
 /// @brief Computes unary `-a` for SlangBigRat.
 /// @param a Operand.
 /// @return Negated handle.
@@ -347,6 +353,12 @@ SlangBigFloat* slang_rt_bigfloat_mul(const SlangBigFloat* a, const SlangBigFloat
 /// @param b Non-zero divisor.
 /// @return Quotient handle.
 SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a, const SlangBigFloat* b);
+
+/// @brief Computes what is left of `a / b` when the quotient is cut to a whole number.
+/// @param a Dividend, which gives the result its sign.
+/// @param b Non-zero divisor.
+/// @return Handle of the exact remainder.
+SlangBigFloat* slang_rt_bigfloat_mod(const SlangBigFloat* a, const SlangBigFloat* b);
 
 /// @brief Computes unary `-a` for SlangBigFloat.
 /// @param a Operand.

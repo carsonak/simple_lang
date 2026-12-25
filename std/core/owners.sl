@@ -37,6 +37,11 @@ pub struct Owned![T] {
         return self.raw as *mut T;
     }
 
+    /// Writes the call that makes an equal one.
+    pub fun repr(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str(f"{type_name![Owned![T]]()}({self.*.*:r})" as str);
+    }
+
     /// Puts `val` in place of the value and returns the old one.
     @[unsafe]
     pub fun replace(self: *mut Self, val: T) -> T {
@@ -161,6 +166,11 @@ pub struct Rc![T] {
     @[unsafe]
     op deref(self: *Self) -> *T {
         return self.block().value.&;
+    }
+
+    /// Writes the call that makes an equal one.
+    pub fun repr(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str(f"{type_name![Rc![T]]()}({self.*.*:r})" as str);
     }
 
     @[unsafe]

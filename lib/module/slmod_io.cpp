@@ -93,6 +93,7 @@ SlmodArtifact extract_slmod(const hir::HirModule& mod, std::uint64_t source_hash
         .ret_type = mod.types.to_string(fn.ret_type),
         .allocates = fn.allocates,
         .is_suspending = fn.is_suspending,
+        .waits = fn.waits,
         .has_loop = fn.has_loop,
         .hides_region = fn.hides_region,
         .hides_one_coroutine = fn.hides_one_coroutine,
@@ -118,6 +119,7 @@ SlmodArtifact extract_slmod_summary(const hir::HirModule& mod, std::string_view 
         .ret_type = mod.types.to_string(fn.ret_type),
         .allocates = fn.allocates,
         .is_suspending = fn.is_suspending,
+        .waits = fn.waits,
         .has_loop = fn.has_loop,
         .hides_region = fn.hides_region,
         .hides_one_coroutine = fn.hides_one_coroutine,
@@ -160,6 +162,7 @@ std::expected<void, std::string> write_slmod_file(const SlmodArtifact& artifact,
     write_string(os, f.ret_type);
     write_scalar<std::uint8_t>(os, f.allocates ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.is_suspending ? 1U : 0U);
+    write_scalar<std::uint8_t>(os, f.waits ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.has_loop ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_region ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_one_coroutine ? 1U : 0U);
@@ -188,7 +191,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
       !read_scalar(is, art.source_hash)) {
     return std::unexpected(support::format("truncated .slmod header in '{}'", path.string()));
   }
-  if (art.format_version != 4) {
+  if (art.format_version != 5) {
     return std::unexpected(support::format("unsupported .slmod version {} in '{}'",
                                            art.format_version, path.string()));
   }
@@ -225,6 +228,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
     std::uint32_t n_params = 0;
     std::uint8_t allocs = 0;
     std::uint8_t susp = 0;
+    std::uint8_t waits = 0;
     std::uint8_t has_loop = 0;
     std::uint8_t hides_reg = 0;
     std::uint8_t hides_coro = 0;
@@ -237,12 +241,13 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
         return std::unexpected(std::string("truncated .slmod param"));
     }
     if (!read_string(is, f.ret_type) || !read_scalar(is, allocs) || !read_scalar(is, susp) ||
-        !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) || !read_scalar(is, hides_coro) ||
-        !read_scalar(is, hides_drop)) {
+        !read_scalar(is, waits) || !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) ||
+        !read_scalar(is, hides_coro) || !read_scalar(is, hides_drop)) {
       return std::unexpected(std::string("truncated .slmod metadata"));
     }
     f.allocates = allocs != 0;
     f.is_suspending = susp != 0;
+    f.waits = waits != 0;
     f.has_loop = has_loop != 0;
     f.hides_region = hides_reg != 0;
     f.hides_one_coroutine = hides_coro != 0;

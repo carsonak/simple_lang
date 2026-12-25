@@ -1,0 +1,6 @@
+<"a"|"b">
+<<1|2>|<3|4>>
+[<"a"|"b">]
+two![str]("a", "b")
+two![String](String("a"), String("b"))
+collections.Vec![Two![i64]].from([two![i64](1, 2)])

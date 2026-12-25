@@ -65,6 +65,11 @@ struct ModuleSearchConfig {
   Lockfile lockfile = {};                  ///< Parsed `slang.lock` third-party package map.
 };
 
+/// @brief Finds the program of a project, or the directory that has it.
+/// @param cfg Project root and manifest.
+/// @return What `entry` names; without it `src` if there is one, else the root. Need not exist.
+[[nodiscard]] std::filesystem::path entry_of(const ModuleSearchConfig& cfg);
+
 /// @brief Resolves a dot-separated import path (`std.fs`, `app.math`, `acme_crypto.hash`) to its
 ///        module directory on disk in deterministic priority order:
 ///        `std.*` -> local project paths -> `slang.lock` third-party packages.

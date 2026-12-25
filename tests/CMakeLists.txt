@@ -99,6 +99,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             driver/test_command_line.cpp
             driver/test_driver.cpp
             driver/test_driver_build.cpp
+            driver/test_program_files.cpp
             driver/test_json.cpp
             driver/test_language.cpp
             driver/test_output.cpp
@@ -273,6 +274,12 @@ if(SIMPLE_LANG_ENABLE_TESTING)
         PROPERTIES
             ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
             PASS_REGULAR_EXPRESSION "region_json count=300 acc=[0-9a-f]+"
+    )
+    add_test(
+        NAME install
+        COMMAND
+            ${CMAKE_COMMAND} -D BUILD_DIR=${PROJECT_BINARY_DIR} -D CONFIG=$<CONFIG> -P
+            ${CMAKE_CURRENT_SOURCE_DIR}/install/check_install.cmake
     )
     slang_add_test(test_process SOURCES support/test_process.cpp LIBRARIES slang_support)
     slang_add_test(test_spelling SOURCES support/test_spelling.cpp LIBRARIES slang_support)

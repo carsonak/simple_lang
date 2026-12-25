@@ -154,6 +154,10 @@ private:
   std::optional<ProcessResult> completed(std::expected<ProcessResult, std::string> result,
                                          std::string_view how = {});
 
+  /// @brief Appends the file to compile, and that the other tests beside it do not belong to it.
+  /// @param command Command line, with the compiler and its command.
+  void add_entry(std::vector<std::string>& command) const;
+
   /// @brief Starts the compiler.
   /// @param command Command, e.g. `check`, and its own options.
   /// @return As for start().
@@ -308,6 +312,13 @@ std::optional<ProcessResult> Run::completed(std::expected<ProcessResult, std::st
   return *std::move(result);
 }
 
+void Run::add_entry(std::vector<std::string>& command) const {
+  // The tests of a folder have nothing to do with each other; a project is a folder of its own.
+  if (test_.entry.filename() != "main.sl" && command[1] != "test")
+    command.emplace_back("--alone");
+  command.push_back(test_.entry.string());
+}
+
 std::optional<ProcessResult> Run::compile(std::vector<std::string> command) {
   // A test of another rule may declare what it does not use.
   if (command.front() == "build" && !expects_unused())
@@ -317,7 +328,7 @@ std::optional<ProcessResult> Run::compile(std::vector<std::string> command) {
   if (is_for_another_processor())
     command.push_back(std::format("--target={}-linux-gnu", test_.processor));
   command.emplace_back("--error-format=short");
-  command.push_back(test_.entry.string());
+  add_entry(command);
   if (tools_.worker != nullptr && command.size() > 1 &&
       (command[1] == "check" || command[1] == "build")) {
     return completed(tools_.worker->run(command, dir_.path(), test_.timeout));
@@ -504,7 +515,9 @@ void Run::execute_matrix(const std::string& input) {
 void Run::execute_in_compiler(const std::string& input) {
   std::vector<std::string> run{tools_.slangc.string(), "run"};
   run.insert(run.end(), test_.flags.begin(), test_.flags.end());
-  run.insert(run.end(), {"--error-format=short", test_.entry.string(), "--"});
+  run.emplace_back("--error-format=short");
+  add_entry(run);
+  run.emplace_back("--");
   run.insert(run.end(), test_.args.begin(), test_.args.end());
   if (const auto result = start(run, input, {}, "slangc run"))
     compare_behaviour("slangc run", *result);

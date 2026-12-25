@@ -56,6 +56,13 @@ public:
   /// @param call Input parameter.
   std::optional<llvm::Value*> emit_big_builtin(const HirCall& call);
 
+  /// @brief Emits `slice.split_at(n)`, which stops the program when the slice is shorter
+  /// (`RT0011`).
+  /// @param call The slice, and the length of the first part.
+  /// @param parts Type of the tuple with both.
+  /// @return The tuple.
+  llvm::Value* emit_split(const HirCall& call, TypeId parts);
+
   /// @brief Calls a function value.
   /// @param fn_val Function value `{ code, environment }`.
   /// @param args Arguments, ending with the active region.

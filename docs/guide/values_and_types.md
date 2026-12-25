@@ -134,7 +134,7 @@ fun main() {
     println(mean);
     println(f"{mean:.1f}");      // one digit after the point
     println(0.1 + 0.2 == 0.3);   // surprise!
-    println(f"{0.1 + 0.2:.17f}");
+    println(0.1 + 0.2);
 }
 ```
 
@@ -145,7 +145,7 @@ false
 0.30000000000000004
 ```
 
-The last two lines are no mistake of simple_lang. An `f64` has room for about 16 digits, and it stores them in binary, where 0.1 has no end, just as one third has none in decimal. The result is a tiny bit off, which `println` hides by showing six digits. So do not ask whether two such numbers are equal. Ask whether they are close.
+The last two lines are no mistake of simple_lang. An `f64` has room for about 16 digits, and it stores them in binary, where 0.1 has no end, just as one third has none in decimal. The result is a tiny bit off, and `println` shows it: it writes as many digits as it takes to read back exactly the same number. For a text that people read, say how many digits you want, as with `:.1f` above. And do not ask whether two such numbers are equal. Ask whether they are close.
 
 > [!TIP]
 > Count money in cents, as an `i64`. Where fractions have to be exact, use a `bigrat`, which keeps one third as 1/3. A `bigfloat` has as many digits as you ask for.

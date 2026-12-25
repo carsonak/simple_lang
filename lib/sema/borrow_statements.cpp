@@ -87,6 +87,17 @@ void BorrowPass::visit_stmt_kind(const HirLocalInit& s) {
   const source::SourceSpan span = s.init != nullptr ? s.init->span : source::SourceSpan{};
   // A new variable: references into a previous one (a loop) end.
   end_loans({.id = s.local_id, .why = Ended::Gone, .span = span});
+  // Where the parts get their names at once, each has a loan of its own.
+  const auto* field = s.init != nullptr ? std::get_if<HirField>(&s.init->kind) : nullptr;
+  const auto* source = field != nullptr ? std::get_if<HirLocalRef>(&field->target->kind) : nullptr;
+  if (source != nullptr && split_slices_.contains(source->local_id)) {
+    for (Loan& l : value)
+      l.path.enter_half(field->field_index == 1);
+  }
+  const auto* call = s.init != nullptr ? std::get_if<HirCall>(&s.init->kind) : nullptr;
+  if (call != nullptr && call->callee_name == "$slang_split_at" &&
+      fn_->locals[s.local_id].gives_parts)
+    split_slices_.insert(s.local_id);
   flow_.loans[s.local_id] = holds_ref_local(s.local_id) ? std::move(value) : Loans{};
   declare(s.local_id);
 }
@@ -139,7 +150,7 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
   collect_ref_types(type, refs);
   // What a task itself has was checked where it was started; its result counts.
   add_results_of_tasks(refs);
-  const bool may_hide_values = refs.has_untyped || refs.has_param || !refs.functions.empty();
+  const bool may_hide_values = refs.has_untyped || refs.has_param || hides_captures(refs);
   for (const Loan& l : loans) {
     if (!name.empty())
       break;
@@ -151,8 +162,11 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
                              "coroutine",
                              target_name(l)),
              span,
-             "the type of a function value does not tell what it "
-             "captured; write the closure where the coroutine starts");
+             hides_captures(refs)
+                 ? "mark the type of the function '@[coroutines(any)] fun(...)'; what it captured "
+                   "is then checked where it is passed in"
+                 : "the type does not tell what the value holds; make it where the coroutine "
+                   "starts");
       return;
     }
   }
@@ -170,6 +184,37 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
                           "go to another"
                         : "share a Mutex or atomics through a sync.Arc instead");
   }
+}
+
+void BorrowPass::check_captures(const HirExpr& function, const Loans& loans) {
+  const auto why_not = [&]() -> std::string {
+    if (const auto* closure = std::get_if<HirClosure>(&function.kind)) {
+      for (const auto& captured : closure->captures) {
+        std::set<TypeId> seen;
+        const auto* local = std::get_if<HirLocalRef>(&captured->kind);
+        const std::string name = single_coroutine_type(captured->type, seen);
+        if (local != nullptr && !name.empty())
+          return support::format("captures '{}', and '{}' belongs to one coroutine", local->name,
+                                 name);
+      }
+    }
+    for (const Loan& l : loans) {
+      if (l.kind == OriginKind::OneCoroutine)
+        return support::format("captured '{}', which belongs to one coroutine",
+                               mod_.types.to_string(l.id));
+      if (l.kind == OriginKind::Region)
+        return "captured something in the memory of a region, which belongs to one coroutine";
+      if (l.is_place() && l.is_mut)
+        return support::format("can change {}", target_name(l));
+    }
+    return {};
+  }();
+  if (!why_not.empty())
+    report(Code::S0043,
+           support::format("several coroutines may call this function, but it {}", why_not),
+           function.span,
+           "capture owned values or a '*T'; to share a value that changes, capture a "
+           "sync.Arc![sync.Mutex![T]]");
 }
 
 void BorrowPass::report_lent_region(source::SourceSpan span) {

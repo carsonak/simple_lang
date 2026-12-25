@@ -22,6 +22,7 @@ struct SlmodFunction {
   std::string ret_type = {};            ///< Return type spelling.
   bool allocates = false;               ///< `true` when function receives implicit `Region*`.
   bool is_suspending = false;           ///< `true` when dual `$sync`/`$coro` entry exists.
+  bool waits = false;                   ///< Waits on some path, not only in unknown functions.
   bool has_loop = false;     ///< `true` when `cor` can start a `$coro` copy because of a loop.
   bool hides_region = false; ///< `true` when return value may hide a region allocation.
   bool hides_one_coroutine = false; ///< `true` when return value may hide a single-coroutine value.
@@ -38,7 +39,7 @@ struct SlmodStruct {
 
 /// @brief Compact binary interface artifact (`.slmod`) for partial and incremental builds.
 struct SlmodArtifact {
-  std::uint32_t format_version = 4;          ///< Binary schema version.
+  std::uint32_t format_version = 5;          ///< Binary schema version.
   std::string module_name = {};              ///< Canonical module identifier.
   std::uint64_t source_hash = 0;             ///< FNV-1a 64-bit hash of module sources.
   std::vector<SlmodStruct> structs = {};     ///< Public exported structs.

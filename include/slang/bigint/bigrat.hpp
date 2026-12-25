@@ -123,6 +123,12 @@ public:
   /// @return Reduced quotient, or BigIntError::DivisionByZero.
   [[nodiscard]] std::expected<BigRat, BigIntError> checked_div(const BigRat& rhs) const;
 
+  /// @brief Computes what is left of `*this / rhs` when the quotient is cut to a whole number. It
+  ///        has the sign of `*this`.
+  /// @param rhs Non-zero divisor.
+  /// @return The exact remainder, or `DivisionByZero`.
+  [[nodiscard]] std::expected<BigRat, BigIntError> checked_mod(const BigRat& rhs) const;
+
   /// @brief Raises `*this` to any signed integer exponent (negative powers take reciprocal).
   /// @param exponent Signed 64-bit exponent.
   /// @return Exact rational power, or BigIntError::DivisionByZero for `0^negative`.

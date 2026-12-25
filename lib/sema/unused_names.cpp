@@ -152,7 +152,8 @@ void UnusedNames::note_params(const ast::FunDecl& decl, const HirFunction& fn) {
 }
 
 void UnusedNames::report(std::span<const ast::Program* const> programs,
-                         std::span<const ImportedModule> imports) {
+                         std::span<const ImportedModule> imports,
+                         std::span<const std::string> names_elsewhere) {
   // Beside an error, what is unused is rarely news, and never shown.
   if (sema_.diag_.has_errors())
     return;
@@ -190,7 +191,7 @@ void UnusedNames::report(std::span<const ast::Program* const> programs,
                                          c.name));
     }
   };
-  check(programs, {}, sema_.mod_.name);
+  check(programs, names_elsewhere, sema_.mod_.name);
   for (const ImportedModule& imported : imports)
     check(imported.programs, imported.test_names, imported.canonical_name);
 }

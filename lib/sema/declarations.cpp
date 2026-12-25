@@ -100,6 +100,7 @@ void ModuleAnalyzer::pass1_index_symbols(std::span<const ast::Program* const> pr
     index_imports(prog);
     index_program_items(prog, {});
   }
+  check_types_named_like_modules(imports);
 
   for (const auto& imp : imports) {
     for (const ast::Program* prog : imp.programs)
@@ -147,6 +148,25 @@ void ModuleAnalyzer::pass1_index_symbols(std::span<const ast::Program* const> pr
     cur_module_prefix_.clear();
   }
   check_repeated_externs();
+}
+
+void ModuleAnalyzer::check_types_named_like_modules(std::span<const ImportedModule> imports) {
+  for (const auto& imp : imports) {
+    const auto report = [&](const auto& declarations) {
+      const auto found = declarations.find(imp.canonical_name);
+      if (found == declarations.end())
+        return;
+      report_once(Code::S0001,
+                  support::format("'{}' is also the name of a module", found->second->name),
+                  found->second->span,
+                  support::format("'{}.x' would mean something in the module and in the type; "
+                                  "types are usually written like 'ShapeArea'",
+                                  imp.canonical_name));
+    };
+    report(struct_decls_);
+    report(enum_decls_);
+    report(interface_decls_);
+  }
 }
 
 void ModuleAnalyzer::check_repeated_externs() {

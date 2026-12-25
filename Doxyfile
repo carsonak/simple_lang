@@ -124,7 +124,7 @@ WARN_LOGFILE           =
 #---------------------------------------------------------------------------
 # Configuration options related to the input files
 #---------------------------------------------------------------------------
-INPUT                  = include lib tools docs README.md benchmarks/kernels/README.md
+INPUT                  = include lib tools docs README.md CONTRIBUTING.md SECURITY.md benchmarks/kernels/README.md
 INPUT_ENCODING         = UTF-8
 INPUT_FILE_ENCODING    =
 FILE_PATTERNS          = *.hpp *.cpp *.h *.md

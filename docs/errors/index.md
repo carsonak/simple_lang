@@ -39,6 +39,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0017](P0017.md) | '...' that cannot stand here |
 | [P0018](P0018.md) | operator that a type cannot define |
 | [P0019](P0019.md) | program nested too deeply |
+| [P0020](P0020.md) | sign in front of a power |
 
 ## Modules
 
@@ -114,6 +115,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0065](S0065.md) | struct in an extern signature without '@[layout(C)]' |
 | [S0066](S0066.md) | pointer that only reads made into one that writes |
 | [S0067](S0067.md) | value that cannot be passed to another language |
+| [S0068](S0068.md) | comparison or hash that waits |
 
 ## Warnings
 

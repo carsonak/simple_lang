@@ -43,6 +43,7 @@ std::vector<fs::path> search_directories(const std::string& target) {
   if (const auto exe_dir = get_self_exe_dir(); !exe_dir.empty()) {
     bases.push_back(exe_dir / "../../lib");
     bases.push_back(exe_dir / "../lib");
+    bases.push_back(exe_dir / kInstalledFiles);
   }
   if (target.empty())
     return bases;

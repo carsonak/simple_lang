@@ -85,12 +85,23 @@ std::vector<std::filesystem::path> local_roots(const ModuleSearchConfig& cfg) {
       root = cfg.project_root / root;
     roots.push_back(std::move(root));
   }
-  if (!cfg.manifest.entry.empty() && !cfg.project_root.empty())
-    roots.push_back(cfg.project_root / cfg.manifest.entry);
+  if (!cfg.project_root.empty()) {
+    const auto entry = entry_of(cfg);
+    std::error_code ec;
+    roots.push_back(std::filesystem::is_regular_file(entry, ec) ? entry.parent_path() : entry);
+  }
   return roots;
 }
 
 } // namespace
+
+std::filesystem::path entry_of(const ModuleSearchConfig& cfg) {
+  if (!cfg.manifest.entry.empty())
+    return (cfg.project_root / cfg.manifest.entry).lexically_normal();
+  std::error_code ec;
+  auto usual = cfg.project_root / "src";
+  return std::filesystem::is_directory(usual, ec) ? usual : cfg.project_root;
+}
 
 std::expected<std::vector<std::filesystem::path>, std::string>
 discover_module_files(const std::filesystem::path& dir, bool with_tests) {

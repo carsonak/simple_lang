@@ -175,11 +175,20 @@ std::unique_ptr<HirExpr> OperatorMethods::lower_deref(std::unique_ptr<HirExpr>& 
   return pointed_at(call(own.name, std::move(args), span));
 }
 
+void OperatorMethods::take_mut(HirExpr& value) {
+  const auto& kind = sema_.mod_.types.get(value.type).kind;
+  const auto* pointer = std::get_if<PointerType>(&kind);
+  const auto* slice = std::get_if<SliceType>(&kind);
+  if (((pointer != nullptr && pointer->is_mut) || (slice != nullptr && slice->is_mut)) &&
+      calls_operator(value))
+    make_writable(value);
+}
+
 void OperatorMethods::make_writable(HirExpr& place) {
   auto& types = sema_.mod_.types;
   if (auto* field = std::get_if<HirField>(&place.kind)) {
-    // What a pointer leads to does not depend on where the pointer is.
-    if (!field->auto_deref && field->target != nullptr)
+    // What a pointer leads to does not depend on where the pointer is, unless a type gives it.
+    if (field->target != nullptr && (!field->auto_deref || calls_operator(*field->target)))
       make_writable(*field->target);
     return;
   }
@@ -202,7 +211,7 @@ void OperatorMethods::make_writable(HirExpr& place) {
     return;
   }
   if (auto* deref = std::get_if<HirDeref>(&place.kind)) {
-    if (deref->target != nullptr && finding_call(*deref->target) != nullptr)
+    if (deref->target != nullptr && calls_operator(*deref->target))
       make_writable(*deref->target);
     return;
   }

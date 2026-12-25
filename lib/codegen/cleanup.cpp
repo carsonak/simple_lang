@@ -84,7 +84,7 @@ void CleanupEmitter::bind_borrowed(LocalId id, llvm::Value* ptr, llvm::Align ali
   llvm::Type* ty = e_.lower_type(loc.type);
   if (ty->isVoidTy())
     return;
-  if (!loc.needs_drop && type_needs_drop(e_.hir_, loc.type)) {
+  if (loc.names_place || (!loc.needs_drop && type_needs_drop(e_.hir_, loc.type))) {
     alias_local(id, ptr);
     return;
   }

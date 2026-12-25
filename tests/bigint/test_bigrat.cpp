@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
+
 using slang::BigInt;
 using slang::BigIntError;
 using slang::BigRat;
@@ -30,4 +32,25 @@ TEST_CASE("BigRat maintains exact reduced fractions and exact arithmetic", "[big
   CHECK(frac.checked_pow(-2).value().to_string() == "9/4");
   CHECK(BigRat(0).checked_pow(-1).error() == BigIntError::DivisionByZero);
   CHECK(BigRat::make(BigInt(1), BigInt(0)).error() == BigIntError::DivisionByZero);
+}
+
+TEST_CASE("BigRat remainder is what a whole number of divisors leaves", "[bigint][bigrat]") {
+  const auto rat = [](std::int64_t num, std::int64_t den) {
+    return BigRat::make(BigInt(num), BigInt(den)).value();
+  };
+  CHECK(rat(7, 2).checked_mod(rat(2, 3)).value() == rat(1, 6));
+  CHECK(rat(-7, 2).checked_mod(rat(2, 3)).value() == rat(-1, 6));
+  CHECK(rat(7, 2).checked_mod(rat(-2, 3)).value() == rat(1, 6));
+  CHECK(rat(1, 3).checked_mod(rat(1, 2)).value() == rat(1, 3));
+  CHECK(rat(3, 2).checked_mod(rat(1, 2)).value().is_zero());
+  CHECK(rat(1, 2).checked_mod(BigRat{}).error() == BigIntError::DivisionByZero);
+  for (std::int64_t a = -9; a <= 9; ++a) {
+    for (std::int64_t b = 1; b <= 5; ++b) {
+      const BigRat left = rat(a, 4);
+      const BigRat right = rat(b, 3);
+      const BigRat rest = left.checked_mod(right).value();
+      const BigRat whole(left.checked_div(right).value().trunc());
+      CHECK(whole * right + rest == left);
+    }
+  }
 }

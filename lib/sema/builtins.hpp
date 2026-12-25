@@ -70,6 +70,14 @@ public:
                                                           const ast::CallExpr& call,
                                                           source::SourceSpan span);
 
+  /// @brief Lowers `slice.split_at(n)`.
+  /// @param slice The slice. One of a container that may change gives parts that may change.
+  /// @param call Call as written.
+  /// @param span Span of the call.
+  /// @return The call that gives both parts as a tuple.
+  std::unique_ptr<hir::HirExpr> lower_split(std::unique_ptr<hir::HirExpr> slice,
+                                            const ast::CallExpr& call, source::SourceSpan span);
+
   /// @brief Lowers the methods of built-in types, such as `.len()` on a slice.
   /// @param recv Lowered receiver; taken only when a method is found.
   /// @param recv_ty Type of the receiver, behind a pointer if it is one.

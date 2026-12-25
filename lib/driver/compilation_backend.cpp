@@ -201,7 +201,9 @@ int Compilation::run_with_objects(const hir::HirModule& hir, codegen::EmitOption
 
 int Compilation::run_built(const hir::HirModule& hir, const codegen::EmitOptions& emit_opts,
                            const std::filesystem::path& directory) {
-  const auto exe = cached_executable(directory, buffer_.name(), code_options());
+  // With and without the files beside it, a file is a different program.
+  const auto exe = cached_executable(directory, buffer_.name(),
+                                     code_options() + (options_.alone ? " alone" : ""));
   std::error_code ec;
   std::filesystem::create_directories(exe.parent_path(), ec);
 
@@ -255,7 +257,10 @@ int Compilation::write_object(const hir::HirModule& hir, llvm::Module& module) {
     return fail("obj", res.error());
   std::filesystem::path interface = object;
   interface.replace_extension(".slmod");
-  const auto slmod = module::extract_slmod(hir, module::compute_source_hash(buffer_.content()));
+  std::string text(buffer_.content());
+  for (std::size_t i = 0; i < modules_.own.size(); ++i) // The program's own files come first.
+    text += modules_.buffers[i]->content();
+  const auto slmod = module::extract_slmod(hir, module::compute_source_hash(text));
   if (auto res = module::write_slmod_file(slmod, interface); !res)
     return fail("slmod", res.error());
   return 0;

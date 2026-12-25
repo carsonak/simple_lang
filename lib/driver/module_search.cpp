@@ -56,8 +56,11 @@ module::ModuleSearchConfig build_search_config(const std::filesystem::path& entr
     cfg.std_root = std::filesystem::path(env_std);
   } else {
     const auto exe_dir = get_self_exe_dir();
+    const auto installed = exe_dir / kInstalledFiles / "std";
     if (!exe_dir.empty() && std::filesystem::exists(exe_dir / "../../std", ec)) {
       cfg.std_root = std::filesystem::weakly_canonical(exe_dir / "../../std", ec);
+    } else if (!exe_dir.empty() && std::filesystem::exists(installed, ec)) {
+      cfg.std_root = std::filesystem::weakly_canonical(installed, ec);
     } else if (!cfg.project_root.empty() && std::filesystem::exists(cfg.project_root / "std", ec)) {
       cfg.std_root = cfg.project_root / "std";
     } else if (std::filesystem::exists(SLANG_SOURCE_STD_DIR, ec)) {

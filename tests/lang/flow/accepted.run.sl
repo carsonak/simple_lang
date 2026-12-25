@@ -17,5 +17,5 @@ fun main() {
     const xs = [1, 2];
     println(find(xs[..], 2));
     println(find(xs[..], 5));
-    println(f"{2 + 3 * 2 ** 3 ** 2} {-2 ** 2} {1 | 2 & 3 ^ 1} {1 << 2 + 1} {not true or true} {-1 as u8 - 1} {wrap(127)}");
+    println(f"{2 + 3 * 2 ** 3 ** 2} {(-2) ** 2} {1 | 2 & 3 ^ 1} {1 << 2 + 1} {not true or true} {-1 as u8 - 1} {wrap(127)}");
 }

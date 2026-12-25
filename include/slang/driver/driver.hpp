@@ -83,6 +83,7 @@ struct DriverOptions {
   codegen::Sanitizer sanitizer = codegen::Sanitizer::None;  ///< `--asan` or `--race`.
   diag::ErrorFormat error_format = diag::ErrorFormat::Full; ///< `--error-format`.
   bool deny_warnings = false; ///< `--deny-warnings`: a warning fails like an error.
+  bool alone = false;         ///< `--alone`: leave out the other files of the folder.
   bool allow_unused = false;  ///< `--allow-unused`: `build` goes on past unused names.
   bool check_deps = false;    ///< `--check-deps`: also check imported foreign module bodies.
   codegen::OptLevel opt_level = codegen::OptLevel::O0; ///< `-O0` to `-O3`.

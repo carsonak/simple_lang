@@ -42,9 +42,23 @@ public:
 
   /// @brief Loads what the entry file needs, however indirectly.
   /// @param entry Parsed entry file.
-  void run(const ast::Program& entry) {
+  /// @param beside The other files of the program.
+  void run(const ast::Program& entry, ProgramFiles beside) {
     module::ModuleNode root{.name = std::string(kEntryModule)};
     add_imports(root, entry);
+    for (const auto& path : beside.shared) {
+      auto file =
+          parse_file(path, static_cast<std::uint32_t>(out_.buffers.size() + 1), diag_, logger_);
+      if (!file) {
+        diag_.report(diag::Code::M0001, std::move(file.error()), {.start = entry.span.start});
+        continue;
+      }
+      out_.own.push_back(&file->tree->program);
+      add_imports(root, file->tree->program);
+      out_.buffers.push_back(std::move(file->text));
+      out_.parsed.push_back(std::move(file->tree));
+    }
+    out_.names_elsewhere = std::move(beside.names_elsewhere);
     load_all(std::move(root));
   }
 
@@ -115,9 +129,8 @@ private:
     const bool with_tests = tested != test_directories_.end();
     const std::expected<std::filesystem::path, std::string> dir =
         with_tests ? tested->second : module::resolve_import_directory(import.to, cfg_);
-    auto files = dir.and_then([&](const std::filesystem::path& path) {
-      return module::discover_module_files(path, with_tests);
-    });
+    auto files = dir.and_then(
+        [&](const std::filesystem::path& path) { return files_of_module(path, with_tests); });
     const bool foreign = !with_tests && dir && is_foreign(*dir, cfg_);
     if (files) {
       node.directory = *dir;
@@ -137,6 +150,22 @@ private:
     if (!with_tests && !foreign && dir)
       read_test_names(import.to, *dir);
     graph_[import.to] = std::move(node);
+  }
+
+  /// @brief Lists the files of a module.
+  /// @param folder Its folder.
+  /// @param with_tests Whether its test files count.
+  /// @return The files without a program's own, when the folder has several programs; or why it
+  ///         cannot be read.
+  static std::expected<std::vector<std::filesystem::path>, std::string>
+  files_of_module(const std::filesystem::path& folder, bool with_tests) {
+    auto files = module::discover_module_files(folder, with_tests);
+    if (!files || !with_tests)
+      return files;
+    if (const auto programs = programs_in(folder); programs && programs->size() > 1)
+      std::erase_if(*files,
+                    [&](const auto& path) { return std::ranges::contains(*programs, path); });
+    return files;
   }
 
   /// @brief Adds a file to what was loaded, and its imports to the queue.
@@ -226,11 +255,12 @@ private:
 
 } // namespace
 
-void load_imported_modules(const ast::Program& entry_prog, const std::filesystem::path& entry_dir,
-                           std::string_view std_override, support::Logger* logger,
-                           diag::DiagnosticEngine& diag, LoadedModules& out) {
+void load_imported_modules(const ast::Program& entry_prog, ProgramFiles beside,
+                           const std::filesystem::path& entry_dir, std::string_view std_override,
+                           support::Logger* logger, diag::DiagnosticEngine& diag,
+                           LoadedModules& out) {
   const auto cfg = build_search_config(entry_dir, std_override);
-  ModuleLoader(cfg, logger, diag, out).run(entry_prog);
+  ModuleLoader(cfg, logger, diag, out).run(entry_prog, std::move(beside));
 }
 
 void load_test_modules(std::span<const TestModule> tests, const module::ModuleSearchConfig& cfg,

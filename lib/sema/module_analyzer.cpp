@@ -29,6 +29,7 @@
 #include "slang/support/logger.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -56,7 +57,8 @@ ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEng
 }
 
 HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
-                              std::span<const ImportedModule> imports) {
+                              std::span<const ImportedModule> imports,
+                              std::span<const std::string> names_elsewhere) {
   support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema, "analyze_module");
   cached_foreign_summaries_.clear();
   for (const auto& imp : imports) {
@@ -71,7 +73,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
   operators.check_declared(struct_decls_, struct_name_to_type_);
   operators.check_declared(enum_decls_, enum_name_to_type_);
   pass2_lower_bodies();
-  UnusedNames(*this).report(programs, imports);
+  UnusedNames(*this).report(programs, imports, names_elsewhere);
   check_finite_layouts();
   check_packed_structs();
   check_types(
@@ -131,6 +133,7 @@ void ModuleAnalyzer::pass2_lower_bodies() {
       fn.is_cached_foreign = true;
       fn.allocates = sum_it->second.allocates;
       fn.is_suspending = sum_it->second.is_suspending;
+      fn.waits = sum_it->second.waits;
       fn.has_loop = sum_it->second.has_loop;
       fn.hides_region = sum_it->second.hides_region;
       fn.hides_one_coroutine = sum_it->second.hides_one_coroutine;
@@ -210,6 +213,7 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name) {
                                  requested_at_.value_or(sig.ast->span));
   }
   fn.is_suspending = has_mark(sig.ast->attrs, "suspends");
+  fn.waits = fn.is_suspending;
   fn.ret_type = sig.ret_type;
   fn.span = sig.ast->span;
   if (sig.ast->is_extern)
@@ -431,39 +435,75 @@ void ModuleAnalyzer::propagate_call_graph_effects() {
 
   // Who destroys a value may have to wait too: at the end of a variable's scope, or where a
   // container destroys its elements.
-  const auto may_wait = [&](const std::string& name) {
-    const auto it = name_to_idx.find(name);
-    return it != name_to_idx.end() && mod_.functions[it->second].is_suspending;
-  };
-  const auto waits_to_drop = [&](const HirFunction& fn) {
-    bool found = std::ranges::any_of(fn.locals, [&](const HirLocal& local) {
-      return local.needs_drop && dropping_may_wait(mod_, local.type, may_wait);
-    });
-    for_each_expression(fn.body.get(), [&](const HirExpr& expr) {
-      const auto* call = std::get_if<HirCall>(&expr.kind);
-      if (found || call == nullptr || call->args.empty())
-        return;
-      if (call->callee_name == "$slang_drop_in_place")
-        found = dropping_may_wait(mod_, call->type_arg, may_wait);
-      else if (call->callee_name == "$slang_drop")
-        found = dropping_may_wait(mod_, call->args[0]->type, may_wait);
-    });
-    return found;
-  };
-  for (bool more = true; more;) {
-    more = false;
-    spread(call_edges_, &HirFunction::is_suspending);
-    for (HirFunction& fn : mod_.functions) {
-      if (fn.is_suspending || fn.is_extern || fn.body == nullptr)
-        continue;
-      fn.is_suspending = waits_to_drop(fn);
-      more = more || fn.is_suspending;
+  const auto spread_waiting = [&](bool HirFunction::* effect) {
+    const auto may_wait = [&](const std::string& name) {
+      const auto it = name_to_idx.find(name);
+      return it != name_to_idx.end() && mod_.functions[it->second].*effect;
+    };
+    const auto waits_to_drop = [&](const HirFunction& fn) {
+      bool found = std::ranges::any_of(fn.locals, [&](const HirLocal& local) {
+        return local.needs_drop && dropping_may_wait(mod_, local.type, may_wait);
+      });
+      for_each_expression(fn.body.get(), [&](const HirExpr& expr) {
+        const auto* call = std::get_if<HirCall>(&expr.kind);
+        if (found || call == nullptr || call->args.empty())
+          return;
+        if (call->callee_name == "$slang_drop_in_place")
+          found = dropping_may_wait(mod_, call->type_arg, may_wait);
+        else if (call->callee_name == "$slang_drop")
+          found = dropping_may_wait(mod_, call->args[0]->type, may_wait);
+      });
+      return found;
+    };
+    for (bool more = true; more;) {
+      more = false;
+      spread(call_edges_, effect);
+      for (HirFunction& fn : mod_.functions) {
+        if (fn.*effect || fn.is_extern || fn.body == nullptr)
+          continue;
+        fn.*effect = waits_to_drop(fn);
+        more = more || fn.*effect;
+      }
     }
-  }
+  };
+  spread_waiting(&HirFunction::waits);
+  for (HirFunction& fn : mod_.functions)
+    fn.is_suspending = fn.is_suspending || fn.waits;
+  spread_waiting(&HirFunction::is_suspending);
+  check_waiting_operators();
 
   for (const auto& fn : mod_.functions) {
     if (const auto sit = fn_sigs_.find(fn.name); sit != fn_sigs_.end())
       sit->second.is_suspending = fn.is_suspending;
+  }
+}
+
+void ModuleAnalyzer::check_waiting_operators() {
+  const auto is_waiting_question = [](const HirFunction& fn) {
+    static constexpr std::array<std::string_view, 4> kQuestions{".op ==", ".op <=>", ".op hash",
+                                                                ".op borrow"};
+    return fn.waits && std::ranges::any_of(kQuestions, [&fn](std::string_view question) {
+             return fn.name.ends_with(question);
+           });
+  };
+  std::set<std::string_view> waiting;
+  for (const HirFunction& fn : mod_.functions) {
+    if (is_waiting_question(fn))
+      waiting.insert(fn.name);
+  }
+  for (const HirFunction& fn : mod_.functions) {
+    if (!waiting.contains(fn.name) || fn.is_cached_foreign)
+      continue;
+    // A list whose elements wait to be compared is not to blame.
+    const auto called = call_edges_.find(fn.name);
+    if (called != call_edges_.end() &&
+        std::ranges::any_of(called->second,
+                            [&](const std::string& name) { return waiting.contains(name); }))
+      continue;
+    const std::string_view method = std::string_view(fn.name).substr(fn.name.rfind(".op ") + 1);
+    report_once(Code::S0068, support::format("'{}' waits for something", method), fn.span,
+                "maps and sorting call it, and cannot stop in the middle: take what it needs "
+                "before the values are compared");
   }
 }
 

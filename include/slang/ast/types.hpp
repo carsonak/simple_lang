@@ -42,6 +42,7 @@ struct ArrayType {
 struct FunType {
   std::span<const TypeNode*> params; ///< Parameter types.
   const TypeNode* ret = nullptr;     ///< Optional return type (`nullptr` means `void`).
+  std::span<Attribute> attrs = {};   ///< Marks, as `@[coroutines(any)]`.
 };
 
 /// @brief Tuple type (`(A, B)` or unit `()`).

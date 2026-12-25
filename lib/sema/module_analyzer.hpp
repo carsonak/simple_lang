@@ -43,9 +43,11 @@ public:
   /// @brief Analyzes the module and lowers it to HIR.
   /// @param programs Parsed files of the module.
   /// @param imports Modules it can refer to.
+  /// @param names_elsewhere Names, in order, that count as used.
   /// @return The lowered module; only usable when no error was reported.
   HirModule run(std::span<const ast::Program* const> programs,
-                std::span<const ImportedModule> imports = {});
+                std::span<const ImportedModule> imports = {},
+                std::span<const std::string> names_elsewhere = {});
 
   /// @brief Checks the body of every generic function where it is written, with its type parameters
   ///        standing for unknown types.
@@ -180,6 +182,10 @@ public:
   /// @param prefix Name of its module; empty for the program.
   void register_fun_decl(const ast::FunDecl* decl, std::string_view prefix = {});
 
+  /// @brief Refuses a type with the full name of a module, as `a.b.c` could then mean both.
+  /// @param imports The modules, whose types are already known.
+  void check_types_named_like_modules(std::span<const ImportedModule> imports);
+
   /// @brief Reports declarations of an `extern` function that disagree about its types (S0001).
   ///        There is only one function of the name, so one of them must be wrong.
   void check_repeated_externs();
@@ -205,6 +211,11 @@ public:
   /// @brief Reports a `drop`, `fmt` or `repr` that cannot be called the way the language calls it.
   /// @param sig Method with its types.
   void check_called_by_language(const FnSig& sig);
+
+  /// @brief Reports `op ==`, `op <=>`, `op hash` and `op borrow` that wait: whoever compares values
+  ///        cannot be stopped or cancelled there. Knows only after propagate_call_graph_effects()
+  ///        which functions wait.
+  void check_waiting_operators();
 
   // declaration_contents.cpp
 

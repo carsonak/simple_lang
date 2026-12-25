@@ -6,6 +6,11 @@
 
 - A `slang.toml` manifest at the workspace root defines package name, toolchain edition, module search paths, and dependencies.
 - Every `.sl` file in a directory shares the same module namespace; symbols are indexed across a **two-pass frontend** so functions, structs, and constants may reference each other regardless of declaration order inside the module. <!-- rule: module.order accept-only -->
+- **A program** is a file with a `fun main`, together with the files of its directory that have none. Several programs may share a directory: each uses the files without a `main`, and none sees what the others declare. <!-- rule: module.program -->
+  - `slangc run`, `build` and `check` take the file of a program or its directory, which `run` and `build` accept only if it has one program. Without an argument, they take what `entry` in the `[package]` table of `slang.toml` names, a file or a directory; without `entry`, that is the directory `src` beside `slang.toml` if there is one, else that of `slang.toml`.
+  - `check` takes every program of a directory, or the directory as a module when it has none. A file without a `main` stands for its directory.
+  - `--alone` leaves out the other files of the directory. Standard input (`-`) is always alone.
+  - A name of a shared file that only another program or a test of the directory uses is not unused.
 - **Tests** are functions marked `@[test]` in files named `*_test.sl`. These files belong to the module of their directory, so tests reach its private names, but only `slangc test` compiles them. <!-- rule: test.files -->
   - A test has no parameters or type parameters and returns nothing or a `Result` (`S0045`). It fails when it stops, or returns an `Err`. With `@[traps("RT0010")]` it passes only if it stops with that code. <!-- rule: test.form -->
   - **`check(condition)`** and `check(condition, msg: text)` are like `assert`, with the same message, but the test goes on. A test in which a `check` did not hold fails at its end, even if it stops with the code in `@[traps]`. The compiler knows `check` only in files named `*_test.sl` (`S0045`), and a function of that name in the module comes first. <!-- rule: test.check -->
@@ -13,6 +18,7 @@
 - Imports form an **acyclic module DAG**; circular module imports are rejected (`M0002`). <!-- rule: module.cycle -->
 - A name from `import` counts in its own file only: each file imports what it uses, and may call a module something else with `import a.b as c;`. Two imports of one file cannot share a name (`S0001`). <!-- rule: module.alias -->
 - `Option`, `Result`, `Ordering`, and `FmtBuf` need no import. A declaration of the same name comes first; `core.Option`, after `import std.core;`, always means the one in `std.core`. <!-- rule: module.prelude -->
+- **A type cannot have the full name of a module** (`S0001`): with a type `area` in the module `shapes` and a module `shapes.area`, `shapes.area.x` could mean two things. <!-- rule: module.type_name -->
 - A module sees its own names, its imports, and the built-in names. It does not see what the program that imports it declares. <!-- rule: module.own -->
 - **Only `pub` names leave a module.** Functions, types, interfaces, constants, methods and fields without `pub` are private to the module, whichever of its files declares them (`S0051`). `Type.{ ... }` in another module needs every field to be `pub`, and `Type(...)` a `pub` `new`. `Type()` without arguments gives the zero value of a type that has no `new`, private fields included. The variants of a `pub` enum are public. The body of a generic function may use the private names of its own module, whoever calls it, and a private method still makes its type fit an interface. <!-- rule: module.private -->
 - An import that names no module (`M0001`) is reported where it stands. <!-- rule: module.import -->

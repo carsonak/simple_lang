@@ -134,7 +134,7 @@ void IrEmitter::emit_error_status(llvm::Value* res, TypeId type, std::uint32_t e
     Formatting(*this).emit_append_cstr(buf, "error: ");
     llvm::Value* payload = builder_.CreateLoad(lower_type(err->payload[0]),
                                                enum_payload_ptr(place, enum_id, err->tag, 0));
-    Formatting(*this).emit_value_to_fmt_buf(buf, payload, err->payload[0], false);
+    Formatting(*this).emit_value_to_fmt_buf(buf, payload, err->payload[0], Shown::Plain);
     Formatting(*this).end_print(buf, true, true);
     CleanupEmitter(*this).end_statement(depth);
   }

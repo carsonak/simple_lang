@@ -44,16 +44,22 @@ struct CommandInfo {
 
 /// @brief The commands, in the order of the help.
 inline constexpr std::array kCommands{
-    CommandInfo{"run", Command::Run, "<file> [-- <args>]",
+    CommandInfo{"run", Command::Run, "[<file>|<folder>] [-- <args>]",
                 "Run a program; exits with the status of its main()",
-                "Compiles the program in memory and runs it. Arguments after '--' "
+                "Compiles the program and runs it. A program is a file with a "
+                "'fun main', together with the files of its folder that have none. "
+                "For a folder, runs the only program there; without an argument, "
+                "the one that 'entry' in slang.toml names. Arguments after '--' "
                 "go to the program."},
-    CommandInfo{"build", Command::Build, "[<file>]", "Make an executable, or what --emit names",
-                "Without a file, builds main.sl in the entry directory that "
-                "slang.toml names. Text that --emit names goes to standard output "
-                "unless -o names a file (-o - is standard output)."},
-    CommandInfo{"check", Command::Check, "<files>",
-                "Report errors and warnings without making anything", ""},
+    CommandInfo{
+        "build", Command::Build, "[<file>|<folder>]", "Make an executable, or what --emit names",
+        "Finds the program as 'slangc run' does. Text that --emit names goes to standard output "
+        "unless -o names a file (-o - is standard output)."},
+    CommandInfo{"check", Command::Check, "[<files>|<folders>]",
+                "Report errors and warnings without making anything",
+                "Checks every program of a folder, or the folder as a module when "
+                "it has none. Without an argument, checks what 'entry' in "
+                "slang.toml names."},
     CommandInfo{"test", Command::Test, "[<paths>]", "Run the functions marked @[test]",
                 "Runs the tests in the files *_test.sl of these directories, or of "
                 "the whole project, each in a process of its own."},
@@ -127,6 +133,8 @@ inline constexpr std::array kOptions{
     OptionInfo{"--error-format", "full|short", kCompiling,
                "'short' prints each error on one line, for tools"},
     OptionInfo{"--deny-warnings", "", kCompiling, "Fail when there is a warning, as for an error"},
+    OptionInfo{"--alone", "", bit(Command::Run) | bit(Command::Build) | bit(Command::Check),
+               "Leave out the other files of the folder"},
     OptionInfo{"--allow-unused", "", bit(Command::Build), "Build although a name is never used"},
     OptionInfo{"--check-deps", "", kCompiling,
                "Also type- and borrow-check imported std/package bodies"},

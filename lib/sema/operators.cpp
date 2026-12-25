@@ -69,7 +69,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& 
   }
 
   if (u.op == ast::UnaryOp::Wait) {
-    cur_fn_->is_suspending = true;
+    cur_fn_->waits = true;
     auto inner = lower_expr(u.operand, kInvalidTypeId);
     TypeId res_ty = inner->type;
     if (const auto* tt = std::get_if<TaskType>(&mod_.types.get(inner->type).kind)) {
@@ -83,7 +83,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& 
   }
 
   if (u.op == ast::UnaryOp::ChanRecv) {
-    cur_fn_->is_suspending = true;
+    cur_fn_->waits = true;
     auto inner = lower_expr(u.operand, kInvalidTypeId);
     TypeId res_ty = mod_.types.error_ty();
     if (const auto* ct = std::get_if<ChanType>(&mod_.types.get(inner->type).kind)) {
@@ -206,8 +206,8 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                         (lhs == mod_.types.bool_ty() && op != Shl && op != Shr));
   } else if (op == Pow && lhs == mod_.types.bigint_ty()) {
     ok = mod_.types.is_integer(rhs);
-  } else if ((op == Pow || op == Mod) && is_big) {
-    ok = op == Mod && lhs == rhs && lhs == mod_.types.bigint_ty();
+  } else if (op == Pow && is_big) {
+    ok = false;
   } else {
     ok = lhs == rhs && mod_.types.is_numeric(lhs);
   }

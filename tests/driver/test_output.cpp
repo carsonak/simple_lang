@@ -3,7 +3,14 @@
 
 #include "std_program.hpp"
 
+#include "slang/support/format.hpp"
+
 #include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
 
 TEST_CASE("Printed text comes before what follows it on stderr", "[driver][output]") {
   // All of it goes to one file, as in the log of a server.
@@ -106,4 +113,60 @@ TEST_CASE("A trap names the line of the statement that failed", "[driver][output
 })SL",
                         "(./program 2> err; grep -q 'main.sl:3:' err || "
                         "{ cat err; exit 1; })") == 0);
+}
+
+TEST_CASE("A value shown as code makes the same value again", "[driver][output]") {
+  const std::string head = R"SL(import std.collections;
+import std.core;
+import std.sync;
+import std.time;
+enum Place![T] { Here(T), Away, }
+struct Point { x: i64; at: Place![i64]; name: String; }
+fun main() {
+)SL";
+  const std::vector<std::string> values{
+      "collections.Vec![i64]()",
+      "collections.Vec.from([1 as u8, 200])",
+      R"SL(collections.Vec.from([collections.Vec.from(["a\n", "\""]), collections.Vec![str]()]))SL",
+      R"SL(collections.Vec.from([String("own")]))SL",
+      R"SL(collections.List.from([1, "a", 'b', 2.5, true]))SL",
+      R"SL(collections.ByteBuf.from(b"hi"))SL",
+      "collections.ByteBuf()",
+      "collections.Deque.from([1.0, 0.1])",
+      "collections.BinaryHeap.from([1, 5, 3])",
+      R"SL(collections.HashMap.from([(String("k"), collections.Vec.from([1]))]))SL",
+      "collections.HashMap![i64, bool]()",
+      "collections.HashSet.from(['x'])",
+      R"SL(Point.{ x: 1, at: Place![i64].Here(2), name: String("n") })SL",
+      "Place![f32].Away",
+      R"SL(Option![(i64, str)].Some((1, "t")))SL",
+      "core.Rc(core.Owned(5))",
+      "sync.Arc(sync.Atomic![u32](initial: 7))",
+      "core.RefCell(core.Cell('c'))",
+      "[time.millis(5), time.nanos(-1)]",
+  };
+  const auto program = [&](const std::vector<std::string>& expressions) {
+    std::string out = head;
+    for (std::size_t i = 0; i < expressions.size(); ++i) {
+      const std::string name = "v" + std::to_string(i);
+      out += slang::support::format("    const {0} = {1};\n    println(f\"{{{0}:r}}\");\n", name,
+                                    expressions[i]);
+    }
+    return out + "}\n";
+  };
+  const auto lines_of = [&](const std::string& name, const std::vector<std::string>& expressions) {
+    const auto path = std::filesystem::temp_directory_path() / (name + ".txt");
+    INFO(program(expressions));
+    CHECK(run_std_program(name, program(expressions), "./program > " + path.string()) == 0);
+    std::ifstream in(path);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(in, line);)
+      lines.push_back(line);
+    in.close();
+    std::filesystem::remove(path);
+    return lines;
+  };
+  const auto code = lines_of("slang_output_code", values);
+  REQUIRE(code.size() == values.size());
+  CHECK(lines_of("slang_output_code_again", code) == code);
 }

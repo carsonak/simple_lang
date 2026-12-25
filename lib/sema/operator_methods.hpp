@@ -165,6 +165,11 @@ public:
   /// @return The value as a place to read, or null without the operator.
   std::unique_ptr<HirExpr> lower_deref(std::unique_ptr<HirExpr>& target, source::SourceSpan span);
 
+  /// @brief Makes the place writable from which a `*mut T` or `[]mut T` is read to be used as one,
+  ///        as in `all[i].push(1)` for a `Vec![*mut T]`.
+  /// @param value Expression that is used; others stay as they are.
+  void take_mut(HirExpr& value);
+
   /// @brief Makes an expression that will be changed use the operators that allow it: `op []mut`,
   ///        `op [..]mut` and `op deref_mut`.
   ///

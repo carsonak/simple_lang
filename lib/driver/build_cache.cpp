@@ -192,9 +192,9 @@ namespace {
 
 /// @brief Writes what a call of a function from another module depends on, but only its body shows.
 std::string call_text(const hir::HirFunction& fn) {
-  return support::format("{} {} {} {} {} {} {} {}", fn.name, fn.allocates, fn.is_suspending,
-                         fn.has_loop, fn.work_bound, fn.hides_region, fn.hides_one_coroutine,
-                         fn.hides_destructor);
+  return support::format("{} {} {} {} {} {} {} {} {}", fn.name, fn.allocates, fn.is_suspending,
+                         fn.waits, fn.has_loop, fn.work_bound, fn.hides_region,
+                         fn.hides_one_coroutine, fn.hides_destructor);
 }
 
 /// @brief Writes everything about a type that code depends on which keeps, destroys, or calls it.

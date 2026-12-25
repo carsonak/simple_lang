@@ -31,7 +31,7 @@ fun main() {
 
 ```text output
 Rosie is 10 years old
-Animal.{ name: "Rosie", age: 10, weight: 3200 }
+Animal.{ name: "Rosie", age: 10, weight: 3200.0 }
 ```
 
 `Animal` is a type of your own, and `name`, `age` and `weight` are its **fields**. `Animal.{ ... }` makes a value. It names every field, so nobody can mix up the age and the weight, and a forgotten one is an error ([`S0017`](../errors/S0017.md)).

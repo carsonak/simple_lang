@@ -175,9 +175,24 @@ pub struct Deque![T] {
         }
     }
 
-    @[unsafe]
+    /// Writes the elements from front to back: `[1, 2]`.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str("[");
+        for i <- 0..self.length {
+            if i > 0 { buf.write_str(", "); }
+            buf.write_part(self[i].&);
+        }
+        buf.write_str("]");
+    }
+
+    /// Writes the call that makes an equal one: `collections.Deque![i64].from([1, 2])`.
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![Deque![T]]()}(cap: {self.cap})" as str);
+        buf.write_str(f"{type_name![Deque![T]]()}.from([" as str);
+        for i <- 0..self.length {
+            if i > 0 { buf.write_str(", "); }
+            buf.write_code(self[i].&);
+        }
+        buf.write_str("])");
     }
 
     @[unsafe]

@@ -178,6 +178,8 @@ llvm::Value* IrEmitter::emit_binary_values(ast::BinaryOp op, TypeId operand_ty, 
       return bin_call("mul");
     case ast::BinaryOp::Div:
       return bin_call("div");
+    case ast::BinaryOp::Mod:
+      return bin_call("mod");
     default: {
       llvm::Value* cmp = builder_.CreateCall(rt_fn_named(pfx + "cmp"), {lhs, rhs});
       return emit_ordering(op, cmp);

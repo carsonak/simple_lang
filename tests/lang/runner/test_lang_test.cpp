@@ -240,7 +240,8 @@ TEST_CASE("The failing example of an error page prints one of its messages", "[l
 TEST_CASE("BatchWorker compiles multiple requests and recovers from failures", "[lang]") {
   const TestDir dir("slang_batch_worker");
   const fs::path ok_file = dir.write("ok.sl", "fun f() -> i64 { return 1; }\n");
-  const fs::path bad_file = dir.write("bad.sl", "fun f() -> i64 { return true; }\n");
+  // Beside ok.sl, it would belong to the same module.
+  const fs::path bad_file = dir.write("bad/bad.sl", "fun f() -> i64 { return true; }\n");
 
   BatchWorker worker(SLANG_TEST_SLANGC);
   const std::vector<std::string> ok_args{SLANG_TEST_SLANGC, "check", ok_file.string()};

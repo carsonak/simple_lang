@@ -1,19 +1,15 @@
-//@ rule: type.immutable
-//@ rule: ref.pattern
+//@ rule: ref.pattern_var
+// `if var` makes variables of its own, so the value stays as it was.
 enum E { A(i64), B(String) }
-fun change(e: *mut E) { if var E.B(s) = e.* { s.push_str(" by pointer"); } }
+struct Two { a: i64; b: i64; }
 fun make() -> E { return E.B(String("new")); }
 fun main() {
-    var e = E.B(String("text"));
-    if var E.B(s) = e { s.push_str(" in place"); }
-    change(e.&mut);
-    println(f"{e}");
-    if var E.B(s) = make() { s.push_str("er"); println(s); }
-    // A number is copied, so the name is a variable of its own.
     const n = E.A(1);
     if var E.A(x) = n { x += 1; println(x); }
     println(f"{n}");
-    var u: Union![i64, String] = String("union");
-    if var s: String = u { s.push_str("!"); }
-    if const s: String = u { println(s); }
+    var o: Option![Two] = Option.Some(Two.{ a: 1, b: 2 });
+    if var Option.Some(t) = o { t.a = 10; println(t.a + t.b); }
+    println(f"{o}");
+    // What only the `if` has is handed over.
+    if var E.B(s) = make() { s.push_str("er"); println(s); }
 }

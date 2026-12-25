@@ -142,6 +142,13 @@ std::expected<BigRat, BigIntError> BigRat::checked_div(const BigRat& rhs) const 
   return BigRat(num_ * rhs.den_, den_ * rhs.num_);
 }
 
+std::expected<BigRat, BigIntError> BigRat::checked_mod(const BigRat& rhs) const {
+  auto rest = (num_ * rhs.den_).checked_mod(rhs.num_ * den_);
+  if (!rest)
+    return std::unexpected(rest.error());
+  return BigRat(std::move(*rest), den_ * rhs.den_);
+}
+
 std::expected<BigRat, BigIntError> BigRat::checked_pow(std::int64_t exponent) const {
   if (exponent == 0)
     return BigRat(1);

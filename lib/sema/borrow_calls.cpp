@@ -96,8 +96,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
   pending_.resize(pending_.size() - values.size());
   allow_earlier_reads(values, start);
 
-  // Allocating in a region leaves what it already holds in place.
-  if (call.callee_name != "$slang_region_alloc")
+  // Allocating in a region leaves what it already holds in place, and the length of a slice is in
+  // the slice, not in what it lends.
+  if (call.callee_name != "$slang_region_alloc" && call.callee_name != "$slang_slice_len")
     hand_on_mut(values);
   check_call_conflicts(values, expr.span);
   for (PassedValue& v : values) {
@@ -230,6 +231,12 @@ Loans BorrowPass::eval_together(std::span<const std::unique_ptr<HirExpr>> exprs,
   return out;
 }
 
+bool BorrowPass::hides_captures(const RefTypes& refs) const {
+  return std::ranges::any_of(refs.functions, [this](TypeId function) {
+    return !std::get<FunctionType>(mod_.types.get(function).kind).is_sendable;
+  });
+}
+
 BorrowPass::Power BorrowPass::power_of(TypeId type) const {
   const auto [known, is_new] = powers_.try_emplace(type);
   if (is_new) {
@@ -238,7 +245,7 @@ BorrowPass::Power BorrowPass::power_of(TypeId type) const {
     known->second.has_task = !refs.tasks.empty();
     add_results_of_tasks(refs);
     known->second.may_change =
-        refs.has_untyped || refs.has_param || !refs.functions.empty() ||
+        refs.has_untyped || refs.has_param || hides_captures(refs) ||
         std::ranges::any_of(refs.types, [this](TypeId t) { return target_of(t).is_mut; });
   }
   return known->second;
@@ -388,6 +395,15 @@ std::vector<LocalId> BorrowPass::holders(const HirExpr& expr) const {
       index != nullptr && index->target != nullptr) {
     auto out = holders(*index->target);
     return is_array(index->target->type) ? out : behind_pointer(out);
+  }
+  // What `op deref_mut` or `op []mut` gives out is reached through its first argument.
+  if (const auto* call = std::get_if<HirCall>(&expr.kind);
+      call != nullptr && call->callee_name.contains(".op ") && !call->args.empty() &&
+      call->args.front() != nullptr)
+    return holders(*call->args.front());
+  if (const auto* lent = std::get_if<HirAddrOf>(&expr.kind); lent != nullptr) {
+    const HirExpr* pointer = pointer_to(*lent->target);
+    return pointer != nullptr ? holders(*pointer) : std::vector<LocalId>{};
   }
   const auto of_all = [this](const auto& parts) {
     std::vector<LocalId> out;

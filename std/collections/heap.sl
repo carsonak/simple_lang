@@ -77,8 +77,13 @@ pub struct BinaryHeap![T: Ord] {
         return top;
     }
 
-    @[unsafe]
+    /// Writes the elements, the largest first and the others in no certain order: `[3, 1, 2]`.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        self.data.fmt(buf);
+    }
+
+    /// Writes the call that makes an equal one: `collections.BinaryHeap![i64].from([3, 1, 2])`.
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![BinaryHeap![T]]()}(cap: {self.data.cap()})" as str);
+        buf.write_str(f"{type_name![BinaryHeap![T]]()}.from({self.data[..]:r})" as str);
     }
 }

@@ -3,5 +3,5 @@
 1
 3
 31
-Result![i64, i64].Err(4)
+Result.Err(4)
 changed 3

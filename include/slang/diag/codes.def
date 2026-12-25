@@ -38,6 +38,7 @@ SLANG_CODE(P0016, Error, "default of a function that gets every argument")
 SLANG_CODE(P0017, Error, "'...' that cannot stand here")
 SLANG_CODE(P0018, Error, "operator that a type cannot define")
 SLANG_CODE(P0019, Error, "program nested too deeply")
+SLANG_CODE(P0020, Error, "sign in front of a power")
 
 // Modules
 SLANG_CODE(M0001, Error, "imported module not found")
@@ -107,6 +108,7 @@ SLANG_CODE(S0064, Error, "range with a step of zero")
 SLANG_CODE(S0065, Error, "struct in an extern signature without '@[layout(C)]'")
 SLANG_CODE(S0066, Error, "pointer that only reads made into one that writes")
 SLANG_CODE(S0067, Error, "value that cannot be passed to another language")
+SLANG_CODE(S0068, Error, "comparison or hash that waits")
 
 // Warnings: the program is valid, but probably not what was meant
 SLANG_CODE(W0001, Warning, "variable that is never used")

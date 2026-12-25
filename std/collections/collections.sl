@@ -77,10 +77,13 @@ pub struct Vec![T] {
         return self.length == 0;
     }
 
+    /// Takes memory for `extra` more elements, if there is no room for them yet.
     @[unsafe]
-    pub fun reserve(self: *mut Self, min_cap: usize) {
-        if min_cap > self.cap {
-            self.grow(self.length, min_cap);
+    pub fun reserve(self: *mut Self, extra: usize) {
+        self.arena.check();
+        const needed = self.length.checked_add(extra).unwrap_or(-1 as usize);
+        if needed > self.cap {
+            self.grow(self.length, needed);
         }
     }
 
@@ -243,9 +246,14 @@ pub struct Vec![T] {
         return self.whole_mut()[from..to];
     }
 
-    @[unsafe]
+    /// Writes the elements: `[1, 2]`.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str(f"{self.whole()}" as str);
+    }
+
+    /// Writes the call that makes an equal one: `collections.Vec![i64].from([1, 2])`.
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![Vec![T]]()}(cap: {self.cap})" as str);
+        buf.write_str(f"{type_name![Vec![T]]()}.from({self.whole():r})" as str);
     }
 
     @[unsafe]
@@ -271,6 +279,11 @@ pub struct List {
 
     pub fun new(cap: usize = 0) -> Self {
         return List.{ items: Vec![Any](cap: cap) };
+    }
+
+    /// Takes over the elements of an array, in their order.
+    pub fun from![N: usize](items: [N]Any) -> Self {
+        return List.{ items: Vec![Any].from(move items) };
     }
 
     pub fun len(self: *Self) -> usize {
@@ -300,9 +313,13 @@ pub struct List {
         self.items.clear();
     }
 
-    @[unsafe]
+    /// Writes the elements: `[1, "a"]`.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        self.items.fmt(buf);
+    }
+
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![List]()}(cap: {self.items.cap()})" as str);
+        buf.write_str(f"{type_name![List]()}.from({self[..]:r})" as str);
     }
 }
 

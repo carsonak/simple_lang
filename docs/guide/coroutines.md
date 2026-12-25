@@ -190,6 +190,34 @@ There are three ways out. Try them in this order:
 
 Reading is no problem. Any number of tasks may have a `*T` to the same value, as long as nobody changes it.
 
+### Each task its own part: `split_at`
+
+Two tasks can also work on one list, if each has a part of its own. `split_at` cuts a slice in two, and the compiler knows that the parts do not overlap:
+
+```slang run
+fun boil(eggs: []mut str) {
+    for i <- 0..eggs.len() { eggs[i] = "boiled"; }
+}
+
+fun main() {
+    var eggs = ["raw", "raw", "raw", "raw"];
+    {
+        const (left, right) = eggs[..].split_at(2);
+        const ann = cor boil(left);
+        const bob = cor boil(right);
+        wait ann;
+        wait bob;
+    }
+    println(f"{eggs}");
+}
+```
+
+```text output
+["boiled", "boiled", "boiled", "boiled"]
+```
+
+Until both tasks are done, `eggs` itself cannot be used.
+
 ## Channels: `Chan![T]`
 
 A channel is a pipe between coroutines: one puts values in, another takes them out.
@@ -461,6 +489,29 @@ The usual reasons are a channel that nobody closes, and two coroutines that take
 
 > [!TIP]
 > A deadlock between two locks may show up only once in a thousand runs. `slangc test --race` and `slangc build --race` make programs that stop as soon as locks are taken in different orders, even when nobody had to wait ([`RT0028`](../errors/RT0028.md)). They also report data races that the compiler cannot see, such as those in `@[unsafe]` code. They run much slower, so this is for tests.
+
+## Starting a function that you were given
+
+The kitchen's helper gets a function and starts it twice. The type `fun(i64) -> i64` alone would not allow that ([`S0043`](../errors/S0043.md)), because it does not say what the function brings along. The mark `@[coroutines(any)]` does: only a function that several coroutines may call fits.
+
+```slang run
+fun twice(job: @[coroutines(any)] fun(i64) -> i64) -> i64 {
+    const ann = cor job(1);
+    const bob = cor job(2);
+    return wait ann + wait bob;
+}
+
+fun main() {
+    const eggs = 6;
+    println(twice(fun[eggs](helper: i64) -> i64 { return eggs * helper; }));
+}
+```
+
+```text output
+18
+```
+
+A closure that captured an `Rc`, or a `*mut` to one of your variables, is refused where you pass it in, and the message names what it captured.
 
 ## What to use
 

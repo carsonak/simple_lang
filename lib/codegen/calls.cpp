@@ -16,6 +16,7 @@
 #include "task_emitter.hpp"
 
 #include "slang/codegen/target_cpu.hpp"
+#include "slang/diag/codes.hpp"
 #include "slang/hir/drop_info.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/items.hpp"
@@ -199,6 +200,14 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     return nullptr;
   }
 
+  if (call.callee_name == "$slang_fmt_in_place" && call.args.size() == 2) {
+    Formatting format(e_);
+    llvm::Value* buf = e_.emit_borrow(call.args[0].get());
+    llvm::Value* place = e_.emit_borrow(call.args[1].get());
+    format.emit_place_fmt(buf, place, call.type_arg, format.shown_as(Shown::Part));
+    return nullptr;
+  }
+
   if (call.callee_name == "$slang_region_alloc" && call.args.size() == 2)
     return Relocation(e_).emit_region_alloc(call);
 
@@ -306,11 +315,33 @@ std::optional<llvm::Value*> CallEmitter::emit_memory_builtin(const HirCall& call
   }
   if (call.callee_name == "$slang_string_view")
     return Formatting(e_).emit_string_lend(*call.args[0]);
+  if (call.callee_name == "$slang_split_at" && call.args.size() == 2)
+    return emit_split(call, res_ty);
   if (call.callee_name == "$slang_slice_ptr" && call.args.size() == 1) {
     llvm::Value* s = e_.emit_borrow(call.args[0].get());
     return e_.builder_.CreateExtractValue(s, 0);
   }
   return std::nullopt;
+}
+
+llvm::Value* CallEmitter::emit_split(const HirCall& call, TypeId parts) {
+  const auto& slice = std::get<SliceType>(e_.hir_.types.get(call.args[0]->type).kind);
+  llvm::Value* whole = e_.emit_borrow(call.args[0].get());
+  llvm::Value* start = e_.builder_.CreateExtractValue(whole, 0);
+  llvm::Value* length = e_.builder_.CreateExtractValue(whole, 1);
+  llvm::Value* at = e_.widen_index(e_.emit_expr(call.args[1].get()), call.args[1]->type);
+  e_.emit_trap_if(e_.emit_past(at, length, true), diag::Code::RT0011, "slice bounds out of range");
+  at = e_.builder_.CreateTrunc(at, e_.size_ty_);
+
+  const auto part = [&](llvm::Value* first, llvm::Value* count) {
+    llvm::Value* made = llvm::Constant::getNullValue(e_.str_ty_);
+    made = e_.builder_.CreateInsertValue(made, first, 0);
+    return e_.builder_.CreateInsertValue(made, count, 1);
+  };
+  llvm::Value* rest = e_.builder_.CreateGEP(e_.storage_type(slice.elem), start, {at});
+  llvm::Value* both = llvm::Constant::getNullValue(e_.lower_type(parts));
+  both = e_.builder_.CreateInsertValue(both, part(start, at), 0);
+  return e_.builder_.CreateInsertValue(both, part(rest, e_.builder_.CreateSub(length, at)), 1);
 }
 
 std::optional<llvm::Value*> CallEmitter::emit_big_builtin(const HirCall& call) {

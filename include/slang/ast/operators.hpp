@@ -122,8 +122,8 @@ struct FormatSpec {
   bool zero_pad = false;    ///< `0` zero-padding flag.
   std::optional<std::uint32_t> width = std::nullopt;     ///< Minimum field width.
   std::optional<std::uint32_t> precision = std::nullopt; ///< Fractional precision (`.N`).
-  char type =
-      '\0'; ///< Format conversion (`'d'`, `'x'`, `'X'`, `'b'`, `'o'`, `'z'`, `'f'`, `'e'`, `'s'`).
+  char type = '\0'; ///< Format conversion (`'d'`, `'x'`, `'X'`, `'b'`, `'o'`, `'z'`, `'f'`, `'e'`,
+                    ///< `'g'`, `'s'`).
 };
 
 } // namespace slang::ast

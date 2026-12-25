@@ -32,6 +32,8 @@ struct HirLocal {
                                 ///< f();` or `for x <- move a`.
   bool is_shared_part = false;  ///< Names a part of a value reached through a `*T` or `[]T`, and
                                 ///< its type can hold a `*mut`, which then only allows reading.
+  bool names_place = false;     ///< Stands for a part of the matched value itself, also when its
+                                ///< type is copied, as in `match x.&mut { Some(n) => ... }`.
   source::SourceSpan span;      ///< Declaration span.
 };
 
@@ -152,6 +154,9 @@ struct HirFunction {
                               ///< type's instance: made where a program needs it.
   bool allocates = false;     ///< `true` when function receives implicit active `Region*`.
   bool is_suspending = false; ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
+  /// Waits on some path, in its own body or in a function that it names. `is_suspending` is also
+  /// `true` for a function that calls an unknown one, such as a closure that it was given.
+  bool waits = false;
   bool has_loop = false; ///< `true` when the body has a `for`: `cor` then starts a coroutine copy,
                          ///< which can stop inside it.
   /// In the body of a generic function as it is written: the type parameters that no bound makes

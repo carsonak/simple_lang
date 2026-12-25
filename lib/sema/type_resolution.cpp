@@ -237,6 +237,15 @@ TypeId ModuleAnalyzer::resolve_type(const ast::TypeNode* node,
           for (const ast::TypeNode* p : t.params)
             ft.params.push_back(part(p));
           ft.ret = t.ret != nullptr ? part(t.ret) : mod_.types.void_ty();
+          for (const ast::Attribute& mark : t.attrs) {
+            if (mark.name == "coroutines" && mark.arg == "any")
+              ft.is_sendable = true;
+            else
+              report_once(Code::S0052,
+                          support::format("a function type has no mark '{}'", mark.name), mark.span,
+                          "the only one is '@[coroutines(any)]', for functions that several "
+                          "coroutines may call");
+          }
           return whole(mod_.types.intern_function(std::move(ft)));
         } else if constexpr (std::is_same_v<T, ast::TupleType>) {
           std::vector<TypeId> elems;

@@ -32,6 +32,8 @@ At first, `slang.toml` only says what the project is called:
 name = "shop"
 ```
 
+`slangc run`, inside this directory, runs the program in `main.sl`. The name is a habit and not a rule: a program is the file with `fun main` in it, whatever it is called.
+
 The directory `prices` is a module. Its two files belong together, so `prices.sl` can use `with_tax` from `tax.sl` without an import:
 
 ```slang file=prices/tax.sl
@@ -66,6 +68,7 @@ fun main() {
 
 `with_tax` has no `pub`, so `prices.with_tax(100)` in `main.sl` would be an error ([`S0051`](../errors/S0051.md)). That is a promise to yourself. You can rename it, change it or remove it, and only the files in `prices` have to follow. Mark as `pub` what others need, and nothing more.
 
+- The files beside `main.sl` need no import either. They belong to the program, unless they have a `fun main` of their own: then they are programs too, and `slangc run other.sl` picks one.
 - A module in a deeper directory, `a/b/c`, is imported with `import a.b.c;` and used as `c`.
 - `import a.b.c as other;` gives it another name in this file.
 - An import counts for its own file only, so each file shows at its top what it uses.

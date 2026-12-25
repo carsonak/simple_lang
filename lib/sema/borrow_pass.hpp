@@ -251,6 +251,17 @@ private:
   /// @param span Where it is passed on.
   void check_one_coroutine(TypeId type, const Loans& loans, source::SourceSpan span);
 
+  /// @brief Reports what keeps a function from being called by several coroutines (`S0043`), where
+  ///        it becomes an `@[coroutines(any)] fun(...)`.
+  /// @param function The function value without the mark.
+  /// @param loans What it refers to.
+  void check_captures(const HirExpr& function, const Loans& loans);
+
+  /// @brief Tests whether a function type among @p refs does not tell what its values captured.
+  /// @param refs Types that a value holds.
+  /// @return `false` if each is marked `@[coroutines(any)]`.
+  [[nodiscard]] bool hides_captures(const RefTypes& refs) const;
+
   /// @brief Rejects a task's argument through which the task could allocate in a region of this
   ///        coroutine: a pointer to the region, and a value that may hide a `*mut` to a container
   ///        there. A `*mut` that types show is fine: its target is moved out of the region.
@@ -626,6 +637,8 @@ private:
   std::vector<LocalId> open_regions_; ///< Region blocks around this point.
   /// Numbers of the region blocks without a name, after those of the locals and of their places.
   std::unordered_map<const HirRegionExpr*, LocalId> unnamed_regions_;
+  /// Both parts of a `split_at`, on the way to their names in `const (a, b) = ...`.
+  std::set<LocalId> split_slices_;
   /// Where the items of a loop come from, by the variable for an item.
   std::unordered_map<LocalId, std::vector<LocalId>> item_sources_;
   std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.

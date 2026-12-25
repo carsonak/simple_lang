@@ -26,6 +26,7 @@ namespace slang::sema {
 struct ForeignFnSummary {
   bool allocates = false;           ///< Receives implicit active `Region*`.
   bool is_suspending = false;       ///< May suspend its coroutine.
+  bool waits = false;               ///< Waits on some path, not only in unknown functions.
   bool has_loop = false;            ///< The body has a `for`.
   bool hides_region = false;        ///< Return value may hide a region allocation.
   bool hides_one_coroutine = false; ///< Return value may hide a single-coroutine value.
@@ -76,10 +77,13 @@ public:
   /// @param module_name Canonical module name.
   /// @param programs All parsed AST Programs belonging to this module.
   /// @param imports Resolved imported modules visible via their local alias or canonical name.
+  /// @param names_elsewhere Names, in order, that other programs of the folder or its tests write:
+  ///        what only they use is not reported as unused.
   /// @return Lowered Typed HirModule.
-  [[nodiscard]] hir::HirModule analyze_with_imports(std::string_view module_name,
-                                                    std::span<const ast::Program* const> programs,
-                                                    std::span<const ImportedModule> imports);
+  [[nodiscard]] hir::HirModule
+  analyze_with_imports(std::string_view module_name, std::span<const ast::Program* const> programs,
+                       std::span<const ImportedModule> imports,
+                       std::span<const std::string> names_elsewhere = {});
 
 private:
   diag::DiagnosticEngine& diag_;

@@ -92,7 +92,7 @@ fun main() {
 
 ```text output
 ["Bo", "Ada", "Grace"]
-[-1, 2.5]
+[-1.0, 2.5]
 ```
 
 Floats can be compared with `<`, but they have no `<=>`. One of them is NaN, "not a number", which is neither less than, equal to, nor greater than anything, so a list with it has no order. `core.compare_floats` settles this by putting NaN last.

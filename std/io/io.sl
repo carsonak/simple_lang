@@ -95,8 +95,9 @@ pub struct StdOut {
         return Result![usize, IoError].Ok(n as usize);
     }
 
-    pub fun write_str(self: *mut Self, s: str) -> Result![usize, IoError] {
-        return self.write(s as []u8);
+    /// Writes all of `s`.
+    pub fun write_str(self: *mut Self, s: str) -> Result![(), IoError] {
+        return write_fully(self, s as []u8);
     }
 
     /// Writes what `print` has collected so far.
@@ -126,8 +127,9 @@ pub struct StdErr {
         return Result![usize, IoError].Ok(n as usize);
     }
 
-    pub fun write_str(self: *mut Self, s: str) -> Result![usize, IoError] {
-        return self.write(s as []u8);
+    /// Writes all of `s`.
+    pub fun write_str(self: *mut Self, s: str) -> Result![(), IoError] {
+        return write_fully(self, s as []u8);
     }
 
     pub fun flush(self: *mut Self) -> Result![(), IoError] {

@@ -311,7 +311,11 @@ void IrEmitter::own_unbound_payload(const HirMatch& hm, const HirMatchArm& arm,
 llvm::Value* IrEmitter::emit_match(const HirMatch& hm, TypeId res_ty) {
   // A fresh value is owned by the chosen arm. Owning values that live elsewhere are matched in
   // place so bindings can refer to them.
-  const bool owning = type_needs_drop(hir_, hm.scrutinee->type);
+  const bool names_place = std::ranges::any_of(hm.arms, [this](const HirMatchArm& arm) {
+    return std::ranges::any_of(arm.bound_locals,
+                               [this](LocalId id) { return cur_hir_fn_->locals[id].names_place; });
+  });
+  const bool owning = names_place || type_needs_drop(hir_, hm.scrutinee->type);
   const bool owned = owning && !is_borrowed_value(*hm.scrutinee);
   llvm::Value* place = owning && !owned ? emit_lvalue_ptr(hm.scrutinee.get()) : nullptr;
   llvm::Value* scrut = place != nullptr ? builder_.CreateLoad(lower_type(hm.scrutinee->type), place)

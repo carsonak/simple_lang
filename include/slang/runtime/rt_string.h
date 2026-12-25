@@ -40,8 +40,14 @@ void slang_rt_fmt_u64(SlangString* out, uint64_t value, const SlangFmtSpec* spec
 /// @brief Appends a floating-point number.
 /// @param out Receives the text.
 /// @param value Number.
-/// @param spec How to show it, or null for six significant digits.
+/// @param spec How to show it, or null for the fewest digits that read back as the same number.
 void slang_rt_fmt_f64(SlangString* out, double value, const SlangFmtSpec* spec);
+
+/// @brief The same for an `f32`, which needs fewer digits.
+/// @param out Receives the text.
+/// @param value Number.
+/// @param spec How to show it, or null for the fewest digits that read back as the same number.
+void slang_rt_fmt_f32(SlangString* out, float value, const SlangFmtSpec* spec);
 
 /// @brief Appends a `bigint`.
 /// @param out Receives the text.

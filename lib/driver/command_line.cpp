@@ -236,6 +236,8 @@ std::expected<void, std::string> apply(std::string_view name, int argc, const ch
     opts.error_format = *val == "short" ? diag::ErrorFormat::Short : diag::ErrorFormat::Full;
   } else if (name == "--deny-warnings") {
     opts.deny_warnings = true;
+  } else if (name == "--alone") {
+    opts.alone = true;
   } else if (name == "--allow-unused") {
     opts.allow_unused = true;
   } else if (name == "--check-deps") {
@@ -319,14 +321,11 @@ std::expected<void, std::string> check_files(const DriverOptions& opts) {
     if (count == 0)
       return std::unexpected("'slangc explain' needs a code, such as 'S0041'");
     return {};
-  case Command::Check:
-    if (count == 0)
-      return std::unexpected("'slangc check' needs a file");
+  case Command::Check: // Without a file, the driver looks for the project's, as for the next two.
     return {};
   case Command::Build:
-    // Without a file, the driver looks for the project's.
     if (count > 1)
-      return std::unexpected("'slangc build' takes one file, the one with 'main'");
+      return std::unexpected("'slangc build' takes one file or folder");
     return {};
   case Command::Run:
     if (count > 1) {
@@ -335,8 +334,6 @@ std::expected<void, std::string> check_files(const DriverOptions& opts) {
                           "argument to the program",
                           opts.input_files[1]));
     }
-    if (count == 0)
-      return std::unexpected("'slangc run' needs a file");
     return {};
   }
   return {};
