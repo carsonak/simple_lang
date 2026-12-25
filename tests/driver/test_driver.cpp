@@ -371,7 +371,7 @@ TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]") {
   const std::string text((std::istreambuf_iterator<char>(written)),
                          std::istreambuf_iterator<char>());
   CHECK(text.contains("fun add("));
-  fs::remove(file, ec);
+  fs::remove_all(file.parent_path(), ec);
 }
 
 TEST_CASE("Text that cannot be written is an error", "[driver][cli]") {
