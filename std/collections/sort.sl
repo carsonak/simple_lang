@@ -154,24 +154,52 @@ fun reverse![T](start: RawPtr, lo: usize, hi: usize) {
 }
 
 /// Sorts elements `lo` up to `end`, of which `lo` up to `sorted` already are.
-/// Stable: an element moves only past elements that come after it.
+/// Stable: an element moves only past elements that come after it. Moves nothing while it compares,
+/// so that a task cancelled in the comparison leaves every element in the slice, once.
 @[unsafe]
 fun insertion![T, C: Before![T]](how: *C, start: RawPtr, lo: usize, sorted: usize, end: usize) {
     for i <- sorted..end {
         if not is_before![T, C](how, start, i, i - 1) {
             continue;
         }
-        const key = ptr_read![T](slot![T](start, i));
         var j = i - 1;
-        for j > lo and how.before(key.&, slot![T](start, j - 1) as *T) {
+        for j > lo and is_before![T, C](how, start, i, j - 1) {
             j -= 1;
         }
+        const key = ptr_read![T](slot![T](start, i));
         shift![T](slot![T](start, j + 1), slot![T](start, j), i - j);
         ptr_write![T](slot![T](start, j), move key);
     }
 }
 
 // ---- Stable: natural runs merged in powersort order ----
+//
+// A comparison may be a function of the user that waits or loops, and a task cancelled in it leaves
+// the sort there. The two types below put back in their destructors what the sort owes by then.
+
+/// Memory for the elements that a merge sets aside. Freed on every way out of the sort.
+struct Buffer {
+    at: RawPtr;
+
+    @[unsafe]
+    fun drop(self: *mut Self) {
+        slang_rt_mem_free(self.at);
+    }
+}
+
+/// The elements of a merge that are still in the buffer, and the gap in the slice that is just as
+/// large. Its destructor moves them there, so every element is in the slice again: in order after a
+/// merge that ended, in some order after one that was cut short.
+struct SetAside![T] {
+    from: RawPtr;
+    to: RawPtr;
+    count: usize;
+
+    @[unsafe]
+    fun drop(self: *mut Self) {
+        shift![T](self.to, self.from, self.count);
+    }
+}
 
 /// Sorts stably with at most n/2 elements of extra memory.
 @[unsafe]
@@ -184,7 +212,10 @@ fun stable![T, C: Before![T]](start: RawPtr, n: usize, by: C) {
         insertion![T, C](how, start, 0, 1, n);
         return;
     }
-    const buffer = slang_rt_mem_alloc(((n / 2 + 1) * size_of![T]()) as i64, align_of![T]() as u64);
+    const memory = Buffer.{
+        at: slang_rt_mem_alloc(((n / 2 + 1) * size_of![T]()) as i64, align_of![T]() as u64),
+    };
+    const buffer = memory.at;
     // Runs not merged yet: where each starts and, for all but the first, the
     // power of the boundary before it.
     var starts: [MAX_PENDING]usize;
@@ -211,7 +242,6 @@ fun stable![T, C: Before![T]](start: RawPtr, n: usize, by: C) {
         merge![T, C](how, start, buffer, starts[pending - 2], starts[pending - 1], n);
         pending -= 1;
     }
-    slang_rt_mem_free(buffer);
 }
 
 /// Finds the run that starts at `lo`, makes it ascending and at least MIN_RUN
@@ -278,37 +308,36 @@ fun merge![T, C: Before![T]](how: *C, start: RawPtr, buffer: RawPtr, lo: usize, 
     if left <= right {
         // The left part to the buffer, then forwards.
         shift![T](buffer, slot![T](start, first), left);
-        var i: usize = 0;
+        var rest = SetAside![T].{ from: buffer, to: slot![T](start, first), count: left };
         var j = mid;
-        var out = first;
-        for i < left and j < last {
-            if how.before(slot![T](start, j) as *T, slot![T](buffer, i) as *T) {
-                shift![T](slot![T](start, out), slot![T](start, j), 1);
+        for rest.count > 0 and j < last {
+            if how.before(slot![T](start, j) as *T, rest.from as *T) {
+                shift![T](rest.to, slot![T](start, j), 1);
                 j += 1;
             } else {
-                shift![T](slot![T](start, out), slot![T](buffer, i), 1);
-                i += 1;
+                shift![T](rest.to, rest.from, 1);
+                rest.from = slot![T](rest.from, 1);
+                rest.count -= 1;
             }
-            out += 1;
+            rest.to = slot![T](rest.to, 1);
         }
-        shift![T](slot![T](start, out), slot![T](buffer, i), left - i);
     } else {
         // The right part to the buffer, then backwards.
         shift![T](buffer, slot![T](start, mid), right);
-        var i = right;
+        // The gap ends before what is merged and starts after the left elements still to come.
+        var rest = SetAside![T].{ from: buffer, to: slot![T](start, mid), count: right };
         var j = mid;
-        var out = last;
-        for i > 0 and j > first {
-            out -= 1;
-            if how.before(slot![T](buffer, i - 1) as *T, slot![T](start, j - 1) as *T) {
-                shift![T](slot![T](start, out), slot![T](start, j - 1), 1);
+        for rest.count > 0 and j > first {
+            const out = slot![T](start, j + rest.count - 1);
+            if how.before(slot![T](buffer, rest.count - 1) as *T, slot![T](start, j - 1) as *T) {
+                shift![T](out, slot![T](start, j - 1), 1);
                 j -= 1;
+                rest.to = slot![T](start, j);
             } else {
-                shift![T](slot![T](start, out), slot![T](buffer, i - 1), 1);
-                i -= 1;
+                shift![T](out, slot![T](buffer, rest.count - 1), 1);
+                rest.count -= 1;
             }
         }
-        shift![T](slot![T](start, first), buffer, i);
     }
 }
 

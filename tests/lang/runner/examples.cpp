@@ -6,10 +6,12 @@
 #include "text.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace slang::lang_test {
@@ -94,6 +96,13 @@ TestList doc_tests(const fs::path& path) {
       test.is_test_files = true;
     } else if (marks.size() == 2 && marks[1].starts_with("file=")) {
       file_name = value("file=");
+    } else if (marks.size() == 2 && marks[1].starts_with("exit=")) {
+      const std::string_view status = value("exit=");
+      const auto [end, error] =
+          std::from_chars(status.data(), status.data() + status.size(), test.exit_status);
+      if (error != std::errc{} || end != status.data() + status.size())
+        found.problems.push_back(
+            std::format("{}: '{}' is no exit status", test.path.string(), status));
     } else if (marks.size() == 2 && marks[1].starts_with("trap=")) {
       test.kind = Kind::Trap;
       test.trap = value("trap=");
@@ -108,9 +117,9 @@ TestList doc_tests(const fs::path& path) {
           test.flags.emplace_back("--deny-warnings");
       }
     } else {
-      found.problems.push_back(
-          std::format("{}: unknown mark in '{}'; use reject=, trap=, run, test, file=, or ignore=",
-                      test.path.string(), bare));
+      found.problems.push_back(std::format(
+          "{}: unknown mark in '{}'; use reject=, trap=, exit=, run, test, file=, or ignore=",
+          test.path.string(), bare));
     }
   }
   if (!files.empty())

@@ -130,6 +130,46 @@ TEST_CASE("Tasks woken by a plain thread run", "[coro][sim]") {
   g_process_threads = 0;
 }
 
+/// Yields all the time, as tasks do that compute, and counts its turns while somebody else is
+/// ready.
+TestCoroutine compute(const sync::Atomic<bool>& is_ready, const bool& has_run) {
+  int turns = 0;
+  while (!has_run) {
+    if (is_ready.load())
+      SIM_CHECK(++turns < 4);
+    co_await YieldTurn();
+  }
+}
+
+TEST_CASE("Tasks that compute do not hold up one that a plain thread wakes", "[coro][sim]") {
+  g_process_threads = 100; // so that the scheduler knows of the thread below
+  sim::explore("scheduler: computing beside a sleeper", scheduler_search(), [] {
+    run_program(simulated_workers(1), []() -> TestCoroutine {
+      Semaphore semaphore(0);
+      sync::Atomic<bool> is_ready{false};
+      bool has_run = false;
+      Task* const tasks[] = {spawn(compute(is_ready, has_run)), spawn(compute(is_ready, has_run))};
+      struct Shared {
+        Semaphore& semaphore;
+        sync::Atomic<bool>& is_ready;
+      } shared{semaphore, is_ready};
+      sync::Thread outside;
+      const auto release = [](void* s) {
+        static_cast<Shared*>(s)->semaphore.release();
+        static_cast<Shared*>(s)->is_ready.store(true);
+      };
+      (void)outside.start(release, &shared, 0);
+      SIM_CHECK(
+          co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
+      has_run = true;
+      for (Task* const task : tasks)
+        SIM_CHECK(co_await join(task));
+      outside.join(); // the scheduler must outlive its call
+    });
+  });
+  g_process_threads = 0;
+}
+
 TEST_CASE("A plain thread that wakes a task and ends leaves no deadlock", "[coro][sim]") {
   sim::explore("scheduler: last wake from outside", scheduler_search(), [] {
     g_process_threads = 2;

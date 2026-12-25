@@ -123,12 +123,14 @@ void ModuleAnalyzer::pass2_lower_bodies() {
       fn.module = sig.module_prefix;
       fn.is_pub = sig.ast->is_pub;
       fn.is_extern = sig.ast->is_extern;
+      fn.is_variadic = sig.ast->is_variadic;
       fn.is_cached_foreign = true;
       fn.allocates = sum_it->second.allocates;
       fn.is_suspending = sum_it->second.is_suspending;
       fn.has_loop = sum_it->second.has_loop;
       fn.hides_region = sum_it->second.hides_region;
       fn.hides_one_coroutine = sum_it->second.hides_one_coroutine;
+      fn.hides_destructor = sum_it->second.hides_destructor;
       fn.ret_type = sig.ret_type;
       fn.span = sig.ast->span;
       for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {
@@ -197,6 +199,7 @@ void ModuleAnalyzer::declare_bodyless(const std::string& name) {
   fn.module = sig.module_prefix;
   fn.is_pub = sig.ast->is_pub;
   fn.is_extern = sig.ast->is_extern;
+  fn.is_variadic = sig.ast->is_variadic;
   if (mark != sig.ast->attrs.end()) {
     fn.intrinsic_name = std::string(mark->arg);
     validate_intrinsic_signature(*this, sig, fn.intrinsic_name,
@@ -429,9 +432,9 @@ void ModuleAnalyzer::propagate_call_graph_effects() {
       const auto* call = std::get_if<HirCall>(&expr.kind);
       if (found || call == nullptr || call->args.empty())
         return;
-      if (call->callee_name == "__slang_drop_in_place")
+      if (call->callee_name == "$slang_drop_in_place")
         found = dropping_may_wait(mod_, call->type_arg, may_wait);
-      else if (call->callee_name == "__slang_drop")
+      else if (call->callee_name == "$slang_drop")
         found = dropping_may_wait(mod_, call->args[0]->type, may_wait);
     });
     return found;

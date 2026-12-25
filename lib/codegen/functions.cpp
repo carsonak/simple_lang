@@ -55,7 +55,7 @@ void IrEmitter::declare_function(const HirFunction& fn) {
     param_tys.push_back(ptr_ty_);
 
   llvm::Type* ret_ty = lower_type(fn.ret_type);
-  auto* ft = llvm::FunctionType::get(ret_ty, param_tys, false);
+  auto* ft = llvm::FunctionType::get(ret_ty, param_tys, fn.is_variadic);
 
   if (fn.is_extern) {
     if (std::string mismatch = describe_mismatch(symbol_name(fn), ft); !mismatch.empty())
@@ -164,9 +164,7 @@ void IrEmitter::emit_function_body(const HirFunction& fn) {
 
   // Allocate entry-block slots for all locals so LLVM `mem2reg` promotes them to SSA.
   for (const auto& loc : fn.locals) {
-    llvm::Type* lty = lower_type(loc.type);
-    if (lty->isVoidTy())
-      lty = i8_ty_;
+    llvm::Type* lty = storage_type(loc.type);
     local_types_[loc.id] = lty;
     local_slots_[loc.id] = create_entry_alloca(lty, loc.name);
   }

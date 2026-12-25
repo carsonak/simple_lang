@@ -25,6 +25,15 @@ TEST_CASE("Accepted programs give no error", "[lang-runner]") {
   CHECK(dir.run("c.ok.sl", "fun f() {} //~ S0006\n").starts_with("problem"));
 }
 
+TEST_CASE("Accepted programs with a main also have to run", "[lang-runner]") {
+  const TestDir dir("slang_runner_ok_runs");
+  CHECK(dir.run("a.ok.sl", "fun main() { println(\"not compared\"); }\n") == "");
+  CHECK(dir.run("b.ok.sl", "fun unused() {}\nfun main() {}\n") == "");
+  const std::string trap = "fun at(v: []i64, i: usize) -> i64 { return v[i]; }\n"
+                           "fun main() { const v = [1]; println(at(v[..], 3)); }\n";
+  CHECK(dir.run("c.ok.sl", trap).contains("ended with signal 6"));
+}
+
 TEST_CASE("Rejected programs give the marked codes on their lines", "[lang-runner]") {
   const TestDir dir("slang_runner_reject");
   CHECK(dir.run("a.reject.sl", "fun f() -> i64 { return nope; } //~ S0006\n") == "");
@@ -160,6 +169,12 @@ TEST_CASE("Examples in documents are tests", "[lang]") {
   const std::string bad = "fun f() -> i64 { return true; }\n```\n";
   CHECK(report("```slang\nfun f() {}\n```\n").empty());
   CHECK(report("```slang\n" + bad).contains("unexpected: "));
+  // An example with a `main` runs, and an error may be its point.
+  const std::string fails = "fun main() -> i64 { return 3; }\n```\n";
+  CHECK(report("```slang exit=3\n" + fails).empty());
+  CHECK(report("```slang\n" + fails).contains("exit status 3, not 0"));
+  CHECK(report("```slang exit=2\n" + fails).contains("exit status 3, not 2"));
+  CHECK(report("```slang exit=x\n" + fails).contains("no exit status"));
   CHECK(report("```slang reject=S0010\n" + bad).empty());
   CHECK(report("```slang reject=S0011\n" + bad).contains("missing: "));
   // A warning is expected as an error is, and fails a plain example.
@@ -241,7 +256,24 @@ TEST_CASE("BatchWorker compiles multiple requests and recovers from failures", "
   CHECK(r2->err.contains("S0010"));
 
   // Subsequent valid request on the same worker continues working cleanly.
+  const int process = worker.process();
   auto r3 = worker.run(ok_args, dir.path(), std::chrono::seconds(10));
   REQUIRE(r3.has_value());
   CHECK(r3->status == 0);
+  CHECK(worker.process() == process);
+}
+
+TEST_CASE("A BatchWorker that has grown too large is replaced", "[lang]") {
+  const TestDir dir("slang_batch_worker_memory");
+  const fs::path file = dir.write("ok.sl", "fun f() -> i64 { return 1; }\n");
+  const std::vector<std::string> args{SLANG_TEST_SLANGC, "check", file.string()};
+
+  // Every process is larger than one byte.
+  BatchWorker worker(SLANG_TEST_SLANGC, 1);
+  REQUIRE(worker.run(args, dir.path(), std::chrono::seconds(10)).has_value());
+  const int first = worker.process();
+  const auto second = worker.run(args, dir.path(), std::chrono::seconds(10));
+  REQUIRE(second.has_value());
+  CHECK(second->status == 0);
+  CHECK(worker.process() != first);
 }

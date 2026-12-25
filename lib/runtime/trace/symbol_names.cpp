@@ -56,24 +56,24 @@ std::string source_name(std::string_view symbol) {
     const std::string_view part = symbol.substr(start, dot - start);
     if (!out.empty() || start > 0)
       out.push_back('.');
-    // Type arguments follow the first `__` that is not at the start.
-    const std::size_t args = part.find("__", 1);
-    if (args == std::string_view::npos || part.starts_with("__")) {
+    // Type arguments follow the first `!` that is not at the start.
+    const std::size_t args = part.find('!', 1);
+    if (args == std::string_view::npos || part.starts_with('!')) {
       out += part;
     } else {
       out += part.substr(0, args);
       out += "![";
-      std::size_t a = args + 2;
+      std::size_t a = args + 1;
       bool first = true;
       while (a <= part.size()) {
-        std::size_t next = part.find("__", a);
+        std::size_t next = part.find('!', a);
         if (next == std::string_view::npos)
           next = part.size();
         if (!first)
           out += ", ";
         out += unescape(part.substr(a, next - a));
         first = false;
-        a = next + 2;
+        a = next + 1;
       }
       out += ']';
     }

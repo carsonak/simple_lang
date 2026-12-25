@@ -6,6 +6,7 @@
 #ifndef SLANG_LIB_CODEGEN_C_INTEGERS_HPP
 #define SLANG_LIB_CODEGEN_C_INTEGERS_HPP
 
+#include "slang/hir/expressions.hpp"
 #include "slang/hir/fwd.hpp"
 #include "slang/hir/types.hpp"
 
@@ -16,6 +17,7 @@
 // Documented where they are defined.
 /// @cond
 namespace llvm {
+class CallInst;
 class Function;
 class Triple;
 class Type;
@@ -43,6 +45,15 @@ namespace slang::codegen {
 /// @param fn Its HIR function.
 /// @param is_signed Tells for an integer type whether it has a sign.
 void add_c_extensions(llvm::Function& lfn, const hir::HirFunction& fn,
+                      const std::function<bool(hir::TypeId)>& is_signed);
+
+/// @brief Marks the integers that a call gives to the `...` of a C function as the C compiler of
+/// the
+///        target would.
+/// @param made The call.
+/// @param call Where the arguments come from.
+/// @param is_signed Tells whether a type is an integer with a sign.
+void add_c_extensions(llvm::CallInst& made, const hir::HirCall& call,
                       const std::function<bool(hir::TypeId)>& is_signed);
 
 } // namespace slang::codegen

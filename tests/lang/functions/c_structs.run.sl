@@ -1,13 +1,13 @@
 //@ rule: fun.c_structs
 // C library functions that take and give structs. C puts both parts of a complex number of floats
 // into one register on some systems.
-@[layout(c)]
+@[layout(C)]
 struct Complex { re: f32; im: f32; }
 
-@[layout(c)]
+@[layout(C)]
 struct Division { quotient: i32; rest: i32; }
 
-@[layout(c)]
+@[layout(C)]
 struct LongDivision { quotient: i64; rest: i64; }
 
 extern "C" fun cabsf(z: Complex) -> f32;

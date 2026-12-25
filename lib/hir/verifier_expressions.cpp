@@ -26,8 +26,8 @@ namespace slang::hir {
 namespace {
 
 /// Operations with a name of their own that code generation makes. Those whose names start with
-/// `__slang_` are too many to list.
-constexpr std::array<std::string_view, 24> kOperations{"print",
+/// `$slang_` are too many to list.
+constexpr std::array<std::string_view, 23> kOperations{"print",
                                                        "println",
                                                        "eprint",
                                                        "eprintln",
@@ -46,7 +46,6 @@ constexpr std::array<std::string_view, 24> kOperations{"print",
                                                        "slang_rt_coro_yield",
                                                        "slang_rt_bigrat_from_i64",
                                                        "slang_rt_bigfloat_from_i64",
-                                                       "slang_rt_bigfloat_sqrt",
                                                        "slang_rt_bigrat_num",
                                                        "slang_rt_bigrat_den",
                                                        "slang_rt_bigint_bit_len",
@@ -194,6 +193,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
   std::vector<TypeId> params;
   TypeId result = kInvalidTypeId;
   bool takes_args = true;
+  bool is_variadic = false;
   if (e.callee_expr != nullptr) {
     const auto* type = as<FunctionType>(e.callee_expr->type);
     if (type == nullptr) {
@@ -208,6 +208,7 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
       params.push_back(callee.locals[id].type);
     result = callee.ret_type;
     takes_args = !callee.is_extern && callee.intrinsic_name.empty();
+    is_variadic = callee.is_variadic;
   } else if (e.callee_name == kInterfaceCall) {
     const auto* type = as<FunctionType>(e.type_arg);
     const auto* self =
@@ -220,12 +221,12 @@ void Verifier::check(const HirCall& e, const HirExpr& expr) {
     params = type->params;
     result = type->ret;
   } else {
-    if (!e.callee_name.starts_with("__slang_") &&
-        !std::ranges::contains(kOperations, e.callee_name))
+    if (!e.callee_name.starts_with("$slang_") &&
+        !std::ranges::contains(kOperations, e.callee_name) && !is_bigfloat_method(e.callee_name))
       broken("F2", support::format("'{}' does not exist", e.callee_name), expr.span);
     return;
   }
-  if (params.size() != e.args.size()) {
+  if (is_variadic ? e.args.size() < params.size() : e.args.size() != params.size()) {
     broken("F3", support::format("{} arguments for {} parameters", e.args.size(), params.size()),
            expr.span);
     return;

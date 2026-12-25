@@ -61,7 +61,8 @@ llvm::Value* IrEmitter::emit_expr(const HirExpr* expr) {
   const source::SourceSpan outer = std::exchange(cur_span_, expr->span);
   llvm::Value* value = emit_expr_kind(*expr);
   cur_span_ = outer;
-  return value;
+  // A call that returns `()` has an LLVM value, but one that nothing can store.
+  return value != nullptr && value->getType()->isVoidTy() ? nullptr : value;
 }
 
 llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
@@ -103,9 +104,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
           return CallEmitter(*this).emit_call(e, expr->type);
         } else if constexpr (std::is_same_v<T, HirIndex>) {
           llvm::Value* ptr = emit_lvalue_ptr(expr);
-          // An element of `()` holds nothing to load; the bounds are still checked above.
-          llvm::Type* type = lower_type(expr->type);
-          return type->isVoidTy() ? nullptr : builder_.CreateLoad(type, ptr);
+          return load_value(expr->type, ptr); // the bounds were checked, also for a `()`
         } else if constexpr (std::is_same_v<T, HirSlice>) {
           return emit_slice(e);
         } else if constexpr (std::is_same_v<T, HirField>) {
@@ -113,7 +112,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
             return PackedEmitter(*this).emit_packed_field(e, *owner, expr->type);
           if (e.auto_deref) {
             llvm::Value* ptr = emit_lvalue_ptr(expr);
-            return builder_.CreateLoad(lower_type(expr->type), ptr);
+            return load_value(expr->type, ptr);
           }
           llvm::Value* agg = emit_borrow(e.target.get());
           return builder_.CreateExtractValue(agg, member_slot(e.target->type, e.field_index));
@@ -123,7 +122,7 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
             if (pt->is_region_fat)
               pval = emit_checked_fat_ptr(pval, e.check_gen_required);
           }
-          return builder_.CreateLoad(lower_type(expr->type), pval);
+          return load_value(expr->type, pval);
         } else if constexpr (std::is_same_v<T, HirAddrOf>) {
           return emit_addr_of(e, expr->type);
         } else if constexpr (std::is_same_v<T, HirTry>) {
@@ -149,8 +148,10 @@ llvm::Value* IrEmitter::emit_expr_kind(const HirExpr& node) {
           llvm::Type* tty = lower_type(expr->type);
           llvm::Value* agg = llvm::Constant::getNullValue(tty);
           const auto vals = emit_operands(e.elements);
-          for (std::uint32_t i = 0; i < vals.size(); ++i)
-            agg = builder_.CreateInsertValue(agg, vals[i], i);
+          for (std::uint32_t i = 0; i < vals.size(); ++i) {
+            if (vals[i] != nullptr)
+              agg = builder_.CreateInsertValue(agg, vals[i], i);
+          }
           return agg;
         } else if constexpr (std::is_same_v<T, HirFormatExpr>) {
           return Formatting(*this).emit_format_expr(e);
@@ -322,6 +323,38 @@ llvm::Value* IrEmitter::emit_enum_lit(const HirEnumLit& e) {
   return builder_.CreateLoad(ety, slot);
 }
 
+llvm::Constant* IrEmitter::constant_array(std::span<llvm::Value* const> elements,
+                                          llvm::Type* type) {
+  std::vector<llvm::Constant*> constants;
+  constants.reserve(elements.size());
+  for (llvm::Value* element : elements) {
+    auto* constant = llvm::dyn_cast_or_null<llvm::Constant>(element);
+    if (constant == nullptr)
+      return nullptr;
+    constants.push_back(constant);
+  }
+  return llvm::ConstantArray::get(llvm::cast<llvm::ArrayType>(type), constants);
+}
+
+void IrEmitter::store_array_lit(llvm::Value* slot, const HirArrayLit& e, TypeId type) {
+  const auto vals = emit_operands(e.elements);
+  if (is_terminated())
+    return;
+  llvm::Type* array_ty = lower_type(type);
+  if (llvm::Constant* whole = constant_array(vals, array_ty)) {
+    auto* source = new llvm::GlobalVariable(mod_, array_ty, true, llvm::GlobalValue::PrivateLinkage,
+                                            whole, "array.lit");
+    source->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+    builder_.CreateMemCpy(slot, llvm::MaybeAlign(), source, llvm::MaybeAlign(),
+                          mod_.getDataLayout().getTypeAllocSize(array_ty));
+    return;
+  }
+  for (std::uint32_t i = 0; i < vals.size(); ++i) {
+    if (vals[i] != nullptr) // a `()` takes no memory
+      builder_.CreateStore(vals[i], builder_.CreateConstInBoundsGEP2_32(array_ty, slot, 0, i));
+  }
+}
+
 llvm::Value* IrEmitter::emit_array_lit(const HirArrayLit& e, TypeId type) {
   if (e.repeat != 0) {
     llvm::Type* array_ty = lower_type(type);
@@ -330,10 +363,14 @@ llvm::Value* IrEmitter::emit_array_lit(const HirArrayLit& e, TypeId type) {
     return builder_.CreateLoad(array_ty, slot);
   }
   llvm::Type* aty = lower_type(type);
-  llvm::Value* agg = llvm::Constant::getNullValue(aty);
   const auto vals = emit_operands(e.elements);
-  for (std::uint32_t i = 0; i < vals.size(); ++i)
-    agg = builder_.CreateInsertValue(agg, vals[i], i);
+  if (llvm::Constant* whole = constant_array(vals, aty))
+    return whole;
+  llvm::Value* agg = llvm::Constant::getNullValue(aty);
+  for (std::uint32_t i = 0; i < vals.size(); ++i) {
+    if (vals[i] != nullptr)
+      agg = builder_.CreateInsertValue(agg, vals[i], i);
+  }
   return agg;
 }
 
@@ -386,9 +423,9 @@ IrEmitter::emit_operands(const std::vector<std::unique_ptr<HirExpr>>& exprs,
   for (std::size_t step = 0; step < steps.size(); ++step) {
     const HirExpr* expr = exprs[steps[step]].get();
     llvm::Value* val = emit_expr(expr);
-    // A unit value produces nothing but still takes a place.
+    // A unit value produces nothing but is still an operand.
     if ((val == nullptr || val->getType()->isVoidTy()) && lower_type(expr->type)->isVoidTy())
-      val = llvm::ConstantInt::get(i8_ty_, 0);
+      val = llvm::Constant::getNullValue(storage_type(expr->type));
     if (step < last_complex && val != nullptr && type_needs_drop(hir_, expr->type)) {
       const auto [slot, flag] = CleanupEmitter(*this).hold_temporary(val, expr->type);
       all.slots[steps[step]] = slot;

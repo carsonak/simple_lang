@@ -70,7 +70,10 @@ void Scheduler::submit(Task& task, Placement placement) {
   // To find races, an order that nobody has promised must not be the usual one.
   if (kHasRaceDetector && worker != nullptr && worker->random() % 2 == 0)
     placement = Placement::Last;
-  ReadyQueue& queue = worker != nullptr ? lane_of(*worker) : shared_queue_;
+  // Who gave up its turn goes behind the tasks of all, also those that the monitor or a plain
+  // thread has woken. In the lane it would be found first again and again.
+  const bool stays_here = worker != nullptr && placement == Placement::Next;
+  ReadyQueue& queue = stays_here ? lane_of(*worker) : shared_queue_;
   if (placement == Placement::Next)
     queue.add_next(task);
   else

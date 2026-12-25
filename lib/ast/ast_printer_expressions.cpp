@@ -156,7 +156,7 @@ void AstPrinter::write_expr(const Expr* expr, int indent) {
             write_expr(node.captures[i].value, indent + 1);
           }
           out_ << "] ";
-          write_params(node.params, indent + 1);
+          write_params(node.params, false, indent + 1);
           if (node.ret_type != nullptr) {
             out_ << " -> ";
             write_type(node.ret_type, indent + 1);

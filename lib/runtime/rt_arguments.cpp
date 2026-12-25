@@ -1,6 +1,8 @@
 /// @file
 /// @brief The arguments that the program was started with, for `std.env.args()`.
 
+#include "program_start.hpp"
+
 #include "slang/runtime/rt_os.h"
 
 #include <mutex>
@@ -29,6 +31,7 @@ ProcessArgsStore& process_args_store() {
 extern "C" {
 
 void slang_rt_set_args(int32_t argc, const char* const* argv) {
+  slang::rt::prepare_process(); // every program calls this first
   auto& store = process_args_store();
   std::scoped_lock lock(store.mu);
   store.args.clear();

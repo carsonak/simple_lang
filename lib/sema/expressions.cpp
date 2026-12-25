@@ -237,32 +237,30 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_cast_expr(const ast::CastExpr& e,
 std::unique_ptr<HirExpr> ModuleAnalyzer::lower_try_expr(const ast::TryExpr& e,
                                                         source::SourceSpan span) {
   auto tgt = lower_expr(e.target, kInvalidTypeId);
-  TypeId ok_ty = tgt->type;
-  std::uint32_t ok_tag = 0;
-  std::uint32_t err_tag = 1;
-  bool is_option = false;
-  if (const auto* et = std::get_if<EnumType>(&mod_.types.get(tgt->type).kind)) {
-    const auto& he = mod_.enums[et->enum_id];
-    bool found_ok = false;
-    for (const auto& v : he.variants) {
-      if (v.name == "Ok" || v.name == "Some") {
-        ok_tag = v.tag;
-        is_option = (v.name == "Some");
-        ok_ty = v.payload.empty() ? mod_.types.void_ty() : v.payload[0];
-        found_ok = true;
-      } else if (v.name == "Err" || v.name == "None") {
-        err_tag = v.tag;
-      }
-    }
-    if (!found_ok) {
-      diag_.report(Code::S0018,
-                   support::format("'?' requires Option or Result enum, got '{}'", he.name), span);
-    }
-  } else if (tgt->type != mod_.types.error_ty()) {
+  if (tgt->type == mod_.types.error_ty())
+    return error_expr(span);
+  // By their types: other enums may have variants of the same names, in another order or with
+  // another meaning.
+  const bool is_option = is_core_enum(tgt->type, "Option");
+  if (!is_option && !is_core_enum(tgt->type, "Result")) {
     diag_.report(
         Code::S0018,
         support::format("'?' requires Option or Result, got '{}'", mod_.types.to_string(tgt->type)),
         span);
+    return error_expr(span);
+  }
+  TypeId ok_ty = mod_.types.void_ty();
+  std::uint32_t ok_tag = 0;
+  std::uint32_t err_tag = 0;
+  const auto& kind = std::get<EnumType>(mod_.types.get(tgt->type).kind);
+  for (const auto& v : mod_.enums[kind.enum_id].variants) {
+    if (v.name != (is_option ? "Some" : "Ok")) {
+      err_tag = v.tag;
+      continue;
+    }
+    ok_tag = v.tag;
+    if (!v.payload.empty())
+      ok_ty = v.payload[0];
   }
   check_try_propagation(tgt->type, is_option, span);
   return std::make_unique<HirExpr>(HirExpr{

@@ -336,9 +336,11 @@ fun run() -> core.Result![i64, io.IoError] {
 
     {
         var f = fs.File.create("buf.txt")?;
-        var w = io.BufWriter(f.&mut);
-        w.write_str("via pointer")?;
-        w.flush()?;
+        {
+            var w = io.BufWriter(f.&mut);
+            w.write_str("via pointer")?;
+            w.flush()?;
+        }
         _ = f.seek(io.SeekFrom.Start(0))?;
         var back = io.BufReader(move f);
         line.clear();
@@ -443,6 +445,27 @@ fun main() -> i32 {
     return 0;
 }
 )SL") == 0);
+}
+
+TEST_CASE("Arguments that are not UTF-8 are no text", "[driver][std][e2e][string]") {
+  const std::string command = "./program \"$(printf 'a\\377')\" plain";
+  CHECK(run_std_program("slang_std_argument_bytes", R"SL(import std.env;
+fun main() -> i64 {
+    if env.args_count() != 3 { return 1; }
+    if env.arg(1).is_some() { return 2; }
+    const raw = env.arg_bytes(1).unwrap_or([]);
+    if raw.len() != 2 or raw[0] != 97 or raw[1] != 255 { return 3; }
+    if env.arg(2).unwrap_or("") != "plain" { return 4; }
+    if env.arg(3).is_some() or env.arg_bytes(3).is_some() { return 5; }
+    return 0;
+}
+)SL",
+                        command) == 0);
+  // All of them as texts cannot be had, and leaving one out would go unnoticed.
+  CHECK(run_std_program("slang_std_arguments_trap", R"SL(import std.env;
+fun main() -> i64 { return env.args().len() as i64; }
+)SL",
+                        command + " 2> stderr.txt; grep -q RT0012 stderr.txt") == 0);
 }
 
 TEST_CASE("Coroutines share values that change through Mutex and atomics",

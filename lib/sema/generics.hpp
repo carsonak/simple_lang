@@ -108,6 +108,20 @@ public:
                                                         CallSite& site, std::string_view what);
 
 private:
+  /// Far deeper than anything a person writes, and soon reached by an instance that needs a larger
+  /// one of itself.
+  static constexpr std::uint32_t kMaxInstanceNesting = 100;
+
+  /// @brief Tells how deep generic types are nested in the deepest of some types.
+  [[nodiscard]] std::uint32_t nesting_of(std::span<const TypeId> types) const;
+
+  /// @brief Reports a generic that uses itself with ever larger type arguments (`S0021`).
+  /// @param name Canonical name of the generic declaration.
+  /// @param args Type arguments of the next instance.
+  /// @param span Where that is asked for.
+  /// @return Whether it is one, so that the instance must not be made.
+  bool is_endless(const std::string& name, std::span<const TypeId> args, source::SourceSpan span);
+
   ModuleAnalyzer& a_;
 };
 

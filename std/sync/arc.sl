@@ -48,7 +48,7 @@ pub struct Arc![T] {
         const block = raw as *mut ArcBlock![T];
         // One field at a time: LLVM follows that better than a whole struct.
         ptr_write![Atomic![i64]](block.owners.& as RawPtr, Atomic![i64](initial: 1));
-        ptr_write![T](block.value.& as RawPtr, move val);
+        ptr_write![T](block.value.& as RawPtr, core.out_of_regions(move val));
         return Arc![T].{ raw: raw };
     }
 

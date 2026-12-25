@@ -42,8 +42,16 @@ enum class Use {
 
 /// @brief Set of bindings that may have been moved at a program point.
 struct Flow {
-  std::vector<bool> moved; ///< Indexed by LocalId.
+  std::vector<bool> moved; ///< Indexed by LocalId; empty when no path ever got here.
   bool reachable = false;  ///< `false` when no path gets here.
+
+  /// @brief Notes whether a variable was moved. Without a path there is nothing to note.
+  /// @param id The variable.
+  /// @param is_moved `false` when it gets a value.
+  void set_moved(LocalId id, bool is_moved) {
+    if (id < moved.size())
+      moved[id] = is_moved;
+  }
 
   /// @brief Joins the state of another path into this one.
   /// @param other State at the end of the other path.
@@ -232,6 +240,11 @@ private:
   /// @brief Applies the by-value rules to a field, element, or pointee.
   void visit_place_use(std::unique_ptr<HirExpr>& expr, Use use);
 
+  /// @brief Reports a value with a `*mut` in it that is copied or moved out of a place which was
+  /// reached through a `*T` or `[]T` (`S0005`): the copy would allow the changes that these forbid.
+  /// @param place The variable, field, element, or pointee.
+  void check_mut_stays(const HirExpr& place);
+
   /// @brief Reports that a value cannot leave the place where it is.
   /// @param place The field, element, or pointee.
   void report_place_move(const HirExpr& place);
@@ -294,8 +307,7 @@ void OwnershipPass::bind_local(LocalId id, bool owned) {
     return;
   auto& loc = fn_->locals[id];
   loc.needs_drop = type_needs_drop(mod_, loc.type) && (owned || is_clonable(loc.type));
-  if (id < flow_.moved.size())
-    flow_.moved[id] = false;
+  flow_.set_moved(id, false);
 }
 
 bool OwnershipPass::is_clonable(TypeId type) const {
@@ -380,7 +392,7 @@ void OwnershipPass::visit_stmt_kind(HirAssign& s) {
   } else if (lref != nullptr) {
     visit(s.value, Use::Consume);
     if (lref->local_id < flow_.moved.size())
-      flow_.moved[lref->local_id] = false;
+      flow_.set_moved(lref->local_id, false);
   } else {
     visit(s.value, Use::Consume);
     visit(s.target, Use::Borrow);
@@ -438,7 +450,7 @@ void OwnershipPass::visit_stmt_kind(HirFor& f) {
         (f.condition != nullptr || f.mode == HirFor::Mode::Range))
       normal_exit.merge(flow_);
     if (f.item_local.has_value())
-      flow_.moved[*f.item_local] = false;
+      flow_.set_moved(*f.item_local, false);
     visit_block(f.body.get());
     flow_.merge(frames_.back().continues);
     if (f.post != nullptr)
@@ -452,7 +464,7 @@ void OwnershipPass::visit_stmt_kind(HirFor& f) {
   const auto retire_item = [&](Flow& state) {
     if (state.reachable && f.item_local.has_value() &&
         type_needs_drop(mod_, fn_->locals[*f.item_local].type))
-      state.moved[*f.item_local] = true;
+      state.set_moved(*f.item_local, true);
   };
 
   flow_ = std::move(normal_exit);
@@ -492,7 +504,7 @@ void OwnershipPass::wrap_clone(std::unique_ptr<HirExpr>& expr) {
   const TypeId type = expr->type;
   const auto span = expr->span;
   HirCall call;
-  call.callee_name = "__slang_clone";
+  call.callee_name = "$slang_clone";
   call.args.push_back(std::move(expr));
   expr = std::make_unique<HirExpr>(HirExpr{.type = type, .span = span, .kind = std::move(call)});
 }
@@ -518,14 +530,17 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>& expr, HirLocalRef& ref,
       ref.is_move = false;
       return;
     }
-    flow_.moved[id] = true;
+    flow_.set_moved(id, true);
     return;
   }
-  if (use == Use::Borrow || !owning)
+  if (use == Use::Borrow)
+    return;
+  check_mut_stays(*expr);
+  if (!owning)
     return;
   if (use == Use::Exit && loc.needs_drop) {
     ref.is_move = true;
-    flow_.moved[id] = true;
+    flow_.set_moved(id, true);
   } else if (is_clonable(loc.type)) {
     wrap_clone(expr);
   } else if (!loc.needs_drop) {
@@ -591,13 +606,13 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use) {
     visit(call.callee_expr, Use::Borrow);
   visit(call.region_override, Use::Borrow);
   const std::string& name = call.callee_name;
-  if (name == "__slang_ptr_write" && call.args.size() == 2) {
+  if (name == "$slang_ptr_write" && call.args.size() == 2) {
     visit(call.args[0], Use::Borrow);
     visit(call.args[1], Use::Consume);
     return;
   }
-  const bool goes_on = name == "__slang_check";
-  if (goes_on || name == "__slang_assert") {
+  const bool goes_on = name == "$slang_check";
+  if (goes_on || name == "$slang_assert") {
     visit(call.args[0], Use::Borrow);
     // The message is made only when the condition does not hold.
     const Flow holds = flow_;
@@ -617,13 +632,13 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>&, HirCall& call, Use) {
   }
   const auto it = functions_.find(name);
   const bool takes_ownership =
-      name.empty() || name == kInterfaceCall || name == "__slang_drop" || name == "dbg" ||
-      name == "__slang_region_alloc" ||
+      name.empty() || name == kInterfaceCall || name == "$slang_drop" || name == "dbg" ||
+      name == "$slang_region_alloc" ||
       (it != functions_.end() && !it->second->is_extern && it->second->intrinsic_name.empty());
   visit_all(call.args, takes_ownership ? Use::Consume : Use::Borrow, call.order);
   if (in_place)
     visit(call.callee_expr, Use::Borrow);
-  if (name == "__slang_panic")
+  if (name == "$slang_panic")
     flow_.reachable = false;
 }
 
@@ -791,12 +806,26 @@ void OwnershipPass::check_not_moved(LocalId id, std::string_view name, source::S
 }
 
 void OwnershipPass::visit_place_use(std::unique_ptr<HirExpr>& expr, Use use) {
-  if (use == Use::Borrow || !type_needs_drop(mod_, expr->type))
+  if (use == Use::Borrow)
+    return;
+  check_mut_stays(*expr);
+  if (!type_needs_drop(mod_, expr->type))
     return;
   if (is_clonable(expr->type))
     wrap_clone(expr);
   else
     report_place_move(*expr);
+}
+
+void OwnershipPass::check_mut_stays(const HirExpr& place) {
+  if (!type_holds_mut(mod_, place.type) ||
+      find_read_only(mod_.types, *fn_, &place, true).writable())
+    return;
+  report(Code::S0005,
+         support::format("cannot take a '{}' out of a value that was reached through a '*T' or "
+                         "'[]T': it would allow changes",
+                         mod_.types.to_string(place.type)),
+         place.span, "take a '*mut' pointer to that value, or lend this one with 'as *T'");
 }
 
 void OwnershipPass::report_place_move(const HirExpr& place) {

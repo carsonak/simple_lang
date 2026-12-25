@@ -71,8 +71,10 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_slice_expr(const ast::SliceExpr& 
   const auto& tk = mod_.types.get(tgt->type).kind;
   if (std::holds_alternative<StrType>(tk)) {
     res_ty = mod_.types.str_ty();
-  } else if (std::holds_alternative<SliceType>(tk)) {
-    res_ty = tgt->type;
+  } else if (const auto* slice = std::get_if<SliceType>(&tk)) {
+    // Reached through a `*T`, a `[]mut` only allows reading.
+    const bool is_shared = !find_read_only(mod_.types, *cur_fn_, tgt.get(), true).writable();
+    res_ty = is_shared ? mod_.types.intern_slice(slice->elem, false) : tgt->type;
   } else if (const auto* ar = std::get_if<ArrayType>(&tk)) {
     res_ty = mod_.types.intern_slice(ar->elem,
                                      find_read_only(mod_.types, *cur_fn_, tgt.get()).writable());

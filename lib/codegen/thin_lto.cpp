@@ -78,6 +78,10 @@ llvm::lto::Config config(OptLevel level) {
 std::expected<void, std::string> write_thin_bitcode(llvm::Module& module,
                                                     const std::filesystem::path& path) {
   module.setTargetTriple(llvm::Triple(target_triple()));
+  // LLVM 21 writes the summary of a module without a source name, but crashes when it reads it. A
+  // program made of tests has no main file, and so no name.
+  if (module.getSourceFileName().empty())
+    module.setSourceFileName("module");
   // Without profiles every count is unknown, but the summary still asks.
   llvm::ProfileSummaryInfo profile(module);
   const llvm::ModuleSummaryIndex index = llvm::buildModuleSummaryIndex(module, nullptr, &profile);

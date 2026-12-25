@@ -6,6 +6,7 @@
 #include "builtins.hpp"
 #include "calls.hpp"
 #include "constants.hpp"
+#include "extern_signatures.hpp"
 #include "generics.hpp"
 #include "intrinsics.hpp"
 #include "lengths.hpp"
@@ -49,7 +50,7 @@ std::string_view shown_name(std::string_view target, std::string_view name) {
     return name;
   target.remove_suffix(name.size() + 1);
   // An instance is named after its type arguments too.
-  target = target.substr(0, target.find("__"));
+  target = target.substr(0, target.find(kInstanceMark));
   return target.substr(target.rfind('.') + 1);
 }
 
@@ -90,7 +91,7 @@ std::unique_ptr<HirExpr> Calls::region_of_construction(const std::string& ctor,
                                                        source::SourceSpan span) {
   a_.ctor_edges_[a_.cur_fn_->name].insert(ctor);
   HirCall region;
-  region.callee_name = "__slang_active_region";
+  region.callee_name = "$slang_active_region";
   return std::make_unique<HirExpr>(HirExpr{
       .type = a_.mod_.types.raw_ptr_ty(),
       .span = span,
@@ -113,7 +114,7 @@ bool Calls::returns_held(const FnSig& sig) const {
   };
   if (!std::ranges::all_of(sig.ast->generics, is_plain))
     return false;
-  const std::string owner = sig.owner_struct.substr(0, sig.owner_struct.find("__"));
+  const std::string owner = sig.owner_struct.substr(0, sig.owner_struct.find(kInstanceMark));
   if (const auto st = a_.struct_decls_.find(owner); st != a_.struct_decls_.end())
     return std::ranges::all_of(st->second->generics, is_plain);
   const auto en = a_.enum_decls_.find(owner);
@@ -131,8 +132,15 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
   if (const auto* decl = a_.fn_sigs_.at(target).ast;
       decl != nullptr &&
       !bind_arguments(site, decl->params, recv != nullptr, shown_name(target, decl->name),
-                      a_.derived_code_, a_.diag_))
+                      a_.derived_code_, a_.diag_, decl->is_variadic))
     return a_.error_expr(site.span);
+  if (const FnSig& sig = a_.fn_sigs_.at(target); !sig.is_generic && !site.generic_args.empty() &&
+                                                 sig.owner_struct.empty() &&
+                                                 sig.ast->generics.empty()) {
+    a_.report_once(Code::S0009, support::format("'{}' takes no type arguments", sig.ast->name),
+                   site.span);
+    return a_.error_expr(site.span);
+  }
   if (const FnSig& tmpl = a_.fn_sigs_.at(target); tmpl.is_generic) {
     std::vector<TypeId> gargs;
     if (!site.generic_args.empty()) {
@@ -233,6 +241,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
     hc.args.push_back(pass_receiver(std::move(recv), sig));
 
   const std::size_t formal_count = sig.param_types.size();
+  const bool is_variadic = sig.ast != nullptr && sig.ast->is_variadic;
   std::optional<std::size_t> imm_idx;
   std::string_view intrinsic_name;
   if (sig.ast != nullptr) {
@@ -274,8 +283,10 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
     hc.args.push_back(site.lowered[i] != nullptr
                           ? a_.wrap_implicit_conversion(std::move(site.lowered[i]), pty)
                           : a_.lower_expr(site.args[i], pty));
+    if (is_variadic && pi >= formal_count)
+      hc.args.back() = as_variadic_argument(a_, std::move(hc.args.back()));
   }
-  if (hc.args.size() != formal_count) {
+  if (hc.args.size() != formal_count && !is_variadic) {
     // Only without a declaration; bind_arguments() has counted others.
     a_.diag_.report(Code::S0016,
                     support::format("'{}' expects {} argument(s), got {}", target,

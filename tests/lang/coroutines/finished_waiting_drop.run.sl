@@ -1,5 +1,4 @@
 //@ rule: coroutine.cancel
-//@ timeout: 10
 //@ matrix: workers=1,2,4,64 monitor=on,off
 import std.sync;
 

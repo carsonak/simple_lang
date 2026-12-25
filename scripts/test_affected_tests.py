@@ -24,8 +24,16 @@ SIMULATOR = {"lib/runtime/coro/task.cpp"}
 def concerned(*changed: str) -> tuple[bool, bool, bool]:
     """Whether the parser's test, the compiler, and the simulator are concerned."""
     selection = Selection(changed, SOURCES)
-    parser, compiler, simulator = map(selection.concerns_program, (PARSER, COMPILER, SIMULATOR))
-    return parser, compiler, simulator
+    return (
+        selection.concerns_program("tests/test_parser", PARSER),
+        selection.concerns_program("tools/slangc/slangc", COMPILER),
+        selection.concerns_program("tests/test_simulator", SIMULATOR),
+    )
+
+
+def readers(*changed: str) -> set[str]:
+    """Gives the programs that read one of the files while they run."""
+    return Selection(changed, SOURCES).readers
 
 
 def expect(what: str, got: object, wanted: object) -> bool:
@@ -63,6 +71,22 @@ def main() -> int:
         expect("a script", concerned("scripts/format.sh", ".clang-format"), nothing),
         expect("a page", concerned("docs/guide/errors.md"), nothing),
         expect("a page and its examples", page.concerns_test("docs.examples.2"), True),
+        expect(
+            "a page that a test reads",
+            Selection(["docs/reference/systems.md"], SOURCES).concerns_program(
+                "tests/test_targets", {"tests/codegen/test_targets.cpp"}
+            ),
+            True,
+        ),
+        expect("a source of the compiler", readers("lib/sema/sema.cpp"), {"test_portability"}),
+        expect("the grammar", readers("docs/simple_lang.g4"), {"test_lexer"}),
+        expect("a program", readers("tests/lang/types/a.run.sl"), {"test_targets"}),
+        expect("another page", readers("docs/guide/errors.md"), set()),
+        expect(
+            "a header that Clang reads",
+            readers("include/slang/runtime/rt_io.h"),
+            {"test_portability", "test_targets"},
+        ),
         expect("a page and a language test", page.concerns_test("lang.types"), False),
         expect("a program and its folder", program.concerns_test("lang.types"), True),
         expect("a program and another folder", program.concerns_test("lang.names"), False),

@@ -116,10 +116,13 @@ std::optional<ast::UnaryOp> prefix_operator(lexer::TokenKind kind) noexcept {
 } // namespace
 
 const ast::Expr* Parser::parse_expr(ast::BumpArena& arena, int min_bp) {
+  const Nesting level(*this);
   const ast::Expr* lhs = parse_prefix(arena);
   lhs = parse_postfix(arena, lhs);
 
-  while (true) {
+  for (bool is_first = true;; is_first = false) {
+    if (!is_first)
+      grow_tree();
     // Type cast `expr as T` binds tighter than `**` (left BP 21).
     if (check(lexer::TokenKind::KwAs)) {
       constexpr int kCastBp = 21;
@@ -169,6 +172,7 @@ const ast::Expr* Parser::parse_prefix(ast::BumpArena& arena) {
 
   // Binding power 22
   if (const auto uop = prefix_operator(tok.kind)) {
+    const Nesting level(*this);
     advance();
     // `wait t?` is `(wait t)?`: a task itself cannot fail.
     const ast::Expr* operand = uop == ast::UnaryOp::Wait
@@ -293,7 +297,8 @@ std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena) {
           ast::Expr{.span = merge_span(start, previous().span), .kind = std::move(kind)}));
     };
     if (match(lexer::TokenKind::DotDotDot))
-      reject_dots(previous().span, "give the slice itself, without '...'");
+      diag_.report(Code::P0017, "spreading a list with '...' is not supported yet", previous().span,
+                   "give the list itself, without '...'");
     if (check(lexer::TokenKind::Identifier) && peek(1).kind == lexer::TokenKind::Colon) {
       const std::string_view name = arena.intern(advance().lexeme);
       advance(); // ':'
@@ -311,7 +316,9 @@ std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena) {
 
 const ast::Expr* Parser::parse_postfix(ast::BumpArena& arena, const ast::Expr* lhs,
                                        bool takes_try) {
-  while (true) {
+  for (bool is_first = true;; is_first = false) {
+    if (!is_first)
+      grow_tree();
     if (match(lexer::TokenKind::LParen)) {
       const auto args = parse_call_args(arena);
       lhs = arena.make<ast::Expr>(ast::Expr{

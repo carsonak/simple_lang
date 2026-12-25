@@ -79,6 +79,41 @@ llvm::Value* IrEmitter::emit_big_cast(llvm::Value* src, TypeId src_ty, TypeId ds
   return is_bigint_type(dst_ty) ? big : emit_from_bigint_temp(big, dst_ty);
 }
 
+llvm::Value* IrEmitter::emit_wide_to_float(llvm::Value* src, llvm::Type* type, bool is_unsigned) {
+  // LLVM 21 gives wrong numbers for an f32, and no code at all for an f64 on some processors. So
+  // this converts the 64 leading bits, which rounds as the whole number would: the lowest of them
+  // is set when a bit below is.
+  llvm::Type* wide = src->getType();
+  const auto number = [&](std::uint64_t n) {
+    return llvm::ConstantInt::get(wide, n);
+  };
+  llvm::Value* is_negative =
+      is_unsigned ? llvm::ConstantInt::getFalse(ctx_) : builder_.CreateICmpSLT(src, number(0));
+  llvm::Value* size = builder_.CreateSelect(is_negative, builder_.CreateNeg(src), src);
+  llvm::Value* unused =
+      builder_.CreateBinaryIntrinsic(llvm::Intrinsic::ctlz, size, builder_.getFalse());
+  llvm::Value* shift = builder_.CreateBinaryIntrinsic(
+      llvm::Intrinsic::usub_sat, number(wide->getIntegerBitWidth() - 64), unused);
+  llvm::Value* leading = builder_.CreateLShr(size, shift);
+  llvm::Value* is_cut = builder_.CreateICmpNE(builder_.CreateShl(leading, shift), size);
+  llvm::Value* bits = builder_.CreateOr(builder_.CreateTrunc(leading, i64_ty_),
+                                        builder_.CreateZExt(is_cut, i64_ty_));
+  llvm::Value* value = builder_.CreateUIToFP(bits, type);
+
+  // Then it multiplies by 2 to the power of `shift`, whose bits are only an exponent.
+  const bool is_f32 = type->isFloatTy();
+  llvm::Type* same_size = is_f32 ? i32_ty_ : i64_ty_;
+  llvm::Value* power =
+      builder_.CreateShl(builder_.CreateAdd(builder_.CreateTrunc(shift, same_size),
+                                            llvm::ConstantInt::get(same_size, is_f32 ? 127 : 1023)),
+                         is_f32 ? 23 : 52);
+  value = builder_.CreateFMul(value, builder_.CreateBitCast(power, type));
+  if (is_f32) // Such a power does not exist, and the number is over 2 to the power of 128.
+    value = builder_.CreateSelect(builder_.CreateICmpUGT(shift, number(64)),
+                                  llvm::ConstantFP::getInfinity(type), value);
+  return builder_.CreateSelect(is_negative, builder_.CreateFNeg(value), value);
+}
+
 llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty) {
   const TypeId src_ty = c.operand->type;
   if (src_ty == dst_ty)
@@ -123,6 +158,9 @@ llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty) {
                ? builder_.CreateZExt(src, ldst)
                : builder_.CreateSExt(src, ldst);
   }
+  if (lsrc->isIntegerTy() && (ldst->isFloatTy() || ldst->isDoubleTy()) &&
+      lsrc->getIntegerBitWidth() > 128)
+    return emit_wide_to_float(src, ldst, is_unsigned_type(src_ty));
   if (lsrc->isIntegerTy() && ldst->isFloatingPointTy()) {
     return is_unsigned_type(src_ty) ? builder_.CreateUIToFP(src, ldst)
                                     : builder_.CreateSIToFP(src, ldst);

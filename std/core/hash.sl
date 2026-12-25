@@ -34,10 +34,11 @@ pub struct Hasher {
 
     @[inline]
     fun write_u64(self: *mut Self, v: u64) {
-        // Multiplying carries changes upwards only; the high half goes back down,
-        // so that keys sharing their low bits do not share a slot.
-        const h = (self.state ^ v).wrapping_mul(0x9E3779B97F4A7C15);
-        self.state = h ^ (h >> 32);
+        // Multiplying carries changes upwards only, and out of the lower half of
+        // the product. Both halves together depend on every bit in their low and in
+        // their high bits, of which a map needs both.
+        const h = ((self.state ^ v) as u128).wrapping_mul(0x9E3779B97F4A7C15);
+        self.state = h as u64 ^ (h >> 64) as u64;
     }
 
     @[unsafe]

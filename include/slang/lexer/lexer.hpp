@@ -84,6 +84,7 @@ private:
   Token lex_fstring_format_spec(source::SourceLocation start);
   Token lex_operator_or_punct(source::SourceLocation start, char first);
 
+  std::string_view text_; ///< The whole source.
   source::SourceReader reader_;
   /// Names beyond ASCII already checked by check_unicode_name().
   std::unordered_set<std::string> checked_names_;

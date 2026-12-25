@@ -36,6 +36,11 @@ typedef struct SlangIo SlangIo;
 /// @param fd Descriptor; slang_rt_io_close() closes it.
 /// @return Handle.
 SlangIo* slang_rt_io_adopt(int32_t fd);
+/// @brief Opens a descriptor that other programs use too, such as stdin, and leaves it as it is.
+/// @param fd Descriptor, which stays open.
+/// @param io Set to a handle for reading; slang_rt_io_close() frees it.
+/// @return 0, or `-errno`.
+int32_t slang_rt_io_share(int32_t fd, SlangIo** io);
 /// @brief Makes a pipe. What is written to one end is read from the other.
 /// @param read_end Set to the end to read from.
 /// @param write_end Set to the end to write to.

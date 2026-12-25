@@ -6,7 +6,7 @@ grammar SimpleLang;
 // ============================================================================
 
 program
-    : importDecl* topItem* EOF
+    : importDecl* (topItem | fitsDecl)* EOF
     ;
 
 importDecl
@@ -27,7 +27,7 @@ directive
     ;
 
 externFunDecl
-    : 'extern' STRING_LITERAL 'fun' IDENT '(' paramList? ')' ('->' typeRef)? ';'
+    : 'extern' STRING_LITERAL 'fun' IDENT '(' (paramList | param (',' param)* ',' '...' ','?)? ')' ('->' typeRef)? ';'
     ;
 
 genericParams
@@ -52,7 +52,8 @@ methodDecl
     : 'fun' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
     ;
 
-// `!=` follows from `==`, and `<` from `<=>`
+// What a type can define with `op`, not every operator there is: those are in `cmpExpr` and
+// the rules after it. `!=` works for a type with `==`, and `<`, `<=`, `>`, `>=` for one with `<=>`.
 operatorSymbol
     : 'hash' | 'borrow' | 'deref' | 'deref_mut' | 'iter' | 'iter_move'    // Ordinary names elsewhere
     | '[' ']' 'mut'? | '[' '..' ']' 'mut'?
@@ -105,6 +106,11 @@ interfaceDecl
 
 interfaceMethod
     : 'fun' IDENT '(' methodParams? ')' ('->' typeRef)? ';'
+    ;
+
+// Says that a type fits an interface, and holds the methods that make it fit
+fitsDecl
+    : 'fits' typeRef 'for' IDENT genericParams? '{' (directive* funDecl)* '}'
     ;
 
 typeAlias
@@ -222,7 +228,7 @@ andExpr
     ;
 
 cmpExpr
-    : bitOrExpr (('==' | '!=' | '<' | '<=' | '>' | '>=' | '<=>') bitOrExpr)*
+    : bitOrExpr (('==' | '!=' | '<' | '<=' | '>' | '>=' | '<=>') bitOrExpr | 'fits' typeRef)*
     ;
 
 bitOrExpr
@@ -271,6 +277,7 @@ postfixOp
     : '(' argList? ')'
     | '@(' callOption (',' callOption)* ','? ')' '(' argList? ')'
     | '[' expr ']'
+    | '[' expr? '..' expr? ']'
     | '.' '*'
     | '.' '&' 'mut'?
     | '.' (IDENT | INT_LITERAL) genericArgs?

@@ -25,6 +25,8 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -222,7 +224,7 @@ pub fun sum_pair(p: Pair) -> i64 {
 
   auto loaded = read_slmod_file(slmod_path);
   REQUIRE(loaded.has_value());
-  CHECK(loaded->format_version == 3);
+  CHECK(loaded->format_version == 4);
   CHECK(loaded->module_name == "demo.math");
   CHECK(loaded->source_hash == hash);
   REQUIRE(loaded->structs.size() == 1);
@@ -242,6 +244,7 @@ pub fun sum_pair(p: Pair) -> i64 {
       .has_loop = true,
       .hides_region = true,
       .hides_one_coroutine = true,
+      .hides_destructor = true,
   });
   const auto v2_path = tmp_dir / "slang_test_v2.slmod";
   REQUIRE(write_slmod_file(v2, v2_path).has_value());
@@ -253,12 +256,27 @@ pub fun sum_pair(p: Pair) -> i64 {
   CHECK(loaded_v2->functions[0].has_loop);
   CHECK(loaded_v2->functions[0].hides_region);
   CHECK(loaded_v2->functions[0].hides_one_coroutine);
+  CHECK(loaded_v2->functions[0].hides_destructor);
 
   SlmodArtifact v1 = v2;
   v1.format_version = 1;
   const auto v1_path = tmp_dir / "slang_test_v1.slmod";
   REQUIRE(write_slmod_file(v1, v1_path).has_value());
   CHECK_FALSE(read_slmod_file(v1_path).has_value());
+
+  // A damaged file that promises billions of functions is refused, without memory for them.
+  std::fstream damaged(v2_path, std::ios::in | std::ios::out | std::ios::binary);
+  const std::string name = "std.demo.make";
+  const std::string bytes((std::istreambuf_iterator<char>(damaged)), {});
+  const std::size_t name_at = bytes.find(name);
+  REQUIRE(name_at != std::string::npos);
+  // The number of functions stands before the length of the first name.
+  damaged.clear();
+  damaged.seekp(static_cast<std::streamoff>(name_at - (2 * sizeof(std::uint32_t))));
+  damaged.write("\xFF\xFF\xFF\xFF", 4);
+  damaged.close();
+  CHECK_FALSE(read_slmod_file(v2_path).has_value());
+
   std::filesystem::remove(v2_path);
   std::filesystem::remove(v1_path);
 
@@ -484,30 +502,25 @@ TEST_CASE("First-class functions, closures, nested capturing fun, ?, slices, big
   CHECK(*clo_res == 57);
 
   const std::string try_slice_anon_src = R"SLANG(
-        enum Res {
-            Ok(i64),
-            Err(i64),
+        fun step(ok: bool, v: i64) -> Result![i64, i64] {
+            if ok { return Result.Ok(v); }
+            return Result.Err(-99);
         }
 
-        fun step(ok: bool, v: i64) -> Res {
-            if ok { return Res.Ok(v); }
-            return Res.Err(-99);
-        }
-
-        fun run_try(fail: bool) -> Res {
+        fun run_try(fail: bool) -> Result![i64, i64] {
             const a = step(true, 10)?;
             const b = step(not fail, 32)?;
-            return Res.Ok(a + b);
+            return Result.Ok(a + b);
         }
 
         fun main() -> String {
             const r_ok = match run_try(false) {
-                Res.Ok(v) => v,
-                Res.Err(e) => e,
+                Result.Ok(v) => v,
+                Result.Err(e) => e,
             };
             const r_err = match run_try(true) {
-                Res.Ok(v) => v,
-                Res.Err(e) => e,
+                Result.Ok(v) => v,
+                Result.Err(e) => e,
             };
             const s = "abcdef";
             const sub = s[1..4];

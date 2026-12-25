@@ -66,6 +66,16 @@ readonly key="$SLANG_TEST_KEY"
 
 say() { printf '%-9s %s\n' "$1" "$2"; }
 
+# describe_machine: what decides which code of the tests runs. A test of the processor's own
+# instructions passes without them too, so the log has to say whether there are any.
+describe_machine() {
+  local features
+  features="$(sed -n '/^\(flags\|Features\)[[:space:]]*:/ { s/^[^:]*: *//; p; q; }' /proc/cpuinfo 2> /dev/null |
+    tr ' ' '\n' | grep -xE 'aes|pmull|sha2|sha_ni|asimddp|sve2?|avx2|avx512f|vaes|pclmulqdq' | tr '\n' ' ')" || true
+  printf '%s, %s cores, pages of %s bytes, processor features: %s' "$(uname -m)" "$(nproc)" \
+    "$(getconf PAGESIZE)" "${features:-none of interest}"
+}
+
 # check <name> <log> <command...>: runs a command and keeps its output in a log
 check() {
   local name="$1" log="$logs/$2.log"
@@ -299,6 +309,7 @@ done
 
 echo "$key" > "$logs/key.log"
 say key "$key (SLANG_TEST_KEY=$key repeats the random programs and the order of tests)"
+say machine "$(describe_machine)"
 stage look
 stage build
 stage test

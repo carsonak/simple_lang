@@ -126,7 +126,7 @@ void HirPrinter::write_module() {
       const auto& loc = fn.locals[fn.params[i]];
       out_ << '%' << loc.id << ':' << loc.name << ": " << mod_.types.to_string(loc.type);
     }
-    out_ << ") -> " << mod_.types.to_string(fn.ret_type);
+    out_ << (fn.is_variadic ? ", ...) -> " : ") -> ") << mod_.types.to_string(fn.ret_type);
     if (fn.allocates)
       out_ << " [allocates]";
     if (fn.is_suspending)

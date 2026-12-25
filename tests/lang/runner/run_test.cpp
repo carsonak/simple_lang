@@ -188,6 +188,10 @@ private:
 
   void accept();
 
+  /// @brief Tells whether the test's first file has a `main`, so that it can run.
+  /// @return True with one at the start of a line.
+  [[nodiscard]] bool has_main() const;
+
   void reject();
 
   /// @brief Checks that the message printed for the page's code is one the page gives.
@@ -400,6 +404,16 @@ void Run::accept() {
   // Up to the IR, which LLVM's verifier checks.
   if (const auto result = compile({"build", "--emit=ir"}))
     compare_findings(*result);
+  // What it prints is not told by an accepted program, but it must come to its end.
+  if (report_.empty() && !is_for_another_processor() && has_main())
+    execute();
+}
+
+bool Run::has_main() const {
+  const std::string text = read_file(test_.entry);
+  return std::ranges::any_of(lines(text), [](std::string_view line) {
+    return line.starts_with("fun main(") || line.starts_with("pub fun main(");
+  });
 }
 
 void Run::reject() {
@@ -558,7 +572,8 @@ void Run::compare_behaviour(std::string_view how, const ProcessResult& result) {
   } else {
     if (result.signal != 0 || result.status != test_.exit_status)
       wrong.push_back(std::format("ended with {}, not {}", result.describe(), test_.exit_status));
-    compare_output(result.out, wrong);
+    if (test_.kind != Kind::Ok)
+      compare_output(result.out, wrong);
   }
   if (wrong.empty())
     return;

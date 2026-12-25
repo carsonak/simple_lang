@@ -50,6 +50,13 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_function_ref(const std::string& n
     return error_expr(span);
   }
   const auto& sig = fn_sigs_.at(target);
+  if (sig.ast != nullptr && sig.ast->is_variadic) {
+    report_once(Code::S0010,
+                support::format("'{}' takes any number of arguments, so it has no type as a value",
+                                sig.ast->name),
+                span, "call it from a function of your own, and use that one");
+    return error_expr(span);
+  }
   fn_values_.insert(name);
   fn_values_.insert(target);
   if (is_unsafe_to_call(sig.ast))

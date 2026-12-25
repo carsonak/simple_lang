@@ -38,18 +38,38 @@ int traced(const std::string& name, const char* src, std::optional<TraceLevel> l
       "(./program 2> err; " + check + " || { cat err; exit 1; })");
 }
 
+/// @brief Makes a shell condition that the file `err` has these lines, one right after the other.
+/// @param lines The lines. `grep -F` would take each of them as one more pattern, of which any may
+///        match.
+/// @return The condition.
+std::string has_lines(const std::string& lines) {
+  return "case \"$(cat err)\" in *'" + lines + "'*) ;; *) false ;; esac";
+}
+
 } // namespace
 
 TEST_CASE("A trap shows each call with its line", "[driver][trace]") {
   // -O0 shows lines unless told otherwise.
   CHECK(traced("slang_trace_lines", kDeep, std::nullopt,
-               "grep -qzF '  at c (main.sl:1)\n  at b (main.sl:2)\n  at a (main.sl:3)\n"
-               "  at main (main.sl:6)\n' err") == 0);
+               has_lines("  at c (main.sl:1)\n  at b (main.sl:2)\n  at a (main.sl:3)\n"
+                         "  at main (main.sl:6)")) == 0);
+}
+
+TEST_CASE("A trap shows the function that ends with it", "[driver][trace]") {
+  // The return address is then the first of the next function, so the call lies just before it.
+  CHECK(traced("slang_trace_last_call", R"SL(fun stop(n: i64) { if n > 2 { panic("too many"); } }
+fun last(n: i64) { stop(n); }
+fun next() { println("next"); }
+fun main() { last(1); next(); last(7); }
+)SL",
+               std::nullopt,
+               has_lines("  at stop (main.sl:1)\n  at last (main.sl:2)\n  at main (main.sl:4)")) ==
+        0);
 }
 
 TEST_CASE("A trap shows only names with --trace=names", "[driver][trace]") {
   CHECK(traced("slang_trace_names", kDeep, TraceLevel::Names,
-               "grep -qzF '  at c\n  at b\n  at a\n  at main\n' err") == 0);
+               has_lines("  at c\n  at b\n  at a\n  at main")) == 0);
 }
 
 TEST_CASE("A trap shows no calls with --trace=none", "[driver][trace]") {
@@ -68,6 +88,6 @@ fun main() {
 }
 )SL",
                std::nullopt,
-               "grep -qzF '  at work (main.sl:3)\n  in a coroutine started here:\n"
-               "  at main (main.sl:6)\n' err") == 0);
+               has_lines("  at work (main.sl:3)\n  in a coroutine started here:\n"
+                         "  at main (main.sl:6)")) == 0);
 }

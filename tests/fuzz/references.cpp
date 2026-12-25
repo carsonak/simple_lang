@@ -19,7 +19,7 @@ namespace slang::fuzz {
 namespace {
 
 /// Types and functions that every program has. A `Num` that is gone holds -999, so a program that
-/// prints that number has read a dead one.
+/// prints that number has read a dead one. A `Note` reads the text it refers to when it ends.
 ///
 /// A map never has more than the one key "key" between two statements, because a loop over a map
 /// goes in another order in each run. `stir` makes it grow.
@@ -28,8 +28,9 @@ import std.collections;
 import std.sync;
 struct Num { n: i64; fun drop(self: *mut Self) { self.n = -999; } fun get(self: *Self) -> *i64 { return self.n.&; } }
 struct View { s: str; fun get(self: *Self) -> str { return self.s; } }
-struct Hold { to: *mut collections.Vec![str]; seen: str; fun add(self: *Self, s: str) { self.to.push(s); } }
+struct Hold { to: *mut collections.Vec![str]; seen: str; fun add(self: *mut Self, s: str) { self.to.push(s); } }
 struct Both { text: String; more: Option![String]; }
+struct Note { text: str; fun drop(self: *mut Self) { println(f"end of {self.text}"); } }
 fun view_of(s: *String) -> View { return View.{ s: s[..] }; }
 fun first(all: *collections.Vec![str]) -> str { return match all.get(0) { Option.Some(s) => s.*, Option.None => "none" }; }
 fun first_text(all: *collections.Vec![String]) -> str { return match all.get(0) { Option.Some(s) => s[..], Option.None => "none" }; }
@@ -49,6 +50,7 @@ fun stir(m: *mut collections.HashMap![String, String]) {
     for i <- 0..20 { println(m.remove(f"more {i}" as str).is_some()); }
 }
 fun link(c: *core.Cell![str], s: str) { c.set(s); }
+fun hold(into: *mut str, s: str) -> bool { into.* = s; return true; }
 )";
 
 /// @brief Values of one kind, and how to write them.
@@ -64,7 +66,7 @@ struct Kind {
 
 constexpr std::array<std::string_view, 3> kNum{"Num.{ n: {#} }", "move {v:num}",
                                                "Num.{ n: {e:pnum}.n }"};
-constexpr std::array<std::string_view, 12> kText{
+constexpr std::array<std::string_view, 14> kText{
     "String(cap: {#})",
     "f\"made {{e:str}:*^12} {#}\"",
     "f\"{{v:text}}{{e:str}}\"",
@@ -76,8 +78,10 @@ constexpr std::array<std::string_view, 12> kText{
     "{v:opt}.take().unwrap_or({e:text})",
     "{v:both}.more.take().unwrap_or(String(\"no more {#}\"))",
     "{v:map}.remove({e:str}).unwrap_or({e:text})",
-    "{v:deque}.pop_front().unwrap_or(String(\"nothing {#}\"))"};
-constexpr std::array<std::string_view, 41> kStr{
+    "{v:deque}.pop_front().unwrap_or(String(\"nothing {#}\"))",
+    "{v:mboth}.more.take().unwrap_or({e:text})",
+    "{v:mtexts}.pop().unwrap_or({e:text})"};
+constexpr std::array<std::string_view, 45> kStr{
     "\"word {#}\"",
     "{v:text}[..]",
     "{v:text}[..]",
@@ -118,15 +122,19 @@ constexpr std::array<std::string_view, 41> kStr{
     "{v:mtext}.* as str",
     "{v:box}.* as str",
     "f\"made {{e:str}}\" as str",
-    "{v:parts}[0]"};
-constexpr std::array<std::string_view, 10> kTextPointer{
-    "{v:text}.&",           "{v:ptext}",      "{v:box}.*.&",     "{v:texts}[..][0].&",
-    "{v:mtext} as *String", "{v:array}[0].&", "{v:both}.text.&", "{v:texts}[0].&",
-    "{v:map}[\"key\"].&",   "{v:deque}[0].&"};
-constexpr std::array<std::string_view, 9> kTextMut{
-    "{v:text}.&mut",     "{v:text}.&mut",         "{v:mtext}",
-    "{v:box}.*.&mut",    "{v:array}[0].&mut",     "{v:both}.text.&mut",
-    "{v:texts}[0].&mut", "{v:map}[\"key\"].&mut", "{v:deque}[0].&mut"};
+    "{v:parts}[0]",
+    "{v:note}.text",
+    "{v:notes}[0].text",
+    "{v:mboth}.text[..]",
+    "{v:mtexts}[0][..]"};
+constexpr std::array<std::string_view, 12> kTextPointer{
+    "{v:text}.&",           "{v:ptext}",      "{v:box}.*.&",      "{v:texts}[..][0].&",
+    "{v:mtext} as *String", "{v:array}[0].&", "{v:both}.text.&",  "{v:texts}[0].&",
+    "{v:map}[\"key\"].&",   "{v:deque}[0].&", "{v:mboth}.text.&", "{v:mtexts}[0].&"};
+constexpr std::array<std::string_view, 11> kTextMut{
+    "{v:text}.&mut",     "{v:text}.&mut",       "{v:mtext}",         "{v:box}.*.&mut",
+    "{v:array}[0].&mut", "{v:both}.text.&mut",  "{v:texts}[0].&mut", "{v:map}[\"key\"].&mut",
+    "{v:deque}[0].&mut", "{v:mboth}.text.&mut", "{v:mtexts}[0].&mut"};
 constexpr std::array<std::string_view, 3> kView{"View.{ s: {e:str} }", "view_of({e:ptext})",
                                                 "{v:view}"};
 constexpr std::array<std::string_view, 5> kStrs{"collections.Vec![str]()", "list({e:str}, {e:str})",
@@ -167,6 +175,11 @@ constexpr std::array<std::string_view, 3> kPair{"({e:str}, {#})", "{v:pair}", "(
 constexpr std::array<std::string_view, 1> kArray{"[{e:text}, {e:text}]"};
 constexpr std::array<std::string_view, 2> kBoth{"Both.{ text: {e:text}, more: {e:opt} }",
                                                 "move {v:both}"};
+constexpr std::array<std::string_view, 2> kNote{"Note.{ text: {e:str} }", "move {v:note}"};
+constexpr std::array<std::string_view, 3> kNotes{"collections.Vec![Note]()", "move {v:notes}",
+                                                 "collections.Vec.from([{e:note}, {e:note}])"};
+constexpr std::array<std::string_view, 2> kBothMut{"{v:both}.&mut", "{v:mboth}"};
+constexpr std::array<std::string_view, 2> kTextsMut{"{v:texts}.&mut", "{v:mtexts}"};
 constexpr std::array<std::string_view, 3> kNumPointer{"{v:num}.&", "{v:pnum}", "{v:mnum} as *Num"};
 constexpr std::array<std::string_view, 2> kNumMut{"{v:num}.&mut", "{v:mnum}"};
 constexpr std::array<std::string_view, 3> kInt{"{v:num}.n.&", "{e:pnum}.get()", "{v:pint}"};
@@ -211,6 +224,8 @@ constexpr std::array kKinds{
     Kind{"pair", "(str, i64)", kPair},
     Kind{"array", "[2]String", kArray},
     Kind{"both", "Both", kBoth},
+    Kind{"note", "Note", kNote},
+    Kind{"notes", "collections.Vec![Note]", kNotes},
     Kind{"map", "collections.HashMap![String, String]", kMap},
     Kind{"deque", "collections.Deque![String]", kDeque},
     Kind{"onamed", "core.Owned![Named]", kNamedOwned},
@@ -219,6 +234,8 @@ constexpr std::array kKinds{
     Kind{"mnamed", "*mut Named", kNamedMut},
     Kind{"ptext", "*String", kTextPointer},
     Kind{"mtext", "*mut String", kTextMut},
+    Kind{"mboth", "*mut Both", kBothMut},
+    Kind{"mtexts", "*mut collections.Vec![String]", kTextsMut},
     Kind{"pnum", "*Num", kNumPointer},
     Kind{"mnum", "*mut Num", kNumMut},
     Kind{"pint", "*i64", kInt},
@@ -227,7 +244,7 @@ constexpr std::array kKinds{
 };
 
 /// Statements.
-constexpr std::array<std::string_view, 88> kActions{
+constexpr std::array<std::string_view, 106> kActions{
     "println({v:text}[0]);",
     "for i, c <- {v:str} { println(f\"{i}{c}\"); }",
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
@@ -315,10 +332,29 @@ constexpr std::array<std::string_view, 88> kActions{
     "{v:onamed} = {e:onamed};",
     "{v:pnamed} = {e:pnamed};",
     "{v:parts} = {e:parts};",
-    "println({v:parts});"};
+    "println({v:parts});",
+    "{v:note}.text = {e:str};",
+    "{v:note} = {e:note};",
+    "drop(move {v:note});",
+    "{v:notes}.push({e:note});",
+    "{v:notes}.clear();",
+    "_ = {v:notes}.pop();",
+    "{v:mboth}.text.push_str({e:str});",
+    "{v:mboth}.text = {e:text};",
+    "{v:mboth}.more = {e:opt};",
+    "{v:mboth}.* = {e:both};",
+    "{v:mtexts}.push({e:text});",
+    "{v:mtexts}.clear();",
+    "{v:mtexts}[0].push_str({e:str});",
+    "{v:mtexts}.* = {e:texts};",
+    ":out for { for { {v:str} = {e:str}; break :out; } finally { {v:text} = {e:text}; } }",
+    ":out for i{#} <- 0..2 { for { {v:str} = {e:str}; continue :out; } finally { "
+    "{v:text}.push_str(\" and more of it, so that it has to grow\"); } }",
+    "if hold({v:str}.&mut, {e:str}) { println({v:str}); }",
+    "for hold({v:str}.&mut, {e:str}) { println({v:str}); break; }"};
 
 /// What `main` does last with each variable that the compiler still allows.
-constexpr std::array<std::string_view, 25> kUses{
+constexpr std::array<std::string_view, 29> kUses{
     "println({v:str});",
     "println({v:text}[..]);",
     "println({v:ptext}[..]);",
@@ -343,7 +379,11 @@ constexpr std::array<std::string_view, 25> kUses{
     "println({v:onamed}.name());",
     "println({v:pnamed}.name());",
     "println({v:mnamed}.name());",
-    "for s <- {v:parts} { println(s); }"};
+    "for s <- {v:parts} { println(s); }",
+    "println({v:note}.text);",
+    "for n <- {v:notes} { println(n.text); }",
+    "println({v:mboth}.text);",
+    "for s <- {v:mtexts}[..] { println(s); }"};
 
 /// @brief Start of a block, with a name of some kind that holds in it.
 struct Head {
@@ -360,6 +400,8 @@ constexpr std::array kHeads{
     Head{"for c{#} <- {v:text} {", "", "}"},
     Head{"match {v:opt} { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
     Head{"match {v:both}.more { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
+    Head{"match {v:mboth}.more { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
+    Head{"for {x} <- {v:mtexts}[..] {", "text", "}"},
     Head{"match {e:opt} { Option.None => {}, Option.Some({x}) => {", "text", "} }"},
     Head{"for {x} <- {v:array} {", "text", "}"},
     Head{"for {x} <- {v:strs}[..] {", "str", "}"},

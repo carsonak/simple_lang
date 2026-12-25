@@ -109,7 +109,7 @@ std::unique_ptr<HirExpr> IntegerMethods::lower(std::unique_ptr<HirExpr>& recv, T
   }
 
   HirCall hc;
-  hc.callee_name = support::format("__slang_{}", fld.field);
+  hc.callee_name = support::format("$slang_{}", fld.field);
   if (recv->type != recv_ty) {
     const auto at = recv->span;
     recv = std::make_unique<HirExpr>(HirExpr{

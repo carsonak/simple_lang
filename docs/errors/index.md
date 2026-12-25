@@ -36,8 +36,9 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0014](P0014.md) | parameter without a default after one that has one |
 | [P0015](P0015.md) | capture that is not a variable |
 | [P0016](P0016.md) | default of a function that gets every argument |
-| [P0017](P0017.md) | '...' before a parameter or an argument |
+| [P0017](P0017.md) | '...' that cannot stand here |
 | [P0018](P0018.md) | operator that a type cannot define |
+| [P0019](P0019.md) | program nested too deeply |
 
 ## Modules
 
@@ -110,7 +111,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [S0062](S0062.md) | interface used as the type of a value |
 | [S0063](S0063.md) | interface that cannot be a value |
 | [S0064](S0064.md) | range with a step of zero |
-| [S0065](S0065.md) | struct in an extern signature without '@[layout(c)]' |
+| [S0065](S0065.md) | struct in an extern signature without '@[layout(C)]' |
 | [S0066](S0066.md) | pointer that only reads made into one that writes |
 | [S0067](S0067.md) | value that cannot be passed to another language |
 

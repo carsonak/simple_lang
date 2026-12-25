@@ -129,6 +129,15 @@ Loans BorrowPass::fitting_loans(const RefTypes& place, TypeId type, const Loans&
 }
 
 void BorrowPass::collect_cell_types(TypeId id, RefTypes& out) const {
+  for (const TypeId cell : cells_in(id))
+    collect_ref_types(cell, out);
+}
+
+const std::vector<TypeId>& BorrowPass::cells_in(TypeId id) const {
+  const auto [known, is_new] = cells_in_.try_emplace(id);
+  std::vector<TypeId>& cells = known->second;
+  if (!is_new)
+    return cells;
   std::vector<TypeId> parts{id};
   std::set<TypeId> seen;
   while (!parts.empty()) {
@@ -140,7 +149,7 @@ void BorrowPass::collect_cell_types(TypeId id, RefTypes& out) const {
     if (const auto* st = std::get_if<StructType>(&kind)) {
       const auto& hs = mod_.structs[st->struct_id];
       if (hs.is_cell) {
-        collect_ref_types(part, out);
+        cells.push_back(part);
         continue;
       }
       parts.insert(parts.end(), hs.type_args.begin(), hs.type_args.end());
@@ -157,6 +166,7 @@ void BorrowPass::collect_cell_types(TypeId id, RefTypes& out) const {
       parts.push_back(array->elem);
     }
   }
+  return cells;
 }
 
 BorrowPass::Content BorrowPass::content_of(TypeId type) const {
@@ -178,8 +188,10 @@ BorrowPass::Content BorrowPass::content_of(TypeId type) const {
       const auto& hs = mod_.structs[st->struct_id];
       if (hs.implements_drop && std::ranges::any_of(hs.fields, [&](const HirStructField& f) {
             return holds_reference(f.type);
-          }))
+          })) {
         out.is_guard = true;
+        out.drop_uses = true;
+      }
       for (const auto& field : hs.fields) {
         parts.push_back(field.type);
         // Only type arguments tell what is behind a raw pointer.
@@ -206,6 +218,7 @@ BorrowPass::Content BorrowPass::content_of(TypeId type) const {
                part != mod_.types.char_ty() && part != mod_.types.void_ty() &&
                part != mod_.types.raw_ptr_ty()) {
       out.is_open = true;
+      out.drop_uses = out.drop_uses || std::holds_alternative<TaskType>(kind);
     }
   }
   return out;

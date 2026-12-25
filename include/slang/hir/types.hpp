@@ -23,6 +23,11 @@ using TypeId = std::uint32_t;
 /// @brief Sentinel invalid TypeId.
 inline constexpr TypeId kInvalidTypeId = UINT32_MAX;
 
+/// Separates the parts of a name that the compiler makes from a program's names: the type arguments
+/// of an instance (`Box!i64`), and the number of a closure. No identifier contains it, so such a
+/// name is never one that a program declares.
+inline constexpr char kInstanceMark = '!';
+
 /// @brief Error recovery type.
 struct ErrorType {};
 
@@ -479,7 +484,7 @@ public:
   /// @brief Names an instance of a generic declaration.
   /// @param base Name of the declaration.
   /// @param args Its type arguments.
-  /// @return `base__arg1__arg2`, where each argument keeps letters and digits and writes any other
+  /// @return `base!arg1!arg2`, where each argument keeps letters and digits and writes any other
   ///         character as `_` and two hex digits; different arguments always give different names.
   [[nodiscard]] std::string mangle(std::string_view base, const std::vector<TypeId>& args) const;
 

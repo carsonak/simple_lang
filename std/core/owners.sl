@@ -149,7 +149,7 @@ pub struct Rc![T] {
         const block = raw as *mut RcBlock![T];
         // One field at a time: LLVM follows that better than a whole struct.
         ptr_write![i64](block.owners.& as RawPtr, 1);
-        ptr_write![T](block.value.& as RawPtr, move val);
+        ptr_write![T](block.value.& as RawPtr, out_of_regions(move val));
         return Rc![T].{ raw: raw };
     }
 

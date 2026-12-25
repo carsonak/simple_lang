@@ -12,6 +12,7 @@
 #include "slang/diag/codes.hpp"
 #include "slang/hir/items.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/utf8.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -26,50 +27,6 @@
 namespace slang::sema {
 
 using namespace slang::hir;
-
-namespace {
-
-/// @brief Tests whether @p text is well-formed UTF-8, without overlong forms, surrogates, or code
-///        points past U+10FFFF.
-bool is_utf8(std::string_view text) {
-  for (std::size_t i = 0; i < text.size();) {
-    const auto lead = static_cast<unsigned char>(text[i]);
-    std::size_t length = 1;
-    std::uint32_t low = 0;
-    std::uint32_t code = lead;
-    if (lead >= 0x80) {
-      if (lead >= 0xC2 && lead <= 0xDF) {
-        length = 2;
-        low = 0x80;
-        code = lead & 0x1FU;
-      } else if (lead >= 0xE0 && lead <= 0xEF) {
-        length = 3;
-        low = 0x800;
-        code = lead & 0x0FU;
-      } else if (lead >= 0xF0 && lead <= 0xF4) {
-        length = 4;
-        low = 0x10000;
-        code = lead & 0x07U;
-      } else {
-        return false;
-      }
-    }
-    if (text.size() - i < length)
-      return false;
-    for (std::size_t k = 1; k < length; ++k) {
-      const auto next = static_cast<unsigned char>(text[i + k]);
-      if ((next & 0xC0U) != 0x80U)
-        return false;
-      code = (code << 6U) | (next & 0x3FU);
-    }
-    if (code < low || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-      return false;
-    i += length;
-  }
-  return true;
-}
-
-} // namespace
 
 void Constants::resolve_top_const(const std::string& name, const ast::ConstDecl* decl) {
   if (a_.resolved_consts_.contains(name))
@@ -313,7 +270,7 @@ std::optional<ConstValue> Constants::const_value_of(const std::string& name) {
 }
 
 void Constants::require_text(std::string_view text, source::SourceSpan span) {
-  if (!is_utf8(text))
+  if (support::find_invalid_utf8(text).has_value())
     a_.report_once(Code::S0040,
                    "a 'str' holds text, and these bytes are not "
                    "UTF-8",

@@ -29,6 +29,8 @@ struct HirLocal {
   bool needs_drop = false;      ///< `true` when this binding owns a value that must be destroyed.
   bool gives_parts = false;     ///< Hands its elements out and destroys none, as in `const (a, b) =
                                 ///< f();` or `for x <- move a`.
+  bool is_shared_part = false;  ///< Names a part of a value reached through a `*T` or `[]T`, and
+                                ///< its type can hold a `*mut`, which then only allows reading.
   source::SourceSpan span;      ///< Declaration span.
 };
 
@@ -54,7 +56,7 @@ struct HirStruct {
   std::string name = {};  ///< Canonical (or mangled monomorphic) name.
   bool is_pub = false;    ///< Public visibility flag.
   bool is_packed = false; ///< Bit-packed layout flag.
-  /// Marked `@[layout(c)]`: its fields are stored in the declared order.
+  /// Marked `@[layout(C)]`: its fields are stored in the declared order.
   bool keeps_order = false;
   /// Marked `@[cell]`: a `*T` is enough to change it.
   bool is_cell = false;
@@ -128,12 +130,16 @@ struct HirFunction {
   std::string module;
   bool is_pub = false;            ///< Public visibility flag.
   bool is_extern = false;         ///< `true` when declared `extern "C" fun ...;`.
+  bool is_variadic = false;       ///< `true` for a C function that takes more arguments (`...`).
   bool is_inline = false;         ///< `true` when marked `@[inline]`.
   bool is_noinline = false;       ///< `true` when marked `@[noinline]`.
   bool is_cached_foreign = false; ///< `true` when body was skipped via cached foreign summary.
   bool hides_region = false;      ///< `true` when return value may hide a region allocation.
   /// `true` when the return value may hide one that belongs to a coroutine, such as an `Rc`.
   bool hides_one_coroutine = false;
+  /// Whether a function value or `Any` that it returns may hold something whose destructor uses
+  /// references.
+  bool hides_destructor = false;
   bool is_no_profile = false; ///< `true` when marked `@[no_profile]`.
   bool is_test = false;       ///< `true` when marked `@[test]`.
   std::string traps;          ///< Code in `@[traps("...")]` that the test must stop with, or empty.

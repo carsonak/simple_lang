@@ -28,7 +28,9 @@ void IrEmitter::emit_capture_unpack(const HirFunction& fn) {
   for (const LocalId id : fn.capture_unpack_locals)
     fields.push_back(storage_type(fn.locals[id].type));
   auto* env_ty = llvm::StructType::get(ctx_, fields);
-  llvm::Value* env_ptr = cur_llvm_fn_->getArg(0);
+  // From the variable: as an argument it comes first in the plain function, but in the coroutine
+  // the place for the result does.
+  llvm::Value* env_ptr = builder_.CreateLoad(ptr_ty_, local_slots_[fn.params.front()], "env");
   for (std::size_t i = 0; i < fields.size(); ++i) {
     llvm::Value* field = builder_.CreateStructGEP(env_ty, env_ptr, static_cast<unsigned>(i));
     // A `Cell` changes although its name is `const`: name it in place.

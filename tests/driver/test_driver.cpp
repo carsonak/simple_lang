@@ -116,6 +116,45 @@ TEST_CASE("A directory named as the file is an error, not a crash", "[driver]") 
   CHECK(err.str().contains("is a directory"));
 }
 
+TEST_CASE("A build never replaces its own sources", "[driver]") {
+  const std::filesystem::path dir =
+      slang::test_support::unique_temp_dir("slang_output_over_source");
+  std::filesystem::create_directories(dir / "helper");
+  const auto read = [](const std::string& path) {
+    std::ifstream file(path);
+    return std::string(std::istreambuf_iterator<char>(file), {});
+  };
+  const auto write = [&](const char* name, const std::string& text) {
+    std::ofstream(dir / name) << text;
+    return (dir / name).string();
+  };
+  const std::string helper_text = "pub fun one() -> i64 { return 1; }\n";
+  const std::string main_text = "import helper;\nfun main() { println(helper.one()); }\n";
+  write("slang.toml", "[package]\nname = \"demo\"\n");
+  const std::string helper = write("helper/helper.sl", helper_text);
+  const std::string main = write("main.sl", main_text);
+  for (const std::string& output : {main, helper}) {
+    for (const Emit emit : {Emit::Exe, Emit::Obj, Emit::Ir, Emit::Ast, Emit::Tokens}) {
+      // The syntax alone names no imported file.
+      if (output == helper && (emit == Emit::Ast || emit == Emit::Tokens))
+        continue;
+      DriverOptions opts;
+      opts.command = Command::Build;
+      opts.emit = emit;
+      opts.input_files = {main};
+      opts.output_path = output;
+      std::istringstream in;
+      std::ostringstream out;
+      std::ostringstream err;
+      CHECK(Driver(opts).run(in, out, err) == 1);
+      CHECK(err.str().contains("is a source file"));
+      CHECK(read(main) == main_text);
+      CHECK(read(helper) == helper_text);
+    }
+  }
+  std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("explain prints the page of a code", "[driver][diag]") {
   const auto explain = [](std::vector<std::string> codes) {
     DriverOptions opts;
@@ -335,6 +374,29 @@ TEST_CASE("Text that --emit names goes to the file of -o", "[driver][cli]") {
   fs::remove(file, ec);
 }
 
+TEST_CASE("Text that cannot be written is an error", "[driver][cli]") {
+  const auto print_to = [](Emit emit, const std::string& path) {
+    DriverOptions opts;
+    opts.command = Command::Build;
+    opts.emit = emit;
+    opts.input_files = {"-"};
+    opts.output_path = path;
+    std::istringstream in("fun main() { println(1); }");
+    std::ostringstream out;
+    std::ostringstream err;
+    const int status = Driver(opts).run(in, out, err);
+    return Outcome{.status = status, .out = out.str(), .err = err.str()};
+  };
+  for (const Emit emit : {Emit::Tokens, Emit::Ast, Emit::Hir, Emit::Ir, Emit::Layout}) {
+    // The first cannot be opened, and the second has no room for a single byte.
+    for (const std::string path : {"/nonexistent/text", "/dev/full"}) {
+      const Outcome result = print_to(emit, path);
+      CHECK(result.status == 1);
+      CHECK(result.err.contains(path));
+    }
+  }
+}
+
 TEST_CASE("build stops at names that are never used, unless told to go on", "[driver]") {
   const std::string src = "fun spare() {}\nfun main() { println(1); }\n";
   const auto with = [&src](Command command, bool allow) {
@@ -443,4 +505,28 @@ TEST_CASE("slangc --batch and --check-deps match standalone driver output", "[dr
   CHECK(out.str().contains("S0010"));
   std::error_code ec;
   fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("Names that the compiler makes never meet those of a program", "[driver][lang]") {
+  // Not a language test: names like these get a style warning, which such a test may not have.
+  const Outcome o = run_command(Command::Run, R"SL(
+    fun same![T](x: T) -> T { return x; }
+    fun same__i64(x: str) -> str { return x; }
+    struct Box![T] { item: T; }
+    struct Box__i64 { item: str; }
+    fun main__closure_0(x: i64) -> i64 { return x * 100; }
+    fun __slang_align_of() -> usize { return 7; }
+    fun __slang_zero() -> i64 { return 7; }
+    fun __slang_str_as_bytes(x: i64) -> i64 { return x; }
+    fun main() {
+        assert(same![i64](1) == 1 and same__i64("text") == "text");
+        assert(Box![i64].{ item: 5 }.item == 5 and Box__i64.{ item: "own" }.item == "own");
+        const add = fun(x: i64) -> i64 { return x + 1; };
+        assert(add(1) == 2 and main__closure_0(1) == 100);
+        assert(__slang_align_of() == 7 and __slang_zero() == 7 and __slang_str_as_bytes(3) == 3);
+        assert(align_of![i64]() == 8 and "text".len() == 4);
+    }
+  )SL");
+  CHECK(o.status == 0);
+  CHECK_FALSE(o.err.contains("error"));
 }

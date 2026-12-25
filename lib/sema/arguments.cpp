@@ -29,10 +29,11 @@ public:
   /// @param params Parameters that it can give.
   /// @param name What is called.
   /// @param diag Receives errors.
+  /// @param is_variadic Whether more arguments may follow.
   Binder(const CallSite& site, std::vector<const ast::Param*> params, std::string_view name,
-         diag::DiagnosticEngine& diag)
+         diag::DiagnosticEngine& diag, bool is_variadic)
       : site_(site), params_(std::move(params)), name_(name), diag_(diag),
-        bound_(params_.size(), nullptr) {
+        is_variadic_(is_variadic), bound_(params_.size(), nullptr) {
     for (std::size_t i = 0; i < params_.size(); ++i) {
       if (params_[i]->default_value == nullptr)
         required_.push_back(i);
@@ -104,6 +105,10 @@ private:
                    arg->span);
     if (next_ < required_.size())
       return give(required_[next_++], arg);
+    if (is_variadic_) {
+      bound_.push_back(nullptr);
+      return give(bound_.size() - 1, arg);
+    }
     const auto optional =
         std::ranges::find_if(params_, [](const auto* p) { return p->default_value != nullptr; });
     if (optional != params_.end())
@@ -125,8 +130,9 @@ private:
   std::vector<const ast::Param*> params_;
   std::string_view name_;
   diag::DiagnosticEngine& diag_;
+  bool is_variadic_;
 
-  std::vector<const ast::Expr*> bound_; ///< For each parameter.
+  std::vector<const ast::Expr*> bound_; ///< For each parameter, then the others.
   std::vector<std::uint32_t> order_;    ///< Parameters, as written.
   std::vector<std::size_t> required_;   ///< Parameters without a default.
   std::size_t next_ = 0;                ///< In `required_`.
@@ -137,7 +143,8 @@ private:
 } // namespace
 
 bool bind_arguments(CallSite& site, std::span<const ast::Param> params, bool has_receiver,
-                    std::string_view name, ast::BumpArena& arena, diag::DiagnosticEngine& diag) {
+                    std::string_view name, ast::BumpArena& arena, diag::DiagnosticEngine& diag,
+                    bool is_variadic) {
   if (site.is_bound)
     return true;
   std::vector<const ast::Param*> formals;
@@ -145,7 +152,7 @@ bool bind_arguments(CallSite& site, std::span<const ast::Param> params, bool has
     if (!p.is_self || !has_receiver)
       formals.push_back(&p);
   }
-  Binder binder(site, std::move(formals), name, diag);
+  Binder binder(site, std::move(formals), name, diag, is_variadic);
   if (!binder.run())
     return false;
   site.args = arena.alloc_span(binder.bound());

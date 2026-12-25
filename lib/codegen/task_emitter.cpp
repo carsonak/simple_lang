@@ -3,11 +3,13 @@
 
 #include "task_emitter.hpp"
 
+#include "c_integers.hpp"
 #include "calls.hpp"
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
 #include "coroutine_frame.hpp"
 #include "ir_emitter_impl.hpp"
+#include "relocation.hpp"
 
 #include "slang/diag/codes.hpp"
 #include "slang/hir/drop_info.hpp"
@@ -37,8 +39,7 @@ void TaskEmitter::emit_coroutine_copy(const HirFunction& fn) {
   e_.begin_debug_info(fn, *copy);
 
   for (const HirLocal& local : fn.locals) {
-    llvm::Type* type = e_.lower_type(local.type);
-    e_.local_types_[local.id] = type->isVoidTy() ? e_.i8_ty_ : type;
+    e_.local_types_[local.id] = e_.storage_type(local.type);
     e_.local_slots_[local.id] =
         e_.builder_.CreateAlloca(e_.local_types_[local.id], nullptr, local.name);
   }
@@ -105,6 +106,8 @@ llvm::Value* TaskEmitter::emit_start(const HirCall& call, TypeId result) {
   if (is_indirect && !is_variable)
     copy_function_value();
   std::vector<llvm::Value*> args = e_.emit_operands(call.args, call.order);
+  for (std::size_t i = 0; i < call.args.size() && i < args.size(); ++i)
+    args[i] = Relocation(e_).relocate_for_other_task(args[i], call.args[i]->type);
   if (is_variable)
     copy_function_value();
   if (callee == nullptr || (callee->allocates && callee->name != "main"))
@@ -187,7 +190,9 @@ llvm::Function* TaskEmitter::emit_wrapper(const HirCall& call, TypeId result,
   } else if (is_interface) {
     value = e_.emit_interface_call(call, passed, /*starts_task=*/true);
   } else {
-    value = e_.builder_.CreateCall(e_.fn_map_.at(call.callee_name), passed);
+    llvm::CallInst* made = e_.builder_.CreateCall(e_.fn_map_.at(call.callee_name), passed);
+    add_c_extensions(*made, call, [this](TypeId type) { return !e_.is_unsigned_type(type); });
+    value = made;
   }
   cleanup.emit_cleanups_for_jump(0);
   if (!e_.is_terminated())

@@ -50,6 +50,11 @@ void WorkerPool::work_was_added() {
   const LockScope scope(lock_);
   if (free_places_.load() <= 0 || searching_.load() > 0 || is_stopping())
     return;
+  // Threads that compute will look for work when they are done. Only when every thread is in a
+  // blocking call, which may wait for the new task, it takes one more than there may be.
+  if (sleepers_.empty() && !can_call_watcher() && has_all_threads() &&
+      std::ranges::any_of(workers_, [](const auto& worker) { return worker->is_stuck(); }))
+    return;
   take_place();
   searching_.fetch_add(1);
   if (sleepers_.empty()) {
@@ -212,11 +217,15 @@ bool WorkerPool::take_out_of_sleepers(Worker& worker) {
   return true;
 }
 
+bool WorkerPool::has_all_threads() const {
+  return limits_.most_threads > 0 && workers_.size() >= limits_.most_threads;
+}
+
 void WorkerPool::start_searching_worker() {
   const auto stop_program = [](const std::string& reason) {
     slang_rt_panic("RT0003", reason.c_str());
   };
-  if (limits_.most_threads > 0 && workers_.size() >= limits_.most_threads)
+  if (has_all_threads())
     stop_program("exceeded SLANG_MAX_THREADS (" + std::to_string(limits_.most_threads) +
                  "): that many threads are in blocking calls");
   workers_.push_back(std::make_unique<Worker>(scheduler_, workers_.size()));

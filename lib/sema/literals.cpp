@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -55,12 +56,13 @@ std::unique_ptr<HirExpr> Literals::lower_float_lit(const ast::FloatLitExpr& e, T
                       a_.has_bound(expected, Bound::Numeric)))
                         ? expected
                         : a_.mod_.types.f64_ty();
+  const double value =
+      resolved == a_.mod_.types.f32_ty() ? static_cast<double>(e.value_f32) : e.value;
+  Constants(a_).validate_float_fits_type(value, resolved, span);
   return std::make_unique<HirExpr>(HirExpr{
       .type = resolved,
       .span = span,
-      .kind =
-          HirFloatLit{.value = resolved == a_.mod_.types.f32_ty() ? static_cast<double>(e.value_f32)
-                                                                  : e.value},
+      .kind = HirFloatLit{.value = value},
   });
 }
 
@@ -68,7 +70,7 @@ std::unique_ptr<HirExpr> Literals::lower_string_lit(const ast::StringLitExpr& e,
                                                     source::SourceSpan span) {
   if (e.is_bytes) {
     HirCall hc;
-    hc.callee_name = "__slang_str_as_bytes";
+    hc.callee_name = "$slang_str_as_bytes";
     hc.args.push_back(std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.str_ty(),
         .span = span,
@@ -211,15 +213,20 @@ std::unique_ptr<HirExpr> Literals::lower_struct_lit(const ast::StructLitExpr& sl
   if (st == nullptr && sl.type == nullptr) {
     // Standalone inferred anonymous structural struct `.{ a: 1, b: "x" }`
     std::vector<std::unique_ptr<HirExpr>> lowered_vals;
-    std::string anon_name = "__anon";
+    std::string anon_name = support::format("{}anon", kInstanceMark);
+    std::set<std::string_view> names;
     for (const auto& f : sl.fields) {
+      if (!names.insert(f.name).second) {
+        a_.diag_.report(Code::S0017, support::format("field '{}' is set twice", f.name), f.span);
+        return a_.error_expr(span);
+      }
       auto lv = a_.lower_expr(f.value, kInvalidTypeId);
       if (lv->type == a_.mod_.types.untyped_float_ty())
         lv->type = a_.mod_.types.f64_ty();
       // The type is named by its spelling, not its number, which depends on the order of work; the
       // length keeps names apart.
-      anon_name +=
-          support::format("__{}{}{}", f.name.size(), f.name, a_.mod_.types.mangle("", {lv->type}));
+      anon_name += support::format("{}{}{}{}", kInstanceMark, f.name.size(), f.name,
+                                   a_.mod_.types.mangle("", {lv->type}));
       lowered_vals.push_back(std::move(lv));
     }
     if (!a_.struct_name_to_type_.contains(anon_name)) {

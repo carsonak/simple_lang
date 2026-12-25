@@ -13,4 +13,12 @@ fun main() {
     println(f"{bigint.from_str("-123456789012345678901234567890")} {bigint.from_str("12a")}");
     println(f"{bigrat.from_str("6/-8")} {bigrat.from_str("-5")} {bigrat.from_str("1/0")} {bigrat.from_str("1/")}");
     println(f"{bigfloat.from_str("1.25e-3", 20)} {bigfloat.from_str("-2.5", 20)} {bigfloat.from_str("1e", 20)}");
+    // Exact to the digits that were asked for, and a power of ten in no time.
+    println(f"{parsed("123.456", 10):.6f} {parsed("0.1", 20):.18f} {bigfloat.from_i64(1234567, 7):.1f}");
+    println(f"{(bigfloat.from_i64(1, 10) / bigfloat.from_i64(3, 10)):.10f}");
+    println(f"{bigfloat.from_str("1e1000000", 5).is_ok()} {bigfloat.from_str("1e1000001", 5)} {bigfloat.from_str("0.1e-9223372036854775808", 5)}");
+}
+
+fun parsed(text: str, digits: i64) -> bigfloat {
+    return bigfloat.from_str(text, digits).unwrap_or(bigfloat.from_i64(0, 1));
 }

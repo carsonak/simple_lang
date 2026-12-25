@@ -61,8 +61,14 @@ void ModuleAnalyzer::check_function_marks(const ast::FunDecl& decl, bool may_tes
       }
       continue;
     }
-    if (std::ranges::contains(kFunctionMarks, mark.name))
+    if (std::ranges::contains(kFunctionMarks, mark.name)) {
+      const bool takes_argument =
+          mark.name == "intrinsic" || mark.name == "traps" || mark.name == "unsafe";
+      if (!takes_argument && !mark.arg.empty())
+        diag_.report(Code::S0052, support::format("'@[{}]' takes no argument", mark.name),
+                     mark.span, support::format("write '@[{}]'", mark.name));
       continue;
+    }
     // Says that the runtime has the functions which stop and resume a coroutine for this one; a
     // program cannot provide them.
     if (mark.name == "suspends" && decl.is_extern && is_in_std)
@@ -118,8 +124,8 @@ void ModuleAnalyzer::check_struct_marks(const ast::StructDecl& decl) {
         why = "only a struct with '@[unsafe]' methods can change "
               "through a '*T'";
     } else if (mark.name == "layout") {
-      if (mark.arg != "c")
-        why = "write '@[layout(c)]', to keep the fields in the order "
+      if (mark.arg != "C")
+        why = "write '@[layout(C)]', to keep the fields in the order "
               "they are written";
       else if (decl.is_packed)
         why = "a packed struct keeps its order already";

@@ -23,6 +23,6 @@ fun main() {
     const p = Pair![Celsius, Celsius].{ first: Celsius.{ deg: 1 }, second: Celsius.{ deg: 2 } };
     println(f"{p}");
 }
-// CHECK-NOT: Pair__Celsius__Celsius.fmt.1
-// CHECK: define {{.*}}@Pair__Celsius__Celsius.fmt(
-// CHECK-NOT: Pair__Celsius__Celsius.fmt.1
+// CHECK-NOT: Pair!Celsius!Celsius.fmt.1
+// CHECK: define {{.*}}Pair!Celsius!Celsius.fmt"(
+// CHECK-NOT: Pair!Celsius!Celsius.fmt.1

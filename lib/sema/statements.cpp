@@ -85,7 +85,7 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_var_decl(const ast::VarDeclStmt& 
     init = ZeroValues(*this).zero_value(expected, span);
     // Zero bytes are written in place.
     if (const auto* zero = std::get_if<HirCall>(&init->kind);
-        zero != nullptr && zero->callee_name == "__slang_zero")
+        zero != nullptr && zero->callee_name == "$slang_zero")
       init = nullptr;
   }
   if (final_ty == mod_.types.untyped_float_ty())
@@ -375,6 +375,8 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
           }
           hf.item_local = declare_local(cl.item_var, elem_ty, true, false, cl.item_span,
                                         std::nullopt, std::nullopt, std::nullopt);
+          if (cl.end == nullptr && !hf.iterable_is_channel)
+            mark_shared_parts(mod_, *cur_fn_, *hf.iterable, {&*hf.item_local, 1});
         } else if constexpr (std::is_same_v<C, ast::ForThreeClause>) {
           hf.mode = HirFor::Mode::ThreeClause;
           if (cl.init != nullptr)

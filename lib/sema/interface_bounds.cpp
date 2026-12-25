@@ -13,6 +13,7 @@
 #include "slang/hir/drop_info.hpp"
 #include "slang/hir/items.hpp"
 #include "slang/support/format.hpp"
+#include "slang/support/target_features.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -43,11 +44,12 @@ std::map<TypeId, TypeId> Bounds::interface_env(const Bound& bound) {
   return env;
 }
 
-std::string Bounds::signature_text(std::span<const TypeId> params, TypeId ret) const {
+std::string Bounds::signature_text(std::span<const TypeId> params, TypeId ret,
+                                   bool is_variadic) const {
   std::string out = "fun(";
   for (std::size_t i = 0; i < params.size(); ++i)
     out += (i == 0 ? "" : ", ") + a_.mod_.types.to_string(params[i]);
-  out += ')';
+  out += is_variadic ? ", ...)" : ")";
   if (ret != a_.mod_.types.void_ty())
     out += " -> " + a_.mod_.types.to_string(ret);
   return out;
@@ -59,7 +61,7 @@ FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std
   const auto& declared = a_.interface_decls_.at(iface)->methods;
   const auto generics = (*std::ranges::find(declared, method, &ast::FunDecl::name))->generics;
   if (generics.size() != sig.ast->generics.size()) {
-    problem = support::format("'{}' has {} type Generics(a_).parameter(s), not {}", method,
+    problem = support::format("'{}' has {} type parameter(s), not {}", method,
                               sig.ast->generics.size(), generics.size());
     return sig;
   }
@@ -83,6 +85,46 @@ FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std
   const ScopedModulePrefix in_module(a_.cur_module_prefix_, sig.module_prefix);
   a_.resolve_fun_signature(sig, env, sig.owner_struct);
   return sig;
+}
+
+/// @brief How a method takes the value it is called on, as it is written in a program.
+/// @param method Declaration of a method or of a function without `self`.
+/// @return For example `self: *Self`, or `no 'self'`.
+static std::string_view receiver_of(const ast::FunDecl& method) {
+  if (method.params.empty() || !method.params[0].is_self)
+    return "no 'self'";
+  if (!method.params[0].is_ptr_self)
+    return "'self: Self'";
+  return method.params[0].is_mut_self ? "'self: *mut Self'" : "'self: *Self'";
+}
+
+/// @brief Compares what a call through an interface relies on besides the types.
+/// @param method Method of the type.
+/// @param declared What the interface promises.
+/// @param features Processor features that every processor of the target has.
+/// @return What is wrong, or empty. Asking for less, `*Self` for `*mut Self`, is fine.
+static std::string receiver_problem(const ast::FunDecl& method, const ast::FunDecl& declared,
+                                    const std::set<std::string>& features) {
+  const std::string_view have = receiver_of(method);
+  const std::string_view want = receiver_of(declared);
+  const bool asks_less = want == "'self: *mut Self'" && have == "'self: *Self'";
+  if (have != want && !asks_less)
+    return support::format("'{}' has {}, not {}", declared.name, have, want);
+  if (is_unsafe_to_call(&method))
+    return support::format("'{}' is marked '@[unsafe(call)]', which the interface does not say",
+                           declared.name);
+  for (const ast::Attribute& mark : method.attrs) {
+    if (mark.name != "target_feature")
+      continue;
+    std::string unknown;
+    for (const std::string& feature :
+         support::parse_target_feature_list(mark.arg, unknown).value_or(std::vector<std::string>{}))
+      if (!features.contains(feature))
+        return support::format("'{}' needs the processor feature '{}', which the interface does "
+                               "not say",
+                               declared.name, feature);
+  }
+  return {};
 }
 
 std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound& bound) {
@@ -141,8 +183,16 @@ std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound
           support::format("missing method '{}': {}", req.name, signature_text(want, ret)));
       continue;
     }
+    const auto& declared = a_.interface_decls_.at(iface_name)->methods;
+    std::string problem = receiver_problem(
+        *found->second.ast,
+        **std::ranges::find(declared, std::string_view(req.name), &ast::FunDecl::name),
+        a_.target_info_.features);
+    if (!problem.empty()) {
+      problems.push_back(std::move(problem));
+      continue;
+    }
     const auto outer_bounds = a_.param_bounds_;
-    std::string problem;
     const FnSig sig = as_interface_declares(found->second, iface_id, req.name, problem);
     a_.param_bounds_ = outer_bounds;
     if (!problem.empty()) {

@@ -164,7 +164,7 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
     // Each instance calls the function of its type; this call only stands for them while the
     // generic body is checked.
     HirCall made;
-    made.callee_name = "__slang_bound_method";
+    made.callee_name = "$slang_bound_method";
     for (std::size_t i = 0; i < site.args.size(); ++i) {
       const TypeId want = Bounds(sema_).substitute(found->params[i], param, bound.iface, env);
       made.args.push_back(sema_.lower_expr(site.args[i], want));

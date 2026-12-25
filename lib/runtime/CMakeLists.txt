@@ -9,6 +9,7 @@ set(sources
     rt_stack.cpp
     rt_profile.cpp
     rt_os.cpp
+    program_start.cpp
     rt_arguments.cpp
     rt_built_with.cpp
     rt_cpu_features.cpp

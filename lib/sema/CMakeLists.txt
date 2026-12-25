@@ -18,6 +18,7 @@ add_library(
     channels.cpp
     closures.cpp
     constant_folding.cpp
+    constant_operators.cpp
     constant_types.cpp
     constants.cpp
     construction_calls.cpp

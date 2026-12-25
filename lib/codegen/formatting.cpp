@@ -444,9 +444,9 @@ const HirExpr* Formatting::viewed_string(const HirExpr& expr) {
   const auto* call = std::get_if<HirCall>(&expr.kind);
   if (call == nullptr || call->args.size() != 1)
     return nullptr;
-  if (call->callee_name == "__slang_string_view")
+  if (call->callee_name == "$slang_string_view")
     return call->args.front().get();
-  if (call->callee_name == "__slang_str_as_bytes")
+  if (call->callee_name == "$slang_str_as_bytes")
     return viewed_string(*call->args.front());
   return nullptr;
 }

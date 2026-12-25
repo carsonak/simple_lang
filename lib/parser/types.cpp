@@ -76,6 +76,7 @@ std::span<const ast::TypeNode*> Parser::parse_generic_args(ast::BumpArena& arena
 }
 
 const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena) {
+  const Nesting level(*this);
   const auto start = peek().span.start;
 
   // `**T` is a pointer to a pointer, though the lexer reads a power.

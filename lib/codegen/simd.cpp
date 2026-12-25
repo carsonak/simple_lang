@@ -32,9 +32,9 @@ void SimdEmitter::emit_slice_bounds_check(llvm::Value* len, llvm::Value* at, std
 
 std::optional<llvm::Value*> SimdEmitter::emit_builtin(const HirCall& call, TypeId res_ty) {
   std::string_view name = call.callee_name;
-  if (!name.starts_with("__slang_simd_"))
+  if (!name.starts_with("$slang_simd_"))
     return std::nullopt;
-  name.remove_prefix(std::string_view("__slang_simd_").size());
+  name.remove_prefix(std::string_view("$slang_simd_").size());
 
   if (name == "splat" && call.args.size() == 1) {
     const auto& sv = std::get<SimdType>(e_.hir_.types.get(res_ty).kind);

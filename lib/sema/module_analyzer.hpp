@@ -208,6 +208,15 @@ public:
 
   // declaration_contents.cpp
 
+  /// @brief Declares the fields and methods of a concrete struct or enum, unless that is done.
+  /// @param name Canonical name of a struct or enum without type parameters.
+  void declare_contents(const std::string& name);
+
+  /// @brief Declares all that @p type is made of, for questions about its values that come up while
+  ///        the declarations are still gone through, such as whether it has a destructor.
+  /// @param type Any type.
+  void declare_parts_of(TypeId type);
+
   /// @brief `populate_concrete_struct`.
   /// @param canonical_name Input parameter.
   /// @param decl Input parameter.

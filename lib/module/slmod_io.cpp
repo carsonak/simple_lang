@@ -15,7 +15,8 @@ namespace {
 
 constexpr char kSlmodMagic[8] = {'S', 'L', 'M', 'O', 'D', '\0', '\1', '\0'};
 
-/// @brief Writes a trivially copyable scalar value in little-endian wire order.
+/// @brief Writes a trivially copyable scalar value in the byte order of this machine:
+/// the files stay in its own cache.
 /// @tparam T Integral type.
 /// @param os Output stream.
 /// @param val Scalar value.
@@ -93,6 +94,9 @@ SlmodArtifact extract_slmod(const hir::HirModule& mod, std::uint64_t source_hash
         .allocates = fn.allocates,
         .is_suspending = fn.is_suspending,
         .has_loop = fn.has_loop,
+        .hides_region = fn.hides_region,
+        .hides_one_coroutine = fn.hides_one_coroutine,
+        .hides_destructor = fn.hides_destructor,
     };
     for (hir::LocalId pid : fn.params)
       sf.params.push_back(mod.types.to_string(fn.locals[pid].type));
@@ -117,6 +121,7 @@ SlmodArtifact extract_slmod_summary(const hir::HirModule& mod, std::string_view 
         .has_loop = fn.has_loop,
         .hides_region = fn.hides_region,
         .hides_one_coroutine = fn.hides_one_coroutine,
+        .hides_destructor = fn.hides_destructor,
     };
     art.functions.push_back(std::move(sf));
   }
@@ -158,6 +163,7 @@ std::expected<void, std::string> write_slmod_file(const SlmodArtifact& artifact,
     write_scalar<std::uint8_t>(os, f.has_loop ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_region ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_one_coroutine ? 1U : 0U);
+    write_scalar<std::uint8_t>(os, f.hides_destructor ? 1U : 0U);
   }
 
   if (!os.good()) {
@@ -182,7 +188,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
       !read_scalar(is, art.source_hash)) {
     return std::unexpected(support::format("truncated .slmod header in '{}'", path.string()));
   }
-  if (art.format_version != 3) {
+  if (art.format_version != 4) {
     return std::unexpected(support::format("unsupported .slmod version {} in '{}'",
                                            art.format_version, path.string()));
   }
@@ -190,7 +196,6 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
   std::uint32_t n_structs = 0;
   if (!read_scalar(is, n_structs))
     return std::unexpected(std::string("truncated .slmod structs"));
-  art.structs.reserve(n_structs);
   for (std::uint32_t i = 0; i < n_structs; ++i) {
     SlmodStruct s;
     std::uint8_t packed = 0;
@@ -215,7 +220,6 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
   std::uint32_t n_funs = 0;
   if (!read_scalar(is, n_funs))
     return std::unexpected(std::string("truncated .slmod functions"));
-  art.functions.reserve(n_funs);
   for (std::uint32_t i = 0; i < n_funs; ++i) {
     SlmodFunction f;
     std::uint32_t n_params = 0;
@@ -224,15 +228,17 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
     std::uint8_t has_loop = 0;
     std::uint8_t hides_reg = 0;
     std::uint8_t hides_coro = 0;
+    std::uint8_t hides_drop = 0;
     if (!read_string(is, f.name) || !read_scalar(is, n_params))
       return std::unexpected(std::string("truncated .slmod function"));
-    f.params.resize(n_params);
+    // The count is not trusted: memory is only taken for what the file really has.
     for (std::uint32_t j = 0; j < n_params; ++j) {
-      if (!read_string(is, f.params[j]))
+      if (!read_string(is, f.params.emplace_back()))
         return std::unexpected(std::string("truncated .slmod param"));
     }
     if (!read_string(is, f.ret_type) || !read_scalar(is, allocs) || !read_scalar(is, susp) ||
-        !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) || !read_scalar(is, hides_coro)) {
+        !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) || !read_scalar(is, hides_coro) ||
+        !read_scalar(is, hides_drop)) {
       return std::unexpected(std::string("truncated .slmod metadata"));
     }
     f.allocates = allocs != 0;
@@ -240,6 +246,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
     f.has_loop = has_loop != 0;
     f.hides_region = hides_reg != 0;
     f.hides_one_coroutine = hides_coro != 0;
+    f.hides_destructor = hides_drop != 0;
     art.functions.push_back(std::move(f));
   }
 

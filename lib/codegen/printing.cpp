@@ -61,7 +61,7 @@ std::optional<llvm::Value*> Formatting::emit_print_call(const HirCall& call) {
   // well.
   if (call.callee_name == "std.core.FmtBuf.write_str") {
     const auto* view = std::get_if<HirCall>(&call.args[1]->kind);
-    const auto* text = view != nullptr && view->callee_name == "__slang_string_view"
+    const auto* text = view != nullptr && view->callee_name == "$slang_string_view"
                            ? std::get_if<HirFormatExpr>(&view->args[0]->kind)
                            : nullptr;
     if (text == nullptr || uses_buffer(*text))
@@ -106,7 +106,7 @@ void Formatting::emit_panic_call(const HirCall& call) {
 }
 
 void Formatting::emit_assert_call(const HirCall& call) {
-  const bool goes_on = call.callee_name == "__slang_check";
+  const bool goes_on = call.callee_name == "$slang_check";
   const HirExpr& condition = *call.args.front();
   const auto* binary = std::get_if<HirBinary>(&condition.kind);
   const bool compares = binary != nullptr && binary->op != ast::BinaryOp::And &&

@@ -12,12 +12,19 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 using namespace slang::driver;
@@ -40,6 +47,14 @@ struct Built {
 /// @param text Its new contents.
 void write(const fs::path& path, const std::string& text) {
   std::ofstream(path) << text;
+}
+
+/// @brief Reads a file.
+/// @param path The file.
+/// @return Its bytes.
+std::string contents(const fs::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
 /// @brief Builds the program of @p dir with the cache in @p cache.
@@ -135,6 +150,13 @@ TEST_CASE("A build translates only what may have changed", "[driver][build]") {
   CHECK(damaged.compiled == first.compiled);
   CHECK(run(dir) == 13);
 
+  // Wherever it was cut.
+  for (const auto& entry : fs::recursive_directory_iterator(dir / "cache"))
+    if (entry.is_regular_file())
+      fs::resize_file(entry.path(), entry.file_size() / 2);
+  CHECK(build(dir).compiled == first.compiled);
+  CHECK(run(dir) == 13);
+
   // `slangc cache --clean` empties the cache.
   DriverOptions clean;
   clean.command = Command::Cache;
@@ -144,6 +166,8 @@ TEST_CASE("A build translates only what may have changed", "[driver][build]") {
   std::ostringstream err;
   CHECK(Driver(clean).run(in, out, err) == 0);
   CHECK(err.str().empty());
+  for (const auto& entry : fs::recursive_directory_iterator(dir / "cache"))
+    CHECK_FALSE(entry.is_regular_file());
   CHECK(build(dir).compiled == first.compiled);
 
   ::unsetenv("SLANG_CACHE_DIR");
@@ -161,6 +185,33 @@ TEST_CASE("cache takes no files, and one of --clean and --trim", "[driver][cli]"
   const auto twice = parse_cli_args(4, both.data());
   REQUIRE_FALSE(twice.has_value());
   CHECK(twice.error().contains("exclude each other"));
+}
+
+TEST_CASE("Trimming removes the objects used longest ago", "[driver][build]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_cache_trim");
+  const fs::path objects = dir / "objects" / "ab";
+  fs::create_directories(objects);
+  const auto now = fs::file_time_type::clock::now();
+  const auto object = [&](const std::string& name, int minutes_ago) {
+    const fs::path path = objects / name;
+    std::ofstream(path) << std::string(100, 'x');
+    fs::last_write_time(path, now - std::chrono::minutes(minutes_ago));
+    return path;
+  };
+  const fs::path oldest = object("oldest.o", 30);
+  const fs::path newest = object("newest.o", 1);
+  const fs::path middle = object("middle.o", 20);
+
+  trim_cache(dir, 300, {});
+  CHECK(fs::exists(oldest));
+  trim_cache(dir, 200, {});
+  CHECK_FALSE(fs::exists(oldest));
+  CHECK(fs::exists(middle));
+  // What is in use stays, so the next one goes.
+  trim_cache(dir, 100, std::array{middle});
+  CHECK(fs::exists(middle));
+  CHECK_FALSE(fs::exists(newest));
+  fs::remove_all(dir);
 }
 
 TEST_CASE("Sizes of the cache are read with binary units", "[driver][build]") {
@@ -409,6 +460,36 @@ TEST_CASE("A module matching *I on Any recompiles when new types are boxed into 
   REQUIRE(second.status == 0);
   CHECK(second.compiled.contains("checker"));
   CHECK(run(dir) == 22);
+  // The program does not tell which of its modules came from the cache.
+  const std::string mixed = contents(dir / "program");
+  REQUIRE(build(dir).compiled.empty());
+  CHECK((contents(dir / "program") == mixed));
+
+  // The same name, but another layout.
+  write(dir / "main.sl", "import checker;\n"
+                         "struct Part { a: i64; b: i64; }\n"
+                         "struct B { p: Part; v: i64;\n"
+                         "    pub fun tag(self: *Self) -> i64 { return self.p.b + self.v; } }\n"
+                         "fun main() -> i64 {\n"
+                         "    const p = Part.{ a: 1, b: 2 };\n"
+                         "    return checker.check_tag(B.{ p: p, v: 31 } as Any);\n"
+                         "}\n");
+  const Built grown = build(dir);
+  REQUIRE(grown.status == 0);
+  CHECK(grown.compiled.contains("checker"));
+  CHECK(run(dir) == 33);
+  // Another body alone does not matter.
+  write(dir / "main.sl", "import checker;\n"
+                         "struct Part { a: i64; b: i64; }\n"
+                         "struct B { p: Part; v: i64;\n"
+                         "    pub fun tag(self: *Self) -> i64 { return self.p.a + self.v; } }\n"
+                         "fun main() -> i64 {\n"
+                         "    const p = Part.{ a: 1, b: 2 };\n"
+                         "    return checker.check_tag(B.{ p: p, v: 31 } as Any);\n"
+                         "}\n");
+  const Built body = build(dir);
+  CHECK(body.compiled.empty());
+  CHECK(run(dir) == 32);
 
   fs::remove_all(dir, ec);
 }
@@ -436,7 +517,7 @@ TEST_CASE("What is known of the standard library is kept for each target", "[dri
     INFO(err.str());
     REQUIRE(status == 0);
     std::size_t summaries = 0;
-    for (const auto& entry : fs::directory_iterator(dir / "cache"))
+    for (const auto& entry : fs::directory_iterator(dir / "cache/objects"))
       summaries += entry.path().filename().string().starts_with("sema_") ? 1 : 0;
     return summaries;
   };
@@ -446,5 +527,90 @@ TEST_CASE("What is known of the standard library is kept for each target", "[dri
   CHECK(check_for(kWideProcessor) == 2 * for_one);
   CHECK(check_for(kPlainProcessor) == 2 * for_one);
   (void)slang::codegen::select_target_cpu("");
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("A damaged summary of a module is replaced", "[driver][check]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_damaged_summary");
+  std::error_code ec;
+  fs::create_directories(dir / "std", ec);
+  fs::copy(fs::path(SLANG_SOURCE_STD_DIR) / "core", dir / "std/core", ec);
+  REQUIRE_FALSE(ec);
+  write(dir / "main.sl", "fun main() { println(\"hi\"); }\n");
+  const auto check = [&] {
+    DriverOptions opts;
+    opts.command = Command::Check;
+    opts.std_path = (dir / "std").string();
+    opts.cache_dir = (dir / "cache").string();
+    opts.input_files = {(dir / "main.sl").string()};
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    return Driver(opts).run(in, out, err);
+  };
+  // Another process writes the files, since this one would remember what they say.
+  const pid_t child = ::fork();
+  REQUIRE(child >= 0);
+  if (child == 0)
+    ::_exit(check());
+  int status = -1;
+  REQUIRE(::waitpid(child, &status, 0) == child);
+  REQUIRE(status == 0);
+
+  std::map<fs::path, std::string> before;
+  for (const auto& entry : fs::directory_iterator(dir / "cache/objects")) {
+    if (!entry.path().filename().string().starts_with("sema_"))
+      continue;
+    const std::string bytes = contents(entry.path());
+    before[entry.path()] = bytes;
+    write(entry.path(), bytes.substr(0, bytes.size() / 2));
+  }
+  REQUIRE_FALSE(before.empty());
+  CHECK(check() == 0);
+  for (const auto& [path, bytes] : before)
+    CHECK(contents(path) == bytes);
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("Generic functions may start what only their own module sees", "[driver][build]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_private_started");
+  std::error_code ec;
+  fs::create_directories(dir / "lib", ec);
+  ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+  write(dir / "slang.toml", "[package]\nname = \"demo\"\n");
+  write(dir / "lib/lib.sl",
+        "fun work(n: i64) -> i64 { var s = 0; for i <- 0..n { s += i; } return s; }\n"
+        "fun waits(n: i64) -> i64 { yield; return n; }\n"
+        "pub fun started![T](x: T, n: i64) -> i64 { _ = x; return wait cor work(n); }\n"
+        "pub fun pauses![T](x: T, n: i64) -> i64 { _ = x; return waits(n); }\n");
+  write(dir / "main.sl", "import lib;\n"
+                         "fun one() -> i64 { return lib.pauses(\"a\", 5); }\n"
+                         "fun main() -> i64 { return lib.started(\"a\", 5) + wait cor one(); }\n");
+  for (const auto level : {slang::codegen::OptLevel::O0, slang::codegen::OptLevel::O2}) {
+    CHECK(build(dir, false, Command::Build, level).status == 0);
+    CHECK(run(dir) == 15);
+  }
+  ::unsetenv("SLANG_CACHE_DIR");
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("A build works with a cache that has no room", "[driver][build]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_no_room");
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+  ::setenv("SLANG_CACHE_LIMIT", "1", 1);
+  write(dir / "main.sl", "fun main() -> i64 { return 7; }\n");
+  CHECK(build(dir).status == 0);
+  CHECK(run(dir) == 7);
+  // Here the objects are loaded into this process after the cache was trimmed.
+  CHECK(build(dir, false, Command::Run).status == 7);
+  ::unsetenv("SLANG_CACHE_LIMIT");
+  ::unsetenv("SLANG_CACHE_DIR");
+  // Nothing is left beside the program.
+  std::set<std::string> files;
+  for (const auto& entry : fs::directory_iterator(dir))
+    files.insert(entry.path().filename().string());
+  CHECK(files == std::set<std::string>{"cache", "main.sl", "program"});
   fs::remove_all(dir, ec);
 }

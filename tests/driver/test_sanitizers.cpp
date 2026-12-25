@@ -166,6 +166,29 @@ TEST_CASE("build --asan reports the use of region memory that is gone", "[driver
   }
 }
 
+TEST_CASE("Values without a size are no mistake for a sanitizer", "[driver][asan][race]") {
+  const std::string program = R"(
+import std.collections;
+fun nothing() { yield; }
+fun same(value: ()) -> () { return value; }
+fun main() {
+    var tasks = collections.Vec![Task![()]]();
+    for _ <- 0..3 { tasks.push(cor nothing()); }
+    var all = Task.all(move tasks);
+    all.push(());
+    const first = all[0];
+    same(first);
+    println(all.len());
+}
+)";
+  for (const Sanitizer sanitizer : {Sanitizer::Address, Sanitizer::Thread}) {
+    const auto result = run_checked(program, sanitizer, OptLevel::O0);
+    INFO(result.err);
+    CHECK(result.status == 0);
+    CHECK(result.out == "4\n");
+  }
+}
+
 TEST_CASE("build --race reports a data race, and no race in a program with a lock",
           "[driver][race][timing]") {
   const std::string add = "        ptr_write![i64](at, ptr_read![i64](at) + 1);\n";

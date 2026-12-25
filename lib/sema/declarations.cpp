@@ -117,18 +117,15 @@ void ModuleAnalyzer::pass1_index_symbols(std::span<const ast::Program* const> pr
   for (const auto& [name, decl] : struct_decls_) {
     if (!decl->generics.empty())
       continue;
-    cur_module_prefix_ = prefix_of(name);
-    populate_concrete_struct(name, decl, {});
-    cur_module_prefix_.clear();
+    declare_contents(name);
   }
 
   for (const auto& [name, decl] : enum_decls_) {
     if (!decl->generics.empty())
       continue;
-    cur_module_prefix_ = prefix_of(name);
-    populate_concrete_enum(name, decl, {});
-    cur_module_prefix_.clear();
+    declare_contents(name);
   }
+  contents_are_declared_ = true;
 
   for (const auto& [name, decl] : interface_decls_) {
     cur_module_prefix_ = prefix_of(name);
@@ -157,9 +154,11 @@ void ModuleAnalyzer::check_repeated_externs() {
     const ScopedModulePrefix scope(cur_module_prefix_, again.module_prefix);
     resolve_fun_signature(again, {}, {});
     const FnSig& first = fn_sigs_.at(again.name);
-    if (again.param_types == first.param_types && again.ret_type == first.ret_type)
+    if (again.param_types == first.param_types && again.ret_type == first.ret_type &&
+        again.ast->is_variadic == first.ast->is_variadic)
       continue;
-    const std::string types = Bounds(*this).signature_text(first.param_types, first.ret_type);
+    const std::string types =
+        Bounds(*this).signature_text(first.param_types, first.ret_type, first.ast->is_variadic);
     report_once(Code::S0001,
                 support::format("'{}' is already declared with other types", again.name),
                 again.ast->span,

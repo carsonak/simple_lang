@@ -170,6 +170,7 @@ TEST_CASE("Every command has its own help, and misspelt words a suggestion", "[d
             .error()
             .contains("'slangc dump ir' is now 'slangc build --emit=ir'"));
   CHECK(parse({"check", "--emit=ir", "a.sl"}).error().contains("'--emit' is for 'slangc build'"));
+  CHECK(parse({"check", "--target=aarch64-linux-gnu", "a.sl"}).has_value());
   CHECK(parse({"build", "--emit-obj", "a.sl"}).error().contains("--emit=obj"));
 }
 

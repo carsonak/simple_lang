@@ -344,6 +344,7 @@ TypeId OperatorMethods::lent_type(TypeId key) {
       return key;
     return types.intern_type_param(support::format("Lent![{}]", types.to_string(key)));
   }
+  sema_.declare_parts_of(key);
   if (!type_needs_drop(sema_.mod_, key) && !type_holds_mut(sema_.mod_, key))
     return key;
   const TypeId form = borrowed_type(key);

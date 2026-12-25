@@ -37,6 +37,9 @@ struct TargetInfo {
   std::uint32_t vector_bytes = 16;     ///< Widest vector that one instruction works on; 0 for none.
   std::uint32_t cache_line_bytes = 64; ///< What two processor cores pass between them at once.
   bool is_little_endian = true;        ///< The lowest byte of a number comes first in memory.
+  std::uint32_t c_int_bits = 32;       ///< Width of `int` in C.
+  std::uint32_t c_long_bits = 64;      ///< Width of `long` in C.
+  bool is_c_char_signed = true;        ///< Whether plain `char` has a sign in C.
 };
 
 /// @brief Finds a number about the target that a program may use, through `std.target`.
@@ -45,6 +48,19 @@ struct TargetInfo {
 /// @return Its value, 0 or 1 for a yes or no; nothing for another name.
 [[nodiscard]] std::optional<std::uint32_t> target_value(const TargetInfo& target,
                                                         std::string_view name) noexcept;
+
+/// @brief An integer type of C.
+struct CInteger {
+  std::uint32_t bits = 0; ///< Its width.
+  bool is_signed = false; ///< Whether it has a sign.
+};
+
+/// @brief Finds an integer type of C whose width or sign differs between systems, for `std.c`.
+/// @param target The target.
+/// @param name `__c_char`, `__c_int`, `__c_uint`, `__c_long` or `__c_ulong`.
+/// @return The type; nothing for another name.
+[[nodiscard]] std::optional<CInteger> c_integer(const TargetInfo& target,
+                                                std::string_view name) noexcept;
 
 /// @brief Returns the full catalog of supported canonical target feature mappings.
 /// @return Span of TargetFeatureSpec entries.

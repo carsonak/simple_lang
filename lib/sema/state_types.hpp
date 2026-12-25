@@ -28,6 +28,9 @@ struct TypeState {
   std::map<std::string, std::map<std::string, TypeId>> method_type_envs_;
   /// For each instance of a generic type, what it was made from.
   std::unordered_map<TypeId, GenericOrigin> generic_origins_;
+  /// How deep the type arguments of each instance are nested in each other.
+  std::unordered_map<TypeId, std::uint32_t> instance_depths_;
+  bool has_endless_instances_ = false; ///< That instances need others without end was reported.
   /// What is being found out about types (OperatorMethods), to end in a type that contains itself.
   std::set<std::pair<TypeId, int>> deciding_;
   /// Bounds of the type parameters of the generic being checked.

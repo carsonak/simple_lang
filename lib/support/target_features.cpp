@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <climits>
 #include <set>
 
 namespace slang::support {
@@ -67,7 +68,7 @@ std::span<const TargetFeatureSpec> all_target_features() noexcept {
 
 TargetInfo default_host_target_info() {
 #if defined(__aarch64__) || defined(_M_ARM64)
-  return TargetInfo{.arch = "aarch64", .features = {"neon"}};
+  return TargetInfo{.arch = "aarch64", .features = {"neon"}, .is_c_char_signed = CHAR_MIN < 0};
 #else
   return TargetInfo{.arch = "x86_64", .features = {"sse", "sse2"}};
 #endif
@@ -84,6 +85,17 @@ std::optional<std::uint32_t> target_value(const TargetInfo& target,
     return target.cache_line_bytes;
   if (name == "is_little_endian")
     return target.is_little_endian ? 1 : 0;
+  return std::nullopt;
+}
+
+std::optional<CInteger> c_integer(const TargetInfo& target, std::string_view name) noexcept {
+  constexpr std::uint32_t kCharBits = 8;
+  if (name == "__c_char")
+    return CInteger{.bits = kCharBits, .is_signed = target.is_c_char_signed};
+  if (name == "__c_int" || name == "__c_uint")
+    return CInteger{.bits = target.c_int_bits, .is_signed = name == "__c_int"};
+  if (name == "__c_long" || name == "__c_ulong")
+    return CInteger{.bits = target.c_long_bits, .is_signed = name == "__c_long"};
   return std::nullopt;
 }
 

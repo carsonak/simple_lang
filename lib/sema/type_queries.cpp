@@ -6,10 +6,12 @@
 #include "slang/ast/types.hpp"
 #include "slang/hir/drop_info.hpp"
 #include "slang/hir/packed.hpp"
+#include "slang/support/format.hpp"
 
 #include <algorithm>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -83,10 +85,17 @@ bool TypeQueries::is_castable(TypeId src, TypeId dst) const {
   return dst == t.bigrat_ty() && t.is_fixed_int(src);
 }
 
-std::optional<TypeId> TypeQueries::result_error_type(TypeId type) const {
+bool TypeQueries::is_core_enum(TypeId type, std::string_view name) const {
   const auto* et = std::get_if<EnumType>(&mod_.types.get(type).kind);
-  if (et == nullptr)
+  // Instances are named after their template: 'std.core.Option!i64'.
+  return et != nullptr && mod_.enums[et->enum_id].name.starts_with(
+                              support::format("std.core.{}{}", name, kInstanceMark));
+}
+
+std::optional<TypeId> TypeQueries::result_error_type(TypeId type) const {
+  if (!is_core_enum(type, "Result"))
     return std::nullopt;
+  const auto* et = std::get_if<EnumType>(&mod_.types.get(type).kind);
   bool has_ok = false;
   std::optional<TypeId> error;
   for (const auto& v : mod_.enums[et->enum_id].variants) {

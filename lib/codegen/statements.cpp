@@ -73,9 +73,13 @@ void IrEmitter::emit_stmt_kind(const HirLocalInit& s) {
   }
 
   // Filled in place; a large array is not built as a value first.
-  if (const auto* lit = std::get_if<HirArrayLit>(&s.init->kind);
-      lit != nullptr && lit->repeat != 0) {
-    fill_array(local_slots_[s.local_id], *lit->elements.front(), lit->repeat, lit->each_anew);
+  if (const auto* lit = std::get_if<HirArrayLit>(&s.init->kind); lit != nullptr) {
+    if (lit->repeat != 0)
+      fill_array(local_slots_[s.local_id], *lit->elements.front(), lit->repeat, lit->each_anew);
+    else
+      store_array_lit(local_slots_[s.local_id], *lit, s.init->type);
+    if (is_terminated())
+      return;
     CleanupEmitter(*this).own_local(s.local_id);
     return;
   }
@@ -115,7 +119,8 @@ void IrEmitter::emit_stmt_kind(const HirChanSend& s) {
   llvm::Value* channel = emit_borrow(s.channel.get());
   llvm::Value* value = emit_expr(s.value.get());
   if (!is_terminated())
-    ChannelEmitter(*this).emit_send(channel, value, s.value->type);
+    ChannelEmitter(*this).emit_send(
+        channel, Relocation(*this).relocate_for_other_task(value, s.value->type), s.value->type);
 }
 
 void IrEmitter::emit_stmt_kind(const HirFor& s) {
@@ -325,7 +330,8 @@ void IrEmitter::fill_array(llvm::Value* slot, const HirExpr& value, std::uint64_
   at->addIncoming(llvm::ConstantInt::get(size_ty_, 0), entry);
   if (each_anew)
     item = emit_expr(&value);
-  builder_.CreateStore(item, builder_.CreateGEP(item->getType(), slot, {at}));
+  if (item != nullptr && !item->getType()->isVoidTy()) // a `()` takes no memory
+    builder_.CreateStore(item, builder_.CreateGEP(item->getType(), slot, {at}));
   llvm::Value* next = builder_.CreateAdd(at, llvm::ConstantInt::get(size_ty_, 1));
   at->addIncoming(next, builder_.GetInsertBlock());
   builder_.CreateCondBr(builder_.CreateICmpULT(next, llvm::ConstantInt::get(size_ty_, count)), loop,

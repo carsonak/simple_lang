@@ -59,7 +59,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lend_string(std::unique_ptr<HirExpr> va
     return value;
   const auto span = value->span;
   HirCall hc;
-  hc.callee_name = "__slang_string_view";
+  hc.callee_name = "$slang_string_view";
   hc.args.push_back(std::move(value));
   return std::make_unique<HirExpr>(
       HirExpr{.type = mod_.types.str_ty(), .span = span, .kind = std::move(hc)});
@@ -198,9 +198,7 @@ void ModuleAnalyzer::check_try_propagation(TypeId source, bool is_option, source
   const auto from = result_error_type(source);
   const auto into = result_error_type(ret);
   if (is_option) {
-    const auto* et = std::get_if<EnumType>(&mod_.types.get(ret).kind);
-    if (et != nullptr && std::ranges::any_of(mod_.enums[et->enum_id].variants,
-                                             [](const auto& v) { return v.name == "None"; }))
+    if (is_core_enum(ret, "Option"))
       return;
     report_once(Code::S0018,
                 "'?' on an Option needs a function that returns an "

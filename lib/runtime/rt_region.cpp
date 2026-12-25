@@ -56,6 +56,9 @@ thread_local ThreadSlabPool tl_slab_pool;
 
 thread_local ThreadDescriptors tl_descriptors;
 
+/// Whether slang_rt_region_with_cap() was ever called.
+std::atomic<bool> region_was_used{false};
+
 /// @brief Returns every slab in the list starting at @p head to the thread-local pool.
 /// @param head First slab, or null.
 void release_slabs(void* head) noexcept {
@@ -240,7 +243,15 @@ SlangRegion* slang_rt_region_new(void) {
   return slang_rt_region_with_cap(kMinSlabBytes);
 }
 
+int32_t slang_rt_region_was_used(void) {
+  // Who gets a value from another thread synchronized with it, and so sees that thread's store.
+  return region_was_used.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
 SlangRegion* slang_rt_region_with_cap(uint64_t cap) {
+  // Only the first one writes, so that threads do not fight for the cache line.
+  if (!region_was_used.load(std::memory_order_relaxed))
+    region_was_used.store(true, std::memory_order_relaxed);
   SlangRegionHeader* hdr = tl_descriptors.acquire();
   if (hdr == nullptr) {
     slang_rt_panic("RT0003", "out of memory allocating Region descriptor");

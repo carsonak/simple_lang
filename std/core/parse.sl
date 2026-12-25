@@ -181,6 +181,10 @@ fun bigrat_from_str(text: str) -> Result![bigrat, ParseError] {
     return Result.Ok((num as bigrat) / (den as bigrat));
 }
 
+/// The largest power of ten that `bigfloat.from_str` takes. It works that power
+/// out in full, so a few characters could keep a program busy for hours.
+const MOST_EXPONENT: i64 = 1_000_000;
+
 /// What `bigfloat.from_str(text, digits)` calls: a decimal number such as
 /// `"-1.25e-3"`, rounded to `digits` decimal digits.
 fun bigfloat_from_str(text: str, digits: i64) -> Result![bigfloat, ParseError] {
@@ -206,7 +210,12 @@ fun bigfloat_from_str(text: str, digits: i64) -> Result![bigfloat, ParseError] {
             seen_point = true;
         } else if (c == 101 or c == 69) and seen_digit {
             match int_from_str![i64](text[i + 1..b.len()]) {
-                Result.Ok(v) => { exponent += v; },
+                Result.Ok(v) => {
+                    match exponent.checked_add(v) {
+                        Option.Some(sum) => { exponent = sum; },
+                        Option.None => { return Result.Err(ParseError.OutOfRange); },
+                    }
+                },
                 Result.Err(why) => {
                     return Result.Err(match why {
                         ParseError.OutOfRange => ParseError.OutOfRange,
@@ -226,17 +235,12 @@ fun bigfloat_from_str(text: str, digits: i64) -> Result![bigfloat, ParseError] {
     if sign.negative {
         mantissa = -mantissa;
     }
-    var ten: bigint = 1;
-    var n = exponent;
-    if n < 0 {
-        n = -n;
+    if exponent > MOST_EXPONENT or exponent < -MOST_EXPONENT {
+        return Result.Err(ParseError.OutOfRange);
     }
-    for n > 0 {
-        ten = ten * 10;
-        n -= 1;
-    }
+    const power = if exponent < 0 { yield -exponent; } else { yield exponent; };
     const m = bigfloat.from_bigint(mantissa, digits);
-    const scale = bigfloat.from_bigint(ten, digits);
+    const scale = bigfloat.from_bigint((10 as bigint) ** power, digits);
     if exponent < 0 {
         return Result.Ok(m / scale);
     }

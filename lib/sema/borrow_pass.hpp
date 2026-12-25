@@ -75,19 +75,29 @@ private:
 
   void report_ended(const Loan& l, std::string_view what, source::SourceSpan span);
 
-  /// @brief Ends the loans on @p origin that an access ends.
-  /// @param kind Local or temporary.
-  /// @param id Its number.
-  /// @param write `true` for a change, move, `*mut` loan, or end of scope:
-  ///        every loan ends. `false` for a read: only `*mut` loans end.
-  /// @param why Reason recorded in the loans.
-  /// @param span Where it happens.
-  /// @param keep Holders whose loans do not end: variables by their number, temporaries by
-  ///        temp_holder().
-  /// @param deep_only Only end loans reached through stored pointers.
-  /// @param not_deep Only end the other ones.
-  void end_loans(OriginKind kind, std::uint32_t id, bool write, Ended why, source::SourceSpan span,
-                 std::span<const LocalId> keep = {}, bool deep_only = false, bool not_deep = false);
+  /// @brief Ends the loans that an access ends.
+  /// @param access What is used, and how.
+  void end_loans(const Access& access);
+
+  /// @brief Returns whether a loan stays when what it leads to is changed by another way.
+  ///
+  /// `p` stays usable after a change through `q`, made with `const q = p.part.&mut`.
+  /// @param l The loan.
+  /// @param holder What holds it.
+  /// @param access The change.
+  [[nodiscard]] bool is_way_there(const Loan& l, std::size_t holder, const Access& access) const;
+
+  /// @brief Returns whether destroying a value uses what it refers to: it holds a task, or a
+  ///        destructor with references of its own, such as the guard of a `Mutex`.
+  /// @param type Type of the value.
+  /// @param loans Loans of the value, for closures and `Any`, whose types do not tell.
+  [[nodiscard]] bool drop_uses_references(TypeId type, const Loans& loans);
+
+  /// @brief Checks that what a variable refers to is still there when its value is destroyed.
+  /// @param id The variable.
+  /// @param span Where that is, for one that gets another value; its declaration is reported
+  ///        when it ends with its block.
+  void check_destroyed(LocalId id, std::optional<source::SourceSpan> span = std::nullopt);
 
   void report_task_conflict(const Loan& l, std::size_t task, source::SourceSpan span);
 
@@ -112,12 +122,60 @@ private:
   /// @brief Ends every loan on the locals declared since @p mark.
   void end_scope(std::size_t mark, source::SourceSpan span);
 
+  /// @brief Ends every variable that is still open, on a path that leaves the function.
+  /// @param span Where it leaves.
+  void end_function(source::SourceSpan span);
+
+  /// @brief Ends the temporaries without a destructor since @p mark, when a round of a loop is
+  ///        over: the next one puts others in their places.
+  void end_frames(std::uint32_t mark, source::SourceSpan span);
+
   /// @brief Ends the temporaries created since @p mark.
+  ///
+  /// Those in `Flow::kept_temps` stay until their variable ends.
   void end_temps(std::uint32_t mark, source::SourceSpan span);
+
+  /// @brief Ends one temporary, whose destructor may use what it refers to.
+  void end_temp(std::uint32_t id, source::SourceSpan span);
 
   void declare(LocalId id);
 
   [[nodiscard]] std::size_t find_frame(std::string_view label, bool must_be_loop) const;
+
+  /// @brief What leave_loops_above() took away and return_inside() puts back.
+  struct LeftConstructs {
+    std::vector<Frame> frames;         ///< Innermost first.
+    std::vector<LocalId> declared;     ///< All variables declared before.
+    std::vector<LocalId> open_regions; ///< All region blocks open before.
+  };
+
+  /// @brief Follows a way out through the `finally` blocks of the loops it leaves, as the generated
+  ///        code does: what is inside a loop ends, then its block runs.
+  ///
+  /// The caller keeps the state of the path in `pending_` or copies it, and calls return_inside()
+  /// before it goes on with the code after the jump.
+  /// @param target Number of constructs that are not left.
+  /// @param span Where the jump is.
+  /// @return What was left, for return_inside().
+  [[nodiscard]] LeftConstructs leave_loops_above(std::size_t target, source::SourceSpan span);
+
+  /// @brief Goes back to the constructs that a jump left, to check the code after it.
+  void return_inside(LeftConstructs left);
+
+  /// @brief Checks what leaves the function with @p value: the `finally` blocks run, then every
+  ///        variable ends. The state afterwards is the one before.
+  /// @param value Loans of what is returned.
+  /// @param what Names it in messages.
+  /// @param span Where it leaves.
+  void leave_function(Loans value, std::string_view what, source::SourceSpan span);
+
+  /// @brief Checks a value that goes to another coroutine through a channel.
+  /// @param value The value; may be null.
+  /// @param loans What it refers to.
+  void check_sent(const HirExpr* value, const Loans& loans);
+
+  /// @brief Evaluates a condition, whose temporaries end before anything else runs.
+  void eval_condition(const HirExpr* condition);
 
   /// @brief Ends the current path with a jump out of @p label's construct.
   /// @param value Loans of the carried value, for `yield`.
@@ -246,9 +304,9 @@ private:
   // borrow_places.cpp
 
   Loans eval_kind(const HirExpr& expr, const HirLocalRef& ref);
-  Loans eval_kind(const HirExpr&, const HirIndex& e);
-  Loans eval_kind(const HirExpr&, const HirField& e);
-  Loans eval_kind(const HirExpr&, const HirDeref& e);
+  Loans eval_kind(const HirExpr& expr, const HirIndex& e);
+  Loans eval_kind(const HirExpr& expr, const HirField& e);
+  Loans eval_kind(const HirExpr& expr, const HirDeref&);
   Loans eval_kind(const HirExpr& expr, const HirSlice& e);
   Loans eval_kind(const HirExpr&, const HirAddrOf& e);
 
@@ -256,6 +314,11 @@ private:
   /// @param expr The place.
   /// @param write `true` when it is changed or lent `*mut`.
   Place eval_place(const HirExpr& expr, bool write);
+
+  /// @brief Finds the place without using it yet, when it is in a variable of this function.
+  /// @param expr The place.
+  /// @param write As for eval_place().
+  Place find_place(const HirExpr& expr, bool write);
 
   /// @brief Binds a name to a value found in a place, without moving it.
   ///
@@ -277,6 +340,20 @@ private:
 
   /// @brief Returns the loans held by the value stored in @p place.
   [[nodiscard]] Loans place_value(const Place& place) const;
+
+  /// @brief Evaluates a place and returns the loans held by the value there.
+  /// @param expr The place.
+  Loans read_place(const HirExpr& expr);
+
+  /// @brief Reports a read of what a running task may be changing.
+  /// @param loans Loans of a reference to what is read.
+  /// @param span Where it is read.
+  void check_tasks(const Loans& loans, source::SourceSpan span);
+
+  /// @brief Ends the references to a place behind a pointer that is lent `*mut`.
+  /// @param expr The place.
+  /// @param loans Loans of a reference to it.
+  void end_lent(const HirExpr& expr, const Loans& loans);
 
   /// @brief Returns the loans of a reference to @p place, without creating one when it is a
   ///        variable.
@@ -358,9 +435,10 @@ private:
   ///
   /// It may keep whatever has the type of a reference that fits there.
   /// @param values Arguments and called function value.
+  /// @param hidden What the callee may put into a closure or an `Any` that it makes.
   /// @param is_interface Whether it is called through an interface, whose methods keep nothing in
   ///        `self`; see check_kept_arguments().
-  void store_passed(const std::vector<PassedValue>& values, bool is_interface);
+  void store_passed(const std::vector<PassedValue>& values, const Loans& hidden, bool is_interface);
 
   /// @brief Rejects a value of an interface whose methods could keep an argument, since calls
   ///        through the interface do not show that.
@@ -386,6 +464,17 @@ private:
   /// @brief Finds the variables that hold the loans of a value read there.
   /// @param expr Expression that gives the value.
   [[nodiscard]] std::vector<LocalId> holders(const HirExpr& expr) const;
+
+  /// @brief What a value of some type can do to what it refers to.
+  struct Power {
+    bool may_change = false; ///< See may_change().
+    bool has_task = false;   ///< It is a task, or owns some: they go on with what they were given.
+  };
+
+  /// @brief Returns what a value of a type can do.
+  /// @param type Type of the value.
+  /// @return Whether it can change something, and whether tasks are in it.
+  [[nodiscard]] Power power_of(TypeId type) const;
 
   /// @brief Returns whether something can be changed with a value of a type, as far as that is
   ///        known: a function value may change anything.
@@ -444,6 +533,7 @@ private:
     bool has_bytes = false;    ///< It has text, or `u8`.
     bool is_guard = false;     ///< It has a `*mut`, or a destructor that uses
                                ///< a reference.
+    bool drop_uses = false;    ///< It has a task, or such a destructor.
     bool is_open = false;      ///< It may have anything.
     bool is_recursive = false; ///< It has others of its own type.
   };
@@ -485,6 +575,11 @@ private:
   ///        a `*T`.
   void collect_cell_types(TypeId id, RefTypes& out) const;
 
+  /// @brief Lists the cells that a value of a type contains, also behind its type arguments.
+  /// @param id The type.
+  /// @return Their types; kept for the next time.
+  const std::vector<TypeId>& cells_in(TypeId id) const;
+
   /// @brief Loans for what a called function may put in a function value or `Any` that it returns,
   ///        which its signature does not show.
   [[nodiscard]] Loans hidden_values(const HirCall& call);
@@ -501,9 +596,10 @@ private:
   /// For each function, the values that it or what it calls puts where a type does not show them.
   std::unordered_map<std::string_view, Loans> hidden_;
   const HirFunction* fn_ = nullptr;
-  std::vector<char> holds_ref_; ///< Per local: its type holds a reference.
-  std::vector<char> has_task_;  ///< Per local: it is a Task, or owns some.
-  std::vector<char> is_region_; ///< Per local: it names an active region.
+  std::vector<char> holds_ref_;                      ///< Per local: its type holds a reference.
+  std::vector<char> has_task_;                       ///< Per local: it is a Task, or owns some.
+  std::vector<char> is_region_;                      ///< Per local: it names an active region.
+  mutable std::unordered_map<TypeId, Power> powers_; ///< For the types that were asked for.
   /// Per local: it names a place in the matched value or iterated array. What that place is in,
   /// `Flow::loans` has at `place_slot`.
   std::vector<char> is_alias_;
@@ -517,6 +613,10 @@ private:
   std::vector<LocalId> declared_; ///< Locals of the open scopes, in order.
   std::vector<Loans*> pending_;   ///< Loans not yet stored in a variable.
   std::uint32_t next_temp_ = 0;
+  mutable std::map<TypeId, std::vector<TypeId>> cells_in_; ///< Answers of cells_in().
+  /// The value that a variable is made to point at, before it is evaluated.
+  const HirExpr* block_lived_ = nullptr;
+  LocalId kept_for_ = 0; ///< The variable.
   std::uint32_t stamp_ = 0;
 };
 

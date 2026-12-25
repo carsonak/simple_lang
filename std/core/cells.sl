@@ -26,7 +26,8 @@ pub struct Cell![T] {
     pub fun replace(self: *Self, value: T) -> T {
         const at = self.value.& as RawPtr;
         const old = ptr_read![T](at);
-        ptr_write![T](at, move value);
+        // Through a `*Cell` nobody knows where the cell is.
+        ptr_write![T](at, out_of_regions(move value));
         return old;
     }
 }

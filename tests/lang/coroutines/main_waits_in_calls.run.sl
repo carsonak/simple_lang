@@ -1,5 +1,4 @@
 //@ rule: coroutine.main
-//@ timeout: 20
 //@ matrix: workers=1,2,4 monitor=on,off
 
 // `main` itself has no word for waiting here. It waits in what it calls.

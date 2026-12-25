@@ -23,8 +23,12 @@ Loans BorrowPass::eval(const HirExpr* expr) {
   if (expr == nullptr || !flow_.reachable)
     return {};
   Loans out = std::visit([&](const auto& e) { return eval_kind(*expr, e); }, expr->kind);
-  if (!holds_reference(expr->type))
+  if (!holds_reference(expr->type)) {
     out.clear();
+  } else if (const Power power = power_of(expr->type); !power.may_change && !power.has_task) {
+    for (Loan& l : out)
+      l.is_mut = false;
+  }
   // Read where it lies, so nothing has looked at what it refers to.
   if (std::holds_alternative<HirDeref>(expr->kind) ||
       std::holds_alternative<HirIndex>(expr->kind) || std::holds_alternative<HirField>(expr->kind))
@@ -66,6 +70,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirTry& e) {
   Loans v = eval(e.target.get());
   if (fn_ != nullptr && holds_reference(fn_->ret_type))
     check_escape(v, expr.span, "the error returned by '?'");
+  leave_function(v, "the error returned by '?'", expr.span);
   return v;
 }
 
@@ -113,15 +118,25 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirClosure& e) {
 
   // Its body may store one captured reference behind another.
   check_call_conflicts(captured, expr.span);
-  store_passed(captured, false);
+  const auto hidden = hidden_.find(e.lifted_fn_name);
+  const Loans inside = hidden != hidden_.end() ? in_open_region(hidden->second) : Loans{};
+  store_passed(captured, inside, false);
   Loans out;
   for (const PassedValue& c : captured) {
     add_loans(out, c.loans);
     remember_hidden(c.type, out);
   }
-  if (const auto hidden = hidden_.find(e.lifted_fn_name); hidden != hidden_.end())
-    add_loans(out, in_open_region(hidden->second));
+  add_loans(out, inside);
   return out;
+}
+
+void BorrowPass::eval_condition(const HirExpr* condition) {
+  if (condition == nullptr)
+    return;
+  const std::uint32_t temps = next_temp_;
+  (void)eval(condition);
+  if (flow_.reachable)
+    end_temps(temps, condition->span);
 }
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirIf& e) {
@@ -129,7 +144,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirIf& e) {
   Flow done;
   Loans out;
   for (const auto& br : e.branches) {
-    (void)eval(br.condition.get());
+    eval_condition(br.condition.get());
     const Flow otherwise = flow_;
     visit_block(br.body.get());
     done.merge(flow_);
@@ -146,7 +161,9 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirMatch& e) {
   Loans payload;
   std::optional<Loans> place;
   if (e.scrutinee != nullptr && is_borrowed_value(*e.scrutinee)) {
-    const Place matched = eval_place(*e.scrutinee, false);
+    Place matched = eval_place(*e.scrutinee, false);
+    matched.enter_somewhere();
+    check_tasks(matched.behind, e.scrutinee->span);
     payload = place_value(matched);
     place = place_as_loans(matched);
   } else {
@@ -178,8 +195,7 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirSelect& e) {
   for (const auto& arm : e.arms) {
     (void)eval(arm.chan.get());
     const Loans sent = eval(arm.send_val.get());
-    if (arm.send_val != nullptr)
-      check_sendable(sent, arm.send_val->span, "a value sent on a channel");
+    check_sent(arm.send_val.get(), sent);
   }
   push_frame({});
   const Flow entry = flow_;

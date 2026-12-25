@@ -306,6 +306,13 @@ void TypeChecker::require_mutable(const HirExpr* place, source::SourceSpan span)
         Code::S0005,
         support::format("what is in a '{}' can only be read", mod_.types.to_string(self->pointee)),
         span, support::format("the type has no '{}'", OperatorMethods::writing_operator(reads)));
+  } else if (why.shared_part != nullptr) {
+    report(
+        Code::S0005,
+        support::format("cannot change what '{}' leads to: it is part of a value that was reached "
+                        "through a '*T' or '[]T'",
+                        *why.shared_part),
+        span, "take a '*mut' pointer or a '[]mut' slice");
   } else if (why.through != nullptr) {
     report(Code::S0005,
            support::format("cannot change a value through a '{}'",
@@ -427,6 +434,7 @@ void TypeChecker::check(const HirFor& f, source::SourceSpan) {
     if (!is_error(f.iterable.get()) && !mod_.types.is_fixed_int(f.iterable->type))
       reject(f.iterable.get(), "count from");
     require(f.range_end.get(), f.iterable->type, "the end of a range");
+    require(f.range_step.get(), f.iterable->type, "the step of a range");
   } else if (f.iterable != nullptr && type_as<ArrayType>(f.iterable.get()) == nullptr &&
              type_as<SliceType>(f.iterable.get()) == nullptr &&
              type_as<ChanType>(f.iterable.get()) == nullptr) {

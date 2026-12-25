@@ -15,7 +15,7 @@ pub fun use_it() -> i64 {
 fun main() {
     println(use_it());
 }
-// CHECK-LABEL: define {{.*}}@_.kind__bool(
+// CHECK-LABEL: define {{.*}}@"_.kind!bool"(
 // CHECK-NOT: icmp
 // CHECK-NOT: switch
 // CHECK: store i64 2

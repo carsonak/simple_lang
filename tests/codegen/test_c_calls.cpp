@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <cstdarg>
 #include <cstdint>
 #include <expected>
 #include <string>
@@ -19,6 +20,9 @@
 // what the tests say.
 /// @cond
 extern "C" {
+
+// ISO C++ has no such type.
+__extension__ using WideInteger = __int128;
 
 struct CPair {
   float x, y;
@@ -47,6 +51,9 @@ struct CBig {
   double b;
   CPair c;
 };
+
+// Four integers in one register.
+using FourInts = std::int32_t __attribute__((vector_size(16)));
 
 std::int64_t test_c_pair(CPair p, float after) {
   return static_cast<std::int64_t>(p.x * 100 + p.y * 10 + after);
@@ -83,6 +90,49 @@ std::int64_t test_c_no_float_register(float a, float b, float c, float d, float 
                                    s.y * 10'000 + s.z * 1000 + t.x * 100 + t.y * 10 + t.z);
 }
 
+// Vectors take registers for floats, so the struct still finds its two for integers.
+std::int64_t test_c_vectors(FourInts a, FourInts b, FourInts c, CTwoWords s) {
+  return (a[0] * 10 + b[1]) * 1000 + c[2] * 100 + s.low * 10 + s.high;
+}
+
+// Reads one argument for each letter: `i`nt, `l`ong long, `d`ouble, `w`ide, `p`air, `t`wo words,
+// or `b`ig. Every number becomes one digit.
+std::int64_t test_c_variadic(const char* letters, ...) {
+  std::va_list rest;
+  va_start(rest, letters);
+  std::int64_t all = 0;
+  const auto add = [&all](auto digit) {
+    all = all * 10 + static_cast<std::int64_t>(digit);
+  };
+  for (; *letters != '.'; ++letters) {
+    if (*letters == 'i') {
+      add(va_arg(rest, int));
+    } else if (*letters == 'l') {
+      add(va_arg(rest, long long));
+    } else if (*letters == 'd') {
+      add(va_arg(rest, double));
+    } else if (*letters == 'w') {
+      add(va_arg(rest, WideInteger) >> 100);
+    } else if (*letters == 'p') {
+      const auto p = va_arg(rest, CPair);
+      add(p.x);
+      add(p.y);
+    } else if (*letters == 't') {
+      const auto t = va_arg(rest, CTwoWords);
+      add(t.low);
+      add(t.high);
+    } else if (*letters == 'b') {
+      const auto b = va_arg(rest, CBig);
+      add(b.a);
+      add(b.b);
+      add(b.c.x);
+      add(b.c.y);
+    }
+  }
+  va_end(rest);
+  return all;
+}
+
 CPair test_c_make_pair(float x) {
   return {.x = x, .y = x + 1};
 }
@@ -106,12 +156,12 @@ CBig test_c_make_big(std::int64_t a, double b) {
 namespace {
 
 constexpr const char* kDeclarations = R"(
-@[layout(c)] struct Pair { x: f32; y: f32; }
-@[layout(c)] struct Mixed { count: i32; ratio: f32; scale: f64; }
-@[layout(c)] struct ThreeFloats { x: f32; y: f32; z: f32; }
-@[layout(c)] struct Bytes { bytes: [5]u8; }
-@[layout(c)] struct TwoWords { low: i64; high: i64; }
-@[layout(c)] struct Big { a: i64; b: f64; c: Pair; }
+@[layout(C)] struct Pair { x: f32; y: f32; }
+@[layout(C)] struct Mixed { count: i32; ratio: f32; scale: f64; }
+@[layout(C)] struct ThreeFloats { x: f32; y: f32; z: f32; }
+@[layout(C)] struct Bytes { bytes: [5]u8; }
+@[layout(C)] struct TwoWords { low: i64; high: i64; }
+@[layout(C)] struct Big { a: i64; b: f64; c: Pair; }
 extern "C" fun test_c_pair(p: Pair, after: f32) -> i64;
 extern "C" fun test_c_mixed(m: Mixed) -> i64;
 extern "C" fun test_c_bytes(b: Bytes, after: i64) -> i64;
@@ -120,6 +170,9 @@ extern "C" fun test_c_no_integer_register(
     a: i64, b: i64, c: i64, d: i64, e: i64, s: TwoWords, after: i64) -> i64;
 extern "C" fun test_c_no_float_register(
     a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, s: ThreeFloats, t: ThreeFloats) -> i64;
+extern "C" fun test_c_vectors(
+    a: Simd![i32, 4], b: Simd![i32, 4], c: Simd![i32, 4], s: TwoWords) -> i64;
+extern "C" fun test_c_variadic(letters: RawPtr, ...) -> i64;
 extern "C" fun test_c_make_pair(x: f32) -> Pair;
 extern "C" fun test_c_make_mixed(count: i32) -> Mixed;
 extern "C" fun test_c_make_bytes(first: u8) -> Bytes;
@@ -166,6 +219,46 @@ TEST_CASE("Structs reach C functions in memory", "[codegen][jit][c-abi]") {
     CHECK(run("return test_c_no_float_register(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, "
               "ThreeFloats.{ x: 1.0, y: 2.0, z: 3.0 }, ThreeFloats.{ x: 4.0, y: 5.0, z: 6.0 });") ==
           test_c_no_float_register(1, 1, 1, 1, 1, 1, {1, 2, 3}, {4, 5, 6}));
+  }
+}
+
+TEST_CASE("Vectors do not take the registers of integers", "[codegen][jit][c-abi]") {
+  CHECK(run("const v = Simd![i32, 4].splat(1);"
+            "return test_c_vectors(v, v, v, TwoWords.{ low: 2, high: 3 });") == 11'123);
+}
+
+TEST_CASE("C functions take any number of arguments", "[codegen][jit][c-abi]") {
+  // Runs a call with the letters and arguments given.
+  const auto call = [](const std::string& letters, const std::string& args) {
+    return run("return test_c_variadic(str_ptr(\"" + letters + ".\")" + args + ");");
+  };
+  SECTION("none") {
+    CHECK(call("", "") == 0);
+  }
+  SECTION("narrow ones are widened") {
+    CHECK(call("iiid", ", 1 as i8, 2 as u16, true, 4.0 as f32") == 1214);
+    CHECK(call("ii", ", -1 as i8, 1 as u8") == -9);
+  }
+  SECTION("more integers than registers") {
+    CHECK(call("llllllllll", ", 1, 2, 3, 4, 5, 6, 7, 8, 9, 1") == 1'234'567'891);
+  }
+  SECTION("more floats than registers") {
+    CHECK(call("dddddddddd", ", 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 1.0") ==
+          1'234'567'891);
+  }
+  SECTION("both kinds") {
+    CHECK(call("ldildi", ", 1, 2.0, 3 as i32, 4, 5.0, 6 as i32") == 123'456);
+  }
+  SECTION("of 128 bits, behind an odd number of others") {
+    CHECK(call("lwl", ", 1, (2 as i128) << 100, 3") == 123);
+    CHECK(call("llllwl", ", 1, 2, 3, 4, (5 as i128) << 100, 6") == 123'456);
+  }
+  SECTION("structs") {
+    CHECK(call("ptb", ", Pair.{ x: 1.0, y: 2.0 }, TwoWords.{ low: 3, high: 4 }, "
+                      "Big.{ a: 5, b: 6.0, c: Pair.{ x: 7.0, y: 8.0 } }") == 12'345'678);
+  }
+  SECTION("a struct that finds too few registers") {
+    CHECK(call("lllltl", ", 1, 2, 3, 4, TwoWords.{ low: 5, high: 6 }, 7") == 1'234'567);
   }
 }
 

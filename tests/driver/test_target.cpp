@@ -71,6 +71,8 @@ TEST_CASE("target: IR for another 64-bit system names it", "[driver][target]") {
   REQUIRE(o.status == 0);
   CHECK(o.out.contains(std::string("target triple = \"") + kOtherArchitecture +
                        "-unknown-linux-gnu\""));
+  // Looking for errors needs neither a runtime nor a linker of that system.
+  CHECK(drive(Command::Check, Emit::Exe, kOtherSystem).status == 0);
   // The next build without --target is for this machine again.
   const Outcome host = drive(Command::Build, Emit::Ir, "");
   REQUIRE(host.status == 0);
@@ -112,9 +114,10 @@ TEST_CASE("target: a program for another system is linked with that system's run
   fs::create_directories(for_other);
   std::ofstream(dir / "main.sl") << "fun main() { println(\"hi\"); }\n";
   // Stands in for a compiler that links for the other system: it writes down what it was asked to
-  // do.
+  // do, and makes the file that is named after `-o`.
   std::ofstream(dir / "linker") << "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"
-                                << (dir / "asked").string() << "'\n";
+                                << (dir / "asked").string()
+                                << "'\nwhile [ \"$1\" != -o ]; do shift; done\n: > \"$2\"\n";
   fs::permissions(dir / "linker", fs::perms::owner_all);
   REQUIRE(::setenv("SLANG_LIB_DIR", libraries.c_str(), 1) == 0);
 

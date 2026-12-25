@@ -63,16 +63,39 @@ public:
   /// @return The value, safe to keep in @p target.
   llvm::Value* relocate_for_store(llvm::Value* val, TypeId type, const HirExpr& target);
 
-  /// @brief Copies owned arguments out of this function's region blocks when the callee may store
-  ///        them through a `*mut` argument.
+  /// @brief Prepares a value that goes to another task, or to where another task may find it.
   ///
-  /// The callee's body is not looked at (rule 9): any value it takes may end up in any place it can
-  /// change. A place lent with `x.&mut` keeps the region of `x`; one behind another pointer gets
-  /// the heap.
-  /// @param exprs Argument expressions.
-  /// @param vals Their values, replaced where memory moves.
-  void relocate_call_args(const std::vector<std::unique_ptr<HirExpr>>& exprs,
-                          std::vector<llvm::Value*>& vals);
+  /// Regions are not made for several threads, and nobody knows whether the task ends before them.
+  /// So nothing of the value stays in any region, whichever function opened it.
+  /// @param val Value being handed over.
+  /// @param type Its type.
+  /// @return The value, with all its memory on the heap.
+  llvm::Value* relocate_for_other_task(llvm::Value* val, TypeId type);
+
+  /// @brief Finds the outermost place where a callee may store its arguments.
+  /// @param call The call.
+  /// @param open How many region blocks are open.
+  /// @return How many of them were open where that place was declared, @p open if there is no such
+  ///         place, or nothing if the place is not known.
+  [[nodiscard]] std::optional<std::size_t> outermost_place(const HirCall& call,
+                                                           std::size_t open) const;
+
+  /// @brief Finds the outermost place that values lead to.
+  /// @param values The arguments of a call, or what a closure captures.
+  /// @param open How many region blocks are open.
+  /// @return As for the call.
+  [[nodiscard]] std::optional<std::size_t>
+  outermost_place(std::span<const std::unique_ptr<HirExpr>> values, std::size_t open) const;
+
+  /// @brief Copies owned arguments out of this function's region blocks when the callee may store
+  ///        them in a place that outlives a block.
+  ///
+  /// The callee's body is not looked at: any value it takes may end up in any place that it can
+  /// reach through its arguments or, if it is a closure, through what it captured. A place lent
+  /// with `x.&mut` keeps the region of `x`; any other gets the heap.
+  /// @param call The call.
+  /// @param vals Values of its arguments, replaced where memory moves.
+  void relocate_call_args(const HirCall& call, std::vector<llvm::Value*>& vals);
 
   /// @brief Returns the number of region blocks open where the place's storage was declared, or
   ///        nothing when it is behind a pointer.
@@ -110,7 +133,7 @@ public:
 
   /// @brief Emits `r.alloc(value)`: moves the value into the active region and has the region
   ///        destroy it when it ends.
-  /// @param call Call of `__slang_region_alloc` with `r` and the value.
+  /// @param call Call of `$slang_region_alloc` with `r` and the value.
   /// @return Pointer to the value in the region.
   llvm::Value* emit_region_alloc(const HirCall& call);
 

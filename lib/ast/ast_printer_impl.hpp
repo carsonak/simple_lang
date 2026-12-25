@@ -76,7 +76,7 @@ private:
   /// @brief Writes the parameters of a function.
   /// @param params The parameters.
   /// @param indent Indentation depth.
-  void write_params(std::span<const Param> params, int indent);
+  void write_params(std::span<const Param> params, bool is_variadic, int indent);
 
   /// @brief Writes a block and its statements.
   /// @param blk The block.

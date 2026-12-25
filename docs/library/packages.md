@@ -64,14 +64,14 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 
 - `BufReader![R: Reader]` (`read_line(out: *mut String)`, which fails with `InvalidInput` on bytes that are not UTF-8, `read_exact(...)`, `peek_byte()`, `read_byte()`, `fill()`, and `consume(n)` with the `@[unsafe]` `buffered()`, which shows the bytes read ahead so that a parser can take a run of them at once), `BufWriter![W: Writer]` (`write_all(...)`, `write_str(...)`, `flush()`), each taking the inner reader or writer by value or as `*mut R`; `MemWriter` (in-memory `Writer`), `Cursor` (in-memory `Reader`/`Seeker`), `write_fully(w, data)`.
 - `read` fills `buf` from its start and returns how many bytes it read; `Ok(0)` means the end of the input. `write` may write fewer bytes than it was given; `write_fully` repeats it. Reading or writing more than `buf` holds cannot be claimed: `BufReader` and `BufWriter` fail with `InvalidInput`.
-- `stdin()`, `stdout()`, `stderr()`.
+- `stdin()`, `stdout()`, `stderr()`. A coroutine that waits for input lets others run and can be cancelled. When a program is started without one of the three, it gets `/dev/null` there.
 - `pipe()` gives a `PipeReader` and a `PipeWriter`: what is written to one is read from the other. A coroutine that waits at a pipe lets others run. Reading gives `Ok(0)` once every writer is dropped; writing fails with `BrokenPipe` once the reader is.
 - `std.env`: `args_count() -> usize`, `arg(i: usize) -> Option![str]`, `get(name: str) -> Option![String]` (`None` when unset or not UTF-8), `cwd() -> Result![String, IoError]`.
 
 ### 3.4 `std.sync`
 
 A coroutine that waits for one of these gives its thread to others. Whoever waits longest is served first. Only a `Mutex` lets a running coroutine go before the waiting ones, for up to about a millisecond, because that saves many switches between coroutines.
-Every operation takes `*Self`, so tasks share these as `*T` (memory rule 8).
+Every operation takes `*Self`, so tasks share these as `*T`.
 
 - `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.
 - `Arc![T]`: a value with several owners in any coroutines. `dup()` makes another owner, and the last one destroys the value; `strong_count() -> i64`. Like `Rc` in `std.core`, it only lends its value for reading, so what several coroutines change goes into an `Arc![Mutex![T]]`.
@@ -151,7 +151,7 @@ fun main() {
   }
   ```
 
-  `ProcessError` tells why it did not work: `NotFound`, `Failed(Output)`, `TimedOut(Output)` or `Io(IoError)`. An `Output` has the `status`, and `stdout` and `stderr` as a `ByteBuf` each.
+  `ProcessError` tells why it did not work: `NotFound` (no such program, or a script whose interpreter is missing), `Failed(Output)`, `TimedOut(Output)` or `Io(IoError)`. An `Output` has the `status`, and `stdout` and `stderr` as a `ByteBuf` each.
 - No shell reads the arguments, so spaces, quotes and `;` in them mean nothing. For a pipeline, start `["sh", "-c", script]`, and never put text from outside into the script.
 - `process.start(args)` runs a program beside this one and gives a `Child` with `wait()`, `stop()`, which asks it to end, `kill()` and `id()`. With `stdin: process.Stream.Pipe` and the like, `child.stdin`, `child.stdout` and `child.stderr` are pipes to it. Waiting for a program or a pipe lets other coroutines run.
 - A program ends with its `Child`: dropping it kills the program, unless it has ended. `(move child).detach()` lets it run on. What the program itself has started is not killed.

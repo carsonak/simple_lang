@@ -78,8 +78,8 @@ std::expected<void, std::string> read_header(std::string_view text, LangTest& te
       return std::unexpected("'trap' is for x.trap.sl");
     test.trap = values[0];
   } else if (key[0] == "exit") {
-    if (test.kind != Kind::Run)
-      return std::unexpected("'exit' is for x.run.sl");
+    if (test.kind != Kind::Run && test.kind != Kind::Ok)
+      return std::unexpected("'exit' is for x.run.sl and x.ok.sl");
     return number([&test](int n) { test.exit_status = n; });
   } else if (key[0] == "timeout") {
     return number([&test](int n) { test.timeout = std::chrono::seconds(n); });

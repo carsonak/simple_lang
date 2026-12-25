@@ -46,7 +46,7 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_method(std::unique_ptr<HirExpr>
        std::holds_alternative<ArrayType>(a_.mod_.types.get(recv_ty).kind) ||
        std::holds_alternative<StrType>(a_.mod_.types.get(recv_ty).kind))) {
     HirCall hc;
-    hc.callee_name = "__slang_slice_len";
+    hc.callee_name = "$slang_slice_len";
     hc.args.push_back(value_of(std::move(recv)));
     return std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.usize_ty(),
@@ -100,12 +100,31 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_method(std::unique_ptr<HirExpr>
       });
     }
   }
-  // Built-in `.sqrt()` on `bigfloat`
-  if (method == "sqrt" && call.args.empty() &&
-      std::holds_alternative<BigFloatType>(a_.mod_.types.get(recv_ty).kind)) {
+  // `sqrt`, `exp`, and the logarithms of a `bigfloat`. Only `log` takes a second number, the base.
+  if (std::string name = support::format("slang_rt_bigfloat_{}", method);
+      std::holds_alternative<BigFloatType>(a_.mod_.types.get(recv_ty).kind) &&
+      hir::is_bigfloat_method(name)) {
+    if (const std::size_t wanted = method == "log" ? 1 : 0; call.args.size() != wanted) {
+      a_.report_once(
+          Code::S0016,
+          support::format("'{}' expects {} argument(s), got {}", method, wanted, call.args.size()),
+          span, wanted == 1 ? "give the base: 'x.log(base)'" : "");
+      return a_.error_expr(span);
+    }
     HirCall hc;
-    hc.callee_name = "slang_rt_bigfloat_sqrt";
+    hc.callee_name = std::move(name);
     hc.args.push_back(value_of(std::move(recv)));
+    for (const ast::Expr* arg : call.args) {
+      auto base = a_.lower_expr(arg, a_.mod_.types.bigfloat_ty());
+      if (!a_.is_type_compatible(base->type, a_.mod_.types.bigfloat_ty())) {
+        a_.report_once(Code::S0010,
+                       support::format("the base of a logarithm must be a 'bigfloat', not '{}'",
+                                       a_.mod_.types.to_string(base->type)),
+                       base->span, "convert it: 'x as bigfloat'");
+        return a_.error_expr(span);
+      }
+      hc.args.push_back(std::move(base));
+    }
     return std::make_unique<HirExpr>(HirExpr{
         .type = a_.mod_.types.bigfloat_ty(),
         .span = span,
@@ -199,7 +218,7 @@ std::unique_ptr<HirExpr> Builtins::view_string(std::unique_ptr<HirExpr> target, 
   if (!as_bytes)
     return view;
   HirCall hc;
-  hc.callee_name = "__slang_str_as_bytes";
+  hc.callee_name = "$slang_str_as_bytes";
   hc.args.push_back(std::move(view));
   return std::make_unique<HirExpr>(HirExpr{
       .type = a_.mod_.types.intern_slice(a_.mod_.types.intern_unsigned(8)),
@@ -231,7 +250,7 @@ std::unique_ptr<HirExpr> Builtins::lower_region_alloc(std::unique_ptr<HirExpr> r
                    "a destructor could reach a value the region already "
                    "destroyed");
   HirCall hc;
-  hc.callee_name = "__slang_region_alloc";
+  hc.callee_name = "$slang_region_alloc";
   hc.args.push_back(std::move(recv));
   hc.args.push_back(std::move(value));
   return std::make_unique<HirExpr>(HirExpr{

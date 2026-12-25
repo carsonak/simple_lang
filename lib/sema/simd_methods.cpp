@@ -53,7 +53,7 @@ template <typename... Args>
 std::unique_ptr<HirExpr> intrinsic(std::string_view method, TypeId type, source::SourceSpan span,
                                    Args... args) {
   HirCall call;
-  call.callee_name = support::format("__slang_simd_{}", method);
+  call.callee_name = support::format("$slang_simd_{}", method);
   (call.args.push_back(std::move(args)), ...);
   return std::make_unique<HirExpr>(HirExpr{.type = type, .span = span, .kind = std::move(call)});
 }
@@ -133,7 +133,7 @@ std::unique_ptr<HirExpr> SimdMethods::lower_static(const ast::FieldExpr& fld,
       return sema_.error_expr(span);
     }
     HirCall hc;
-    hc.callee_name = "__slang_simd_splat";
+    hc.callee_name = "$slang_simd_splat";
     hc.args.push_back(std::move(val));
     return std::make_unique<HirExpr>(HirExpr{.type = simd_ty, .span = span, .kind = std::move(hc)});
   }
@@ -170,7 +170,7 @@ std::unique_ptr<HirExpr> SimdMethods::lower_static(const ast::FieldExpr& fld,
       return sema_.error_expr(span);
     }
     HirCall hc;
-    hc.callee_name = "__slang_simd_load";
+    hc.callee_name = "$slang_simd_load";
     hc.args.push_back(std::move(slice));
     hc.args.push_back(std::move(idx));
     return std::make_unique<HirExpr>(HirExpr{.type = simd_ty, .span = span, .kind = std::move(hc)});
@@ -194,7 +194,7 @@ std::unique_ptr<HirExpr> SimdMethods::lower_static(const ast::FieldExpr& fld,
       return sema_.error_expr(span);
     }
     HirCall hc;
-    hc.callee_name = "__slang_simd_from_array";
+    hc.callee_name = "$slang_simd_from_array";
     hc.args.push_back(std::move(arr));
     return std::make_unique<HirExpr>(HirExpr{.type = simd_ty, .span = span, .kind = std::move(hc)});
   }
@@ -325,7 +325,7 @@ std::unique_ptr<HirExpr> SimdMethods::lower_shuffle(std::unique_ptr<HirExpr> rec
       sema_.mod_.types.intern_simd(sv.elem, static_cast<std::uint32_t>(indices.size()));
   const TypeId u32_ty = sema_.mod_.types.intern_unsigned(32);
   HirCall hc;
-  hc.callee_name = "__slang_simd_shuffle";
+  hc.callee_name = "$slang_simd_shuffle";
   hc.args.push_back(std::move(recv));
   hc.args.push_back(std::move(other));
   for (const std::uint64_t lane : indices) {

@@ -6,6 +6,7 @@
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
 #include "ir_emitter_impl.hpp"
+#include "relocation.hpp"
 
 #include "slang/diag/codes.hpp"
 #include "slang/hir/drop_info.hpp"
@@ -111,7 +112,8 @@ std::vector<ChannelEmitter::Arm> ChannelEmitter::emit_arms(const HirSelect& sele
                                               i * SLANG_SELECT_ARM_BYTES(e_.pointer_bytes()));
     llvm::Value* value = nullptr;
     if (is_send)
-      value = e_.emit_expr(arm.hir->send_val.get());
+      value = Relocation(e_).relocate_for_other_task(e_.emit_expr(arm.hir->send_val.get()),
+                                                     arm.hir->elem_type);
     if (arm.value != nullptr) // a channel that has ended gives the zero value
       b.CreateStore(is_send ? value : llvm::Constant::getNullValue(arm.value->getAllocatedType()),
                     arm.value);

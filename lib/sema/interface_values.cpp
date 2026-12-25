@@ -201,7 +201,7 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
           return sema_.error_expr(site.span);
         }
         HirCall made;
-        made.callee_name = "__slang_bound_method";
+        made.callee_name = "$slang_bound_method";
         made.is_coro_spawn = site.is_coro_spawn;
         made.args.push_back(std::move(recv));
         return std::make_unique<HirExpr>(
@@ -233,7 +233,7 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
     FunctionType type{.params = {},
                       .ret = Bounds(sema_).substitute(found->ret, self, bound.iface, env)};
     HirCall made;
-    made.callee_name = "__slang_bound_method";
+    made.callee_name = "$slang_bound_method";
     made.is_coro_spawn = site.is_coro_spawn;
     if (is_value) {
       if (!site.is_coro_spawn)

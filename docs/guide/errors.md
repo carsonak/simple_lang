@@ -197,7 +197,7 @@ fun main() {
 
 `main` may return a `Result` as well. An error that arrives there is printed, and the program ends with status 1, which tells the system that it failed:
 
-```slang
+```slang exit=1
 import std.env;
 
 fun main() -> Result![(), str] {

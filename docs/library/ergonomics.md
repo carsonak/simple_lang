@@ -120,7 +120,7 @@ Compiler directives use `@[...]` (leaving bare `@` and `@(...)` free for call op
 - `@[intrinsic("name")]` — binds a `std` declaration to a compiler/LLVM intrinsic (e.g., `region_alloc_bytes`, `atomic_load`, `atomic_swap`).
 - `@[unsafe]` — marks a function permitted to use the raw memory builtins, use a `RawPtr`, cast to pointers, or call `extern "C"` functions (`S0038`). Its author guarantees that it is correct; any code may call it.
 - `@[no_profile]` — excludes a hot runtime/helper function from `--instrument-functions` entry/exit tracing.
-- `@[layout(c)]` — keeps the written field order, as C does, for structs that cross to C.
+- `@[layout(C)]` — keeps the written field order, as C does, for structs that cross to C.
 
 ---
 
@@ -183,6 +183,7 @@ deps = []
 | `std.sync` | `Arc![T]`, `Atomic![T]`, `Mutex![T]`, `MutexGuard![T]`, `RwLock![T]`, `Semaphore`, `WaitGroup` |
 | `std.fs` | `File`, `Mapping`, `OpenOptions`, `Permissions`, `Metadata`, `rename`, `remove`, `create_dir`, `remove_dir`, `set_permissions`, `read_all`, `write_all`, `append_all`, `edit_atomic` |
 | `std.target` | What the program is compiled for: `POINTER_BITS`, `VECTOR_BYTES`, `CACHE_LINE_BYTES`, `IS_LITTLE_ENDIAN` |
+| `std.c` | C's integer types for `extern "C"` declarations: `Char`, `Short`, `Int`, `Long`, `LongLong` and `UShort`, `UInt`, `ULong`, `ULongLong` |
 | `std.testing` | `temp_dir()`: a directory for one test, removed by `slangc test` |
 | `std.time` | `Duration` and its units (`nanos` … `hours`), `Instant` for measuring, `Timestamp` in UTC, `Date`, `DateTime`, `Weekday`, `Zone` (`utc`, `fixed`, `local`, `load`, `posix`), `Local`, `Format`, `ParseError` |
 | `std.random` | `Random`: ChaCha8, from the system (`Random()`) or a seed (`Random.seeded(42)`); `u64`, `below`, `between`, `fraction`, `chance`, `fill`, `shuffle`, `pick`, `numbers` |

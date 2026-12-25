@@ -297,23 +297,23 @@ SlangBigRat* slang_rt_bigrat_neg(const SlangBigRat* a);
 /// @return Comparison sign.
 int32_t slang_rt_bigrat_cmp(const SlangBigRat* a, const SlangBigRat* b);
 
-/// @brief Creates a SlangBigFloat from a signed 64-bit integer with @p prec_bits precision.
+/// @brief Creates a SlangBigFloat from a signed 64-bit integer.
 /// @param value Integer value.
-/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @param digits Decimal digits of the precision (`<= 0` uses the default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_i64(int64_t value, int64_t digits);
 
-/// @brief Creates a SlangBigFloat from an IEEE-754 double with @p prec_bits precision.
+/// @brief Creates a SlangBigFloat from an IEEE-754 double.
 /// @param value Double value.
-/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @param digits Decimal digits of the precision (`<= 0` uses the default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_f64(double value, int64_t digits);
 
-/// @brief Creates a SlangBigFloat from a SlangBigInt with @p prec_bits precision.
+/// @brief Creates a SlangBigFloat from a SlangBigInt.
 /// @param value Non-null SlangBigInt handle.
-/// @param prec_bits Significand precision in bits (`<= 0` uses default).
+/// @param digits Decimal digits of the precision (`<= 0` uses the default).
 /// @return Newly allocated SlangBigFloat handle.
-SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t prec_bits);
+SlangBigFloat* slang_rt_bigfloat_from_bigint(const SlangBigInt* value, int64_t digits);
 
 /// @brief Clones an existing SlangBigFloat handle.
 /// @param src Source handle (`NULL` clones as zero).
@@ -357,6 +357,32 @@ SlangBigFloat* slang_rt_bigfloat_neg(const SlangBigFloat* a);
 /// @param a Non-negative operand.
 /// @return Square root handle.
 SlangBigFloat* slang_rt_bigfloat_sqrt(const SlangBigFloat* a);
+
+/// @brief Computes `e` raised to a SlangBigFloat (traps if the result is out of range).
+/// @param a Exponent.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_exp(const SlangBigFloat* a);
+
+/// @brief Computes the natural logarithm of a SlangBigFloat (traps if not positive).
+/// @param a Positive operand.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_ln(const SlangBigFloat* a);
+
+/// @brief Computes the logarithm to base 2 of a SlangBigFloat (traps if not positive).
+/// @param a Positive operand.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_log2(const SlangBigFloat* a);
+
+/// @brief Computes the logarithm to base 10 of a SlangBigFloat (traps if not positive).
+/// @param a Positive operand.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_log10(const SlangBigFloat* a);
+
+/// @brief Computes the logarithm of a SlangBigFloat to any base (traps if there is none).
+/// @param a Positive operand.
+/// @param base Positive base other than 1.
+/// @return Result handle.
+SlangBigFloat* slang_rt_bigfloat_log(const SlangBigFloat* a, const SlangBigFloat* base);
 
 /// @brief Three-way compares two SlangBigFloat handles (`-1`, `0`, `+1`).
 /// @param a Left operand.

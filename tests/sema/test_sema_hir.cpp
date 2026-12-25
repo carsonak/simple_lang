@@ -104,7 +104,7 @@ fun call_metric![T: Metric](val: T) -> i64 {
   CHECK_FALSE(diag.has_errors());
 
   const std::string hir_text = format_hir(mod);
-  CHECK(hir_text.contains("fun call_metric__Vec2("));
+  CHECK(hir_text.contains("fun call_metric!Vec2("));
   CHECK(hir_text.contains("[mono]"));
 }
 
@@ -267,16 +267,15 @@ TEST_CASE("A function without a return type gives no value", "[sema][diag][types
 }
 
 TEST_CASE("'?' only returns failures of the function's own type", "[sema][diag][types]") {
-  const std::string decls = "enum R![T, E] { Ok(T), Err(E) } enum O![T] { Some(T), None } "
-                            "fun a() -> R![i64, str] { return R.Ok(1); } "
-                            "fun o() -> O![i64] { return O.Some(1); } ";
-  CHECK(error_codes(decls + "fun f() -> R![i64, i32] { return R.Ok(a()?); }") == "S0018");
+  const std::string decls = "fun a() -> Result![i64, str] { return Result.Ok(1); } "
+                            "fun o() -> Option![i64] { return Option.Some(1); } ";
+  CHECK(error_codes(decls + "fun f() -> Result![i64, i32] { return Result.Ok(a()?); }") == "S0018");
   CHECK(error_codes(decls + "fun f() -> i64 { return a()?; }") == "S0018");
-  CHECK(error_codes(decls + "fun f() -> O![i64] { return O.Some(a()?); }") == "S0018");
-  CHECK(error_codes(decls + "fun f() -> R![i64, str] { return R.Ok(o()?); }") == "S0018");
-  CHECK(error_codes(decls + "fun f() -> R![bool, str] { "
-                            "return R.Ok(a()? > 0); } "
-                            "fun g() -> O![bool] { return O.Some(o()? > 0); }") == "");
+  CHECK(error_codes(decls + "fun f() -> Option![i64] { return Option.Some(a()?); }") == "S0018");
+  CHECK(error_codes(decls + "fun f() -> Result![i64, str] { return Result.Ok(o()?); }") == "S0018");
+  CHECK(error_codes(decls + "fun f() -> Result![bool, str] { "
+                            "return Result.Ok(a()? > 0); } "
+                            "fun g() -> Option![bool] { return Option.Some(o()? > 0); }") == "");
 }
 
 TEST_CASE("A Result cannot be silently ignored", "[sema][diag]") {

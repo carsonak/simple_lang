@@ -75,6 +75,31 @@ private:
   /// @return `true` when a `(` opens a range that is followed by `.by(`.
   [[nodiscard]] bool stepped_range_ahead() const noexcept;
 
+  /// @brief One level of a program that is being read: a block, an expression, a type or a pattern.
+  ///
+  /// Every pass over the tree calls itself once for each level, so a program that is nested without
+  /// end would overflow the compiler's stack.
+  class Nesting {
+  public:
+    /// @brief Goes one level down.
+    /// @param parser Reads the level, and outlives this.
+    explicit Nesting(Parser& parser);
+    ~Nesting();
+    Nesting(const Nesting&) = delete;
+    Nesting& operator=(const Nesting&) = delete;
+    Nesting(Nesting&&) = delete;
+    Nesting& operator=(Nesting&&) = delete;
+
+  private:
+    Parser& parser_;
+    std::size_t beside_; ///< Height of the highest neighbor read before.
+  };
+
+  /// @brief Puts what was read on this level below a new node, as `+ c` does with `a + b`.
+  void grow_tree();
+  /// @brief Reports the program and reads no further when its tree gets too high.
+  void check_nesting();
+
   std::string_view take_doc_comments(ast::BumpArena& arena);
   void skip_trivia() noexcept;
 
@@ -135,16 +160,30 @@ private:
   std::span<ast::Attribute> parse_attributes(ast::BumpArena& arena);
   std::span<ast::GenericParam> parse_generic_params(ast::BumpArena& arena);
   std::span<const ast::TypeNode*> parse_generic_args(ast::BumpArena& arena);
+
+  /// @brief What stands between the parentheses of a function.
+  struct ParamList {
+    std::vector<ast::Param> params; ///< The parameters.
+    bool is_variadic = false;       ///< Whether `...` follows them.
+  };
+
   /// @brief Parses what stands between the parentheses of a function.
   /// @param is_method Whether the first parameter may be `self`.
   /// @param is_called_by_name Whether calls see the declaration, so that parameters may have
   ///        defaults.
-  std::span<ast::Param> parse_param_list(ast::BumpArena& arena, bool is_method,
-                                         bool is_called_by_name);
-  /// @brief Reports a `...` before a parameter or an argument.
-  /// @param span The `...`.
-  /// @param hint What to write instead.
-  void reject_dots(source::SourceSpan span, std::string_view hint);
+  /// @param is_extern Whether a C function is declared, whose parameters may end in `...`.
+  ParamList parse_param_list(ast::BumpArena& arena, bool is_method, bool is_called_by_name,
+                             bool is_extern = false);
+  /// @brief Reads a `...` that stands alone at the end of the parameters.
+  /// @param dots The `...`, which was read.
+  /// @param list The parameters before it. Notes that a C function takes more arguments.
+  /// @param is_extern Whether a C function is declared.
+  /// @return `false` when a name follows, so that the `...` belongs to a parameter.
+  bool parse_lone_dots(source::SourceSpan dots, ParamList& list, bool is_extern);
+  /// @brief Reports a `...` with a parameter.
+  /// @param dots The `...`.
+  /// @param is_extern Whether a C function is declared.
+  void reject_named_dots(source::SourceSpan dots, bool is_extern);
   const ast::TypeNode* parse_type(ast::BumpArena& arena);
 
   const ast::BlockStmt* parse_block(ast::BumpArena& arena, std::string_view label = {});
@@ -188,6 +227,8 @@ private:
 
   std::vector<lexer::Token> tokens_;
   std::size_t pos_ = 0;
+  std::size_t depth_ = 0;                        ///< Levels around the current token.
+  std::size_t height_ = 0;                       ///< Levels below the current one.
   bool failed_ = false;                          ///< An error was found since the last recover().
   std::size_t failed_at_ = 0;                    ///< Token with that error.
   std::optional<std::size_t> recovered_at_ = {}; ///< Where the last recover() ended.

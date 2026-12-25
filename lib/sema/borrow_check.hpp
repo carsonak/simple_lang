@@ -1,5 +1,5 @@
 /// @file
-/// @brief Reference checks over finished HIR (memory rules 6-10).
+/// @brief Reference checks over finished HIR; see `docs/compiler/borrow_check.md`.
 
 #ifndef SLANG_SEMA_BORROW_CHECK_HPP
 #define SLANG_SEMA_BORROW_CHECK_HPP
@@ -20,7 +20,7 @@ namespace slang::sema {
 /// - Using a value after a loan it holds has ended is an error (`S0042`). The arguments of one call
 ///   are taken together, so `v.push(v.len())` is fine, but one call cannot get a `*mut` and another
 ///   reference to one variable.
-/// - At a call only the signature counts (rule 9): a returned reference may point into any
+/// - At a call only the signature counts: a returned reference may point into any
 ///   argument, and a `*mut` argument that can hold references may keep any reference passed
 ///   alongside it.
 /// - A closure holds loans on the variables it captures without `move`.

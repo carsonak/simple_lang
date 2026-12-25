@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -140,8 +141,9 @@ private:
 
 /// @brief Tells whether a cached object can be used.
 /// @param object Path from cached_object().
-/// @return `true` when it exists and starts like an object file or bitcode; a file cut off or
-///         damaged is made again.
+/// @return `true` when it exists and its parts are all there, as object file or bitcode; a file
+/// that
+///         was cut off is made again.
 [[nodiscard]] bool usable_object(const std::filesystem::path& object);
 
 /// @brief Marks a cached object as used now, so that trimming keeps it.
@@ -151,7 +153,9 @@ void touch_object(const std::filesystem::path& object);
 /// @brief Removes the objects used longest ago until the cache holds at most @p limit bytes.
 /// @param directory The cache.
 /// @param limit Bytes to keep.
-void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit);
+/// @param in_use Files that are still needed; they stay, even above the limit.
+void trim_cache(const std::filesystem::path& directory, std::uintmax_t limit,
+                std::span<const std::filesystem::path> in_use = {});
 
 } // namespace slang::driver
 

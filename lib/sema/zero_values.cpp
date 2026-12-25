@@ -107,7 +107,7 @@ std::unique_ptr<HirExpr> ZeroValues::build_zero(TypeId ty, source::SourceSpan sp
     return make(std::move(hc));
   };
   if (!zero_takes_code(ty))
-    return call("__slang_zero");
+    return call("$slang_zero");
 
   // Building parts can intern types, which moves nothing: types have stable addresses.
   const auto& kind = mod.types.get(ty).kind;

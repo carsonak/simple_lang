@@ -3,6 +3,7 @@
 import std.core;
 
 extern "C" fun slang_rt_panic(code: RawPtr, message: RawPtr);
+extern "C" fun slang_rt_mem_copy(dst: RawPtr, src: RawPtr, n: i64);
 extern "C" fun slang_rt_mem_set(dst: RawPtr, val: i32, n: i64);
 extern "C" fun slang_rt_hash_seed() -> u64;
 
@@ -21,9 +22,18 @@ const LOW_BITS: u64 = 0x0101010101010101;
 /// The highest bit of each byte of a group.
 const HIGH_BITS: u64 = 0x8080808080808080;
 
+/// The largest power of two. A table with so many slots does not fit in memory.
+fun most_slots() -> usize {
+    return (1 as usize) << (size_of![usize]() * 8 - 1);
+}
+
 /// Slots for `entries` entries, of which at most seven in eight are used: a power of
 /// two, so that a group is found with a mask.
 fun slots_for(entries: usize) -> usize {
+    // No memory is found for that many, see `block_layout`.
+    if entries > most_slots() / 2 {
+        return most_slots();
+    }
     var slots = LEAST_SLOTS;
     for slots - slots / 8 < entries {
         slots *= 2;
@@ -97,8 +107,7 @@ pub struct HashMap![K: Eq + Hash, V] {
     pub fun drop(self: *mut Self) {
         if self.slots != 0 and self.arena.is_live() {
             self.clear();
-            const (_, _, total) = HashMap![K, V].block_layout(self.slots);
-            self.arena.free(self.states, total);
+            self.free_table(self.states, self.slots);
         }
         self.length = 0;
         self.slots = 0;
@@ -148,11 +157,18 @@ fun HashMap![K, V].from_items(entries: core.Items![(K, V)]) -> Self {
 }
 
 /// Where the keys and the values start in one block of `slots` slots, and the
-/// size of the block: control bytes, then keys, then values.
+/// size of the block: control bytes, then keys, then values. More than a `usize`
+/// can say gives the largest number as the size, for which no memory is found
+/// (RT0003) in any build.
 fun HashMap![K, V].block_layout(slots: usize) -> (usize, usize, usize) {
+    // The size of a slot and the gaps before the keys and the values.
+    const most = (1 + size_of![K]() + size_of![V]()).checked_mul(slots).unwrap_or(-1 as usize);
+    if most > most_slots() {
+        return (0, 0, -1 as usize);
+    }
     const keys_at = align_up(slots, align_of![K]());
-    const vals_at = align_up(keys_at + core.bytes_of![K](slots), align_of![V]());
-    return (keys_at, vals_at, vals_at + core.bytes_of![V](slots));
+    const vals_at = align_up(keys_at + slots * size_of![K](), align_of![V]());
+    return (keys_at, vals_at, vals_at + slots * size_of![V]());
 }
 
 /// The alignment of that block. The control bytes are read as numbers, eight at
@@ -256,6 +272,19 @@ fun HashMap![K, V].find_hashed![Q](self: *Self, key: *Q, hash: u64) -> usize {
     return self.slots;
 }
 
+/// Gives back the block of a table with `slots` slots, without destroying entries.
+@[unsafe]
+fun HashMap![K, V].free_table(self: *mut Self, states: RawPtr, slots: usize) {
+    if slots != 0 {
+        const (_, _, total) = HashMap![K, V].block_layout(slots);
+        self.arena.free(states, total);
+    }
+}
+
+/// Moves the entries to a table of `new_slots` slots.
+///
+/// They are copied from slot to slot and never held in a variable: a key whose destructor can wait
+/// would make this a place where a task can be cancelled, with half of the entries in each table.
 @[unsafe]
 fun HashMap![K, V].rehash(self: *mut Self, new_slots: usize) {
     const ksz = size_of![K]();
@@ -269,14 +298,34 @@ fun HashMap![K, V].rehash(self: *mut Self, new_slots: usize) {
 
     for var i: usize = 0; i < old_slots; i += 1 {
         if ptr_read![u8](ptr_offset(old_states, i)) < EMPTY {
-            _ = self.insert(ptr_read![K](ptr_offset(old_keys, i * ksz)), ptr_read![V](ptr_offset(old_vals, i * vsz)));
+            const key = ptr_offset(old_keys, i * ksz);
+            const to = self.claim_slot(core.hash_of_key(key as *K, self.seed));
+            slang_rt_mem_copy(self.key_slot(to), key, ksz as i64);
+            slang_rt_mem_copy(self.val_slot(to), ptr_offset(old_vals, i * vsz), vsz as i64);
         }
     }
-    if old_slots == 0 {
-        return;
+    self.free_table(old_states, old_slots);
+}
+
+/// Marks the first free slot for `hash` as used, and returns it. There must be one.
+@[unsafe]
+fun HashMap![K, V].claim_slot(self: *mut Self, hash: u64) -> usize {
+    const mask = self.slots / 8 - 1;
+    var g = (hash as usize) & mask;
+    var step: usize = 1;
+    var free = self.group(g) & HIGH_BITS;
+    for free == 0 {
+        g = (g + step) & mask;
+        step += 1;
+        free = self.group(g) & HIGH_BITS;
     }
-    const (_, _, old_total) = HashMap![K, V].block_layout(old_slots);
-    self.arena.free(old_states, old_total);
+    const idx = g * 8 + (free.trailing_zeros() / 8) as usize;
+    if self.state(idx) == 2 {
+        self.tombstones -= 1;
+    }
+    ptr_write![u8](ptr_offset(self.states, idx), (hash >> 57) as u8);
+    self.length += 1;
+    return idx;
 }
 
 /// Adds or replaces the value of `key` and returns the replaced value.
@@ -294,23 +343,9 @@ pub fun HashMap![K, V].insert(self: *mut Self, key: K, val: V) -> Option![V] {
     if self.length + self.tombstones + 1 > self.cap() {
         self.rehash(if (self.length + 1) * 2 > self.cap() { yield core.grown(self.slots, LEAST_SLOTS); } else { yield self.slots; });
     }
-    const mask = self.slots / 8 - 1;
-    var g = (hash as usize) & mask;
-    var step: usize = 1;
-    var free = self.group(g) & HIGH_BITS;
-    for free == 0 {
-        g = (g + step) & mask;
-        step += 1;
-        free = self.group(g) & HIGH_BITS;
-    }
-    const idx = g * 8 + (free.trailing_zeros() / 8) as usize;
-    if self.state(idx) == 2 {
-        self.tombstones -= 1;
-    }
-    ptr_write![u8](ptr_offset(self.states, idx), (hash >> 57) as u8);
+    const idx = self.claim_slot(hash);
     ptr_write![K](self.key_slot(idx), move key);
     ptr_write![V](self.val_slot(idx), move val);
-    self.length += 1;
     return Option![V].None;
 }
 
@@ -368,6 +403,10 @@ pub fun HashMap![K, V].clear(self: *mut Self) {
     }
     for var i: usize = 0; i < self.slots; i += 1 {
         if self.state(i) == 1 {
+            // Before its end, where the task can be cancelled: it must not end twice.
+            self.mark_deleted(i);
+            self.length -= 1;
+            self.tombstones += 1;
             drop_in_place![K](self.key_slot(i));
             drop_in_place![V](self.val_slot(i));
         }

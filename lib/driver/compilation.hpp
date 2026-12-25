@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <set>
 #include <span>
@@ -49,15 +50,27 @@ public:
   /// @return Exit status, as for Driver::run().
   int run();
 
+  /// @brief `run`, without the last look at what `text` was given.
+  /// @return Exit status.
+  int run_stages();
+
 private:
   /// @brief Tells whether the command is `build --emit=` @p e.
   /// @param e What to make.
   /// @return `true` when it is.
   [[nodiscard]] bool emits(Emit e) const;
 
+  /// @brief Reports a build whose output would replace one of the sources read so far.
+  /// @return The exit status, or nothing when the output may be written.
+  std::optional<int> refuse_output_over_source();
+
   /// @brief Gives the stream for text that `--emit` names.
   /// @return The file of `-o`, or standard output; `-o -` also names it.
   std::ostream& text();
+
+  /// @brief Writes out what is left of the text that `--emit` names.
+  /// @return Exit status; 1 when the file or the output did not take all of it.
+  int finish_text();
 
   /// @brief Writes an error that belongs to no place in the source.
   /// @param stage Stage that failed.

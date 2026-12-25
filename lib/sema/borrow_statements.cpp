@@ -41,6 +41,9 @@ void BorrowPass::visit_block(const HirBlock* blk) {
 }
 
 void BorrowPass::visit_stmt(const HirStmt& stmt) {
+  // Nothing is known about the variables where no path gets to, such as after an endless loop.
+  if (!flow_.reachable)
+    return;
   const std::uint32_t temps = next_temp_;
   std::visit([this](const auto& s) { visit_stmt_kind(s); }, stmt.kind);
   if (flow_.reachable)
@@ -66,12 +69,23 @@ source::SourceSpan BorrowPass::stmt_span(const HirStmt& stmt) {
 }
 
 void BorrowPass::visit_stmt_kind(const HirLocalInit& s) {
+  // `var p = make().&;` keeps what `p` points at for as long as `p`, as the generated code does.
+  const HirExpr* const outer = std::exchange(block_lived_, nullptr);
+  const auto* pointer = s.init != nullptr ? std::get_if<HirAddrOf>(&s.init->kind) : nullptr;
+  const auto* slice = s.init != nullptr ? std::get_if<HirSlice>(&s.init->kind) : nullptr;
+  if (pointer != nullptr)
+    block_lived_ = pointer->target.get();
+  else if (slice != nullptr)
+    block_lived_ = slice->target.get();
+  flow_.kept_temps.erase(s.local_id);
+  kept_for_ = s.local_id;
   Loans value = eval(s.init.get());
+  block_lived_ = outer;
   if (s.local_id >= flow_.loans.size())
     return;
   const source::SourceSpan span = s.init != nullptr ? s.init->span : source::SourceSpan{};
   // A new variable: references into a previous one (a loop) end.
-  end_loans(OriginKind::Local, s.local_id, true, Ended::Gone, span);
+  end_loans({.id = s.local_id, .why = Ended::Gone, .span = span});
   flow_.loans[s.local_id] = holds_ref_local(s.local_id) ? std::move(value) : Loans{};
   declare(s.local_id);
 }
@@ -85,6 +99,8 @@ void BorrowPass::visit_stmt_kind(const HirAssign& s) {
     const LocalId id = lref->local_id;
     if (id >= flow_.loans.size())
       return;
+    if (s.op == ast::AssignOp::Assign)
+      check_destroyed(id, target.span);
     write_local(id, target.span);
     if (s.op == ast::AssignOp::Assign)
       flow_.loans[id] = holds_ref_local(id) ? std::move(value) : Loans{};
@@ -105,10 +121,14 @@ void BorrowPass::visit_stmt_kind(const HirAssign& s) {
 void BorrowPass::visit_stmt_kind(const HirChanSend& s) {
   (void)eval(s.channel.get());
   const Loans value = eval(s.value.get());
-  if (s.value != nullptr) {
-    check_sendable(value, s.value->span, "a value sent on a channel");
-    check_one_coroutine(s.value->type, value, s.value->span);
-  }
+  check_sent(s.value.get(), value);
+}
+
+void BorrowPass::check_sent(const HirExpr* value, const Loans& loans) {
+  if (value == nullptr)
+    return;
+  check_sendable(loans, value->span, "a value sent on a channel");
+  check_one_coroutine(value->type, loans, value->span);
 }
 
 void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::SourceSpan span) {
@@ -155,6 +175,8 @@ void BorrowPass::remember_hidden(TypeId type, Loans& loans) {
   std::set<TypeId> seen;
   if (!single_coroutine_type(type, seen).empty())
     add_loan(loans, new_loan(OriginKind::OneCoroutine, type, false));
+  if (drop_uses_references(type, loans))
+    add_loan(loans, new_loan(OriginKind::Destructor, type, false));
   // It may have its memory from the region of the innermost block, and nothing can move that memory
   // once the type does not show it.
   if (type_needs_relocate(mod_, type)) {
@@ -183,6 +205,8 @@ void BorrowPass::visit_stmt_kind(const HirReturn& s) {
     check_escape(value, s.value->span, "the returned value");
     check_returned_tasks(value, s.value->type, s.value->span);
   }
+  leave_function(value, "the returned value",
+                 s.value != nullptr ? s.value->span : source::SourceSpan{});
   flow_.reachable = false;
 }
 
@@ -245,9 +269,13 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   const bool in_place = f.item_local.has_value() && !f.iterable_is_channel &&
                         f.range_end == nullptr && f.iterable != nullptr;
   if (in_place) {
-    // Items of an array or slice are named where they are.
-    items = is_array(f.iterable->type) ? eval_place(*f.iterable, false)
+    // Items of an array or slice are named where they are. The rounds can change what a `*mut`
+    // among them leads to, so nothing else may reach it meanwhile.
+    const HirLocal& item = fn_->locals[*f.item_local];
+    const bool may_change_items = !item.is_shared_part && type_holds_mut(mod_, item.type);
+    items = is_array(f.iterable->type) ? eval_place(*f.iterable, may_change_items)
                                        : behind(eval(f.iterable.get()));
+    items.enter_somewhere();
     if (!items.behind.empty()) {
       items_held = next_temp_++;
       flow_.temps[*items_held] = {
@@ -272,16 +300,18 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
   }
 
   push_frame(f.label, true);
+  frames_.back().finally_block = f.finally_block.get();
   // Each round starts with what any earlier one may have left behind, until a round adds nothing: a
   // reference may take several to get somewhere.
   Flow head = flow_;
   Flow normal_exit;
   const std::uint32_t first_temp = next_temp_;
   std::uint32_t last_temp = next_temp_;
+  const source::SourceSpan round_end = f.body != nullptr ? f.body->span : source::SourceSpan{};
   for (bool more = true; more;) {
     flow_ = head;
     next_temp_ = first_temp;
-    (void)eval(f.condition.get());
+    eval_condition(f.condition.get());
     if (f.mode != HirFor::Mode::Infinite &&
         (f.condition != nullptr || f.mode == HirFor::Mode::Range))
       normal_exit.merge(flow_);
@@ -299,10 +329,10 @@ void BorrowPass::visit_stmt_kind(const HirFor& f) {
 
     // The next iteration puts another item in the variable.
     if (f.item_local.has_value())
-      end_loans(OriginKind::Local, *f.item_local, true, Ended::Gone,
-                f.body != nullptr ? f.body->span : source::SourceSpan{});
+      end_loans({.id = *f.item_local, .why = Ended::Gone, .span = round_end});
     if (f.post != nullptr)
       visit_stmt(*f.post);
+    end_frames(first_temp, round_end);
     more = head.merge(flow_);
     last_temp = std::max(last_temp, next_temp_);
   }

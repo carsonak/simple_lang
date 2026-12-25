@@ -34,7 +34,7 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_unary_expr(const ast::UnaryExpr& 
     const bool is_function =
         hc != nullptr && hc->is_coro_spawn &&
         (hc->callee_expr != nullptr || fn_sigs_.contains(hc->callee_name) ||
-         hc->callee_name == kInterfaceCall || hc->callee_name == "__slang_bound_method");
+         hc->callee_name == kInterfaceCall || hc->callee_name == "$slang_bound_method");
     if (is_function || started->type == mod_.types.error_ty())
       return started;
     report_once(Code::S0013, "'cor' needs a call of a function; this runs in place", span,
@@ -160,6 +160,9 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
   const auto is_pointer = [this](TypeId ty) {
     return std::holds_alternative<PointerType>(mod_.types.get(ty).kind);
   };
+  const auto pointee = [this](TypeId ty) {
+    return std::get<PointerType>(mod_.types.get(ty).kind).pointee;
+  };
   const bool is_bit = op == BitAnd || op == BitOr || op == BitXor || op == Shl || op == Shr;
   const bool is_big = lhs == mod_.types.bigint_ty() || lhs == mod_.types.bigrat_ty() ||
                       lhs == mod_.types.bigfloat_ty();
@@ -194,7 +197,7 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
   } else if (op == Order) {
     ok = lhs == rhs && methods.is_ordered(lhs);
   } else if (op == Eq || op == Ne || is_order) {
-    ok = lhs != rhs          ? is_pointer(lhs) && is_pointer(rhs)
+    ok = lhs != rhs          ? is_pointer(lhs) && is_pointer(rhs) && pointee(lhs) == pointee(rhs)
          : !is_compound(lhs) ? true
          : is_order          ? methods.is_ordered(lhs)
                              : methods.is_equatable(lhs);

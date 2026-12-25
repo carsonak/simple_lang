@@ -76,6 +76,7 @@ bool is_block_like_expr(const ast::Expr* expr) noexcept {
 } // namespace
 
 const ast::BlockStmt* Parser::parse_block(ast::BumpArena& arena, std::string_view label) {
+  const Nesting level(*this);
   const auto start = peek().span.start;
   std::vector<const ast::Stmt*> stmts;
   // Whatever is wrong before a block says nothing about the block.

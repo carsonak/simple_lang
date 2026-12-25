@@ -38,6 +38,11 @@ public:
   void bind_match_pattern(const ast::Pattern* pat, bool is_const, hir::TypeId scrut_ty,
                           hir::HirMatchArm& ha, source::SourceSpan span);
 
+  /// @brief Reports names of an `if var` for parts of a value that cannot change (`S0005`).
+  /// @param whole Value that the pattern takes apart.
+  /// @param arm Arm with the names. One whose value was copied is a variable of its own.
+  void check_changeable(const hir::HirExpr& whole, const hir::HirMatchArm& arm);
+
   /// @brief Lowers an `if` chain with at least one `if const pattern = value`.
   /// @param ie Whole chain.
   /// @param idx First branch to lower; the ones before it did not match.
@@ -47,7 +52,14 @@ public:
   std::unique_ptr<hir::HirExpr> lower_pattern_if_expr(const ast::IfExpr& ie, std::size_t idx,
                                                       YieldInfo& yields, source::SourceSpan span);
 
-  /// @brief Reports values that no arm of @p hm handles (`S0033`).
+  /// @brief Tests whether what stands before a variant in a pattern is the enum that is matched.
+  /// @param path The pattern's path, such as `Light.Red`; the last part is the variant.
+  /// @param type The enum that is matched.
+  /// @param span The pattern.
+  /// @return `true` also for a variant on its own.
+  bool names_enum(std::span<const std::string_view> path, TypeId type, source::SourceSpan span);
+
+  /// @brief Reports values that no arm of @p hm handles, and arms that nothing gets to (`S0033`).
   /// @param hm Lowered match.
   /// @param span Span of the match.
   void check_match_arms(const hir::HirMatch& hm, source::SourceSpan span);

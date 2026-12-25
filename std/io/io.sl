@@ -3,7 +3,6 @@
 
 import std.collections;
 
-extern "C" fun slang_rt_os_read(fd: i32, buf: RawPtr, len: i64) -> i64;
 extern "C" fun slang_rt_os_error_kind(error: i32) -> i32;
 extern "C" fun slang_rt_stdout_flush() -> i32;
 extern "C" fun slang_rt_os_write(fd: i32, buf: RawPtr, len: i64) -> i64;
@@ -70,13 +69,13 @@ pub struct StdIn {
         return StdIn.{ fd: 0 };
     }
 
+    /// Waits until there is something, and reads as much of it as fits. What was
+    /// printed is shown first, so that a question is seen before its answer is awaited.
     @[unsafe]
     pub fun read(self: *mut Self, buf: []mut u8) -> Result![usize, IoError] {
-        const n = slang_rt_os_read(self.fd, slice_ptr(buf), buf.len() as i64);
-        if n < 0 {
-            return Result![usize, IoError].Err(io_error_from_errno(n as i32));
-        }
-        return Result![usize, IoError].Ok(n as usize);
+        _ = slang_rt_stdout_flush();
+        var stream = PipeReader.of_stream(self.fd)?;
+        return stream.read(buf);
     }
 }
 
@@ -350,6 +349,9 @@ pub struct BufWriter![W: Writer] {
     inner: W;
     buf: RawPtr;
     cap: usize;
+    /// Where the bytes start that were not passed on yet. It is only above 0 in `drain`, and
+    /// after a task was cancelled there: the destructor then goes on from that point.
+    start: usize;
     used: usize;
 
     @[unsafe]
@@ -359,6 +361,7 @@ pub struct BufWriter![W: Writer] {
             inner: move inner,
             buf: slang_rt_mem_alloc(c as i64, 1),
             cap: c,
+            start: 0,
             used: 0,
         };
     }
@@ -367,20 +370,20 @@ pub struct BufWriter![W: Writer] {
     /// are not written a second time by a later flush.
     @[unsafe]
     fun drain(self: *mut Self) -> Result![(), IoError] {
-        var off: usize = 0;
         var failed: Option![IoError] = Option.None;
-        for off < self.used {
-            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, off), self.used - off)[..]) {
+        for self.start < self.used {
+            const left = self.used - self.start;
+            match self.inner.write(slice_from_raw![u8](ptr_offset(self.buf, self.start), left)[..]) {
                 Result.Ok(n) => {
                     if n == 0 {
                         failed = Option.Some(IoError.UnexpectedEof);
                         break;
                     }
-                    if n > self.used - off {
+                    if n > left {
                         failed = Option.Some(IoError.InvalidInput);
                         break;
                     }
-                    off += n;
+                    self.start += n;
                 }
                 Result.Err(e) => {
                     failed = Option.Some(e);
@@ -388,8 +391,9 @@ pub struct BufWriter![W: Writer] {
                 }
             }
         }
-        slang_rt_mem_move(self.buf, ptr_offset(self.buf, off), (self.used - off) as i64);
-        self.used -= off;
+        self.used -= self.start;
+        slang_rt_mem_move(self.buf, ptr_offset(self.buf, self.start), self.used as i64);
+        self.start = 0;
         return match failed {
             Option.Some(e) => Result![(), IoError].Err(e),
             Option.None => Result![(), IoError].Ok(()),

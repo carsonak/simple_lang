@@ -10,3 +10,6 @@ Result![f32, core.ParseError].Err(core.ParseError.OutOfRange) Result![f32, core.
 Result![bigint, core.ParseError].Ok(-123456789012345678901234567890) Result![bigint, core.ParseError].Err(core.ParseError.InvalidDigit)
 Result![bigrat, core.ParseError].Ok(-3/4) Result![bigrat, core.ParseError].Ok(-5) Result![bigrat, core.ParseError].Err(core.ParseError.ZeroDenominator) Result![bigrat, core.ParseError].Err(core.ParseError.Empty)
 Result![bigfloat, core.ParseError].Ok(0.00125) Result![bigfloat, core.ParseError].Ok(-2.5) Result![bigfloat, core.ParseError].Err(core.ParseError.InvalidDigit)
+123.456000 0.100000000000000000 1234567.0
+0.3333333333
+true Result![bigfloat, core.ParseError].Err(core.ParseError.OutOfRange) Result![bigfloat, core.ParseError].Err(core.ParseError.OutOfRange)

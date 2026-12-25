@@ -3,6 +3,7 @@
 #include "slang/ast/ast_printer.hpp"
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
+#include "slang/diag/codes.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/module/lockfile.hpp"
 #include "slang/module/manifest.hpp"
@@ -12,9 +13,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cstddef>
 #include <fstream>
 #include <map>
 #include <string>
+#include <string_view>
+#include <vector>
 
 using namespace slang::ast;
 using namespace slang::diag;
@@ -303,4 +308,55 @@ TEST_CASE("A misspelled keyword gets a hint that names the keyword", "[parser][d
   CHECK(hint_for("struct P { x: i64; fum f(self: *Self) { } }\n") == "did you mean 'fun'?");
   // A name that is no keyword's slip keeps the usual hint.
   CHECK(!hint_for("fun main() { const x = 1 y; }\n").contains("did you mean"));
+}
+
+TEST_CASE("A program that is nested too deeply is reported once", "[parser][diag]") {
+  const auto repeat = [](std::string_view text, std::size_t count) {
+    std::string out;
+    for (std::size_t i = 0; i < count; ++i)
+      out += text;
+    return out;
+  };
+  const auto body = [](const std::string& text) {
+    return "fun main() { " + text + " }\n";
+  };
+  // What opens a level, what stands in the middle, and what closes it.
+  const std::vector<std::array<std::string, 3>> shapes{
+      {"(", "1", ")"},         {"[", "1", "]"},
+      {"f(", "1", ")"},        {"-", "1", ""},
+      {"wait ", "t", ""},      {"", "1", " + a"},
+      {"", "a", " ** a"},      {"", "a", ".x"},
+      {"", "a", "()"},         {"", "a", " as i64"},
+      {"f\"{", "1", "}\""},    {"{", "", "}"},
+      {"if true { ", "", "}"}, {"fun[]() { const g = ", "1", "; }"},
+  };
+  for (const auto& [open, middle, close] : shapes) {
+    CAPTURE(open, close);
+    const auto nested = [&](std::size_t count) {
+      const std::string text = repeat(open, count) + middle + repeat(close, count);
+      return body(middle.empty() ? text : "const x = " + text + ";");
+    };
+    DiagnosticEngine fits;
+    (void)parse_src(nested(200), fits);
+    CHECK(fits.diagnostics().empty());
+    DiagnosticEngine deep;
+    (void)parse_src(nested(20'000), deep);
+    REQUIRE(deep.diagnostics().size() == 1);
+    CHECK(deep.diagnostics().front().code == Code::P0019);
+  }
+  for (const std::string& text :
+       {"type T = " + repeat("[]", 20'000) + "i64;", "type T = " + repeat("*", 20'001) + "i64;",
+        "type T = " + repeat("Option![", 20'000) + "i64" + repeat("]", 20'000) + ";",
+        body("match 1 { " + repeat("A(", 20'000) + "_" + repeat(")", 20'000) + " => {} }"),
+        // A chain below a chain: neither is too long alone.
+        body("const x = (" + repeat("a + ", 600) + "a)" + repeat(" + a", 600) + ";")}) {
+    DiagnosticEngine deep;
+    (void)parse_src(text, deep);
+    REQUIRE(deep.diagnostics().size() == 1);
+    CHECK(deep.diagnostics().front().code == Code::P0019);
+  }
+  // Things beside each other are no levels.
+  DiagnosticEngine wide;
+  (void)parse_src(body(repeat("f((1 + 2), [3]); ", 2'000)), wide);
+  CHECK(wide.diagnostics().empty());
 }

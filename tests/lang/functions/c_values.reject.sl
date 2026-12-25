@@ -1,8 +1,8 @@
 //@ rule: fun.c_values
-@[layout(c)]
+@[layout(C)]
 struct Lanes { all: Simd![f32, 4]; }
 
-@[layout(c)]
+@[layout(C)]
 struct Named { id: i32; name: str; }
 
 enum Level { Low, High(i32) }

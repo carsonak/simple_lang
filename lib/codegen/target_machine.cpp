@@ -230,6 +230,28 @@ TargetCpu target_cpu() {
   return chosen();
 }
 
+/// @brief Tells whether plain `char` has a sign in the C of a system.
+/// @param triple The system.
+/// @return `true` when it does.
+static bool is_c_char_signed(const llvm::Triple& triple) {
+  if (triple.isOSDarwin() || triple.isOSWindows())
+    return true;
+  return !triple.isAArch64() && !triple.isARM() && !triple.isThumb() && !triple.isPPC() &&
+         !triple.isRISCV() && !triple.isSystemZ() && triple.getArch() != llvm::Triple::hexagon &&
+         triple.getArch() != llvm::Triple::msp430;
+}
+
+/// @brief Finds the width of `long` in the C of a system.
+/// @param triple The system.
+/// @param pointer_bits The width of its addresses.
+/// @return As many bits as an address has, but 32 on Windows and at least 32.
+static std::uint32_t c_long_bits(const llvm::Triple& triple, std::uint32_t pointer_bits) {
+  constexpr std::uint32_t kFewest = 32;
+  if (triple.isOSWindows() && !triple.isWindowsCygwinEnvironment())
+    return kFewest;
+  return std::max(kFewest, pointer_bits);
+}
+
 support::TargetInfo current_target_info() {
   init_target_once();
   const llvm::Triple triple(chosen_triple());
@@ -237,11 +259,14 @@ support::TargetInfo current_target_info() {
   support::TargetInfo out;
   out.arch = known.name != nullptr ? known.name : std::string(triple.getArchName());
   out.cache_line_bytes = known.cache_line_bytes;
+  out.is_c_char_signed = is_c_char_signed(triple);
   if (const auto machine = make_target_machine(OptLevel::O0)) {
     const llvm::DataLayout layout = (*machine)->createDataLayout();
     out.pointer_bits = layout.getPointerSizeInBits();
     out.is_little_endian = layout.isLittleEndian();
     out.vector_bytes = widest_vector_bytes(**machine);
+    out.c_int_bits = triple.isArch16Bit() ? 16 : 32;
+    out.c_long_bits = c_long_bits(triple, out.pointer_bits);
   }
 
   std::string err;

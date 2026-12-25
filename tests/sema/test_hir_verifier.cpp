@@ -12,6 +12,7 @@
 #include "slang/source/source_buffer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <functional>
@@ -193,6 +194,29 @@ TEST_CASE("HIR hands over owned values with a move", "[hir][verifier]") {
     init = std::exchange(move->operand, nullptr);
   std::get<HirLocalRef>(init->kind).is_move = false;
   CHECK(taken.rule() == "O1");
+}
+
+TEST_CASE("Every way to hand over an owned value needs the move", "[hir][verifier]") {
+  const auto* const source = GENERATE(
+      "fun f(a: String) { var b = String(); b = move a; }",
+      "fun g(s: String) {} fun f(a: String) { g(move a); }",
+      "fun f(ch: Chan![String], a: String) { ch <- move a; }",
+      "fun f(a: String) -> String { return move a; }",
+      "fun f(a: String, c: bool) { const b = if c { yield move a; } else { yield String(); }; }",
+      "struct Box { s: String; } fun f(a: String) { const b = Box.{ s: move a }; }",
+      "fun f(a: String) { const b = (move a, 1); }");
+  CAPTURE(source);
+  Subject subject(source);
+  int moves = 0;
+  for_each_expression(subject.function("f").body.get(), [&](const HirExpr& e) {
+    const auto* local = std::get_if<HirLocalRef>(&e.kind);
+    if (local == nullptr || !local->is_move)
+      return;
+    const_cast<HirLocalRef*>(local)->is_move = false;
+    ++moves;
+  });
+  CHECK(moves == 1);
+  CHECK(subject.rule() == "O1");
 }
 
 TEST_CASE("HIR expressions are whole and make sense", "[hir][verifier]") {

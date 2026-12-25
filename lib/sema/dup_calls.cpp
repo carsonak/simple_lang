@@ -105,7 +105,7 @@ private:
   std::unique_ptr<HirExpr> copy(std::unique_ptr<HirExpr> place, TypeId type) {
     if (!handle_clone_fn(a_.mod_.types, type).empty()) {
       HirCall clone;
-      clone.callee_name = "__slang_clone";
+      clone.callee_name = "$slang_clone";
       clone.args.push_back(std::move(place));
       return make(type, std::move(clone));
     }
@@ -351,7 +351,7 @@ std::unique_ptr<HirExpr> Calls::lower_dup_call(std::unique_ptr<HirExpr> recv, Ty
     if (std::holds_alternative<PointerType>(types.get(recv->type).kind))
       recv = a_.deref(std::move(recv));
     HirCall hc;
-    hc.callee_name = "__slang_clone";
+    hc.callee_name = "$slang_clone";
     hc.args.push_back(std::move(recv));
     return std::make_unique<HirExpr>(HirExpr{
         .type = recv_ty,

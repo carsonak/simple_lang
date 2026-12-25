@@ -30,9 +30,10 @@ fun twice_if(v: Option![V]) -> Option![V] {
     match v { Some(there) => { return Option.Some(there + there); } None => { return Option.None; } }
 }
 
+// A method for wider registers alone does not fit an interface, so this one calls such a function.
 @[noinline]
-@[target_feature("avx2")]
-fun Fast.double(self: *Self, v: V) -> V { return v + v + V.splat(self.extra); }
+@[unsafe]
+fun Fast.double(self: *Self, v: V) -> V { return twice(v) + V.splat(self.extra); }
 
 @[noinline]
 fun apply(f: fun(V) -> V, v: V) -> V { return f(v); }

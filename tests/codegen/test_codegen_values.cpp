@@ -39,17 +39,15 @@ TEST_CASE("Enum payloads of any size round-trip through construction, match, ?, 
           "[codegen][jit][e2e][enum]") {
   const std::string src = R"(
 struct Pt { a: i64; b: i64; c: i64; }
-enum Res { Ok(Pt), Err(i32) }
-enum Small { Ok(i64), Err(i32) }
-enum Mixed { S(str), T((i64, i64)), F(f32), Two(str, i64), Nest(Res), E }
+enum Mixed { S(str), T((i64, i64)), F(f32), Two(str, i64), Nest(Result![Pt, i32]), E }
 
-fun mk(ok: bool) -> Res {
-    if ok { return Res.Ok(Pt.{ a: 7, b: 8, c: 9 }); }
-    return Res.Err(-5);
+fun mk(ok: bool) -> Result![Pt, i32] {
+    if ok { return Result.Ok(Pt.{ a: 7, b: 8, c: 9 }); }
+    return Result.Err(-5);
 }
-fun narrow(ok: bool) -> Small {
+fun narrow(ok: bool) -> Result![i64, i32] {
     const p = mk(ok)?; // Err must survive a change of Result layout
-    return Small.Ok(p.a + p.b + p.c);
+    return Result.Ok(p.a + p.b + p.c);
 }
 fun eval(m: Mixed) -> i64 {
     return match m {
@@ -57,14 +55,14 @@ fun eval(m: Mixed) -> i64 {
         Mixed.T(t) => t.0 * 10 + t.1,
         Mixed.F(f) => (f * 2.0) as i64,
         Mixed.Two(_, n) => n,
-        Mixed.Nest(r) => match r { Res.Ok(p) => p.c, Res.Err(e) => e as i64, },
+        Mixed.Nest(r) => match r { Result.Ok(p) => p.c, Result.Err(e) => e as i64, },
         Mixed.E => 1,
     };
 }
 fun main() -> i64 {
     var acc: i64 = 0;
-    match narrow(true) { Small.Ok(v) => { acc += v; }, Small.Err(_) => { return -1; }, }
-    match narrow(false) { Small.Ok(_) => { return -2; }, Small.Err(e) => { acc += e as i64; }, }
+    match narrow(true) { Result.Ok(v) => { acc += v; }, Result.Err(_) => { return -1; }, }
+    match narrow(false) { Result.Ok(_) => { return -2; }, Result.Err(e) => { acc += e as i64; }, }
     if acc != 19 { return -3; }
     if eval(Mixed.S("hello")) != 5 { return -4; }
     if eval(Mixed.T((4, 2))) != 42 { return -5; }
@@ -181,18 +179,16 @@ struct D {
     fun drop(self: *mut Self) { note(self.log, self.id); }
 }
 struct Two { a: D; b: D; }
-enum RD { Ok(D), Err(i64) }
-enum RI { Ok(i64), Err(i64) }
 fun mk(id: i64, log: usize) -> D { return D.{ id: id, log: log }; }
 fun keep(log: usize) -> D { const a = mk(1, log); const b = mk(2, log); return a; }
-fun get(ok: bool, log: usize) -> RD {
-    if ok { return RD.Ok(mk(3, log)); }
-    return RD.Err(0);
+fun get(ok: bool, log: usize) -> Result![D, i64] {
+    if ok { return Result.Ok(mk(3, log)); }
+    return Result.Err(0);
 }
-fun early(ok: bool, log: usize) -> RI {
+fun early(ok: bool, log: usize) -> Result![i64, i64] {
     const a = mk(4, log);
     const t = Two.{ a: mk(5, log), b: get(ok, log)? };
-    return RI.Ok(t.b.id);
+    return Result.Ok(t.b.id);
 }
 fun maybe_drop(flag: bool, log: usize) {
     const c = mk(8, log);
@@ -235,12 +231,12 @@ fun main() -> i64 {
     if log.v != 12 { return -8; }
 
     reset(l);
-    match get(true, l) { RD.Ok(d) => { if log.v != 0 { return -9; } }, RD.Err(_) => {}, }
+    match get(true, l) { Result.Ok(d) => { if log.v != 0 { return -9; } }, Result.Err(_) => {}, }
     if log.v != 3 { return -10; }
     reset(l);
     {
         const r = get(true, l);
-        match r { RD.Ok(d) => { if d.id != 3 { return -11; } }, RD.Err(_) => {}, }
+        match r { Result.Ok(d) => { if d.id != 3 { return -11; } }, Result.Err(_) => {}, }
         if log.v != 0 { return -12; }
     }
     if log.v != 3 { return -13; }
@@ -568,12 +564,17 @@ TEST_CASE("An array is lent as a slice", "[codegen][e2e]") {
 TEST_CASE("Closures own their environment and may outlive their creator",
           "[codegen][e2e][closures][ownership]") {
   const auto res = jit_run_i64(R"SLANG(
-        struct D { count: *mut i64; fun drop(self: *mut Self) { self.count.* += 1; } }
+        struct D { dropped: Chan![i64]; fun drop(self: *mut Self) { self.dropped <- 1; } }
+        fun drops(dropped: Chan![i64]) -> i64 {
+            var count = 0;
+            for { match dropped.try_recv() { Some(n) => { count += n; }, None => { break; }, } }
+            return count;
+        }
         fun add(k: i64) -> fun(i64) -> i64 { return fun[k](x: i64) -> i64 { return x + k; }; }
         fun comp(f: fun(i64) -> i64, g: fun(i64) -> i64) -> fun(i64) -> i64 {
             return fun[f, g](x: i64) -> i64 { return g(f(x)); };
         }
-        fun hold(d: D) -> fun() -> i64 { return fun[move d]() -> i64 { return 1; }; }
+        fun hold(d: D) -> fun() -> i64 { return fun[move d]() -> i64 { _ = d.dropped; return 1; }; }
         fun text(k: bigint) -> fun() -> String { return fun[k]() -> String { return f"{k}"; }; }
         fun main() -> i64 {
             const f = add(5);
@@ -585,13 +586,13 @@ TEST_CASE("Closures own their environment and may outlive their creator",
             if h(0) != 112 { return 2; }
 
             // The environment goes with its last copy.
-            var drops = 0;
+            const dropped = Chan![i64](cap: 4);
             {
-                const a = hold(D.{ count: drops.&mut });
+                const a = hold(D.{ dropped: dropped });
                 { const b = a; if b() != 1 { return 3; } }
-                if drops != 0 { return 4; }
+                if drops(dropped) != 0 { return 4; }
             }
-            if drops != 1 { return 5; }
+            if drops(dropped) != 1 { return 5; }
 
             // A closure builds strings in the caller's region, or outside any.
             const s = text(100000000000000000000);

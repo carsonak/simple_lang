@@ -89,6 +89,7 @@ int64_t slang_rt_process_id(void) {
 }
 
 void slang_rt_process_exit(int32_t status) {
+  restore_stop_signals(); // the last write may have to wait for a reader; then a signal ends it
   slang_rt_stdout_finish();
   end_this_process(status);
 }

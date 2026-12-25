@@ -40,6 +40,17 @@ NOTHING = re.compile(
     r"|benchmarks/.*\.(py|go|rs|md|toml|lock)|benchmarks/kernels/baseline\.json"
 )
 
+# Programs that read files of the project while they run, which no include shows
+READERS = (
+    (re.compile(r"(include|lib|tools)/.*\.(cpp|hpp|h)"), "test_portability"),
+    (
+        re.compile(r"include/slang/runtime/.*|tests/lang/.*|docs/reference/systems\.md"),
+        "test_targets",
+    ),
+    (re.compile(r"docs/simple_lang\.g4"), "test_lexer"),
+    (re.compile(r"lib/runtime/coro/.*"), "test_runtime"),
+)
+
 
 def compiled_again(changed: Iterable[str], sources: Mapping[str, str]) -> set[str]:
     """Adds to the changed files all those that include them.
@@ -81,8 +92,10 @@ class Selection:
         self.everything = False
         self.library = False
         self.names: list[str] = []
+        self.readers: set[str] = set()
         code = []
         for path in changed:
+            self.readers.update(program for files, program in READERS if files.fullmatch(path))
             if EVERYTHING.fullmatch(path):
                 self.everything = True
             elif path.startswith("std/"):
@@ -106,10 +119,11 @@ class Selection:
 
         self.files = compiled_again(code, sources)
 
-    def concerns_program(self, inputs: Iterable[str]) -> bool:
+    def concerns_program(self, name: str, inputs: Iterable[str]) -> bool:
         """Whether a program made from these files has to be tested again."""
         return (
             self.everything
+            or PurePosixPath(name).name in self.readers
             or not self.files.isdisjoint(inputs)
             # std is compiled by whatever contains the semantic analysis
             or (self.library and any(path.startswith("lib/sema/") for path in inputs))
@@ -203,7 +217,7 @@ def main(arguments: list[str]) -> int:
     changed = changed_files(revision) if revision else ["CMakePresets.json"]
     selection = Selection(changed, sources)
     made = programs(build)
-    concerned = {name for name, inputs in made.items() if selection.concerns_program(inputs)}
+    concerned = {name for name, inputs in made.items() if selection.concerns_program(name, inputs)}
 
     if what == "targets":
         if selection.names:

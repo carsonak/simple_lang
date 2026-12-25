@@ -248,10 +248,19 @@ public:
   /// @return Both, in bytes.
   [[nodiscard]] SizeAndAlign size_and_align(llvm::Type* type) const;
 
-  /// @brief Lowers a type for use as a member; unit becomes a placeholder byte.
-  /// @param id Input parameter.
-  /// @return Emitted value or status.
+  /// @brief Lowers a type for a place in memory or a parameter, where `void` cannot stand.
+  ///
+  /// `()` becomes an empty struct: it takes no bytes, as `size_of` says. Containers of `std` ask
+  /// for as much memory as `size_of` gives, so writing even one byte for it would pass the end.
+  /// @param id The type.
+  /// @return The LLVM type; never `void`.
   llvm::Type* storage_type(TypeId id);
+
+  /// @brief Loads a value from a place.
+  /// @param id Its type.
+  /// @param place Address of the place.
+  /// @return The value; null for a `()`, as emit_expr() gives for one.
+  llvm::Value* load_value(TypeId id, llvm::Value* place);
 
   /// @brief Returns the struct type describing the payload of variant @p v.
   /// @param v Input parameter.
@@ -566,6 +575,19 @@ public:
   /// @return Emitted value or status.
   llvm::Value* emit_enum_lit(const HirEnumLit& e);
 
+  /// @brief Makes one constant of an array whose elements are all constants, which takes time in
+  ///        proportion to its length; inserting them one by one takes the square of that.
+  /// @param elements Value of each element.
+  /// @param type Type of the array.
+  /// @return The array, or null if an element is known only when the program runs.
+  static llvm::Constant* constant_array(std::span<llvm::Value* const> elements, llvm::Type* type);
+
+  /// @brief Writes `[a, b]` to memory without building the whole array as a value first.
+  /// @param slot Memory for the array.
+  /// @param e The literal; not of the form `[value; length]`.
+  /// @param type Type of the array.
+  void store_array_lit(llvm::Value* slot, const HirArrayLit& e, TypeId type);
+
   /// @brief Emits `[a, b]` and `[value; length]`.
   /// @param e Input parameter.
   /// @param type Input parameter.
@@ -770,6 +792,14 @@ public:
   /// @param dst_ty Target type; sema allowed the combination.
   /// @return New value of type @p dst_ty.
   llvm::Value* emit_big_cast(llvm::Value* src, TypeId src_ty, TypeId dst_ty);
+
+  /// @brief Converts an integer of more than 128 bits to the nearest `f32` or `f64`, or an
+  /// infinity.
+  /// @param src The integer.
+  /// @param type The float type.
+  /// @param is_unsigned Whether its highest bit is no sign.
+  /// @return The float.
+  llvm::Value* emit_wide_to_float(llvm::Value* src, llvm::Type* type, bool is_unsigned);
 
   /// @brief `emit_cast`.
   /// @param c Input parameter.

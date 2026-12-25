@@ -184,16 +184,23 @@ void IrEmitter::emit_function_bodies(bool all) {
     return fn.is_instance || fn.is_closure_lifted;
   };
   std::vector<const HirFunction*> waiting;
+  std::vector<const HirFunction*> hidden;
   for (const auto& fn : hir_.functions) {
     if (fn.is_extern || !fn.intrinsic_name.empty() || fn.body == nullptr)
       continue;
-    if (opts_.unit && !on_demand(fn) && fn.module != *opts_.unit)
+    if (opts_.unit && !on_demand(fn) && fn.module != *opts_.unit) {
+      // Its module exports no copy that can stop, but instances of the module's generic functions,
+      // which are made here, may start or call it.
+      if (!fn.is_pub && has_coro_copy(fn))
+        hidden.push_back(&fn);
       continue;
+    }
     waiting.push_back(&fn);
   }
   // Sort by canonical name so on-demand generic emission order does not depend on monomorphization
   // order across unrelated modules.
   std::ranges::sort(waiting, {}, &HirFunction::name);
+  std::ranges::sort(hidden, {}, &HirFunction::name);
   std::vector<const HirFunction*> copies;
   // Each body can be the first to use other functions.
   for (bool found = true; found;) {
@@ -228,6 +235,13 @@ void IrEmitter::emit_function_bodies(bool all) {
     }
     waiting = std::move(unused);
     found = emit_started_copies(copies) || found;
+    std::erase_if(hidden, [&](const HirFunction* fn) {
+      if (!coro_fn_map_.declared(fn->name) || coro_fn_map_.at(fn->name)->use_empty())
+        return false;
+      coro_fn_map_.at(fn->name)->setLinkage(llvm::Function::LinkOnceODRLinkage);
+      TaskEmitter(*this).emit_coroutine_copy(*fn);
+      return found = true;
+    });
   }
   waiting.insert(waiting.end(), copies.begin(), copies.end());
   for (const HirFunction* fn : waiting) {
