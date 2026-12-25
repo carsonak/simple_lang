@@ -11,10 +11,10 @@ on:
     branches: [main]
   pull_request:
 
-# A newer commit of a pull request stops the checks of the one before it. On main each push is
-# checked, since each is compared with what came before.
+# A newer push stops the checks of the one before it, on main too. Nothing is skipped by that: on
+# main, a run checks all that has changed since the last commit that passed.
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.sha }}
+  group: checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
