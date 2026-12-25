@@ -59,14 +59,14 @@ bool ZeroNeedCheck::is_noting() const {
 }
 
 void ZeroNeedCheck::note_value(TypeId type, source::SourceSpan span) {
-  if (!is_noting())
+  const auto& user = a_.zero_search_.user;
+  if (!user)
     return;
   std::set<TypeId> open;
   (void)ZeroValues(a_).missing_zero(type, &open);
   for (const TypeId param : open) {
     if (!a_.has_bound(param, Bound::Zero))
-      add_need(*a_.zero_search_.own, param, place_to_blame(span),
-               a_.zero_search_.needs[*a_.zero_search_.user]);
+      add_need(*a_.zero_search_.own, param, place_to_blame(span), a_.zero_search_.needs[*user]);
   }
 }
 
@@ -77,14 +77,15 @@ void ZeroNeedCheck::note_mistake(source::SourceSpan span) {
 
 void ZeroNeedCheck::note_use(ZeroUser used, const std::map<std::string, TypeId>& args,
                              source::SourceSpan span) {
-  if (!is_noting() || args.empty())
+  const auto& user = a_.zero_search_.user;
+  if (!user || args.empty())
     return;
   std::set<TypeId> promised;
   for (const auto& [name, id] : *a_.zero_search_.own) {
     if (a_.has_bound(id, Bound::Zero))
       promised.insert(id);
   }
-  a_.zero_search_.uses.push_back(ZeroUse{.user = *a_.zero_search_.user,
+  a_.zero_search_.uses.push_back(ZeroUse{.user = *user,
                                          .own = *a_.zero_search_.own,
                                          .used = used,
                                          .args = args,

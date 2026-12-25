@@ -165,9 +165,6 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
   }
 
   const FnSig& sig = a_.fn_sigs_.at(target); // std::map: stable reference
-  if (const auto args = a_.method_type_envs_.find(target);
-      sig.ast != nullptr && sig.ast->generics.empty() && args != a_.method_type_envs_.end())
-    ZeroNeedCheck(a_).note_use(ZeroUser{.function = sig.ast}, args->second, site.span);
   if (is_unsafe_to_call(sig.ast))
     (void)a_.require_unsafe(
         sig.ast->is_extern
@@ -175,6 +172,9 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
             : support::format("calling '{}', marked '@[unsafe(call)]',", sig.ast->name),
         site.span);
   if (sig.ast != nullptr) {
+    if (const auto args = a_.method_type_envs_.find(target);
+        sig.ast->generics.empty() && args != a_.method_type_envs_.end())
+      ZeroNeedCheck(a_).note_use(ZeroUser{.function = sig.ast}, args->second, site.span);
     // Enforce `@[target_feature("...")]` safety: caller must either have all required features
     // statically or be marked `@[unsafe]`.
     std::string missing_feats;
