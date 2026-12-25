@@ -21,7 +21,8 @@ public:
   /// @brief Validates @p spec for a value of type @p type, reporting `S0058` on mismatch.
   /// @param spec Parsed format specifier.
   /// @param type Resolved type of the formatted expression.
-  void check(const ast::FormatSpec& spec, hir::TypeId type);
+  /// @param refers_to_value Whether the type has `op deref`, so that `p` shows an address.
+  void check(const ast::FormatSpec& spec, hir::TypeId type, bool refers_to_value);
 
 private:
   TypeQueries& queries_;

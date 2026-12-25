@@ -47,7 +47,7 @@ SpecRules rules_of(const TypeTable& types, TypeId type) {
 
 } // namespace
 
-void FormatSpecs::check(const ast::FormatSpec& spec, TypeId type) {
+void FormatSpecs::check(const ast::FormatSpec& spec, TypeId type, bool refers_to_value) {
   auto& mod = queries_.mod_;
   // What an instance puts there decides for a type parameter.
   if (type == mod.types.error_ty() || queries_.is_type_param(type))
@@ -56,7 +56,14 @@ void FormatSpecs::check(const ast::FormatSpec& spec, TypeId type) {
   const std::string name = mod.types.to_string(type);
   std::string what;
   std::string hint;
-  if (spec.type != '\0' && spec.type != 'r' && !rules.kinds.contains(spec.type)) {
+  const auto& kind = mod.types.get(type).kind;
+  const bool has_address = refers_to_value || std::holds_alternative<PointerType>(kind) ||
+                           std::holds_alternative<RawPtrType>(kind);
+  if (spec.type == 'p' && !has_address) {
+    what = support::format("a value of type '{}' has no address to show", name);
+    hint = "'p' is for pointers and for types with 'op deref'; 'x.&' is a pointer to 'x'";
+  } else if (spec.type != '\0' && spec.type != 'r' && spec.type != 'p' &&
+             !rules.kinds.contains(spec.type)) {
     what = support::format("the format '{}' is not for values of type '{}'", spec.type, name);
     hint = rules.shown.empty() ? "only a width and 'r' are possible here"
                                : support::format("it takes {}", rules.shown);

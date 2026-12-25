@@ -75,11 +75,12 @@ pub struct String {
         return self.view()[from..to];
     }
 
-    /// Takes memory for at least `min_cap` bytes in all.
-    pub fun reserve(self: *mut Self, min_cap: usize) {
+    /// Takes memory for `extra` more bytes, if there is no room for them yet.
+    pub fun reserve(self: *mut Self, extra: usize) {
         self.arena.check();
-        if min_cap > self.cap {
-            self.grow(min_cap);
+        const needed = self.length.checked_add(extra).unwrap_or(-1 as usize);
+        if needed > self.cap {
+            self.grow(needed);
         }
     }
 
@@ -167,6 +168,18 @@ pub struct FmtBuf {
 
     pub fun write_char(self: *mut Self, c: char) {
         self.text.push_char(c);
+    }
+
+    /// Writes a value that is part of another one, for the `fmt` of a container: text has quotes,
+    /// `"a"`, and a pointer that may lead back to where printing began shows its address.
+    @[unsafe]
+    pub fun write_part![T](self: *mut Self, part: *T) {
+        fmt_in_place![T](self as RawPtr, part as RawPtr);
+    }
+
+    /// Writes a value as `{x:r}` does, for the `repr` of a container.
+    pub fun write_code![T](self: *mut Self, value: *T) {
+        self.write_str(f"{value.*:r}" as str);
     }
 
     pub fun write_i64(self: *mut Self, value: i64) {

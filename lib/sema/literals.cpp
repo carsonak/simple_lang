@@ -7,6 +7,7 @@
 #include "format_specs.hpp"
 #include "lengths.hpp"
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
 #include "syntax_queries.hpp"
 
 #include "slang/ast/expressions.hpp"
@@ -106,7 +107,9 @@ std::unique_ptr<HirExpr> Literals::lower_format_string(const ast::FormatStringEx
       auto sub = a_.lower_expr(part.expr, kInvalidTypeId);
       auto spec = part.spec;
       if (spec) {
-        FormatSpecs(a_).check(*spec, sub->type);
+        const bool refers_to_value =
+            spec->type == 'p' && !OperatorMethods(a_).find(sub->type, "op deref").name.empty();
+        FormatSpecs(a_).check(*spec, sub->type, refers_to_value);
         spec->raw = {}; // It ends with the syntax tree.
       }
       hf.parts.push_back(HirFormatPart{

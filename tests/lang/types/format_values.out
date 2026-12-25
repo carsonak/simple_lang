@@ -1,0 +1,19 @@
+[1, 2]
+[]
+[["a"], []]
+[1, "a", 'b', 2.0]
+[104, 105]
+[1, 2, 3]
+[5, 1]
+{"a": Shape.Circle(1.5)}
+{'x'}
+{} {}
+18
+Pair.{ a: "x", b: "y" }
+Option.Some(3) Option.None Shape.Dot
+#1 [#2] (#3, 5ms)
+Tagged.{ n: 1 }
+Cell(5) RefCell("a") Atomic(5)
+<sync.Mutex![i64]> <sync.RwLock![i64]> <sync.Semaphore> <sync.WaitGroup>
+RefCell(<lent>) 1
+[  [1, 2]]

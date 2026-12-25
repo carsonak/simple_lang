@@ -111,6 +111,15 @@ pub struct Atomic![T: Word] {
     pub fun compare_exchange(self: *Self, expected: T, desired: T) -> bool {
         return __sync_compare_exchange(self.place(), expected, desired);
     }
+
+    /// Writes the value now: `Atomic(5)`.
+    pub fun fmt(self: *Self, buf: *mut core.FmtBuf) {
+        buf.write_str(f"Atomic({self.load()})" as str);
+    }
+
+    pub fun repr(self: *Self, buf: *mut core.FmtBuf) {
+        buf.write_str(f"{type_name![Atomic![T]]()}(initial: {self.load():r})" as str);
+    }
 }
 
 /// Adds `delta` and returns the value before that. A sum that does not fit wraps,
@@ -158,6 +167,10 @@ pub struct Mutex![T] {
     pub fun new(val: T) -> Self {
         return Mutex![T].{ handle: slang_rt_mutex_new(), value: core.out_of_regions(move val) };
     }
+
+    /// Writes only the type, since the value belongs to who has the lock.
+    pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![Mutex![T]]()}>" as str); }
+    pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
 
     /// Waits for the lock. Any number of holders of a `*Mutex` may call it;
     /// the guard is the only way to the value until it is destroyed.
@@ -243,6 +256,10 @@ pub struct RwLock![T] {
         return RwLock![T].{ handle: slang_rt_rwlock_new(), value: core.out_of_regions(move val) };
     }
 
+    /// Writes only the type, since the value belongs to who has the lock.
+    pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![RwLock![T]]()}>" as str); }
+    pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
+
     /// Waits until nobody writes.
     @[unsafe]
     pub fun read(self: *Self) -> ReadGuard![T] {
@@ -274,6 +291,10 @@ pub struct Semaphore {
     pub fun new(permits: i64) -> Self {
         return Semaphore.{ handle: slang_rt_sem_new(permits) };
     }
+
+    /// Writes only the type.
+    pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![Semaphore]()}>" as str); }
+    pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
 
     @[unsafe]
     pub fun acquire(self: *Self) {
@@ -307,6 +328,10 @@ pub struct WaitGroup {
     pub fun new() -> Self {
         return WaitGroup.{ handle: slang_rt_wg_new() };
     }
+
+    /// Writes only the type.
+    pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![WaitGroup]()}>" as str); }
+    pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
 
     @[unsafe]
     pub fun add(self: *Self, delta: i64) {

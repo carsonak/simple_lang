@@ -1,1 +1,1 @@
-Result![i64, str].Ok(3) Result![i64, str].Err("odd")
+Result.Ok(3) Result.Err("odd")

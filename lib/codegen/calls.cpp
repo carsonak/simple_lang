@@ -200,6 +200,14 @@ std::optional<llvm::Value*> CallEmitter::emit_ownership_builtin(const HirCall& c
     return nullptr;
   }
 
+  if (call.callee_name == "$slang_fmt_in_place" && call.args.size() == 2) {
+    Formatting format(e_);
+    llvm::Value* buf = e_.emit_borrow(call.args[0].get());
+    llvm::Value* place = e_.emit_borrow(call.args[1].get());
+    format.emit_place_fmt(buf, place, call.type_arg, format.shown_as(Shown::Part));
+    return nullptr;
+  }
+
   if (call.callee_name == "$slang_region_alloc" && call.args.size() == 2)
     return Relocation(e_).emit_region_alloc(call);
 

@@ -1,5 +1,5 @@
 2
 E.A(1)
 12
-Option![Two].Some(Two.{ a: 1, b: 2 })
+Option.Some(Two.{ a: 1, b: 2 })
 newer

@@ -12,4 +12,4 @@ inf
 0.0000000000000000e+00
 4.9406564584124654e-324
 0.0000000000000000e+00
-Result![f64, core.ParseError].Err(core.ParseError.OutOfRange) Result![f64, core.ParseError].Ok(0.0) Result![f32, core.ParseError].Err(core.ParseError.OutOfRange) Result![f32, core.ParseError].Ok(-0.0)
+Result.Err(ParseError.OutOfRange) Result.Ok(0.0) Result.Err(ParseError.OutOfRange) Result.Ok(-0.0)

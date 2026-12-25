@@ -416,9 +416,42 @@ pub fun HashMap![K, V].clear(self: *mut Self) {
     self.tombstones = 0;
 }
 
+/// Writes the entries in no certain order: `{"a": 1, "b": 2}`.
+@[unsafe]
+pub fun HashMap![K, V].fmt(self: *Self, buf: *mut FmtBuf) {
+    self.arena.check();
+    var left = self.length;
+    buf.write_str("{");
+    for var i: usize = 0; left > 0; i += 1 {
+        if self.state(i) == 1 {
+            buf.write_part(self.key_slot(i) as *K);
+            buf.write_str(": ");
+            buf.write_part(self.val_slot(i) as *V);
+            left -= 1;
+            if left > 0 { buf.write_str(", "); }
+        }
+    }
+    buf.write_str("}");
+}
+
+/// Writes the call that makes an equal one: `collections.HashMap![str, i64].from([("a", 1)])`.
 @[unsafe]
 pub fun HashMap![K, V].repr(self: *Self, buf: *mut FmtBuf) {
-    buf.write_str(f"{type_name![HashMap![K, V]]()}(cap: {self.cap()})" as str);
+    self.arena.check();
+    var left = self.length;
+    buf.write_str(f"{type_name![HashMap![K, V]]()}.from([" as str);
+    for var i: usize = 0; left > 0; i += 1 {
+        if self.state(i) == 1 {
+            buf.write_str("(");
+            buf.write_code(self.key_slot(i) as *K);
+            buf.write_str(", ");
+            buf.write_code(self.val_slot(i) as *V);
+            buf.write_str(")");
+            left -= 1;
+            if left > 0 { buf.write_str(", "); }
+        }
+    }
+    buf.write_str("])");
 }
 
 /// A copy of the value of `key`, or `fallback` when there is none.
@@ -500,9 +533,36 @@ pub struct HashSet![T: Eq + Hash] {
         };
     }
 
+    /// Writes the elements in no certain order: `{1, 2}`.
+    @[unsafe]
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        self.inner.arena.check();
+        var left = self.len();
+        buf.write_str("{");
+        for var i: usize = 0; left > 0; i += 1 {
+            if self.inner.state(i) == 1 {
+                buf.write_part(self.inner.key_slot(i) as *T);
+                left -= 1;
+                if left > 0 { buf.write_str(", "); }
+            }
+        }
+        buf.write_str("}");
+    }
+
+    /// Writes the call that makes an equal one: `collections.HashSet![i64].from([1, 2])`.
     @[unsafe]
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![HashSet![T]]()}(cap: {self.inner.cap()})" as str);
+        self.inner.arena.check();
+        var left = self.len();
+        buf.write_str(f"{type_name![HashSet![T]]()}.from([" as str);
+        for var i: usize = 0; left > 0; i += 1 {
+            if self.inner.state(i) == 1 {
+                buf.write_code(self.inner.key_slot(i) as *T);
+                left -= 1;
+                if left > 0 { buf.write_str(", "); }
+            }
+        }
+        buf.write_str("])");
     }
 }
 

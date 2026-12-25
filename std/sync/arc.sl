@@ -62,6 +62,11 @@ pub struct Arc![T] {
         return self.block().value.&;
     }
 
+    /// Writes the call that makes an equal one.
+    pub fun repr(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str(f"{type_name![Arc![T]]()}({self.*.*:r})" as str);
+    }
+
     /// How many owners there are now. Other coroutines may change that at any moment.
     @[unsafe]
     pub fun strong_count(self: *Self) -> i64 {

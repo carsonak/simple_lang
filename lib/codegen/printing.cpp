@@ -81,7 +81,7 @@ std::optional<llvm::Value*> Formatting::emit_print_call(const HirCall& call) {
       if (const auto* text = std::get_if<HirFormatExpr>(&arg.kind))
         emit_format_parts(buf, *text);
       else
-        emit_value_to_fmt_buf(buf, e_.emit_borrow(&arg), arg.type, false);
+        emit_value_to_fmt_buf(buf, e_.emit_borrow(&arg), arg.type, Shown::Plain);
     }
     end_print(buf, call.callee_name.ends_with("ln"), call.callee_name.starts_with('e'));
     return nullptr;
@@ -91,7 +91,7 @@ std::optional<llvm::Value*> Formatting::emit_print_call(const HirCall& call) {
     llvm::Value* v = e_.emit_expr(call.args[0].get());
     llvm::Value* buf = begin_print();
     emit_append_cstr(buf, "[dbg] ");
-    emit_value_to_fmt_buf(buf, v, call.args[0]->type, true);
+    emit_value_to_fmt_buf(buf, v, call.args[0]->type, Shown::Part);
     end_print(buf, true, true);
     return v;
   }
@@ -101,7 +101,7 @@ std::optional<llvm::Value*> Formatting::emit_print_call(const HirCall& call) {
 void Formatting::emit_panic_call(const HirCall& call) {
   llvm::Value* message = e_.emit_borrow(call.args.front().get());
   llvm::Value* buf = begin_print();
-  emit_value_to_fmt_buf(buf, message, call.args.front()->type, false);
+  emit_value_to_fmt_buf(buf, message, call.args.front()->type, Shown::Plain);
   e_.emit_panic(buf, diag::Code::RT0014);
 }
 
@@ -149,16 +149,23 @@ void Formatting::emit_assert_call(const HirCall& call) {
     rhs = e_.builder_.CreateLoad(loaded, rhs);
   }
   if (compares) {
+    const auto show = [&](llvm::Value* value, TypeId type) {
+      // Pointers were compared by their addresses.
+      if (std::holds_alternative<PointerType>(e_.hir_.types.get(type).kind))
+        emit_address_fmt(buf, value, type);
+      else
+        emit_value_to_fmt_buf(buf, value, type, Shown::Part);
+    };
     emit_append_cstr(buf, "\n  left:  ");
-    emit_value_to_fmt_buf(buf, lhs, binary->lhs->type, true);
+    show(lhs, binary->lhs->type);
     emit_append_cstr(buf, "\n  right: ");
-    emit_value_to_fmt_buf(buf, rhs, binary->rhs->type, true);
+    show(rhs, binary->rhs->type);
   }
   if (call.args.size() > 1) {
     // Last, since it may change what the condition compared.
     llvm::Value* message = e_.emit_borrow(call.args[1].get());
     emit_append_cstr(buf, "\n  ");
-    emit_value_to_fmt_buf(buf, message, call.args[1]->type, false);
+    emit_value_to_fmt_buf(buf, message, call.args[1]->type, Shown::Plain);
   }
   if (goes_on) {
     emit_append_cstr(buf, e_.place_line());

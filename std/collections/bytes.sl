@@ -23,6 +23,13 @@ pub struct ByteBuf {
         return ByteBuf.{ data: slang_rt_mem_alloc(cap as i64, 1), length: 0, cap: cap };
     }
 
+    /// Copies `bytes`.
+    pub fun from(bytes: []u8) -> Self {
+        var out = ByteBuf(cap: bytes.len());
+        out.push_bytes(bytes);
+        return out;
+    }
+
     pub fun len(self: *Self) -> usize {
         return self.length;
     }
@@ -31,6 +38,7 @@ pub struct ByteBuf {
         return self.length == 0;
     }
 
+    /// Takes memory for `extra` more bytes, if there is no room for them yet.
     @[unsafe]
     pub fun reserve(self: *mut Self, extra: usize) {
         const needed = self.length.checked_add(extra).unwrap_or(-1 as usize);
@@ -116,9 +124,13 @@ pub struct ByteBuf {
         self.length = 0;
     }
 
-    @[unsafe]
+    /// Writes the bytes as numbers: `[104, 105]`.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str(f"{self.bytes()}" as str);
+    }
+
     pub fun repr(self: *Self, buf: *mut FmtBuf) {
-        buf.write_str(f"{type_name![ByteBuf]()}(cap: {self.cap})" as str);
+        buf.write_str(f"{type_name![ByteBuf]()}.from({self.bytes()})" as str);
     }
 
     @[unsafe]

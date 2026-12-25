@@ -30,6 +30,17 @@ pub struct Cell![T] {
         ptr_write![T](at, out_of_regions(move value));
         return old;
     }
+
+    /// Writes `Cell(5)`.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str("Cell(");
+        buf.write_part(self.value.&);
+        buf.write_str(")");
+    }
+
+    pub fun repr(self: *Self, buf: *mut FmtBuf) {
+        buf.write_str(f"{type_name![Cell![T]]()}({self.value:r})" as str);
+    }
 }
 
 /// Returns a copy of the value.
@@ -70,6 +81,25 @@ pub struct RefCell![T] {
         }
         self.state.set(-1);
         return RefMut![T].{ value: self.value.& as RawPtr as *mut T, state: self.state.& };
+    }
+
+    /// Writes `RefCell(5)`, or `RefCell(<lent>)` while the value is lent for writing.
+    pub fun fmt(self: *Self, buf: *mut FmtBuf) {
+        if self.state.get() < 0 {
+            buf.write_str("RefCell(<lent>)");
+            return;
+        }
+        buf.write_str("RefCell(");
+        buf.write_part(self.value.&);
+        buf.write_str(")");
+    }
+
+    pub fun repr(self: *Self, buf: *mut FmtBuf) {
+        if self.state.get() < 0 {
+            buf.write_str(f"{type_name![RefCell![T]]()}(<lent>)" as str);
+            return;
+        }
+        buf.write_str(f"{type_name![RefCell![T]]()}({self.value:r})" as str);
     }
 }
 

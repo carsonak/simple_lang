@@ -21,5 +21,7 @@ fun main() {
     println(f"{true:d}");     //~ S0058
     println(f"{'c':x}");      //~ S0058
     println(f"{P.{ x: 1 }:x}"); //~ S0058
+    println(f"{n:p}");        //~ S0058
+    println(f"{P.{ x: 1 }:p}"); //~ S0058
     show("a");
 }

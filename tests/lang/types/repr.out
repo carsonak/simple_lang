@@ -1,1 +1,13 @@
-all the same
+collections.Vec![i64].from([1, 2])
+collections.Vec![collections.Vec![(i64, str)]].from([])
+collections.Vec![collections.Vec![f64]].from([collections.Vec![f64].from([1.0]), collections.Vec![f64].from([])])
+collections.List.from([1, "a", 2.5])
+collections.ByteBuf.from([104, 105])
+collections.Deque![bool].from([true, false])
+collections.BinaryHeap![i64].from([5, 1])
+collections.HashMap![str, Option![f64]].from([("a", Option![f64].Some(1.5))])
+collections.HashSet![char].from(['x'])
+Point.{ x: 1, at: Place![i64].Here(2), name: String("n") }
+(core.Rc![i64](5), core.Owned![str]("own"), sync.Arc![f64](1.0))
+(core.Cell![i64](5), core.RefCell![String](String("a")), sync.Atomic![i64](initial: 5))
+String("tab\t") "text" 'c' 2.0 time.nanos(5000000)
