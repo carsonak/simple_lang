@@ -224,7 +224,7 @@ pub fun sum_pair(p: Pair) -> i64 {
 
   auto loaded = read_slmod_file(slmod_path);
   REQUIRE(loaded.has_value());
-  CHECK(loaded->format_version == 4);
+  CHECK(loaded->format_version == 5);
   CHECK(loaded->module_name == "demo.math");
   CHECK(loaded->source_hash == hash);
   REQUIRE(loaded->structs.size() == 1);
@@ -241,6 +241,7 @@ pub fun sum_pair(p: Pair) -> i64 {
       .ret_type = "String",
       .allocates = true,
       .is_suspending = true,
+      .waits = true,
       .has_loop = true,
       .hides_region = true,
       .hides_one_coroutine = true,
@@ -253,6 +254,7 @@ pub fun sum_pair(p: Pair) -> i64 {
   REQUIRE(loaded_v2->functions.size() == 1);
   CHECK(loaded_v2->functions[0].allocates);
   CHECK(loaded_v2->functions[0].is_suspending);
+  CHECK(loaded_v2->functions[0].waits);
   CHECK(loaded_v2->functions[0].has_loop);
   CHECK(loaded_v2->functions[0].hides_region);
   CHECK(loaded_v2->functions[0].hides_one_coroutine);

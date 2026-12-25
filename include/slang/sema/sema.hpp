@@ -26,6 +26,7 @@ namespace slang::sema {
 struct ForeignFnSummary {
   bool allocates = false;           ///< Receives implicit active `Region*`.
   bool is_suspending = false;       ///< May suspend its coroutine.
+  bool waits = false;               ///< Waits on some path, not only in unknown functions.
   bool has_loop = false;            ///< The body has a `for`.
   bool hides_region = false;        ///< Return value may hide a region allocation.
   bool hides_one_coroutine = false; ///< Return value may hide a single-coroutine value.

@@ -206,7 +206,7 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_assign_stmt(const ast::AssignStmt
 
 std::unique_ptr<HirStmt> ModuleAnalyzer::lower_send_stmt(const ast::ChannelSendStmt& s,
                                                          source::SourceSpan span) {
-  cur_fn_->is_suspending = true;
+  cur_fn_->waits = true;
   auto ch = lower_expr(s.channel, kInvalidTypeId);
   TypeId elem_ty = kInvalidTypeId;
   if (const auto* ct = std::get_if<ChanType>(&mod_.types.get(ch->type).kind)) {
@@ -264,7 +264,7 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_continue_stmt(const ast::Continue
 std::unique_ptr<HirStmt> ModuleAnalyzer::lower_yield_stmt(const ast::YieldStmt& s,
                                                           source::SourceSpan span) {
   if (s.label.empty() && s.value == nullptr) {
-    cur_fn_->is_suspending = true;
+    cur_fn_->waits = true;
     HirCall hc;
     hc.callee_name = "slang_rt_coro_yield";
     return std::make_unique<HirStmt>(HirStmt{
@@ -371,7 +371,7 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_for_stmt(const ast::ForStmt& fs,
           } else if (const auto* ch = std::get_if<ChanType>(&ik)) {
             elem_ty = ch->elem;
             hf.iterable_is_channel = true;
-            cur_fn_->is_suspending = true;
+            cur_fn_->waits = true;
           }
           if (!cl.index_var.empty()) {
             hf.index_local = declare_local(cl.index_var, mod_.types.usize_ty(), true, false,

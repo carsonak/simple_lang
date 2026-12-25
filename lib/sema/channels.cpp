@@ -99,7 +99,7 @@ void Channels::lower_receive_arm(const ast::SelectArm& written, HirSelectArm& ar
 
 std::unique_ptr<HirExpr> Channels::lower_select(const ast::SelectExpr& select, TypeId expected,
                                                 source::SourceSpan span) {
-  a_.cur_fn_->is_suspending = true;
+  a_.cur_fn_->waits = true;
   HirSelect lowered;
   YieldInfo yields{.type = expected};
   for (const ast::SelectArm& written : select.arms) {
@@ -181,7 +181,7 @@ std::unique_ptr<HirExpr> Channels::lower_method(std::unique_ptr<HirExpr> channel
     otherwise.kind = HirSelectArmKind::Default;
     otherwise.body = block_that_yields(false, span);
     select.arms.push_back(std::move(otherwise));
-    a_.cur_fn_->is_suspending = true;
+    a_.cur_fn_->waits = true;
     return std::make_unique<HirExpr>(
         HirExpr{.type = a_.mod_.types.bool_ty(), .span = span, .kind = std::move(select)});
   }

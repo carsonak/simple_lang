@@ -219,7 +219,7 @@ std::unique_ptr<HirExpr> Builtins::lower_task_method(std::unique_ptr<HirExpr> ta
     return a_.error_expr(span);
   }
   if (method == "cancel" || is_timed)
-    a_.cur_fn_->is_suspending = true;
+    a_.cur_fn_->waits = true;
   HirCall hc;
   hc.callee_name =
       is_timed ? "slang_rt_task_done_within" : support::format("slang_rt_task_{}", method);

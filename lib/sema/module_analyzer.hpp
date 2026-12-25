@@ -212,6 +212,11 @@ public:
   /// @param sig Method with its types.
   void check_called_by_language(const FnSig& sig);
 
+  /// @brief Reports `op ==`, `op <=>`, `op hash` and `op borrow` that wait: whoever compares values
+  ///        cannot be stopped or cancelled there. Knows only after propagate_call_graph_effects()
+  ///        which functions wait.
+  void check_waiting_operators();
+
   // declaration_contents.cpp
 
   /// @brief Declares the fields and methods of a concrete struct or enum, unless that is done.
