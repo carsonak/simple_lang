@@ -1,0 +1,18 @@
+# Asks once a week for newer versions of what the checks and the benchmarks use, in one pull
+# request for each group. The tools of mise.toml are not covered: Dependabot does not know it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /benchmarks/kernels/rust
+    schedule:
+      interval: weekly
+    groups:
+      crates:
+        patterns: ["*"]
