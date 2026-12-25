@@ -8,8 +8,13 @@
 
 #include "slang/support/logger.hpp"
 
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/Analysis/CGSCCPassManager.h>
 #include <llvm/Analysis/LoopAnalysisManager.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DataLayout.h>
+#include <llvm/IR/InstIterator.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/PassManager.h>
 #include <llvm/IR/Verifier.h>
@@ -44,6 +49,25 @@ void mark_functions(llvm::Module& module, Sanitizer sanitizer) {
       continue;
     fn.addFnAttr(sanitizer == Sanitizer::Address ? llvm::Attribute::SanitizeAddress
                                                  : llvm::Attribute::SanitizeThread);
+  }
+}
+
+/// @brief Removes the reads and writes of values without a size, such as `()`.
+///
+/// They touch no memory, but AddressSanitizer reports one that lies outside, then crashes while it
+/// prints an access of 0 bytes.
+/// @param module Module that a sanitizer is going to check.
+void drop_empty_accesses(llvm::Module& module) {
+  const llvm::DataLayout& layout = module.getDataLayout();
+  for (auto& fn : module) {
+    for (llvm::Instruction& at : llvm::make_early_inc_range(llvm::instructions(fn))) {
+      if ((!llvm::isa<llvm::LoadInst>(at) && !llvm::isa<llvm::StoreInst>(at)) ||
+          !layout.getTypeStoreSize(llvm::getLoadStoreType(&at)).isZero())
+        continue;
+      if (llvm::isa<llvm::LoadInst>(at))
+        at.replaceAllUsesWith(llvm::Constant::getNullValue(at.getType()));
+      at.eraseFromParent();
+    }
   }
 }
 
@@ -111,6 +135,7 @@ std::expected<void, std::string> run_optimization_pipeline(llvm::Module& module,
     // Where the shadow memory lies depends on the target.
     module.setTargetTriple(llvm::Triple(target_triple()));
     mark_functions(module, sanitizer);
+    drop_empty_accesses(module);
   }
 
   llvm::LoopAnalysisManager lam;
