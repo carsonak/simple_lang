@@ -17,9 +17,11 @@
 
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/Support/SaveAndRestore.h>
 
 #include <cstddef>
 #include <string>
+#include <variant>
 
 namespace slang::codegen {
 
@@ -99,6 +101,9 @@ llvm::Value* TaskEmitter::emit_start(const HirCall& call, TypeId result) {
   // variable.
   llvm::Value* function_value = nullptr;
   const auto copy_function_value = [&] {
+    // What a closure captured can only be seen, and taken out of regions, while it is made.
+    const llvm::SaveAndRestore made_here(
+        e_.closure_starts_task_, std::holds_alternative<HirClosure>(call.callee_expr->kind));
     function_value = CleanupEmitter(e_).emit_clone(e_.emit_borrow(call.callee_expr.get()),
                                                    call.callee_expr->type);
   };

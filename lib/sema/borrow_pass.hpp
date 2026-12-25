@@ -251,6 +251,22 @@ private:
   /// @param span Where it is passed on.
   void check_one_coroutine(TypeId type, const Loans& loans, source::SourceSpan span);
 
+  /// @brief Rejects a task's argument through which the task could allocate in a region of this
+  ///        coroutine: a pointer to the region, and a value that may hide a `*mut` to a container
+  ///        there. A `*mut` that types show is fine: its target is moved out of the region.
+  /// @param value The argument.
+  void check_region_stays(const PassedValue& value);
+
+  /// @brief Returns whether the type of a value hides something that it holds: what a closure
+  ///        captured, what is in an `Any`, or the pointers in a container. Pointers are followed.
+  /// @param type Type of the value.
+  /// @return `false` when code generation can find everything by the type.
+  [[nodiscard]] bool value_hides_parts(TypeId type) const;
+
+  /// @brief Reports a region that is lent to a task.
+  /// @param span Where it is lent.
+  void report_lent_region(source::SourceSpan span);
+
   /// @brief Adds to a value's loans what its type will no longer tell, once it is in a closure or
   ///        `Any`: that it belongs to one coroutine, or may have memory of a region.
   /// @param type Type of the value.

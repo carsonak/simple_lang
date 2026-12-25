@@ -129,9 +129,13 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     }
   }
   if (call.is_coro_spawn) {
+    if (call.region_override != nullptr)
+      report_lent_region(call.region_override->span);
     for (const PassedValue& v : values) {
-      if (v.expr != nullptr)
-        check_one_coroutine(v.expr->type, v.loans, v.expr->span);
+      if (v.expr == nullptr)
+        continue;
+      check_one_coroutine(v.expr->type, v.loans, v.expr->span);
+      check_region_stays(v);
     }
     // The result leaves the task as well. A lock's guard, for one, belongs to the task that locked.
     if (const auto* task = std::get_if<TaskType>(&mod_.types.get(expr.type).kind))

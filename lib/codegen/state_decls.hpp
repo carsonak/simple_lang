@@ -107,6 +107,10 @@ struct DeclState {
   std::unordered_map<std::string, llvm::Function*> compare_glue_;
   /// Functions that move a type out of a region.
   std::unordered_map<TypeId, llvm::Function*> relocate_glue_;
+  /// Functions that move to the heap what a value lends as `*mut`.
+  std::unordered_map<TypeId, llvm::Function*> relocate_lent_glue_;
+  /// While the closure of `cor fun[...]() { ... }()` is made: its captures go to another task.
+  bool closure_starts_task_ = false;
   /// True if any function in the HIR module uses `cor`, `wait`, `yield;`, or `select`.
   bool program_uses_coro_ = false;
   std::size_t thunk_counter_ = 0; ///< Number of the next function around a started call.
