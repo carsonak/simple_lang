@@ -42,6 +42,7 @@
   - Slice: `[]T` (elements can only be read) and `[]mut T`, fixed-size array: `[N]T`. A slice of an array, `a[1..3]`, is `[]mut T` if the array can be changed. <!-- rule: type.slice -->
   - Tuple: `(A, B)` (and unit `()`), positional `.0`/`.1`, also one after the other as in `t.0.1` <!-- rule: type.tuple -->
   - Function type: `fun(A, B) -> R`
+  - Function that several coroutines may call: `@[coroutines(any)] fun(A, B) -> R`. Whoever has one can start it with `cor`. A function or closure becomes one where such a type is expected, unless it captured something that belongs to one coroutine, such as an `Rc`, or a `*mut` through which it can change a value (`S0043`). It can stand wherever the type without the mark is expected. <!-- rule: type.function_coroutines -->
 - **Size and alignment**: `size_of![T]()` gives the bytes that a `T` takes in an array, `align_of![T]()` the number its address is a multiple of, both as `usize` and known while compiling. Both are those of the system that the program is compiled for: an `i128` is aligned to 16 bytes on x86-64 and to 8 on IBM Z. A vector is usually aligned to its whole size, `Simd![u64, 8]` to 64 bytes, which is more than memory from C's `malloc` has. A struct may be stored with its fields in another order than written, so that it has fewer unused bytes; `slangc build --emit=layout` shows the order and the unused bytes. A type without values, such as `()`, takes 0 bytes and has alignment 1. <!-- rule: type.size -->
 
 ### Structs & Interfaces (No Class Hierarchy)

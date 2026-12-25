@@ -90,7 +90,8 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirAddrOf& e) {
 void BorrowPass::bind_in_place(LocalId id, const std::optional<Loans>& place, const Loans& value) {
   if (id >= is_alias_.size())
     return;
-  const bool stays = place.has_value() && type_needs_drop(mod_, fn_->locals[id].type);
+  const HirLocal& local = fn_->locals[id];
+  const bool stays = place.has_value() && (local.names_place || type_needs_drop(mod_, local.type));
   is_alias_[id] = stays ? 1 : 0;
   flow_.loans[place_slot(id)] = stays ? *place : Loans{};
   flow_.loans[id] = holds_ref_local(id) ? value : Loans{};

@@ -38,10 +38,10 @@ public:
   void bind_match_pattern(const ast::Pattern* pat, bool is_const, hir::TypeId scrut_ty,
                           hir::HirMatchArm& ha, source::SourceSpan span);
 
-  /// @brief Reports names of an `if var` for parts of a value that cannot change (`S0005`).
+  /// @brief Reports names of an `if var` that cannot be copies of their own (`S0005`).
   /// @param whole Value that the pattern takes apart.
-  /// @param arm Arm with the names. One whose value was copied is a variable of its own.
-  void check_changeable(const hir::HirExpr& whole, const hir::HirMatchArm& arm);
+  /// @param arm Arm with the names. A temporary hands its parts over.
+  void check_copies(const hir::HirExpr& whole, const hir::HirMatchArm& arm);
 
   /// @brief Lowers an `if` chain with at least one `if const pattern = value`.
   /// @param ie Whole chain.
@@ -75,10 +75,40 @@ public:
                                                  source::SourceSpan span, bool discarded = false);
 
 private:
+  /// @brief Lowers the value that patterns take apart.
+  ///
+  /// For a pointer to an enum or a `Union`, that is its target, and names in the patterns are then
+  /// pointers to the parts: `*mut T` for a `*mut`, and `*T` for a `*`.
+  /// @param value Value as written.
+  /// @return The value, or the place behind the pointer.
+  std::unique_ptr<hir::HirExpr> lower_matched(const ast::Expr* value);
+
+  /// @brief Declares a name of a pattern in the scope of its arm.
+  /// @param arm Arm that receives the name.
+  /// @param name Name as written.
+  /// @param type Type of the part.
+  /// @param is_const `false` for `if var`.
+  /// @param span Where it is written.
+  void bind_part(hir::HirMatchArm& arm, std::string_view name, hir::TypeId type, bool is_const,
+                 source::SourceSpan span);
+
+  /// @brief Makes the pointers that the names of an arm stand for, at the start of its body.
+  /// @param arm Arm with its body.
+  void take_pointers(hir::HirMatchArm& arm);
+
   void bind_variant_payload(const ast::PathPattern& p, const hir::HirEnumVariant& v, bool is_const,
                             hir::HirMatchArm& ha, source::SourceSpan span);
 
+  /// @brief A name for a pointer to a part.
+  struct PartPointer {
+    hir::LocalId pointer; ///< The name in the program.
+    hir::LocalId part;    ///< Hidden name of the part itself.
+  };
+
   ModuleAnalyzer& a_;
+  std::optional<bool> lent_as_mut_ =
+      {};                             ///< Set while a pointer is matched: whether it is a `*mut`.
+  std::vector<PartPointer> pointers_; ///< Those of the arm that is lowered.
 };
 
 } // namespace slang::sema

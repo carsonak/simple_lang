@@ -32,6 +32,8 @@ struct HirLocal {
                                 ///< f();` or `for x <- move a`.
   bool is_shared_part = false;  ///< Names a part of a value reached through a `*T` or `[]T`, and
                                 ///< its type can hold a `*mut`, which then only allows reading.
+  bool names_place = false;     ///< Stands for a part of the matched value itself, also when its
+                                ///< type is copied, as in `match x.&mut { Some(n) => ... }`.
   source::SourceSpan span;      ///< Declaration span.
 };
 

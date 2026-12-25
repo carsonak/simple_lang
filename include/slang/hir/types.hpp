@@ -128,6 +128,8 @@ struct FunctionType {
   TypeId ret = kInvalidTypeId; ///< Return type.
   bool allocates = false;      ///< `true` when receiving an implicit active `Region*`.
   bool is_suspending = false;  ///< `true` when dual `$sync`/`$coro` lowering applies.
+  /// Marked `@[coroutines(any)]`: several coroutines may call it at the same time.
+  bool is_sendable = false;
 };
 
 /// @brief Says which generic declaration a type is an instance of, for messages.

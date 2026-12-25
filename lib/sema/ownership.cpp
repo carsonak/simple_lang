@@ -596,8 +596,11 @@ void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>&, HirBinary& b, Use) {
 }
 
 void OwnershipPass::visit_kind(std::unique_ptr<HirExpr>& expr, HirCast& c, Use) {
-  // A cast to the same type yields its operand unchanged.
-  const bool is_noop = c.operand != nullptr && c.operand->type == expr->type;
+  // A cast to the same type yields its operand unchanged, and so does one that only adds or removes
+  // a function type's mark.
+  const bool is_noop = c.operand != nullptr &&
+                       (c.operand->type == expr->type ||
+                        std::holds_alternative<FunctionType>(mod_.types.get(expr->type).kind));
   visit(c.operand, is_noop ? Use::Consume : Use::Borrow);
 }
 

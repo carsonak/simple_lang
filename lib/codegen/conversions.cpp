@@ -116,7 +116,8 @@ llvm::Value* IrEmitter::emit_wide_to_float(llvm::Value* src, llvm::Type* type, b
 
 llvm::Value* IrEmitter::emit_cast(const HirCast& c, TypeId dst_ty) {
   const TypeId src_ty = c.operand->type;
-  if (src_ty == dst_ty)
+  // A function value is the same with and without the mark for coroutines.
+  if (src_ty == dst_ty || std::holds_alternative<FunctionType>(hir_.types.get(dst_ty).kind))
     return emit_expr(c.operand.get());
   llvm::Value* src = emit_borrow(c.operand.get());
 

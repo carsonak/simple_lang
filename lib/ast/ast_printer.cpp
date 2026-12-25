@@ -201,6 +201,8 @@ void AstPrinter::write_type(const TypeNode* ty, int indent) {
           out_ << ']';
           write_type(node.elem, indent);
         } else if constexpr (std::is_same_v<T, FunType>) {
+          for (const Attribute& mark : node.attrs)
+            out_ << "@[" << mark.name << '(' << mark.arg << ")] ";
           out_ << "fun(";
           for (std::size_t i = 0; i < node.params.size(); ++i) {
             if (i > 0)

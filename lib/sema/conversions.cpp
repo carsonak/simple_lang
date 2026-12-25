@@ -106,6 +106,8 @@ bool ModuleAnalyzer::lend_as(std::unique_ptr<HirExpr>& value, TypeId to, source:
 
 std::unique_ptr<HirExpr> ModuleAnalyzer::wrap_implicit_conversion(std::unique_ptr<HirExpr> res,
                                                                   TypeId expected) {
+  if (res != nullptr && res->type == expected)
+    OperatorMethods(*this).take_mut(*res);
   if (res == nullptr || expected == kInvalidTypeId || res->type == expected ||
       res->type == mod_.types.error_ty() || expected == mod_.types.error_ty()) {
     return res;
@@ -115,6 +117,14 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::wrap_implicit_conversion(std::unique_pt
     // It never gives the value, so any type will do.
     res->type = expected;
     return res;
+  }
+  if (const auto* given = std::get_if<FunctionType>(&mod_.types.get(res->type).kind)) {
+    FunctionType wanted = *given;
+    wanted.is_sendable = !wanted.is_sendable;
+    // The borrow checker looks at what it captured.
+    if (mod_.types.intern_function(std::move(wanted)) == expected)
+      return std::make_unique<HirExpr>(
+          HirExpr{.type = expected, .span = sp, .kind = HirCast{.operand = std::move(res)}});
   }
   if (expected == mod_.types.any_ty() && reject_region(*res))
     return res;

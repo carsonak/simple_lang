@@ -62,8 +62,12 @@ Loans BorrowPass::eval_kind(const HirExpr&, const HirBinary& b) {
   return {};
 }
 
-Loans BorrowPass::eval_kind(const HirExpr&, const HirCast& c) {
-  return eval(c.operand.get());
+Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCast& c) {
+  Loans out = eval(c.operand.get());
+  const auto* wanted = std::get_if<FunctionType>(&mod_.types.get(expr.type).kind);
+  if (wanted != nullptr && wanted->is_sendable && c.operand->type != expr.type)
+    check_captures(*c.operand, out);
+  return out;
 }
 
 Loans BorrowPass::eval_kind(const HirExpr& expr, const HirTry& e) {
@@ -162,10 +166,10 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirMatch& e) {
   std::optional<Loans> place;
   if (e.scrutinee != nullptr && is_borrowed_value(*e.scrutinee)) {
     Place matched = eval_place(*e.scrutinee, false);
+    place = place_as_loans(matched);
     matched.enter_somewhere();
     check_tasks(matched.behind, e.scrutinee->span);
     payload = place_value(matched);
-    place = place_as_loans(matched);
   } else {
     payload = eval(e.scrutinee.get());
   }
@@ -175,11 +179,22 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirMatch& e) {
   for (const auto& arm : e.arms) {
     flow_ = entry;
     const std::size_t mark = declared_.size();
-    for (const LocalId id : arm.bound_locals) {
+    for (std::size_t i = 0; i < arm.bound_locals.size(); ++i) {
+      const LocalId id = arm.bound_locals[i];
       if (id >= flow_.loans.size())
         continue;
       declare(id);
-      bind_in_place(id, place, payload);
+      auto part = place;
+      if (part.has_value()) {
+        // The values of a variant lie beside each other, like the fields of a struct.
+        for (Loan& l : *part) {
+          if (i < arm.bound_payload_indices.size())
+            l.path.enter_field(arm.bound_payload_indices[i]);
+          else
+            l.path.enter_somewhere();
+        }
+      }
+      bind_in_place(id, part, payload);
     }
     visit_block(arm.body.get());
     if (flow_.reachable)

@@ -51,6 +51,64 @@ std::string near_variant(const HirEnum& owner, std::string_view name) {
 
 using namespace slang::hir;
 
+std::unique_ptr<HirExpr> Patterns::lower_matched(const ast::Expr* value) {
+  auto matched = a_.lend_string(a_.lower_expr(value, kInvalidTypeId));
+  lent_as_mut_.reset();
+  const auto* pointer = std::get_if<PointerType>(&a_.mod_.types.get(matched->type).kind);
+  if (pointer == nullptr)
+    return matched;
+  const auto& target = a_.mod_.types.get(pointer->pointee).kind;
+  if (!std::holds_alternative<EnumType>(target) && !std::holds_alternative<UnionType>(target))
+    return matched;
+  lent_as_mut_ = pointer->is_mut;
+  return std::make_unique<HirExpr>(HirExpr{
+      .type = pointer->pointee,
+      .span = matched->span,
+      .kind = HirDeref{.target = std::move(matched), .check_gen_required = pointer->is_region_fat},
+  });
+}
+
+void Patterns::bind_part(HirMatchArm& arm, std::string_view name, TypeId type, bool is_const,
+                         source::SourceSpan span) {
+  const auto declare = [&](std::string_view as, TypeId of, bool is_fixed) {
+    return a_.declare_local(as, of, is_fixed, false, span, std::nullopt, std::nullopt,
+                            std::nullopt);
+  };
+  if (!lent_as_mut_.has_value()) {
+    arm.bound_locals.push_back(declare(name, type, is_const));
+    return;
+  }
+  const LocalId part = declare(support::format("__part_{}", name), type, false);
+  a_.cur_fn_->locals[part].names_place = true;
+  arm.bound_locals.push_back(part);
+  const TypeId pointer = a_.mod_.types.intern_pointer(type, *lent_as_mut_);
+  pointers_.push_back({.pointer = declare(name, pointer, is_const), .part = part});
+}
+
+void Patterns::take_pointers(HirMatchArm& arm) {
+  for (const PartPointer& made : std::exchange(pointers_, {})) {
+    const HirLocal& part = a_.cur_fn_->locals[made.part];
+    const HirLocal& pointer = a_.cur_fn_->locals[made.pointer];
+    auto place = std::make_unique<HirExpr>(HirExpr{
+        .type = part.type,
+        .span = part.span,
+        .kind = HirLocalRef{.local_id = made.part, .name = part.name},
+    });
+    const bool is_mut = std::get<PointerType>(a_.mod_.types.get(pointer.type).kind).is_mut;
+    auto address = std::make_unique<HirExpr>(HirExpr{
+        .type = pointer.type,
+        .span = part.span,
+        .kind = HirAddrOf{.target = std::move(place), .is_mut = is_mut},
+    });
+    arm.body->stmts.insert(
+        arm.body->stmts.begin(),
+        std::make_unique<HirStmt>(HirStmt{
+            .span = part.span,
+            .kind = HirLocalInit{.local_id = made.pointer, .init = std::move(address)},
+        }));
+  }
+}
+
 void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const, TypeId scrut_ty,
                                   HirMatchArm& ha, source::SourceSpan span) {
   if (pat == nullptr)
@@ -66,8 +124,7 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const, TypeId
   // A plain name matches everything and refers to the whole value.
   const auto bind_whole = [&](std::string_view name) {
     ha.is_wildcard = true;
-    ha.bound_locals.push_back(a_.declare_local(name, scrut_ty, is_const, false, name_span(name),
-                                               std::nullopt, std::nullopt, std::nullopt));
+    bind_part(ha, name, scrut_ty, is_const, name_span(name));
   };
   if (scrut_ty == a_.mod_.types.error_ty()) {
     // Nothing is known about the value, so neither is about its parts.
@@ -144,9 +201,7 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const, TypeId
               if (v.name == vname) {
                 ha.tag_value = static_cast<std::int64_t>(v.tag);
                 if (!v.payload.empty()) {
-                  ha.bound_locals.push_back(a_.declare_local(
-                      p.binding, v.payload[0], is_const, false, name_span(p.binding), std::nullopt,
-                      std::nullopt, std::nullopt));
+                  bind_part(ha, p.binding, v.payload[0], is_const, name_span(p.binding));
                   ha.bound_payload_indices.push_back(0);
                 }
                 return;
@@ -178,9 +233,7 @@ void Patterns::bind_match_pattern(const ast::Pattern* pat, bool is_const, TypeId
           } else if (scrut_ty != a_.mod_.types.any_ty()) {
             reject_type("a type pattern");
           }
-          ha.bound_locals.push_back(a_.declare_local(p.binding, target_ty, is_const, false,
-                                                     name_span(p.binding), std::nullopt,
-                                                     std::nullopt, std::nullopt));
+          bind_part(ha, p.binding, target_ty, is_const, name_span(p.binding));
         } else if constexpr (std::is_same_v<P, ast::PathPattern>) {
           if (const auto* et = std::get_if<EnumType>(&a_.mod_.types.get(scrut_ty).kind)) {
             const auto& he = a_.mod_.enums[et->enum_id];
@@ -225,9 +278,7 @@ void Patterns::bind_variant_payload(const ast::PathPattern& p, const HirEnumVari
   for (std::size_t i = 0; i < p.subpatterns.size() && i < v.payload.size(); ++i) {
     if (const auto* sub = std::get_if<ast::PathPattern>(&p.subpatterns[i]->kind)) {
       if (sub->path.size() == 1 && !sub->has_parens) {
-        ha.bound_locals.push_back(a_.declare_local(sub->path[0], v.payload[i], is_const, false,
-                                                   p.subpatterns[i]->span, std::nullopt,
-                                                   std::nullopt, std::nullopt));
+        bind_part(ha, sub->path[0], v.payload[i], is_const, p.subpatterns[i]->span);
         ha.bound_payload_indices.push_back(static_cast<std::uint32_t>(i));
         continue;
       }
@@ -271,16 +322,20 @@ std::unique_ptr<HirExpr> Patterns::lower_pattern_if_expr(const ast::IfExpr& ie, 
   if (br.is_pattern_branch) {
     HirMatch hm;
     hm.label = std::string(ie.label);
-    hm.scrutinee = a_.lend_string(a_.lower_expr(br.scrutinee, kInvalidTypeId));
+    hm.scrutinee = lower_matched(br.scrutinee);
 
     HirMatchArm then_arm;
     then_arm.pattern_span = br.pattern->span;
     a_.push_scope(ie.label, false, false, std::nullopt, &yields);
     bind_match_pattern(br.pattern, !br.is_mut, hm.scrutinee->type, then_arm, br.span);
     mark_shared_parts(a_.mod_, *a_.cur_fn_, *hm.scrutinee, then_arm.bound_locals);
-    if (br.is_mut)
-      check_changeable(*hm.scrutinee, then_arm);
+    if (br.is_mut && !lent_as_mut_.has_value())
+      check_copies(*hm.scrutinee, then_arm);
+    // The body may match other values.
+    const auto pointers = std::exchange(pointers_, {});
     then_arm.body = a_.lower_block(br.body, ie.label, false, false, std::nullopt, &yields);
+    pointers_ = pointers;
+    take_pointers(then_arm);
     a_.pop_scope();
     hm.arms.push_back(std::move(then_arm));
 
@@ -416,22 +471,18 @@ void Patterns::check_match_arms(const HirMatch& hm, source::SourceSpan span) {
   }
 }
 
-void Patterns::check_changeable(const HirExpr& whole, const HirMatchArm& arm) {
-  const ReadOnly why = find_read_only(a_.mod_.types, *a_.cur_fn_, &whole);
-  if (why.writable())
+void Patterns::check_copies(const HirExpr& whole, const HirMatchArm& arm) {
+  if (!is_borrowed_value(whole))
     return;
   for (const LocalId id : arm.bound_locals) {
     const HirLocal& local = a_.cur_fn_->locals[id];
-    // Any other value was copied, and the copy may change.
     if (!type_needs_drop(a_.mod_, local.type))
       continue;
-    a_.diag_.report(
-        Code::S0005,
-        support::format("'{}' stands for a part of a value that cannot change", local.name),
-        local.span,
-        why.constant != nullptr
-            ? support::format("write 'if const', or declare '{}' with 'var'", *why.constant)
-            : std::string("write 'if const', or take a '*mut' pointer"));
+    a_.diag_.report(Code::S0005,
+                    support::format("'{}' would be a copy, and a '{}' is not copied by itself",
+                                    local.name, a_.mod_.types.to_string(local.type)),
+                    local.span,
+                    "to change the original, write 'if const' and match '.&mut' of the value");
   }
 }
 
@@ -442,7 +493,8 @@ std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, Ty
     return decided;
   HirMatch hm;
   hm.label = std::string(me.label);
-  hm.scrutinee = a_.lend_string(a_.lower_expr(me.scrutinee, kInvalidTypeId));
+  hm.scrutinee = lower_matched(me.scrutinee);
+  const auto lent_as_mut = lent_as_mut_;
   YieldInfo yields{.type = expected};
 
   for (const auto& arm : me.arms) {
@@ -453,8 +505,10 @@ std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, Ty
     HirMatchArm ha;
     ha.pattern_span = arm.pattern->span;
     a_.push_scope(me.label, false, false, std::nullopt, &yields);
+    lent_as_mut_ = lent_as_mut;
     bind_match_pattern(arm.pattern, true, hm.scrutinee->type, ha, arm.span);
     mark_shared_parts(a_.mod_, *a_.cur_fn_, *hm.scrutinee, ha.bound_locals);
+    const auto pointers = std::exchange(pointers_, {});
 
     if (arm.block_body != nullptr) {
       ha.body = a_.lower_block(arm.block_body, me.label, false, false, std::nullopt, &yields);
@@ -472,6 +526,9 @@ std::unique_ptr<HirExpr> Patterns::lower_match_expr(const ast::MatchExpr& me, Ty
       ha.body->span = arm.span;
       ha.body->stmts.push_back(std::make_unique<HirStmt>(std::move(stmt)));
     }
+    pointers_ = pointers;
+    if (ha.body != nullptr)
+      take_pointers(ha);
     a_.pop_scope();
     hm.arms.push_back(std::move(ha));
   }

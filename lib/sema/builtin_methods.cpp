@@ -9,6 +9,8 @@
 #include "constants.hpp"
 #include "generics.hpp"
 #include "module_analyzer.hpp"
+#include "operator_methods.hpp"
+#include "place.hpp"
 
 #include "slang/ast/expressions.hpp"
 #include "slang/diag/codes.hpp"
@@ -29,6 +31,32 @@
 namespace slang::sema {
 
 using namespace slang::hir;
+
+std::unique_ptr<HirExpr> Builtins::lower_split(std::unique_ptr<HirExpr> slice,
+                                               const ast::CallExpr& call, source::SourceSpan span) {
+  if (call.args.size() != 1) {
+    a_.report_once(Code::S0016, "'split_at' takes one number, the length of the first part", span);
+    return a_.error_expr(span);
+  }
+  // `v[..]` of a container that may change gives two parts that may change, as for an array.
+  if (auto* range = std::get_if<HirCall>(&slice->kind);
+      range != nullptr && !OperatorMethods::reading_operator(*range).empty()) {
+    const auto* lent = std::get_if<HirAddrOf>(&range->args[0]->kind);
+    if (lent != nullptr &&
+        find_read_only(a_.mod_.types, *a_.cur_fn_, lent->target.get()).writable())
+      OperatorMethods(a_).make_writable(*slice);
+  }
+  const TypeId part = slice->type;
+  HirCall split;
+  split.callee_name = "$slang_split_at";
+  split.args.push_back(std::move(slice));
+  split.args.push_back(a_.lower_expr(call.args[0], a_.mod_.types.usize_ty()));
+  return std::make_unique<HirExpr>(HirExpr{
+      .type = a_.mod_.types.intern_tuple({part, part}),
+      .span = span,
+      .kind = std::move(split),
+  });
+}
 
 std::unique_ptr<HirExpr> Builtins::lower_builtin_method(std::unique_ptr<HirExpr>& recv,
                                                         TypeId recv_ty, std::string_view method,
@@ -54,6 +82,8 @@ std::unique_ptr<HirExpr> Builtins::lower_builtin_method(std::unique_ptr<HirExpr>
         .kind = std::move(hc),
     });
   }
+  if (method == "split_at" && std::holds_alternative<SliceType>(a_.mod_.types.get(recv_ty).kind))
+    return lower_split(value_of(std::move(recv)), call, span);
   // Cutting text without stopping the program: `get`, `is_char_boundary` and `char_start` of `str`
   // are functions of `std.core`.
   if (std::holds_alternative<StrType>(a_.mod_.types.get(recv_ty).kind)) {

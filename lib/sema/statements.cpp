@@ -80,6 +80,8 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_var_decl(const ast::VarDeclStmt& 
     track_address_ = s.type == nullptr && cur_region_depth_ > 0 &&
                      std::holds_alternative<ast::AddrOfExpr>(s.init->kind);
     init = lower_expr(s.init, expected);
+    if (expected == kInvalidTypeId)
+      OperatorMethods(*this).take_mut(*init);
     final_ty = expected != kInvalidTypeId ? expected : init->type;
   } else {
     init = ZeroValues(*this).zero_value(expected, span);
@@ -120,6 +122,8 @@ std::unique_ptr<HirStmt> ModuleAnalyzer::lower_tuple_decl(const ast::VarDeclStmt
                                                           source::SourceSpan span) {
   auto init = lower_expr(s.init, kInvalidTypeId);
   const TypeId tup_ty = init->type;
+  if (tup_ty == mod_.types.error_ty())
+    return nullptr; // Reported already.
   const auto* tt = std::get_if<TupleType>(&mod_.types.get(tup_ty).kind);
   if (tt == nullptr || tt->elems.size() != s.tuple_names.size()) {
     diag_.report(Code::S0010,

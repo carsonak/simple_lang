@@ -321,8 +321,12 @@ std::unique_ptr<HirExpr> Calls::pass_receiver(std::unique_ptr<HirExpr> recv, con
   if (sig.param_types.empty())
     return recv;
   const TypeId self_ty = sig.param_types[0];
-  if (std::holds_alternative<PointerType>(a_.mod_.types.get(recv->type).kind))
+  if (std::holds_alternative<PointerType>(a_.mod_.types.get(recv->type).kind)) {
+    const auto* wanted = std::get_if<PointerType>(&a_.mod_.types.get(self_ty).kind);
+    if (wanted == nullptr || wanted->is_mut)
+      OperatorMethods(a_).take_mut(*recv);
     return a_.to_read_only(std::move(recv), self_ty);
+  }
   const auto* pt = std::get_if<PointerType>(&a_.mod_.types.get(self_ty).kind);
   if (pt == nullptr)
     return recv;

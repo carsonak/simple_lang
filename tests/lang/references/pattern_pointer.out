@@ -1,0 +1,11 @@
+Option![Plain].Some(Plain.{ hits: 2 })
+Option![Named].Some(Named.{ hits: 1, name: "ab" })
+Shape.Circle(3.0) Shape.Rect(2, 4) Shape.Text("t!") Shape.Circle(0.5)
+2 1
+t!
+106
+Option![i64].Some(6)
+2
+uv
+30
+2

@@ -119,6 +119,7 @@ void BorrowPass::visit_function(const HirFunction& fn) {
     has_task_[i] = power_of(fn.locals[i].type).has_task ? 1 : 0;
   }
   open_regions_.clear();
+  split_slices_.clear();
   unnamed_regions_.clear();
   for_each_expression(fn.body.get(), [this](const HirExpr& expr) {
     const auto* region = std::get_if<HirRegionExpr>(&expr.kind);
@@ -539,6 +540,10 @@ bool BorrowPass::shares_with(LocalId id, const Loan& made_from) const {
     return false;
   RefTypes own;
   collect_ref_types(fn_->locals[id].type, own);
+  // A list of tasks holds what they borrow, but nothing is stored there through the list.
+  if (!own.tasks.empty() && own.types.empty() && own.functions.empty() && !own.has_param &&
+      !own.has_untyped)
+    return false;
   const TypeId source = fn_->locals[made_from.id].type;
   if (made_from.kind == OriginKind::Outside && target_of(source).type == kInvalidTypeId) {
     RefTypes theirs;

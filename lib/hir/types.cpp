@@ -195,7 +195,7 @@ TypeId TypeTable::intern_function(FunctionType fn) {
   for (TypeId id = 0; id < types_.size(); ++id) {
     if (const auto* f = std::get_if<FunctionType>(&types_[id].kind)) {
       if (f->params == fn.params && f->ret == fn.ret && f->allocates == fn.allocates &&
-          f->is_suspending == fn.is_suspending) {
+          f->is_suspending == fn.is_suspending && f->is_sendable == fn.is_sendable) {
         return id;
       }
     }
@@ -379,7 +379,7 @@ std::string TypeTable::to_string(TypeId id) const {
           out += ')';
           return out;
         } else if constexpr (std::is_same_v<T, FunctionType>) {
-          std::string out = "fun(";
+          std::string out = t.is_sendable ? "@[coroutines(any)] fun(" : "fun(";
           for (std::size_t i = 0; i < t.params.size(); ++i) {
             if (i > 0)
               out += ", ";

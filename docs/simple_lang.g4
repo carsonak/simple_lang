@@ -130,7 +130,7 @@ typeRef
     | '[' ']' 'mut'? typeRef
     | '[' expr ']' typeRef
     | '(' (typeRef (',' typeRef)* ','?)? ')'
-    | 'fun' '(' (typeRef (',' typeRef)* ','?)? ')' ('->' typeRef)?
+    | directive* 'fun' '(' (typeRef (',' typeRef)* ','?)? ')' ('->' typeRef)?
     | qualifiedType
     ;
 

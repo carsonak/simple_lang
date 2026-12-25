@@ -23,7 +23,7 @@ public:
     // Without knowing where in the part the reference points, the field says nothing.
     if (!is_exact_)
       return;
-    if (length_ == steps_.size() || index >= kPointer) {
+    if (length_ == steps_.size() || index >= kSecondHalf) {
       is_exact_ = false;
       return;
     }
@@ -44,6 +44,18 @@ public:
   /// @brief Goes on to somewhere in the part, such as an element.
   void enter_somewhere() {
     is_exact_ = false;
+  }
+
+  /// @brief Goes on to one of the two parts into which a slice was split.
+  ///
+  /// They do not overlap, wherever the slice is, so this also says something about an inexact path:
+  /// only one slice that may change exists of a place at a time.
+  /// @param is_second `true` for the part after the cut.
+  void enter_half(bool is_second) {
+    if (length_ == steps_.size())
+      is_exact_ = false;
+    else
+      steps_[length_++] = is_second ? kSecondHalf : kFirstHalf;
   }
 
   /// @brief Returns whether two paths from the same place can lead to the same memory.
@@ -80,7 +92,9 @@ public:
 private:
   /// Longer ways are cut off there, so a loop that follows a list comes to an end.
   static constexpr std::size_t kMostSteps = 6;
-  static constexpr std::uint16_t kPointer = 0xFFFF; ///< The step through a pointer.
+  static constexpr std::uint16_t kPointer = 0xFFFF;    ///< The step through a pointer.
+  static constexpr std::uint16_t kFirstHalf = 0xFFFE;  ///< The step to what is before a cut.
+  static constexpr std::uint16_t kSecondHalf = 0xFFFD; ///< The step to what is after it.
 
   std::array<std::uint16_t, kMostSteps> steps_{};
   std::uint8_t length_ = 0;

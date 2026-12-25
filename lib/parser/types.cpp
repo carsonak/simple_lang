@@ -133,6 +133,13 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena) {
     });
   }
 
+  const auto marks = parse_attributes(arena);
+  if (!marks.empty() && !check(lexer::TokenKind::KwFun)) {
+    fail(Code::P0004,
+         support::format("expected a function type after the mark, found {}",
+                         lexer::describe(peek())),
+         peek().span);
+  }
   if (match(lexer::TokenKind::KwFun)) {
     expect(lexer::TokenKind::LParen, "'(' in function type");
     std::vector<const ast::TypeNode*> params;
@@ -147,7 +154,7 @@ const ast::TypeNode* Parser::parse_type(ast::BumpArena& arena) {
       ret = parse_type(arena);
     return arena.make<ast::TypeNode>(ast::TypeNode{
         .span = merge_span(start, previous().span),
-        .kind = ast::FunType{.params = arena.alloc_span(params), .ret = ret},
+        .kind = ast::FunType{.params = arena.alloc_span(params), .ret = ret, .attrs = marks},
     });
   }
 

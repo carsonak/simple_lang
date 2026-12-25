@@ -217,6 +217,8 @@ std::string NameLookup::near_member(TypeId owner, std::string_view member) const
   } else if (std::holds_alternative<StrType>(kind) || std::holds_alternative<SliceType>(kind) ||
              std::holds_alternative<ArrayType>(kind)) {
     near.offer("len");
+    if (std::holds_alternative<SliceType>(kind))
+      near.offer("split_at");
     if (std::holds_alternative<StrType>(kind))
       for (const std::string_view name : {"get", "is_char_boundary", "char_start"})
         near.offer(name);
