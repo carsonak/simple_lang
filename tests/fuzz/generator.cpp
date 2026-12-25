@@ -45,8 +45,8 @@ namespace {
 constexpr std::string_view kPrelude =
     R"(fun pick![T](first: bool, a: T, b: T) -> T { if first { return a; } return b; }
 fun larger![T: Numeric + Ord](a: T, b: T) -> T { if a > b { return a; } return b; }
-struct Both![A, B] { a: A; b: B; fun swap(self: *Self) -> Both![B, A] { return Both![B, A].{ a: self.b, b: self.a }; } }
-fun Both![A: Numeric + Ord, B].least(self: *Self, other: A) -> A { if self.a < other { return self.a; } return other; }
+struct Both![A: Copy, B: Copy] { a: A; b: B; fun swap(self: *Self) -> Both![B, A] { return Both![B, A].{ a: self.b, b: self.a }; } }
+fun Both![A: Numeric + Ord + Copy, B: Copy].least(self: *Self, other: A) -> A { if self.a < other { return self.a; } return other; }
 )";
 
 } // namespace

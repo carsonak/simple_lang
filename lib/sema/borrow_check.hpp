@@ -29,7 +29,11 @@ namespace slang::sema {
 ///   waits for, hold no references other than to constants.
 /// @param mod Module after the ownership pass.
 /// @param diag Sink for errors; each one is reported once.
-void check_borrows(hir::HirModule& mod, diag::DiagnosticEngine& diag);
+/// @param params_are_values Whether a type parameter stands for a type without references. So
+///   generic code is checked where it is written for all such types; an instance with a type that
+///   has some is checked by itself.
+void check_borrows(hir::HirModule& mod, diag::DiagnosticEngine& diag,
+                   bool params_are_values = false);
 
 } // namespace slang::sema
 

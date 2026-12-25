@@ -10,6 +10,7 @@
 
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,9 @@ struct HirModule {
   std::map<TypeId, std::vector<TypeId>> any_fits = {};
   std::vector<HirConst> consts;      ///< All compile-time constants.
   std::deque<HirFunction> functions; ///< All concrete & monomorphized functions.
+  /// Type parameters whose values count as owned now: `HirFunction::owned_params` of the function
+  /// that is being lowered or checked for moves, empty at all other times.
+  std::set<TypeId> owned_params = {};
 };
 
 /// @brief Tells whether the standard library declares something.

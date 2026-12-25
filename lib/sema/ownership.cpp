@@ -270,10 +270,12 @@ OwnershipPass::OwnershipPass(HirModule& mod, diag::DiagnosticEngine& diag)
 void OwnershipPass::run() {
   for (auto& fn : mod_.functions)
     visit_function(fn);
+  mod_.owned_params.clear();
 }
 
 void OwnershipPass::visit_function(HirFunction& fn) {
   fn_ = &fn;
+  mod_.owned_params = fn.owned_params;
   frames_.clear();
   for (auto& loc : fn.locals)
     loc.needs_drop = type_needs_drop(mod_, loc.type);

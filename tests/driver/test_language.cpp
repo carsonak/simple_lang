@@ -123,7 +123,7 @@ fun main() -> i32 {
 TEST_CASE("Writes through []mut T reach the lent array", "[driver][e2e][language]") {
   CHECK(run_std_program("slang_mut_slice_test", R"SL(import std.collections;
 
-fun fill![T](s: []mut T, value: T) {
+fun fill![T: Copy](s: []mut T, value: T) {
     for i <- 0..s.len() { s[i] = value; }
 }
 

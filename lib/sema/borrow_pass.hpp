@@ -36,7 +36,8 @@ public:
   /// @brief Prepares the check of one module.
   /// @param mod Module to check; must outlive the pass.
   /// @param diag Receives the errors.
-  BorrowPass(HirModule& mod, diag::DiagnosticEngine& diag);
+  /// @param params_are_values See check_borrows().
+  BorrowPass(HirModule& mod, diag::DiagnosticEngine& diag, bool params_are_values);
   /// @brief Checks every function of the module.
   void run();
 
@@ -590,6 +591,7 @@ private:
 
   HirModule& mod_;
   diag::DiagnosticEngine& diag_;
+  bool params_are_values_; ///< See check_borrows().
   std::unordered_map<std::string_view, HirFunction*> functions_;
   /// One error of a kind for each place in the program.
   std::set<std::tuple<Code, std::uint32_t, std::size_t, std::size_t>> reported_;

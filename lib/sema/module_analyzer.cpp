@@ -94,6 +94,10 @@ void ModuleAnalyzer::check_generics(std::span<const ast::Program* const> program
   check_types(
       mod_, [this](TypeId actual, TypeId expected) { return is_type_compatible(actual, expected); },
       diag_);
+  // What the bounds promise has to be enough for every type. The first pass takes each `T` without
+  // `Copy` for an owned value, the second takes all for copies, which patterns do not lend.
+  check_ownership(mod_, diag_);
+  check_borrows(mod_, diag_, true);
   pending_mono_funs_.resize(signature_work);
 }
 
@@ -268,6 +272,12 @@ void ModuleAnalyzer::lower_function(const std::string& canonical_name, const ast
   fn.is_instance = is_monomorphized || !type_env.empty();
   fn.ret_type = sig.ret_type;
   fn.span = decl->span;
+  for (const auto& [name, type] : type_env) {
+    if (is_type_param(type) && !has_bound(type, Bound::Copy) && !has_bound(type, Bound::Length))
+      fn.owned_params.insert(type);
+  }
+  // Loops and patterns are lowered differently for owned values.
+  mod_.owned_params = fn.owned_params;
 
   cur_unsafe_ = std::ranges::any_of(decl->attrs, [](const auto& a) { return a.name == "unsafe"; });
   cur_target_features_ = target_info_.features;
@@ -312,6 +322,7 @@ void ModuleAnalyzer::lower_function(const std::string& canonical_name, const ast
   fn.module = cur_module_prefix_;
   cur_module_prefix_.clear();
   cur_type_env_ = nullptr;
+  mod_.owned_params.clear();
   mod_.functions.push_back(std::move(fn));
 }
 

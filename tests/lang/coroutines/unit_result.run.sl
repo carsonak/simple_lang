@@ -2,7 +2,7 @@
 //@ matrix: level=0,3 workers=1,4
 // A function that waits and gives back a `()` that it has in a variable: the caller has no
 // place for a result.
-fun give_back![T](value: T) -> T { yield; const kept = value; yield; return kept; }
+fun give_back![T](value: T) -> T { yield; const kept = move value; yield; return kept; }
 fun nothing() {}
 fun of_task() -> () { const ended = wait cor nothing(); return ended; }
 fun main() {
