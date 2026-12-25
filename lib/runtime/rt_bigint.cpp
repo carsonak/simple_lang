@@ -392,6 +392,15 @@ SlangBigRat* slang_rt_bigrat_div(const SlangBigRat* a, const SlangBigRat* b) {
   return new SlangBigRat{.value = std::move(*res)};
 }
 
+SlangBigRat* slang_rt_bigrat_mod(const SlangBigRat* a, const SlangBigRat* b) {
+  auto res = a->value.checked_mod(b->value);
+  if (!res) {
+    slang_rt_panic("RT0001", "bigrat remainder by zero");
+    return new SlangBigRat{.value = slang::bigint::BigRat{}};
+  }
+  return new SlangBigRat{.value = std::move(*res)};
+}
+
 SlangBigRat* slang_rt_bigrat_neg(const SlangBigRat* a) {
   return new SlangBigRat{.value = -(a->value)};
 }
@@ -456,6 +465,15 @@ SlangBigFloat* slang_rt_bigfloat_div(const SlangBigFloat* a, const SlangBigFloat
   auto res = a->value.checked_div(b->value);
   if (!res) {
     slang_rt_panic("RT0001", "bigfloat division by zero");
+    return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
+  }
+  return handle_of(std::move(*res));
+}
+
+SlangBigFloat* slang_rt_bigfloat_mod(const SlangBigFloat* a, const SlangBigFloat* b) {
+  auto res = a->value.checked_mod(b->value);
+  if (!res) {
+    slang_rt_panic("RT0001", "bigfloat remainder by zero");
     return new SlangBigFloat{.value = slang::bigint::BigFloat{}};
   }
   return handle_of(std::move(*res));

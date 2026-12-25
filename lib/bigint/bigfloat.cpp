@@ -426,6 +426,28 @@ std::expected<BigFloat, BigIntError> BigFloat::checked_div(const BigFloat& rhs,
   return from_mantissa_exp(std::move(q), res_exp, p, mode);
 }
 
+std::expected<BigFloat, BigIntError> BigFloat::checked_mod(const BigFloat& rhs) const {
+  if (rhs.is_zero())
+    return std::unexpected(BigIntError::DivisionByZero);
+  const std::size_t precision = std::max(prec_, rhs.prec_);
+  const BigInt divisor = rhs.mantissa_.abs();
+  BigInt rest;
+  std::int64_t exp = 0;
+  if (exp_ >= rhs.exp_) {
+    // The exponents can be far apart, so the power of two is reduced on the way.
+    const BigInt power = BigInt(2).checked_pow_mod(BigInt(exp_ - rhs.exp_), divisor).value();
+    rest = (mantissa_.abs() * power).checked_mod(divisor).value();
+    exp = rhs.exp_;
+  } else if (magnitude() < rhs.magnitude()) {
+    return with_precision(precision);
+  } else {
+    const auto shift = static_cast<std::size_t>(rhs.exp_ - exp_);
+    rest = mantissa_.abs().checked_mod(divisor << shift).value();
+    exp = exp_;
+  }
+  return from_mantissa_exp(is_negative() ? -rest : std::move(rest), exp, precision);
+}
+
 std::expected<BigFloat, BigIntError> BigFloat::checked_sqrt() const {
   if (is_negative())
     return std::unexpected(BigIntError::DomainError);

@@ -167,6 +167,12 @@ public:
   [[nodiscard]] std::expected<BigFloat, BigIntError>
   checked_div(const BigFloat& rhs, RoundingMode mode = RoundingMode::NearestEven) const;
 
+  /// @brief Computes what is left of `*this / rhs` when the quotient is cut to a whole number. It
+  ///        has the sign of `*this`, and is exact, like `fmod`.
+  /// @param rhs Non-zero divisor.
+  /// @return The remainder in the higher of both precisions, or `DivisionByZero`.
+  [[nodiscard]] std::expected<BigFloat, BigIntError> checked_mod(const BigFloat& rhs) const;
+
   /// @brief Computes `sqrt(*this)` via quadratically convergent Newton-Raphson iteration.
   /// @return Rounded square root, or BigIntError::DomainError if negative.
   [[nodiscard]] std::expected<BigFloat, BigIntError> checked_sqrt() const;

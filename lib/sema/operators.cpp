@@ -206,8 +206,8 @@ bool ModuleAnalyzer::check_operands(ast::BinaryOp op, TypeId lhs, TypeId rhs,
                         (lhs == mod_.types.bool_ty() && op != Shl && op != Shr));
   } else if (op == Pow && lhs == mod_.types.bigint_ty()) {
     ok = mod_.types.is_integer(rhs);
-  } else if ((op == Pow || op == Mod) && is_big) {
-    ok = op == Mod && lhs == rhs && lhs == mod_.types.bigint_ty();
+  } else if (op == Pow && is_big) {
+    ok = false;
   } else {
     ok = lhs == rhs && mod_.types.is_numeric(lhs);
   }
