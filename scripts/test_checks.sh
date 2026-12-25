@@ -128,7 +128,7 @@ parts_without_a_job() {
   sed -i 's/style files docs/style files/' .github/workflows/checks.yml
   expect 1 "a short part that no job runs" scripts/lint_files.sh workflow
   fresh
-  sed -i 's/debug programs/debug/' .github/workflows/full.yml
+  sed -i 's/timing programs/timing/' .github/workflows/full.yml
   expect 1 "a part that no job of the full checks runs" scripts/lint_files.sh workflow
 }
 start parts_without_a_job
@@ -231,9 +231,9 @@ else
   echo "skipped the tests of the answers that lint.sh keeps: clang-tidy-cache is missing"
 fi
 
-# stages <0|1> <what> <pattern of the call that fails, or -> [NAME=value...]: runs the debug, gcc and
-# release parts of scripts/verify.sh, with programs in place of CMake and CTest that note how they
-# were called in build/calls
+# stages <0|1> <what> <pattern of the call that fails, or -> [NAME=value...]: runs the debug, timing,
+# gcc and release parts of scripts/verify.sh, with programs in place of CMake and CTest that note
+# how they were called in build/calls
 stages() {
   local want="$1" what="$2" fails="$3" status=0 name
   shift 3
@@ -248,7 +248,7 @@ stages() {
   : > build/calls
   # Without the settings of the run that this test may be a part of
   env -u SLANG_TEST_KEY -u QUICK -u KEEP_GOING -u STRICT PATH="$PWD/programs:$PATH" \
-    PARTS="debug gcc release" "$@" scripts/verify.sh -j 1 > build/output 2>&1 || status=$?
+    PARTS="debug timing gcc release" "$@" scripts/verify.sh -j 1 > build/output 2>&1 || status=$?
   if [[ "$status" != "$want" ]]; then
     printf 'test_checks.sh: verify.sh, %s: ended with %s instead of %s\n' "$what" "$status" "$want"
     cat build/output

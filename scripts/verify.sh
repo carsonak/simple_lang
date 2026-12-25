@@ -11,8 +11,9 @@
 #     style     the format of all code, scripts and settings
 #     files     mistakes in everything but C++: scripts, the workflow, data, Markdown
 #     docs      the documentation of the C++ code, with Doxygen
-#     debug     build with sanitizers, and its tests; then twice more those that may end in
-#               another way although nothing has changed
+#     debug     build with sanitizers, and its tests
+#     timing    by the debug build, twice more those tests that may end in another way although
+#               nothing has changed, with more of them at once than cores
 #     programs  compiled programs with --asan and --race, by the debug build
 #     portable  the runtime as other systems need it: with a malloc that aligns to 8 bytes, and
 #               type-checked as 32-bit code
@@ -47,7 +48,7 @@ logs="$PWD/build/verify"
 mkdir -p "$logs"
 export CXX="${CXX:-clang++-21}"
 failed=0
-full_parts="style files docs debug programs portable gcc release stress lint counts"
+full_parts="style files docs debug timing programs portable gcc release stress lint counts"
 short_parts="style files docs short short-language short-gcc lint"
 if [[ "${SHORT:-0}" == 1 ]]; then
   parts="${PARTS:-$short_parts}"
@@ -158,11 +159,15 @@ look_docs() { check "documentation" doxygen doxygen Doxyfile; }
 
 build_debug() { build debug; }
 
+test_debug() { run_tests debug "$key" debug-1 debug; }
+
+build_timing() { build debug; }
+
 # The repeated tests get the same key: what differs is only how the system schedules threads. There
-# are more of them at once than cores, since some mistakes only show on a busy machine.
-test_debug() {
+# are more of them at once than cores, since some mistakes only show on a busy machine. That takes
+# about 6 GB of memory, so this is a part of its own, which another machine can take.
+test_timing() {
   local run
-  run_tests debug "$key" debug-1 debug || return
   if [[ "${QUICK:-0}" == 1 ]]; then return; fi
   for run in 2 3; do
     run_tests debug "$key" "debug-$run" "debug, run $run of what depends on timing" \
