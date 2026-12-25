@@ -67,6 +67,7 @@ add_library(
     type_queries.cpp
     type_resolution.cpp
     unused_names.cpp
+    zero_needs.cpp
     zero_values.cpp
 )
 

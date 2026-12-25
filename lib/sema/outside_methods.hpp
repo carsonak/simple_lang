@@ -45,6 +45,12 @@ public:
   /// @return `true` if any owner generic parameter carries bounds.
   [[nodiscard]] static bool has_owner_bounds(const ast::FunDecl& method);
 
+  /// @brief Tells whether a method is only there for some arguments of its type: for those that
+  ///        meet the bounds written with it, and that have the zero values its body needs.
+  /// @param method Method declaration to inspect.
+  /// @return `true` if meets_owner_bounds() can say no.
+  [[nodiscard]] bool is_bounded(const ast::FunDecl& method) const;
+
   /// @brief Gives a method the type arguments under the names it uses.
   /// @param method Method written outside its type.
   /// @param declared Type parameters as the type names them.
@@ -56,7 +62,7 @@ public:
 
   /// @brief Checks the type arguments against the bounds of a method.
   /// @param method Canonical name of the method.
-  /// @param span Where to report a failure (`S0008`), if at all.
+  /// @param span Where to report a failure (`S0008`, `S0020`), if at all.
   /// @return `true` if all owner bounds are satisfied.
   bool meets_owner_bounds(const std::string& method, std::optional<source::SourceSpan> span);
 

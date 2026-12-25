@@ -7,6 +7,7 @@
 #include "generics.hpp"
 #include "module_analyzer.hpp"
 #include "operator_methods.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/types.hpp"
@@ -98,6 +99,10 @@ bool OutsideMethods::has_owner_bounds(const ast::FunDecl& method) {
                              [](const auto& g) { return !g.bounds.empty(); });
 }
 
+bool OutsideMethods::is_bounded(const ast::FunDecl& method) const {
+  return has_owner_bounds(method) || ZeroNeedCheck(a_).limits(method);
+}
+
 std::map<std::string, TypeId>
 OutsideMethods::rename_params(const ast::FunDecl& method,
                               std::span<const ast::GenericParam> declared,
@@ -115,7 +120,9 @@ bool OutsideMethods::meets_owner_bounds(const std::string& method,
   std::vector<TypeId> args;
   for (const auto& g : sig.ast->owner_generics)
     args.push_back(env.at(std::string(g.name)));
-  return Bounds(a_).check_generic_bounds(sig.ast->owner_generics, args, sig.module_prefix, span);
+  return Bounds(a_).check_generic_bounds(sig.ast->owner_generics, args, sig.module_prefix, span) &&
+         (!sig.ast->generics.empty() ||
+          ZeroNeedCheck(a_).are_met(ZeroUser{.function = sig.ast}, env, span));
 }
 
 std::string OutsideMethods::make_bounded_method(const std::string& method,

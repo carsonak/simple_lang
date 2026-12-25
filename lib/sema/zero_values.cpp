@@ -5,14 +5,18 @@
 
 #include "calls.hpp"
 #include "module_analyzer.hpp"
+#include "zero_needs.hpp"
 
+#include "slang/ast/declarations.hpp"
 #include "slang/ast/types.hpp"
 #include "slang/diag/codes.hpp"
 #include "slang/hir/expressions.hpp"
 #include "slang/support/format.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -23,11 +27,28 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-std::string ZeroValues::missing_zero(TypeId ty) const {
+std::string ZeroValues::missing_for_new(const std::string& ctor, const std::string& type_name,
+                                        std::set<TypeId>* open) const {
+  const ast::FunDecl& decl = *a_.fn_sigs_.at(ctor).ast;
+  if (std::ranges::any_of(decl.params, [](const auto& p) { return p.default_value == nullptr; }))
+    return support::format("'{}.new' needs arguments", type_name);
+  const auto env = a_.method_type_envs_.find(ctor);
+  if (env == a_.method_type_envs_.end())
+    return "";
+  const ZeroNeedCheck needs(a_);
+  auto lacking = needs.missing(ZeroUser{.function = &decl}, env->second, open);
+  for (std::size_t i = 0; !lacking && i < decl.params.size(); ++i)
+    lacking = needs.missing(ZeroUser{.function = &decl, .default_of = i}, env->second, open);
+  if (!lacking)
+    return "";
+  return support::format("'{}.new' starts with a '{}', and {}", type_name,
+                         a_.mod_.types.to_string(lacking->type), lacking->why);
+}
+
+std::string ZeroValues::missing_zero(TypeId ty, std::set<TypeId>* open) const {
   const auto& mod = a_.mod_;
-  const auto& fn_sigs = a_.fn_sigs_;
-  const auto inside = [this](std::string_view what, TypeId part) {
-    const std::string why = missing_zero(part);
+  const auto inside = [this, open](std::string_view what, TypeId part) {
+    const std::string why = missing_zero(part, open);
     return why.empty() ? why : support::format("{}: {}", what, why);
   };
   return std::visit(
@@ -39,17 +60,14 @@ std::string ZeroValues::missing_zero(TypeId ty) const {
           return k.length == 0 ? "" : inside("its elements", k.elem);
         } else if constexpr (std::is_same_v<T, TupleType>) {
           for (const TypeId el : k.elems) {
-            if (std::string why = missing_zero(el); !why.empty())
+            if (std::string why = missing_zero(el, open); !why.empty())
               return why;
           }
           return "";
         } else if constexpr (std::is_same_v<T, StructType>) {
-          if (const auto ctor = fn_sigs.find(support::format("{}.new", k.name));
-              ctor != fn_sigs.end()) {
-            const bool needs_args = std::ranges::any_of(
-                ctor->second.ast->params, [](const auto& p) { return p.default_value == nullptr; });
-            return needs_args ? support::format("'{}.new' needs arguments", k.name) : "";
-          }
+          if (const std::string ctor = support::format("{}.new", k.name);
+              a_.fn_sigs_.contains(ctor))
+            return missing_for_new(ctor, mod.types.to_string(ty), open);
           for (const auto& f : mod.structs[k.struct_id].fields) {
             if (std::string why = inside(support::format("field '{}'", f.name), f.type);
                 !why.empty())
@@ -69,7 +87,8 @@ std::string ZeroValues::missing_zero(TypeId ty) const {
                              std::is_same_v<T, AnyType> || std::is_same_v<T, UnionType>) {
           return support::format("there is no empty '{}'", mod.types.to_string(ty));
         } else {
-          // A type parameter is judged in each instance.
+          if (std::is_same_v<T, TypeParamType> && open != nullptr)
+            open->insert(ty);
           return "";
         }
       },
@@ -153,13 +172,16 @@ std::unique_ptr<HirExpr> ZeroValues::build_zero(TypeId ty, source::SourceSpan sp
 
 std::unique_ptr<HirExpr> ZeroValues::zero_value(TypeId ty, source::SourceSpan span) {
   if (const std::string why = missing_zero(ty); !why.empty()) {
+    ZeroNeedCheck(a_).note_mistake(span);
     a_.report_once(
         Code::S0020,
-        support::format("type '{}' has no zero value: {}", a_.mod_.types.to_string(ty), why), span,
+        support::format("type '{}' has no zero value: {}", a_.mod_.types.to_string(ty), why),
+        ZeroNeedCheck(a_).place_to_blame(span),
         "give it a value, or use an Option, which starts "
         "as None");
     return a_.error_expr(span);
   }
+  ZeroNeedCheck(a_).note_value(ty, span);
   return build_zero(ty, span);
 }
 

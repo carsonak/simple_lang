@@ -56,8 +56,10 @@ public:
   ///        that its function sees, not its caller.
   /// @param callee Signature of the function.
   /// @param index The parameter.
+  /// @param call Place of that call.
   /// @return Computed result.
-  std::unique_ptr<HirExpr> lower_default(const FnSig& callee, std::size_t index);
+  std::unique_ptr<HirExpr> lower_default(const FnSig& callee, std::size_t index,
+                                         source::SourceSpan call);
 
   /// @brief Declares the function that computes a default from the parameters before it, once, and
   ///        plans its body.

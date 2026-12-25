@@ -50,6 +50,8 @@ std::optional<Bound::Kind> builtin_bound(std::string_view name) {
     return Bound::Copy;
   if (name == "Word")
     return Bound::Word;
+  if (name == "Zero")
+    return Bound::Zero;
   return std::nullopt;
 }
 

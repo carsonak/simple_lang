@@ -33,6 +33,7 @@ struct Bound {
     Hash,
     Copy,
     Word,
+    Zero,   ///< `T()` gives a value; generic bodies need not write it.
     Length, ///< `N: usize`, an array length instead of a type.
     Interface
   };

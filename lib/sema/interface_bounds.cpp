@@ -8,6 +8,7 @@
 #include "outside_methods.hpp"
 #include "static_calls.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/hir/drop_info.hpp"
@@ -73,15 +74,20 @@ FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std
     const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(iface));
     params = declare_params(generics, names);
   }
-  if (!check_generic_bounds(sig.ast->generics, params, sig.module_prefix, std::nullopt)) {
-    problem = support::format("'{}' asks more of its type parameters than "
-                              "the interface promises",
-                              method);
-    return sig;
-  }
   auto env = a_.method_type_envs_.at(sig.name);
   for (std::size_t i = 0; i < params.size(); ++i)
     env[std::string(sig.ast->generics[i].name)] = params[i];
+  // The body may need a zero value that the interface does not promise.
+  std::set<TypeId> started;
+  const bool lacks_zero =
+      ZeroNeedCheck(a_).missing(ZeroUser{.function = sig.ast}, env, &started).has_value() ||
+      std::ranges::any_of(started, [this](TypeId t) { return !a_.has_bound(t, Bound::Zero); });
+  if (lacks_zero ||
+      !check_generic_bounds(sig.ast->generics, params, sig.module_prefix, std::nullopt)) {
+    problem = support::format("'{}' asks more of its type parameters than the interface promises{}",
+                              method, lacks_zero ? ", namely a zero value ('Zero')" : "");
+    return sig;
+  }
   const ScopedModulePrefix in_module(a_.cur_module_prefix_, sig.module_prefix);
   a_.resolve_fun_signature(sig, env, sig.owner_struct);
   return sig;
@@ -174,7 +180,7 @@ std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound
     const std::string name = support::format("{}.{}", owner, req.name);
     const auto found = a_.fn_sigs_.find(name);
     const bool exists = !owner.empty() && found != a_.fn_sigs_.end() &&
-                        (!OutsideMethods::has_owner_bounds(*found->second.ast) ||
+                        (!OutsideMethods(a_).is_bounded(*found->second.ast) ||
                          OutsideMethods(a_).meets_owner_bounds(name, std::nullopt));
     if (exists && found->second.is_generic && found->second.ast->generics.empty())
       OutsideMethods(a_).make_bounded_method(name, found->second.ast->span);

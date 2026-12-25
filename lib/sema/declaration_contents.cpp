@@ -135,7 +135,7 @@ ModuleAnalyzer::register_methods(const std::string& owner, const std::string& mo
         .owner_struct = owner,
         .module_prefix = mod_pref,
         // One with bounds of its own is made when it is first called.
-        .is_generic = !m->generics.empty() || OutsideMethods::has_owner_bounds(*m),
+        .is_generic = !m->generics.empty() || OutsideMethods(*this).is_bounded(*m),
     };
     auto env = m->owner.empty() ? type_env : OutsideMethods::rename_params(*m, generics, type_env);
     if (!sig.is_generic)
@@ -149,7 +149,7 @@ ModuleAnalyzer::register_methods(const std::string& owner, const std::string& mo
     // The language calls `fmt` and `repr` by itself when a value is printed, so an instance that
     // meets their bounds gets them now.
     if ((m->name == "fmt" || m->name == "repr") && m->generics.empty() &&
-        OutsideMethods::has_owner_bounds(*m) &&
+        OutsideMethods(*this).is_bounded(*m) &&
         std::ranges::none_of(
             type_env,
             [this](const auto& entry) { return Bounds(*this).mentions_param(entry.second); }) &&

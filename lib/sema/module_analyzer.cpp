@@ -14,6 +14,7 @@
 #include "syntax_queries.hpp"
 #include "type_check.hpp"
 #include "unused_names.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
@@ -58,7 +59,8 @@ ModuleAnalyzer::ModuleAnalyzer(std::string_view module_name, diag::DiagnosticEng
 
 HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
                               std::span<const ImportedModule> imports,
-                              std::span<const std::string> names_elsewhere) {
+                              std::span<const std::string> names_elsewhere, ZeroNeeds zero_needs) {
+  zero_needs_ = std::move(zero_needs);
   support::ScopedPhaseTimer timer(logger_, support::LogCategory::Sema, "analyze_module");
   cached_foreign_summaries_.clear();
   for (const auto& imp : imports) {
@@ -86,13 +88,14 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
   return std::move(mod_);
 }
 
-void ModuleAnalyzer::check_generics(std::span<const ast::Program* const> programs,
-                                    std::span<const ImportedModule> imports) {
+ZeroNeeds ModuleAnalyzer::check_generics(std::span<const ast::Program* const> programs,
+                                         std::span<const ImportedModule> imports) {
   pass1_index_symbols(programs, imports);
   const std::size_t signature_work = pending_mono_funs_.size();
   Bounds(*this).check_generic_types();
   Bounds(*this).check_generic_functions();
   Bounds(*this).check_concrete_defaults();
+  ZeroNeedCheck(*this).spread();
   check_types(
       mod_, [this](TypeId actual, TypeId expected) { return is_type_compatible(actual, expected); },
       diag_);
@@ -101,6 +104,7 @@ void ModuleAnalyzer::check_generics(std::span<const ast::Program* const> program
   check_ownership(mod_, diag_);
   check_borrows(mod_, diag_, true);
   pending_mono_funs_.resize(signature_work);
+  return std::move(zero_needs_);
 }
 
 void ModuleAnalyzer::pass2_lower_bodies() {

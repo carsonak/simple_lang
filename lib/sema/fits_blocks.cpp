@@ -57,7 +57,7 @@ void InterfaceValues::check_fits(const ast::FitsDecl& fits, const std::string& p
   if (bound->kind != Bound::Interface) {
     s.report_once(Code::S0008, "only an interface is fitted with a 'fits' block", fits.iface->span,
                   "the compiler decides by itself which types are "
-                  "'Numeric', 'Ord', 'Eq', 'Hash', 'Copy' or 'Word'");
+                  "'Numeric', 'Ord', 'Eq', 'Hash', 'Copy', 'Word' or 'Zero'");
     done();
     return;
   }

@@ -58,7 +58,7 @@ jobs:
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev
           - name: Clang, with sanitizers
-            parts: debug programs portable
+            parts: debug timing programs portable
             packages: >-
               clang-21 llvm-21-dev llvm-21-tools libclang-rt-21-dev g++-15 mold
               zlib1g-dev libxml2-dev libc6-dev-i386 lib32stdc++-15-dev
@@ -73,7 +73,7 @@ jobs:
             packages: *compilers
           - name: ARM, Clang with sanitizers
             machine: ubuntu-26.04-arm
-            parts: debug programs
+            parts: debug timing programs
             packages: *compilers
           - name: ARM, release
             machine: ubuntu-26.04-arm

@@ -9,6 +9,7 @@
 #include "module_analyzer.hpp"
 #include "outside_methods.hpp"
 #include "syntax_queries.hpp"
+#include "zero_needs.hpp"
 
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
@@ -91,8 +92,10 @@ std::vector<TypeId> Bounds::declare_params(std::span<const ast::GenericParam> ge
 
 void Bounds::check_body(const std::string& name, const ast::FunDecl* decl, const std::string& owner,
                         const std::map<std::string, TypeId>& env) {
-  if (decl->body != nullptr)
+  if (decl->body != nullptr) {
+    const ZeroNeedCheck::Scope noted(a_, ZeroUser{.function = decl}, env);
     a_.lower_function(name, decl, owner, env, false);
+  }
   check_defaults(name, decl, owner, env);
 }
 
@@ -104,6 +107,7 @@ void Bounds::check_defaults(const std::string& name, const ast::FunDecl* decl,
     const ast::Param& param = decl->params[i];
     if (param.default_value == nullptr)
       continue;
+    const ZeroNeedCheck::Scope noted(a_, ZeroUser{.function = decl, .default_of = i}, env);
     if (default_reads_params(*decl, i)) {
       const std::string computes = Calls(a_).declare_default(name, i);
       a_.lower_function(computes, a_.fn_sigs_.at(computes).ast, owner, env, false);
