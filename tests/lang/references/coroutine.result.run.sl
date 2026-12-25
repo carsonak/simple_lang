@@ -5,5 +5,6 @@ fun make() -> sync.Arc![sync.Mutex![i64]] { return sync.Arc(sync.Mutex(1)); }
 fun main() {
     const m = sync.Mutex(5);
     println(wait cor take(m.&));
-    println(wait cor take((wait cor make()).&.*.&));
+    const made = wait cor make();
+    println(wait cor take(made.*.&));
 }
