@@ -30,6 +30,9 @@ pub const NANOS_PER_HOUR: i64 = 3600000000000;
 /// `nanos`, `micros`, `millis`, `seconds`, `minutes`, and `hours`, and read
 /// with the methods of the same names, in whole units rounded towards zero.
 /// There is no `days`: a day is not always 24 hours.
+///
+/// It reaches 292 years in both directions. What would be longer becomes the
+/// longest, so a time limit that is too large never turns into one that is over.
 @[derive(Ord)]
 pub struct Duration {
     ns: i64;
@@ -53,19 +56,19 @@ pub struct Duration {
     }
 
     /// `n` times this length.
-    pub fun times(self: *Self, n: i64) -> Duration { return Duration.{ ns: self.ns * n }; }
+    pub fun times(self: *Self, n: i64) -> Duration { return nanos_times(self.ns, n); }
 
     /// The same length, going forward.
     pub fun abs(self: *Self) -> Duration {
         if self.ns < 0 {
-            return Duration.{ ns: -self.ns };
+            return -self.*;
         }
         return self.*;
     }
 
-    op +(self: *Self, other: *Self) -> Self { return Duration.{ ns: self.ns + other.ns }; }
-    op -(self: *Self, other: *Self) -> Self { return Duration.{ ns: self.ns - other.ns }; }
-    op -(self: *Self) -> Self { return Duration.{ ns: -self.ns }; }
+    op +(self: *Self, other: *Self) -> Self { return Duration.{ ns: limited_add(self.ns, other.ns) }; }
+    op -(self: *Self, other: *Self) -> Self { return Duration.{ ns: limited_sub(self.ns, other.ns) }; }
+    op -(self: *Self) -> Self { return Duration.{ ns: limited_sub(0, self.ns) }; }
 
     /// Writes the length as `1.5s`, `250ms`, `3us`, `12ns`, or `1h30m0s`.
     pub fun fmt(self: *Self, buf: *mut core.FmtBuf) {
@@ -124,18 +127,26 @@ fun write_fraction(buf: *mut core.FmtBuf, value: i64, unit: i64) {
     }
 }
 
+/// `a * b` nanoseconds, or the longest length in that direction.
+fun nanos_times(a: i64, b: i64) -> Duration {
+    if const Some(ns) = a.checked_mul(b) {
+        return Duration.{ ns: ns };
+    }
+    return Duration.{ ns: limit_towards((a < 0) != (b < 0)) };
+}
+
 /// `n` nanoseconds.
 pub fun nanos(n: i64) -> Duration { return Duration.{ ns: n }; }
 /// `n` microseconds.
-pub fun micros(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_MICRO }; }
+pub fun micros(n: i64) -> Duration { return nanos_times(n, NANOS_PER_MICRO); }
 /// `n` milliseconds.
-pub fun millis(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_MILLI }; }
+pub fun millis(n: i64) -> Duration { return nanos_times(n, NANOS_PER_MILLI); }
 /// `n` seconds.
-pub fun seconds(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_SECOND }; }
+pub fun seconds(n: i64) -> Duration { return nanos_times(n, NANOS_PER_SECOND); }
 /// `n` minutes.
-pub fun minutes(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_MINUTE }; }
+pub fun minutes(n: i64) -> Duration { return nanos_times(n, NANOS_PER_MINUTE); }
 /// `n` hours.
-pub fun hours(n: i64) -> Duration { return Duration.{ ns: n * NANOS_PER_HOUR }; }
+pub fun hours(n: i64) -> Duration { return nanos_times(n, NANOS_PER_HOUR); }
 
 /// Lets other coroutines run for at least `duration`. Returns at once when it is not
 /// above 0. Cancelling the coroutine ends its sleep.
@@ -165,44 +176,86 @@ pub struct Instant {
 
     /// The time from `earlier` to this instant; negative when `earlier` is later.
     pub fun since(self: *Self, earlier: Instant) -> Duration {
-        return Duration.{ ns: self.ns - earlier.ns };
+        return Duration.{ ns: limited_sub(self.ns, earlier.ns) };
     }
 
     /// The instant `d` later.
-    pub fun add(self: *Self, d: Duration) -> Instant { return Instant.{ ns: self.ns + d.ns }; }
+    pub fun add(self: *Self, d: Duration) -> Instant {
+        return Instant.{ ns: limited_add(self.ns, d.ns) };
+    }
 }
+
+/// The first and the last second of a `Timestamp`: -9999-01-01 00:00:00 and
+/// 9999-12-31 23:59:59 in UTC, the years of `Date`.
+const FIRST_SECOND: i64 = -377705116800;
+const LAST_SECOND: i64 = 253402300799;
 
 /// A moment in the world, in UTC, with nanoseconds. Leap seconds are not
 /// counted, as on Unix.
+///
+/// It reaches from the start of the year -9999 to the end of the year 9999. A
+/// moment that would lie outside becomes the first or the last one, so that
+/// "never expires" cannot turn into a date in the past.
 @[derive(Ord)]
 pub struct Timestamp {
-    ns: i64;
+    secs: i64; ///< Since 1970-01-01 00:00:00, rounded down.
+    part: i32; ///< Nanoseconds after `secs`, 0 to 999999999.
 
     /// Now, by the system's clock, which can be set and so jump.
-    pub fun now() -> Timestamp { return Timestamp.{ ns: wall_ns() }; }
+    pub fun now() -> Timestamp { return Timestamp.from_unix_nanos(wall_ns() as i128); }
 
     /// The moment `seconds` after 1970-01-01 00:00:00 UTC.
-    pub fun from_unix(seconds: i64) -> Timestamp {
-        return Timestamp.{ ns: seconds * NANOS_PER_SECOND };
+    pub fun from_unix(seconds: i64) -> Timestamp { return Timestamp.at(seconds, 0); }
+
+    /// The moment `nanos` nanoseconds after 1970-01-01 00:00:00 UTC. An `i64`
+    /// reaches only from 1677 to 2262, hence the wider type.
+    pub fun from_unix_nanos(nanos: i128) -> Timestamp {
+        const second = NANOS_PER_SECOND as i128;
+        var whole = nanos / second;
+        var part = nanos % second;
+        if part < 0 {
+            whole -= 1;
+            part += second;
+        }
+        // Kept in range before it becomes an `i64`.
+        if whole < FIRST_SECOND as i128 {
+            return Timestamp.at(FIRST_SECOND, 0);
+        }
+        if whole > LAST_SECOND as i128 {
+            return Timestamp.at(LAST_SECOND + 1, 0);
+        }
+        return Timestamp.at(whole as i64, part as i64);
     }
 
-    /// The moment `nanos` nanoseconds after 1970-01-01 00:00:00 UTC.
-    pub fun from_unix_nanos(nanos: i64) -> Timestamp { return Timestamp.{ ns: nanos }; }
+    /// The moment `part` nanoseconds, 0 to 999999999, after a second.
+    fun at(seconds: i64, part: i64) -> Timestamp {
+        if seconds < FIRST_SECOND {
+            return Timestamp.{ secs: FIRST_SECOND, part: 0 };
+        }
+        if seconds > LAST_SECOND {
+            return Timestamp.{ secs: LAST_SECOND, part: 999999999 };
+        }
+        return Timestamp.{ secs: seconds, part: part as i32 };
+    }
 
     /// Whole seconds since 1970-01-01 00:00:00 UTC, rounded down.
-    pub fun unix(self: *Self) -> i64 { return floor_div(self.ns, NANOS_PER_SECOND); }
+    pub fun unix(self: *Self) -> i64 { return self.secs; }
 
     /// Nanoseconds since 1970-01-01 00:00:00 UTC.
-    pub fun unix_nanos(self: *Self) -> i64 { return self.ns; }
+    pub fun unix_nanos(self: *Self) -> i128 {
+        return self.secs as i128 * NANOS_PER_SECOND as i128 + self.part as i128;
+    }
 
     /// The moment `d` later.
     pub fun add(self: *Self, d: Duration) -> Timestamp {
-        return Timestamp.{ ns: self.ns + d.ns };
+        return Timestamp.from_unix_nanos(self.unix_nanos() + d.ns as i128);
     }
 
-    /// The time from `earlier` to this moment.
+    /// The time from `earlier` to this moment, at most the longest `Duration`.
     pub fun since(self: *Self, earlier: Timestamp) -> Duration {
-        return Duration.{ ns: self.ns - earlier.ns };
+        const seconds = self.secs - earlier.secs;
+        const part = (self.part - earlier.part) as i64;
+        return nanos_times(seconds, NANOS_PER_SECOND) + Duration.{ ns: part };
     }
 
     /// The moment as text in `format`.
@@ -210,8 +263,8 @@ pub struct Timestamp {
         return format_timestamp(self.*, format);
     }
 
-    /// Reads a moment written in `format`. A `Timestamp` reaches from the
-    /// year 1677 to 2262; other years are an error.
+    /// Reads a moment written in `format`. One outside the years of a
+    /// `Timestamp` is an error.
     pub fun parse(text: str, format: Format = Format.Rfc3339) -> Result![Timestamp, ParseError] {
         return parse_timestamp(text, format);
     }
@@ -224,13 +277,13 @@ pub struct Timestamp {
 
     /// What a clock in UTC shows at this moment.
     pub fun utc(self: *Self) -> DateTime {
-        return DateTime.from_seconds(self.unix(), floor_mod(self.ns, NANOS_PER_SECOND));
+        return DateTime.from_seconds(self.secs, self.part as i64);
     }
 
     /// What a clock in `zone` shows at this moment.
     pub fun in_zone(self: *Self, zone: *Zone) -> DateTime {
         const offset = zone.offset_seconds(self.unix());
-        return DateTime.from_seconds(self.unix() + offset, floor_mod(self.ns, NANOS_PER_SECOND));
+        return DateTime.from_seconds(self.secs + offset, self.part as i64);
     }
 }
 
@@ -243,11 +296,20 @@ fun floor_div(a: i64, b: i64) -> i64 {
     return q;
 }
 
-/// `a % b` between 0 and `b - 1`, for `b > 0`.
-fun floor_mod(a: i64, b: i64) -> i64 {
-    const r = a % b;
-    if r < 0 {
-        return r + b;
+/// The smallest or the largest `i64`.
+fun limit_towards(negative: bool) -> i64 {
+    if negative {
+        return -9223372036854775807 - 1;
     }
-    return r;
+    return 9223372036854775807;
+}
+
+/// `a + b`, or the limit that it would pass.
+fun limited_add(a: i64, b: i64) -> i64 {
+    return a.checked_add(b).unwrap_or(limit_towards(b < 0));
+}
+
+/// `a - b`, or the limit that it would pass.
+fun limited_sub(a: i64, b: i64) -> i64 {
+    return a.checked_sub(b).unwrap_or(limit_towards(b > 0));
 }

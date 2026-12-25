@@ -14,7 +14,7 @@ fun Light.next(self: *Self) -> Light { return match self.* { Light.Red => Light.
 struct Pair![A, B] { a: A; b: B; }
 fun Pair![B, A].first(self: *Self) -> *B { return self.a.&; }
 fun Pair![A: Ord, B].is_below(self: *Self, other: *Self) -> bool { return self.a < other.a; }
-fun Pair![A: Ord, B].with![C](self: *Self, c: C) -> Pair![A, C] { return Pair![A, C].{ a: self.a, b: move c }; }
+fun Pair![A: Ord + Copy, B].with![C](self: *Self, c: C) -> Pair![A, C] { return Pair![A, C].{ a: self.a, b: move c }; }
 
 // `Plain` cannot be ordered, so its pairs have no `is_below`.
 struct Plain { n: i64; }

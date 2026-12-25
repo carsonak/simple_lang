@@ -41,6 +41,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -200,7 +201,7 @@ int Compilation::run_with_objects(const hir::HirModule& hir, codegen::EmitOption
 
 int Compilation::run_built(const hir::HirModule& hir, const codegen::EmitOptions& emit_opts,
                            const std::filesystem::path& directory) {
-  const auto exe = cached_executable(directory, buffer_.name(), "run");
+  const auto exe = cached_executable(directory, buffer_.name(), code_options());
   std::error_code ec;
   std::filesystem::create_directories(exe.parent_path(), ec);
 
@@ -212,6 +213,11 @@ int Compilation::run_built(const hir::HirModule& hir, const codegen::EmitOptions
     std::filesystem::remove(partial, ec);
     return status;
   }
+#if defined(__linux__)
+  // Opened before it gets its name: when another run replaces the file there, with an edited source
+  // for example, this one still starts what it built itself.
+  const int own = ::open(partial.c_str(), O_PATH | O_CLOEXEC);
+#endif
   std::filesystem::rename(partial, exe, ec);
   const std::filesystem::path& program = ec ? partial : exe;
   const std::string name(buffer_.name());
@@ -221,6 +227,10 @@ int Compilation::run_built(const hir::HirModule& hir, const codegen::EmitOptions
   args.push_back(nullptr);
   std::cout.flush();
   std::cerr.flush();
+#if defined(__linux__)
+  if (own >= 0)
+    ::fexecve(own, args.data(), environ); // returns only when it fails, as without /proc
+#endif
   ::execv(program.c_str(), args.data());
   return fail("run",
               support::format("cannot start {}: {}", program.string(), std::strerror(errno)));

@@ -59,6 +59,16 @@ using FunctionMayWait = std::function<bool(const std::string& name)>;
 /// @return `true` for `String`, the std containers, and aggregates that hold one by value.
 [[nodiscard]] bool type_needs_relocate(const HirModule& mod, TypeId id);
 
+/// @brief Reports whether a value of type @p id has a `*mut` or `[]mut` through which something can
+///        be reached that may own memory in a region.
+///
+/// What a container, a closure or an `Any` holds is not looked at.
+/// @param mod Module that owns the type table and nominal declarations.
+/// @param id Type to query.
+/// @return `true` for `*mut Vec![i64]`, `[]mut String`, and a pointer to an interface, whose type
+///   is not known.
+[[nodiscard]] bool type_lends_owners(const HirModule& mod, TypeId id);
+
 /// @brief Returns whether a value of a type holds a `*mut T` or `[]mut T`, directly or in a part.
 /// @param mod Module that owns the types.
 /// @param id Type to query.

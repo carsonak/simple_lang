@@ -359,16 +359,16 @@ std::filesystem::path cached_object(const std::filesystem::path& directory, cons
 }
 
 std::filesystem::path cached_executable(const std::filesystem::path& directory,
-                                        std::string_view program, std::string_view purpose) {
+                                        std::string_view program, std::string_view options) {
   std::error_code ec;
   const auto absolute = std::filesystem::absolute(program, ec);
   llvm::SHA256 hash;
-  feed(hash, purpose);
+  feed(hash, options);
   feed(hash, ec ? std::string(program) : absolute.string());
   std::string name;
   for (const std::uint8_t byte : hash.final())
     name += support::format("{:02x}", byte);
-  return directory / "objects" / purpose / name;
+  return directory / "objects" / "run" / name;
 }
 
 std::filesystem::path thin_cache(const std::filesystem::path& directory) {

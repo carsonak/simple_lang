@@ -2,8 +2,8 @@
 # one job for each group of parts: at most 15 minutes, but for clang-tidy after a large change.
 #
 # The full ones take about an hour: `mise run verify` on your own machine, or the workflow
-# `Full checks` by hand. Only they have UBSan, the fuzzers, the optimised build, and clang-tidy
-# for the sources that merely include something changed.
+# `Full checks`, each night or by hand. Only they have UBSan, the fuzzers, the optimised build, and
+# clang-tidy for the sources that merely include something changed.
 name: Checks
 
 on:

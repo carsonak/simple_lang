@@ -1,6 +1,7 @@
 /// @file std/sync/sync.sl
 /// @brief Atomic primitives, and Mutex, RwLock, Semaphore, and WaitGroup, which let other
 ///        coroutines run while one waits.
+import std.core;
 
 @[intrinsic("atomic_load")]
 fun __sync_load![T: Word](p: *T) -> T;
@@ -155,7 +156,7 @@ pub struct Mutex![T] {
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        return Mutex![T].{ handle: slang_rt_mutex_new(), value: move val };
+        return Mutex![T].{ handle: slang_rt_mutex_new(), value: core.out_of_regions(move val) };
     }
 
     /// Waits for the lock. Any number of holders of a `*Mutex` may call it;
@@ -239,7 +240,7 @@ pub struct RwLock![T] {
 
     @[unsafe]
     pub fun new(val: T) -> Self {
-        return RwLock![T].{ handle: slang_rt_rwlock_new(), value: move val };
+        return RwLock![T].{ handle: slang_rt_rwlock_new(), value: core.out_of_regions(move val) };
     }
 
     /// Waits until nobody writes.

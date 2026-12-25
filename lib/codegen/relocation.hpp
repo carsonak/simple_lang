@@ -66,7 +66,9 @@ public:
   /// @brief Prepares a value that goes to another task, or to where another task may find it.
   ///
   /// Regions are not made for several threads, and nobody knows whether the task ends before them.
-  /// So nothing of the value stays in any region, whichever function opened it.
+  /// So nothing of the value stays in any region, whichever function opened it. The same goes for
+  /// what the task is lent as `*mut` and could make larger: it is moved to the heap where it is,
+  /// which nobody else can see, as a `*mut` is the only way to its target.
   /// @param val Value being handed over.
   /// @param type Its type.
   /// @return The value, with all its memory on the heap.
@@ -130,6 +132,24 @@ public:
   /// @param from Input parameter.
   /// @param to Input parameter.
   void emit_relocate_members(TypeId type, llvm::Value* ptr, llvm::Value* from, llvm::Value* to);
+
+  /// @brief Returns `void(ptr value, ptr from)`, which moves everything to the heap that a value
+  ///        lends as `*mut`, see type_lends_owners().
+  /// @param type Type of the value.
+  /// @return The function, made once for each type.
+  llvm::Function* relocate_lent_glue(TypeId type);
+
+  /// @brief Emits the body of relocate_lent_glue().
+  /// @param type Type of the value.
+  /// @param ptr Its address.
+  /// @param from Region that is left.
+  void emit_relocate_lent(TypeId type, llvm::Value* ptr, llvm::Value* from);
+
+  /// @brief Moves what is at the end of a `*mut` to the heap, and what that lends in turn.
+  /// @param type Type of the target.
+  /// @param at Its address.
+  /// @param from Region that is left.
+  void relocate_target(TypeId type, llvm::Value* at, llvm::Value* from);
 
   /// @brief Emits `r.alloc(value)`: moves the value into the active region and has the region
   ///        destroy it when it ends.

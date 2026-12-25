@@ -1,5 +1,6 @@
-# Every check of `mise run verify`, side by side, when somebody starts it: on the page of the
-# workflow, or with `gh workflow run full.yml --ref <branch>`.
+# Every check of `mise run verify`, side by side: each night when main has changed since the last
+# one that passed, and when somebody starts it, on the page of the workflow or with
+# `gh workflow run full.yml --ref <branch>`.
 #
 # Left out: the instruction counts, which depend on the processor and so cannot be compared
 # between runners.
@@ -7,12 +8,39 @@ name: Full checks
 
 on:
   workflow_dispatch:
+  schedule:
+    # 01:17 UTC: runs at a full hour often start late
+    - cron: "17 1 * * *"
 
 permissions:
   contents: read
+  # To find the last run that passed
+  actions: read
 
 jobs:
+  # A commit that passed is not checked again at night
+  changed:
+    name: Is there anything new?
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow full.yml \
+              --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          fi
+          if [ "$passed" = 0 ]; then run=true; else run=false; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.machine || 'ubuntu-26.04' }}
     timeout-minutes: 180

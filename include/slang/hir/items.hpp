@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -153,6 +154,9 @@ struct HirFunction {
   bool is_suspending = false; ///< `true` when function may suspend (`$sync` + `$coro` dual entry).
   bool has_loop = false; ///< `true` when the body has a `for`: `cor` then starts a coroutine copy,
                          ///< which can stop inside it.
+  /// In the body of a generic function as it is written: the type parameters that no bound makes
+  /// `Copy`. A value of one may own something, so it is moved and never copied.
+  std::set<TypeId> owned_params;
   std::uint32_t work_bound = 0;   ///< Instructions that a call takes at most, or 0 when nothing
                                   ///< bounds them; see bound_work().
   std::vector<LocalId> params;    ///< Formal parameter local IDs.

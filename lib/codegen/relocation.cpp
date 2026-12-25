@@ -90,7 +90,11 @@ llvm::Value* Relocation::relocate_for_store(llvm::Value* val, TypeId type, const
 }
 
 llvm::Value* Relocation::relocate_for_other_task(llvm::Value* val, TypeId type) {
-  if (val == nullptr || !type_needs_relocate(e_.hir_, type))
+  if (val == nullptr)
+    return val;
+  const bool owns = type_needs_relocate(e_.hir_, type);
+  const bool lends = type_lends_owners(e_.hir_, type);
+  if (!owns && !lends)
     return val;
   llvm::IRBuilder<>& b = e_.builder_;
   llvm::AllocaInst* slot = e_.spill(val, "shared");
@@ -103,7 +107,10 @@ llvm::Value* Relocation::relocate_for_other_task(llvm::Value* val, TypeId type) 
   // The same number as `every_region()` in std.core.
   auto* every_region =
       llvm::ConstantExpr::getIntToPtr(llvm::Constant::getAllOnesValue(e_.size_ty_), e_.ptr_ty_);
-  emit_relocate_at(slot, type, every_region, llvm::ConstantPointerNull::get(e_.ptr_ty_));
+  if (owns)
+    emit_relocate_at(slot, type, every_region, llvm::ConstantPointerNull::get(e_.ptr_ty_));
+  if (lends)
+    b.CreateCall(relocate_lent_glue(type), {slot, every_region});
   b.CreateBr(done);
   b.SetInsertPoint(done);
   return b.CreateLoad(val->getType(), slot);
@@ -274,6 +281,88 @@ void Relocation::emit_relocate_members(TypeId type, llvm::Value* ptr, llvm::Valu
   } else if (const auto* ut = std::get_if<UnionType>(&kind)) {
     e_.emit_drop_variants(ptr, e_.lower_type(type), ut->members.size(), [&](std::size_t m) {
       member(e_.builder_.CreateStructGEP(e_.lower_type(type), ptr, 1), ut->members[m]);
+    });
+  }
+}
+
+llvm::Function* Relocation::relocate_lent_glue(TypeId type) {
+  if (const auto it = e_.relocate_lent_glue_.find(type); it != e_.relocate_lent_glue_.end())
+    return it->second;
+  return e_.emit_helper_fn(
+      support::format("__slang_relocate_lent_{}", e_.hir_.types.to_string(type)), e_.void_ty_,
+      {e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
+        e_.relocate_lent_glue_[type] = fn;
+        emit_relocate_lent(type, fn->getArg(0), fn->getArg(1));
+        e_.builder_.CreateRetVoid();
+      });
+}
+
+void Relocation::relocate_target(TypeId type, llvm::Value* at, llvm::Value* from) {
+  if (type_needs_relocate(e_.hir_, type))
+    emit_relocate_at(at, type, from, llvm::ConstantPointerNull::get(e_.ptr_ty_));
+  if (type_lends_owners(e_.hir_, type))
+    e_.builder_.CreateCall(relocate_lent_glue(type), {at, from});
+}
+
+void Relocation::emit_relocate_lent(TypeId type, llvm::Value* ptr, llvm::Value* from) {
+  llvm::IRBuilder<>& b = e_.builder_;
+  const auto member = [&](llvm::Value* at, TypeId t) {
+    if (type_lends_owners(e_.hir_, t))
+      b.CreateCall(relocate_lent_glue(t), {at, from});
+  };
+  const auto each = [&](llvm::Value* first, llvm::Value* count, TypeId elem, const auto& visit) {
+    llvm::Function* fn = b.GetInsertBlock()->getParent();
+    llvm::BasicBlock* before = b.GetInsertBlock();
+    auto* body = llvm::BasicBlock::Create(e_.ctx_, "each", fn);
+    auto* done = llvm::BasicBlock::Create(e_.ctx_, "each.done", fn);
+    llvm::Value* zero = llvm::ConstantInt::get(e_.size_ty_, 0);
+    b.CreateCondBr(b.CreateICmpEQ(count, zero), done, body);
+    b.SetInsertPoint(body);
+    llvm::PHINode* i = b.CreatePHI(e_.size_ty_, 2, "i");
+    i->addIncoming(zero, before);
+    visit(b.CreateGEP(e_.storage_type(elem), first, {i}));
+    llvm::Value* next = b.CreateAdd(i, llvm::ConstantInt::get(e_.size_ty_, 1));
+    i->addIncoming(next, b.GetInsertBlock());
+    b.CreateCondBr(b.CreateICmpEQ(next, count), done, body);
+    b.SetInsertPoint(done);
+  };
+  const auto& kind = e_.hir_.types.get(type).kind;
+  if (const auto* pointer = std::get_if<PointerType>(&kind)) {
+    llvm::Value* lent = b.CreateLoad(e_.lower_type(type), ptr);
+    if (std::holds_alternative<InterfaceType>(e_.hir_.types.get(pointer->pointee).kind)) {
+      b.CreateCall(e_.rt_fn("slang_rt_object_relocate"),
+                   {b.CreateExtractValue(lent, 1), b.CreateExtractValue(lent, 0), from,
+                    llvm::ConstantPointerNull::get(e_.ptr_ty_)});
+      return;
+    }
+    if (pointer->is_region_fat)
+      lent = b.CreateExtractValue(lent, 0);
+    relocate_target(pointer->pointee, lent, from);
+  } else if (const auto* slice = std::get_if<SliceType>(&kind)) {
+    llvm::Value* lent = b.CreateLoad(e_.lower_type(type), ptr);
+    each(b.CreateExtractValue(lent, 0), b.CreateExtractValue(lent, 1), slice->elem,
+         [&](llvm::Value* at) { relocate_target(slice->elem, at, from); });
+  } else if (const auto* st = std::get_if<StructType>(&kind)) {
+    const auto& fields = e_.hir_.structs[st->struct_id].fields;
+    for (unsigned i = 0; i < fields.size(); ++i)
+      member(b.CreateStructGEP(e_.struct_types_[st->struct_id], ptr, e_.member_slot(type, i)),
+             fields[i].type);
+  } else if (const auto* tuple = std::get_if<TupleType>(&kind)) {
+    for (unsigned i = 0; i < tuple->elems.size(); ++i)
+      member(b.CreateStructGEP(e_.lower_type(type), ptr, i), tuple->elems[i]);
+  } else if (const auto* array = std::get_if<ArrayType>(&kind)) {
+    each(ptr, llvm::ConstantInt::get(e_.size_ty_, array->length), array->elem,
+         [&](llvm::Value* at) { member(at, array->elem); });
+  } else if (const auto* en = std::get_if<EnumType>(&kind)) {
+    const auto& variants = e_.hir_.enums[en->enum_id].variants;
+    e_.emit_drop_variants(ptr, e_.lower_type(type), variants.size(), [&](std::size_t v) {
+      const auto& payload = variants[v].payload;
+      for (std::uint32_t i = 0; i < payload.size(); ++i)
+        member(e_.enum_payload_ptr(ptr, en->enum_id, static_cast<std::uint32_t>(v), i), payload[i]);
+    });
+  } else if (const auto* un = std::get_if<UnionType>(&kind)) {
+    e_.emit_drop_variants(ptr, e_.lower_type(type), un->members.size(), [&](std::size_t m) {
+      member(b.CreateStructGEP(e_.lower_type(type), ptr, 1), un->members[m]);
     });
   }
 }

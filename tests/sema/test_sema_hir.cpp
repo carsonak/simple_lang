@@ -290,7 +290,7 @@ TEST_CASE("A Result cannot be silently ignored", "[sema][diag]") {
 TEST_CASE("Generic bodies are checked where they are written", "[sema][diag][generics]") {
   // Nothing calls any of these.
   CHECK(error_codes("fun f![T](x: T) -> T { return y; }") == "S0006");
-  CHECK(error_codes("fun f![T](x: T) { const a: Nope = x; }") == "S0006");
+  CHECK(error_codes("fun f![T: Copy](x: T) { const a: Nope = x; }") == "S0006");
   CHECK(error_codes("fun f![T](x: T, y: T) -> bool { return x > y; }") == "S0028");
   CHECK(error_codes("fun f![T: Eq](x: T, y: T) -> bool { return x < y; }") == "S0028");
   CHECK(error_codes("fun f![T](x: T) -> T { return x + x; }") == "S0028");

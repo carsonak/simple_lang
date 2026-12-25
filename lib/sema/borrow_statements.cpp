@@ -20,6 +20,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace slang::sema {
 
@@ -169,6 +170,80 @@ void BorrowPass::check_one_coroutine(TypeId type, const Loans& loans, source::So
                           "go to another"
                         : "share a Mutex or atomics through a sync.Arc instead");
   }
+}
+
+void BorrowPass::report_lent_region(source::SourceSpan span) {
+  report(Code::S0043, "a region belongs to the coroutine that opened it", span,
+         "open a 'region' block inside of the task; what it returns is copied out of there");
+}
+
+void BorrowPass::check_region_stays(const PassedValue& value) {
+  const auto levels = levels_of(value.type, value.loans);
+  for (const Level& level : levels) {
+    if (std::ranges::any_of(level.refs.types, [this](TypeId ref) {
+          return target_of(ref).type == mod_.types.region_ty();
+        })) {
+      report_lent_region(value.expr->span);
+      return;
+    }
+  }
+
+  // Code generation takes what the task is lent out of the region, as far as types show it, and
+  // looks into a closure that is written where the task starts.
+  const auto* closure = std::get_if<HirClosure>(&value.expr->kind);
+  if (closure != nullptr && std::ranges::none_of(closure->captures, [this](const auto& captured) {
+        return value_hides_parts(captured->type);
+      }))
+    return;
+  const bool hides = std::ranges::any_of(levels, [this](const Level& level) {
+    return level.refs.has_untyped || !level.refs.functions.empty() ||
+           std::ranges::any_of(level.refs.types,
+                               [this](TypeId ref) { return type_lends_owners(mod_, ref); });
+  });
+  if (!hides || (type_lends_owners(mod_, value.type) && !value_hides_parts(value.type)))
+    return;
+  for (const Loan& l : value.loans) {
+    const bool is_region = l.kind == OriginKind::Region;
+    const bool may_grow = l.is_mut && l.kind == OriginKind::Local && l.id < fn_->locals.size() &&
+                          type_needs_relocate(mod_, fn_->locals[l.id].type);
+    if (!is_region && !may_grow)
+      continue;
+    report(
+        Code::S0043,
+        support::format("the task could take memory from the region of {}, which belongs to this "
+                        "coroutine",
+                        target_name(l)),
+        value.expr->span,
+        "the type does not show what the value leads to; write the closure where the task "
+        "starts, or pass the container itself");
+    return;
+  }
+}
+
+bool BorrowPass::value_hides_parts(TypeId type) const {
+  std::vector<TypeId> open{type};
+  std::set<TypeId> seen;
+  while (!open.empty()) {
+    const TypeId next = open.back();
+    open.pop_back();
+    if (!seen.insert(next).second)
+      continue;
+    for (const TypeId part : parts_by_value(mod_, next)) {
+      const auto& kind = mod_.types.get(part).kind;
+      if (std::holds_alternative<FunctionType>(kind) || std::holds_alternative<AnyType>(kind))
+        return true;
+      if (const auto* container = std::get_if<StructType>(&kind);
+          container != nullptr &&
+          std::ranges::any_of(mod_.structs[container->struct_id].type_args,
+                              [this](TypeId arg) { return type_lends_owners(mod_, arg); }))
+        return true;
+      if (const auto* pointer = std::get_if<PointerType>(&kind))
+        open.push_back(pointer->pointee);
+      else if (const auto* slice = std::get_if<SliceType>(&kind))
+        open.push_back(slice->elem);
+    }
+  }
+  return false;
 }
 
 void BorrowPass::remember_hidden(TypeId type, Loans& loans) {

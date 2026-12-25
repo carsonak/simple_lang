@@ -100,6 +100,21 @@ int run(const fs::path& dir) {
   return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
 }
 
+/// @brief Does `slangc run` in a process of its own, as an optimised program replaces the process
+///        that starts it.
+/// @param dir Directory of the program.
+/// @param level Optimisation level.
+/// @return Exit status of the program.
+int run_apart(const fs::path& dir, slang::codegen::OptLevel level) {
+  const pid_t child = ::fork();
+  if (child == 0)
+    ::_exit(build(dir, false, Command::Run, level).status);
+  int status = 0;
+  if (child < 0 || ::waitpid(child, &status, 0) != child)
+    return -1;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 } // namespace
 
 TEST_CASE("A build translates only what may have changed", "[driver][build]") {
@@ -416,6 +431,33 @@ TEST_CASE("run and optimised builds reuse modules too", "[driver][build]") {
   CHECK(changed.compiled.empty());
   CHECK(changed.reused == first.compiled);
   CHECK(run(dir) == 15);
+
+  ::unsetenv("SLANG_CACHE_DIR");
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("Runs with different options have an executable each", "[driver][build]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_build_cache_options");
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  ::setenv("SLANG_CACHE_DIR", (dir / "cache").c_str(), 1);
+  write(dir / "slang.toml", "[package]\nname = \"demo\"\n");
+  write(dir / "main.sl", "fun main() -> i64 { return 5; }\n");
+  const auto executables = [&] {
+    const fs::directory_iterator files(dir / "cache/objects/run", ec);
+    return std::distance(files, fs::directory_iterator{});
+  };
+
+  CHECK(run_apart(dir, slang::codegen::OptLevel::O1) == 5);
+  const auto first = executables();
+  CHECK(first == 1);
+  // The same options again replace the file, also for a changed source.
+  write(dir / "main.sl", "fun main() -> i64 { return 6; }\n");
+  CHECK(run_apart(dir, slang::codegen::OptLevel::O1) == 6);
+  CHECK(executables() == 1);
+  // Others leave it alone, as it may be starting right now.
+  CHECK(run_apart(dir, slang::codegen::OptLevel::O2) == 6);
+  CHECK(executables() == 2);
 
   ::unsetenv("SLANG_CACHE_DIR");
   fs::remove_all(dir, ec);

@@ -142,6 +142,24 @@ bool type_needs_relocate(const HirModule& mod, TypeId id) {
   });
 }
 
+bool type_lends_owners(const HirModule& mod, TypeId id) {
+  return any_part(mod, id, [&](TypeId part, std::vector<TypeId>& open) {
+    const auto& kind = mod.types.get(part).kind;
+    const auto* pointer = std::get_if<PointerType>(&kind);
+    const auto* slice = std::get_if<SliceType>(&kind);
+    TypeId target = kInvalidTypeId;
+    if (pointer != nullptr && pointer->is_mut)
+      target = pointer->pointee;
+    else if (slice != nullptr && slice->is_mut)
+      target = slice->elem;
+    if (target == kInvalidTypeId)
+      return false;
+    open.push_back(target);
+    return type_needs_relocate(mod, target) ||
+           std::holds_alternative<InterfaceType>(mod.types.get(target).kind);
+  });
+}
+
 std::string_view handle_drop_fn(const TypeTable& types, TypeId id) {
   return std::visit(
       [](const auto& k) -> std::string_view {
@@ -193,7 +211,7 @@ std::string_view handle_clone_fn(const TypeTable& types, TypeId id) {
 bool type_needs_drop(const HirModule& mod, TypeId id) {
   return any_part(mod, id, [&](TypeId part, auto&) {
     const auto* st = std::get_if<StructType>(&mod.types.get(part).kind);
-    return !handle_drop_fn(mod.types, part).empty() ||
+    return !handle_drop_fn(mod.types, part).empty() || mod.owned_params.contains(part) ||
            (st != nullptr && mod.structs[st->struct_id].implements_drop);
   });
 }

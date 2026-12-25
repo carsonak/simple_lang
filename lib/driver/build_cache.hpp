@@ -124,15 +124,18 @@ private:
 [[nodiscard]] std::filesystem::path cached_object(const std::filesystem::path& directory,
                                                   const std::string& key, bool bitcode = false);
 
-/// @brief Names the executable that `slangc run` or `slangc test` builds for a program, so that the
-///        next run overwrites it instead of adding one.
+/// @brief Names the executable that `slangc run` builds for a program, so that the next run with
+/// the
+///        same options overwrites it instead of adding one.
 /// @param directory The cache.
-/// @param program Path of the program's entry file, or what names the tests.
-/// @param purpose `run` or `test`, which make different executables.
+/// @param program Path of the program's entry file.
+/// @param options Every option that changes the executable, as text: runs that differ in one have
+/// an
+///        executable each.
 /// @return Where the executable goes, among the objects, so that trimming and cleaning see it.
 [[nodiscard]] std::filesystem::path cached_executable(const std::filesystem::path& directory,
                                                       std::string_view program,
-                                                      std::string_view purpose);
+                                                      std::string_view options);
 
 /// @brief Where ThinLTO keeps the machine code of modules it linked before.
 /// @param directory The cache.

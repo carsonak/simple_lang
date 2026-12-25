@@ -29,6 +29,9 @@ bool BorrowPass::lends_args(const HirCall& call) const {
   const std::string& name = call.callee_name;
   if (name.empty() || name == "$slang_drop" || name == "dbg" || name == "$slang_region_alloc")
     return false;
+  // Where a generic body is checked, the instances that it calls are not made.
+  if (params_are_values_ && name.contains(kInstanceMark))
+    return false;
   const auto it = functions_.find(name);
   return it == functions_.end() || it->second->is_extern || !it->second->intrinsic_name.empty();
 }
@@ -126,9 +129,13 @@ Loans BorrowPass::eval_kind(const HirExpr& expr, const HirCall& call) {
     }
   }
   if (call.is_coro_spawn) {
+    if (call.region_override != nullptr)
+      report_lent_region(call.region_override->span);
     for (const PassedValue& v : values) {
-      if (v.expr != nullptr)
-        check_one_coroutine(v.expr->type, v.loans, v.expr->span);
+      if (v.expr == nullptr)
+        continue;
+      check_one_coroutine(v.expr->type, v.loans, v.expr->span);
+      check_region_stays(v);
     }
     // The result leaves the task as well. A lock's guard, for one, belongs to the task that locked.
     if (const auto* task = std::get_if<TaskType>(&mod_.types.get(expr.type).kind))
@@ -410,6 +417,8 @@ void BorrowPass::check_kept_arguments(const HirExpr& expr, const HirInterfaceVal
   if (pointer == nullptr)
     return; // An `Owned` of an interface holds no references at all.
   const auto& kind = mod_.types.get(made.source_type).kind;
+  if (std::holds_alternative<TypeParamType>(kind))
+    return; // Its methods are known where the function is used, and checked for each such type.
   const auto* st = std::get_if<StructType>(&kind);
   const std::string& owner = st != nullptr ? st->name : std::get<EnumType>(kind).name;
   for (const HirInterfaceMethod& method : iface.methods) {

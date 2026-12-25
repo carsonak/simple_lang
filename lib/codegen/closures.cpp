@@ -4,6 +4,7 @@
 #include "cleanup.hpp"
 #include "coroutine_calls.hpp"
 #include "ir_emitter_impl.hpp"
+#include "relocation.hpp"
 
 #include "slang/hir/drop_info.hpp"
 #include "slang/hir/expressions.hpp"
@@ -76,7 +77,11 @@ llvm::Function* IrEmitter::capture_env_dtor(const HirClosure& e, llvm::StructTyp
 llvm::Value* IrEmitter::emit_closure(const HirClosure& e) {
   llvm::Value* env_ptr = llvm::ConstantPointerNull::get(ptr_ty_);
   if (!e.captures.empty()) {
-    const auto values = emit_operands(e.captures);
+    auto values = emit_operands(e.captures);
+    if (closure_starts_task_) {
+      for (std::size_t i = 0; i < values.size(); ++i)
+        values[i] = Relocation(*this).relocate_for_other_task(values[i], e.captures[i]->type);
+    }
     std::vector<llvm::Type*> fields;
     fields.reserve(e.captures.size());
     for (const auto& capture : e.captures)

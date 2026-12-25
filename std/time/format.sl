@@ -304,11 +304,10 @@ fun parse_timestamp(text: str, format: Format) -> Result![Timestamp, ParseError]
             }
         },
     }
-    // A `Timestamp` reaches from 1677 to 2262.
-    if not r.ok or not r.done() or seconds > 9223372035 or seconds < -9223372036 {
+    if not r.ok or not r.done() or seconds < FIRST_SECOND or seconds > LAST_SECOND {
         return Result![Timestamp, ParseError].Err(ParseError.{ at: r.at });
     }
-    return Result.Ok(Timestamp.from_unix_nanos(seconds * NANOS_PER_SECOND + nanos));
+    return Result.Ok(Timestamp.at(seconds, nanos));
 }
 
 /// -1 for a minus sign, else 1.

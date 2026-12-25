@@ -27,7 +27,8 @@ namespace slang::sema {
 
 using namespace slang::hir;
 
-BorrowPass::BorrowPass(HirModule& mod, diag::DiagnosticEngine& diag) : mod_(mod), diag_(diag) {
+BorrowPass::BorrowPass(HirModule& mod, diag::DiagnosticEngine& diag, bool params_are_values)
+    : mod_(mod), diag_(diag), params_are_values_(params_are_values) {
   for (auto& fn : mod_.functions)
     functions_.emplace(fn.name, &fn);
 }
@@ -145,7 +146,11 @@ void BorrowPass::visit_function(const HirFunction& fn) {
 }
 
 bool BorrowPass::holds_reference(TypeId type) const {
-  return type_holds_reference(mod_, type);
+  if (!params_are_values_)
+    return type_holds_reference(mod_, type);
+  RefTypes refs;
+  collect_ref_types(type, refs);
+  return refs.any || !refs.types.empty();
 }
 
 bool BorrowPass::holds_ref_local(LocalId id) const {
@@ -611,8 +616,8 @@ void BorrowPass::check_call_conflicts(const std::vector<PassedValue>& values,
   }
 }
 
-void check_borrows(hir::HirModule& mod, diag::DiagnosticEngine& diag) {
-  BorrowPass(mod, diag).run();
+void check_borrows(hir::HirModule& mod, diag::DiagnosticEngine& diag, bool params_are_values) {
+  BorrowPass(mod, diag, params_are_values).run();
 }
 
 } // namespace slang::sema
