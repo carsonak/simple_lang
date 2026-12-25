@@ -1,5 +1,4 @@
 //@ rule: coroutine.fair
-//@ timeout: 10
 //@ matrix: workers=1,2,4,64 monitor=on,off
 //@ matrix: workers=1 seed=1,2,3
 import std.sync;

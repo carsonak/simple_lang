@@ -1,5 +1,4 @@
 //@ rule: coroutine.main_ends
-//@ timeout: 10
 //@ matrix: workers=1,2,4,64 monitor=on,off
 
 fun forever() { for { yield; } }

@@ -42,7 +42,7 @@ The name says what must happen:
 
 | Name | Must |
 | --- | --- |
-| `x.ok.sl` | compile without an error or a warning |
+| `x.ok.sl` | compile without an error or a warning, and with a `main` also run to its end and exit with `//@ exit: n` (0 without it); what it prints is not compared |
 | `x.reject.sl` | give exactly the codes marked `//~ S0041`, on exactly those lines (`//~^` means the line above) |
 | `x.trap.sl` | stop with the code in `//@ trap: RT0010` |
 | `x.run.sl` | run, print what is in `x.out`, and exit with `//@ exit: n` (0 without it) |
@@ -51,7 +51,7 @@ The name says what must happen:
 
 - `.run` and `.trap` run twice, in the compiler's process and as an executable built with `-O3`, and must behave the same. The executable of a `.trap` is built with `--overflow-checks`; that of a `.run` is not, so a `.run` that relies on either way shows it.
 - Beside every rejected or trapping program stands the nearest one that works: the names are equal up to the first dot.
-- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, `timeout` (30 seconds without it), `matrix`, and `processor` (both below).
+- Header lines are `//@ rule: id`, `args`, `stdin`, `flags`, `exit`, `trap`, `timeout` (120 seconds without it, which leaves room for a machine that is busy; set it only where a program needs longer), `matrix`, and `processor` (both below).
 - A process that reaches the time limit fails the test at once. It is never started again to see whether it passes then.
 - `SLANG_BLESS=1` rewrites the `.out` files. Expected codes are only changed by hand.
 - One mistake should give one error. An error that is not marked fails the test.
@@ -119,7 +119,7 @@ What to keep in mind for a new test:
 
 ## Examples in documents
 
-`slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `test` (given to `slangc test`), `file=shapes/area.sl` (a file of the next example, which is then the `main.sl` of a project), or `ignore=reason`. A block marked `text output` after it is the expected output.
+`slang_lang_tests --examples <paths>` compiles every block marked `slang` of Markdown files and of the `///` comments of `.sl` files. A mark after the language says what must happen: `reject=S0041`, `run`, `trap=RT0010`, `exit=1` (accepted, and its `main` ends with this status), `test` (given to `slangc test`), `file=shapes/area.sl` (a file of the next example, which is then the `main.sl` of a project), or `ignore=reason`. A block marked `text output` after it is the expected output.
 
 ## Tests written in simple_lang
 
@@ -145,8 +145,8 @@ System packages of LLVM 21 ship with assertions disabled. To verify coroutine lo
 
 `tests/fuzz` checks programs that nobody wrote, in four ways:
 
-- `programs`: a generator makes valid programs, which must be accepted, print the same at `-O0` and `-O3`, and run clean with `--asan`. A change that adds a feature to the language adds it to `generator.cpp`.
-- `references`: a generator writes statements that make, store, and use references, pass them through containers, closures and tasks, and change what they point to. It keeps those that the compiler accepts. The program must then not touch freed memory (`--asan`), and print the same at `-O0` and `-O3`; stopping with the same `RTxxxx` is fine. A finding here is a hole in the checks of references. The tables in `references.cpp` list the statements; `slang_fuzz_replay references --random=500 --unused` names those that never came up.
+- `programs`: a generator makes valid programs, which must be accepted, print the same at `-O0` and `-O3`, and run clean with `--asan`. A change that adds a feature to the language should add it to `generator.cpp`; nothing checks that yet, and `finally`, `select`, closures with captures in tasks, and numbers over 128 bits are still missing.
+- `references`: a generator writes statements that make, store, and use references, pass them through containers and closures, and change what they point to. It keeps those that the compiler accepts. The program must then not touch freed memory (`--asan`), and print the same at `-O0` and `-O3`; stopping with the same `RTxxxx` is fine. A finding here is a hole in the checks of references. The tables in `references.cpp` list the statements; `slang_fuzz_replay references --random=500 --unused` names those that never came up.
 - `rejected`: one known mistake, such as a use after `move`, is put into a program of the first generator, at any statement and inside up to four constructs (a closure in a loop of a generic function). The compiler must report the right code on the right line and nothing else, and accept the program without the mistake. A change that adds a rule adds a way to break it to `mistakes.cpp`.
 - `frontend`: the tokens of programs from `tests/lang` are changed. The compiler may reject the result, but must not crash, hang, take memory without end, or make invalid IR. An error that comes first after sema is a failure. The replay also counts which stage rejected how many.
 

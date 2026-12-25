@@ -55,7 +55,9 @@ struct LangTest {
   std::filesystem::path input = {};    ///< `stdin:` file, or empty.
   std::string trap = {};               ///< `trap:` code.
   int exit_status = 0;                 ///< `exit:` status.
-  std::chrono::seconds timeout{30};    ///< `timeout:` of each process.
+  /// `timeout:` of each process. It only has to end a hang: on a small machine that has run out of
+  /// memory for its file cache, a program of one second was seen to wait 25 s for the disk.
+  std::chrono::seconds timeout{120};
   std::vector<Setting> matrix = {};    ///< `matrix:` settings of further runs.
   std::string processor = {};          ///< `processor:` that it is about; empty for any.
   bool is_test_files = false;          ///< Compiled and run with `slangc test`.
@@ -112,7 +114,8 @@ struct TestList {
 /// The words after "slang" on the first line of a block say what it must do: `reject=S0041,S0042`
 /// gives exactly these codes, `run` runs to its end and prints what a block "text output" after it
 /// shows, `trap=RT0010` stops with that code, `test` is a test file whose tests pass, and
-/// `ignore=reason` is left out. Without any it compiles. `file=shapes/area.sl` is a file of the
+/// `ignore=reason` is left out. Without any it compiles, and with a `main` also ends with status
+/// 0, or with that of `exit=1`. `file=shapes/area.sl` is a file of the
 /// next example that has no such mark, which is then the `main.sl` of a project.
 /// @param path A Markdown file, or a `.sl` file with examples in its `///`
 ///             comments.

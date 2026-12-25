@@ -1,5 +1,4 @@
 //@ rule: coroutine.main_ends
-//@ timeout: 10
 //@ matrix: workers=1,2,4,64 monitor=on,off
 
 /// Prints when it is destroyed.

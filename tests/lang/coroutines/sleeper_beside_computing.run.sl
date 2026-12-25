@@ -1,5 +1,4 @@
 //@ rule: coroutine.fair
-//@ timeout: 20
 //@ matrix: workers=1,4 level=0,2
 import std.collections;
 import std.time;
