@@ -11,6 +11,10 @@
 
 namespace slang::driver {
 
+/// @brief Folder with `std` and the runtime of an installed `slangc`, seen from the one that
+///        `slangc` is in. As in `cmake/install.cmake`.
+inline constexpr std::string_view kInstalledFiles = "../lib/slang";
+
 /// @brief Returns the directory of the running `slangc`.
 /// @return The directory, or an empty path when the system does not tell.
 [[nodiscard]] std::filesystem::path get_self_exe_dir();

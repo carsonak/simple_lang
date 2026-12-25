@@ -25,6 +25,25 @@
     └── lang/               # Programs that say in comments what must happen
 ```
 
+## Install
+
+With the prerequisites above, and `clang++` or `g++` to link programs:
+
+```bash
+CXX=clang++-21 cmake --preset release -DSIMPLE_LANG_ENABLE_TESTING=OFF
+cmake --build --preset release
+cmake --install release --component slangc --prefix ~/.local
+```
+
+This makes `~/.local/bin/slangc` and `~/.local/lib/slang`, which holds the standard library and the runtime. `slangc` finds them from where it is, so both can be moved together. It still needs the shared library of LLVM 21. When `~/.local/bin` is in your `PATH`, try it:
+
+```bash
+echo 'fun main() { println("Hello!"); }' > hello.sl
+slangc run hello.sl
+```
+
+To remove it, delete `~/.local/bin/slangc` and `~/.local/lib/slang`.
+
 ## Building, Testing & Benchmarking
 
 ```bash
@@ -92,5 +111,6 @@ Start with [the guide](docs/guide/first_program.md). [The table of contents](doc
 - [Consolidated Language Specification](docs/specification.md)
 - [Memory Model & Coroutines Architecture](docs/memory_and_coroutines.md)
 - [How simple_lang is tested](docs/testing.md)
+- [How to contribute](CONTRIBUTING.md)
 - [Compiler Architecture & Bootstrap Roadmap](docs/architecture_and_bootstrap.md)
 - [ANTLR4 Formal Grammar](docs/simple_lang.g4)

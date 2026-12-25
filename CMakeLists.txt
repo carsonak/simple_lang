@@ -28,6 +28,7 @@ include(cmake/precompiled_headers.cmake)
 
 add_subdirectory(lib)
 add_subdirectory(tools)
+include(cmake/install.cmake)
 
 if(SIMPLE_LANG_ENABLE_TESTING OR SIMPLE_LANG_ENABLE_BENCHMARKS OR SIMPLE_LANG_ENABLE_FUZZING)
     enable_testing()
