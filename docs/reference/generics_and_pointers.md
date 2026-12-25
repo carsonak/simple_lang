@@ -13,7 +13,7 @@
   1. Postfix: `call()`, `@(opts)(args)`, `[idx]`, `.*`, `.&`, `.&mut`, `.field`, `?`
   2. Prefix unary: `-`, `+`, `~`, `not`, `cor`, `wait`, `move`
   3. Type cast: `x as T`
-  4. Exponentiation: `**` (right-associative)
+  4. Exponentiation: `**` (right-associative). A sign in front of a power needs parentheses, `-(a ** b)` or `(-a) ** b`, since both readings are common (`P0020`). <!-- rule: expr.power -->
   5. Multiplicative: `*`, `/`, `%` (integer `/` and `%` truncate toward zero)
   6. Additive: `+`, `-`
   7. Bitwise shifts: `<<`, `>>`

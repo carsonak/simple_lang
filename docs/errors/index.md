@@ -39,6 +39,7 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [P0017](P0017.md) | '...' that cannot stand here |
 | [P0018](P0018.md) | operator that a type cannot define |
 | [P0019](P0019.md) | program nested too deeply |
+| [P0020](P0020.md) | sign in front of a power |
 
 ## Modules
 

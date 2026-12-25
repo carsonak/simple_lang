@@ -113,10 +113,28 @@ std::optional<ast::UnaryOp> prefix_operator(lexer::TokenKind kind) noexcept {
   }
 }
 
+/// @brief Writes a token that is a sign in front of a number.
+/// @param kind The token.
+/// @return `-`, `+` or `~`, or nothing for other tokens.
+std::string_view sign_text(lexer::TokenKind kind) noexcept {
+  switch (kind) {
+  case lexer::TokenKind::Minus:
+    return "-";
+  case lexer::TokenKind::Plus:
+    return "+";
+  case lexer::TokenKind::Tilde:
+    return "~";
+  default:
+    return {};
+  }
+}
+
 } // namespace
 
 const ast::Expr* Parser::parse_expr(ast::BumpArena& arena, int min_bp) {
   const Nesting level(*this);
+  const std::string_view sign = sign_text(peek().kind);
+  const auto start = peek().span.start;
   const ast::Expr* lhs = parse_prefix(arena);
   lhs = parse_postfix(arena, lhs);
 
@@ -155,6 +173,12 @@ const ast::Expr* Parser::parse_expr(ast::BumpArena& arena, int min_bp) {
     if (!info.has_value() || info->left_bp < min_bp)
       break;
 
+    // Mathematics reads `-2 ** 2` as `-(2 ** 2)`, and other languages as `(-2) ** 2`.
+    if (!sign.empty() && info->op == ast::BinaryOp::Pow) {
+      diag_.report(Code::P0020,
+                   support::format("'{0}a ** b' can mean '({0}a) ** b' or '{0}(a ** b)'", sign),
+                   merge_span(start, peek().span), "write the parentheses");
+    }
     advance();
     const ast::Expr* rhs = parse_expr(arena, info->right_bp);
     lhs = arena.make<ast::Expr>(ast::Expr{

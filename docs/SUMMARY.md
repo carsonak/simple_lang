@@ -61,6 +61,7 @@
     - [P0017: '...' that cannot stand here](errors/P0017.md)
     - [P0018: operator that a type cannot define](errors/P0018.md)
     - [P0019: program nested too deeply](errors/P0019.md)
+    - [P0020: sign in front of a power](errors/P0020.md)
     - [M0001: imported module not found](errors/M0001.md)
     - [M0002: modules that import each other](errors/M0002.md)
     - [S0001: name declared twice](errors/S0001.md)
