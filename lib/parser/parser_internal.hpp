@@ -4,10 +4,15 @@
 #ifndef SLANG_LIB_PARSER_PARSER_INTERNAL_HPP
 #define SLANG_LIB_PARSER_PARSER_INTERNAL_HPP
 
+#include "slang/ast/arena.hpp"
+#include "slang/ast/operators.hpp"
+#include "slang/ast/statements.hpp"
+#include "slang/lexer/token.hpp"
 #include "slang/source/source_buffer.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace slang::parser {
@@ -22,6 +27,21 @@ inline source::SourceSpan merge_span(source::SourceLocation start,
   const std::size_t len = end_off > start.offset ? (end_off - start.offset) : 1;
   return source::SourceSpan{start, len};
 }
+
+/// @brief Puts a statement into the tree.
+/// @param arena Keeps the statement.
+/// @param span What it covers in the source.
+/// @param kind What it does.
+/// @return The statement.
+inline const ast::Stmt* make_stmt(ast::BumpArena& arena, source::SourceSpan span,
+                                  const ast::Stmt::Kind& kind) {
+  return arena.make<ast::Stmt>(ast::Stmt{.span = span, .kind = kind});
+}
+
+/// @brief Finds the assignment that a token stands for.
+/// @param kind Kind of the token.
+/// @return The operator, or nothing when the token assigns nothing.
+std::optional<ast::AssignOp> assignment_operator(lexer::TokenKind kind) noexcept;
 
 /// @brief Decodes the first UTF-8 scalar code point from @p utf8.
 /// @param utf8 Valid UTF-8 encoded character bytes.

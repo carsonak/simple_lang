@@ -5,6 +5,7 @@ add_library(
     declarations.cpp
     expressions.cpp
     literals.cpp
+    loops.cpp
     parser.cpp
     statements.cpp
     type_declarations.cpp

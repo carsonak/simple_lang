@@ -8,6 +8,7 @@
 #include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/operators.hpp"
+#include "slang/ast/statements.hpp"
 #include "slang/diag/diagnostic.hpp"
 #include "slang/lexer/token.hpp"
 #include "slang/source/source_buffer.hpp"
@@ -189,7 +190,30 @@ private:
   const ast::BlockStmt* parse_block(ast::BumpArena& arena, std::string_view label = {});
   const ast::Stmt* parse_stmt(ast::BumpArena& arena);
   const ast::Stmt* parse_var_decl(ast::BumpArena& arena, bool require_semicolon = true);
+  /// @brief Parses `fun name(...) { ... }` inside a function: a constant that holds a closure.
+  const ast::Stmt* parse_local_function(ast::BumpArena& arena);
+  /// @brief Parses `:label` and the loop, block, `if`, `match` or `region` that has it.
+  const ast::Stmt* parse_labeled_stmt(ast::BumpArena& arena);
+  /// @brief Parses a `:label` if one stands here.
+  /// @return Its name, or nothing.
+  std::string_view parse_label(ast::BumpArena& arena);
+  const ast::Stmt* parse_return(ast::BumpArena& arena);
+  /// @brief Parses `break`, `continue` or `yield`.
+  const ast::Stmt* parse_jump(ast::BumpArena& arena);
+  /// @brief Parses a statement that begins with an expression: a call, an assignment, or a send.
+  const ast::Stmt* parse_expr_stmt(ast::BumpArena& arena);
+
   const ast::Stmt* parse_for_stmt(ast::BumpArena& arena, std::string_view label = {});
+  /// @brief Parses what stands between `for` and the body.
+  ast::ForStmt::Clause parse_loop_clause(ast::BumpArena& arena);
+  /// @brief Parses `item <- items`, `i, item <- items`, or `i <- 0..n` with or without a step.
+  ast::ForRange parse_loop_over(ast::BumpArena& arena);
+  /// @brief Parses the rest of `for init; condition; step`.
+  /// @param init What runs before the loop, which was read with its `;`.
+  ast::ForThreeClause parse_loop_condition_and_step(ast::BumpArena& arena, const ast::Stmt* init);
+  /// @brief Parses an expression or an assignment without a `;`.
+  const ast::Stmt* parse_loop_step(ast::BumpArena& arena);
+
   const ast::Expr* parse_region_expr(ast::BumpArena& arena, std::string_view label = {});
   const ast::Expr* parse_if_expr(ast::BumpArena& arena, std::string_view label = {});
   const ast::Expr* parse_match_expr(ast::BumpArena& arena, std::string_view label = {});
