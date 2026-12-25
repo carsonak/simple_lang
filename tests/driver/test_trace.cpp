@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -72,9 +73,56 @@ TEST_CASE("A trap shows only names with --trace=names", "[driver][trace]") {
                has_lines("  at c\n  at b\n  at a\n  at main")) == 0);
 }
 
+TEST_CASE("A trap shows every call of an optimised program", "[driver][trace]") {
+  // None of these functions can unwind, which must not make LLVM leave out how to walk past them.
+  CHECK(run_std_program_with(
+            "slang_trace_optimised", R"SL(@[noinline]
+fun c(v: []i64, i: usize) -> i64 { return v[i]; }
+@[noinline]
+fun b(v: []i64, i: usize) -> i64 { return c(v, i) + 1; }
+@[noinline]
+fun a(v: []i64) -> i64 { return b(v, 9) * 3; }
+fun main() {
+    const arr = [1, 2, 3];
+    println(a(arr[..]));
+}
+)SL",
+            [](DriverOptions& o) { o.opt_level = slang::codegen::OptLevel::O2; },
+            "(./program 2> err; " + has_lines("  at c\n  at b\n  at a\n  at main") +
+                " || { cat err; exit 1; })") == 0);
+}
+
 TEST_CASE("A trap shows no calls with --trace=none", "[driver][trace]") {
   CHECK(traced("slang_trace_none", kDeep, TraceLevel::None,
                "grep -q 'panic\\[RT0010\\]' err && ! grep -q '  at c' err") == 0);
+}
+
+TEST_CASE("Only builds that can list calls describe every stack frame", "[driver][trace]") {
+  const auto describes = [](const std::string& name,
+                            const std::function<void(DriverOptions&)>& set) {
+    return run_std_program_with(
+               name, kDeep,
+               [&](DriverOptions& o) {
+                 o.emit = slang::driver::Emit::Ir;
+                 set(o);
+               },
+               "grep -q '^attributes .* uwtable' program") == 0;
+  };
+  CHECK(describes("slang_trace_uw_default", [](DriverOptions&) {}));
+  CHECK(!describes("slang_trace_uw_none", [](DriverOptions& o) { o.trace = TraceLevel::None; }));
+  // Debuggers, profilers and sanitizers list calls as well.
+  CHECK(describes("slang_trace_uw_debug", [](DriverOptions& o) {
+    o.trace = TraceLevel::None;
+    o.emit_debug_info = true;
+  }));
+  CHECK(describes("slang_trace_uw_pointers", [](DriverOptions& o) {
+    o.trace = TraceLevel::None;
+    o.frame_pointers = true;
+  }));
+  CHECK(describes("slang_trace_uw_asan", [](DriverOptions& o) {
+    o.trace = TraceLevel::None;
+    o.sanitizer = slang::codegen::Sanitizer::Address;
+  }));
 }
 
 TEST_CASE("A trap in a coroutine shows where it was started", "[driver][trace][timing]") {

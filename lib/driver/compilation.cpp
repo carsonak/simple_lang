@@ -522,9 +522,14 @@ int Compilation::generate(const hir::HirModule& hir) {
 }
 
 codegen::EmitOptions Compilation::emit_options() const {
+  // A debugger, a profiler and the report of a sanitizer also list the calls that led to a place.
+  const bool lists_calls = trace_level(options_) != TraceLevel::None || options_.emit_debug_info ||
+                           options_.frame_pointers ||
+                           options_.sanitizer != codegen::Sanitizer::None;
   codegen::EmitOptions emit_opts{
       .emit_debug_info = options_.emit_debug_info,
       .emit_line_tables = trace_level(options_) == TraceLevel::Lines,
+      .unwind_tables = lists_calls,
       .frame_pointers = options_.frame_pointers,
       .overflow_checks = checks_overflow(options_),
       .profile_alloc = options_.profile_alloc,

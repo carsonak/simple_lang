@@ -20,6 +20,8 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Module.h>
+#include <llvm/Support/CodeGen.h>
 #include <llvm/TargetParser/Triple.h>
 
 #include <algorithm>
@@ -36,6 +38,27 @@
 namespace slang::codegen {
 
 using namespace slang::hir;
+
+namespace {
+
+/// @brief Has LLVM describe the stack frame of every function, for traces, debuggers and profilers.
+///
+/// Nothing in a program unwinds, so LLVM would leave this out wherever it notices that. On systems
+/// that keep the return address in a register, it would also not save that register before a call
+/// that never returns, such as the one that reports a trap. A trace then ends at that function or
+/// repeats it.
+/// @param module The complete module.
+void request_unwind_tables(llvm::Module& module) {
+  constexpr auto kKind = llvm::UWTableKind::Default;
+  // For the functions that LLVM adds.
+  module.setUwtable(kKind);
+  for (llvm::Function& function : module) {
+    if (!function.isDeclaration())
+      function.setUWTableKind(kKind);
+  }
+}
+
+} // namespace
 
 IrEmitter::IrEmitter(llvm::LLVMContext& ctx, llvm::Module& mod, const HirModule& hir,
                      const EmitOptions& opts)
@@ -174,6 +197,8 @@ std::expected<void, std::string> IrEmitter::emit() {
   if (!internal_error_.empty())
     return std::unexpected(internal_error_);
   pass_wide_vectors_in_memory(mod_, baseline_vector_bits());
+  if (opts_.unwind_tables)
+    request_unwind_tables(mod_);
   return pass_structs_as_c(mod_, llvm::Triple(target_triple()));
 }
 
