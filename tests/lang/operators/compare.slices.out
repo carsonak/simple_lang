@@ -1,0 +1,6 @@
+false true false Ordering.Greater
+true false false Ordering.Less
+true false false Ordering.Less
+false false true Ordering.Equal
+true false false Ordering.Less
+false true

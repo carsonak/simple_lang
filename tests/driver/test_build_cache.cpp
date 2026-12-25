@@ -12,6 +12,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -183,6 +185,33 @@ TEST_CASE("cache takes no files, and one of --clean and --trim", "[driver][cli]"
   const auto twice = parse_cli_args(4, both.data());
   REQUIRE_FALSE(twice.has_value());
   CHECK(twice.error().contains("exclude each other"));
+}
+
+TEST_CASE("Trimming removes the objects used longest ago", "[driver][build]") {
+  const fs::path dir = slang::test_support::unique_temp_dir("slang_cache_trim");
+  const fs::path objects = dir / "objects" / "ab";
+  fs::create_directories(objects);
+  const auto now = fs::file_time_type::clock::now();
+  const auto object = [&](const std::string& name, int minutes_ago) {
+    const fs::path path = objects / name;
+    std::ofstream(path) << std::string(100, 'x');
+    fs::last_write_time(path, now - std::chrono::minutes(minutes_ago));
+    return path;
+  };
+  const fs::path oldest = object("oldest.o", 30);
+  const fs::path newest = object("newest.o", 1);
+  const fs::path middle = object("middle.o", 20);
+
+  trim_cache(dir, 300, {});
+  CHECK(fs::exists(oldest));
+  trim_cache(dir, 200, {});
+  CHECK_FALSE(fs::exists(oldest));
+  CHECK(fs::exists(middle));
+  // What is in use stays, so the next one goes.
+  trim_cache(dir, 100, std::array{middle});
+  CHECK(fs::exists(middle));
+  CHECK_FALSE(fs::exists(newest));
+  fs::remove_all(dir);
 }
 
 TEST_CASE("Sizes of the cache are read with binary units", "[driver][build]") {
