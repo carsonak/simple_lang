@@ -329,6 +329,8 @@ TEST_CASE("A program that is nested too deeply is reported once", "[parser][diag
       {"", "a", "()"},         {"", "a", " as i64"},
       {"f\"{", "1", "}\""},    {"{", "", "}"},
       {"if true { ", "", "}"}, {"fun[]() { const g = ", "1", "; }"},
+      {"for { ", "", "}"},     {":a for x { ", "", "}"},
+      {":a { ", "", "}"},      {"const f = fun[]() { ", "", "};"},
   };
   for (const auto& [open, middle, close] : shapes) {
     CAPTURE(open, close);
