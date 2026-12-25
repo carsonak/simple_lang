@@ -71,14 +71,17 @@ struct Outcome {
 /// @param filter Value of `--filter`.
 /// @param timeout Value of `--timeout`.
 /// @param fail_fast Whether `--fail-fast` is given.
+/// @param level How much to optimise.
 Outcome run_tests(std::vector<std::string> paths, std::string filter = {},
-                  std::chrono::seconds timeout = std::chrono::seconds(10), bool fail_fast = false) {
+                  std::chrono::seconds timeout = std::chrono::seconds(10), bool fail_fast = false,
+                  slang::codegen::OptLevel level = slang::codegen::OptLevel::O0) {
   DriverOptions options;
   options.command = Command::Test;
   options.input_files = std::move(paths);
   options.test_filter = std::move(filter);
   options.test_timeout = timeout;
   options.fail_fast = fail_fast;
+  options.opt_level = level;
   std::istringstream in;
   std::ostringstream out;
   std::ostringstream err;
@@ -120,6 +123,22 @@ TEST_CASE("slangc test reports each failing test and counts them", "[driver][tes
   const Outcome one = run_tests({project.at("src")}, "util.passes");
   CHECK(one.status == 0);
   CHECK(one.out == "1 passed\n");
+}
+
+TEST_CASE("Tests can be optimised", "[driver][test_command]") {
+  using slang::codegen::OptLevel;
+  const Project project;
+  project.write("src/util/util.sl", "fun two() -> i64 { return 2; }\n");
+  project.write("src/util/util_test.sl", R"(@[test] fun passes() { check(two() == 2); }
+@[test] fun fails() { check(two() == 3); }
+)");
+  for (const OptLevel level : {OptLevel::O1, OptLevel::O2, OptLevel::O3}) {
+    const Outcome all =
+        run_tests({project.at("")}, {}, std::chrono::seconds(10), /*fail_fast=*/false, level);
+    CHECK(all.status == 1);
+    CHECK(all.err.empty());
+    CHECK(all.out.ends_with("\n1 passed, 1 failed\n"));
+  }
 }
 
 TEST_CASE("A failed assert in a test shows the calls that led to it",

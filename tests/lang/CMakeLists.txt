@@ -79,6 +79,14 @@ add_test(
 )
 set_tests_properties(std.tests PROPERTIES PROCESSORS ${half_cores} LABELS timing)
 
+# Some mistakes only show in optimised code.
+add_test(
+    NAME std.tests.optimised
+    COMMAND slangc test --deny-warnings -O3 --jobs ${half_cores} std
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+)
+set_tests_properties(std.tests.optimised PROPERTIES PROCESSORS ${half_cores} LABELS timing)
+
 # The examples in the documents, such as the page of every error, and in the comments of std,
 # sharded 4 ways so all cores stay busy from second 0.
 foreach(shard RANGE 0 3)
