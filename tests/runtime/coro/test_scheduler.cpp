@@ -121,8 +121,9 @@ TEST_CASE("Tasks woken by a plain thread run", "[coro][sim]") {
       Semaphore semaphore(0);
       sync::Thread outside;
       (void)outside.start([](void* s) { static_cast<Semaphore*>(s)->release(); }, &semaphore, 0);
+      std::int64_t waits_since = 0;
       const bool has_it =
-          co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
+          co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since);
       SIM_CHECK(has_it);
       outside.join(); // the scheduler must outlive its call
     });
@@ -159,8 +160,8 @@ TEST_CASE("Tasks that compute do not hold up one that a plain thread wakes", "[c
         static_cast<Shared*>(s)->is_ready.store(true);
       };
       (void)outside.start(release, &shared, 0);
-      SIM_CHECK(
-          co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
+      std::int64_t waits_since = 0;
+      SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since));
       has_run = true;
       for (Task* const task : tasks)
         SIM_CHECK(co_await join(task));
@@ -181,8 +182,8 @@ TEST_CASE("A plain thread that wakes a task and ends leaves no deadlock", "[coro
         g_process_threads = 1;
       };
       (void)outside.start(release_and_end, &semaphore, 0);
-      SIM_CHECK(
-          co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
+      std::int64_t waits_since = 0;
+      SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since));
       outside.join(); // the scheduler must outlive its call
     });
     g_process_threads = 0;

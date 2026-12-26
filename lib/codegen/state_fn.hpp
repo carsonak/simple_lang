@@ -56,7 +56,7 @@ struct FnState {
 
   /// @name While inlining an `@[inline]` suspending wrapper into a coroutine caller
   /// @{
-  llvm::BasicBlock* inline_return_bb_ = nullptr; ///< Continuation block after an inlined return.
+  llvm::BasicBlock* inline_return_bb_ = nullptr;   ///< Continuation block after an inlined return.
   llvm::AllocaInst* inline_result_slot_ = nullptr; ///< Result slot for an inlined return value.
   std::size_t inline_cleanup_base_ = 0;            ///< Caller cleanup depth preserved on return.
   std::vector<const HirFunction*> inlining_fns_;   ///< Active inline stack to prevent recursion.

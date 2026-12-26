@@ -235,7 +235,8 @@ void decorate_chunk(llvm::Function& chunk, const llvm::Function& parent,
           layout.getTypeAllocSize(hint.exact_alloca->getAllocatedType()).getFixedValue();
       if (bytes != 0)
         chunk.addDereferenceableParamAttr(idx, bytes);
-      chunk.addParamAttr(idx, llvm::Attribute::getWithAlignment(ctx, hint.exact_alloca->getAlign()));
+      chunk.addParamAttr(idx,
+                         llvm::Attribute::getWithAlignment(ctx, hint.exact_alloca->getAlign()));
     }
   }
 

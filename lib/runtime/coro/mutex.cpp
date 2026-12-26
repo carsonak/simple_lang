@@ -64,8 +64,8 @@ bool Mutex::acquire_or_link(WaitNode& node, std::int64_t waits_since) {
       const LockOwner holder = decode_mutex_owner(cur);
       if (holder == nullptr) {
         const bool has_waiters = is_one_woken_ || !waiters_.empty();
-        const std::uintptr_t desired = has_waiters ? with_mutex_waiters(node.lock_owner)
-                                                   : encode_mutex_owner(node.lock_owner);
+        const std::uintptr_t desired =
+            has_waiters ? with_mutex_waiters(node.lock_owner) : encode_mutex_owner(node.lock_owner);
         if (state_.compare_exchange_strong(cur, desired, std::memory_order_acquire,
                                            std::memory_order_relaxed)) {
           return true;

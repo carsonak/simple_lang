@@ -224,7 +224,7 @@ pub fun sum_pair(p: Pair) -> i64 {
 
   auto loaded = read_slmod_file(slmod_path);
   REQUIRE(loaded.has_value());
-  CHECK(loaded->format_version == 5);
+  CHECK(loaded->format_version == 6);
   CHECK(loaded->module_name == "demo.math");
   CHECK(loaded->source_hash == hash);
   REQUIRE(loaded->structs.size() == 1);
@@ -246,6 +246,7 @@ pub fun sum_pair(p: Pair) -> i64 {
       .hides_region = true,
       .hides_one_coroutine = true,
       .hides_destructor = true,
+      .no_capture_params = 0b101ULL,
   });
   const auto v2_path = tmp_dir / "slang_test_v2.slmod";
   REQUIRE(write_slmod_file(v2, v2_path).has_value());
@@ -259,6 +260,7 @@ pub fun sum_pair(p: Pair) -> i64 {
   CHECK(loaded_v2->functions[0].hides_region);
   CHECK(loaded_v2->functions[0].hides_one_coroutine);
   CHECK(loaded_v2->functions[0].hides_destructor);
+  CHECK(loaded_v2->functions[0].no_capture_params == 0b101ULL);
 
   SlmodArtifact v1 = v2;
   v1.format_version = 1;
@@ -714,7 +716,8 @@ TEST_CASE("OS syscall shims, epoll netpoller, and sync primitives work cleanly",
   threads.reserve(4);
   for (int i = 0; i < 4; ++i) {
     threads.emplace_back([&]() {
-      slang_rt_sem_acquire(sem);
+      for (int64_t waits_since = slang_rt_sem_acquire(sem, 0); waits_since != 0;)
+        waits_since = slang_rt_sem_acquire(sem, waits_since);
       for (int64_t waits_since = slang_rt_mutex_lock(mu, 0); waits_since != 0;)
         waits_since = slang_rt_mutex_lock(mu, waits_since);
       shared_sum += 10;

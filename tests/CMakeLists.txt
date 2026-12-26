@@ -239,6 +239,7 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             runtime/coro/test_lock_order.cpp
             runtime/coro/test_mutex.cpp
             runtime/coro/test_scheduler.cpp
+            runtime/coro/test_semaphore_rwlock.cpp
             runtime/coro/test_frame_memory.cpp
             runtime/coro/test_tasks.cpp
             runtime/coro/test_time.cpp

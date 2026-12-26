@@ -27,15 +27,17 @@ extern "C" fun slang_rt_mutex_drop(m: RawPtr);
 extern "C" fun slang_rt_rwlock_new() -> RawPtr;
 @[suspends]
 extern "C" fun slang_rt_rwlock_read(l: RawPtr);
+extern "C" fun slang_rt_rwlock_try_read_fast(l: RawPtr) -> i32;
 @[suspends]
-extern "C" fun slang_rt_rwlock_write(l: RawPtr);
+extern "C" fun slang_rt_rwlock_write(l: RawPtr, waits_since: i64) -> i64;
+extern "C" fun slang_rt_rwlock_try_write_fast(l: RawPtr) -> i32;
 extern "C" fun slang_rt_rwlock_end_read(l: RawPtr);
 extern "C" fun slang_rt_rwlock_end_write(l: RawPtr);
 extern "C" fun slang_rt_rwlock_drop(l: RawPtr);
 
 extern "C" fun slang_rt_sem_new(permits: i64) -> RawPtr;
 @[suspends]
-extern "C" fun slang_rt_sem_acquire(s: RawPtr);
+extern "C" fun slang_rt_sem_acquire(s: RawPtr, waits_since: i64) -> i64;
 extern "C" fun slang_rt_sem_try_acquire(s: RawPtr) -> i32;
 extern "C" fun slang_rt_sem_release(s: RawPtr);
 extern "C" fun slang_rt_sem_drop(s: RawPtr);
@@ -252,8 +254,10 @@ pub struct WriteGuard![T] {
     }
 }
 
-/// A value that several coroutines may read at the same time, or one may change. Whoever
-/// comes first gets it first, so readers cannot keep a writer out.
+/// A value that several coroutines may read at the same time, or one may change. A waiting
+/// writer blocks new readers so readers cannot starve writers; when the lock becomes free, a
+/// running writer may barge ahead of queued writers until the longest-waiting writer reaches
+/// about a millisecond and receives the lock directly.
 ///
 /// A coroutine that has a `ReadGuard` must not lock again before the guard is gone: with
 /// a writer waiting in between it would wait for itself.
@@ -272,17 +276,36 @@ pub struct RwLock![T] {
     pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![RwLock![T]]()}>" as str); }
     pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
 
-    /// Waits until nobody writes.
+    @[noinline]
+    @[unsafe]
+    fun read_slow(self: *Self) {
+        slang_rt_rwlock_read(self.handle);
+    }
+
+    /// Waits until nobody writes (and no writer is waiting).
+    @[inline]
     @[unsafe]
     pub fun read(self: *Self) -> ReadGuard![T] {
-        slang_rt_rwlock_read(self.handle);
+        if slang_rt_rwlock_try_read_fast(self.handle) == 0 {
+            self.read_slow();
+        }
         return ReadGuard![T].{ handle: self.handle, data_ptr: self.value.& };
     }
 
+    @[noinline]
+    @[unsafe]
+    fun write_slow(self: *Self) {
+        var waits_since = slang_rt_rwlock_write(self.handle, 0);
+        for waits_since != 0 { waits_since = slang_rt_rwlock_write(self.handle, waits_since); }
+    }
+
     /// Waits until nobody else reads or writes.
+    @[inline]
     @[unsafe]
     pub fun write(self: *Self) -> WriteGuard![T] {
-        slang_rt_rwlock_write(self.handle);
+        if slang_rt_rwlock_try_write_fast(self.handle) == 0 {
+            self.write_slow();
+        }
         return WriteGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T };
     }
 
@@ -308,9 +331,21 @@ pub struct Semaphore {
     pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![Semaphore]()}>" as str); }
     pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
 
+    @[noinline]
+    @[unsafe]
+    fun acquire_slow(self: *Self) {
+        var waits_since = slang_rt_sem_acquire(self.handle, 0);
+        for waits_since != 0 { waits_since = slang_rt_sem_acquire(self.handle, waits_since); }
+    }
+
+    /// Takes a permit, waiting if none is free. A running coroutine may barge ahead of a woken
+    /// waiter until the longest-waiting coroutine reaches about a millisecond.
+    @[inline]
     @[unsafe]
     pub fun acquire(self: *Self) {
-        slang_rt_sem_acquire(self.handle);
+        if slang_rt_sem_try_acquire(self.handle) == 0 {
+            self.acquire_slow();
+        }
     }
 
     @[unsafe]

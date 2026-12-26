@@ -61,8 +61,12 @@ template <class MainCall> int reports_of(std::uint32_t worker_count, MainCall ma
   return g_reports.load() - before;
 }
 
-auto acquire(Semaphore& semaphore) {
-  return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
+TestCoroutine acquire(Semaphore& semaphore) {
+  std::int64_t waits_since = 0;
+  bool has_it = false;
+  do
+    has_it = co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since);
+  while (has_it && waits_since != 0);
 }
 
 /// @brief Acquires a permit; a task that has to wait for it is woken before it has stopped.
@@ -73,7 +77,7 @@ public:
   /// @copydoc AcquireOperation::start
   // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the one that is called here
   [[nodiscard]] bool start(Semaphore* semaphore) {
-    const bool has_to_stop = AcquireOperation::start(semaphore);
+    const bool has_to_stop = AcquireOperation::start(semaphore, 0);
     while (has_to_stop && record().is_open())
       sync::give_way();
     // The claim is made, and the task is woken right after it.
@@ -299,8 +303,8 @@ TEST_CASE("Whoever frees a task does not race with the one that has woken it", "
     for (int round = 0; round < 20; ++round) {
       Semaphore gate(0);
       const auto wait_for_gate = [&]() -> TestCoroutine {
-        (void)co_await run_operation<AcquireAndLingerOperation>(static_cast<Nothing*>(nullptr),
-                                                                &gate);
+        std::int64_t waits_since = 0;
+        (void)co_await run_operation<AcquireAndLingerOperation>(&waits_since, &gate);
       };
       const auto open_gate = [&]() -> TestCoroutine {
         gate.release();

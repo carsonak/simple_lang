@@ -175,7 +175,7 @@ struct MutexSource {
 /// Waits while @p kHeld has the lock.
 template <Access kWanted, Access kHeld> struct RwLockSource {
   using Operation = RwLockOperation<kWanted>;
-  using Result = Nothing;
+  using Result = std::conditional_t<kWanted == Access::Write, std::int64_t, Nothing>;
   static constexpr bool kTakesIt = true;
   RwLock lock;
 
@@ -184,7 +184,10 @@ template <Access kWanted, Access kHeld> struct RwLockSource {
   }
 
   auto arguments() {
-    return std::tuple(&lock);
+    if constexpr (kWanted == Access::Write)
+      return std::tuple(&lock, std::int64_t{0});
+    else
+      return std::tuple(&lock);
   }
 
   void make_ready() {
@@ -198,12 +201,12 @@ template <Access kWanted, Access kHeld> struct RwLockSource {
 
 struct SemaphoreSource {
   using Operation = AcquireOperation;
-  using Result = Nothing;
+  using Result = std::int64_t; // always 0 here: nobody else takes the permit
   static constexpr bool kTakesIt = true;
   Semaphore semaphore{0};
 
   auto arguments() {
-    return std::tuple(&semaphore);
+    return std::tuple(&semaphore, std::int64_t{0});
   }
 
   void make_ready() {
@@ -269,11 +272,16 @@ TEST_CASE("Taking a RwLock is a correct wait", "[coro][sim]") {
 TestCoroutine cancelled_writer_between_readers() {
   RwLock lock;
   SIM_CHECK(lock.try_acquire(Access::Read));
-  const auto take = []<class Operation>(RwLock& what, Operation*) -> TestCoroutine {
-    (void)co_await run_operation<Operation>(static_cast<Nothing*>(nullptr), &what);
+  const auto take_write = [](RwLock& what) -> TestCoroutine {
+    std::int64_t waits_since = 0;
+    (void)co_await run_operation<RwLockOperation<Access::Write>>(&waits_since, &what, waits_since);
   };
-  Task* const writer = spawn(take(lock, static_cast<RwLockOperation<Access::Write>*>(nullptr)));
-  Task* const reader = spawn(take(lock, static_cast<RwLockOperation<Access::Read>*>(nullptr)));
+  const auto take_read = [](RwLock& what) -> TestCoroutine {
+    (void)co_await run_operation<RwLockOperation<Access::Read>>(static_cast<Nothing*>(nullptr),
+                                                                &what);
+  };
+  Task* const writer = spawn(take_write(lock));
+  Task* const reader = spawn(take_read(lock));
   (void)co_await cancel_and_drop(writer); // it ends without the lock: we still read
   SIM_CHECK(co_await join(reader));
   lock.release(Access::Read);
@@ -292,18 +300,27 @@ TestCoroutine writer_comes_first() {
   int turns = 0;
   int writer_turn = 0;
   int reader_turn = 0;
-  const auto take = []<Access kAccess>(RwLock& what, int& clock, int& turn,
-                                       RwLockOperation<kAccess>*) -> TestCoroutine {
-    (void)co_await run_operation<RwLockOperation<kAccess>>(static_cast<Nothing*>(nullptr), &what);
+  const auto take_write = [](RwLock& what, int& clock, int& turn) -> TestCoroutine {
+    std::int64_t waits_since = 0;
+    bool has_it = false;
+    do
+      has_it =
+          co_await run_operation<RwLockOperation<Access::Write>>(&waits_since, &what, waits_since);
+    while (has_it && waits_since != 0);
+    SIM_CHECK(has_it);
     turn = ++clock;
-    what.release(kAccess);
+    what.release(Access::Write);
+  };
+  const auto take_read = [](RwLock& what, int& clock, int& turn) -> TestCoroutine {
+    SIM_CHECK(co_await run_operation<RwLockOperation<Access::Read>>(static_cast<Nothing*>(nullptr),
+                                                                    &what));
+    turn = ++clock;
+    what.release(Access::Read);
   };
   SIM_CHECK(lock.try_acquire(Access::Read));
-  Task* const writer =
-      spawn(take(lock, turns, writer_turn, static_cast<RwLockOperation<Access::Write>*>(nullptr)));
+  Task* const writer = spawn(take_write(lock, turns, writer_turn));
   co_await YieldTurn(); // with one worker, the writer waits when this goes on
-  Task* const reader =
-      spawn(take(lock, turns, reader_turn, static_cast<RwLockOperation<Access::Read>*>(nullptr)));
+  Task* const reader = spawn(take_read(lock, turns, reader_turn));
   co_await YieldTurn();
   SIM_CHECK(turns == 0);
   lock.release(Access::Read);

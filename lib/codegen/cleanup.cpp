@@ -156,14 +156,14 @@ llvm::Function* CleanupEmitter::region_dtor(TypeId type) {
 llvm::Function* CleanupEmitter::drop_glue(TypeId type) {
   if (const auto it = e_.drop_glue_.find(type); it != e_.drop_glue_.end())
     return it->second;
-  llvm::Function* glue = e_.emit_helper_fn(
-      support::format("__slang_drop_glue_{}", e_.hir_.types.to_string(type)), e_.void_ty_,
-      {e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
-        // Registered first: a destructor may reach its own type again.
-        e_.drop_glue_[type] = fn;
-        emit_drop_members(type, fn->getArg(0), fn->getArg(1));
-        e_.builder_.CreateRetVoid();
-      });
+  llvm::Function* glue =
+      e_.emit_helper_fn(support::format("__slang_drop_glue_{}", e_.hir_.types.to_string(type)),
+                        e_.void_ty_, {e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
+                          // Registered first: a destructor may reach its own type again.
+                          e_.drop_glue_[type] = fn;
+                          emit_drop_members(type, fn->getArg(0), fn->getArg(1));
+                          e_.builder_.CreateRetVoid();
+                        });
   // Verify that every direct destructor called on `type` (or its value fields) does not capture
   // `self` before marking the drop-glue pointer parameter `captures(none)`.
   bool captures_self = false;

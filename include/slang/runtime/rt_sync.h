@@ -55,9 +55,21 @@ SlangRwLock* slang_rt_rwlock_new(void);
 /// @brief Takes the lock together with other readers.
 /// @param l The lock.
 SLANG_WAIT_OPERATION(void, slang_rt_rwlock_read, SlangRwLock* l);
-/// @brief Takes the lock alone. Traps when the coroutine has it already for writing.
+/// @brief Fast non-blocking read acquire for `RwLock.read()` before entering the suspending path.
 /// @param l The lock.
-SLANG_WAIT_OPERATION(void, slang_rt_rwlock_write, SlangRwLock* l);
+/// @return 1 when the caller has a read lock now.
+int32_t slang_rt_rwlock_try_read_fast(SlangRwLock* l);
+/// @brief Takes the lock alone. Traps when the coroutine has it already for writing.
+///
+/// Another running writer may barge when it gets free. Call until it returns 0.
+/// @param l The lock.
+/// @param waits_since 0 the first time, then what the last call returned.
+/// @return 0 when the caller holds the write lock now.
+SLANG_WAIT_OPERATION(int64_t, slang_rt_rwlock_write, SlangRwLock* l, int64_t waits_since);
+/// @brief Fast non-blocking write acquire for `RwLock.write()` before entering the suspending path.
+/// @param l The lock.
+/// @return 1 when the caller has the write lock now.
+int32_t slang_rt_rwlock_try_write_fast(SlangRwLock* l);
 /// @brief Gives back what slang_rt_rwlock_read() took.
 /// @param l The lock.
 void slang_rt_rwlock_end_read(SlangRwLock* l);
@@ -72,9 +84,13 @@ void slang_rt_rwlock_drop(SlangRwLock* l);
 /// @param permits Free permits; below 0 counts as 0.
 /// @return The semaphore.
 SlangSemaphore* slang_rt_sem_new(int64_t permits);
-/// @brief Takes a permit.
+/// @brief Takes a permit, waiting if none is free.
+///
+/// A running coroutine may barge when a permit is released. Call until it returns 0.
 /// @param s Semaphore.
-SLANG_WAIT_OPERATION(void, slang_rt_sem_acquire, SlangSemaphore* s);
+/// @param waits_since 0 the first time, then what the last call returned.
+/// @return 0 when the caller has a permit now.
+SLANG_WAIT_OPERATION(int64_t, slang_rt_sem_acquire, SlangSemaphore* s, int64_t waits_since);
 /// @brief Takes a permit if there is one.
 /// @param s Semaphore.
 /// @return 1 when the caller has it now.

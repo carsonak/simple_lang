@@ -61,7 +61,8 @@ TestCoroutine ends_slowly(Semaphore& has_begun, std::int64_t length, bool& has_e
 /// `main`: a task that never began would be cancelled without running at all.
 TestCoroutine leaves_one_behind(Semaphore& has_begun, std::int64_t length, bool& has_ended) {
   spawn(ends_slowly(has_begun, length, has_ended))->detach();
-  SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &has_begun));
+  std::int64_t waits_since = 0;
+  SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &has_begun, waits_since));
 }
 
 /// @brief What is expected of one end.
@@ -131,7 +132,8 @@ TestCoroutine blocks_thread(Semaphore& has_begun, sync::Signal& let_go) {
 
 TestCoroutine leaves_blocker_behind(Semaphore& has_begun, sync::Signal& let_go) {
   spawn(blocks_thread(has_begun, let_go))->detach();
-  SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &has_begun));
+  std::int64_t waits_since = 0;
+  SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &has_begun, waits_since));
 }
 
 } // namespace
@@ -191,8 +193,10 @@ TestCoroutine keeps_lock(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>&
 }
 
 TestCoroutine leaves_two_behind(Mutex& mutex, Semaphore& has_begun, sync::Atomic<bool>& let_go) {
+  std::int64_t waits_since = 0;
   const auto begun = [&] {
-    return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &has_begun);
+    waits_since = 0;
+    return run_operation<AcquireOperation>(&waits_since, &has_begun, waits_since);
   };
   spawn(keeps_lock(mutex, has_begun, let_go))->detach();
   SIM_CHECK(co_await begun());

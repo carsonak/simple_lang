@@ -132,7 +132,8 @@ TestCoroutine work_while_somebody_sleeps() {
   Task* const sleeper = spawn(sleep_and_count(kMilli, next, mine));
   sync::Thread outside;
   (void)outside.start([](void* s) { static_cast<Semaphore*>(s)->release(); }, &semaphore, 0);
-  SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
+  std::int64_t waits_since = 0;
+  SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since));
   SIM_CHECK(sync::now_ns() == start); // it did not wait for the deadline
   outside.join();
   SIM_CHECK(co_await join(sleeper));
@@ -175,7 +176,8 @@ TestCoroutine main_ends_beside_a_sleeper() {
   spawn(far_too_long())->detach();
   co_await YieldTurn();
   Task* const other = spawn(release(semaphore));
-  SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore));
+  std::int64_t waits_since = 0;
+  SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since));
   SIM_CHECK(co_await join(other));
 }
 

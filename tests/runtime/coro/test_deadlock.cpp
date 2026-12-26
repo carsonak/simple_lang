@@ -47,12 +47,9 @@ private:
   int count_ = 0;
 };
 
-auto acquire(Semaphore& semaphore) {
-  return run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
-}
-
 TestCoroutine take(Semaphore& semaphore) {
-  (void)co_await acquire(semaphore);
+  bool has_it = false;
+  co_await take_semaphore(semaphore, has_it);
 }
 
 TestCoroutine waits_for_nobody() {
@@ -72,7 +69,9 @@ TestCoroutine release_later(Semaphore& semaphore) {
 TestCoroutine waits_for_a_sleeper() {
   Semaphore semaphore(0);
   Task* const sleeper = spawn(release_later(semaphore));
-  SIM_CHECK(co_await acquire(semaphore));
+  bool has_it = false;
+  co_await take_semaphore(semaphore, has_it);
+  SIM_CHECK(has_it);
   SIM_CHECK(co_await join(sleeper));
 }
 
@@ -80,8 +79,11 @@ TestCoroutine waits_for_nobody_after_a_sleep() {
   Semaphore semaphore(0);
   const ExpectTrap trap("RT0026", [&] { semaphore.release(); });
   Task* const sleeper = spawn(release_later(semaphore));
-  SIM_CHECK(co_await acquire(semaphore));
-  SIM_CHECK(co_await acquire(semaphore));
+  bool has_it = false;
+  co_await take_semaphore(semaphore, has_it);
+  SIM_CHECK(has_it);
+  co_await take_semaphore(semaphore, has_it);
+  SIM_CHECK(has_it);
   SIM_CHECK(trap.count() == 1);
   SIM_CHECK(co_await join(sleeper));
 }

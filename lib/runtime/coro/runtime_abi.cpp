@@ -296,11 +296,19 @@ void slang_rt_rwlock_read(SlangRwLock* l) {
 SLANG_DEFINE_IN_COROUTINE(slang_rt_rwlock_read, RwLockOperation<Access::Read>, Nothing,
                           (SlangRwLock * l), unwrap(l))
 
-void slang_rt_rwlock_write(SlangRwLock* l) {
-  run_in_thread<RwLockOperation<Access::Write>, Nothing>(unwrap(l));
+int32_t slang_rt_rwlock_try_read_fast(SlangRwLock* l) {
+  return unwrap(l)->try_acquire_fast(Access::Read) ? 1 : 0;
 }
-SLANG_DEFINE_IN_COROUTINE(slang_rt_rwlock_write, RwLockOperation<Access::Write>, Nothing,
-                          (SlangRwLock * l), unwrap(l))
+
+int64_t slang_rt_rwlock_write(SlangRwLock* l, int64_t waits_since) {
+  return run_in_thread<RwLockOperation<Access::Write>, int64_t>(unwrap(l), waits_since);
+}
+SLANG_DEFINE_IN_COROUTINE(slang_rt_rwlock_write, RwLockOperation<Access::Write>, int64_t,
+                          (SlangRwLock * l, int64_t waits_since), unwrap(l), waits_since)
+
+int32_t slang_rt_rwlock_try_write_fast(SlangRwLock* l) {
+  return unwrap(l)->try_acquire_fast(Access::Write) ? 1 : 0;
+}
 
 void slang_rt_rwlock_end_read(SlangRwLock* l) {
   unwrap(l)->release(Access::Read);
@@ -320,11 +328,11 @@ SlangSemaphore* slang_rt_sem_new(int64_t permits) {
   return reinterpret_cast<SlangSemaphore*>(new Semaphore(permits));
 }
 
-void slang_rt_sem_acquire(SlangSemaphore* s) {
-  run_in_thread<AcquireOperation, Nothing>(unwrap(s));
+int64_t slang_rt_sem_acquire(SlangSemaphore* s, int64_t waits_since) {
+  return run_in_thread<AcquireOperation, int64_t>(unwrap(s), waits_since);
 }
-SLANG_DEFINE_IN_COROUTINE(slang_rt_sem_acquire, AcquireOperation, Nothing, (SlangSemaphore * s),
-                          unwrap(s))
+SLANG_DEFINE_IN_COROUTINE(slang_rt_sem_acquire, AcquireOperation, int64_t,
+                          (SlangSemaphore * s, int64_t waits_since), unwrap(s), waits_since)
 
 int32_t slang_rt_sem_try_acquire(SlangSemaphore* s) {
   return unwrap(s)->try_acquire() ? 1 : 0;

@@ -43,8 +43,9 @@ TestCoroutine add_through_a_call(int& sum, int& living) {
 /// code does it; here the flag tells.
 TestCoroutine wait_for_permit(Semaphore& semaphore, bool& was_cancelled, int& living) {
   const Counted here(living);
+  std::int64_t waits_since = 0;
   const bool has_it =
-      co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &semaphore);
+      co_await run_operation<AcquireOperation>(&waits_since, &semaphore, waits_since);
   was_cancelled = !has_it;
 }
 
@@ -172,7 +173,8 @@ TEST_CASE("Detached tasks end before the program does", "[coro][sim]") {
         };
         Semaphore go_on(0);
         Task* const other = spawn(release(go_on));
-        SIM_CHECK(co_await run_operation<AcquireOperation>(static_cast<Nothing*>(nullptr), &go_on));
+        std::int64_t waits_since = 0;
+        SIM_CHECK(co_await run_operation<AcquireOperation>(&waits_since, &go_on, waits_since));
         SIM_CHECK(co_await join(other));
         spawn(wait_in_a_call(s, cancelled, alive))->detach();
       }(never, was_cancelled, living);

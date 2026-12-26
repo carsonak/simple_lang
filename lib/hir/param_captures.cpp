@@ -138,10 +138,11 @@ private:
             return in_value(node.channel.get()) || in_value(node.value.get());
           } else if constexpr (std::is_same_v<T, HirFor>) {
             return (node.init != nullptr && in_stmt(*node.init)) ||
-                   in_value(node.condition.get()) || (node.post != nullptr && in_stmt(*node.post)) ||
-                   in_value(node.iterable.get()) || in_value(node.range_end.get()) ||
-                   in_value(node.range_step.get()) || in_block(node.body.get()) ||
-                   in_block(node.then_block.get()) || in_block(node.finally_block.get());
+                   in_value(node.condition.get()) ||
+                   (node.post != nullptr && in_stmt(*node.post)) || in_value(node.iterable.get()) ||
+                   in_value(node.range_end.get()) || in_value(node.range_step.get()) ||
+                   in_block(node.body.get()) || in_block(node.then_block.get()) ||
+                   in_block(node.finally_block.get());
           } else if constexpr (std::is_same_v<T, HirReturn> || std::is_same_v<T, HirBreak> ||
                                std::is_same_v<T, HirYield>) {
             return in_value(node.value.get());
@@ -198,10 +199,9 @@ private:
             if (in_value(node.callee_expr.get()) || in_value(node.region_override.get()))
               return true;
             const HirFunction* callee = nullptr;
-            const bool can_trust_callee = !node.is_coro_spawn && node.callee_expr == nullptr &&
-                                          !node.callee_name.empty() &&
-                                          node.callee_name != kInterfaceCall &&
-                                          !node.callee_name.starts_with("$slang_");
+            const bool can_trust_callee =
+                !node.is_coro_spawn && node.callee_expr == nullptr && !node.callee_name.empty() &&
+                node.callee_name != kInterfaceCall && !node.callee_name.starts_with("$slang_");
             if (can_trust_callee) {
               if (const auto it = fn_by_name_.find(node.callee_name); it != fn_by_name_.end())
                 callee = it->second;
