@@ -56,6 +56,14 @@ At a call only the signature counts, never the body. A returned reference may th
 - **Unsafe functions keep the promise of their signature.** A function marked `@[unsafe]`, and one written in C, must not keep or return a reference that its signature does not show.
 - **Shared values cannot be changed through `*T`** other than with types made for it: `Cell`, `RefCell`, `Mutex`, `RwLock`, and `Atomic`.
 
+## Aliasing and capture assumptions in codegen
+
+The borrow check's guarantees let codegen emit LLVM aliasing and non-capture attributes that eliminate redundant reloads across loops and calls:
+
+- **`noalias` and `readonly` on pointer parameters** (`lib/codegen/param_attributes.cpp`): every `*mut T` parameter gets LLVM `noalias`, and every `*T` parameter whose pointee contains no `@[cell]` type (`type_holds_cell`) gets both `noalias` and `readonly`. A `@[cell]` type (`Cell`, `RefCell`, `Mutex`, `RwLock`, `Atomic`, or any aggregate containing one) may be mutated through `*T`, so `*T` parameters reaching one omit `readonly` and `noalias`.
+- **Automatic `captures(none)`** (`lib/hir/param_captures.cpp`): a greatest-fixed-point HIR pass computes, for each function, which thin `*T` / `*mut T` parameters cannot escape (neither returned, stored, cast to `RawPtr`, passed to an `extern`, indirect, interface, or suspending call, nor captured by a closure or `cor` spawn). Safe `*mut T` to `*T` coercions are unwrapped; anything else conservatively drops `captures(none)`. The resulting bitmask is persisted in `.slmod` summaries and applied to LLVM parameters (and to argument 0 of generated `__slang_drop_glue_*` functions when all value-field destructors are non-capturing). There is no user `@[nocapture]` directive: the compiler derives non-capture automatically so users cannot misannotate an escaping pointer.
+- **Coroutine loop chunk outlining** (`lib/codegen/coro_loop_outline.cpp`): at `-O1` and above, presplit coroutine variables live on the heap frame (`llvm.coro.begin`), which normally looks like an escaped pointer and prevents LLVM from proving that a local container does not alias its own heap buffer. The pass outlines outermost yield-free memory-writing loops into `noinline` plain helpers, marks proven disjoint non-cell non-escaping allocas and coroutine pointer parameters as `noalias` (and `readonly` for non-cell `*T`), and sinks `CodeExtractor` output-parameter stores from the loop body to the helper's `ret` exits. Because `noinline` keeps the helper intact through ThinLTO, inlined `std` container operations keep full `noalias` and auto-vectorization without weakening the language's aliasing rules.
+
 ## What it refuses although it would be safe
 
 - All values made in one region block share one loan on that block.

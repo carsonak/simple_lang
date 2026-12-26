@@ -70,7 +70,7 @@ pub interface Closer { fun close(self: *mut Self) -> Result![(), IoError]; }
 
 ### 3.4 `std.sync`
 
-A coroutine that waits for one of these gives its thread to others. Whoever waits longest is served first. Only a `Mutex` lets a running coroutine go before the waiting ones, for up to about a millisecond, because that saves many switches between coroutines.
+A coroutine that waits for one of these gives its thread to others. `Mutex`, `Semaphore`, and `RwLock` writers let a running coroutine go before waiting ones for up to about a millisecond, because that saves many switches between coroutines; after a millisecond of waiting, the longest-waiting coroutine is served directly. On `RwLock`, a waiting writer still blocks new readers so writers cannot starve.
 Every operation takes `*Self`, so tasks share these as `*T`.
 
 - `Atomic![T: Word]`: `Atomic![i64]()` is 0, `Atomic(initial: 5)` is 5; `load()`, `store(v)`, `swap(v) -> T`, `compare_exchange(expected, desired) -> bool`, and for integers `fetch_add(d) -> T`, `fetch_sub(d) -> T`.
