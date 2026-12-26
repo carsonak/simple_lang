@@ -112,8 +112,17 @@ pub struct String {
     }
 
     /// Appends each text in `parts` in order, reserving once.
+    @[inline]
     @[unsafe]
     pub fun extend(self: *mut Self, ...parts: str) {
+        if parts.len() == 0 {
+            return;
+        }
+        if parts.len() == 1 {
+            const p = parts[0];
+            self.copy_in(str_ptr(p), p.len());
+            return;
+        }
         self.arena.check();
         var extra: usize = 0;
         for p <- parts {
@@ -212,8 +221,10 @@ pub struct FmtBuf {
     // The runtime takes the buffer for this field, so it stays the only one.
     text: String;
 
+    @[inline]
+    @[unsafe]
     pub fun write_str(self: *mut Self, text: str) {
-        self.text.extend(text);
+        self.text.copy_in(str_ptr(text), text.len());
     }
 
     pub fun write_char(self: *mut Self, c: char) {
@@ -234,7 +245,7 @@ pub struct FmtBuf {
 
     pub fun write_i64(self: *mut Self, value: i64) {
         if value < 0 {
-            self.text.extend("-");
+            self.text.push_char('-');
             // The distance from zero, which an `i64` cannot always hold.
             self.write_u64((0 as u64).wrapping_sub(value as u64));
         } else {

@@ -593,17 +593,23 @@ TypeId BorrowPass::param_type(const HirCall& call, std::size_t i, TypeId fallbac
 
 void BorrowPass::check_call_conflicts(const std::vector<PassedValue>& values,
                                       source::SourceSpan span) {
+  std::vector<Loans> reachable(values.size());
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    reachable[i] = values[i].loans;
+    if (values[i].expr != nullptr)
+      add_loans(reachable[i], held_behind(values[i].type, values[i].loans));
+  }
   for (std::size_t i = 0; i < values.size(); ++i) {
     // A region only grows: what is made in it may refer to what is there already.
     if (target_of(values[i].type).type == mod_.types.region_ty())
       continue;
-    for (const Loan& a : values[i].loans) {
+    for (const Loan& a : reachable[i]) {
       if (!a.is_place() || !a.is_mut || a.ended != Ended::No)
         continue;
       for (std::size_t j = 0; j < values.size(); ++j) {
         if (j == i)
           continue;
-        for (const Loan& b : values[j].loans) {
+        for (const Loan& b : reachable[j]) {
           // One that has ended is reported with its argument.
           if (b.ended == Ended::No && b.kind == a.kind && b.id == a.id && b.deep == a.deep &&
               b.path.overlaps(a.path)) {

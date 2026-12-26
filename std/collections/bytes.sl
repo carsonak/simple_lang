@@ -66,8 +66,22 @@ pub struct ByteBuf {
     }
 
     /// Appends each byte slice in `parts` in order, reserving once.
+    @[inline]
     @[unsafe]
     pub fun extend(self: *mut Self, ...parts: []u8) {
+        if parts.len() == 0 {
+            return;
+        }
+        if parts.len() == 1 {
+            const p = parts[0];
+            const n = p.len();
+            if n > 0 {
+                self.reserve(n);
+                slang_rt_mem_copy(ptr_offset(self.data, self.length), slice_ptr(p), n as i64);
+                self.length += n;
+            }
+            return;
+        }
         var extra: usize = 0;
         for p <- parts {
             extra = extra.checked_add(p.len()).unwrap_or(-1 as usize);

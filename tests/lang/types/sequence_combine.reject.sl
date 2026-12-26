@@ -7,8 +7,9 @@ struct NoDup {
 }
 
 fun main() {
-    var s = String();
+    var s = String("abc");
     s.extend(b"raw");                            //~ S0010
+    s.extend(s[..]);                             //~ S0042
     _ = String.concat(b"raw");                   //~ S0010
 
     var v = collections.Vec![NoDup]();
