@@ -353,15 +353,22 @@ if(SIMPLE_LANG_ENABLE_TESTING)
     find_program(SLANG_ANTLR4 NAMES antlr4 DOC "ANTLR4 tool for checking docs/simple_lang.g4")
     find_program(SLANG_JAVA NAMES java DOC "Java runtime for checking docs/simple_lang.g4")
     find_program(SLANG_JAVAC NAMES javac DOC "Java compiler for checking docs/simple_lang.g4")
-    add_test(
-        NAME docs.grammar
-        COMMAND
-            python3 ${PROJECT_SOURCE_DIR}/tests/grammar/check_grammar.py --repo
-            ${PROJECT_SOURCE_DIR} $<$<BOOL:${SLANG_ANTLR4}>:--antlr4=${SLANG_ANTLR4}>
-            $<$<BOOL:${SLANG_JAVA}>:--java=${SLANG_JAVA}>
-            $<$<BOOL:${SLANG_JAVAC}>:--javac=${SLANG_JAVAC}>
-        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    set(SLANG_GRAMMAR_CMD
+        python3
+        ${PROJECT_SOURCE_DIR}/tests/grammar/check_grammar.py
+        --repo
+        ${PROJECT_SOURCE_DIR}
     )
+    if(SLANG_ANTLR4)
+        list(APPEND SLANG_GRAMMAR_CMD "--antlr4=${SLANG_ANTLR4}")
+    endif()
+    if(SLANG_JAVA)
+        list(APPEND SLANG_GRAMMAR_CMD "--java=${SLANG_JAVA}")
+    endif()
+    if(SLANG_JAVAC)
+        list(APPEND SLANG_GRAMMAR_CMD "--javac=${SLANG_JAVAC}")
+    endif()
+    add_test(NAME docs.grammar COMMAND ${SLANG_GRAMMAR_CMD} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(docs.grammar PROPERTIES SKIP_REGULAR_EXPRESSION "^SKIP:")
     slang_add_test(test_process SOURCES support/test_process.cpp LIBRARIES slang_support)
     slang_add_test(test_spelling SOURCES support/test_spelling.cpp LIBRARIES slang_support)
