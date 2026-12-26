@@ -13,6 +13,20 @@ fun f(n: i64) -> i64 {
         panic("negative");
         return 0; //~ W0003
     }
+    if n == 99 {
+        for {
+            println(n);
+        }
+        println("after infinite loop"); //~ W0003
+    }
+    if n == 98 {
+        for {
+            for _ <- 0..2 {
+                break;
+            }
+        }
+        println("inner break does not exit outer loop"); //~ W0003
+    }
     return n;
     println("after return"); //~ W0003
 }

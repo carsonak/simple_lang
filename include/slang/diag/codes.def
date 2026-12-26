@@ -120,6 +120,8 @@ SLANG_CODE(W0006, Warning, "function, method or type that is never used")
 SLANG_CODE(W0007, Warning, "constant that is never used")
 SLANG_CODE(W0008, Warning, "parameter that is never used")
 SLANG_CODE(W0009, Warning, "name that mixes scripts")
+SLANG_CODE(W0010, Warning, "function that calls itself without end")
+SLANG_CODE(W0011, Warning, "loop whose condition never changes")
 
 // Traps
 SLANG_CODE(RT0000, Trap, "fault in the compiler or its runtime")

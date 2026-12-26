@@ -11,6 +11,14 @@ fun f(n: i64) -> i64 {
     if n < 0 {
         panic("negative");
     }
+    for {
+        if n >= 0 { break; }
+    }
+    :outer for {
+        for _ <- 0..2 {
+            break :outer;
+        }
+    }
     return n;
 }
 fun main() { println(f(3)); }

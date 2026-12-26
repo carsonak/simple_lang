@@ -6,6 +6,7 @@
 #include "borrow_check.hpp"
 #include "bounds.hpp"
 #include "calls.hpp"
+#include "endless_checks.hpp"
 #include "extern_signatures.hpp"
 #include "interface_values.hpp"
 #include "intrinsics.hpp"
@@ -83,6 +84,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
       diag_);
   check_ownership(mod_, diag_);
   check_borrows(mod_, diag_);
+  check_endless(mod_, diag_, true);
   propagate_call_graph_effects();
   bound_work(mod_);
   return std::move(mod_);
@@ -103,6 +105,7 @@ ZeroNeeds ModuleAnalyzer::check_generics(std::span<const ast::Program* const> pr
   // `Copy` for an owned value, the second takes all for copies, which patterns do not lend.
   check_ownership(mod_, diag_);
   check_borrows(mod_, diag_, true);
+  check_endless(mod_, diag_, false);
   pending_mono_funs_.resize(signature_work);
   return std::move(zero_needs_);
 }

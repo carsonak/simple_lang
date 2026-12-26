@@ -137,6 +137,8 @@
     - [W0007: constant that is never used](errors/W0007.md)
     - [W0008: parameter that is never used](errors/W0008.md)
     - [W0009: name that mixes scripts](errors/W0009.md)
+    - [W0010: function that calls itself without end](errors/W0010.md)
+    - [W0011: loop whose condition never changes](errors/W0011.md)
     - [RT0000: fault in the compiler or its runtime](errors/RT0000.md)
     - [RT0001: division by zero](errors/RT0001.md)
     - [RT0002: reference into a region that was reset](errors/RT0002.md)

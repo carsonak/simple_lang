@@ -2,6 +2,7 @@
 /// @brief Scopes, locals, blocks, and the values that blocks yield.
 
 #include "constants.hpp"
+#include "endless_checks.hpp"
 #include "module_analyzer.hpp"
 #include "name_case.hpp"
 #include "syntax_queries.hpp"
@@ -142,10 +143,10 @@ std::unique_ptr<HirBlock> ModuleAnalyzer::lower_block(const ast::BlockStmt* blk,
   if (blk != nullptr) {
     // Set once a statement always leaves the block; what follows never runs.
     bool left = false;
+    const char* left_hint = "the statement before it always leaves the block";
     for (const ast::Stmt* stmt : blk->stmts) {
       if (left && (cur_fn_ == nullptr || !cur_fn_->name.contains('$'))) {
-        report_once(Code::W0003, "this code never runs", stmt->span,
-                    "the statement before it always leaves the block");
+        report_once(Code::W0003, "this code never runs", stmt->span, left_hint);
         left = false; // Once per block.
       }
       auto lowered = lower_stmt(stmt);
@@ -153,10 +154,17 @@ std::unique_ptr<HirBlock> ModuleAnalyzer::lower_block(const ast::BlockStmt* blk,
         continue;
       const auto& kind = lowered->kind;
       const auto* expr = std::get_if<HirExprStmt>(&kind);
+      const auto* loop = std::get_if<HirFor>(&kind);
       if (std::holds_alternative<HirReturn>(kind) || std::holds_alternative<HirBreak>(kind) ||
           std::holds_alternative<HirContinue>(kind) || std::holds_alternative<HirYield>(kind) ||
-          (expr != nullptr && expr->expr != nullptr && expr->expr->type == mod_.types.never_ty()))
+          (expr != nullptr && expr->expr != nullptr && expr->expr->type == mod_.types.never_ty())) {
         left = true;
+        left_hint = "the statement before it always leaves the block";
+      } else if (loop != nullptr && loop->mode == HirFor::Mode::Infinite &&
+                 !has_break_targeting_loop(*loop)) {
+        left = true;
+        left_hint = "the 'for' loop before it has no 'break'";
+      }
       out->stmts.push_back(std::move(lowered));
     }
   }

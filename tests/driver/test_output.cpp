@@ -24,10 +24,10 @@ TEST_CASE("Printed text comes before what follows it on stderr", "[driver][outpu
                         "printf 'one\\ntwo\\nthree panic[RT0014]: four' | "
                         "cmp -n 33 - log)") == 0);
   CHECK(run_std_program("slang_output_overflow", R"SL(
-fun deep(n: i64) -> i64 { return 1 + deep(n + 1) * 2; }
+fun deep(n: i64) -> i64 { if n < 0 { return 0; } return 1 + deep(n + 1) * 2; }
 fun main() {
     println("before");
-    println(f"{deep(0)}");
+    println(f"{deep(1)}");
 })SL",
                         "(./program > out 2> /dev/null; "
                         "echo before | cmp - out)") == 0);

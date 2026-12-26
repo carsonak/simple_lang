@@ -6,7 +6,6 @@ fun count_forever(running: Chan![bool]) -> i64 {
     running <- true;
     var turns = 0;
     for { turns = turns.wrapping_add(1); }
-    return turns;
 }
 
 fun forget(_: Task![i64], running: Chan![bool]) -> str {

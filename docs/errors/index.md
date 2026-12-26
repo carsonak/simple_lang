@@ -130,6 +130,8 @@ Every mistake that the compiler or a running program reports has a code. `slangc
 | [W0007](W0007.md) | constant that is never used |
 | [W0008](W0008.md) | parameter that is never used |
 | [W0009](W0009.md) | name that mixes scripts |
+| [W0010](W0010.md) | function that calls itself without end |
+| [W0011](W0011.md) | loop whose condition never changes |
 
 ## Programs that were stopped
 
