@@ -101,6 +101,7 @@ struct HirEnum {
 struct HirInterfaceMethod {
   std::string name = {};           ///< Method name.
   bool is_mut = false;             ///< Its receiver is a `*mut Self`.
+  bool is_variadic = false;        ///< Its last parameter is variadic (`...items: T`).
   std::vector<TypeId> params = {}; ///< Parameter types (excluding receiver `self`).
   TypeId ret = kInvalidTypeId;     ///< Return type.
 };

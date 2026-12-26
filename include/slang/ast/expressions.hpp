@@ -49,13 +49,15 @@ struct CaptureItem {
 
 /// @brief Function or closure parameter declaration.
 struct Param {
-  bool is_self = false;                ///< `true` for `self: ...` receiver parameter.
-  bool is_move = false;                ///< `true` when prefixed by `move`.
-  bool is_mut_self = false;            ///< `true` for `self: *mut Self`.
-  bool is_ptr_self = false;            ///< `true` for `self: *Self` or `self: *mut Self`.
-  std::string_view name;               ///< Parameter identifier (`"self"` if `is_self`).
-  source::SourceSpan name_span{};      ///< Where the name is written.
-  const TypeNode* type = nullptr;      ///< Its type; null for `self`.
+  bool is_self = false;           ///< `true` for `self: ...` receiver parameter.
+  bool is_move = false;           ///< `true` when prefixed by `move`.
+  bool is_mut_self = false;       ///< `true` for `self: *mut Self`.
+  bool is_ptr_self = false;       ///< `true` for `self: *Self` or `self: *mut Self`.
+  bool is_variadic = false;       ///< `true` for a `...name: T` variadic parameter.
+  std::string_view name;          ///< Parameter identifier (`"self"` if `is_self`).
+  source::SourceSpan name_span{}; ///< Where the name is written.
+  const TypeNode* type =
+      nullptr; ///< Element type if `is_variadic`, else full type; null for `self`.
   const Expr* default_value = nullptr; ///< Optional default parameter expression (`= expr`).
   std::span<std::string_view> default_names =
       {};                  ///< Names in the default, outside of closure bodies.
@@ -160,6 +162,12 @@ struct CallExpr {
 struct NamedArgExpr {
   std::string_view name;       ///< Parameter.
   const Expr* value = nullptr; ///< What it gets.
+};
+
+/// @brief Spread call argument (`...expr`) unpacking a slice, array, or tuple. Stands only in
+///        CallExpr::args.
+struct SpreadExpr {
+  const Expr* value = nullptr; ///< Value being spread.
 };
 
 /// @brief Subscript indexing expression (`arr[i]`).
@@ -282,11 +290,12 @@ struct ErrorExpr {};
 /// @brief Variant wrapper for all AST expressions anchored to a SourceSpan.
 struct Expr {
   /// @brief Variant type enumerating all AST expression kinds.
-  using Kind = std::variant<IntLitExpr, FloatLitExpr, CharLitExpr, StringLitExpr, FormatStringExpr,
-                            BoolLitExpr, IdentExpr, SelfExpr, UnaryExpr, BinaryExpr, CastExpr,
-                            CallExpr, IndexExpr, SliceExpr, FieldExpr, DerefExpr, AddrOfExpr,
-                            TryExpr, StructLitExpr, ArrayLitExpr, TupleLitExpr, ClosureExpr, IfExpr,
-                            MatchExpr, SelectExpr, BlockExpr, RegionExpr, NamedArgExpr, ErrorExpr>;
+  using Kind =
+      std::variant<IntLitExpr, FloatLitExpr, CharLitExpr, StringLitExpr, FormatStringExpr,
+                   BoolLitExpr, IdentExpr, SelfExpr, UnaryExpr, BinaryExpr, CastExpr, CallExpr,
+                   IndexExpr, SliceExpr, FieldExpr, DerefExpr, AddrOfExpr, TryExpr, StructLitExpr,
+                   ArrayLitExpr, TupleLitExpr, ClosureExpr, IfExpr, MatchExpr, SelectExpr,
+                   BlockExpr, RegionExpr, NamedArgExpr, SpreadExpr, ErrorExpr>;
 
   source::SourceSpan span; ///< Source span covering this expression.
   Kind kind;               ///< Concrete expression variant.

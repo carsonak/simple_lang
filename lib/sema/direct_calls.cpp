@@ -20,7 +20,9 @@
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/types.hpp"
 #include "slang/diag/codes.hpp"
+#include "slang/hir/drop_info.hpp"
 #include "slang/hir/expressions.hpp"
+#include "slang/hir/statements.hpp"
 #include "slang/support/format.hpp"
 #include "slang/support/target_features.hpp"
 
@@ -255,6 +257,48 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
       imm_idx = intrinsic_imm_arg_index(intrinsic_name);
     }
   }
+  const auto has_spread_at = [](const ast::Expr* arg) {
+    return arg != nullptr && std::holds_alternative<ast::SpreadExpr>(arg->kind);
+  };
+  std::optional<std::size_t> last_extern_spread;
+  if (is_variadic) {
+    for (std::size_t i = 0; i < site.args.size(); ++i) {
+      if (has_spread_at(site.args[i]))
+        last_extern_spread = i;
+    }
+  }
+  std::unique_ptr<HirBlock> spread_blk;
+  if (last_extern_spread.has_value()) {
+    spread_blk = std::make_unique<HirBlock>();
+    spread_blk->span = site.span;
+  }
+  const auto bind_temp = [&](std::unique_ptr<HirExpr> init,
+                             source::SourceSpan sp) -> std::pair<LocalId, TypeId> {
+    const TypeId ty = init->type;
+    if (ty == a_.mod_.types.void_ty() || ty == a_.mod_.types.error_ty()) {
+      spread_blk->stmts.push_back(std::make_unique<HirStmt>(
+          HirStmt{.span = sp, .kind = HirExprStmt{.expr = std::move(init)}}));
+      return {static_cast<LocalId>(-1), ty};
+    }
+    const std::string lname = support::format("__spread_{}", a_.cur_fn_->locals.size());
+    const LocalId lid =
+        a_.declare_local(lname, ty, true, false, sp, std::nullopt, std::nullopt, std::nullopt);
+    a_.cur_fn_->locals[lid].needs_drop = type_needs_drop(a_.mod_, ty);
+    a_.local_states_[lid].used = true;
+    spread_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+        .span = sp,
+        .kind = HirLocalInit{.local_id = lid, .init = std::move(init)},
+    }));
+    return {lid, ty};
+  };
+  const auto ref_temp = [&](LocalId lid, TypeId ty, source::SourceSpan sp) {
+    return std::make_unique<HirExpr>(HirExpr{
+        .type = ty,
+        .span = sp,
+        .kind = HirLocalRef{.local_id = lid, .name = a_.cur_fn_->locals[lid].name},
+    });
+  };
+
   site.lowered.resize(site.args.size());
   for (std::size_t i = 0; i < site.args.size(); ++i) {
     const std::size_t pi = i + self_count;
@@ -283,12 +327,92 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
       }
       continue;
     }
+    if (sig.ast != nullptr && pi < sig.ast->params.size() && sig.ast->params[pi].is_variadic) {
+      hc.args.push_back(lower_variadic_arg(site.args[i], std::move(site.lowered[i]), pty));
+      continue;
+    }
+    if (is_variadic && pi >= formal_count) {
+      if (const auto* spread = std::get_if<ast::SpreadExpr>(&site.args[i]->kind)) {
+        auto val = a_.lower_expr(spread->value, kInvalidTypeId);
+        const source::SourceSpan sp = site.args[i]->span;
+        const TypeId vty = val->type;
+        if (vty == a_.mod_.types.error_ty()) {
+          continue;
+        }
+        if (vty == a_.mod_.types.void_ty()) {
+          (void)bind_temp(std::move(val), sp);
+          continue;
+        }
+        const auto vkind = a_.mod_.types.get(vty).kind;
+        if (const auto* tt = std::get_if<TupleType>(&vkind)) {
+          const auto [lid, ty] = bind_temp(std::move(val), sp);
+          for (std::size_t k = 0; k < tt->elems.size(); ++k) {
+            auto elem = std::make_unique<HirExpr>(HirExpr{
+                .type = tt->elems[k],
+                .span = sp,
+                .kind =
+                    HirField{
+                        .target = ref_temp(lid, ty, sp),
+                        .field_name = std::to_string(k),
+                        .field_index = static_cast<std::uint32_t>(k),
+                        .auto_deref = false,
+                    },
+            });
+            hc.args.push_back(as_variadic_argument(a_, std::move(elem)));
+          }
+          continue;
+        }
+        if (const auto* ar = std::get_if<ArrayType>(&vkind)) {
+          const TypeId elem_ty = ar->elem;
+          const std::size_t len = ar->length;
+          const auto [lid, ty] = bind_temp(std::move(val), sp);
+          for (std::size_t k = 0; k < len; ++k) {
+            auto idx = std::make_unique<HirExpr>(HirExpr{
+                .type = a_.mod_.types.usize_ty(),
+                .span = sp,
+                .kind = HirIntLit{.value = BigInt(static_cast<std::uint64_t>(k))},
+            });
+            auto elem = std::make_unique<HirExpr>(HirExpr{
+                .type = elem_ty,
+                .span = sp,
+                .kind = HirIndex{.target = ref_temp(lid, ty, sp), .index = std::move(idx)},
+            });
+            hc.args.push_back(as_variadic_argument(a_, std::move(elem)));
+          }
+          continue;
+        }
+        if (std::holds_alternative<SliceType>(vkind)) {
+          a_.report_once(
+              Code::S0067,
+              support::format("cannot unpack runtime slice '{}' into 'extern \"C\"' '...'",
+                              a_.mod_.types.to_string(vty)),
+              sp,
+              "only tuples and fixed-size arrays have a compile-time length that can be unpacked "
+              "into C varargs");
+        } else {
+          a_.report_once(Code::S0067,
+                         support::format("cannot unpack '{}' into 'extern \"C\"' '...'",
+                                         a_.mod_.types.to_string(vty)),
+                         sp, "pass a tuple '(a, b)' or a fixed-size array '[N]T'");
+        }
+        continue;
+      }
+    }
     // Arguments lowered during inference had no expected type yet.
-    hc.args.push_back(site.lowered[i] != nullptr
-                          ? a_.wrap_implicit_conversion(std::move(site.lowered[i]), pty)
-                          : a_.lower_expr(site.args[i], pty));
+    auto lowered = site.lowered[i] != nullptr
+                       ? a_.wrap_implicit_conversion(std::move(site.lowered[i]), pty)
+                       : a_.lower_expr(site.args[i], pty);
     if (is_variadic && pi >= formal_count)
-      hc.args.back() = as_variadic_argument(a_, std::move(hc.args.back()));
+      lowered = as_variadic_argument(a_, std::move(lowered));
+    if (last_extern_spread.has_value() && i < *last_extern_spread) {
+      const source::SourceSpan sp = lowered->span;
+      const auto [lid, ty] = bind_temp(std::move(lowered), sp);
+      hc.args.push_back(ty == a_.mod_.types.error_ty() || ty == a_.mod_.types.void_ty()
+                            ? a_.error_expr(sp)
+                            : ref_temp(lid, ty, sp));
+    } else {
+      hc.args.push_back(std::move(lowered));
+    }
   }
   if (hc.args.size() != formal_count && !is_variadic) {
     // Only without a declaration; bind_arguments() has counted others.
@@ -298,7 +422,7 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
                                     site.args.size()),
                     site.span);
   }
-  if (site.is_bound) {
+  if (site.is_bound && !last_extern_spread.has_value()) {
     if (self_count == 1)
       hc.order.push_back(0);
     for (const std::uint32_t i : site.order)
@@ -314,11 +438,130 @@ std::unique_ptr<HirExpr> Calls::build_direct_call(std::string target, std::uniqu
 
   if (!site.is_coro_spawn)
     a_.call_edges_[a_.cur_fn_->name].insert(target);
-  return std::make_unique<HirExpr>(HirExpr{
-      .type = site.is_coro_spawn ? a_.mod_.types.intern_task(sig.ret_type) : sig.ret_type,
+  const TypeId result_ty =
+      site.is_coro_spawn ? a_.mod_.types.intern_task(sig.ret_type) : sig.ret_type;
+  auto call_expr = std::make_unique<HirExpr>(HirExpr{
+      .type = result_ty,
       .span = site.span,
       .kind = std::move(hc),
   });
+  if (spread_blk != nullptr && !spread_blk->stmts.empty()) {
+    if (result_ty != a_.mod_.types.void_ty() && result_ty != a_.mod_.types.never_ty()) {
+      spread_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+          .span = site.span,
+          .kind = HirYield{.label = {}, .value = std::move(call_expr)},
+      }));
+    } else {
+      spread_blk->stmts.push_back(std::make_unique<HirStmt>(HirStmt{
+          .span = site.span,
+          .kind = HirExprStmt{.expr = std::move(call_expr)},
+      }));
+    }
+    return std::make_unique<HirExpr>(HirExpr{
+        .type = result_ty,
+        .span = site.span,
+        .kind = HirBlockExpr{.label = {}, .body = std::move(spread_blk)},
+    });
+  }
+  return call_expr;
+}
+
+std::unique_ptr<HirExpr>
+Calls::lower_variadic_arg(const ast::Expr* arg, std::unique_ptr<HirExpr> lowered, TypeId slice_ty) {
+  auto& types = a_.mod_.types;
+  if (slice_ty == types.error_ty()) {
+    if (lowered != nullptr)
+      return lowered;
+    if (const auto* spread = std::get_if<ast::SpreadExpr>(&arg->kind))
+      (void)a_.lower_expr(spread->value, kInvalidTypeId);
+    else
+      (void)a_.lower_expr(arg, kInvalidTypeId);
+    return a_.error_expr(arg->span);
+  }
+  const TypeId elem_ty = std::get<SliceType>(types.get(slice_ty).kind).elem;
+  if (const auto* spread = std::get_if<ast::SpreadExpr>(&arg->kind)) {
+    auto val = lowered != nullptr ? std::move(lowered) : a_.lower_expr(spread->value, slice_ty);
+    if (val->type == types.error_ty())
+      return val;
+    if (val->type == types.never_ty())
+      return a_.wrap_implicit_conversion(std::move(val), slice_ty);
+    if (val->type == slice_ty)
+      return val;
+    const auto& vkind = types.get(val->type).kind;
+    if (const auto* sl = std::get_if<SliceType>(&vkind)) {
+      if (sl->elem == elem_ty) {
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = slice_ty,
+            .span = arg->span,
+            .kind = HirSlice{.target = std::move(val), .start = nullptr, .end = nullptr},
+        });
+      }
+      a_.report_once(Code::S0010,
+                     support::format("spread argument has elements of type '{}', expected '{}'",
+                                     types.to_string(sl->elem), types.to_string(elem_ty)),
+                     arg->span);
+      return a_.error_expr(arg->span);
+    }
+    if (const auto* ar = std::get_if<ArrayType>(&vkind)) {
+      if (ar->elem == elem_ty) {
+        return std::make_unique<HirExpr>(HirExpr{
+            .type = slice_ty,
+            .span = arg->span,
+            .kind = HirSlice{.target = std::move(val), .start = nullptr, .end = nullptr},
+        });
+      }
+      a_.report_once(Code::S0010,
+                     support::format("spread argument has elements of type '{}', expected '{}'",
+                                     types.to_string(ar->elem), types.to_string(elem_ty)),
+                     arg->span);
+      return a_.error_expr(arg->span);
+    }
+    if (OperatorMethods(a_).gives_slice(val->type, slice_ty)) {
+      a_.report_once(Code::S0010,
+                     support::format("cannot spread '{}' directly into '...: {}'",
+                                     types.to_string(val->type), types.to_string(elem_ty)),
+                     arg->span, "slice it first: '...v[..]'");
+      return a_.error_expr(arg->span);
+    }
+    a_.report_once(
+        Code::S0010,
+        support::format("cannot spread a value of type '{}'", types.to_string(val->type)),
+        arg->span, "only a slice ('[]T', '[]mut T') or fixed array ('[N]T') can be spread");
+    return a_.error_expr(arg->span);
+  }
+
+  auto val = lowered != nullptr ? a_.wrap_implicit_conversion(std::move(lowered), slice_ty)
+                                : a_.lower_expr(arg, slice_ty);
+  HirArrayLit* arr_lit = nullptr;
+  if (auto* sl = std::get_if<HirSlice>(&val->kind); sl != nullptr && sl->target != nullptr)
+    arr_lit = std::get_if<HirArrayLit>(&sl->target->kind);
+  else
+    arr_lit = std::get_if<HirArrayLit>(&val->kind);
+  if (arr_lit != nullptr) {
+    bool reported_unspread = false;
+    for (auto& el : arr_lit->elements) {
+      if (el == nullptr || el->type == types.error_ty() || a_.is_type_compatible(el->type, elem_ty))
+        continue;
+      const auto& ekind = types.get(el->type).kind;
+      TypeId inner_elem = kInvalidTypeId;
+      if (const auto* sl = std::get_if<SliceType>(&ekind))
+        inner_elem = sl->elem;
+      else if (const auto* ar = std::get_if<ArrayType>(&ekind))
+        inner_elem = ar->elem;
+      if (inner_elem == elem_ty) {
+        a_.report_once(Code::S0010,
+                       support::format("cannot pass '{}' where '{}' is expected",
+                                       types.to_string(el->type), types.to_string(elem_ty)),
+                       el->span,
+                       "to pass its elements to a '...' parameter, spread it with '...xs'");
+        el = a_.error_expr(el->span);
+        reported_unspread = true;
+      }
+    }
+    if (reported_unspread && val->type != slice_ty)
+      return a_.error_expr(arg->span);
+  }
+  return val;
 }
 
 std::unique_ptr<HirExpr> Calls::pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig) {

@@ -173,18 +173,15 @@ private:
   /// @param is_called_by_name Whether calls see the declaration, so that parameters may have
   ///        defaults.
   /// @param is_extern Whether a C function is declared, whose parameters may end in `...`.
+  /// @param allows_named_dots Whether a `...name: T` variadic parameter is allowed here.
   ParamList parse_param_list(ast::BumpArena& arena, bool is_method, bool is_called_by_name,
-                             bool is_extern = false);
+                             bool is_extern = false, bool allows_named_dots = true);
   /// @brief Reads a `...` that stands alone at the end of the parameters.
   /// @param dots The `...`, which was read.
   /// @param list The parameters before it. Notes that a C function takes more arguments.
   /// @param is_extern Whether a C function is declared.
   /// @return `false` when a name follows, so that the `...` belongs to a parameter.
   bool parse_lone_dots(source::SourceSpan dots, ParamList& list, bool is_extern);
-  /// @brief Reports a `...` with a parameter.
-  /// @param dots The `...`.
-  /// @param is_extern Whether a C function is declared.
-  void reject_named_dots(source::SourceSpan dots, bool is_extern);
   const ast::TypeNode* parse_type(ast::BumpArena& arena);
 
   const ast::BlockStmt* parse_block(ast::BumpArena& arena, std::string_view label = {});

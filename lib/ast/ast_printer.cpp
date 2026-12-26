@@ -237,6 +237,8 @@ void AstPrinter::write_params(std::span<const Param> params, bool is_variadic, i
     if (i > 0)
       out_ << ", ";
     const auto& p = params[i];
+    if (p.is_variadic)
+      out_ << "...";
     if (p.is_move)
       out_ << "move ";
     out_ << p.name << ": ";

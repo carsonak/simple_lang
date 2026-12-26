@@ -225,7 +225,13 @@ void ModuleAnalyzer::populate_interface(const std::string& name, const ast::Inte
         hm.is_mut = p.is_mut_self;
         continue;
       }
-      hm.params.push_back(resolve_type(p.type, m_env, name));
+      TypeId pty = resolve_type(p.type, m_env, name);
+      if (p.is_variadic) {
+        hm.is_variadic = true;
+        if (pty != mod_.types.error_ty())
+          pty = mod_.types.intern_slice(pty, false);
+      }
+      hm.params.push_back(pty);
     }
     hm.ret = m->ret_type != nullptr ? resolve_type(m->ret_type, m_env, name) : mod_.types.void_ty();
     param_bounds_ = outer_bounds;
@@ -249,7 +255,10 @@ void ModuleAnalyzer::resolve_fun_signature(FnSig& sig,
         self_ty = mod_.types.intern_pointer(self_ty, p.is_mut_self);
       sig.param_types.push_back(self_ty);
     } else {
-      sig.param_types.push_back(resolve_type(p.type, type_env, self_struct));
+      TypeId pty = resolve_type(p.type, type_env, self_struct);
+      if (p.is_variadic && pty != mod_.types.error_ty())
+        pty = mod_.types.intern_slice(pty, false);
+      sig.param_types.push_back(pty);
     }
   }
   sig.ret_type = sig.ast->ret_type != nullptr

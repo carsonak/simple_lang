@@ -3,6 +3,7 @@
 
 #include "static_calls.hpp"
 
+#include "arguments.hpp"
 #include "bounds.hpp"
 #include "calls.hpp"
 #include "generics.hpp"
@@ -156,13 +157,9 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
       continue;
     const auto& declared = sema_.interface_decls_.at(sema_.mod_.interfaces[iface_id].name)->methods;
     const ast::FunDecl& decl = **std::ranges::find(declared, method, &ast::FunDecl::name);
-    if (site.args.size() != found->params.size()) {
-      sema_.report_once(Code::S0016,
-                        support::format("'{}' expects {} argument(s), got {}", method,
-                                        found->params.size(), site.args.size()),
-                        site.span);
+    if (!bind_positional_arguments(site, found->params.size(), found->is_variadic, method,
+                                   sema_.derived_code_, sema_.diag_))
       return sema_.error_expr(site.span);
-    }
     const auto env = InterfaceValues(sema_).bound_method_env(param, bound, decl, site);
     if (!env)
       return sema_.error_expr(site.span);
@@ -179,9 +176,14 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
     for (std::size_t i = 0; i < site.args.size(); ++i) {
       const TypeId want = Bounds(sema_).substitute(found->params[i], param, bound.iface, *env);
       type.params.push_back(want);
-      made.args.push_back(site.lowered[i] != nullptr
-                              ? sema_.wrap_implicit_conversion(std::move(site.lowered[i]), want)
-                              : sema_.lower_expr(site.args[i], want));
+      if (found->is_variadic && i + 1 == found->params.size()) {
+        made.args.push_back(
+            Calls(sema_).lower_variadic_arg(site.args[i], std::move(site.lowered[i]), want));
+      } else {
+        made.args.push_back(site.lowered[i] != nullptr
+                                ? sema_.wrap_implicit_conversion(std::move(site.lowered[i]), want)
+                                : sema_.lower_expr(site.args[i], want));
+      }
     }
     const TypeId result = type.ret;
     made.type_arg = types.intern_function(std::move(type));

@@ -89,6 +89,15 @@ public:
   /// @return Computed result.
   std::unique_ptr<HirExpr> pass_receiver(std::unique_ptr<HirExpr> recv, const FnSig& sig);
 
+  /// @brief Lowers the bound argument (either a `SpreadExpr` or a packed `ArrayLitExpr`) for a
+  ///        `simple_lang` variadic parameter (`...items: T`, resolved type `[]T`).
+  /// @param arg Bound AST argument expression (`SpreadExpr` or synthetic `ArrayLitExpr`).
+  /// @param lowered Optional already-lowered expression from generic type inference.
+  /// @param slice_ty Resolved slice type (`[]T`) of the variadic parameter.
+  /// @return Typed slice expression (`[]T`), or an error expression on mismatch.
+  std::unique_ptr<HirExpr> lower_variadic_arg(const ast::Expr* arg,
+                                              std::unique_ptr<HirExpr> lowered, TypeId slice_ty);
+
   /// @brief Lowers `Type(args...)`: a call of `Type.new`, inferring type arguments if omitted, or
   ///        the zero value of a type without one.
   /// @param base Canonical struct name in `struct_decls_`.

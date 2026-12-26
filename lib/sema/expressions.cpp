@@ -94,6 +94,10 @@ std::unique_ptr<HirExpr> ModuleAnalyzer::lower_expr_inner(const ast::Expr* expr,
                                       e.name),
                       expr->span, "leave the name out");
           return lower_expr(e.value, expected);
+        } else if constexpr (std::is_same_v<T, ast::SpreadExpr>) {
+          report_once(Code::S0016, "'...' can only spread into a function with a '...' parameter",
+                      expr->span, "pass the value directly");
+          return lower_expr(e.value, expected);
         } else if constexpr (std::is_same_v<T, ast::CallExpr>) {
           return Calls(*this).lower_call_expr(e, expected, expr->span, false);
         } else if constexpr (std::is_same_v<T, ast::IndexExpr>) {

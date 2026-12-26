@@ -86,8 +86,8 @@ methodParams
     ;
 
 interfaceParams
-    : receiver (',' noDefaultParamList?)?
-    | noDefaultParamList
+    : receiver (',' interfaceParamList?)?
+    | interfaceParamList
     ;
 
 receiver
@@ -95,8 +95,14 @@ receiver
     ;
 
 paramList
-    : requiredParam (',' requiredParam)* (',' defaultParam)* ','?
-    | defaultParam (',' defaultParam)* ','?
+    : requiredParam (',' requiredParam)* (',' defaultParam)* (',' variadicParam)? ','?
+    | defaultParam (',' defaultParam)* (',' variadicParam)? ','?
+    | variadicParam ','?
+    ;
+
+interfaceParamList
+    : requiredParam (',' requiredParam)* (',' variadicParam)? ','?
+    | variadicParam ','?
     ;
 
 noDefaultParamList
@@ -109,6 +115,10 @@ requiredParam
 
 defaultParam
     : 'move'? ident ':' typeRef '=' expr
+    ;
+
+variadicParam
+    : '...' 'move'? ident ':' typeRef
     ;
 
 structDecl
@@ -351,7 +361,8 @@ argList
     ;
 
 argument
-    : expr
+    : '...' expr
+    | expr
     | ident ':' expr
     ;
 

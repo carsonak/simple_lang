@@ -320,12 +320,22 @@ std::span<const ast::Expr*> Parser::parse_call_args(ast::BumpArena& arena) {
       args.push_back(arena.make<ast::Expr>(
           ast::Expr{.span = merge_span(start, previous().span), .kind = std::move(kind)}));
     };
-    if (match(lexer::TokenKind::DotDotDot))
-      diag_.report(Code::P0017, "spreading a list with '...' is not supported yet", previous().span,
-                   "give the list itself, without '...'");
-    if (check(lexer::TokenKind::Identifier) && peek(1).kind == lexer::TokenKind::Colon) {
+    if (match(lexer::TokenKind::DotDotDot)) {
+      if (check(lexer::TokenKind::Identifier) && peek(1).kind == lexer::TokenKind::Colon) {
+        diag_.report(Code::P0017, "a spread argument cannot have a parameter name",
+                     merge_span(start, peek(1).span), "write '...expr' without a name");
+        advance(); // name
+        advance(); // ':'
+      }
+      const ast::Expr* value = parse_expr(arena);
+      add(ast::SpreadExpr{.value = value});
+    } else if (check(lexer::TokenKind::Identifier) && peek(1).kind == lexer::TokenKind::Colon) {
       const std::string_view name = arena.intern(advance().lexeme);
       advance(); // ':'
+      if (match(lexer::TokenKind::DotDotDot)) {
+        diag_.report(Code::P0017, "a spread argument cannot have a parameter name",
+                     merge_span(start, previous().span), "write '...expr' without a name");
+      }
       const ast::Expr* value = parse_expr(arena);
       add(ast::NamedArgExpr{.name = name, .value = value});
     } else {

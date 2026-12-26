@@ -30,7 +30,8 @@ using namespace slang::hir;
 std::string ZeroValues::missing_for_new(const std::string& ctor, const std::string& type_name,
                                         std::set<TypeId>* open) const {
   const ast::FunDecl& decl = *a_.fn_sigs_.at(ctor).ast;
-  if (std::ranges::any_of(decl.params, [](const auto& p) { return p.default_value == nullptr; }))
+  if (std::ranges::any_of(
+          decl.params, [](const auto& p) { return p.default_value == nullptr && !p.is_variadic; }))
     return support::format("'{}.new' needs arguments", type_name);
   const auto env = a_.method_type_envs_.find(ctor);
   if (env == a_.method_type_envs_.end())

@@ -324,7 +324,7 @@ const ast::Expr* Parser::parse_closure(ast::BumpArena& arena, source::SourceLoca
   auto* outer_names = std::exchange(default_names_, nullptr);
   expect(lexer::TokenKind::LParen, "'(' for closure parameter list");
   const std::span<ast::Param> params =
-      arena.alloc_span(parse_param_list(arena, false, false).params);
+      arena.alloc_span(parse_param_list(arena, false, false, false, false).params);
   expect(lexer::TokenKind::RParen, "')' closing closure parameter list");
 
   const ast::TypeNode* ret = nullptr;

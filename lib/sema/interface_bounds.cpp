@@ -215,10 +215,20 @@ std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound
     const std::size_t self_count = !sig.ast->params.empty() && sig.ast->params[0].is_self ? 1 : 0;
     const std::vector<TypeId> have(
         sig.param_types.begin() + static_cast<std::ptrdiff_t>(self_count), sig.param_types.end());
+    const bool have_variadic = !sig.ast->params.empty() && sig.ast->params.back().is_variadic;
     if (have != want || sig.ret_type != ret) {
       problems.push_back(support::format("'{}' is {}, not {}", req.name,
                                          signature_text(have, sig.ret_type),
                                          signature_text(want, ret)));
+    } else if (have_variadic != req.is_variadic) {
+      problems.push_back(
+          req.is_variadic
+              ? support::format("'{}' must declare its last parameter with '...' as the interface "
+                                "does",
+                                req.name)
+              : support::format("'{}' declares its last parameter with '...', which the interface "
+                                "does not",
+                                req.name));
     }
   }
   if (iface_name == "std.core.Dup")

@@ -33,6 +33,19 @@ namespace slang::sema {
                                   bool has_receiver, std::string_view name, ast::BumpArena& arena,
                                   diag::DiagnosticEngine& diag, bool is_variadic = false);
 
+/// @brief Binds positional arguments for a call that does not accept parameter names (such as an
+///        interface method call), packing trailing arguments for a variadic parameter.
+/// @param site The call. Its arguments become one per parameter (excluding `self`).
+/// @param param_count Total non-`self` parameter count of the interface method.
+/// @param is_variadic Whether the last parameter is a `...items: T` parameter.
+/// @param name Method name, for diagnostics.
+/// @param arena Where synthetic array literals are allocated.
+/// @param diag Receives errors.
+/// @return Whether the arguments fit; false after an error.
+[[nodiscard]] bool bind_positional_arguments(CallSite& site, std::size_t param_count,
+                                             bool is_variadic, std::string_view name,
+                                             ast::BumpArena& arena, diag::DiagnosticEngine& diag);
+
 /// @brief Puts the arguments of something built in, which has no declaration, in order; as
 ///        bind_arguments().
 /// @param site The call.

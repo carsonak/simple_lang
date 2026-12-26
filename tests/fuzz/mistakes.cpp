@@ -98,7 +98,7 @@ constexpr std::array kRules{
     Rule{"P0017",
          R"({ const q = fun(<%...%%>s: []i64) -> usize { return s.len(); }; _ = q([1]); })"},
     Rule{
-        "P0017",
+        "S0016",
         R"({ const q = fun(s: []i64) -> usize { return s.len(); }; const s = [1, 2]; _ = q(<%...%%>s[..]); })"},
     Rule{"P0016", R"({ const q = fun(s: i64<% = 1%%>) -> i64 { return s; }; _ = q(1); })"},
 };

@@ -160,12 +160,12 @@ void OperatorMethods::check_signature(const FnSig& sig) {
   } else {
     form = {{shared, shared}, self, "(self: *Self, other: *Self) -> Self"};
   }
-  const auto has_default = [](const ast::Param& p) {
-    return p.default_value != nullptr;
+  const auto has_default_or_variadic = [](const ast::Param& p) {
+    return p.default_value != nullptr || p.is_variadic;
   };
   if (m.generics.empty() && !m.params.empty() && m.params[0].is_self &&
       sig.param_types == form.params && sig.ret_type == form.ret &&
-      std::ranges::none_of(m.params, has_default))
+      std::ranges::none_of(m.params, has_default_or_variadic))
     return;
   const std::string_view symbol = m.name == kNegate ? "-" : m.name.substr(kPrefix.size());
   sema_.report_once(Code::S0060, support::format("'op {}' cannot have this signature", symbol),

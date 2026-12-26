@@ -220,7 +220,7 @@ bool Parser::parse_lone_dots(source::SourceSpan dots, ParamList& list, bool is_e
   const bool is_last = !has_comma || peek(1).kind == lexer::TokenKind::RParen;
   if (!is_extern)
     diag_.report(Code::P0017, "only an 'extern' function takes arguments that it does not name",
-                 dots, "take a slice, 'items: []T', which a call gives as a list: 'f([a, b])'");
+                 dots, "name the parameter and give its element type: '...items: T'");
   else if (!is_last)
     diag_.report(Code::P0017, "'...' stands for all arguments that are left, so it comes last",
                  dots);
@@ -233,21 +233,18 @@ bool Parser::parse_lone_dots(source::SourceSpan dots, ParamList& list, bool is_e
   return true;
 }
 
-void Parser::reject_named_dots(source::SourceSpan dots, bool is_extern) {
-  if (is_extern)
-    diag_.report(Code::P0017, "'...' has no name and no type in an 'extern' function", dots,
-                 "write only '...'");
-  else
-    diag_.report(Code::P0017, "a parameter with '...' is not supported yet", dots,
-                 "take a slice, 'items: []T', which a call gives as a list: 'f([a, b])'");
-}
-
 Parser::ParamList Parser::parse_param_list(ast::BumpArena& arena, bool is_method,
-                                           bool is_called_by_name, bool is_extern) {
+                                           bool is_called_by_name, bool is_extern,
+                                           bool allows_named_dots) {
   ParamList list;
   std::vector<ast::Param>& params = list.params;
+  bool seen_variadic = false;
   while (!at_eof() && !check(lexer::TokenKind::RParen)) {
     const auto pstart = peek().span.start;
+    if (seen_variadic) {
+      diag_.report(Code::P0017, "'...' stands for all arguments that are left, so it comes last",
+                   peek().span);
+    }
     if (match(lexer::TokenKind::KwSelf)) {
       bool is_ptr = false;
       bool is_mut = false;
@@ -279,11 +276,21 @@ Parser::ParamList Parser::parse_param_list(ast::BumpArena& arena, bool is_method
           .span = merge_span(pstart, previous().span),
       });
     } else {
+      bool is_variadic = false;
       if (match(lexer::TokenKind::DotDotDot)) {
         const source::SourceSpan dots = previous().span;
         if (parse_lone_dots(dots, list, is_extern))
           continue;
-        reject_named_dots(dots, is_extern);
+        if (is_extern) {
+          diag_.report(Code::P0017, "'...' has no name and no type in an 'extern' function", dots,
+                       "write only '...'");
+        } else if (!allows_named_dots) {
+          diag_.report(Code::P0017, "a closure cannot have a '...' parameter", dots,
+                       "take a slice instead: 'items: []T'");
+        } else {
+          is_variadic = true;
+          seen_variadic = true;
+        }
       }
       const bool is_move = match(lexer::TokenKind::KwMove);
       std::string_view name;
@@ -303,13 +310,22 @@ Parser::ParamList Parser::parse_param_list(ast::BumpArena& arena, bool is_method
         auto* outer = std::exchange(default_names_, &names);
         def_val = parse_expr(arena);
         default_names_ = outer;
-        if (!is_called_by_name)
+        if (is_variadic) {
+          diag_.report(Code::P0017,
+                       support::format("'...{}' already defaults to empty and cannot have a "
+                                       "default value",
+                                       name),
+                       merge_span(pstart, previous().span), "leave the default out");
+          def_val = nullptr;
+        } else if (!is_called_by_name) {
           diag_.report(Code::P0016,
                        support::format("'{}' has a default, but this function "
                                        "gets every argument",
                                        name),
                        merge_span(pstart, previous().span), "leave the default out");
-      } else if (!params.empty() && params.back().default_value != nullptr) {
+        }
+      } else if (!is_variadic && !seen_variadic && !params.empty() &&
+                 params.back().default_value != nullptr) {
         fail(Code::P0014,
              support::format("'{}' needs a default, or a place before "
                              "the parameters that have one",
@@ -321,6 +337,7 @@ Parser::ParamList Parser::parse_param_list(ast::BumpArena& arena, bool is_method
           .is_move = is_move,
           .is_mut_self = false,
           .is_ptr_self = false,
+          .is_variadic = is_variadic,
           .name = name,
           .name_span = name_span,
           .type = ty,
@@ -446,8 +463,9 @@ ast::FunDecl Parser::parse_fun_decl(ast::BumpArena& arena, bool is_pub, std::str
   }
   expect(lexer::TokenKind::LParen, "'(' for parameter list");
   const bool is_method = place == FunPlace::Type || !owner.empty();
-  const ParamList list = parse_param_list(
-      arena, is_method, require_body || place == FunPlace::TopLevel, place == FunPlace::Extern);
+  const ParamList list =
+      parse_param_list(arena, is_method, require_body || place == FunPlace::TopLevel,
+                       place == FunPlace::Extern, place != FunPlace::Extern);
   const std::span<ast::Param> params = arena.alloc_span(list.params);
   expect(lexer::TokenKind::RParen, "')' closing parameter list");
 

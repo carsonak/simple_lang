@@ -194,6 +194,9 @@ void AstPrinter::write_expr(const Expr* expr, int indent) {
         } else if constexpr (std::is_same_v<T, NamedArgExpr>) {
           out_ << node.name << ": ";
           write_expr(node.value, indent + 1);
+        } else if constexpr (std::is_same_v<T, SpreadExpr>) {
+          out_ << "...";
+          write_expr(node.value, indent + 1);
         } else if constexpr (std::is_same_v<T, ErrorExpr>) {
           out_ << "(error-expr)";
         }

@@ -365,12 +365,51 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
   }
 
   site.lowered.resize(site.args.size());
+  const auto unwrap_variadic = [this](TypeId actual) -> TypeId {
+    const auto& kind = a_.mod_.types.get(actual).kind;
+    if (const auto* sl = std::get_if<SliceType>(&kind))
+      return sl->elem;
+    if (const auto* ar = std::get_if<ArrayType>(&kind))
+      return ar->elem;
+    return actual;
+  };
+  const auto all_number_literals = [](const ast::ArrayLitExpr& list) {
+    return list.repeat == nullptr && !list.elements.empty() &&
+           std::ranges::all_of(list.elements, is_number_literal);
+  };
   std::vector<std::size_t> literals;
   for (std::size_t i = 0; i < site.args.size() && i < formals.size(); ++i) {
     if (site.args[i] == nullptr)
       continue;
     if (!mentions_generic(formals[i]->type, names))
       continue;
+    if (formals[i]->is_variadic) {
+      if (const auto* spread = std::get_if<ast::SpreadExpr>(&site.args[i]->kind)) {
+        if (is_empty_list(*spread->value))
+          continue;
+        if (const auto* list = std::get_if<ast::ArrayLitExpr>(&spread->value->kind);
+            list != nullptr && all_number_literals(*list)) {
+          literals.push_back(i);
+          continue;
+        }
+        if (site.lowered[i] == nullptr)
+          site.lowered[i] = a_.to_plain_pointer(a_.lower_expr(spread->value, kInvalidTypeId));
+        unify_generic(formals[i]->type, unwrap_variadic(site.lowered[i]->type), names, found);
+        continue;
+      }
+      if (const auto* list = std::get_if<ast::ArrayLitExpr>(&site.args[i]->kind)) {
+        if (list->elements.empty())
+          continue;
+        if (all_number_literals(*list)) {
+          literals.push_back(i);
+          continue;
+        }
+        if (site.lowered[i] == nullptr)
+          site.lowered[i] = a_.to_plain_pointer(a_.lower_expr(site.args[i], kInvalidTypeId));
+        unify_generic(formals[i]->type, unwrap_variadic(site.lowered[i]->type), names, found);
+        continue;
+      }
+    }
     const auto& ak = site.args[i]->kind;
     if (is_number_literal(site.args[i])) {
       literals.push_back(i);
@@ -392,16 +431,32 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
       site.lowered[i] = a_.to_plain_pointer(a_.lower_expr(site.args[i], kInvalidTypeId));
     unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
   }
-  for (const std::size_t i : literals) {
-    const auto* negated = std::get_if<ast::UnaryExpr>(&site.args[i]->kind);
-    const ast::Expr& literal = negated != nullptr ? *negated->operand : *site.args[i];
+  const auto default_literal_type = [this](const ast::Expr* expr) -> TypeId {
+    const auto* negated = std::get_if<ast::UnaryExpr>(&expr->kind);
+    const ast::Expr& literal = negated != nullptr ? *negated->operand : *expr;
     if (const auto* il = std::get_if<ast::IntLitExpr>(&literal.kind)) {
       const BigInt value = negated != nullptr ? -il->value : il->value;
-      unify_generic(formals[i]->type, Constants(a_).default_int_type_for_literal(value), names,
-                    found);
-    } else {
-      unify_generic(formals[i]->type, a_.mod_.types.f64_ty(), names, found);
+      return Constants(a_).default_int_type_for_literal(value);
     }
+    return a_.mod_.types.f64_ty();
+  };
+  for (const std::size_t i : literals) {
+    if (formals[i]->is_variadic) {
+      const ast::Expr* container = site.args[i];
+      if (const auto* spread = std::get_if<ast::SpreadExpr>(&container->kind))
+        container = spread->value;
+      const auto& list = std::get<ast::ArrayLitExpr>(container->kind);
+      TypeId inferred = default_literal_type(list.elements.front());
+      for (const ast::Expr* elem : list.elements) {
+        if (default_literal_type(elem) == a_.mod_.types.f64_ty()) {
+          inferred = a_.mod_.types.f64_ty();
+          break;
+        }
+      }
+      unify_generic(formals[i]->type, inferred, names, found);
+      continue;
+    }
+    unify_generic(formals[i]->type, default_literal_type(site.args[i]), names, found);
   }
 
   std::vector<TypeId> out;
