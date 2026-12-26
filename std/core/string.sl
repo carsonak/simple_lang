@@ -29,7 +29,7 @@ pub struct String {
     @[unsafe]
     fun of(text: str) -> Self {
         var s = String@(region: active_region())(cap: text.len());
-        s.append(str_ptr(text), text.len());
+        s.copy_in(str_ptr(text), text.len());
         return s;
     }
 
@@ -93,7 +93,7 @@ pub struct String {
     /// must write them all.
     @[inline]
     @[unsafe]
-    fun extend(self: *mut Self, count: usize) -> RawPtr {
+    fun grow_by(self: *mut Self, count: usize) -> RawPtr {
         self.arena.check();
         const start = self.length;
         if count > self.cap - start {
@@ -105,23 +105,23 @@ pub struct String {
 
     @[inline]
     @[unsafe]
-    fun append(self: *mut Self, bytes: RawPtr, count: usize) {
+    fun copy_in(self: *mut Self, bytes: RawPtr, count: usize) {
         if count > 0 {
-            slang_rt_mem_copy(self.extend(count), bytes, count as i64);
+            slang_rt_mem_copy(self.grow_by(count), bytes, count as i64);
         }
     }
 
     @[inline]
     @[unsafe]
     pub fun push_str(self: *mut Self, text: str) {
-        self.append(str_ptr(text), text.len());
+        self.copy_in(str_ptr(text), text.len());
     }
 
     @[unsafe]
     pub fun push_char(self: *mut Self, c: char) {
         const code = c as u32;
         if code < 0x80 {
-            ptr_write![u8](self.extend(1), code as u8);
+            ptr_write![u8](self.grow_by(1), code as u8);
             return;
         }
         // The first byte tells how many follow; those hold 6 bits each.
@@ -129,7 +129,7 @@ pub struct String {
         if code >= 0x800 { follow += 1; }
         if code >= 0x10000 { follow += 1; }
         const mark = (0xFF00 as u32 >> (follow + 1) as u32) & 0xFF;
-        const start = self.extend(follow + 1);
+        const start = self.grow_by(follow + 1);
         ptr_write![u8](start, (mark | (code >> (6 * follow as u32))) as u8);
         for var i: usize = 1; i <= follow; i += 1 {
             const bits = (code >> (6 * (follow - i) as u32)) & 0x3F;
@@ -204,7 +204,7 @@ pub struct FmtBuf {
             rest /= 10;
             digits += 1;
         }
-        const start = self.text.extend(digits);
+        const start = self.text.grow_by(digits);
         rest = value;
         // Two at a time, from the last one on.
         for digits > 2 {
