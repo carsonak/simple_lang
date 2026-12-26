@@ -272,6 +272,10 @@ int32_t slang_rt_mutex_try_lock(SlangMutex* m) {
   return unwrap(m)->try_acquire() ? 1 : 0;
 }
 
+int32_t slang_rt_mutex_try_lock_fast(SlangMutex* m) {
+  return unwrap(m)->try_acquire_fast() ? 1 : 0;
+}
+
 void slang_rt_mutex_unlock(SlangMutex* m) {
   unwrap(m)->release();
 }

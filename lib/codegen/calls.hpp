@@ -94,6 +94,18 @@ public:
                                    TypeId res_ty);
 
 private:
+  /// @brief Inlines an `@[inline]` suspending wrapper directly into the active coroutine caller.
+  ///
+  /// Lets fast-path wrappers (such as `Mutex.lock`) check an uncontended atomic path directly in
+  /// the caller with zero child coroutine frame allocation or worker-loop bounce, while keeping
+  /// full suspension and cancellation cleanup on the slow branch.
+  /// @param callee Concrete `@[inline]` suspending HIR function.
+  /// @param args Already-evaluated argument values matching `callee.params`.
+  /// @param res_ty Result type of the call.
+  /// @return Loaded call result, or `nullptr` for `()`.
+  llvm::Value* emit_inline_coro_call(const HirFunction& callee,
+                                     const std::vector<llvm::Value*>& args, TypeId res_ty);
+
   IrEmitter& e_;
 };
 

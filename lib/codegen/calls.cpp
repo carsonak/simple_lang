@@ -27,6 +27,7 @@
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -127,9 +128,14 @@ llvm::Value* CallEmitter::emit_call(const HirCall& call, TypeId res_ty) {
       return e_.builder_.CreateMemMove(args[0], byte, args[1], byte, count);
     }
     if (e_.in_coro_ && meta->is_suspending && meta->intrinsic_name.empty()) {
-      return meta->is_extern
-                 ? CoroutineCalls(e_).emit_operation(call.callee_name, args, e_.lower_type(res_ty))
-                 : CoroutineCalls(e_).emit_call(call.callee_name, args, res_ty);
+      if (meta->is_extern)
+        return CoroutineCalls(e_).emit_operation(call.callee_name, args, e_.lower_type(res_ty));
+      if (meta->is_inline && meta->body != nullptr && !meta->is_closure_lifted &&
+          !meta->allocates && meta->target_features.empty() && !e_.traces_function(meta) &&
+          !std::ranges::contains(e_.inlining_fns_, meta)) {
+        return emit_inline_coro_call(*meta, args, res_ty);
+      }
+      return CoroutineCalls(e_).emit_call(call.callee_name, args, res_ty);
     }
     llvm::CallInst* ci = e_.builder_.CreateCall(callee, args);
     add_c_extensions(*ci, call, [this](TypeId type) { return !e_.is_unsigned_type(type); });
@@ -454,6 +460,94 @@ llvm::Value* CallEmitter::emit_intrinsic_call(std::string_view iname,
     return e_.builder_.CreateCall(e_.rt_fn("slang_rt_region_alloc"), args);
   }
   return IntrinsicsEmitter(e_).emit(iname, args, res_ty);
+}
+
+llvm::Value* CallEmitter::emit_inline_coro_call(const HirFunction& callee,
+                                                const std::vector<llvm::Value*>& args,
+                                                TypeId res_ty) {
+  llvm::Type* ret_ty = e_.lower_type(res_ty);
+  const auto mark_lifetime = [&](const char* intrinsic, llvm::AllocaInst* slot) {
+    if (slot == nullptr)
+      return;
+    const std::uint64_t bytes =
+        e_.mod_.getDataLayout().getTypeAllocSize(slot->getAllocatedType()).getFixedValue();
+    if (bytes == 0)
+      return;
+    auto fn = e_.llvm_fn(intrinsic, e_.void_ty_, {e_.i64_ty_, e_.ptr_ty_});
+    e_.builder_.CreateCall(fn, {e_.builder_.getInt64(bytes), slot});
+  };
+
+  llvm::AllocaInst* result_slot =
+      ret_ty->isVoidTy() ? nullptr : e_.create_entry_alloca(ret_ty, "inline.result");
+  mark_lifetime("llvm.lifetime.start.p0", result_slot);
+  auto* done_bb = llvm::BasicBlock::Create(e_.ctx_, "inline.done", e_.cur_llvm_fn_);
+
+  // Save per-HIR-function emission state while keeping the active coroutine frame and cleanup stack
+  // so cancellation on a suspending slow branch destroys both callee and caller locals.
+  const HirFunction* saved_hir_fn = std::exchange(e_.cur_hir_fn_, &callee);
+  auto saved_slots = std::move(e_.local_slots_);
+  auto saved_alias = std::move(e_.alias_slots_);
+  auto saved_flags = std::move(e_.local_flags_);
+  auto saved_rdepth = std::move(e_.local_region_depth_);
+  auto saved_types = std::move(e_.local_types_);
+  const HirExpr* saved_block_lived = std::exchange(e_.block_lived_, nullptr);
+  auto saved_control = std::move(e_.control_stack_);
+  llvm::BasicBlock* saved_ret_bb = std::exchange(e_.inline_return_bb_, done_bb);
+  llvm::AllocaInst* saved_ret_slot = std::exchange(e_.inline_result_slot_, result_slot);
+  const std::size_t base_depth = e_.cleanups_.size();
+  const std::size_t saved_cleanup_base = std::exchange(e_.inline_cleanup_base_, base_depth);
+  e_.inlining_fns_.push_back(&callee);
+
+  e_.local_slots_.assign(callee.locals.size(), nullptr);
+  e_.local_types_.assign(callee.locals.size(), nullptr);
+  e_.alias_slots_.assign(callee.locals.size(), nullptr);
+  e_.local_flags_.assign(callee.locals.size(), nullptr);
+  e_.local_region_depth_.assign(callee.locals.size(), 0);
+  e_.control_stack_.clear();
+
+  for (const HirLocal& local : callee.locals) {
+    llvm::Type* lty = e_.storage_type(local.type);
+    e_.local_types_[local.id] = lty;
+    e_.local_slots_[local.id] = e_.create_entry_alloca(lty, "inline." + local.name);
+    mark_lifetime("llvm.lifetime.start.p0", e_.local_slots_[local.id]);
+  }
+  for (std::size_t i = 0; i < callee.params.size() && i < args.size(); ++i) {
+    const LocalId pid = callee.params[i];
+    if (args[i] != nullptr && !args[i]->getType()->isVoidTy())
+      e_.builder_.CreateStore(args[i], e_.local_slots_[pid]);
+    CleanupEmitter(e_).own_local(pid);
+  }
+
+  e_.emit_block(*callee.body);
+  if (!e_.is_terminated()) {
+    CleanupEmitter(e_).emit_cleanups_for_jump(base_depth);
+    if (!e_.is_terminated())
+      e_.builder_.CreateBr(done_bb);
+  }
+
+  auto inlined_slots = std::move(e_.local_slots_);
+  e_.inlining_fns_.pop_back();
+  e_.cleanups_.resize(base_depth);
+  e_.cur_hir_fn_ = saved_hir_fn;
+  e_.local_slots_ = std::move(saved_slots);
+  e_.alias_slots_ = std::move(saved_alias);
+  e_.local_flags_ = std::move(saved_flags);
+  e_.local_region_depth_ = std::move(saved_rdepth);
+  e_.local_types_ = std::move(saved_types);
+  e_.block_lived_ = saved_block_lived;
+  e_.control_stack_ = std::move(saved_control);
+  e_.inline_return_bb_ = saved_ret_bb;
+  e_.inline_result_slot_ = saved_ret_slot;
+  e_.inline_cleanup_base_ = saved_cleanup_base;
+
+  e_.builder_.SetInsertPoint(done_bb);
+  for (llvm::AllocaInst* slot : inlined_slots)
+    mark_lifetime("llvm.lifetime.end.p0", slot);
+  if (result_slot == nullptr)
+    return nullptr;
+  llvm::Value* value = e_.builder_.CreateLoad(ret_ty, result_slot);
+  mark_lifetime("llvm.lifetime.end.p0", result_slot);
+  return value;
 }
 
 } // namespace slang::codegen

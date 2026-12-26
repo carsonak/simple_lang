@@ -160,9 +160,9 @@ private:
 };
 
 /// @brief Tells running threads apart.
-/// @return An even address that no other running thread gets.
+/// @return A 4-byte-aligned address that no other running thread gets (bits 0 and 1 are zero).
 inline const void* this_thread() noexcept {
-  alignas(2) static thread_local const char kAddress = 0;
+  alignas(4) static thread_local const char kAddress = 0;
   return &kAddress;
 }
 

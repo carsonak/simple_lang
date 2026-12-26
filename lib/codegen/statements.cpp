@@ -45,7 +45,7 @@ void IrEmitter::emit_block(const HirBlock& blk) {
 }
 
 void IrEmitter::emit_stmt(const HirStmt& stmt) {
-  if (cur_di_sp_ != nullptr) {
+  if (cur_di_sp_ != nullptr && inline_return_bb_ == nullptr) {
     const unsigned line = stmt.span.start.line > 0 ? stmt.span.start.line : 1;
     const unsigned col = stmt.span.start.column > 0 ? stmt.span.start.column : 1;
     builder_.SetCurrentDebugLocation(llvm::DILocation::get(ctx_, line, col, cur_di_sp_));
@@ -176,6 +176,14 @@ void IrEmitter::emit_stmt_kind(const HirBlock& s) {
 void IrEmitter::emit_return(llvm::Value* val) {
   if (is_terminated())
     return;
+  if (inline_return_bb_ != nullptr) {
+    if (inline_result_slot_ != nullptr && val != nullptr && !val->getType()->isVoidTy())
+      builder_.CreateStore(val, inline_result_slot_);
+    CleanupEmitter(*this).emit_cleanups_for_jump(inline_cleanup_base_);
+    if (!is_terminated())
+      builder_.CreateBr(inline_return_bb_);
+    return;
+  }
   CleanupEmitter(*this).emit_cleanups_for_jump(0);
   if (is_terminated())
     return;

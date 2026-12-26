@@ -20,6 +20,7 @@ extern "C" fun slang_rt_mutex_new() -> RawPtr;
 @[suspends]
 extern "C" fun slang_rt_mutex_lock(m: RawPtr, waits_since: i64) -> i64;
 extern "C" fun slang_rt_mutex_try_lock(m: RawPtr) -> i32;
+extern "C" fun slang_rt_mutex_try_lock_fast(m: RawPtr) -> i32;
 extern "C" fun slang_rt_mutex_unlock(m: RawPtr);
 extern "C" fun slang_rt_mutex_drop(m: RawPtr);
 
@@ -172,13 +173,24 @@ pub struct Mutex![T] {
     pub fun fmt(self: *Self, buf: *mut core.FmtBuf) { buf.write_str(f"<{type_name![Mutex![T]]()}>" as str); }
     pub fun repr(self: *Self, buf: *mut core.FmtBuf) { self.fmt(buf); }
 
-    /// Waits for the lock. Any number of holders of a `*Mutex` may call it;
-    /// the guard is the only way to the value until it is destroyed.
+    /// Contended slow path, kept out of line so the uncontended fast path avoids coroutine frame
+    /// allocation and worker-loop dispatch.
+    @[noinline]
     @[unsafe]
-    pub fun lock(self: *Self) -> MutexGuard![T] {
+    fun lock_slow(self: *Self) {
         // A coroutine that is running already may take it first; then wait again
         var waits_since = slang_rt_mutex_lock(self.handle, 0);
         for waits_since != 0 { waits_since = slang_rt_mutex_lock(self.handle, waits_since); }
+    }
+
+    /// Waits for the lock. Any number of holders of a `*Mutex` may call it;
+    /// the guard is the only way to the value until it is destroyed.
+    @[inline]
+    @[unsafe]
+    pub fun lock(self: *Self) -> MutexGuard![T] {
+        if slang_rt_mutex_try_lock_fast(self.handle) == 0 {
+            self.lock_slow();
+        }
         return MutexGuard![T].{ handle: self.handle, data_ptr: self.value.& as RawPtr as *mut T };
     }
 
