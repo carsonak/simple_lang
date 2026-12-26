@@ -431,9 +431,10 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
       site.lowered[i] = a_.to_plain_pointer(a_.lower_expr(site.args[i], kInvalidTypeId));
     unify_generic(formals[i]->type, site.lowered[i]->type, names, found);
   }
-  const auto default_literal_type = [this](const ast::Expr* expr) -> TypeId {
-    const auto* negated = std::get_if<ast::UnaryExpr>(&expr->kind);
-    const ast::Expr& literal = negated != nullptr ? *negated->operand : *expr;
+  const auto default_literal_type = [this](const ast::Expr& expr) -> TypeId {
+    const auto* negated = std::get_if<ast::UnaryExpr>(&expr.kind);
+    const ast::Expr& literal =
+        (negated != nullptr && negated->operand != nullptr) ? *negated->operand : expr;
     if (const auto* il = std::get_if<ast::IntLitExpr>(&literal.kind)) {
       const BigInt value = negated != nullptr ? -il->value : il->value;
       return Constants(a_).default_int_type_for_literal(value);
@@ -441,14 +442,21 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
     return a_.mod_.types.f64_ty();
   };
   for (const std::size_t i : literals) {
+    const ast::Expr* arg = site.args[i];
+    if (arg == nullptr)
+      continue;
     if (formals[i]->is_variadic) {
-      const ast::Expr* container = site.args[i];
+      const ast::Expr* container = arg;
       if (const auto* spread = std::get_if<ast::SpreadExpr>(&container->kind))
         container = spread->value;
+      if (container == nullptr)
+        continue;
       const auto& list = std::get<ast::ArrayLitExpr>(container->kind);
-      TypeId inferred = default_literal_type(list.elements.front());
+      if (list.elements.empty() || list.elements.front() == nullptr)
+        continue;
+      TypeId inferred = default_literal_type(*list.elements.front());
       for (const ast::Expr* elem : list.elements) {
-        if (default_literal_type(elem) == a_.mod_.types.f64_ty()) {
+        if (elem != nullptr && default_literal_type(*elem) == a_.mod_.types.f64_ty()) {
           inferred = a_.mod_.types.f64_ty();
           break;
         }
@@ -456,7 +464,7 @@ Generics::infer_generic_args(std::span<const ast::GenericParam> generics,
       unify_generic(formals[i]->type, inferred, names, found);
       continue;
     }
-    unify_generic(formals[i]->type, default_literal_type(site.args[i]), names, found);
+    unify_generic(formals[i]->type, default_literal_type(*arg), names, found);
   }
 
   std::vector<TypeId> out;
