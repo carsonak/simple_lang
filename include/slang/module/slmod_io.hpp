@@ -27,6 +27,8 @@ struct SlmodFunction {
   bool hides_region = false; ///< `true` when return value may hide a region allocation.
   bool hides_one_coroutine = false; ///< `true` when return value may hide a single-coroutine value.
   bool hides_destructor = false;    ///< Return value may hide a destructor that uses references.
+  /// Bit `i` is set when pointer parameter `i` is proven never to escape the call.
+  std::uint64_t no_capture_params = 0;
 };
 
 /// @brief Exported struct signature metadata stored inside a `.slmod` binary cache.
@@ -39,7 +41,7 @@ struct SlmodStruct {
 
 /// @brief Compact binary interface artifact (`.slmod`) for partial and incremental builds.
 struct SlmodArtifact {
-  std::uint32_t format_version = 5;          ///< Binary schema version.
+  std::uint32_t format_version = 6;          ///< Binary schema version.
   std::string module_name = {};              ///< Canonical module identifier.
   std::uint64_t source_hash = 0;             ///< FNV-1a 64-bit hash of module sources.
   std::vector<SlmodStruct> structs = {};     ///< Public exported structs.

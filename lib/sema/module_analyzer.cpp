@@ -25,6 +25,7 @@
 #include "slang/hir/expressions.hpp"
 #include "slang/hir/module.hpp"
 #include "slang/hir/packed.hpp"
+#include "slang/hir/param_captures.hpp"
 #include "slang/hir/walk.hpp"
 #include "slang/hir/work_bounds.hpp"
 #include "slang/support/format.hpp"
@@ -87,6 +88,7 @@ HirModule ModuleAnalyzer::run(std::span<const ast::Program* const> programs,
   check_endless(mod_, diag_, true);
   propagate_call_graph_effects();
   bound_work(mod_);
+  analyze_param_captures(mod_);
   return std::move(mod_);
 }
 
@@ -145,6 +147,7 @@ void ModuleAnalyzer::pass2_lower_bodies() {
       fn.hides_region = sum_it->second.hides_region;
       fn.hides_one_coroutine = sum_it->second.hides_one_coroutine;
       fn.hides_destructor = sum_it->second.hides_destructor;
+      fn.no_capture_params = sum_it->second.no_capture_params;
       fn.ret_type = sig.ret_type;
       fn.span = sig.ast->span;
       for (std::size_t i = 0; i < sig.ast->params.size(); ++i) {

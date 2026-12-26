@@ -31,6 +31,8 @@ struct ForeignFnSummary {
   bool hides_region = false;        ///< Return value may hide a region allocation.
   bool hides_one_coroutine = false; ///< Return value may hide a single-coroutine value.
   bool hides_destructor = false;    ///< Return value may hide a destructor that uses references.
+  /// Bit `i` is set when pointer parameter `i` is proven never to escape the call.
+  std::uint64_t no_capture_params = 0;
 };
 
 /// @brief Parsed AST files of an imported module.

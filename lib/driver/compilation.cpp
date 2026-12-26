@@ -412,6 +412,7 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
                 .hides_region = fn.hides_region,
                 .hides_one_coroutine = fn.hides_one_coroutine,
                 .hides_destructor = fn.hides_destructor,
+                .no_capture_params = fn.no_capture_params,
             };
           }
           found = true;
@@ -453,6 +454,7 @@ hir::HirModule Compilation::analyze(const ast::Program& program) {
             .hides_region = fn.hides_region,
             .hides_one_coroutine = fn.hides_one_coroutine,
             .hides_destructor = fn.hides_destructor,
+            .no_capture_params = fn.no_capture_params,
         };
       }
       {

@@ -13,6 +13,7 @@ add_library(
     conversions.cpp
     coro_loop_budget.cpp
     coro_loop_costs.cpp
+    coro_loop_outline.cpp
     coro_loop_saves.cpp
     coro_loops.cpp
     coroutine_calls.cpp

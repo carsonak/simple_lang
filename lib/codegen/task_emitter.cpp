@@ -6,9 +6,11 @@
 #include "c_integers.hpp"
 #include "calls.hpp"
 #include "cleanup.hpp"
+#include "coro_loop_outline.hpp"
 #include "coroutine_calls.hpp"
 #include "coroutine_frame.hpp"
 #include "ir_emitter_impl.hpp"
+#include "param_attributes.hpp"
 #include "relocation.hpp"
 
 #include "slang/diag/codes.hpp"
@@ -40,10 +42,16 @@ void TaskEmitter::emit_coroutine_copy(const HirFunction& fn) {
   e_.builder_.SetInsertPoint(llvm::BasicBlock::Create(e_.ctx_, "entry", copy));
   e_.begin_debug_info(fn, *copy);
 
+  mark_coro_alias_hints(*copy, fn, e_.hir_, [this](TypeId t) { return e_.lower_type(t); });
+  const unsigned nocell_md = e_.ctx_.getMDKindID(kCoroNoCellLocalMd);
+  llvm::MDNode* const empty_md = llvm::MDNode::get(e_.ctx_, {});
   for (const HirLocal& local : fn.locals) {
     e_.local_types_[local.id] = e_.storage_type(local.type);
-    e_.local_slots_[local.id] =
+    llvm::AllocaInst* slot =
         e_.builder_.CreateAlloca(e_.local_types_[local.id], nullptr, local.name);
+    if (!local.is_param && !type_holds_cell(e_.hir_, local.type))
+      slot->setMetadata(nocell_md, empty_md);
+    e_.local_slots_[local.id] = slot;
   }
   e_.active_region_slot_ = e_.builder_.CreateAlloca(e_.ptr_ty_, nullptr, "__active_region");
 

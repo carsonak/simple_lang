@@ -5,6 +5,7 @@
 
 #include "coro_loop_budget.hpp"
 #include "coro_loop_costs.hpp"
+#include "coro_loop_outline.hpp"
 #include "coro_loop_saves.hpp"
 #include "coro_loop_site.hpp"
 
@@ -132,12 +133,19 @@ std::vector<YieldPoint> spread_budget(llvm::Function& fn, const std::vector<Limi
 /// @param counts Bounds of the module's functions.
 /// @param functions Analyses of the functions.
 void place_questions(llvm::Function& fn, InstructionCounts& counts,
-                     llvm::FunctionAnalysisManager& functions) {
+                     llvm::FunctionAnalysisManager& functions, bool outline_chunks) {
   const std::vector<Limit> limits = choose_limits(fn, counts, functions);
-  if (limits.empty())
+  if (limits.empty()) {
+    if (outline_chunks) {
+      outline_loop_chunks(fn);
+      functions.invalidate(fn, llvm::PreservedAnalyses::none());
+    }
     return;
+  }
   const std::vector<YieldPoint> points =
       spread_budget(fn, limits, functions.getResult<llvm::LoopAnalysis>(fn));
+  if (outline_chunks)
+    outline_loop_chunks(fn);
   functions.invalidate(fn, llvm::PreservedAnalyses::none());
   save_where_loops_yield(fn, points, functions.getResult<llvm::LoopAnalysis>(fn));
 }
@@ -149,16 +157,20 @@ llvm::PreservedAnalyses CoroLoopsPass::run(llvm::Module& module,
   auto& functions =
       analyses.getResult<llvm::FunctionAnalysisManagerModuleProxy>(module).getManager();
   InstructionCounts counts;
+  std::vector<llvm::Function*> coros;
   for (llvm::Function& fn : module) {
     if (fn.isPresplitCoroutine())
-      place_questions(fn, counts, functions);
+      coros.push_back(&fn);
   }
+  for (llvm::Function* fn : coros)
+    place_questions(*fn, counts, functions, outline_chunks);
   return llvm::PreservedAnalyses::none();
 }
 
 llvm::PreservedAnalyses CoroLoopsCleanupPass::run(llvm::Module& module,
                                                   llvm::ModuleAnalysisManager&) {
   remove_saved_copies(module);
+  strip_coro_alias_hints(module);
   return llvm::PreservedAnalyses::none();
 }
 

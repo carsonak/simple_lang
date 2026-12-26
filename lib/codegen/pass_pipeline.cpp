@@ -106,13 +106,13 @@ bool has_coroutines(const llvm::Module& module) {
 ///
 /// They run before the general optimizations, and at -O0 too.
 /// @return The passes.
-llvm::ModulePassManager coroutine_passes() {
+llvm::ModulePassManager coroutine_passes(OptLevel level) {
   llvm::ModulePassManager passes;
   llvm::FunctionPassManager before_loops;
   before_loops.addPass(llvm::PromotePass());
   before_loops.addPass(llvm::LoopSimplifyPass());
   passes.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(before_loops)));
-  passes.addPass(CoroLoopsPass());
+  passes.addPass(CoroLoopsPass(level != OptLevel::O0));
   passes.addPass(llvm::CoroEarlyPass());
   llvm::CGSCCPassManager split;
   split.addPass(llvm::CoroSplitPass());
@@ -174,7 +174,7 @@ std::expected<void, std::string> run_optimization_pipeline(llvm::Module& module,
   pb.crossRegisterProxies(lam, fam, cgam, mam);
 
   if (has_coroutines(module))
-    coroutine_passes().run(module, mam);
+    coroutine_passes(level).run(module, mam);
 
   llvm::OptimizationLevel opt = llvm::OptimizationLevel::O0;
   switch (level) {

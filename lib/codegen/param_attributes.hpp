@@ -28,6 +28,24 @@ void add_param_attributes(llvm::Function& lfn, const hir::HirFunction& fn,
                           const hir::HirModule& hir,
                           const std::function<llvm::Type*(hir::TypeId)>& lower);
 
+/// @brief Tells whether a value of @p id may be changed through a `*T` because it contains a cell.
+/// @param hir The module that owns @p id.
+/// @param id The type to inspect.
+/// @return `true` when any part is a `@[cell]` struct or an unknown erased/generic type.
+[[nodiscard]] bool type_holds_cell(const hir::HirModule& hir, hir::TypeId id);
+
+/// @brief Records coroutine-parameter `noalias` and `readonly` bitmasks on @p coro_fn.
+///
+/// The coroutine copy shifts parameters by 1 (argument 0 is the result pointer). The masks are
+/// consumed when outlining yield-free loop chunks and stripped once `CoroSplitPass` finishes.
+/// @param coro_fn Presplit coroutine LLVM function.
+/// @param fn Its HIR function.
+/// @param hir The module that owns @p fn's types.
+/// @param lower Lowers a HIR type to its LLVM type.
+void mark_coro_alias_hints(llvm::Function& coro_fn, const hir::HirFunction& fn,
+                           const hir::HirModule& hir,
+                           const std::function<llvm::Type*(hir::TypeId)>& lower);
+
 } // namespace slang::codegen
 
 #endif // SLANG_CODEGEN_PARAM_ATTRIBUTES_HPP

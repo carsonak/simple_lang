@@ -71,6 +71,13 @@ inline constexpr std::uint64_t kInstructionsPerUnit = 64;
 /// Needs variables in registers (`PromotePass`) and loops in LLVM's simplified form
 /// (`LoopSimplifyPass`), and has to run before `CoroSplitPass`.
 struct CoroLoopsPass : llvm::PassInfoMixin<CoroLoopsPass> {
+  /// @brief Whether to outline yield-free memory-writing loop chunks into plain helpers.
+  bool outline_chunks = false;
+
+  /// @brief Constructs the pass.
+  /// @param outline True when optimizing (`-O1`..`-O3`) to outline hot loop chunks.
+  explicit CoroLoopsPass(bool outline = false) noexcept : outline_chunks(outline) {}
+
   /// @brief Runs the pass.
   /// @param module Module whose coroutines are not split yet.
   /// @param analyses Analyses of the module.

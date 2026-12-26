@@ -11,10 +11,12 @@
 #include "slang/hir/items.hpp"
 #include "slang/support/format.hpp"
 
+#include <llvm/IR/Attributes.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/Support/ModRef.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -154,13 +156,34 @@ llvm::Function* CleanupEmitter::region_dtor(TypeId type) {
 llvm::Function* CleanupEmitter::drop_glue(TypeId type) {
   if (const auto it = e_.drop_glue_.find(type); it != e_.drop_glue_.end())
     return it->second;
-  return e_.emit_helper_fn(support::format("__slang_drop_glue_{}", e_.hir_.types.to_string(type)),
-                           e_.void_ty_, {e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
-                             // Registered first: a destructor may reach its own type again.
-                             e_.drop_glue_[type] = fn;
-                             emit_drop_members(type, fn->getArg(0), fn->getArg(1));
-                             e_.builder_.CreateRetVoid();
-                           });
+  llvm::Function* glue = e_.emit_helper_fn(
+      support::format("__slang_drop_glue_{}", e_.hir_.types.to_string(type)), e_.void_ty_,
+      {e_.ptr_ty_, e_.ptr_ty_}, [&](llvm::Function* fn) {
+        // Registered first: a destructor may reach its own type again.
+        e_.drop_glue_[type] = fn;
+        emit_drop_members(type, fn->getArg(0), fn->getArg(1));
+        e_.builder_.CreateRetVoid();
+      });
+  // Verify that every direct destructor called on `type` (or its value fields) does not capture
+  // `self` before marking the drop-glue pointer parameter `captures(none)`.
+  bool captures_self = false;
+  for (const TypeId part : parts_by_value(e_.hir_, type)) {
+    const auto* st = std::get_if<StructType>(&e_.hir_.types.get(part).kind);
+    if (st == nullptr)
+      continue;
+    const HirStruct& hs = e_.hir_.structs[st->struct_id];
+    if (!hs.implements_drop)
+      continue;
+    const auto meta_it = e_.fn_meta_.find(hs.drop_fn_name);
+    if (meta_it == e_.fn_meta_.end() || (meta_it->second->no_capture_params & 1ULL) == 0) {
+      captures_self = true;
+      break;
+    }
+  }
+  if (!captures_self) {
+    glue->addParamAttr(0, llvm::Attribute::getWithCaptureInfo(e_.ctx_, llvm::CaptureInfo::none()));
+  }
+  return glue;
 }
 
 void CleanupEmitter::emit_drop_members(TypeId type, llvm::Value* ptr, llvm::Value* region) {

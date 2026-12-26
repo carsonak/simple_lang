@@ -5,6 +5,7 @@ add_library(
     hir_nodes.cpp
     hir_printer.cpp
     packed.cpp
+    param_captures.cpp
     types.cpp
     verifier.cpp
     verifier_expressions.cpp

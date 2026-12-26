@@ -98,6 +98,7 @@ SlmodArtifact extract_slmod(const hir::HirModule& mod, std::uint64_t source_hash
         .hides_region = fn.hides_region,
         .hides_one_coroutine = fn.hides_one_coroutine,
         .hides_destructor = fn.hides_destructor,
+        .no_capture_params = fn.no_capture_params,
     };
     for (hir::LocalId pid : fn.params)
       sf.params.push_back(mod.types.to_string(fn.locals[pid].type));
@@ -124,6 +125,7 @@ SlmodArtifact extract_slmod_summary(const hir::HirModule& mod, std::string_view 
         .hides_region = fn.hides_region,
         .hides_one_coroutine = fn.hides_one_coroutine,
         .hides_destructor = fn.hides_destructor,
+        .no_capture_params = fn.no_capture_params,
     };
     art.functions.push_back(std::move(sf));
   }
@@ -167,6 +169,7 @@ std::expected<void, std::string> write_slmod_file(const SlmodArtifact& artifact,
     write_scalar<std::uint8_t>(os, f.hides_region ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_one_coroutine ? 1U : 0U);
     write_scalar<std::uint8_t>(os, f.hides_destructor ? 1U : 0U);
+    write_scalar<std::uint64_t>(os, f.no_capture_params);
   }
 
   if (!os.good()) {
@@ -191,7 +194,7 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
       !read_scalar(is, art.source_hash)) {
     return std::unexpected(support::format("truncated .slmod header in '{}'", path.string()));
   }
-  if (art.format_version != 5) {
+  if (art.format_version != 6) {
     return std::unexpected(support::format("unsupported .slmod version {} in '{}'",
                                            art.format_version, path.string()));
   }
@@ -242,7 +245,8 @@ std::expected<SlmodArtifact, std::string> read_slmod_file(const std::filesystem:
     }
     if (!read_string(is, f.ret_type) || !read_scalar(is, allocs) || !read_scalar(is, susp) ||
         !read_scalar(is, waits) || !read_scalar(is, has_loop) || !read_scalar(is, hides_reg) ||
-        !read_scalar(is, hides_coro) || !read_scalar(is, hides_drop)) {
+        !read_scalar(is, hides_coro) || !read_scalar(is, hides_drop) ||
+        !read_scalar(is, f.no_capture_params)) {
       return std::unexpected(std::string("truncated .slmod metadata"));
     }
     f.allocates = allocs != 0;

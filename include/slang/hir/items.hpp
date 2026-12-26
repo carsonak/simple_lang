@@ -164,6 +164,8 @@ struct HirFunction {
   std::set<TypeId> owned_params;
   std::uint32_t work_bound = 0;   ///< Instructions that a call takes at most, or 0 when nothing
                                   ///< bounds them; see bound_work().
+  /// Bit `i` (for `i < 64`) is set when pointer parameter `i` is proven never to escape the call.
+  std::uint64_t no_capture_params = 0;
   std::vector<LocalId> params;    ///< Formal parameter local IDs.
   bool is_closure_lifted = false; ///< `true` for lifted closures taking hidden `__env` arg 0.
   std::vector<LocalId> capture_unpack_locals; ///< LocalIds populated from `__env` at entry.
