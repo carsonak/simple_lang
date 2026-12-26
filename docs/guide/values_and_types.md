@@ -213,7 +213,7 @@ There are two types for text. A `str` only looks at text that is somewhere else,
 fun main() {
     const place = "Nairobi";      // a `str`
     var note = String("dry");     // a `String`, with a copy of the text
-    note.push_str(", windy");
+    note.extend(", windy");
     note.push_char('!');          // a `char`, one character
     println(f"{place}: {note}");
 }

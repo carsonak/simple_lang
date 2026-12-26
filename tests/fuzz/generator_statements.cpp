@@ -243,7 +243,7 @@ void Generator::match_statement() {
 }
 
 void Generator::make_function() {
-  Function f{.name = fresh("f"), .params = {}, .result = any_type()};
+  Function f{.name = fresh("f"), .params = {}, .rest = std::nullopt, .result = any_type()};
   variables_.clear();
   cost_ = 1;
   std::string params;
@@ -258,11 +258,21 @@ void Generator::make_function() {
     // The defaults after it may read it.
     variables_.push_back({p.name, p.type, false});
   }
+  if (choices_.chance(25)) {
+    f.rest = any_type();
+    params += std::format("{}...rest: {}", params.empty() ? "" : ", ", types_[*f.rest].name);
+  }
   // Where it is not inlined, the optimizer cannot know the arguments.
   if (choices_.below(2) != 0)
     line("@[noinline]");
   line(std::format("fun {}({}) -> {} {{", f.name, params, types_[f.result].name));
   ++indent_;
+  if (f.rest) {
+    const std::string last = fresh("v");
+    line(std::format("var {}: {} = {};", last, types_[*f.rest].name, literal(*f.rest, kMostDepth)));
+    line(std::format("for x <- rest {{ {} = x; }}", last));
+    variables_.push_back({last, *f.rest, true});
+  }
   statements();
   line(std::format("return {};", value(f.result)));
   --indent_;

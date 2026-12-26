@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,7 @@ struct Param {
 struct Function {
   std::string name;
   std::vector<Param> params;
+  std::optional<TypeId> rest; ///< Element type of trailing `...rest: T`, if variadic.
   TypeId result = 0;
   std::uint64_t cost = 1; ///< Steps that one call takes at most.
 };

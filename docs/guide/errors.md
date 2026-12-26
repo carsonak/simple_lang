@@ -87,7 +87,7 @@ To change what is inside, look at it through a pointer: write `.&mut` after the 
 fun main() {
     var found: Option![String] = Option.Some(String("teddy"));
     if const Option.Some(thing) = found.&mut { // `thing` is a `*mut String`
-        thing.push_str(" with one ear");
+        thing.extend(" with one ear");
     }
     println((move found).unwrap_or(String("nothing")));
 

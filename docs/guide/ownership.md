@@ -336,7 +336,7 @@ struct Book { title: String; pages: i64; }
 fun main() {
     const atlas = Book.{ title: String("Atlas"), pages: 120 };
     var second = atlas.dup(); // copies the title and the number
-    second.title.push_str(", second copy");
+    second.title.extend(", second copy");
     println(f"{atlas.title} / {second.title}");
 }
 ```

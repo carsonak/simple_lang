@@ -170,7 +170,7 @@ fun main() {
   - Builtins: `print(val)`, `println(val)`, `eprint(val)`, `eprintln(val)`, and `dbg(expr)`, which prints `[dbg]` and the value to `stderr` and returns it.
   - Format strings `f"..."`: `{x}`, `{x:r}`, `{x:p}` for an address and the value there, and [specifiers](../reference/lexical.md#2-lexical-structure-implemented-today) such as `{x:x}`, `{x:.2f}`, and `{n:z}`. `f"..."` gives an owned `String`, allocated in the active `Region` or else on the heap.
   - `FmtBuf` is what `fmt` and `repr` write into, with `write_str`, `write_char`, `write_part`, and `write_code`. `f"..."`, `print`, and `fmt` methods that call each other all append to one buffer, so no text is made to be copied.
-- **`String`** is a struct of `std.core`, known everywhere without an import. It holds an address, a length, a capacity, and the region it belongs to, and takes no memory while it is empty. `String(text)` copies a text and `String(cap: n)` takes memory in advance. Its methods are `len`, `cap`, `is_empty`, `push_str`, `push_char`, `reserve` (room for so many more bytes), and `clear`; `s[..]` or `s as str` lends its text, and `s as []u8` its bytes.
+- **`String`** is a struct of `std.core`, known everywhere without an import. It holds an address, a length, a capacity, and the region it belongs to, and takes no memory while it is empty. `String(text)` copies a text and `String(cap: n)` takes memory in advance. Its methods are `len`, `cap`, `is_empty`, `extend(...parts: str)`, `concat(...parts: str) -> String`, `append(other: String)`, `push_char`, `reserve` (room for so many more bytes), and `clear`; `s[..]` or `s as str` lends its text, and `s as []u8` its bytes.
 
 ---
 

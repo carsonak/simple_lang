@@ -113,21 +113,21 @@ house
 elephant
 ```
 
-## Any number of values: `[]T`
+## Any number of values: `...T`
 
-A function that works on any number of values takes a [slice](values_and_types.md#many-values-of-one-type-arrays-and-slices). A call gives it a list, or a view of values that are already there:
+A function that works on any number of values puts `...` before its last parameter. Inside the function, that parameter is an ordinary [slice](values_and_types.md#many-values-of-one-type-arrays-and-slices) `[]T`. A call passes values directly, or spreads an array or slice that is already there with `...`:
 
 ```slang run
-fun total(prices: []i64) -> i64 {
+fun total(...prices: i64) -> i64 {
     var sum = 0;
     for price <- prices { sum += price; } // for each price, one after the other
     return sum;
 }
 
 fun main() {
-    println(f"{total([12, 12, 5])} {total([])}");
+    println(f"{total(12, 12, 5)} {total()}");
     const today = [39, 24, 12, 5];
-    println(f"{total(today[..])} in all, {total(today[..2])} before noon");
+    println(f"{total(...today)} in all, {total(...today[..2])} before noon");
 }
 ```
 
@@ -136,7 +136,7 @@ fun main() {
 80 in all, 63 before noon
 ```
 
-Neither copies the values. `today[..]` only tells `total` where they are, so it does not matter whether there are four of them or four million.
+Neither copies the values. `...today` only tells `total` where they are, so it does not matter whether there are four of them or four million. A container such as a `Vec` is sliced first: `total(...v[..])`. A function can also take a plain slice `prices: []i64` when callers always pass a slice or list.
 
 ## Changing something of the caller: `*mut T`
 

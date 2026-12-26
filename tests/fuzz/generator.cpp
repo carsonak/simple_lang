@@ -541,6 +541,14 @@ std::string Generator::arguments(const Function& f, unsigned depth) {
     else
       by_place.push_back(value(p.type, depth));
   }
+  // Without names for the required parameters, variadic arguments can follow before named defaults.
+  const bool all_placed =
+      std::ranges::count(f.params, false, &Param::has_default) == std::ranges::ssize(by_place);
+  if (f.rest && all_placed) {
+    const std::string more = values(std::vector(choices_.below(4), *f.rest), depth);
+    if (!more.empty())
+      by_place.push_back(choices_.chance(30) ? "...[" + more + "]" : more);
+  }
   for (std::size_t i = by_name.size(); i > 1; --i)
     std::swap(by_name[i - 1], by_name[choices_.below(static_cast<std::uint32_t>(i))]);
   std::string out;
