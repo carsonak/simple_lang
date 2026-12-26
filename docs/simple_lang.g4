@@ -1,55 +1,74 @@
-grammar SimpleLang;
+parser grammar simple_lang;
+
+options {
+    tokenVocab = simple_lang_lexer;
+}
 
 // ============================================================================
-// simple_lang ANTLR4 Grammar Specification
+// simple_lang ANTLR4 Parser Specification
 // Designed for unambiguous LL(1) / Pratt parsing without backtracking.
+// Lexer rules live in docs/simple_lang_lexer.g4.
 // ============================================================================
 
 program
-    : importDecl* (topItem | fitsDecl)* EOF
+    : (importDecl | fitsDecl | topItem)* EOF
     ;
 
 importDecl
-    : 'import' modulePath ('as' IDENT)? ';'
+    : 'import' modulePath ('as' ident)? ';'
     ;
 
 modulePath
-    : IDENT ('.' IDENT)*
+    : ident ('.' ident)*
     ;
 
 topItem
-    : directive* 'op' IDENT genericParams? '.' operatorSymbol '(' methodParams? ')' ('->' typeRef)? block
+    : directive* 'op' ident genericParams? '.' operatorSymbol '(' methodParams? ')' ('->' typeRef)? block
+    | intrinsicFunDecl
     | directive* 'pub'? (funDecl | externFunDecl | structDecl | enumDecl | interfaceDecl | typeAlias | constDecl)
     ;
 
 directive
-    : '@' '[' IDENT ('(' (STRING_LITERAL | IDENT) ')')? ']'
+    : '@' '[' ident ('(' (STRING_LITERAL | ident) ')')? ']'
+    ;
+
+intrinsicFunDecl
+    : directive* '@' '[' 'intrinsic' ('(' (STRING_LITERAL | ident) ')')? ']' directive* 'pub'? 'fun' ident genericParams? '(' paramList? ')' ('->' typeRef)? ';'
     ;
 
 externFunDecl
-    : 'extern' STRING_LITERAL 'fun' IDENT '(' (paramList | param (',' param)* ',' '...' ','?)? ')' ('->' typeRef)? ';'
+    : 'extern' STRING_LITERAL 'fun' ident '(' externParamList? ')' ('->' typeRef)? ';'
+    ;
+
+externParamList
+    : requiredParam (',' requiredParam)* (',' '...')? ','?
     ;
 
 genericParams
-    : SYM_GENERIC_L genericParam (',' genericParam)* ','? ']'
+    : '![' genericParam (',' genericParam)* ','? ']'
     ;
 
 genericParam
-    : IDENT (':' typeBound ('+' typeBound)*)?
+    : ident (':' typeBound ('+' typeBound)*)?
     ;
 
 typeBound
-    : qualifiedType
+    : typeRef
     ;
 
 funDecl
-    : 'fun' IDENT genericParams? '(' paramList? ')' ('->' typeRef)? block
-    | 'fun' IDENT genericParams? '.' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
+    : 'fun' ident genericParams? '(' paramList? ')' ('->' typeRef)? block
+    | 'fun' ident genericParams? ('.' methodName genericParams?)+ '(' methodParams? ')' ('->' typeRef)? block
     ;
 
-// In a struct or an enum
+// In a struct, an enum, or a `fits` block (`wait` is allowed as a method name).
 methodDecl
-    : 'fun' IDENT genericParams? '(' methodParams? ')' ('->' typeRef)? block
+    : 'fun' methodName genericParams? '(' methodParams? ')' ('->' typeRef)? block
+    ;
+
+methodName
+    : ident
+    | 'wait'
     ;
 
 // What a type can define with `op`, not every operator there is: those are in `cmpExpr` and
@@ -66,59 +85,73 @@ methodParams
     | paramList
     ;
 
+interfaceParams
+    : receiver (',' noDefaultParamList?)?
+    | noDefaultParamList
+    ;
+
 receiver
     : 'self' ':' ('*' 'mut'? 'Self' | 'move'? 'Self')
     ;
 
 paramList
-    : param (',' param)* ','?
+    : requiredParam (',' requiredParam)* (',' defaultParam)* ','?
+    | defaultParam (',' defaultParam)* ','?
     ;
 
-param
-    : 'move'? IDENT ':' typeRef ('=' expr)?
+noDefaultParamList
+    : requiredParam (',' requiredParam)* ','?
+    ;
+
+requiredParam
+    : 'move'? ident ':' typeRef
+    ;
+
+defaultParam
+    : 'move'? ident ':' typeRef '=' expr
     ;
 
 structDecl
-    : 'packed'? 'struct' IDENT genericParams? '{' structMember* '}'
+    : 'packed'? 'struct' ident genericParams? '{' structMember* '}'
     ;
 
 structMember
-    : directive* 'pub'? IDENT ':' typeRef ';'
+    : directive* 'pub'? ident ':' typeRef ';'
     | method
     ;
 
 method
     : directive* 'pub'? methodDecl
-    | directive* 'op' operatorSymbol '(' methodParams? ')' ('->' typeRef)? block
+    | directive* 'op' operatorSymbol genericParams? '(' methodParams? ')' ('->' typeRef)? block
     ;
 
 enumDecl
-    : 'enum' IDENT genericParams? '{' enumVariant (',' enumVariant)* ','? method* '}'
+    : 'enum' ident genericParams? '{' (enumVariant (',' enumVariant)* ','?)? method* '}'
     ;
 
 enumVariant
-    : IDENT ('(' typeRef (',' typeRef)* ','? ')')?
+    : ident ('(' (typeRef (',' typeRef)* ','?)? ')')?
     ;
 
 interfaceDecl
-    : 'interface' IDENT genericParams? '{' interfaceMethod* '}'
+    : 'interface' ident genericParams? '{' interfaceMethod* '}'
     ;
 
 interfaceMethod
-    : 'fun' IDENT '(' methodParams? ')' ('->' typeRef)? ';'
+    : 'fun' methodName genericParams? '(' interfaceParams? ')' ('->' typeRef)? ';'
     ;
 
 // Says that a type fits an interface, and holds the methods that make it fit
 fitsDecl
-    : 'fits' typeRef 'for' IDENT genericParams? '{' (directive* funDecl)* '}'
+    : 'fits' typeRef 'for' ident genericParams? '{' (directive* methodDecl)* '}'
     ;
 
 typeAlias
-    : 'type' IDENT genericParams? '=' typeRef ';'
+    : 'type' ident genericParams? '=' typeRef ';'
     ;
 
 constDecl
-    : 'const' IDENT (':' typeRef)? '=' expr ';'
+    : 'const' ident (':' typeRef)? '=' expr ';'
     ;
 
 // ============================================================================
@@ -126,7 +159,7 @@ constDecl
 // ============================================================================
 
 typeRef
-    : '*' 'mut'? typeRef
+    : ('*' | '**') 'mut'? typeRef
     | '[' ']' 'mut'? typeRef
     | '[' expr ']' typeRef
     | '(' (typeRef (',' typeRef)* ','?)? ')'
@@ -135,11 +168,11 @@ typeRef
     ;
 
 qualifiedType
-    : IDENT ('.' IDENT)* genericArgs?
+    : (ident | 'Self') ('.' ident)* genericArgs?
     ;
 
 genericArgs
-    : SYM_GENERIC_L genericArg (',' genericArg)* ','? ']'
+    : '![' genericArg (',' genericArg)* ','? ']'
     ;
 
 genericArg
@@ -156,31 +189,38 @@ block
     ;
 
 labeledStmt
-    : labelPrefix (forStmt | ifExpr | matchExpr | regionBlock | block)
+    : labelPrefix (forStmt | block | (ifExpr | matchExpr | regionBlock) ';'?)
     ;
 
 labelPrefix
-    : ':' IDENT
+    : ':' ident
     ;
 
 stmt
     : varDecl
+    | localFunDecl
     | labeledStmt
     | forStmt
-    | regionBlock
+    | block
     | 'return' expr? ';'
     | 'break' labelPrefix? expr? ';'
     | 'continue' labelPrefix? ';'
+    | 'yield' ';'
     | 'yield' labelPrefix? expr ';'
     | channelSendStmt
     | assignStmt
+    | (ifExpr | matchExpr | selectExpr | regionBlock) ';'?
     | expr ';'
     ;
 
+localFunDecl
+    : 'fun' ident ('[' captureList? ']')? '(' noDefaultParamList? ')' ('->' typeRef)? block
+    ;
+
 varDecl
-    : ('const' | 'var') IDENT ':' typeRef ('=' expr)? ';'
-    | ('const' | 'var') IDENT '=' expr ';'
-    | ('const' | 'var') '(' IDENT (',' IDENT)+ ','? ')' '=' expr ';'
+    : ('const' | 'var') ident ':' typeRef ('=' expr)? ';'
+    | ('const' | 'var') ident '=' expr ';'
+    | ('const' | 'var') '(' ident (',' ident)* ','? ')' '=' expr ';'
     ;
 
 channelSendStmt
@@ -201,14 +241,21 @@ forStmt
     ;
 
 forClause
-    : IDENT (',' IDENT)? '<-' expr ('..' expr)?
-    | varDecl expr? ';' ((expr assignOp expr) | expr)?
-    | expr ';' expr? ';' ((expr assignOp expr) | expr)?
+    : ident '<-' '(' expr '..' expr ')' '.' 'by' '(' expr ')'
+    | ident '<-' expr ('..' expr)?
+    | ident ',' ident '<-' expr
+    | varDecl expr? ';' loopStep?
+    | loopStep ';' expr? ';' loopStep?
+    | expr
+    ;
+
+loopStep
+    : expr assignOp expr
     | expr
     ;
 
 regionBlock
-    : 'region' (IDENT ('(' ('cap' | 'from') ':' expr ')')?)? block
+    : 'region' (ident ('(' ('cap' | 'from') ':' expr ')')?)? block
     ;
 
 // ============================================================================
@@ -255,18 +302,28 @@ mulExpr
     : powExpr (('*' | '/' | '%') powExpr)*
     ;
 
-// Right-associative exponentiation
+// Right-associative exponentiation; a leading sign (`-a ** b`) requires parentheses (P0020).
 powExpr
-    : castExpr ('**' powExpr)?
+    : noSignCastExpr ('**' powExpr)?
+    | signUnaryExpr ('as' typeRef)*
     ;
 
-castExpr
-    : unaryExpr ('as' typeRef)*
+noSignCastExpr
+    : noSignUnaryExpr ('as' typeRef)*
+    ;
+
+signUnaryExpr
+    : ('-' | '+' | '~') unaryExpr
+    ;
+
+noSignUnaryExpr
+    : ('not' | 'cor' | 'wait' | 'move' | '<-') unaryExpr
+    | postfixExpr
     ;
 
 unaryExpr
-    : ('-' | '+' | '~' | 'not' | 'cor' | 'wait' | 'move' | '<-') unaryExpr
-    | postfixExpr
+    : signUnaryExpr
+    | noSignUnaryExpr
     ;
 
 postfixExpr
@@ -275,17 +332,18 @@ postfixExpr
 
 postfixOp
     : '(' argList? ')'
-    | '@(' callOption (',' callOption)* ','? ')' '(' argList? ')'
+    | '@' '(' callOption (',' callOption)* ','? ')' '(' argList? ')'
     | '[' expr ']'
     | '[' expr? '..' expr? ']'
     | '.' '*'
     | '.' '&' 'mut'?
-    | '.' (IDENT | INT_LITERAL) genericArgs?
+    | '.' (ident | 'wait' | INT_LITERAL | TUPLE_CHAIN) genericArgs?
+    | structLiteralSuffix
     | '?'
     ;
 
 callOption
-    : IDENT ':' expr
+    : (ident | 'region') ':' expr
     ;
 
 argList
@@ -294,11 +352,12 @@ argList
 
 argument
     : expr
-    | IDENT ':' expr
+    | ident ':' expr
     ;
 
 primaryExpr
     : INT_LITERAL
+    | TUPLE_CHAIN
     | FLOAT_LITERAL
     | CHAR_LITERAL
     | STRING_LITERAL
@@ -313,11 +372,17 @@ primaryExpr
     | ifExpr
     | matchExpr
     | selectExpr
+    | regionBlock
+    | labeledExpr
     | anonStructLiteral
     | arrayLiteral
-    | IDENT genericArgs? structLiteralSuffix?
+    | ident genericArgs?
     | '(' (expr (',' expr)* ','?)? ')'
     | block
+    ;
+
+labeledExpr
+    : labelPrefix (ifExpr | matchExpr | regionBlock | block)
     ;
 
 formatStringExpr
@@ -333,7 +398,7 @@ anonStructLiteral
     ;
 
 fieldInit
-    : IDENT ':' expr
+    : ident ':' expr
     ;
 
 arrayLiteral
@@ -342,7 +407,7 @@ arrayLiteral
     ;
 
 closureExpr
-    : 'fun' '[' captureList? ']' '(' paramList? ')' ('->' typeRef)? block
+    : 'fun' ('[' captureList? ']')? '(' noDefaultParamList? ')' ('->' typeRef)? block
     ;
 
 captureList
@@ -351,11 +416,11 @@ captureList
 
 captureItem
     : 'move' captureName
-    | captureName ('.&' 'mut'?)?
+    | captureName ('.' '&' 'mut'?)?
     ;
 
 captureName
-    : IDENT
+    : ident
     | 'self'
     ;
 
@@ -369,11 +434,16 @@ ifExpr
     ;
 
 matchExpr
-    : 'match' expr '{' matchArm* '}'
+    : 'match' expr '{' matchArm* lastMatchArm? '}'
     ;
 
 matchArm
-    : pattern '=>' (block | expr ',')
+    : pattern '=>' block ','?
+    | pattern '=>' expr ','
+    ;
+
+lastMatchArm
+    : pattern '=>' expr
     ;
 
 selectExpr
@@ -381,89 +451,36 @@ selectExpr
     ;
 
 selectArm
-    : 'const' IDENT (',' IDENT)? '<-' expr block
-    | expr '<-' expr block
-    | '_' block
+    : 'const' ident (',' ident)? '<-' expr block ','?
+    | expr '<-' expr block ','?
+    | '_' block ','?
     ;
 
 pattern
-    : '_'
-    | INT_LITERAL
+    : ident ':' typeRef
+    | '_'
+    | '-'? INT_LITERAL
     | CHAR_LITERAL
     | STRING_LITERAL
+    | RAW_STRING_LITERAL
     | 'true' | 'false'
-    | IDENT ':' typeRef
-    | IDENT ('.' IDENT)* ('(' pattern (',' pattern)* ')')?
+    | ident ('.' ident)* ('(' (pattern (',' pattern)* ','?)? ')')?
     ;
 
-// ============================================================================
-// Lexer Rules
-// ============================================================================
-
-SYM_GENERIC_L : '![' ;
-SYM_DOT_LBRACE : '.{' ;
-OP_LEFT_ARROW : '<-' ;
-
-// Untyped arbitrary-precision integer literals (coerced by context; no `n` suffix)
-INT_LITERAL
-    : '0' [bB] [01] ('_'? [01])*
-    | '0' [oO] [0-7] ('_'? [0-7])*
-    | '0' [xX] [0-9a-fA-F] ('_'? [0-9a-fA-F])*
-    | '0' [zZ] [0-9A-Za-z] ('_'? [0-9A-Za-z])*
-    | [0-9] ('_'? [0-9])*
-    ;
-
-FLOAT_LITERAL
-    : [0-9] ('_'? [0-9])* '.' [0-9] ('_'? [0-9])* ([eE] [+-]? [0-9] ('_'? [0-9])*)?
-    | [0-9] ('_'? [0-9])* [eE] [+-]? [0-9] ('_'? [0-9])*
-    ;
-
-CHAR_LITERAL
-    : '\'' ( ~['\\\r\n] | '\\' (['"\\ntr0] | 'x' [0-9a-fA-F][0-9a-fA-F] | 'u{' [0-9a-fA-F]+ '}') ) '\''
-    ;
-
-STRING_LITERAL
-    : '"' ( ~["\\\r\n] | '\\' (["'\\ntr0] | 'x' [0-9a-fA-F][0-9a-fA-F] | 'u{' [0-9a-fA-F]+ '}') )* '"'
-    ;
-
-// Bytes, of type `[]u8`; unlike a string they need not be UTF-8.
-BYTE_STRING_LITERAL
-    : 'b' STRING_LITERAL
-    ;
-
-// Note: The hand-written lexer supports arbitrary matching N >= 0 '#' delimiters (r"...", r#"..."#, r##"..."##, etc.).
-RAW_STRING_LITERAL
-    : 'r"' ~["]* '"'
-    | 'r#"' .*? '"#'
-    ;
-
-// Format string tokens are produced by the stateful brace-nesting lexer mode:
-// FSTRING_START (`f"`), FSTRING_TEXT, FSTRING_EXPR_START (`{`),
-// FSTRING_FORMAT_SPEC (`:...`), FSTRING_EXPR_END (`}`), FSTRING_END (`"`).
-FSTRING_START : 'f"' ;
-FSTRING_TEXT : ~["{}]+ ;
-FSTRING_EXPR_START : '{' ;
-FSTRING_FORMAT_SPEC : ':' ~[}]+ ;
-FSTRING_EXPR_END : '}' ;
-FSTRING_END : '"' ;
-
-IDENT
-    : [a-zA-Z_] [a-zA-Z0-9_]*
-    ;
-
-DOC_COMMENT_LINE
-    : '///' (~'/' ~[\r\n]*)?
-    ;
-
-LINE_COMMENT
-    : '//' ~[\r\n]* -> skip
-    ;
-
-// Nested block comments (`/** ... */` preserved as doc comments)
-BLOCK_COMMENT
-    : '/*' ( BLOCK_COMMENT | . )*? '*/' -> skip
-    ;
-
-WS
-    : [ \t\r\n]+ -> skip
+// Contextual tokens remain valid identifiers everywhere outside their dedicated grammar positions.
+ident
+    : IDENT
+    | '_'
+    | 'extern'
+    | 'select'
+    | 'cap'
+    | 'from'
+    | 'by'
+    | 'hash'
+    | 'borrow'
+    | 'deref'
+    | 'deref_mut'
+    | 'iter'
+    | 'iter_move'
+    | 'intrinsic'
     ;

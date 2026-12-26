@@ -47,7 +47,7 @@ READERS = (
         re.compile(r"include/slang/runtime/.*|tests/lang/.*|docs/reference/systems\.md"),
         "test_targets",
     ),
-    (re.compile(r"docs/simple_lang\.g4"), "test_lexer"),
+    (re.compile(r"docs/simple_lang(_lexer)?\.g4"), "test_lexer"),
     (re.compile(r"lib/runtime/coro/.*"), "test_runtime"),
 )
 
@@ -98,20 +98,27 @@ class Selection:
             self.readers.update(program for files, program in READERS if files.fullmatch(path))
             if EVERYTHING.fullmatch(path):
                 self.everything = True
+            elif path.startswith("tests/grammar/"):
+                self.names.append(r"docs\.grammar")
             elif path.startswith("std/"):
                 self.library = True
+                self.names.append(r"docs\.grammar")
             elif match := re.fullmatch(r"tests/lang/([^/]+)/.+", path):
                 # Its C++ code is in tests/lang/runner; `x.cpp` elsewhere would be data
                 if match[1] == "runner":
                     code.append(path)
                 else:
-                    self.names += [rf"lang\.{re.escape(match[1])}", "Every code and rule .*"]
+                    self.names += [
+                        rf"lang\.{re.escape(match[1])}",
+                        "Every code and rule .*",
+                        r"docs\.grammar",
+                    ]
             elif re.fullmatch(r"docs/.*|README\.md", path):
-                self.names += [r"docs\.examples\..*", "Every code and rule .*"]
+                self.names += [r"docs\.examples\..*", "Every code and rule .*", r"docs\.grammar"]
                 # The pages of the errors are part of the compiler
                 code.append(path)
             elif path.startswith("benchmarks/kernels/slang/"):
-                self.names.append("bench_.*")
+                self.names += [r"bench_.*", r"docs\.grammar"]
             elif path.endswith(CODE):
                 code.append(path)
             elif not NOTHING.fullmatch(path):

@@ -17,7 +17,7 @@ A build takes much memory: with less than 8 GB, set `CMAKE_BUILD_PARALLEL_LEVEL=
 
 | You want to change | Look in |
 | --- | --- |
-| How source text is read | `lib/lexer`, `lib/parser`, [the grammar](docs/simple_lang.g4) |
+| How source text is read | `lib/lexer`, `lib/parser`, [the grammar](docs/simple_lang.g4) ([lexer](docs/simple_lang_lexer.g4)) |
 | What a program means, and most errors | `lib/sema`, [the list of errors](docs/errors/index.md) |
 | The machine code of a program | `lib/codegen` |
 | Tasks, memory, and what a running program needs | `lib/runtime`, [the runtime of coroutines](docs/compiler/concurrency_runtime.md) |

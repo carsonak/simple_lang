@@ -80,6 +80,17 @@ def main() -> int:
         ),
         expect("a source of the compiler", readers("lib/sema/sema.cpp"), {"test_portability"}),
         expect("the grammar", readers("docs/simple_lang.g4"), {"test_lexer"}),
+        expect("the lexer grammar", readers("docs/simple_lang_lexer.g4"), {"test_lexer"}),
+        expect(
+            "the grammar check",
+            Selection(["docs/simple_lang.g4"], SOURCES).concerns_test("docs.grammar"),
+            True,
+        ),
+        expect(
+            "the grammar script",
+            Selection(["tests/grammar/check_grammar.py"], SOURCES).concerns_test("docs.grammar"),
+            True,
+        ),
         expect("a program", readers("tests/lang/types/a.run.sl"), {"test_targets"}),
         expect("another page", readers("docs/guide/errors.md"), set()),
         expect(

@@ -6,7 +6,7 @@
 
 - **No Tracing GC**: Zero write barriers, zero GC safepoint pauses on LLVM IR, and full optimization freedom (`noalias`, `dereferenceable`, SROA, vectorization).
 - **Predictable Safety**: Isolated-by-default value semantics, compiler-checked exclusive/shared `Region` arenas with generational fat pointers, deterministic `Drop`-driven scopes, and call-site stackless coroutines (`cor`).
-- **Bootstrap-First Simplicity**: An unambiguous LL(1)/Pratt grammar ([simple_lang.g4](../simple_lang.g4)), required semicolons on statements, explicit `Option![T]`/`Result![T, E]` error values (zero C++/Go exceptions), and a small compiler surface suitable for self-hosting.
+- **Bootstrap-First Simplicity**: An unambiguous LL(1)/Pratt grammar ([simple_lang.g4](../simple_lang.g4) and [simple_lang_lexer.g4](../simple_lang_lexer.g4)), required semicolons on statements, explicit `Option![T]`/`Result![T, E]` error values (zero C++/Go exceptions), and a small compiler surface suitable for self-hosting.
 
 ---
 

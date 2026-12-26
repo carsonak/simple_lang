@@ -113,4 +113,4 @@ Start with [the guide](docs/guide/first_program.md). [The table of contents](doc
 - [How simple_lang is tested](docs/testing.md)
 - [How to contribute](CONTRIBUTING.md)
 - [Compiler Architecture & Bootstrap Roadmap](docs/architecture_and_bootstrap.md)
-- [ANTLR4 Formal Grammar](docs/simple_lang.g4)
+- [ANTLR4 Formal Grammar](docs/simple_lang.g4) ([lexer](docs/simple_lang_lexer.g4))

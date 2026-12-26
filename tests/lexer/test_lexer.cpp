@@ -408,11 +408,14 @@ TEST_CASE("A file that is not UTF-8 is reported once, wherever its first wrong b
 }
 
 TEST_CASE("The grammar has every keyword", "[lexer][keywords][docs]") {
-  std::ifstream file(SLANG_GRAMMAR);
-  const std::string grammar((std::istreambuf_iterator<char>(file)), {});
-  REQUIRE(grammar.contains("grammar"));
-  for (const std::string_view word : keywords()) {
-    CAPTURE(word);
-    CHECK(grammar.contains("'" + std::string(word) + "'"));
+  for (const char* path : {SLANG_GRAMMAR, SLANG_LEXER_GRAMMAR}) {
+    CAPTURE(path);
+    std::ifstream file(path);
+    const std::string grammar((std::istreambuf_iterator<char>(file)), {});
+    REQUIRE(grammar.contains("grammar"));
+    for (const std::string_view word : keywords()) {
+      CAPTURE(word);
+      CHECK(grammar.contains("'" + std::string(word) + "'"));
+    }
   }
 }
