@@ -15,10 +15,15 @@ SMALL = MappingProxyType(
         "big": 2_000,
         "bignum": 500,
         "chan": 20_000,
+        "coro": 500,
+        "fan": 2_000,
+        "idle": 500,
         "json": 2_000,
+        "locks": 2_000,
         "loop": 1_000_000,
         "loop_modules": 1_000_000,
         "map": 20_000,
+        "pingpong": 2_000,
         "region_json": 2_000,
         "slice": 5,
         "sort": 1_000,
@@ -30,7 +35,9 @@ SMALL = MappingProxyType(
 # Objects in the file that the json kernel reads (about 13.5 MB)
 JSON_OBJECTS = 300_000
 # Rust kernels that need crates; rustc alone builds the others
-CARGO = frozenset({"big", "bignum", "json", "region_json", "spawn"})
+CARGO = frozenset(
+    {"big", "bignum", "coro", "fan", "idle", "json", "locks", "pingpong", "region_json", "spawn"}
+)
 
 
 def write_json(path: Path, objects: int) -> None:

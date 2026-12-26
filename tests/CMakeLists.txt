@@ -276,6 +276,72 @@ if(SIMPLE_LANG_ENABLE_TESTING)
             PASS_REGULAR_EXPRESSION "region_json count=300 acc=[0-9a-f]+"
     )
     add_test(
+        NAME bench_coro_runs
+        COMMAND
+            $<TARGET_FILE:slangc> run --deny-warnings
+            ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/coro.sl -- 500
+    )
+    set_tests_properties(
+        bench_coro_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            LABELS "timing"
+            PASS_REGULAR_EXPRESSION
+                "coro dispatched=500 tasks=500 checksum=cab45cd96239c8a2 xor=f9d17fce1b21f018"
+    )
+    add_test(
+        NAME bench_pingpong_runs
+        COMMAND
+            $<TARGET_FILE:slangc> run --deny-warnings
+            ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/pingpong.sl -- 2000
+    )
+    set_tests_properties(
+        bench_pingpong_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            LABELS "timing"
+            PASS_REGULAR_EXPRESSION "^2001000\n?$"
+    )
+    add_test(
+        NAME bench_fan_runs
+        COMMAND
+            $<TARGET_FILE:slangc> run --deny-warnings
+            ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/fan.sl -- 2000
+    )
+    set_tests_properties(
+        bench_fan_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            LABELS "timing"
+            PASS_REGULAR_EXPRESSION "^4000000\n?$"
+    )
+    add_test(
+        NAME bench_locks_runs
+        COMMAND
+            $<TARGET_FILE:slangc> run --deny-warnings
+            ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/locks.sl -- 2000
+    )
+    set_tests_properties(
+        bench_locks_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            LABELS "timing"
+            PASS_REGULAR_EXPRESSION "^2000\n?$"
+    )
+    add_test(
+        NAME bench_idle_runs
+        COMMAND
+            $<TARGET_FILE:slangc> run --deny-warnings
+            ${PROJECT_SOURCE_DIR}/benchmarks/kernels/slang/idle.sl -- 500
+    )
+    set_tests_properties(
+        bench_idle_runs
+        PROPERTIES
+            ENVIRONMENT "${SLANG_TEST_ENVIRONMENT}"
+            LABELS "timing"
+            PASS_REGULAR_EXPRESSION "^ok\n?$"
+    )
+    add_test(
         NAME install
         COMMAND
             ${CMAKE_COMMAND} -D BUILD_DIR=${PROJECT_BINARY_DIR} -D CONFIG=$<CONFIG> -P

@@ -4,6 +4,6 @@ edition = "2026"
 entry = "bench_service"
 
 [paths]
-roots = ["bench_coro", "bench_service"]
+roots = ["bench_service"]
 
 [dependencies]
