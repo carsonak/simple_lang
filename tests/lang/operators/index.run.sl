@@ -36,7 +36,7 @@ fun main() {
 
     var people = collections.Vec![Person]();
     people.push(Person.{ name: String("ann"), marks: [1, 2, 3] });
-    people[0].name.push_str("ika");
+    people[0].name.extend("ika");
     people[0].marks[1] = 9;
     fill(people[0].marks[2..], 4);
     println(f"{people[0].name} {people[0].marks}");
@@ -46,7 +46,7 @@ fun main() {
     var rows = collections.Vec![collections.Vec![String]]();
     rows.push(collections.Vec![String]());
     rows[0].push(String("x"));
-    rows[0][0].push_str("y");
+    rows[0][0].extend("y");
     println(f"{rows[0][0]} {rows[0].len()}");
 
     var g = Grid.{ cells: collections.Vec![i64](), width: 2 };

@@ -112,7 +112,7 @@ fun set_holds_each_value_once() {
 @[test]
 fun bytebuf_joins_texts() {
     var b = ByteBuf(cap: 1);
-    b.push_str("grüß");
+    b.extend("grüß" as []u8);
     b.push_byte(33);
     assert(b.as_str() == "grüß!" and b.len() == 7);
     b.clear();
@@ -138,7 +138,7 @@ fun reserve_makes_room_for_more() {
     assert(list.cap() == room);
     var bytes = ByteBuf.from(b"abc");
     bytes.reserve(100);
-    bytes.push_str("de");
+    bytes.extend("de" as []u8);
     assert(bytes.as_str() == "abcde");
 }
 
@@ -267,4 +267,119 @@ fun keys_that_share_most_bits_are_spread_over_a_map() {
         }
         assert(groups.len() > 100 and tags.len() > 100);
     }
+}
+
+@[no_dup]
+struct NonDupToken {
+    id: i64;
+}
+
+@[test]
+fun bytebuf_extend_concat_and_append_handle_split_utf8() {
+    // U+20AC '€' = E2 82 AC; U+1F680 '🚀' = F0 9F 9A 80 split across parts.
+    const euro_head: [2]u8 = [0xE2, 0x82];
+    const euro_tail_and_rocket_head: [3]u8 = [0xAC, 0xF0, 0x9F];
+    const rocket_tail: [2]u8 = [0x9A, 0x80];
+    const accent = "e\u{0301}" as []u8;
+    const zwj = "\u{1F469}\u{200D}\u{1F680}" as []u8;
+
+    var buf = ByteBuf(cap: 0);
+    buf.extend();
+    assert(buf.is_empty());
+    buf.extend(euro_head[..], euro_tail_and_rocket_head[..], rocket_tail[..], accent, zwj);
+    assert(buf.as_str() == "€🚀e\u{0301}\u{1F469}\u{200D}\u{1F680}");
+
+    const parts = [euro_head[..], euro_tail_and_rocket_head[..], rocket_tail[..]];
+    const joined = ByteBuf.concat(...parts);
+    assert(joined.as_str() == "€🚀");
+    assert(ByteBuf.concat().is_empty());
+
+    var stolen = ByteBuf(cap: 0);
+    stolen.append(move joined);
+    assert(stolen.as_str() == "€🚀");
+    stolen.append(ByteBuf.concat("!" as []u8));
+    assert(stolen.as_str() == "€🚀!");
+    stolen.append(ByteBuf(cap: 0));
+    assert(stolen.as_str() == "€🚀!");
+}
+
+@[test]
+fun vec_extend_concat_and_append() {
+    const a = [1, 2];
+    const b = [3, 4, 5];
+    var v = Vec![i64]();
+    v.extend();
+    assert(v.is_empty());
+    v.extend(a[..], b[..]);
+    assert(v.len() == 5 and v[0] == 1 and v[4] == 5);
+
+    const slices = [a[..], b[..]];
+    const c = Vec.concat(a[..], b[..]);
+    const c2 = Vec.concat(...slices);
+    assert(c.len() == 5 and c[0] == 1 and c[4] == 5);
+    assert(c2.len() == 5 and c2[2] == 3);
+    assert(Vec![i64].concat().is_empty());
+
+    // Non-Dup Vec.append moves elements zero-copy.
+    var tok_a = Vec![NonDupToken]();
+    var tok_b = Vec![NonDupToken]();
+    tok_b.push(NonDupToken.{ id: 10 });
+    tok_b.push(NonDupToken.{ id: 20 });
+    tok_a.append(move tok_b);
+    var tok_c = Vec![NonDupToken]();
+    tok_c.push(NonDupToken.{ id: 30 });
+    tok_a.append(move tok_c);
+    assert(tok_a.len() == 3 and tok_a[0].id == 10 and tok_a[1].id == 20 and tok_a[2].id == 30);
+
+    // Region-allocated concat and cross-region extend + append survive region exit.
+    var outer = Vec![String]();
+    region r {
+        const s1 = [String("é"), String("🚀")];
+        const s2 = [String("€")];
+        const in_r = Vec.concat@(region: r)(s1[..], s2[..]);
+        assert(in_r.arena.is_region() and in_r.len() == 3);
+        outer.extend(s1[..]);
+        outer.append(move in_r);
+    }
+    assert(outer.len() == 5 and outer[0] == "é" and outer[1] == "🚀" and outer[2] == "é" and outer[4] == "€");
+}
+
+@[test]
+fun deque_reserve_extend_concat_and_append() {
+    var d = Deque![i64]();
+    d.push_back(2);
+    d.push_front(1);
+    d.push_back(3);
+    _ = d.pop_front(); // head != 0, ring wrapped
+    d.reserve(20);
+    const a = [4, 5];
+    const b = [6, 7];
+    d.extend(a[..], b[..]);
+    assert(d.len() == 6 and d[0] == 2 and d[1] == 3 and d[2] == 4 and d[5] == 7);
+
+    const c = Deque.concat(a[..], b[..]);
+    assert(c.len() == 4 and c[0] == 4 and c[3] == 7);
+    assert(Deque![i64].concat().is_empty());
+
+    // Non-Dup Deque.append
+    var dt1 = Deque![NonDupToken]();
+    var dt2 = Deque![NonDupToken]();
+    dt2.push_back(NonDupToken.{ id: 7 });
+    dt2.push_front(NonDupToken.{ id: 6 });
+    dt1.append(move dt2);
+    var dt3 = Deque![NonDupToken]();
+    dt3.push_back(NonDupToken.{ id: 8 });
+    dt1.append(move dt3);
+    assert(dt1.len() == 3 and dt1[0].id == 6 and dt1[1].id == 7 and dt1[2].id == 8);
+
+    // Cross-region Deque.concat, extend, and append with String elements
+    var outer = Deque![String]();
+    region r {
+        const s1 = [String("alpha"), String("β")];
+        const in_r = Deque.concat@(region: r)(s1[..]);
+        assert(in_r.arena.is_region() and in_r.len() == 2);
+        outer.extend(s1[..]);
+        outer.append(move in_r);
+    }
+    assert(outer.len() == 4 and outer[0] == "alpha" and outer[1] == "β" and outer[2] == "alpha" and outer[3] == "β");
 }

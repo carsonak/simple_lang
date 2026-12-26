@@ -448,9 +448,9 @@ TEST_CASE("A String changes only where it may, and moves like other values",
           "[sema][diag][string]") {
   CHECK(error_codes("fun take(s: str) {} "
                     "fun f(p: *mut String) { var s = String(\"a\"); "
-                    "s.push_str(\"b\"); p.push_char('c'); take(s as str); take(p.*[..]); "
+                    "s.extend(\"b\"); p.push_char('c'); take(s as str); take(p.*[..]); "
                     "const same = s == \"ab\"; s.clear(); }") == "");
-  CHECK(error_codes(in_fun("const s = String(); s.push_str(\"a\");")) == "S0005");
+  CHECK(error_codes(in_fun("const s = String(); s.extend(\"a\");")) == "S0005");
   CHECK(error_codes("fun f(s: *String) { s.clear(); }") == "S0010");
   CHECK(error_codes(in_fun("const a = String(); const b = a;")) == "S0023");
   CHECK(error_codes(in_fun("const a = String(); const n: i64 = move a;")) == "S0010");

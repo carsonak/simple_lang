@@ -18,7 +18,7 @@ struct Book {
     fun other_fields(self: *mut Self) {
         const first = self.pages[0].&;
         self.count += 1;
-        self.first.title.push_str("!");
+        self.first.title.extend("!");
         self.first.lines.push(2);
         println(f"{first.title} {self.count}");
         for page <- self.pages { self.count += page.lines.len() as i64; }
@@ -45,7 +45,7 @@ struct Book {
     fun handed_on(self: *mut Self) {
         const page = self.first.&mut;
         const title = page.title.&mut;
-        title.push_str("?");
+        title.extend("?");
         page.lines.push(3);
         println(f"{self.first.title} {self.first.lines.len()}");
     }
@@ -53,7 +53,7 @@ struct Book {
 fun new_page(title: str) -> Page {
     return Page.{ title: String(title), lines: collections.Vec.from([1]) };
 }
-fun both(title: *mut String, lines: *mut collections.Vec![i64]) { title.push_str("+"); lines.push(1); }
+fun both(title: *mut String, lines: *mut collections.Vec![i64]) { title.extend("+"); lines.push(1); }
 fun add(n: *mut i64) { n.* += 1; }
 fun size(page: *Page) -> usize { return page.lines.len(); }
 fun main() {

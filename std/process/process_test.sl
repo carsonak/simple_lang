@@ -145,7 +145,7 @@ fun ask(child: *mut Child, line: str) -> String {
             for answer.len() <= line.len() {
                 const n = from.read(part[..]).unwrap_or(0);
                 if n == 0 { break; }
-                answer.push_str(str.from_utf8(part[..n]).unwrap_or("?"));
+                answer.extend(str.from_utf8(part[..n]).unwrap_or("?"));
             }
             child.stdout = Option.Some(move from);
         },

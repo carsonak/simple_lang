@@ -14,7 +14,7 @@ fun Shape.grow(self: *mut Self) {
     match self {
         Shape.Circle(r) => { r.* *= 2.0; }
         Shape.Rect(w, h) => { w.* += 1; h.* += w.*; }
-        Shape.Text(s) => s.push_str("!"),
+        Shape.Text(s) => s.extend("!"),
         Shape.Many(v) => { v.push(v.len() as i64); }
         Shape.Empty => { self.* = Shape.Circle(0.5); }
     }
@@ -45,7 +45,7 @@ fun main() {
     hit(plain.&mut, fun(p: *mut Plain) { p.hits += 1; });
     println(f"{plain}");
     var named: Option![Named] = Option.Some(Named.{ hits: 0, name: String("a") });
-    if const Option.Some(n) = named.&mut { n.hits += 1; n.name.push_str("b"); }
+    if const Option.Some(n) = named.&mut { n.hits += 1; n.name.extend("b"); }
     println(f"{named}");
 
     var shapes = [Shape.Circle(1.5), Shape.Rect(1, 2), Shape.Text(String("t")), Shape.Many(collections.Vec.from([7])), Shape.Empty];
@@ -64,7 +64,7 @@ fun main() {
     if const n: i64 = either.&mut { n.* += 1; }
     println(f"{either}");
     either = String("u");
-    match either.&mut { s: String => { s.push_str("v"); } n: i64 => { n.* = 0; } }
+    match either.&mut { s: String => { s.extend("v"); } n: i64 => { n.* = 0; } }
     println(f"{either}");
 
     var tree = Tree.{ value: 5, left: Option.None, right: Option.None };

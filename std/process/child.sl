@@ -168,7 +168,7 @@ pub fun start(args: []str, dir: str = "", stdin: Stream = Stream.Inherit, stdout
         for b <- arg as []u8 {
             if b == 0 { return Result.Err(ProcessError.Io(io.IoError.InvalidInput)); }
         }
-        words.push_str(arg);
+        words.extend(arg as []u8);
         words.push_byte(0);
     }
     const streams: [3]i32 = [stdin.number(), stdout.number(), stderr.number()];

@@ -17,7 +17,7 @@ fun main() {
     // Parts with a constructor are made by it, each its own.
     var h: Holder;
     _ = h.counts.insert("a", 1);
-    h.text.push_str("text");
+    h.text.extend("text");
     println(f"{h.c.v} {h.counts.len()} {h.text} {h.next.is_none()}");
     var many: [3]Holder;
     _ = many[0].counts.insert("a", 1);

@@ -154,7 +154,7 @@ pub struct File {
             if n == 0 {
                 break;
             }
-            out.push_bytes(chunk[0..n]);
+            out.extend(chunk[0..n]);
         }
         return Result![usize, io.IoError].Ok(out.len() - before);
     }
@@ -397,13 +397,13 @@ pub fun edit_atomic(path: str, editor: fun([]u8) -> Result![collections.Vec![u8]
     var seed: u64 = 0;
     _ = byte_count(slang_rt_os_getrandom(seed.&mut as RawPtr, 8))?;
     var tmp = String(path);
-    tmp.push_str(".");
+    tmp.extend(".");
     for var i = 0; i < 16; i += 1 {
         const digit = (seed & 15) as u8;
         tmp.push_char((if digit < 10 { yield 48 + digit; } else { yield 87 + digit; }) as char);
         seed = seed >> 4;
     }
-    tmp.push_str(".tmp");
+    tmp.extend(".tmp");
 
     const out = File.open_with(tmp[..], OpenOptions.create().exclusive().mode(0o600))?;
     const res = replace_file(move out, tmp[..], path, fresh[..], mode);

@@ -70,9 +70,19 @@ pub struct Deque![T] {
         return ptr_offset(self.data, idx * size_of![T]());
     }
 
+    /// Takes memory for `extra` more elements, if there is no room for them yet.
     @[unsafe]
-    fun grow(self: *mut Self) {
-        const new_cap = core.grown(self.cap, 8);
+    pub fun reserve(self: *mut Self, extra: usize) {
+        self.arena.check();
+        const needed = self.length.checked_add(extra).unwrap_or(-1 as usize);
+        if needed > self.cap {
+            self.grow_to(needed);
+        }
+    }
+
+    @[unsafe]
+    fun grow_to(self: *mut Self, min_cap: usize) {
+        const new_cap = core.grown(self.cap, if min_cap < 8 { yield 8; } else { yield min_cap; });
         const elem_sz = size_of![T]();
         const fresh = self.arena.alloc(core.bytes_of![T](new_cap), align_of![T]());
         for var i: usize = 0; i < self.length; i += 1 {
@@ -88,7 +98,7 @@ pub struct Deque![T] {
     pub fun push_back(self: *mut Self, val: T) {
         self.arena.check();
         if self.length >= self.cap {
-            self.grow();
+            self.grow_to(self.cap + 1);
         }
         ptr_write![T](self.slot(self.length), move val);
         self.length += 1;
@@ -98,11 +108,48 @@ pub struct Deque![T] {
     pub fun push_front(self: *mut Self, val: T) {
         self.arena.check();
         if self.length >= self.cap {
-            self.grow();
+            self.grow_to(self.cap + 1);
         }
         self.head = if self.head == 0 { yield self.cap - 1; } else { yield self.head - 1; };
         ptr_write![T](self.slot(0), move val);
         self.length += 1;
+    }
+
+    /// Moves every element of `other` onto the back of `self`, consuming `other`.
+    /// Works for any `T`, including non-`Dup` types, and steals `other`'s buffer when `self` is
+    /// empty and both share the same arena.
+    @[unsafe]
+    pub fun append(self: *mut Self, other: Self) {
+        self.arena.check();
+        other.arena.check();
+        if other.length == 0 {
+            return;
+        }
+        var src = move other;
+        if self.length == 0 and self.arena.same_as(src.arena.&) {
+            if self.cap > 0 {
+                self.arena.free(self.data, self.cap * size_of![T]());
+            }
+            self.data = src.data;
+            self.head = src.head;
+            self.length = src.length;
+            self.cap = src.cap;
+            src.data = 0 as RawPtr;
+            src.head = 0;
+            src.length = 0;
+            src.cap = 0;
+            return;
+        }
+        const n = src.length;
+        self.reserve(n);
+        const elem_sz = size_of![T]();
+        for var i: usize = 0; i < n; i += 1 {
+            const dst = self.slot(self.length);
+            slang_rt_mem_copy(dst, src.slot(i), elem_sz as i64);
+            self.arena.relocate_from![T](dst, src.arena.&);
+            self.length += 1;
+        }
+        src.length = 0;
     }
 
     @[unsafe]
@@ -210,6 +257,44 @@ pub struct Deque![T] {
 /// A copy of element `idx`, or `fallback` when there is none.
 pub fun Deque![T: Copy].get_or(self: *Self, idx: usize, fallback: T) -> T {
     return if idx < self.len() { yield self[idx]; } else { yield fallback; };
+}
+
+/// Duplicates every element of each slice in `slices` onto the back of `self`, reserving once.
+@[unsafe]
+pub fun Deque![T: core.Dup].extend(self: *mut Self, ...slices: []T) {
+    self.arena.check();
+    var extra: usize = 0;
+    for s <- slices {
+        extra = extra.checked_add(s.len()).unwrap_or(-1 as usize);
+    }
+    if extra == 0 {
+        return;
+    }
+    self.reserve(extra);
+    const active = core.Arena.current();
+    for s <- slices {
+        for var i: usize = 0; i < s.len(); i += 1 {
+            const idx = self.length;
+            self.push_back(s[i].dup());
+            self.arena.relocate_from![T](self.slot(idx), active.&);
+        }
+    }
+}
+
+/// Joins `slices` in order into a new `Deque` in the active region, with one allocation.
+@[unsafe]
+pub fun Deque![T: core.Dup].concat(...slices: []T) -> Self {
+    var total: usize = 0;
+    for s <- slices {
+        total = total.checked_add(s.len()).unwrap_or(-1 as usize);
+    }
+    var out = Deque![T]@(region: active_region())(cap: total);
+    for s <- slices {
+        for var i: usize = 0; i < s.len(); i += 1 {
+            out.push_back(s[i].dup());
+        }
+    }
+    return out;
 }
 
 @[unsafe]

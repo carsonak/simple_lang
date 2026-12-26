@@ -14,17 +14,17 @@ fun main() {
         inner: Inner.{ text: String("inner"), n: 0 },
         pair: (String("left"), String("right")),
     };
-    s.a.push_str(s.b[..]);
+    s.a.extend(s.b[..]);
     const p = s.a.&mut;
-    s.b.push_str("x");
+    s.b.extend("x");
     s.inner.n += 1;
-    p.push_str("y");
+    p.extend("y");
     println(f"{s.a} {s.b}");
     for x <- s.xs { s.inner.n += x; }
     const view = s.inner.text[..];
     s.inner.n *= 2;
     s.pair.0 = f"new {view}";
-    s.pair.1.push_str(s.pair.0[..]);
+    s.pair.1.extend(s.pair.0[..]);
     println(f"{view} {s.inner.n} {s.pair.1}");
     var two = Two.{ a: 0, b: 0 };
     const t = cor set(two.a.&mut, 10);

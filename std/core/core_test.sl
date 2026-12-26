@@ -150,7 +150,7 @@ fun option_gives_up_its_value() {
 fun a_string_grows_and_keeps_its_memory() {
     var s = String();
     assert(s.is_empty() and s.cap() == 0 and s[..] == "");
-    for _i <- 0..100 { s.push_str("ab"); s.push_char('é'); }
+    for _i <- 0..100 { s.extend("ab"); s.push_char('é'); }
     assert(s.len() == 400 and s[..][396..] == "abé");
     const cap = s.cap();
     s.clear();
@@ -158,10 +158,64 @@ fun a_string_grows_and_keeps_its_memory() {
     s.push_char('a'); s.push_char('é'); s.push_char('€'); s.push_char('😀');
     assert(s == "aé€😀" and (s as []u8).len() == 10);
     var sized = String(cap: 100);
-    sized.push_str("0123456789");
+    sized.extend("0123456789");
     sized.reserve(90);
     assert(sized.cap() == 100);
     sized.reserve(91);
     assert(sized.cap() >= 200 and sized.len() == 10);
     assert(String("same") == String("same") and String("") == String());
+}
+
+@[test]
+fun string_extend_concat_and_append_preserve_utf8() {
+    // 1-, 2-, 3-, and 4-byte UTF-8, combining accent (e + U+0301), and ZWJ emoji (woman astronaut).
+    const accent = "e\u{0301}";
+    const zwj = "\u{1F469}\u{200D}\u{1F680}";
+    const parts = ["aé", "€🚀", accent, zwj, "🚀€éa"];
+
+    var s = String();
+    s.extend();
+    assert(s.is_empty() and s.cap() == 0);
+    s.extend("a", "é", "€", "🚀", accent, zwj);
+    const expected = f"aé€🚀{accent}{zwj}";
+    assert(s == expected);
+
+    var spread = String();
+    spread.extend(...parts);
+    const expected_parts = f"aé€🚀{accent}{zwj}🚀€éa";
+    assert(spread == expected_parts);
+
+    // Pre-reserves once for all parts.
+    var once = String();
+    once.extend("0123456789", "0123456789", "0123456789", "0123456789");
+    assert(once.len() == 40 and once.cap() == 40);
+
+    // concat: empty, variadic, spread, and explicit region.
+    assert(String.concat().is_empty());
+    const joined = String.concat(zwj, accent, "€", "é", "a");
+    assert(joined == f"{zwj}{accent}€éa" and joined.cap() == joined.len());
+    const from_spread = String.concat(...parts);
+    assert(from_spread == expected_parts);
+
+    var outer = String();
+    region r {
+        const in_r = String.concat@(region: r)("é", "🚀", zwj);
+        assert(in_r.arena.is_region() and in_r == f"é🚀{zwj}");
+        // Cross-region append into outer heap String survives region exit.
+        outer.append(move in_r);
+        var more = String.concat@(region: r)(accent, "€");
+        outer.append(move more);
+    }
+    assert(outer == f"é🚀{zwj}{accent}€");
+
+    // Same-arena empty receiver steals buffer zero-copy; empty other is a no-op.
+    var dst = String();
+    var src = String.concat("hello", " ", "world");
+    const src_cap = src.cap();
+    dst.append(move src);
+    assert(dst == "hello world" and dst.cap() == src_cap);
+    dst.append(String());
+    assert(dst == "hello world");
+    dst.append(String("!"));
+    assert(dst == "hello world!");
 }

@@ -12,7 +12,7 @@ fun main() {
     read();
     show(p);
     // Nothing reads the old view afterwards.
-    text.push_str("b");
+    text.extend("b");
     all = collections.Vec![str]();
     all.push(text[..]);
     show(all.&);

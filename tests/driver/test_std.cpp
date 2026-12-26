@@ -72,7 +72,7 @@ TEST_CASE("Pure-simple_lang std.{core,collections,io,env,sync} work E2E",
       << "        core.Option.None => 0,\n"
       << "    };\n\n"
       << "    var sb = String();\n"
-      << "    sb.push_str(\"ok\");\n\n"
+      << "    sb.extend(\"ok\");\n\n"
       << "    var cur = io.Cursor(sb as []u8);\n"
       << "    const has_cwd = env.cwd().is_ok();\n\n"
       << "    var mu = sync.Mutex![i64](40);\n"
@@ -296,7 +296,7 @@ struct Choppy {
         if self.left.get() == 0 { return core.Result.Err(io.IoError.BrokenPipe); }
         self.left.set(self.left.get() - 1);
         const n: usize = if src.len() < 2 { yield src.len(); } else { yield 2; };
-        self.out.push_bytes(src[0..n]);
+        self.out.extend(src[0..n]);
         return core.Result.Ok(n);
     }
     pub fun flush(self: *mut Self) -> core.Result![(), io.IoError] { return core.Result.Ok(()); }
@@ -306,7 +306,7 @@ fun run() -> core.Result![i64, io.IoError] {
     var r = io.BufReader(Trickle.{ src: io.Cursor("one\r\ntwo\n\nlast" as []u8) }, cap: 3);
     var line = String();
     var lines: i64 = 0;
-    for r.read_line(line.&mut)? { lines += 1; line.push_str("|"); }
+    for r.read_line(line.&mut)? { lines += 1; line.extend("|"); }
     if lines != 4 or line[..] != "one|two||last|" { return core.Result.Ok(1); }
 
     var cur = io.Cursor("abcdef" as []u8);

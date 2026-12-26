@@ -12,7 +12,7 @@ fun main() {
     println(part[0]); //~ S0042
     var o = core.Owned(String("a"));
     const text = o.*[..];
-    o.*.push_str("b");
+    o.*.extend("b");
     println(text); //~ S0042
     const name = o.&;
     _ = o.replace(String("c"));

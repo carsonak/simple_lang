@@ -87,6 +87,20 @@ pub struct Arena {
         return self.is_region() and (self.reg == r or r == every_region());
     }
 
+    /// Whether this arena and `other` refer to the same region (or both the heap).
+    @[unsafe]
+    pub fun same_as(self: *Self, other: *Self) -> bool {
+        return self.reg == other.reg and self.gen == other.gen;
+    }
+
+    /// Relocates a value at `slot` out of `from` into this arena when the two arenas differ.
+    @[unsafe]
+    pub fun relocate_from![T](self: *Self, slot: RawPtr, from: *Self) {
+        if from.is_region() and not self.same_as(from) {
+            relocate_in_place![T](slot, from.reg, self.reg);
+        }
+    }
+
     /// False once the region is gone, along with everything allocated from it.
     @[unsafe]
     pub fun is_live(self: *Self) -> bool {

@@ -44,7 +44,7 @@ TEST_CASE("Much text arrives whole", "[driver][output]") {
   CHECK(run_std_program("slang_output_much", R"SL(fun main() {
     for i <- 0..100000 { println(f"line {i}"); }
     var long = String();
-    for _ <- 0..100000 { long.push_str("ab"); }
+    for _ <- 0..100000 { long.extend("ab"); }
     print(long);
 })SL",
                         "(./program > out; "

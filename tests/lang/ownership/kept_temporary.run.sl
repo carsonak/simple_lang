@@ -9,6 +9,6 @@ fun main() {
         println(f"{p.text} {first[1]}");
     }
     var q = note(5).&mut;
-    q.text.push_str("+");
+    q.text.extend("+");
     println(q.text);
 }

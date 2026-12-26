@@ -191,7 +191,7 @@ pub struct MemWriter {
     }
 
     pub fun write(self: *mut Self, src: []u8) -> Result![usize, IoError] {
-        self.buf.push_bytes(src);
+        self.buf.extend(src);
         return Result.Ok(src.len());
     }
 
@@ -331,7 +331,7 @@ pub struct BufReader![R: Reader] {
             line.resize(line.len() - 1);
         }
         match str.from_utf8(line as []u8) {
-            Result.Ok(text) => { out.push_str(text); },
+            Result.Ok(text) => { out.extend(text); },
             Result.Err(_) => { return Result.Err(IoError.InvalidInput); },
         }
         return Result.Ok(true);

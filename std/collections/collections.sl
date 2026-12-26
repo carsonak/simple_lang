@@ -189,6 +189,41 @@ pub struct Vec![T] {
         self.truncate(0);
     }
 
+    /// Moves every element of `other` onto the end of `self`, consuming `other`.
+    /// Works for any `T`, including non-`Dup` types, and steals `other`'s buffer when `self` is
+    /// empty and both share the same arena.
+    @[unsafe]
+    pub fun append(self: *mut Self, other: Self) {
+        self.arena.check();
+        other.arena.check();
+        if other.length == 0 {
+            return;
+        }
+        var src = move other;
+        if self.length == 0 and self.arena.same_as(src.arena.&) {
+            if self.cap > 0 {
+                self.arena.free(self.data, self.cap * size_of![T]());
+            }
+            self.data = src.data;
+            self.length = src.length;
+            self.cap = src.cap;
+            src.data = 0 as RawPtr;
+            src.length = 0;
+            src.cap = 0;
+            return;
+        }
+        const n = src.length;
+        self.reserve(n);
+        const start = self.length;
+        const elem_sz = size_of![T]();
+        slang_rt_mem_copy(self.slot(start), src.data, (n * elem_sz) as i64);
+        self.length = start + n;
+        src.length = 0;
+        for var i: usize = 0; i < n; i += 1 {
+            self.arena.relocate_from![T](self.slot(start + i), src.arena.&);
+        }
+    }
+
     /// Moves the elements from `at` on into a new list of exactly their
     /// number, from the same arena; this one keeps the first `at`. The
     /// program stops when `at` is past the end (RT0010).
@@ -272,6 +307,44 @@ pub struct Vec![T] {
 /// A copy of element `idx`, or `fallback` when there is none.
 pub fun Vec![T: Copy].get_or(self: *Self, idx: usize, fallback: T) -> T {
     return if idx < self.len() { yield self[idx]; } else { yield fallback; };
+}
+
+/// Duplicates every element of each slice in `slices` onto the end of `self`, reserving once.
+@[unsafe]
+pub fun Vec![T: core.Dup].extend(self: *mut Self, ...slices: []T) {
+    self.arena.check();
+    var extra: usize = 0;
+    for s <- slices {
+        extra = extra.checked_add(s.len()).unwrap_or(-1 as usize);
+    }
+    if extra == 0 {
+        return;
+    }
+    self.reserve(extra);
+    const active = core.Arena.current();
+    for s <- slices {
+        for var i: usize = 0; i < s.len(); i += 1 {
+            const idx = self.length;
+            self.push(s[i].dup());
+            self.arena.relocate_from![T](self.slot(idx), active.&);
+        }
+    }
+}
+
+/// Joins `slices` in order into a new `Vec` in the active region, with one allocation.
+@[unsafe]
+pub fun Vec![T: core.Dup].concat(...slices: []T) -> Self {
+    var total: usize = 0;
+    for s <- slices {
+        total = total.checked_add(s.len()).unwrap_or(-1 as usize);
+    }
+    var out = Vec![T]@(region: active_region())(cap: total);
+    for s <- slices {
+        for var i: usize = 0; i < s.len(); i += 1 {
+            out.push(s[i].dup());
+        }
+    }
+    return out;
 }
 
 pub struct List {

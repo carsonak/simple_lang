@@ -334,7 +334,7 @@ fun JsonReader![R].read_string(self: *mut Self) -> Result![(), JsonError] {
                 if b == 34 or b == 92 or b < 32 { break; }
                 n += 1;
             }
-            self.text.push_bytes(ahead[..n]);
+            self.text.extend(ahead[..n]);
             self.input.consume(n);
             self.pos += n;
         }

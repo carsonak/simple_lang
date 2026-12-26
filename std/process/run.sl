@@ -77,7 +77,7 @@ fun read_all(from: Option![io.PipeReader], into: *mut collections.ByteBuf) -> Re
             for {
                 const n = pipe.read(part[..])?;
                 if n == 0 { break; }
-                into.push_bytes(part[..n]);
+                into.extend(part[..n]);
             }
         },
     }

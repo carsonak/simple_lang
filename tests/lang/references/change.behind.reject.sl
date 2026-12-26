@@ -58,7 +58,7 @@ struct Book {
         println(self.size()); //~ S0043
         wait a;
     }
-    fun change(self: *mut Self) { self.first.title.push_str("!"); }
+    fun change(self: *mut Self) { self.first.title.extend("!"); }
     fun size(self: *Self) -> i64 { return self.count; }
 }
 fun by_pointer(book: *mut Book) {

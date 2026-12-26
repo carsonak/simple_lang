@@ -8,7 +8,7 @@ fun hex_of(r: *mut Random, n: usize) -> String {
     r.fill(bytes[..n]);
     var out = String();
     for b <- bytes[..n] {
-        out.push_str(f"{b:02x}"[..]);
+        out.extend(f"{b:02x}"[..]);
     }
     return out;
 }

@@ -4,7 +4,7 @@
 fun x_hex(s: []u8) -> String {
     var out = String();
     for b <- s {
-        out.push_str(f"{b:02x}"[..]);
+        out.extend(f"{b:02x}"[..]);
     }
     return out;
 }

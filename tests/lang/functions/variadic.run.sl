@@ -34,10 +34,10 @@ fun total_area(...shapes: *Shape) -> i64 {
 
 fun tag(prefix: str, sep: str = ",", ...items: str) -> String {
     var out = String(prefix);
-    out.push_str(":");
+    out.extend(":");
     for i, item <- items {
-        if i > 0 { out.push_str(sep); }
-        out.push_str(item);
+        if i > 0 { out.extend(sep); }
+        out.extend(item);
     }
     return out;
 }

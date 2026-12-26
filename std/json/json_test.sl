@@ -56,7 +56,7 @@ fun long_strings_cross_the_read_buffer() {
     // Past the reader's 4096 bytes, with an escape and a control character on
     // the edge of a buffer.
     var s = String();
-    for _ <- 0..4094 { s.push_str("a"); }
+    for _ <- 0..4094 { s.extend("a"); }
     const escaped = f"\"{s}\\n\\u00fcb\"";
     assert(again(escaped[..]) == f"\"{s}\\nüb\"");
     const raw = f"[\"{s}x\ny\"]";
@@ -67,10 +67,10 @@ fun long_strings_cross_the_read_buffer() {
 fun reversed_object(n: i64) -> String {
     var text = String("{");
     for i <- 0..n {
-        if i > 0 { text.push_str(","); }
-        text.push_str(f"\"k{n - 1 - i}\":{n - 1 - i}" as str);
+        if i > 0 { text.extend(","); }
+        text.extend(f"\"k{n - 1 - i}\":{n - 1 - i}" as str);
     }
-    text.push_str("}");
+    text.extend("}");
     return text;
 }
 

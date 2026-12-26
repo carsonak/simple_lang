@@ -1,6 +1,6 @@
 //@ rule: ref.change
 struct C { r: i64; name: String; }
-fun grow(c: *mut C) { c.r += 1; c.name.push_str("!"); }
+fun grow(c: *mut C) { c.r += 1; c.name.extend("!"); }
 fun main() {
     var c = C.{ r: 1, name: String("c") };
     var d = C.{ r: 2, name: String("d") };

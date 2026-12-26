@@ -15,6 +15,6 @@ fun writer() -> *mut u8 { var b: u8 = 1; const p = b.&mut; return p; }  //~ S004
 fun moved(text: String) -> u8 {
     var bytes = move text;
     const first = bytes as []u8;
-    bytes.push_str("x");
+    bytes.extend("x");
     return first[0];  //~ S0042
 }

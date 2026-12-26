@@ -17,7 +17,7 @@ fun through_closure() {
     var text = String("a");
     var all = list(text[..]);
     const read = fun[all.&mut]() -> str { all.push("b"); return first(all as *collections.Vec![str]); };
-    text.push_str("b");
+    text.extend("b");
     println(read()); //~ S0042
 }
 
@@ -25,7 +25,7 @@ fun through_silent_closure() {
     var text = String("a");
     var all = list(text[..]);
     const read = fun[all.&]() { show(all); };
-    text.push_str("b");
+    text.extend("b");
     read(); //~ S0042
 }
 
@@ -33,7 +33,7 @@ fun given_by_closure() {
     var text = String("a");
     var all = list(text[..]);
     const view = fun[all.&mut]() -> str { all.push("b"); return first(all as *collections.Vec![str]); }();
-    text.push_str("b");
+    text.extend("b");
     println(view); //~ S0042
 }
 
@@ -41,7 +41,7 @@ fun through_pointer() {
     var text = String("a");
     var all = list(text[..]);
     const p = all.&;
-    text.push_str("b");
+    text.extend("b");
     show(p); //~ S0042
 }
 

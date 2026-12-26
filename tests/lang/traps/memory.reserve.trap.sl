@@ -3,7 +3,7 @@
 import std.collections;
 fun main() {
     var b = collections.ByteBuf();
-    b.push_str("abc");
+    b.extend("abc" as []u8);
     b.reserve(-1 as usize);
-    b.push_str("abc");
+    b.extend("abc" as []u8);
 }

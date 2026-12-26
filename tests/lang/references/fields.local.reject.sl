@@ -1,10 +1,10 @@
 //@ rule: ref.change
 //@ rule: ref.coroutine
-struct Inner { text: String; n: i64; fun grow(self: *mut Self) { self.text.push_str("more"); } }
+struct Inner { text: String; n: i64; fun grow(self: *mut Self) { self.text.extend("more"); } }
 struct S { a: String; inner: Inner; }
 fun make() -> S { return S.{ a: f"a{1}", inner: Inner.{ text: f"b{2}", n: 0 } }; }
 fun set(p: *mut i64) { p.* = 1; }
-fun same() { var s = make(); const v = s.a[..]; s.a.push_str("x"); println(v); } //~ S0042
+fun same() { var s = make(); const v = s.a[..]; s.a.extend("x"); println(v); } //~ S0042
 fun whole() { var s = make(); const v = s.a[..]; s = make(); println(v); } //~ S0042
 fun outer() { var s = make(); const v = s.inner.text[..]; s.inner.grow(); println(v); } //~ S0042
 fun inside() { var s = make(); const v = s.inner.&; s.inner.text.clear(); println(v.text); } //~ S0042
@@ -14,7 +14,7 @@ fun elements() { var xs = [f"a{1}", f"b{2}"]; const v = xs[0][..]; xs[1] = f"c{3
 fun task() {
     var s = make();
     const t = cor set(s.inner.n.&mut);
-    s.a.push_str("fine");
+    s.a.extend("fine");
     s.inner.n = 5; //~ S0043
     wait t;
 }

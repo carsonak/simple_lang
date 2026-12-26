@@ -14,7 +14,7 @@ fun main() {
     var o = core.Owned(String("a"));
     const text = o.*[..];
     println(text);
-    o.*.push_str("b");
+    o.*.extend("b");
     const made = core.Rc(5);
     const kept = made.*.&;
     println(kept.*);

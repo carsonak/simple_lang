@@ -52,7 +52,7 @@ std::expected<std::int64_t, std::string> jit_run_i64(std::string src, OptLevel o
 
 std::expected<std::string, std::string> jit_run_str(std::string src) {
   // A function that only passes `main` on has no hidden parameters.
-  src += "\nfun show_main(out: *mut String) { out.push_str(main() as str); }\n";
+  src += "\nfun show_main(out: *mut String) { out.extend(main() as str); }\n";
   SourceBuffer buf("e2e_str.sl", std::move(src));
   DiagnosticEngine diag;
   Parser p(buf, diag);

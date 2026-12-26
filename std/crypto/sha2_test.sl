@@ -4,7 +4,7 @@
 fun hex_of_32(d: [32]u8) -> String {
     var out = String();
     for b <- d {
-        out.push_str(f"{b:02x}"[..]);
+        out.extend(f"{b:02x}"[..]);
     }
     return out;
 }
@@ -12,7 +12,7 @@ fun hex_of_32(d: [32]u8) -> String {
 fun hex_of_48(d: [48]u8) -> String {
     var out = String();
     for b <- d {
-        out.push_str(f"{b:02x}"[..]);
+        out.extend(f"{b:02x}"[..]);
     }
     return out;
 }
@@ -20,7 +20,7 @@ fun hex_of_48(d: [48]u8) -> String {
 fun hex_of_64(d: [64]u8) -> String {
     var out = String();
     for b <- d {
-        out.push_str(f"{b:02x}"[..]);
+        out.extend(f"{b:02x}"[..]);
     }
     return out;
 }

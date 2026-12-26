@@ -26,7 +26,7 @@ pub struct ByteBuf {
     /// Copies `bytes`.
     pub fun from(bytes: []u8) -> Self {
         var out = ByteBuf(cap: bytes.len());
-        out.push_bytes(bytes);
+        out.extend(bytes);
         return out;
     }
 
@@ -65,19 +65,66 @@ pub struct ByteBuf {
         self.length += 1;
     }
 
+    /// Appends each byte slice in `parts` in order, reserving once.
     @[unsafe]
-    pub fun push_bytes(self: *mut Self, bytes: []u8) {
-        const n = bytes.len();
-        if n == 0 {
+    pub fun extend(self: *mut Self, ...parts: []u8) {
+        var extra: usize = 0;
+        for p <- parts {
+            extra = extra.checked_add(p.len()).unwrap_or(-1 as usize);
+        }
+        if extra == 0 {
             return;
         }
-        self.reserve(n);
-        slang_rt_mem_copy(ptr_offset(self.data, self.length), slice_ptr(bytes), n as i64);
-        self.length += n;
+        self.reserve(extra);
+        for p <- parts {
+            const n = p.len();
+            if n > 0 {
+                slang_rt_mem_copy(ptr_offset(self.data, self.length), slice_ptr(p), n as i64);
+                self.length += n;
+            }
+        }
     }
 
-    pub fun push_str(self: *mut Self, s: str) {
-        self.push_bytes(s as []u8);
+    /// Joins `parts` in order into a new `ByteBuf` with one allocation.
+    @[unsafe]
+    pub fun concat(...parts: []u8) -> Self {
+        var total: usize = 0;
+        for p <- parts {
+            total = total.checked_add(p.len()).unwrap_or(-1 as usize);
+        }
+        var out = ByteBuf(cap: total);
+        for p <- parts {
+            const n = p.len();
+            if n > 0 {
+                slang_rt_mem_copy(ptr_offset(out.data, out.length), slice_ptr(p), n as i64);
+                out.length += n;
+            }
+        }
+        return out;
+    }
+
+    /// Appends the bytes of `other`, consuming it. Steals `other`'s buffer when `self` is empty.
+    @[unsafe]
+    pub fun append(self: *mut Self, other: Self) {
+        if other.length == 0 {
+            return;
+        }
+        var src = move other;
+        if self.length == 0 {
+            if (self.data as usize) != 0 {
+                slang_rt_mem_free(self.data);
+            }
+            self.data = src.data;
+            self.length = src.length;
+            self.cap = src.cap;
+            src.data = 0 as RawPtr;
+            src.length = 0;
+            src.cap = 0;
+            return;
+        }
+        self.reserve(src.length);
+        slang_rt_mem_copy(ptr_offset(self.data, self.length), src.data, src.length as i64);
+        self.length += src.length;
     }
 
     @[unsafe]

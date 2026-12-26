@@ -8,7 +8,7 @@ fun main() {
     println(f"{m["a"]} {m.get_or("a", 0)} {m.get_or("b", -1)}");
     var names = collections.HashMap![i64, String]();
     _ = names.insert(3, String("x"));
-    names[3].push_str("y");
+    names[3].extend("y");
     names[3] = f"{names[3]}z";
     println(names[3]);
     var d = collections.Deque![i64]();

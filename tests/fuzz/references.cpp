@@ -40,7 +40,7 @@ fun list(a: str, b: str) -> collections.Vec![str] { var v = collections.Vec![str
 fun keep(all: *mut collections.Vec![str], s: str) -> str { all.push(s); return first(all as *collections.Vec![str]); }
 interface Named { fun name(self: *Self) -> str; fun put(self: *mut Self, s: str); }
 fun Both.name(self: *Self) -> str { return self.text as str; }
-fun Both.put(self: *mut Self, s: str) { self.text.push_str(s); }
+fun Both.put(self: *mut Self, s: str) { self.text.extend(s); }
 fun View.name(self: *Self) -> str { return self.s; }
 fun View.put(self: *mut Self, s: str) { self.s = s; }
 fun called(a: *Named, b: str) -> str { if a.name().len() > 3 { return a.name(); } return b; }
@@ -158,13 +158,13 @@ constexpr std::array<std::string_view, 8> kStrFunction{
     "fun[{v:str}]() -> str { return {$}; }",
     "fun[{v:strs}.&mut]() -> str { {$}.push(\"pushed\"); return first({$} as "
     "*collections.Vec![str]); }",
-    "fun[{v:text}.&mut]() -> str { {$}.push_str(\"+\"); return {$}[..]; }",
+    "fun[{v:text}.&mut]() -> str { {$}.extend(\"+\"); return {$}[..]; }",
     "fun[{v:fstr}]() -> str { return {$}(); }",
     "{v:fstr}"};
 constexpr std::array<std::string_view, 9> kAction{
     "fun(x: str) { println(x); }",
     "fun[{v:strs}.&mut](x: str) { {$}.push(\"pushed\"); println(x); }",
-    "fun[{v:text}.&mut](x: str) { {$}.push_str(x); }",
+    "fun[{v:text}.&mut](x: str) { {$}.extend(x); }",
     "fun[{v:cell}.&](x: str) { println({$}.get()); {$}.set(\"set\"); println(x); }",
     "fun[move {v:rc}](x: str) { println({$}.get()); println(x); }",
     "fun[move {v:cell}](x: str) { println({$}.get()); {$}.set(\"after\"); }",
@@ -249,14 +249,14 @@ constexpr std::array<std::string_view, 106> kActions{
     "for i, c <- {v:str} { println(f\"{i}{c}\"); }",
     "println(f\"{{e:str}:>30}|{{v:text}:<9s}|{{v:str}:r}\");",
     "{v:text}.push_char('é');",
-    "{v:text}.push_str(f\"{{v:text}}\"[..]);",
+    "{v:text}.extend(f\"{{v:text}}\"[..]);",
     "{v:text}.reserve({#});",
     "{v:mtext}.push_char('x');",
     "println({e:str});",
     "println({v:str});",
     "println({v:str});",
-    "{v:text}.push_str({e:str});",
-    "{v:text}.push_str(\" and more of it, so that it has to grow\");",
+    "{v:text}.extend({e:str});",
+    "{v:text}.extend(\" and more of it, so that it has to grow\");",
     "{v:text}.clear();",
     "{v:text} = {e:text};",
     "{v:str} = {e:str};",
@@ -282,7 +282,7 @@ constexpr std::array<std::string_view, 106> kActions{
     "{v:guard}.push({e:str});",
     "{v:mutex}.lock().* = {e:str};",
     "println({v:mutex}.lock().*);",
-    "{v:mtext}.push_str({e:str});",
+    "{v:mtext}.extend({e:str});",
     "{v:mtext}.* = {e:text};",
     "{v:mtext} = {e:mtext};",
     "println({v:ptext}[..]);",
@@ -317,7 +317,7 @@ constexpr std::array<std::string_view, 106> kActions{
     "{v:deque}[0] = {e:text};",
     "_ = {v:deque}.pop_back();",
     "{v:strs}[0] = {e:str};",
-    "{v:texts}[0].push_str({e:str});",
+    "{v:texts}[0].extend({e:str});",
     "println({v:text} == {e:text});",
     "println({v:texts} < {e:texts});",
     "collections.sort({v:texts}[..]);",
@@ -339,17 +339,17 @@ constexpr std::array<std::string_view, 106> kActions{
     "{v:notes}.push({e:note});",
     "{v:notes}.clear();",
     "_ = {v:notes}.pop();",
-    "{v:mboth}.text.push_str({e:str});",
+    "{v:mboth}.text.extend({e:str});",
     "{v:mboth}.text = {e:text};",
     "{v:mboth}.more = {e:opt};",
     "{v:mboth}.* = {e:both};",
     "{v:mtexts}.push({e:text});",
     "{v:mtexts}.clear();",
-    "{v:mtexts}[0].push_str({e:str});",
+    "{v:mtexts}[0].extend({e:str});",
     "{v:mtexts}.* = {e:texts};",
     ":out for { for { {v:str} = {e:str}; break :out; } finally { {v:text} = {e:text}; } }",
     ":out for i{#} <- 0..2 { for { {v:str} = {e:str}; continue :out; } finally { "
-    "{v:text}.push_str(\" and more of it, so that it has to grow\"); } }",
+    "{v:text}.extend(\" and more of it, so that it has to grow\"); } }",
     "if hold({v:str}.&mut, {e:str}) { println({v:str}); }",
     "for hold({v:str}.&mut, {e:str}) { println({v:str}); break; }"};
 

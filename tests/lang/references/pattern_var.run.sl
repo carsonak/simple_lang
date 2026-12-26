@@ -11,5 +11,5 @@ fun main() {
     if var Option.Some(t) = o { t.a = 10; println(t.a + t.b); }
     println(f"{o}");
     // What only the `if` has is handed over.
-    if var E.B(s) = make() { s.push_str("er"); println(s); }
+    if var E.B(s) = make() { s.extend("er"); println(s); }
 }

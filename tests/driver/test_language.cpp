@@ -193,11 +193,11 @@ TEST_CASE("A String owns its text and is lent as str", "[driver][e2e][string]") 
 struct Person { name: String; age: i64; }
 
 fun greet(name: str) -> i64 { return name.len() as i64; }
-fun grow(s: *mut String) { s.push_str("!!"); }
+fun grow(s: *mut String) { s.extend("!!"); }
 fun tag(n: i64) -> String { return f"t{n}"; }
 fun make(n: i64) -> String {
     var out = String("n=");
-    out.push_str("x");
+    out.extend("x");
     for _ <- 0..n { out.push_char('é'); }
     return out;
 }
@@ -205,17 +205,17 @@ fun make(n: i64) -> String {
 fun main() -> i32 {
     var s = String();
     if s.len() != 0 or s[..] != "" { return 1; }
-    s.push_str("hello");
+    s.extend("hello");
     s.push_char(' ');
     const twice = String(s as str);
-    s.push_str(twice as str);
+    s.extend(twice as str);
     if s != "hello hello " or "hello hello " != s { return 2; }
     grow(s.&mut);
     if s.len() != 14 or greet(s as str) != 14 or (s as []u8)[13] != '!' as u8 { return 3; }
     const m = make(20);
     if m.len() != 43 { return 4; }
     var p = Person.{ name: String("ann"), age: 3 };
-    p.name.push_str("a");
+    p.name.extend("a");
     if p.name != "anna" { return 5; }
     match s {
         "nope" => { return 6; }
@@ -244,12 +244,12 @@ fun main() -> i32 {
     var r = 0;
     region tmp {
         var inner = String("in region");
-        for _ <- 0..100 { inner.push_str("0123456789"); }
+        for _ <- 0..100 { inner.extend("0123456789"); }
         r = inner.len() as i64;
     }
     if r != 1009 { return 11; }
     var built = f"a{1}";
-    built.push_str(tag(2) as str);
+    built.extend(tag(2) as str);
     if built != "a1t2" or greet(f"{built}!" as str) != 5 { return 13; }
     return 0;
 }

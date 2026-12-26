@@ -111,10 +111,60 @@ pub struct String {
         }
     }
 
-    @[inline]
+    /// Appends each text in `parts` in order, reserving once.
     @[unsafe]
-    pub fun push_str(self: *mut Self, text: str) {
-        self.copy_in(str_ptr(text), text.len());
+    pub fun extend(self: *mut Self, ...parts: str) {
+        self.arena.check();
+        var extra: usize = 0;
+        for p <- parts {
+            extra = extra.checked_add(p.len()).unwrap_or(-1 as usize);
+        }
+        if extra == 0 {
+            return;
+        }
+        self.reserve(extra);
+        for p <- parts {
+            self.copy_in(str_ptr(p), p.len());
+        }
+    }
+
+    /// Joins `parts` in order into a new `String` in the active region, with one allocation.
+    @[unsafe]
+    pub fun concat(...parts: str) -> Self {
+        var total: usize = 0;
+        for p <- parts {
+            total = total.checked_add(p.len()).unwrap_or(-1 as usize);
+        }
+        var out = String@(region: active_region())(cap: total);
+        for p <- parts {
+            out.copy_in(str_ptr(p), p.len());
+        }
+        return out;
+    }
+
+    /// Appends the bytes of `other`, consuming it. Steals `other`'s buffer when `self` is empty
+    /// and both share the same arena.
+    @[unsafe]
+    pub fun append(self: *mut Self, other: Self) {
+        self.arena.check();
+        other.arena.check();
+        if other.length == 0 {
+            return;
+        }
+        var src = move other;
+        if self.length == 0 and self.arena.same_as(src.arena.&) {
+            if self.cap > 0 {
+                self.arena.free(self.data, self.cap);
+            }
+            self.data = src.data;
+            self.length = src.length;
+            self.cap = src.cap;
+            src.data = 0 as RawPtr;
+            src.length = 0;
+            src.cap = 0;
+            return;
+        }
+        self.copy_in(src.data, src.length);
     }
 
     @[unsafe]
@@ -163,7 +213,7 @@ pub struct FmtBuf {
     text: String;
 
     pub fun write_str(self: *mut Self, text: str) {
-        self.text.push_str(text);
+        self.text.extend(text);
     }
 
     pub fun write_char(self: *mut Self, c: char) {
@@ -184,7 +234,7 @@ pub struct FmtBuf {
 
     pub fun write_i64(self: *mut Self, value: i64) {
         if value < 0 {
-            self.text.push_str("-");
+            self.text.extend("-");
             // The distance from zero, which an `i64` cannot always hold.
             self.write_u64((0 as u64).wrapping_sub(value as u64));
         } else {
