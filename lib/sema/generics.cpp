@@ -237,14 +237,23 @@ std::string Generics::instantiate_generic_fun(const std::string& base_name,
                     span);
     return base_name;
   }
-  if (!Bounds(a_).check_generic_bounds(tmpl.ast->generics, gargs, tmpl.module_prefix, span))
-    return {};
-
-  // Methods of generic structs also see the struct's own type arguments.
+  // Methods of generic structs also see the struct's own type arguments (and `Self`).
   std::map<std::string, TypeId> sub_env;
   if (auto it = a_.method_type_envs_.find(base_name); it != a_.method_type_envs_.end()) {
     sub_env = it->second;
   }
+  std::map<std::string, TypeId> outer_env = sub_env;
+  if (!tmpl.owner_struct.empty()) {
+    if (const auto st = a_.struct_name_to_type_.find(tmpl.owner_struct);
+        st != a_.struct_name_to_type_.end())
+      outer_env["Self"] = st->second;
+    else if (const auto en = a_.enum_name_to_type_.find(tmpl.owner_struct);
+             en != a_.enum_name_to_type_.end())
+      outer_env["Self"] = en->second;
+  }
+  if (!Bounds(a_).check_generic_bounds(tmpl.ast->generics, gargs, tmpl.module_prefix, span,
+                                       outer_env))
+    return {};
   for (std::size_t i = 0; i < tmpl.ast->generics.size(); ++i)
     sub_env[std::string(tmpl.ast->generics[i].name)] = gargs[i];
   ZeroNeedCheck needs(a_);

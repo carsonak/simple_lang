@@ -36,10 +36,11 @@ using namespace slang::hir;
 bool Bounds::check_generic_bounds(std::span<const ast::GenericParam> gparams,
                                   const std::vector<TypeId>& gargs,
                                   const std::string& module_prefix,
-                                  std::optional<source::SourceSpan> span) {
+                                  std::optional<source::SourceSpan> span,
+                                  const std::map<std::string, TypeId>& outer_env) {
   // Bounds name interfaces from the declaring module, not the caller's.
   const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix);
-  std::map<std::string, TypeId> env;
+  std::map<std::string, TypeId> env = outer_env;
   for (std::size_t i = 0; i < gparams.size() && i < gargs.size(); ++i)
     env[std::string(gparams[i].name)] = gargs[i];
   bool ok = true;

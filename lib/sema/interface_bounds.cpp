@@ -56,11 +56,14 @@ std::string Bounds::signature_text(std::span<const TypeId> params, TypeId ret,
   return out;
 }
 
-FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std::string& method,
-                                    std::string& problem) {
-  const std::string& iface = a_.mod_.interfaces[iface_id].name;
-  const auto& declared = a_.interface_decls_.at(iface)->methods;
-  const auto generics = (*std::ranges::find(declared, method, &ast::FunDecl::name))->generics;
+FnSig Bounds::as_interface_declares(FnSig sig, TypeId concrete, const Bound& bound,
+                                    const std::string& method, std::string& problem) {
+  const std::uint32_t iface_id =
+      std::get<InterfaceType>(a_.mod_.types.get(bound.iface).kind).iface_id;
+  const std::string iface = a_.mod_.interfaces[iface_id].name;
+  const ast::InterfaceDecl& iface_decl = *a_.interface_decls_.at(iface);
+  const auto generics =
+      (*std::ranges::find(iface_decl.methods, method, &ast::FunDecl::name))->generics;
   if (generics.size() != sig.ast->generics.size()) {
     problem = support::format("'{}' has {} type parameter(s), not {}", method,
                               sig.ast->generics.size(), generics.size());
@@ -68,13 +71,17 @@ FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std
   }
   if (generics.empty())
     return sig;
-  std::map<std::string, TypeId> names;
+  std::map<std::string, TypeId> names{{"Self", concrete}};
+  for (std::size_t i = 0; i < iface_decl.generics.size() && i < bound.args.size(); ++i)
+    names[std::string(iface_decl.generics[i].name)] = bound.args[i];
   std::vector<TypeId> params;
   {
     const ScopedModulePrefix in_module(a_.cur_module_prefix_, module_prefix_of(iface));
     params = declare_params(generics, names);
   }
   auto env = a_.method_type_envs_.at(sig.name);
+  auto impl_outer = env;
+  impl_outer["Self"] = concrete;
   for (std::size_t i = 0; i < params.size(); ++i)
     env[std::string(sig.ast->generics[i].name)] = params[i];
   // The body may need a zero value that the interface does not promise.
@@ -82,8 +89,8 @@ FnSig Bounds::as_interface_declares(FnSig sig, std::uint32_t iface_id, const std
   const bool lacks_zero =
       ZeroNeedCheck(a_).missing(ZeroUser{.function = sig.ast}, env, &started).has_value() ||
       std::ranges::any_of(started, [this](TypeId t) { return !a_.has_bound(t, Bound::Zero); });
-  if (lacks_zero ||
-      !check_generic_bounds(sig.ast->generics, params, sig.module_prefix, std::nullopt)) {
+  if (lacks_zero || !check_generic_bounds(sig.ast->generics, params, sig.module_prefix,
+                                          std::nullopt, impl_outer)) {
     problem = support::format("'{}' asks more of its type parameters than the interface promises{}",
                               method, lacks_zero ? ", namely a zero value ('Zero')" : "");
     return sig;
@@ -199,7 +206,7 @@ std::vector<std::string> Bounds::interface_problems(TypeId concrete, const Bound
       continue;
     }
     const auto outer_bounds = a_.param_bounds_;
-    const FnSig sig = as_interface_declares(found->second, iface_id, req.name, problem);
+    const FnSig sig = as_interface_declares(found->second, concrete, bound, req.name, problem);
     a_.param_bounds_ = outer_bounds;
     if (!problem.empty()) {
       problems.push_back(std::move(problem));

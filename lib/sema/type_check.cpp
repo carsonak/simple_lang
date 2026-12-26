@@ -525,7 +525,8 @@ void TypeChecker::check(const HirCall& e, const HirExpr& expr) {
       require(e.args[i].get(), param.type,
               support::format("'{}' of '{}'", param.name, written_name(fn, mod_.types)));
     }
-  } else if (e.callee_expr != nullptr || e.callee_name == kInterfaceCall) {
+  } else if (e.callee_expr != nullptr || e.callee_name == kInterfaceCall ||
+             (e.callee_name == "$slang_bound_method" && e.type_arg != kInvalidTypeId)) {
     const auto* ft = std::get_if<FunctionType>(
         // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): the condition asks for it
         &mod_.types.get(e.callee_expr != nullptr ? e.callee_expr->type : e.type_arg).kind);

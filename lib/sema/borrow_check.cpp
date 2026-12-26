@@ -575,7 +575,8 @@ void BorrowPass::store_in_local(LocalId id, const Loans& value, source::SourceSp
 }
 
 TypeId BorrowPass::param_type(const HirCall& call, std::size_t i, TypeId fallback) const {
-  if (call.callee_expr != nullptr || call.callee_name == kInterfaceCall) {
+  if (call.callee_expr != nullptr || call.callee_name == kInterfaceCall ||
+      (call.callee_name == "$slang_bound_method" && call.type_arg != kInvalidTypeId)) {
     const auto* ft = std::get_if<FunctionType>(
         // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): the condition asks for it
         &mod_.types.get(call.callee_expr != nullptr ? call.callee_expr->type : call.type_arg).kind);

@@ -87,6 +87,14 @@ bool Bounds::mentions_param(TypeId type) const {
     return std::ranges::any_of(i->args, mentions);
   if (const auto* t = std::get_if<TupleType>(&kind))
     return std::ranges::any_of(t->elems, mentions);
+  if (const auto* task = std::get_if<TaskType>(&kind))
+    return mentions_param(task->result);
+  if (const auto* chan = std::get_if<ChanType>(&kind))
+    return mentions_param(chan->elem);
+  if (const auto* fn = std::get_if<FunctionType>(&kind))
+    return mentions_param(fn->ret) || std::ranges::any_of(fn->params, mentions);
+  if (const auto* u = std::get_if<UnionType>(&kind))
+    return std::ranges::any_of(u->members, mentions);
   return false;
 }
 
@@ -149,6 +157,24 @@ TypeId Bounds::substitute(TypeId type, TypeId self, TypeId iface,
     for (const TypeId e : t->elems)
       elems.push_back(sub(e));
     return a_.mod_.types.intern_tuple(std::move(elems));
+  }
+  if (const auto* task = std::get_if<TaskType>(&kind))
+    return a_.mod_.types.intern_task(sub(task->result));
+  if (const auto* chan = std::get_if<ChanType>(&kind))
+    return a_.mod_.types.intern_chan(sub(chan->elem));
+  if (const auto* fn = std::get_if<FunctionType>(&kind)) {
+    FunctionType out = *fn;
+    for (TypeId& p : out.params)
+      p = sub(p);
+    out.ret = sub(out.ret);
+    return a_.mod_.types.intern_function(std::move(out));
+  }
+  if (const auto* u = std::get_if<UnionType>(&kind)) {
+    std::vector<TypeId> members;
+    members.reserve(u->members.size());
+    for (const TypeId m : u->members)
+      members.push_back(sub(m));
+    return a_.mod_.types.intern_union(members);
   }
   return type;
 }

@@ -5,6 +5,8 @@
 
 #include "bounds.hpp"
 #include "calls.hpp"
+#include "generics.hpp"
+#include "lengths.hpp"
 #include "operator_methods.hpp"
 #include "syntax_queries.hpp"
 
@@ -177,8 +179,60 @@ std::unique_ptr<HirExpr> InterfaceValues::convert(std::unique_ptr<HirExpr> value
           HirInterfaceValue{.value = std::move(value), .source_type = source, .interface = iface}});
 }
 
+std::optional<std::map<TypeId, TypeId>> InterfaceValues::bound_method_env(TypeId self,
+                                                                          const Bound& bound,
+                                                                          const ast::FunDecl& decl,
+                                                                          CallSite& site) {
+  auto env = Bounds(sema_).interface_env(bound);
+  if (decl.generics.empty()) {
+    if (!site.generic_args.empty()) {
+      sema_.report_once(Code::S0009, support::format("'{}' takes no type arguments", decl.name),
+                        site.span);
+      return std::nullopt;
+    }
+    return env;
+  }
+
+  std::vector<TypeId> gargs;
+  if (!site.generic_args.empty()) {
+    if (site.generic_args.size() != decl.generics.size()) {
+      sema_.report_once(Code::S0009,
+                        support::format("function '{}' expects {} generic arguments, got {}",
+                                        decl.name, decl.generics.size(), site.generic_args.size()),
+                        site.span);
+      return std::nullopt;
+    }
+    for (const ast::TypeNode* arg : site.generic_args)
+      gargs.push_back(Lengths(sema_).argument(arg, *sema_.cur_type_env_, sema_.cur_owner_struct_));
+  } else if (auto inferred =
+                 Generics(sema_).infer_generic_args(decl.generics, decl.params, site, decl.name)) {
+    gargs = std::move(*inferred);
+  } else {
+    return std::nullopt;
+  }
+
+  if (std::ranges::contains(gargs, sema_.mod_.types.error_ty()))
+    return std::nullopt;
+
+  // Method bounds may name `Self` and the interface's own type parameters.
+  const std::string iface_name =
+      std::get<InterfaceType>(sema_.mod_.types.get(bound.iface).kind).name;
+  std::map<std::string, TypeId> outer_env{{"Self", self}};
+  const ast::InterfaceDecl& iface_decl = *sema_.interface_decls_.at(iface_name);
+  for (std::size_t i = 0; i < iface_decl.generics.size() && i < bound.args.size(); ++i)
+    outer_env[std::string(iface_decl.generics[i].name)] = bound.args[i];
+
+  if (!Bounds(sema_).check_generic_bounds(decl.generics, gargs, module_prefix_of(iface_name),
+                                          site.span, outer_env))
+    return std::nullopt;
+
+  for (std::size_t i = 0; i < decl.generics.size(); ++i)
+    env[sema_.mod_.types.intern_type_param(std::string(decl.generics[i].name))] = gargs[i];
+  return env;
+}
+
 std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirExpr> recv,
-                                               std::string_view method, const CallSite& site) {
+                                               std::string_view method, CallSite& site) {
   auto& types = sema_.mod_.types;
   const bool is_value = is_interface(self);
   std::vector<Bound> bounds;
@@ -194,6 +248,10 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
   for (const Bound& bound : bounds) {
     if (bound.kind != Bound::Interface) {
       if (method == "dup" && sema_.has_bound(self, Bound::Copy)) {
+        if (!site.generic_args.empty()) {
+          sema_.report_once(Code::S0009, "'dup' takes no type arguments", site.span);
+          return sema_.error_expr(site.span);
+        }
         if (!site.args.empty()) {
           sema_.report_once(
               Code::S0016, support::format("'dup' expects 0 argument(s), got {}", site.args.size()),
@@ -203,6 +261,7 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
         HirCall made;
         made.callee_name = "$slang_bound_method";
         made.is_coro_spawn = site.is_coro_spawn;
+        made.type_arg = types.intern_function(FunctionType{.params = {recv->type}, .ret = self});
         made.args.push_back(std::move(recv));
         return std::make_unique<HirExpr>(
             HirExpr{.type = made.is_coro_spawn ? types.intern_task(self) : self,
@@ -229,34 +288,40 @@ std::unique_ptr<HirExpr> InterfaceValues::call(TypeId self, std::unique_ptr<HirE
                         site.span);
       return sema_.error_expr(site.span);
     }
-    const auto env = Bounds(sema_).interface_env(bound);
+    const auto env = bound_method_env(self, bound, decl, site);
+    if (!env)
+      return sema_.error_expr(site.span);
     FunctionType type{.params = {},
-                      .ret = Bounds(sema_).substitute(found->ret, self, bound.iface, env)};
+                      .ret = Bounds(sema_).substitute(found->ret, self, bound.iface, *env)};
     HirCall made;
     made.callee_name = "$slang_bound_method";
     made.is_coro_spawn = site.is_coro_spawn;
+    made.returns_nothing = !site.is_coro_spawn && decl.ret_type == nullptr;
     if (is_value) {
       if (!site.is_coro_spawn)
         sema_.cur_fn_->is_suspending = true;
       made.callee_name = kInterfaceCall;
       made.interface_method = static_cast<std::uint32_t>(found - methods.begin());
-      made.returns_nothing = !site.is_coro_spawn && decl.ret_type == nullptr;
       for (const auto& option : site.options) {
         if (option.name == "region")
           made.region_override = sema_.lower_region_option(option.value);
       }
       type.params.push_back(types.intern_pointer(self, found->is_mut));
       recv = lend(std::move(recv), type.params[0], found->is_mut);
+    } else {
+      type.params.push_back(recv->type);
     }
     made.args.push_back(std::move(recv));
+    site.lowered.resize(site.args.size());
     for (std::size_t i = 0; i < site.args.size(); ++i) {
-      const TypeId want = Bounds(sema_).substitute(found->params[i], self, bound.iface, env);
+      const TypeId want = Bounds(sema_).substitute(found->params[i], self, bound.iface, *env);
       type.params.push_back(want);
-      made.args.push_back(sema_.lower_expr(site.args[i], want));
+      made.args.push_back(site.lowered[i] != nullptr
+                              ? sema_.wrap_implicit_conversion(std::move(site.lowered[i]), want)
+                              : sema_.lower_expr(site.args[i], want));
     }
     const TypeId result = type.ret;
-    if (is_value)
-      made.type_arg = types.intern_function(std::move(type));
+    made.type_arg = types.intern_function(std::move(type));
     return std::make_unique<HirExpr>(
         HirExpr{.type = made.is_coro_spawn ? types.intern_task(result) : result,
                 .span = site.span,

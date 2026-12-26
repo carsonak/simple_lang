@@ -68,13 +68,14 @@ public:
 
   /// @brief Gives the type parameters of a method the names and bounds that an interface declares
   ///        for them, so that signatures compare. Replaces those bounds in `param_bounds_`.
+  /// @param sig Method signature on the implementing type.
+  /// @param concrete Implementing type that stands for `Self`.
+  /// @param bound Interface bound being checked (carries the interface and its type arguments).
+  /// @param method Name of the method on the interface.
   /// @param problem Set to why the parameters do not fit, if they do not.
   /// @return The signature in terms of the interface.
-  /// @param sig Input parameter.
-  /// @param iface_id Input parameter.
-  /// @param method Input parameter.
-  FnSig as_interface_declares(FnSig sig, std::uint32_t iface_id, const std::string& method,
-                              std::string& problem);
+  FnSig as_interface_declares(FnSig sig, TypeId concrete, const Bound& bound,
+                              const std::string& method, std::string& problem);
 
   /// @brief Lists what @p concrete lacks to satisfy the interface in @p bound; empty when nothing.
   /// @param concrete Input parameter.
@@ -112,9 +113,12 @@ public:
   /// @param gargs Input parameter.
   /// @param module_prefix Input parameter.
   /// @param span Input parameter.
+  /// @param outer_env Enclosing type parameters visible in bounds (e.g. `Self` and an interface's
+  ///        own type parameters).
   bool check_generic_bounds(std::span<const ast::GenericParam> gparams,
                             const std::vector<TypeId>& gargs, const std::string& module_prefix,
-                            std::optional<source::SourceSpan> span);
+                            std::optional<source::SourceSpan> span,
+                            const std::map<std::string, TypeId>& outer_env = {});
 
   /// @brief Makes placeholders for @p generics, records their bounds, and adds them to @p env.
   /// @return The placeholders in declaration order.

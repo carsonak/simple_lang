@@ -6,7 +6,9 @@
 #include "bounds.hpp"
 #include "calls.hpp"
 #include "generics.hpp"
+#include "interface_values.hpp"
 
+#include "slang/ast/declarations.hpp"
 #include "slang/ast/expressions.hpp"
 #include "slang/ast/types.hpp"
 #include "slang/diag/codes.hpp"
@@ -152,6 +154,8 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
     const auto found = std::ranges::find(methods, method, &HirInterfaceMethod::name);
     if (found == methods.end())
       continue;
+    const auto& declared = sema_.interface_decls_.at(sema_.mod_.interfaces[iface_id].name)->methods;
+    const ast::FunDecl& decl = **std::ranges::find(declared, method, &ast::FunDecl::name);
     if (site.args.size() != found->params.size()) {
       sema_.report_once(Code::S0016,
                         support::format("'{}' expects {} argument(s), got {}", method,
@@ -159,19 +163,32 @@ std::unique_ptr<HirExpr> StaticCalls::through_bounds(TypeId param, std::string_v
                         site.span);
       return sema_.error_expr(site.span);
     }
-    const auto env = Bounds(sema_).interface_env(bound);
+    const auto env = InterfaceValues(sema_).bound_method_env(param, bound, decl, site);
+    if (!env)
+      return sema_.error_expr(site.span);
 
     // Each instance calls the function of its type; this call only stands for them while the
     // generic body is checked.
+    FunctionType type{.params = {},
+                      .ret = Bounds(sema_).substitute(found->ret, param, bound.iface, *env)};
     HirCall made;
     made.callee_name = "$slang_bound_method";
+    made.is_coro_spawn = site.is_coro_spawn;
+    made.returns_nothing = !site.is_coro_spawn && decl.ret_type == nullptr;
+    site.lowered.resize(site.args.size());
     for (std::size_t i = 0; i < site.args.size(); ++i) {
-      const TypeId want = Bounds(sema_).substitute(found->params[i], param, bound.iface, env);
-      made.args.push_back(sema_.lower_expr(site.args[i], want));
+      const TypeId want = Bounds(sema_).substitute(found->params[i], param, bound.iface, *env);
+      type.params.push_back(want);
+      made.args.push_back(site.lowered[i] != nullptr
+                              ? sema_.wrap_implicit_conversion(std::move(site.lowered[i]), want)
+                              : sema_.lower_expr(site.args[i], want));
     }
-    const TypeId result = Bounds(sema_).substitute(found->ret, param, bound.iface, env);
+    const TypeId result = type.ret;
+    made.type_arg = types.intern_function(std::move(type));
     return std::make_unique<HirExpr>(
-        HirExpr{.type = result, .span = site.span, .kind = std::move(made)});
+        HirExpr{.type = made.is_coro_spawn ? types.intern_task(result) : result,
+                .span = site.span,
+                .kind = std::move(made)});
   }
   sema_.report_once(Code::S0030,
                     support::format("'{}' has no function '{}'", types.to_string(param), method),

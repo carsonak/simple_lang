@@ -7,6 +7,7 @@
 
 #include "module_analyzer.hpp"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -61,10 +62,23 @@ public:
   /// @param self The interface or the type parameter.
   /// @param recv Lowered receiver: a pointer or a place.
   /// @param method Name of the method.
-  /// @param site The call.
+  /// @param site The call; inference may cache lowered arguments in `site.lowered`.
   /// @return The call; for a type parameter, one that never becomes code.
   std::unique_ptr<HirExpr> call(TypeId self, std::unique_ptr<HirExpr> recv, std::string_view method,
-                                const CallSite& site);
+                                CallSite& site);
+
+  /// @brief Builds the substitution map for calling an interface method on @p self through @p
+  ///        bound, resolving or inferring the method's own type parameters and checking their
+  ///        bounds.
+  /// @param self The interface or type parameter being called on.
+  /// @param bound The interface bound promising @p decl.
+  /// @param decl The method declaration on the interface.
+  /// @param site The call site; explicit `generic_args` are checked or inferred into
+  /// `site.lowered`.
+  /// @return Mapping from placeholder `TypeId` to concrete/caller `TypeId`, or nothing after a
+  ///         diagnostic.
+  std::optional<std::map<TypeId, TypeId>>
+  bound_method_env(TypeId self, const Bound& bound, const ast::FunDecl& decl, CallSite& site);
 
   /// @brief Turns a receiver into the pointer that a method takes.
   /// @param recv A pointer to an interface, or the place behind one.
