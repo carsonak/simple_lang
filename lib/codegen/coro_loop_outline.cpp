@@ -14,6 +14,7 @@
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/Dominators.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Intrinsics.h>
@@ -311,9 +312,9 @@ void sink_output_stores(llvm::Function& chunk, std::size_t input_count, std::siz
 
     const llvm::Align align = stores.front()->getAlign();
     for (std::size_t r = 0; r < returns.size(); ++r) {
-      auto* sunken = new llvm::StoreInst(ret_vals[r], out_arg, /*isVolatile=*/false, align,
-                                         returns[r]->getIterator());
-      sunken->setDebugLoc(returns[r]->getDebugLoc());
+      llvm::IRBuilder<> builder(returns[r]);
+      builder.SetCurrentDebugLocation(returns[r]->getDebugLoc());
+      builder.CreateAlignedStore(ret_vals[r], out_arg, align);
     }
     for (llvm::StoreInst* store : stores)
       store->eraseFromParent();

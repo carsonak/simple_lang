@@ -62,6 +62,7 @@ inline constexpr std::uintptr_t kMutexOwnerMask = ~kMutexWaitersBit;
 /// @param state Raw `Mutex::state_` word.
 /// @return Holding `LockOwner`, or `nullptr` if unlocked.
 [[nodiscard]] inline LockOwner decode_mutex_owner(std::uintptr_t state) noexcept {
+  // NOLINTNEXTLINE(performance-no-int-to-ptr): bit-packed atomic owner pointer + waiters flag
   return reinterpret_cast<LockOwner>(state & kMutexOwnerMask);
 }
 
