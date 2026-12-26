@@ -18,7 +18,7 @@ tasks in compiled languages and 100,000 in Python (printing fixed `"ok"`).
 | coro | 0.026 s ±0.012, 6 MB | 0.021 s ±0.011, 7 MB | 0.031 s ±0.030, 8 MB | 0.286 s ±0.052, 26 MB |
 | pingpong | 0.791 s ±0.214, 4 MB | 0.822 s ±0.075, 2 MB | 0.694 s ±0.106, 3 MB | 12.329 s ±0.591, 19 MB |
 | fan | 0.352 s ±0.084, 4 MB | 0.365 s ±0.073, 2 MB | 0.896 s ±0.162, 3 MB | 3.642 s ±0.166, 20 MB |
-| locks | 0.145 s ±0.042, 4 MB | 0.051 s ±0.016, 2 MB | 0.241 s ±0.046, 3 MB | 0.764 s ±0.091, 19 MB |
+| locks | 0.049 s ±0.014, 4 MB | 0.051 s ±0.016, 2 MB | 0.241 s ±0.046, 3 MB | 0.764 s ±0.091, 19 MB |
 | idle | 1.659 s ±0.300, 439 MB | 6.941 s ±4.148, 2625 MB | 1.055 s ±0.177, 377 MB | 1.977 s ±0.198, 157 MB |
 | spawn | 0.371 s ±0.099, 4 MB | 0.669 s ±0.241, 8 MB | 0.223 s ±0.019, 3 MB | 4.470 s ±0.158, 19 MB |
 | chan | 0.409 s ±0.082, 4 MB | 0.365 s ±0.134, 2 MB | 0.602 s ±0.557, 2 MB | 4.175 s ±0.265, 19 MB |
@@ -30,7 +30,7 @@ tasks in compiled languages and 100,000 in Python (printing fixed `"ok"`).
 | coro | 0.022 s ±0.009, 5 MB | 0.019 s ±0.005, 3 MB | 0.024 s ±0.007, 8 MB |
 | pingpong | 0.416 s ±0.134, 4 MB | 0.753 s ±0.130, 2 MB | 0.352 s ±0.018, 3 MB |
 | fan | 0.278 s ±0.163, 5 MB | 0.234 s ±0.027, 2 MB | 0.590 s ±0.056, 3 MB |
-| locks | 0.091 s ±0.010, 5 MB | 0.021 s ±0.005, 2 MB | 0.211 s ±0.180, 3 MB |
+| locks | 0.021 s ±0.007, 5 MB | 0.021 s ±0.005, 2 MB | 0.211 s ±0.180, 3 MB |
 | idle | 1.241 s ±0.179, 439 MB | 5.965 s ±1.340, 2630 MB | 1.186 s ±0.186, 377 MB |
 | spawn | 0.246 s ±0.044, 4 MB | 0.518 s ±0.198, 7 MB | 0.152 s ±0.035, 3 MB |
 | chan | 0.241 s ±0.130, 4 MB | 0.210 s ±0.039, 2 MB | 1.157 s ±0.536, 2 MB |
@@ -44,6 +44,9 @@ Highlights:
   single-worker `pingpong`), within 1.14× of Rust on `pingpong` and 2.5× faster than
   Rust (`tokio::sync::Mutex<mpsc::Receiver>`) on `fan`.
 - **`coro`** and **`chan`**: level with Go (within spread) and ahead of Rust.
+- **`locks`**: 0.049 s on 4 cores and 0.021 s on 1 worker (down from 0.145 s / 0.091 s
+  after adding the single-atomic bit-packed `Mutex` fast path and inline suspending
+  wrapper): level with Go and 4.9–10× faster than Rust (`tokio::sync::Mutex`).
 - **`spawn`**: 1.8–2.1× faster than Go (down from 40.5 s before stackless coroutines to
   0.371 s), 1.62–1.66× Rust (`tokio`).
 
@@ -66,21 +69,12 @@ x86-64 machine (WSL2).
 | vecpush | 0.096 s, 12 MB | 2.634 s, 46 MB | 0.183 s, 10 MB |
 
 The target is Rust's speed and at least Go's. Ahead of or level with Go: `coro`,
-`pingpong`, `fan`, `idle`, `spawn`, `chan`, `json`, `loop`, `map`, `region_json`,
+`pingpong`, `fan`, `locks`, `idle`, `spawn`, `chan`, `json`, `loop`, `map`, `region_json`,
 `slice`, `sort`, `strs`, `vecpush`. Ahead of or level with Rust: `coro`, `pingpong`,
 `fan`, `locks`, `chan`, `loop`, `map`, `slice`, `strs`, `vecpush`, `bignum`.
 
 ## Misses and their causes
 
-- **`locks`** (2.8× Go at 4 cores, 4.3× Go at 1 worker; 1.7–2.3× faster than Rust
-  `tokio::sync::Mutex`): `callgrind` on 50,000 lock/unlock cycles (~514 instructions per
-  lock) shows 22% in `FrameMemory::allocate`/`free` (allocating and freeing a coroutine
-  frame for `Mutex.lock()` on every call even when uncontended), 26% in coroutine frame
-  resume/dispatch (`bump$coro.resume` + `Mutex.lock$coro.resume`), and 36% in
-  `LockOperation`/`Mutex` runtime calls (`acquire_or_link` 8.5%, `LockOperation::start`
-  8.3%, `LockOperation::finish` 5.7%, `slang_rt_mutex_lock_start` 5.7%, `Mutex::release`
-  5.4%, `slang_rt_mutex_lock_finish` 2.9%). Candidate fixes: single-atomic uncontended
-  fast path before suspending plus coroutine frame elision (HALO).
 - **`spawn`** (1.62–1.66× Rust `tokio`, 1.8–2.1× faster than Go): `callgrind` on 50,000
   sequential spawn+wait cycles (~1,688 instructions per task) shows 13.0% in cycle
   detection on every `wait` (`follow_waits` 10.0%, `stop_if_in_circle` 3.1%), 29% in
